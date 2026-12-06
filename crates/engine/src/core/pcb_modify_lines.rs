@@ -26,6 +26,7 @@ const IDS: ArgDef = ArgDef::new("ids", ArgKind::Ids, "The graphic lines, rectang
 
 pub(super) const FILLET_LINES: CommandDef = CommandDef {
     name: "board_item.fillet_lines",
+    effects: &[],
     title: "Fillet lines",
     description: "Rounds each corner where two of the graphic lines share an end with an arc of the radius, as KiCad's \
                   Fillet Lines. Rectangles and polygons among the ids are first replaced by their edges as lines. The \
@@ -40,6 +41,7 @@ pub(super) const FILLET_LINES: CommandDef = CommandDef {
 
 pub(super) const CHAMFER_LINES: CommandDef = CommandDef {
     name: "board_item.chamfer_lines",
+    effects: &[],
     title: "Chamfer lines",
     description: "Cuts each corner where two of the graphic lines share an end with a straight line, set back by the \
                   same distance along both lines, as KiCad's Chamfer Lines. Rectangles and polygons among the ids are \
@@ -54,6 +56,7 @@ pub(super) const CHAMFER_LINES: CommandDef = CommandDef {
 
 pub(super) const DOGBONE_CORNERS: CommandDef = CommandDef {
     name: "board_item.dogbone_corners",
+    effects: &[],
     title: "Dogbone corners",
     description: "Adds a dogbone relief arc of the radius at each corner where two of the graphic lines share an end, as \
                   KiCad's Dogbone Corners, so that a round cutter reaches the corner. With add_slots, an acute corner \
@@ -70,6 +73,7 @@ pub(super) const DOGBONE_CORNERS: CommandDef = CommandDef {
 
 pub(super) const EXTEND_LINES: CommandDef = CommandDef {
     name: "board_item.extend_lines",
+    effects: &[],
     title: "Extend lines to meet",
     description: "Extends two graphic lines to the point where their lines cross, as KiCad's Extend Lines to Meet: each \
                   line keeps its end farther from the crossing. Lines that already cross, or are parallel, stay. \

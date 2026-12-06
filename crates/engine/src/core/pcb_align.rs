@@ -27,6 +27,7 @@ const EDGES: &[&str] = &["left", "right", "top", "bottom", "center_x", "center_y
 
 pub(super) const ALIGN: CommandDef = CommandDef {
     name: "board_item.align",
+    effects: &[],
     title: "Align items",
     description: "Moves board items so that an edge or the centre of their boxes lines up, as KiCad's Align does in a \
                   view that is not mirrored. A pad stands for its footprint, with the pad's box, unless the session allows free pads: then the pad moves alone; a footprint's box \
@@ -58,6 +59,7 @@ pub(super) const ALIGN: CommandDef = CommandDef {
 
 pub(super) const DISTRIBUTE: CommandDef = CommandDef {
     name: "board_item.distribute",
+    effects: &[],
     title: "Distribute items",
     description: "Spreads board items along an axis between the first and the last, as KiCad's Distribute does: with \
                   equal gaps between their boxes, or with equally spaced centres. The end items stay. An item in a \

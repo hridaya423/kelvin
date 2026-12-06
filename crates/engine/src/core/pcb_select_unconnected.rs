@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/tools/pcb_selection_tool.cpp (selectUnconnected, grabUnconnected) as queries.
 
+use crate::core::ReadScope;
 use serde_json::{Value as Json, json};
 
 use crate::kiid::Kiid;
@@ -15,6 +16,8 @@ const SELECTION: ArgDef = ArgDef::new("ids", ArgKind::Ids, "The selected items: 
 
 pub(super) const SELECT_UNCONNECTED: QueryDef = QueryDef {
     name: "board.select_unconnected",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Select unconnected footprints",
     description: "Returns the footprints at the other end of each ratsnest line of each pad of the selected footprints \
                   and pads, as KiCad's Select All Unconnected Footprints does, in the order that the ratsnest gives them.",
@@ -24,6 +27,8 @@ pub(super) const SELECT_UNCONNECTED: QueryDef = QueryDef {
 
 pub(super) const GRAB_UNCONNECTED: QueryDef = QueryDef {
     name: "board.grab_unconnected",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Grab the nearest unconnected footprints",
     description: "Returns, for each pad of the selected footprints and pads, the footprint at the nearest end of its \
                   ratsnest lines, as KiCad's Grab Nearest Unconnected Footprints does: a line that stays on one \

@@ -12,6 +12,8 @@ mod apply_qa_tests;
 #[cfg(test)]
 mod tests;
 
+use crate::core::FileArg;
+use crate::core::{Effect, ReadScope};
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -45,12 +47,13 @@ pub(super) const OVERWRITE: ArgDef =
 
 pub(super) const CREATE_LIBRARY: CommandDef = CommandDef {
     name: "design_block.create_library",
+    effects: &[Effect::StagesFiles],
     title: "Create design block library",
     description: "Creates a design block library folder and adds it to the project's or the global design block \
                   library table, as the New Library action of the design blocks panel does. The nickname is the \
                   folder name without its .kicad_blocks extension.",
     args: &[
-        ArgDef::new("path", ArgKind::Text, "The library folder; relative to the project folder unless absolute.").required(),
+        ArgDef::new("path", ArgKind::Text, "The library folder; relative to the project folder unless absolute.").file(FileArg::Path).required(),
         ArgDef::new("scope", ArgKind::Text, "The table that gets the library.").values(&["project", "global"]).default("\"project\""),
         ArgDef::new("description", ArgKind::Text, "The library description in the table.").default("\"\""),
         ArgDef::new("overwrite", ArgKind::Bool, "Replace an existing library folder.").default("false"),
@@ -61,6 +64,7 @@ pub(super) const CREATE_LIBRARY: CommandDef = CommandDef {
 
 pub(super) const DELETE: CommandDef = CommandDef {
     name: "design_block.delete",
+    effects: &[Effect::StagesFiles],
     title: "Delete design block",
     description: "Removes a design block and its folder from its library, as the panel's Delete Design Block does.",
     args: &[BLOCK],
@@ -70,6 +74,7 @@ pub(super) const DELETE: CommandDef = CommandDef {
 
 pub(super) const SET_PROPERTIES: CommandDef = CommandDef {
     name: "design_block.set_properties",
+    effects: &[Effect::StagesFiles],
     title: "Edit design block properties",
     description: "Changes the name, description, keywords, and default fields of a design block, as its Properties \
                   dialog does. A new name moves the block's files to a folder of that name.",
@@ -90,6 +95,7 @@ pub(super) const UPDATE_FROM_BOARD: CommandDef = pcb::UPDATE_FROM_BOARD;
 
 pub(super) const SAVE_SELECTION: CommandDef = CommandDef {
     name: "design_block.save_selection",
+    effects: &[Effect::StagesFiles],
     title: "Save selection as design block",
     description: "Saves the items as a new design block, as Save Selection as Design Block does in the schematic and \
                   the board editors, then puts them in a group linked to the block. One named group gives the block its \
@@ -109,6 +115,7 @@ pub(super) const SAVE_SELECTION: CommandDef = CommandDef {
 
 pub(super) const UPDATE_FROM_SELECTION: CommandDef = CommandDef {
     name: "design_block.update_from_selection",
+    effects: &[Effect::StagesFiles],
     title: "Update design block from selection",
     description: "Replaces the schematic or the layout of a design block with the items, as Update Design Block from \
                   Selection does. A group linked to the block among the items is replaced by its members and gets the \
@@ -123,6 +130,7 @@ pub(super) const UPDATE_FROM_SELECTION: CommandDef = CommandDef {
 
 pub(super) const SAVE_TO_LINKED: CommandDef = CommandDef {
     name: "design_block.save_to_linked",
+    effects: &[Effect::StagesFiles],
     title: "Save to linked design block",
     description: "Saves a group into the design block that it is linked to, as Save to Linked Design Block does.",
     args: &[ArgDef::new("group", ArgKind::Id, "A group with a design block link.").required(), OVERWRITE],
@@ -132,6 +140,7 @@ pub(super) const SAVE_TO_LINKED: CommandDef = CommandDef {
 
 pub(super) const PLACE: CommandDef = CommandDef {
     name: "design_block.place",
+    effects: &[Effect::StagesFiles],
     title: "Place design block",
     description: "Adds a copy of a design block to a schematic sheet or to the board, as Place Design Block does, \
                   moved so that its anchor lands on `at`: on a sheet the top-left connection point (else the top-left \
@@ -152,6 +161,7 @@ pub(super) const PLACE: CommandDef = CommandDef {
 
 pub(super) const PLACE_LINKED: CommandDef = CommandDef {
     name: "design_block.place_linked",
+    effects: &[Effect::StagesFiles],
     title: "Place linked design block",
     description: "Places another copy of the design block that a group is linked to, in the group's document, as \
                   Place Linked Design Block does.",
@@ -169,6 +179,8 @@ pub(super) const PLACE_LINKED: CommandDef = CommandDef {
 
 pub(super) const LIBRARIES: QueryDef = QueryDef {
     name: "design_block.libraries",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "List design block libraries",
     description: "Lists the enabled design block libraries of the project's and the global tables: nickname, folder, \
                   description, table, whether the folder is writable, and the number of blocks, with the table errors.",
@@ -178,6 +190,8 @@ pub(super) const LIBRARIES: QueryDef = QueryDef {
 
 pub(super) const LIST: QueryDef = QueryDef {
     name: "design_block.list",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "List design blocks",
     description: "Lists the design blocks of one library or of all, sorted by library and name: identifier, \
                   description, keywords, and whether the block has a schematic and a layout.",
@@ -187,6 +201,8 @@ pub(super) const LIST: QueryDef = QueryDef {
 
 pub(super) const INFO: QueryDef = QueryDef {
     name: "design_block.info",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "Show design block",
     description: "Returns one design block: identifier, description, keywords, default fields in order, and the paths \
                   of its schematic and board files.",
@@ -196,6 +212,8 @@ pub(super) const INFO: QueryDef = QueryDef {
 
 pub(super) const LAYOUT: QueryDef = QueryDef {
     name: "design_block.layout",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "Show design block layout extent",
     description: "Returns where the items of a design block's layout lie before the block is placed: `reference`, the point \
                   that lands on `at` (the position of the top-left item that no group holds), and `boxes`, one \

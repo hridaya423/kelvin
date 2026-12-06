@@ -4,6 +4,7 @@
 // walk of libs/kimath/src/geometry/shape_poly_set.cpp (InsertVertex, RemoveVertex, RemoveContour,
 // GetNeighbourIndexes).
 
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use crate::geom::V2;
@@ -41,6 +42,7 @@ use super::{CommandError, Engine};
 
 pub(super) const ADD_CORNER: CommandDef = CommandDef {
     name: "board_item.add_corner",
+    effects: &[],
     title: "Add a corner",
     description: "KiCad's Create Corner in the point editor. On a zone or a graphic polygon: a corner on the side \
                   nearest to at, at the point of the side nearest to at, or at the middle of the side when that \
@@ -57,6 +59,7 @@ pub(super) const ADD_CORNER: CommandDef = CommandDef {
 
 pub(super) const REMOVE_CORNER: CommandDef = CommandDef {
     name: "board_item.remove_corner",
+    effects: &[],
     title: "Remove a corner",
     description: "KiCad's Remove Corner in the point editor, on a zone or a graphic polygon: the first corner at \
                   exactly corner, in the order of the outlines and their holes. An outline keeps at least three \
@@ -72,6 +75,7 @@ pub(super) const REMOVE_CORNER: CommandDef = CommandDef {
 
 pub(super) const CHAMFER_CORNER: CommandDef = CommandDef {
     name: "board_item.chamfer_corner",
+    effects: &[],
     title: "Chamfer a corner",
     description: "KiCad's Chamfer Corner in the point editor, on a zone or a graphic polygon: the corner nearest to \
                   at becomes two corners, set back by the least of 5 mm and a quarter of each side.",
@@ -87,6 +91,7 @@ pub(super) const ARC_MODES: &[&str] = &["keep_center_adjust_angle_radius", "keep
 
 pub(super) const MOVE_POINT: CommandDef = CommandDef {
     name: "board_item.move_point",
+    effects: &[],
     title: "Move a corner or a midpoint",
     description: "KiCad's Move Corner To and Move Midpoint To of the point editor, and one step of a point drag: the \
                   edit point, or the centre of the side, goes to `to`, and the item follows as the point editor updates \
@@ -111,6 +116,7 @@ pub(super) const MOVE_POINT: CommandDef = CommandDef {
 
 pub(super) const SET_VERTICES: CommandDef = CommandDef {
     name: "board_item.set_vertices",
+    effects: &[],
     title: "Edit the vertices",
     description: "KiCad's Edit Vertices pane on a zone or a graphic polygon: every corner of the outlines and their                   holes, in the order of the pane's table (each outline, then its holes), goes to the coordinates                   given, and a zone loses its fill. The list holds one point for each corner that the item has. A                   locked item and an item of a footprint on the board are not edited; a corner that is a point of an arc turns the arc into corners; a polygon or a zone of an open library footprint is edited by the id of the child.",
     args: &[
@@ -123,6 +129,8 @@ pub(super) const SET_VERTICES: CommandDef = CommandDef {
 
 pub(super) const VERTICES: QueryDef = QueryDef {
     name: "board_item.vertices",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Vertices",
     description: "The rows of KiCad's Edit Vertices pane on a zone or a graphic polygon of the board: the corners of                   each outline and then of its holes, as [x, y] in nanometres.",
     args: &[ArgDef::new("id", ArgKind::Id, "The zone or polygon of the board.").required()],
@@ -131,6 +139,8 @@ pub(super) const VERTICES: QueryDef = QueryDef {
 
 pub(super) const EDIT_POINTS: QueryDef = QueryDef {
     name: "board_item.edit_points",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Edit points",
     description: "The handles of KiCad's point editor on a graphic shape, a zone or a tuning pattern of the board: the \
                   points, and the sides, each with its two points and the centre that board_item.move_point moves. An \

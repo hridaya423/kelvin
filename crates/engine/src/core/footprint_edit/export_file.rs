@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/footprint_libraries_utils.cpp (FOOTPRINT_EDIT_FRAME::ExportFootprint: the text that the
 // dialog writes to the chosen file).
 
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use crate::pcb::write_footprint;
@@ -12,6 +13,8 @@ use super::footprint_document;
 
 pub(in super::super) const EXPORT_FILE: QueryDef = QueryDef {
     name: "footprint.export_file",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Export current footprint",
     description: "Returns the file that Export Current Footprint writes for a footprint document: the proposed `file_name` \
                   (the footprint name and the extension kicad_mod) and the `text` of the footprint in the format of a \

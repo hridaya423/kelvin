@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_footprint_checker.cpp (runChecks and the markers it adds, with the
 // severities of the footprint editor's board).
 
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use crate::pcb::design_settings::BoardDesignSettings;
@@ -16,6 +17,8 @@ use super::footprint_document;
 
 pub(in super::super) const CHECK: QueryDef = QueryDef {
     name: "footprint.check",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Footprint checker",
     description: "Runs the footprint editor's checker on a library footprint: courtyard, footprint type, pads, \
                   shorting pads, net ties and clipped silk. Returns each marker with its code, title, severity, detail, \
@@ -51,6 +54,7 @@ fn markers(design: &Design, doc: DocId) -> Vec<Value> {
 
 pub(in super::super) const CHECKER: CommandDef = CommandDef {
     name: "footprint.checker",
+    effects: &[],
     title: "Footprint checker",
     description: "Runs the footprint editor's checker on a library footprint as the Footprint Checker window does. The output                   report has one row for each marker with its severity, its message (title, detail and position in millimetres), its position in nanometres (at) and the ids of its items,                   and the library footprint does not change.",
     args: &[ArgDef::new("document", ArgKind::Text, "The footprint document, as Nickname:Name.").required()],

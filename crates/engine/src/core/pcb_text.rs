@@ -36,6 +36,7 @@ const BORDER: ArgDef = ArgDef::new("border", ArgKind::Bool, "Draw the border of 
 
 pub(super) const ADD_TEXT: CommandDef = CommandDef {
     name: "board.add_text",
+    effects: &[],
     title: "Place a text",
     description: "Places a board text as KiCad's Draw Text tool does after its dialog closes with OK: the text size, \
                   thickness, italic and keep-upright defaults of the layer's class in the board setup, bold when the \
@@ -60,6 +61,7 @@ pub(super) const ADD_TEXT: CommandDef = CommandDef {
 
 pub(super) const ADD_TEXT_BOX: CommandDef = CommandDef {
     name: "board.add_text_box",
+    effects: &[],
     title: "Place a text box",
     description: "Places a text box as KiCad's Draw Text Boxes tool does after its dialog closes with OK: a rectangle                   from one corner to the opposite one, normalized, with the line width of the layer, the text size,                   thickness, italic and keep-upright defaults of the layer's class in the board setup, bold when the                   thickness is nearer to a bold pen than to a normal one, mirrored on a back layer, aligned left and                   top. A cross-reference such as ${R1:VALUE} is stored with the footprint's id, as the dialog stores                   it. Equal corners are refused.",
     args: &[

@@ -2,6 +2,8 @@
 // (eeschema/tools/sch_tool_utils.cpp), and the design block cases of SCH_DRAWING_TOOLS::ImportSheet and
 // SCH_DRAWING_TOOLS::DrawSheet (eeschema/tools/sch_drawing_tools.cpp), which load through core/sch_import.rs.
 
+use crate::core::FileArg;
+use crate::core::Effect;
 use std::collections::BTreeSet;
 
 use crate::design_block::DesignBlock;
@@ -28,6 +30,7 @@ const SHEET: ArgDef = ArgDef::new("sheet", ArgKind::Text, "The sheet path, as su
 
 pub(super) const SAVE_SHEET: CommandDef = CommandDef {
     name: "design_block.save_sheet",
+    effects: &[Effect::StagesFiles],
     title: "Save sheet as design block",
     description: "Saves a schematic sheet as a new design block, as Save Current Sheet as Design Block does: the \
                   sheet's file under the block's name, and the sheet's own fields as the block's default fields. A \
@@ -39,6 +42,7 @@ pub(super) const SAVE_SHEET: CommandDef = CommandDef {
 
 pub(super) const UPDATE_FROM_SHEET: CommandDef = CommandDef {
     name: "design_block.update_from_sheet",
+    effects: &[Effect::StagesFiles],
     title: "Update design block from sheet",
     description: "Replaces the schematic of a design block with a sheet, as Update Design Block from Current Sheet \
                   does; the sheet's fields replace the block's fields of the same name.",
@@ -49,6 +53,7 @@ pub(super) const UPDATE_FROM_SHEET: CommandDef = CommandDef {
 
 pub(super) const PLACE_AS_SHEET: CommandDef = CommandDef {
     name: "design_block.place_as_sheet",
+    effects: &[Effect::StagesFiles],
     title: "Draw sheet from design block",
     description: "Draws a hierarchical sheet whose file is a copy of a design block's schematic, as Draw Sheet from \
                   Design Block does. The sheet takes the block name, made unique among the sheets of the page, and the \
@@ -61,7 +66,7 @@ pub(super) const PLACE_AS_SHEET: CommandDef = CommandDef {
         ArgDef::new("at", ArgKind::Point, "The top left corner in nanometres.").required(),
         ArgDef::new("size", ArgKind::Point, "The width and height in nanometres.").required(),
         ArgDef::new("name", ArgKind::Text, "The sheet name; left out, the block name made unique on the page."),
-        ArgDef::new("file", ArgKind::Text, "The sheet file relative to the document's directory; left out, the block's file name."),
+        ArgDef::new("file", ArgKind::Text, "The sheet file relative to the document's directory; left out, the block's file name.").file(FileArg::Path),
         ArgDef::new("border_color", ArgKind::Text, "The border colour as #rrggbb, #rrggbbaa or default."),
         ArgDef::new("background_color", ArgKind::Text, "The background colour as #rrggbb, #rrggbbaa or default."),
         ArgDef::new("place_as_group", ArgKind::Bool, "Put the sheet in a group linked to the block.").default("true"),

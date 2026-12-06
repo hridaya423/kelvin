@@ -66,6 +66,7 @@ pub fn read_schematic_annotation(file: &ProjectFile) -> Value {
 
 pub const SCHEMATIC_ANNOTATION: CommandDef = CommandDef {
     name: "schematic_annotation.set",
+    effects: &[],
     title: "Set schematic annotation options",
     description: "Sets the annotation options of the schematic, as the Annotation page of Schematic Setup does: the symbol \
                   unit notation (0 A, 1 .A, 2 -A, 3 _A, 4 .1, 5 -1, 6 _1), the order (0 by X position, 1 by Y \

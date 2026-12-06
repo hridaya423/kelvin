@@ -47,3 +47,6 @@ pub use trust::trust;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod policy_tests;

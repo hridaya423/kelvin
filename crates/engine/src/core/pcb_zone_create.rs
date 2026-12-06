@@ -31,6 +31,7 @@ use super::CommandError;
 
 pub(super) const ADD_POLYGON: CommandDef = CommandDef {
     name: "board.add_polygon",
+    effects: &[],
     title: "Draw a graphic polygon",
     description: "Draws a graphic polygon through the corners, as KiCad's Draw Polygon tool commits it: the outline \
                   is closed and simplified (repeated corners and corners on a straight line between their neighbours \
@@ -91,6 +92,7 @@ const CORNERS_DOC: &str = "The corners of the outline in order, [[x, y], ...] in
 
 pub(super) const ADD_ZONE: CommandDef = CommandDef {
     name: "board.add_zone",
+    effects: &[],
     title: "Draw a zone",
     description: "Draws an unfilled zone with the corners as its outline, as KiCad's Draw Filled Zone tool commits it \
                   after its dialog closes with OK: the zone settings are the board setup's zone defaults, the layer \
@@ -109,6 +111,7 @@ pub(super) const ADD_ZONE: CommandDef = CommandDef {
 
 pub(super) const ADD_RULE_AREA: CommandDef = CommandDef {
     name: "board.add_rule_area",
+    effects: &[],
     title: "Draw a rule area",
     description: "Draws a rule area with the corners as its outline, as KiCad's Draw Rule Areas tool commits it \
                   after its dialog closes with OK: the zone defaults of the board setup and the rule area defaults \

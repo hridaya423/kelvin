@@ -18,6 +18,7 @@ use super::pcb_item::BoardItem;
 
 pub(super) const IMPORT_SPECCTRA_SESSION: CommandDef = CommandDef {
     name: "board.import_specctra_session",
+    effects: &[],
     title: "Import Specctra session",
     description: "Imports a routed Specctra session (.ses text) that an autorouter such as Freerouting returned, as \
                   KiCad's File > Import > Specctra Session does: the footprints take the session's positions, sides \

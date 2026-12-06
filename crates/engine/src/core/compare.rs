@@ -1,3 +1,4 @@
+use crate::core::FileArg;
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -24,7 +25,7 @@ pub(super) const PIN_ADD_ARGS: &[ArgDef] = &[
     ArgDef::new("note", ArgKind::Text, "The text of the pin.").required(),
     ArgDef::new("x_mm", ArgKind::Number, "The position to the right, in millimetres of the board or the sheet.").required(),
     ArgDef::new("y_mm", ArgKind::Number, "The position downwards, in millimetres.").required(),
-    ArgDef::new("file", ArgKind::Text, "The board or schematic sheet file, relative to the project directory. Default: the board."),
+    ArgDef::new("file", ArgKind::Text, "The board or schematic sheet file, relative to the project directory. Default: the board.").file(FileArg::Path),
     ArgDef::new("author", ArgKind::Text, "Who places the pin. Default: user.name of the Git configuration."),
 ];
 

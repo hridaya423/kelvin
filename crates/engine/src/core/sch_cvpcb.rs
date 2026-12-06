@@ -3,6 +3,8 @@
 // cvpcb_association_tool.cpp, readwrite_dlgs.cpp: guessNickname and the legacy conversion of readNetListAndFpFiles)
 // over the netlist that eeschema sends to cvpcb (SCH_EDIT_FRAME::sendNetlistToCvpcb).
 
+use crate::core::FileArg;
+use crate::core::ReadScope;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -34,6 +36,7 @@ use super::{CommandError, Engine};
 
 pub(super) const SYMBOL_ASSIGN_FOOTPRINTS: CommandDef = CommandDef {
     name: "symbol.assign_footprints",
+    effects: &[],
     title: "Assign footprints",
     description: "Sets the footprint field of the symbols that have each reference, on every unit and every sheet path, \
                   as KiCad's footprint assignment tool does when it saves to the schematic. The footprint is \
@@ -52,6 +55,7 @@ pub(super) const SYMBOL_ASSIGN_FOOTPRINTS: CommandDef = CommandDef {
 
 pub(super) const SYMBOL_AUTO_ASSIGN_FOOTPRINTS: CommandDef = CommandDef {
     name: "symbol.auto_assign_footprints",
+    effects: &[],
     title: "Assign footprints automatically",
     description: "Gives each symbol that has no footprint the footprint that the footprint association files (.equ) of \
                   the project name for its value, as the footprint assignment tool's automatic association does: a \
@@ -62,19 +66,20 @@ pub(super) const SYMBOL_AUTO_ASSIGN_FOOTPRINTS: CommandDef = CommandDef {
         "equivalence_files",
         ArgKind::Json,
         "A list of .equ file names to use in place of the project's list.",
-    )],
+    ).file(FileArg::Reads)],
     kicad_actions: &["cvpcb.Association.AutoAssociate"],
     run: symbol_auto_assign_footprints,
 };
 
 pub(super) const SYMBOL_IMPORT_FOOTPRINT_ASSIGNMENTS: CommandDef = CommandDef {
     name: "symbol.import_footprint_assignments",
+    effects: &[],
     title: "Import footprint assignments",
     description: "Reads a symbol footprint link file (.cmp), as written by the board editor, and sets the footprint \
                   field of the symbols that each BeginCmp block names by Reference, to its IdModule. The visibility \
                   argument keeps, shows, or hides the footprint fields.",
     args: &[
-        ArgDef::new("file", ArgKind::Text, "The .cmp file; a relative name is relative to the project folder.").required(),
+        ArgDef::new("file", ArgKind::Text, "The .cmp file; a relative name is relative to the project folder.").file(FileArg::Path).required(),
         ArgDef::new("visibility", ArgKind::Text, "What to do with the visibility of the footprint fields.")
             .values(&["keep", "show", "hide"])
             .default("\"keep\""),
@@ -85,6 +90,7 @@ pub(super) const SYMBOL_IMPORT_FOOTPRINT_ASSIGNMENTS: CommandDef = CommandDef {
 
 pub(super) const SYMBOL_CONVERT_LEGACY_FOOTPRINTS: CommandDef = CommandDef {
     name: "symbol.convert_legacy_footprints",
+    effects: &[],
     title: "Convert legacy footprint assignments",
     description: "Converts the footprint assignments that have no library nickname, as the footprint assignment tool \
                   asks when it opens. With convert (KiCad's Yes), each such footprint gets the nickname of the one \
@@ -98,9 +104,10 @@ pub(super) const SYMBOL_CONVERT_LEGACY_FOOTPRINTS: CommandDef = CommandDef {
 
 pub(super) const FOOTPRINT_SET_EQUIVALENCE_FILES: CommandDef = CommandDef {
     name: "footprint.set_equivalence_files",
+    effects: &[],
     title: "Set footprint equivalence files",
     description: "Replaces the project's list of footprint association files (.equ), as the Footprint association files                   dialog of the footprint assignment tool does. footprint.auto_associate and                   symbol.auto_assign_footprints read the list.",
-    args: &[ArgDef::new("files", ArgKind::Texts, "The .equ file names in search order; empty clears the list.").required()],
+    args: &[ArgDef::new("files", ArgKind::Texts, "The .equ file names in search order; empty clears the list.").file(FileArg::Reads).required()],
     kicad_actions: &[],
     run: footprint_set_equivalence_files,
 };
@@ -115,6 +122,8 @@ fn footprint_set_equivalence_files(commit: &mut Commit, args: &Args) -> Result<(
 
 pub(super) const FOOTPRINT_LEGACY: QueryDef = QueryDef {
     name: "footprint.legacy",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Legacy footprint assignments",
     description: "The components whose footprint has no library nickname, each with the footprint that the conversion \
                   would give, or the problem: \"not found\" in any library or found in \"multiple\" libraries. The \
@@ -125,6 +134,8 @@ pub(super) const FOOTPRINT_LEGACY: QueryDef = QueryDef {
 
 pub(super) const FOOTPRINT_ASSIGNMENTS: QueryDef = QueryDef {
     name: "footprint.assignments",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Footprint assignment list",
     description: "The components of the footprint assignment tool: one for each reference, sorted by reference as the \
                   tool sorts them, with value, assigned footprint, library part, footprint filters of the library \
@@ -136,6 +147,8 @@ pub(super) const FOOTPRINT_ASSIGNMENTS: QueryDef = QueryDef {
 
 pub(super) const FOOTPRINT_CANDIDATES: QueryDef = QueryDef {
     name: "footprint.candidates",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Footprint candidates",
     description: "The footprint list of the assignment tool for one component, as its filters narrow it: by the footprint \
                   filters of the symbol, by pin count, by library, and by a search text. Lists in the order of the \
@@ -155,10 +168,12 @@ pub(super) const FOOTPRINT_CANDIDATES: QueryDef = QueryDef {
 
 pub(super) const FOOTPRINT_AUTO_ASSOCIATE: QueryDef = QueryDef {
     name: "footprint.auto_associate",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Automatic footprint association",
     description: "What symbol.auto_assign_footprints would assign: the footprint for each component without one, the \
                   number of equivalences found, and the messages of the tool.",
-    args: &[ArgDef::new("equivalence_files", ArgKind::Json, "A list of .equ file names to use in place of the project's list.")],
+    args: &[ArgDef::new("equivalence_files", ArgKind::Json, "A list of .equ file names to use in place of the project's list.").file(FileArg::Reads)],
     run: footprint_auto_associate,
 };
 

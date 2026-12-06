@@ -1,3 +1,4 @@
+use crate::core::ReadScope;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{Value, json};
@@ -25,6 +26,8 @@ const BESIDE_BOARD: i32 = 10_000_000;
 
 pub(super) const CIRCUIT_COPY: QueryDef = QueryDef {
     name: "circuit.copy",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "Copy a circuit with its layout",
     description: "Copies schematic items of one sheet together with the board layout of their symbols, for circuit.paste \
                   in another project. The board part holds the footprints of the copied symbols and each connected \
@@ -40,6 +43,7 @@ pub(super) const CIRCUIT_COPY: QueryDef = QueryDef {
 
 pub(super) const CIRCUIT_PASTE: CommandDef = CommandDef {
     name: "circuit.paste",
+    effects: &[],
     title: "Paste a circuit with its layout",
     description: "Pastes what circuit.copy returned into this project as one step: the schematic items onto a sheet with \
                   new unique references, the footprints at the same places relative to each other and linked to the new \

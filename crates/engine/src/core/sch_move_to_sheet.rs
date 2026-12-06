@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_move_tool.cpp (isGraphicItemForDrop, refreshSelectionTraits, findTargetSheet, dropWouldRecurse, moveSelectionToSheet).
 
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use crate::geom::V2;
@@ -27,6 +28,8 @@ const OVERLAP_STEP_MILS: f64 = 50.0;
 
 pub(super) const SHEET_DROP_TARGET: QueryDef = QueryDef {
     name: "sheet.drop_target",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Sheet under a moved selection",
     description: "Returns the sheet that a move of schematic items drops them into, as KiCad's move tool finds it for the \
                   moved items at the given cursor position: the sheet whose body holds the cursor, else the first sheet \
@@ -46,6 +49,7 @@ pub(super) const SHEET_DROP_TARGET: QueryDef = QueryDef {
 
 pub(super) const ITEM_MOVE_TO_SHEET: CommandDef = CommandDef {
     name: "item.move_to_sheet",
+    effects: &[],
     title: "Move items into a sheet",
     description: "Moves schematic items onto the schematic of a sheet, as KiCad's move tool does when items are dropped on a \
                   sheet: the items first move by the given delta, then they leave the sheet, and they join the sheet's \

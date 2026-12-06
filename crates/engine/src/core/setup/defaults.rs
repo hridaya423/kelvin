@@ -157,6 +157,7 @@ pub fn check_layer_class(label: &str, line: i64, text: Option<(i64, i64, i64)>, 
 
 pub const DEFAULTS: CommandDef = CommandDef {
     name: "board_defaults.set",
+    effects: &[],
     title: "Set board defaults",
     description: "Sets the default properties of new graphics, text and dimensions, as the Defaults page of Board \
                   Setup does. Per layer class (silk, copper, fab, other) the line width, text width (text_size_h), \

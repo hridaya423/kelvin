@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/widgets/search_handlers.cpp (FOOTPRINT_SEARCH_HANDLER, ZONE_SEARCH_HANDLER, NETS_SEARCH_HANDLER, TEXT_SEARCH_HANDLER, GROUP_SEARCH_HANDLER, RATSNEST_SEARCH_HANDLER, DRILL_SEARCH_HANDLER: Search and getResultCell) as the query board.search.
 
+use crate::core::ReadScope;
 use std::collections::BTreeSet;
 
 use serde_json::{Value as Json, json};
@@ -26,6 +27,8 @@ use super::{CommandError, Engine};
 
 pub(super) const SEARCH: QueryDef = QueryDef {
     name: "board.search",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Search pane",
     description: "Returns one tab of the search pane of the board editor: the column names and one row for each hit. The \
                   tab is footprints, zones, nets, text, groups, ratsnest (the nets with unrouted connections) or drills (one row for each kind of hole, with its count). The query matches as the pane does (a substring, a wildcard \

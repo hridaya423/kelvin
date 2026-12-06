@@ -1,3 +1,4 @@
+use crate::core::ReadScope;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -130,6 +131,8 @@ const ERC_CODE: ArgDef = ArgDef::new("code", ArgKind::Text, "The test, by its ke
 
 pub(super) const DRC_MARKERS: QueryDef = QueryDef {
     name: "drc.markers",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Run DRC",
     description: "Runs the design rules check of the board as the DRC window runs it, with the zones as they are \
                   filled, and returns the window's lists. Each page (violations, unconnected items, schematic parity) \
@@ -143,6 +146,8 @@ pub(super) const DRC_MARKERS: QueryDef = QueryDef {
 
 pub(super) const DRC_REPORT: QueryDef = QueryDef {
     name: "drc.report",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "DRC report",
     description: "Runs the design rules check and returns the report file that Save of the DRC window writes, in the \
                   text or JSON format of kicad-cli pcb drc, with the markers that the severity filter shows.",
@@ -152,6 +157,8 @@ pub(super) const DRC_REPORT: QueryDef = QueryDef {
 
 pub(super) const ERC_MARKERS: QueryDef = QueryDef {
     name: "erc.markers",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Run ERC",
     description: "Runs the electrical rules check of the schematic as the ERC window runs it, with the annotation \
                   check, and returns the window's lists: the violations that the severity filter shows, errors before \
@@ -164,6 +171,8 @@ pub(super) const ERC_MARKERS: QueryDef = QueryDef {
 
 pub(super) const ERC_REPORT: QueryDef = QueryDef {
     name: "erc.report",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "ERC report",
     description: "Runs the electrical rules check and returns the report file that Save of the ERC window writes, in \
                   the text or JSON format of kicad-cli sch erc, with the markers that the severity filter shows.",
@@ -173,6 +182,7 @@ pub(super) const ERC_REPORT: QueryDef = QueryDef {
 
 pub(super) const DRC_EXCLUDE: CommandDef = CommandDef {
     name: "drc.exclude",
+    effects: &[],
     title: "Exclude DRC violation",
     description: "Excludes a DRC marker, with a comment, as Exclude this violation of the DRC window does. The \
                   exclusion lives in the project file.",
@@ -183,6 +193,7 @@ pub(super) const DRC_EXCLUDE: CommandDef = CommandDef {
 
 pub(super) const DRC_INCLUDE: CommandDef = CommandDef {
     name: "drc.include",
+    effects: &[],
     title: "Remove DRC exclusion",
     description: "Removes the exclusion of a DRC marker and its comment, as Remove exclusion of the DRC window does.",
     args: &[MARKER],
@@ -192,6 +203,7 @@ pub(super) const DRC_INCLUDE: CommandDef = CommandDef {
 
 pub(super) const DRC_SET_SEVERITY: CommandDef = CommandDef {
     name: "drc.set_severity",
+    effects: &[],
     title: "Change DRC severity",
     description: "Sets the severity of a design rules test: error, warning, or ignore, which moves it to the ignored \
                   tests. The severities live in the project file.",
@@ -202,6 +214,7 @@ pub(super) const DRC_SET_SEVERITY: CommandDef = CommandDef {
 
 pub(super) const ERC_EXCLUDE: CommandDef = CommandDef {
     name: "erc.exclude",
+    effects: &[],
     title: "Exclude ERC violation",
     description: "Excludes an ERC marker, with a comment, as Exclude this violation of the ERC window does. The \
                   exclusion lives in the project file.",
@@ -212,6 +225,7 @@ pub(super) const ERC_EXCLUDE: CommandDef = CommandDef {
 
 pub(super) const ERC_INCLUDE: CommandDef = CommandDef {
     name: "erc.include",
+    effects: &[],
     title: "Remove ERC exclusion",
     description: "Removes the exclusion of an ERC marker and its comment, as Remove exclusion of the ERC window does.",
     args: &[MARKER],
@@ -221,6 +235,7 @@ pub(super) const ERC_INCLUDE: CommandDef = CommandDef {
 
 pub(super) const ERC_SET_SEVERITY: CommandDef = CommandDef {
     name: "erc.set_severity",
+    effects: &[],
     title: "Change ERC severity",
     description: "Sets the severity of an electrical rules test: error, warning, or ignore, which moves it to the \
                   ignored tests. The severities live in the project file.",

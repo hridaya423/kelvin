@@ -22,6 +22,7 @@ const FIELDS: ArgDef = ArgDef::new("fields", ArgKind::Json, "Field names of the 
 
 pub(in crate::core) const LIB_ITEM_MOVE: CommandDef = CommandDef {
     name: "lib_item.move",
+    effects: &[],
     title: "Move symbol items",
     description: "Moves draw items and fields of a library symbol by an offset in nanometres, a multiple of 100 nm.",
     args: &[
@@ -38,6 +39,7 @@ pub(in crate::core) const LIB_ITEM_MOVE: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_ITEM_ROTATE: CommandDef = CommandDef {
     name: "lib_item.rotate",
+    effects: &[],
     title: "Rotate symbol items",
     description: "Turns draw items and fields of a library symbol by 90 degrees, as the symbol editor's rotate does: \
                   one item about its own position, several about the half-grid point nearest their centre.",
@@ -54,6 +56,7 @@ pub(in crate::core) const LIB_ITEM_ROTATE: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_ITEM_MIRROR: CommandDef = CommandDef {
     name: "lib_item.mirror",
+    effects: &[],
     title: "Mirror symbol items",
     description: "Mirrors draw items and fields of a library symbol, as the symbol editor's mirror does: one item \
                   about its own position (a single field only changes its justification), several about the half-grid \
@@ -73,6 +76,7 @@ pub(in crate::core) const LIB_ITEM_MIRROR: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_ITEM_SWAP: CommandDef = CommandDef {
     name: "lib_item.swap",
+    effects: &[],
     title: "Swap symbol items",
     description: "Swaps the positions of consecutive pairs of draw items in the given order; two pins also swap their \
                   orientations.",
@@ -83,6 +87,7 @@ pub(in crate::core) const LIB_ITEM_SWAP: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_ITEM_DELETE: CommandDef = CommandDef {
     name: "lib_item.delete",
+    effects: &[],
     title: "Delete symbol items",
     description: "Deletes draw items of a library symbol. With synchronized pins, a deleted pin takes with it one pin \
                   of each other unit at the same place with the same body style, type, and name. A named field is \
@@ -100,6 +105,7 @@ pub(in crate::core) const LIB_ITEM_DELETE: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_SYMBOL_MOVE_ANCHOR: CommandDef = CommandDef {
     name: "lib_symbol.move_anchor",
+    effects: &[],
     title: "Move symbol anchor",
     description: "Moves the anchor of a library symbol to a point: every field and draw item moves by the opposite \
                   offset, as Move Symbol Anchor does.",
@@ -110,6 +116,7 @@ pub(in crate::core) const LIB_SYMBOL_MOVE_ANCHOR: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_PIN_PUSH: CommandDef = CommandDef {
     name: "lib_pin.push",
+    effects: &[],
     title: "Push pin properties",
     description: "Copies one property of a pin to every other pin of the symbol: the length (to pins common to all body \
                   styles or of the given body style), the name size, or the number size.",

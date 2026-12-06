@@ -41,6 +41,7 @@ macro_rules! dialog_args {
 
 pub(super) const ADD_BARCODE: CommandDef = CommandDef {
     name: "board.add_barcode",
+    effects: &[],
     title: "Place a barcode",
     description: "Places a barcode as KiCad's Draw Barcode tool does when its dialog closes with OK: a 40 mm QR code \
                   with error correction level L and the text size of the layer's class in the board setup, then the \
@@ -57,6 +58,7 @@ pub(super) const ADD_BARCODE: CommandDef = CommandDef {
 
 pub(super) const EDIT_BARCODE: CommandDef = CommandDef {
     name: "board.edit_barcode",
+    effects: &[],
     title: "Edit a barcode",
     description: "Sets the fields of the Barcode Properties dialog that the arguments name, as KiCad does when the \
                   dialog closes with OK. A field that is not named keeps its value. KiCad refuses a text that the \

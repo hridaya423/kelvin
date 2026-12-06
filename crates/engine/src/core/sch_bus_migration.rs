@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_migrate_buses.cpp (loadGraphData, getProposedLabels with the range of the real vectors, onAcceptClicked), CONNECTION_GRAPH::GetBusesNeedingMigration and CONNECTION_SUBGRAPH::GetVectorBusLabels (eeschema/connection_graph.cpp).
 
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use crate::kiid::Kiid;
@@ -20,6 +21,8 @@ use super::{CommandError, Engine};
 
 pub(super) const BUS_MIGRATIONS: QueryDef = QueryDef {
     name: "schematic.bus_migrations",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Buses that need migration",
     description: "Returns the buses of the schematic that KiCad's Migrate Buses dialog lists: each bus whose driver is a \
                   bus and that carries more than one vector bus label with different shown texts, as the schematics \
@@ -34,6 +37,7 @@ pub(super) const BUS_MIGRATIONS: QueryDef = QueryDef {
 
 pub(super) const BUS_MIGRATION_APPLY: CommandDef = CommandDef {
     name: "bus_migration.apply",
+    effects: &[],
     title: "Accept a bus migration",
     description: "Sets the text of every given label of one migrated bus to the accepted name, as the Accept Name \
                   button of KiCad's Migrate Buses dialog does.",

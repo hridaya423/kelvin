@@ -11,6 +11,7 @@ use super::CommandError;
 
 pub(super) const SET_ZONE_PRIORITIES: CommandDef = CommandDef {
     name: "zone.set_priorities",
+    effects: &[],
     title: "Set zone priorities",
     description: "Sets the priority of copper zones in one step, as the zone manager of KiCad does when it closes with OK. \
                   Rule areas and teardrop zones are not in its list, so they are refused. A zone with the higher number is filled first \

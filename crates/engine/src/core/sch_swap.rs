@@ -18,6 +18,7 @@ use super::{CommandError, sch_item};
 
 pub(super) const ITEM_SWAP: CommandDef = CommandDef {
     name: "item.swap",
+    effects: &[],
     title: "Swap item positions",
     description: "Swaps the positions of schematic items as KiCad's swap does, pair by pair in the given order, so \
                   that each item takes the position of the next one and the last takes the first one's. Two labels \

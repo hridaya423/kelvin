@@ -16,6 +16,7 @@ use super::{Drag, ENDPOINT, Kind, Mode, Node, SELECTED, STARTPOINT};
 
 pub(in super::super) const ITEM_ALIGN_TO_GRID: CommandDef = CommandDef {
     name: "item.align_to_grid",
+    effects: &[],
     title: "Align items to grid",
     description: "Moves schematic items onto the grid of the selection (the largest grid of its items: 50 mils for \
                   connectable items, wires and graphics, 10 mils for texts) as KiCad's Align Items to Grid does: each \

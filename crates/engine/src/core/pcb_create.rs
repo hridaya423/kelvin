@@ -24,6 +24,7 @@ use super::CommandError;
 
 pub(super) const PLACE_FOOTPRINT: CommandDef = CommandDef {
     name: "board.place_footprint",
+    effects: &[],
     title: "Place a footprint",
     description: "Places a footprint from a library of the footprint library tables, as KiCad's Place Footprint does: \
                   new ids for the footprint and everything in it, no nets, on the front side, at orientation 0, at the \

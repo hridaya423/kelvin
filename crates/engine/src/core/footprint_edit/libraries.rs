@@ -2,6 +2,8 @@
 // pcbnew/tools/pcb_control.cpp (PCB_CONTROL::DdAddLibrary): a footprint library is a .pretty folder with a row in the
 // project's or the user's footprint library table.
 
+use crate::core::FileArg;
+use crate::core::Effect;
 use std::path::{Path, PathBuf};
 
 use crate::design_block::FileOp;
@@ -18,6 +20,7 @@ const PRETTY: &str = "pretty";
 
 pub(in super::super) const LIBRARY_ADD: CommandDef = CommandDef {
     name: "footprint_library.add",
+    effects: &[Effect::StagesFiles],
     title: "Add footprint library",
     description: "Adds an existing .pretty folder to the project's or the user's footprint library table, as KiCad's \
                   Add Library does in the footprint editor and as a folder dropped on the footprint editor does (the \
@@ -25,7 +28,7 @@ pub(in super::super) const LIBRARY_ADD: CommandDef = CommandDef {
                   keeps its full name. A nickname that a library has already is refused. The table row is written at \
                   once and undo leaves it.",
     args: &[
-        ArgDef::new("path", ArgKind::Text, "The library folder, absolute or relative to the project directory.").required(),
+        ArgDef::new("path", ArgKind::Text, "The library folder, absolute or relative to the project directory.").file(FileArg::Path).required(),
         ArgDef::new("table", ArgKind::Text, "The table that gets the row.").default("\"project\"").values(&["project", "global"]),
     ],
     kicad_actions: &["common.Control.addLibrary", "common.Control.ddaddLibrary"],
@@ -34,13 +37,14 @@ pub(in super::super) const LIBRARY_ADD: CommandDef = CommandDef {
 
 pub(in super::super) const LIBRARY_CREATE: CommandDef = CommandDef {
     name: "footprint_library.create",
+    effects: &[Effect::StagesFiles],
     title: "New footprint library",
     description: "Creates an empty .pretty folder and adds it to the project's or the user's footprint library table, as \
                   KiCad's New Library does in the footprint editor. A folder that exists is refused unless overwrite is \
                   set, which empties it first (the Overwrite button of KiCad's question). The folder and the table row \
                   are written at once and undo leaves them.",
     args: &[
-        ArgDef::new("path", ArgKind::Text, "The new folder, absolute or relative to the project directory; .pretty is added when missing.").required(),
+        ArgDef::new("path", ArgKind::Text, "The new folder, absolute or relative to the project directory; .pretty is added when missing.").file(FileArg::Path).required(),
         ArgDef::new("table", ArgKind::Text, "The table that gets the row.").default("\"project\"").values(&["project", "global"]),
         ArgDef::new("overwrite", ArgKind::Bool, "Replaces a folder that exists.").default("false"),
     ],

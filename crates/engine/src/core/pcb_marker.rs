@@ -13,6 +13,7 @@ use super::CommandError;
 
 pub const INJECT_MARKER: CommandDef = CommandDef {
     name: "board.inject_marker",
+    effects: &[],
     title: "Put a generic DRC marker on the board",
     description: "Adds a marker with the generic DRC error or the generic DRC warning, a message, the ids of the items that it names and a position in nanometres.                   The output holds the id of the marker.",
     args: &[

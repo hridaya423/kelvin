@@ -92,6 +92,7 @@ pub(super) const ARGS: &[ArgDef] = &[
 
 pub(super) const SET_PAD_PROPERTIES: CommandDef = CommandDef {
     name: "board.set_pad_properties",
+    effects: &[],
     title: "Set pad properties",
     description: "Sets the properties of one pad of the board, or the shared values of several pads, in one step, as KiCad's Pad \
                   Properties dialog does for a pad with the normal padstack: the pad type and number, the net, the position and \

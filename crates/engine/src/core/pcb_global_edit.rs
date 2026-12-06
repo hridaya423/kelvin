@@ -28,6 +28,7 @@ const SCOPE: &str = "Visit these items, as the Scope check boxes of the dialog."
 
 pub(super) const EDIT_TEXT_AND_GRAPHICS: CommandDef = CommandDef {
     name: "board.edit_text_and_graphics",
+    effects: &[],
     title: "Edit text and graphic properties",
     description: "Edits the text and graphic items of the board in one step, as KiCad's Edit Text and Graphic Properties dialog does. \
                   The scope arguments choose the kinds of item, the filter arguments narrow them (a layer, a wildcard pattern for the \

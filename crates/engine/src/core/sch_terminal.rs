@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_screen.cpp SCH_SCREEN::IsTerminalPoint: the point where the wire, bus and line
 // tools end a segment chain when the user clicks it.
 
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use crate::sch::bounding_box::junction_radius;
@@ -16,6 +17,8 @@ use super::{CommandError, Engine};
 
 pub(super) const TERMINAL_POINT: QueryDef = QueryDef {
     name: "terminal.point",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Test a terminal point",
     description: "Whether a point of a schematic document ends a wire, bus or graphic line that the tool draws to it: \
                   a wire ends at a bus entry, junction, pin, wire, label or sheet pin, a bus at a bus, sheet pin or \

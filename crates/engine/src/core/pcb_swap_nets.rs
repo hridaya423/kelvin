@@ -26,6 +26,7 @@ pub(super) const RENETS_CONNECTED: [&str; 2] = [SWAP_PAD_NETS.name, SWAP_GATE_NE
 
 pub(super) const SWAP_PAD_NETS: CommandDef = CommandDef {
     name: "board.swap_pad_nets",
+    effects: &[],
     title: "Swap pad nets",
     description: "Swaps the nets of two or more pads in a cycle, as KiCad's Swap Pad Nets does: each pad takes the net \
                   of the next pad in the list, and the last pad the net of the first. The tracks, arcs, vias and pads \
@@ -41,6 +42,7 @@ pub(super) const SWAP_PAD_NETS: CommandDef = CommandDef {
 
 pub(super) const SWAP_GATE_NETS: CommandDef = CommandDef {
     name: "board.swap_gate_nets",
+    effects: &[],
     title: "Swap gate nets",
     description: "Swaps the nets of the gates (units) of one footprint, as KiCad's Swap Gate Nets does. The pads name \
                   the gates, in the order of the cycle: each pin of a gate takes the net of the same pin of the next \

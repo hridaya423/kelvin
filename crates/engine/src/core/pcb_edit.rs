@@ -32,6 +32,7 @@ const DIRECTIONS: &[&str] = &["left_right", "top_bottom"];
 
 pub(super) const ITEM_ROTATE: CommandDef = CommandDef {
     name: "board_item.rotate",
+    effects: &[],
     title: "Rotate items",
     description: "Rotates board items about a point; a positive angle turns counterclockwise on screen. Rotating a group \
                   or a generator rotates its members. Without a center, one item turns about its position (a rectangle, \
@@ -48,6 +49,7 @@ pub(super) const ITEM_ROTATE: CommandDef = CommandDef {
 
 pub(super) const ITEM_FLIP: CommandDef = CommandDef {
     name: "board_item.flip",
+    effects: &[],
     title: "Change side",
     description: "Flips board items to the other side of the board: each layer becomes its pair, text is mirrored, and \
                   a footprint flips with all its children. Without a center, one item flips about its position (a \
@@ -63,6 +65,7 @@ pub(super) const ITEM_FLIP: CommandDef = CommandDef {
 
 pub(super) const ITEM_MIRROR: CommandDef = CommandDef {
     name: "board_item.mirror",
+    effects: &[],
     title: "Mirror items",
     description: "Mirrors board items on their own layers. Footprints, targets, barcodes and dimensions stay, as do \
                   groups that hold a footprint, a pad or a target, as in KiCad. left_right mirrors x about a vertical \
@@ -79,6 +82,7 @@ pub(super) const ITEM_MIRROR: CommandDef = CommandDef {
 
 pub(super) const ITEM_DUPLICATE: CommandDef = CommandDef {
     name: "board_item.duplicate",
+    effects: &[],
     title: "Duplicate items",
     description: "Duplicates board items with new uuids and moves the copies by an offset, as KiCad's duplicate does \
                   before its move: a footprint keeps its reference and its children get new uuids, a group or a \
@@ -400,6 +404,7 @@ fn item_duplicate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
 
 pub(super) const MOVE_EXACT: CommandDef = CommandDef {
     name: "board_item.move_exact",
+    effects: &[],
     title: "Move exactly",
     description: "Moves board items by an offset, then turns each, as KiCad's Move Exactly dialog does: about its own \
                   position, about the centre of the items' boxes after the move, or about the board's auxiliary \

@@ -34,6 +34,7 @@ use super::{CommandError, sch_create, sch_item, sch_wire};
 
 pub(super) const ITEM_ROTATE: CommandDef = CommandDef {
     name: "item.rotate",
+    effects: &[],
     title: "Rotate items",
     description: "Rotates schematic items by 90 degrees as KiCad's rotate does: one symbol, wire, or junction turns \
                   about its anchor, one text or label turns in place, one sheet pin moves around its sheet, and any \
@@ -51,6 +52,7 @@ pub(super) const ITEM_ROTATE: CommandDef = CommandDef {
 
 pub(super) const ITEM_MIRROR: CommandDef = CommandDef {
     name: "item.mirror",
+    effects: &[],
     title: "Mirror items",
     description: "Mirrors schematic items as KiCad's mirror does: one symbol gets the mirrored orientation in place, \
                   one text or label flips its justification, one sheet pin moves to the other side of its sheet, one \
@@ -70,6 +72,7 @@ pub(super) const ITEM_MIRROR: CommandDef = CommandDef {
 
 pub(super) const ITEM_AUTOPLACE_FIELDS: CommandDef = CommandDef {
     name: "item.autoplace_fields",
+    effects: &[],
     title: "Autoplace fields",
     description: "Places the fields of symbols, sheets, and labels again, as KiCad's Autoplace Fields command (key O)                   does. A symbol's fields go to the side of its body that collides with no item of the sheet and stays                   inside the drawing sheet's border, else to the side with the fewest pins, and fit between horizontal                   wires; a sheet's name goes above it and its file name below; a label's fields go along it. A sheet                   pin stands for its sheet. Other items are ignored. The fields stay autoplaced after later edits.",
     args: &[

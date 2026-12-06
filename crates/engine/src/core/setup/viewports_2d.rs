@@ -13,6 +13,7 @@ pub const PATH: &str = "board.viewports";
 
 pub const VIEWPORTS_2D: CommandDef = CommandDef {
     name: "viewports_2d.set",
+    effects: &[],
     title: "Set the board viewports",
     description: "Replaces the project's saved view locations of the PCB editor, as the Viewports choice of the appearance panel \
                   does with Save viewport and Delete viewport. `viewports` is a list of objects with a `name` and the rectangle of the \

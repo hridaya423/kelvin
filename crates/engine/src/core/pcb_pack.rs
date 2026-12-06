@@ -24,6 +24,7 @@ use super::CommandError;
 
 pub(super) const PACK_FOOTPRINTS: CommandDef = CommandDef {
     name: "board_item.pack_footprints",
+    effects: &[],
     title: "Pack footprints",
     description: "Packs footprints together, as KiCad's Pack and Move Footprints does: footprints of one size are laid \
                   out in rows or columns in reference order, the blocks are packed tightly from the top-left corner of \

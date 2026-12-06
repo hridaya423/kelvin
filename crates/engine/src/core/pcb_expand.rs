@@ -2,6 +2,7 @@
 // selectAllConnectedShapes, select, unselect), pcbnew/collectors.cpp (GENERAL_COLLECTOR::Inspect for PCB_SHAPE_T) and
 // pcbnew/connectivity/connectivity_data.cpp (GetConnectedItems with EXCLUDE_ZONES and IGNORE_NETS).
 
+use crate::core::ReadScope;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use serde_json::{Value as Json, json};
@@ -26,6 +27,8 @@ use super::{CommandError, Engine};
 
 pub(super) const EXPAND_CONNECTION: QueryDef = QueryDef {
     name: "board.expand_connection",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Expand a connection",
     description: "Returns the selection after KiCad's Select/Expand Connection on a selection of board items: the \
                   tracks, arcs, vias and copper shapes that the selection's tracks, vias, pads, footprints and tuning \

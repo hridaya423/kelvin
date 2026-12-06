@@ -26,6 +26,7 @@ mod x3d;
 #[cfg(test)]
 mod x3d_tests;
 
+use crate::core::ReadScope;
 use std::path::Path;
 
 use serde_json::{json, Value};
@@ -115,6 +116,8 @@ fn board_model3d(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
 
 pub const BOARD_MODEL3D: QueryDef = QueryDef {
     name: "board.model3d",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Board 3D scene",
     description: "Returns the board in 3D as `pcb export vrml` builds it: for the board body, each copper, paste, \
                   solder mask and silkscreen layer, and the plated holes, the shapes with their material and their \

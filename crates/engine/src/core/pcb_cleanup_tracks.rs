@@ -30,6 +30,7 @@ use super::CommandError;
 
 pub(super) const CLEANUP_TRACKS_AND_VIAS: CommandDef = CommandDef {
     name: "board.cleanup_tracks_and_vias",
+    effects: &[],
     title: "Cleanup tracks and vias",
     description: "Cleans up the tracks and vias of the board as KiCad's Cleanup Tracks and Vias dialog does. remove_shorting removes \
                   tracks and vias that touch a pad or track of another net, and zero-length tracks; redundant_vias removes vias that \

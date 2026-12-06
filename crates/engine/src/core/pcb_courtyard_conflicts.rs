@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_interactive_courtyard_clearance.cpp (Init, Run and UpdateConflicts as one query: the conflicts of footprints that move by an offset).
 
+use crate::core::ReadScope;
 use std::sync::Mutex;
 use std::time::SystemTime;
 
@@ -31,6 +32,8 @@ use super::Engine;
 
 pub(super) const COURTYARD_CONFLICTS: QueryDef = QueryDef {
     name: "pcb.courtyard_conflicts",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Courtyard conflicts of moving footprints",
     description: "Lists the footprints and keepout areas whose courtyards collide with the courtyards, or the pad holes, of \
                   the given footprints after they move by an offset, as the move and drag tools show them while a footprint \

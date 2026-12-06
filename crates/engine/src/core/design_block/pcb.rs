@@ -2,6 +2,7 @@
 // pcbnew/tools/pcb_control.cpp (AppendDesignBlock, AppendBoard, placeBoardItems), with the uuid reset of an appending
 // read (PCB_IO_KICAD_SEXPR_PARSER::CurStrToKIID with m_appendToExisting).
 
+use crate::core::Effect;
 use std::collections::{BTreeSet, HashMap};
 
 use crate::design_block::DesignBlock;
@@ -26,6 +27,7 @@ use super::{
 
 pub(super) const SAVE_BOARD: CommandDef = CommandDef {
     name: "design_block.save_board",
+    effects: &[Effect::StagesFiles],
     title: "Save board as design block",
     description: "Saves the whole board as a new design block, as Save Board as Design Block does: the board file as a \
                   save writes it, under the block's name, which defaults to the board's file name.",
@@ -36,6 +38,7 @@ pub(super) const SAVE_BOARD: CommandDef = CommandDef {
 
 pub(super) const UPDATE_FROM_BOARD: CommandDef = CommandDef {
     name: "design_block.update_from_board",
+    effects: &[Effect::StagesFiles],
     title: "Update design block from board",
     description: "Replaces the layout of a design block with the whole board, as Update Design Block from Board does.",
     args: &[BLOCK, OVERWRITE],

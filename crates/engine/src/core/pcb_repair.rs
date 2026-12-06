@@ -19,6 +19,7 @@ use crate::pcb::track::BoardTrack;
 
 pub(super) const REPAIR_BOARD: CommandDef = CommandDef {
     name: "board.repair_board",
+    effects: &[],
     title: "Repair board",
     description: "Replaces the ids of items that share an id with another item, as Repair Board does. Footprints claim their ids first, \
                   then pads, then tracks and vias, then the reference and value of each footprint with its drawings, zones and groups, \
@@ -32,6 +33,7 @@ pub(super) const REPAIR_BOARD: CommandDef = CommandDef {
 
 pub(super) const REPAIR_FOOTPRINT: CommandDef = CommandDef {
     name: "footprint.repair_footprint",
+    effects: &[],
     title: "Repair footprint",
     description: "Replaces the ids of the items of a footprint document that share an id, as Repair Footprint does: the footprint                   claims its id first, then the pads, then the reference and the value, the drawings, the zones and the groups.                   The result holds `duplicates`, the number of ids replaced.",
     args: &[ArgDef::new("document", ArgKind::Text, "The footprint document, as Nickname:Name.").required()],

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_editor_control.cpp (AssignNetclass, getNetNamePattern), common/dialogs/dialog_assign_netclass.cpp
 // (GetNetclassPatternForSet, onPatternText), and eeschema/schematic.cpp (GetNetClassAssignmentCandidates).
 
+use crate::core::ReadScope;
 use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
@@ -20,6 +21,8 @@ use super::{CommandError, Engine};
 
 pub(super) const NETCLASS_ASSIGNMENT: QueryDef = QueryDef {
     name: "schematic.netclass_assignment",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Assign Netclass",
     description: "Returns the data of KiCad's Assign Netclass dialog. With ids (the selection: wires, buses, labels, junctions, \
                   symbol pins, and sheet pins of one sheet) it returns the net name patterns of the selection and the pattern \

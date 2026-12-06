@@ -15,6 +15,7 @@ use super::CommandError;
 
 pub(super) const POSITION_RELATIVE: CommandDef = CommandDef {
     name: "board_item.position_relative",
+    effects: &[],
     title: "Position relative to a reference",
     description: "Moves board items so that the anchor of the selection lies at the reference position plus an offset, as KiCad's \
                   Position Relative To dialog does. The anchor is the top-left footprint of the items (the smallest x, then the \
@@ -37,6 +38,7 @@ pub(super) const POSITION_RELATIVE: CommandDef = CommandDef {
 
 pub(super) const OFFSET: CommandDef = CommandDef {
     name: "board_item.offset",
+    effects: &[],
     title: "Set relative position interactively",
     description: "Moves board items by an offset, as the Interactive Offset Tool of KiCad does when its dialog is accepted \
                   (moveSelectionBy). A pad moves its footprint. A locked item makes KiCad move nothing, and the command is \

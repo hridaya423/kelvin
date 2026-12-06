@@ -24,6 +24,7 @@ use super::{Edit, LIBRARY, SYMBOL};
 
 pub(in crate::core) const LIB_SYMBOL_SET_PROPERTIES: CommandDef = CommandDef {
     name: "lib_symbol.set_properties",
+    effects: &[],
     title: "Symbol properties",
     description: "Sets the properties of a library symbol as KiCad's Symbol Properties dialog applies them; an argument \
                   that is left out keeps its value. Fewer units delete the draw items of the units above the count; \
@@ -66,6 +67,7 @@ pub(in crate::core) const LIB_SYMBOL_SET_PROPERTIES: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_FIELD_SET: CommandDef = CommandDef {
     name: "lib_field.set",
+    effects: &[],
     title: "Edit symbol field",
     description: "Edits a field of a library symbol as a row of KiCad's Symbol Properties dialog; an argument that is \
                   left out keeps its value. A field that the symbol lacks is added as Add Field adds one: hidden, at \
@@ -94,6 +96,7 @@ pub(in crate::core) const LIB_FIELD_SET: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_SYMBOL_UPDATE_FIELDS: CommandDef = CommandDef {
     name: "lib_symbol.update_fields",
+    effects: &[],
     title: "Update symbol fields",
     description: "Updates the fields of a derived symbol from its parent, as KiCad's Update Symbol Fields dialog does: \
                   each selected field that the parent has takes the parent's text (an empty parent text only with \
@@ -117,6 +120,7 @@ pub(in crate::core) const LIB_SYMBOL_UPDATE_FIELDS: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_FIELD_MOVE: CommandDef = CommandDef {
     name: "lib_field.move",
+    effects: &[],
     title: "Move symbol field",
     description: "Moves a user field of a library symbol one row up or down among the user fields, as the Move Up and                   Move Down buttons of KiCad's Symbol Properties dialog do. The mandatory fields stay where they are,                   and a field at the end of its direction stays.",
     args: &[
@@ -131,6 +135,7 @@ pub(in crate::core) const LIB_FIELD_MOVE: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_FIELD_REMOVE: CommandDef = CommandDef {
     name: "lib_field.remove",
+    effects: &[],
     title: "Delete symbol field",
     description: "Removes a user field from a library symbol, as Delete Field in KiCad's Symbol Properties dialog. The \
                   five mandatory fields stay. A derived symbol removes only a field of its own; its parent's field then \

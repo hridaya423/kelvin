@@ -27,6 +27,7 @@ const KINDS: &[&str] = &["label", "global_label", "hierarchical_label", "netclas
 
 pub(super) const LABEL_CONVERT: CommandDef = CommandDef {
     name: "label.convert",
+    effects: &[],
     title: "Change the kind of labels and texts",
     description: "Replaces each label, text, or text box with an item of another kind at the same place, as KiCad's \
                   change-to commands do. The new item has a new identifier and takes the text (as a valid net name \

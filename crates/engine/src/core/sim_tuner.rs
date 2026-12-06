@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/sim/simulator_frame_ui.cpp (SIMULATOR_FRAME_UI::UpdateTunerValue).
 
+use crate::core::Effect;
 use crate::geom::V2;
 use crate::sch::common::{KiidPath, unescape_string};
 use crate::sch::eeschema_helpers::load_schematic_with;
@@ -22,6 +23,7 @@ use super::{CommandError, variants};
 
 pub(super) const SIM_UPDATE_TUNER_VALUE: CommandDef = CommandDef {
     name: "sim.update_tuner_value",
+    effects: &[Effect::RunsSimulator],
     title: "Save tuned value",
     description: "Writes a tuned value into a symbol, as the Save button of the simulator's tuner does: the symbol's \
                   simulation model takes the value for its tuner parameter (the value of a resistor, capacitor, \

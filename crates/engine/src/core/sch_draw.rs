@@ -28,6 +28,7 @@ use super::sch_properties::convert_refs_to_kiids;
 
 pub(super) const BUS_ENTRY_ADD: CommandDef = CommandDef {
     name: "bus_entry.add",
+    effects: &[],
     title: "Add wire to bus entry",
     description: "Adds a wire-to-bus entry: a 100 mil diagonal from the point to the given side, as KiCad's entry tool \
                   places one after its rotations. Refused when an entry already passes through the point.",
@@ -45,6 +46,7 @@ pub(super) const BUS_ENTRY_ADD: CommandDef = CommandDef {
 
 pub(super) const TEXT_ADD: CommandDef = CommandDef {
     name: "text.add",
+    effects: &[],
     title: "Add text",
     description: "Adds a graphic text, which no net reads, as KiCad's text tool and its dialog do: centred on the \
                   point unless justified otherwise, in the project's default text size unless a size is given. \
@@ -67,6 +69,7 @@ pub(super) const TEXT_ADD: CommandDef = CommandDef {
 
 pub(super) const TEXT_BOX_ADD: CommandDef = CommandDef {
     name: "text_box.add",
+    effects: &[],
     title: "Add text box",
     description: "Adds a text box, which no net reads, as KiCad's text box tool and its dialog do: the text wraps to \
                   the width of the box, a box lower than its text grows to fit it, and the border is a solid line of \
@@ -97,6 +100,7 @@ pub(super) const TEXT_BOX_ADD: CommandDef = CommandDef {
 
 pub(super) const SHAPE_ADD: CommandDef = CommandDef {
     name: "shape.add",
+    effects: &[],
     title: "Add graphic shape",
     description: "Draws a rectangle (two corners), a circle (the centre, then a point on the circle), an arc (start, \
                   a point on the arc, end), or a Bezier curve (start, first control point, second control point, end), \

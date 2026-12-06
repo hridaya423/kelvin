@@ -13,6 +13,7 @@ use super::CommandError;
 
 pub(super) const TEXT_INCREMENT: CommandDef = CommandDef {
     name: "text.increment",
+    effects: &[],
     title: "Increment labels and texts",
     description: "Steps a number or a letter run in the text of labels and texts, as KiCad's Increment commands do: \
                   the rightmost such part (primary) or the one left of it (secondary) changes by `delta`, carrying \

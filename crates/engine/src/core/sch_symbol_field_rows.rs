@@ -16,6 +16,7 @@ use super::CommandError;
 
 pub(super) const SYMBOL_FIELD_ADD: CommandDef = CommandDef {
     name: "symbol.field_add",
+    effects: &[],
     title: "Add a field to one symbol, sheet or label",
     description: "Adds a user field to one symbol, as the Add Field button of KiCad's Symbol Properties dialog does: \
                   the field is hidden, empty, at the position of the symbol, at the angle of the reference. Without \
@@ -37,6 +38,7 @@ pub(super) const SYMBOL_FIELD_ADD: CommandDef = CommandDef {
 
 pub(super) const SYMBOL_FIELD_DELETE: CommandDef = CommandDef {
     name: "symbol.field_delete",
+    effects: &[],
     title: "Delete a field of one symbol, sheet or label",
     description: "Deletes a user field of one symbol, as the Delete Field button of KiCad's Symbol Properties dialog \
                   does. The mandatory fields (Reference, Value, Footprint, Datasheet, Description) are refused with \
@@ -52,6 +54,7 @@ pub(super) const SYMBOL_FIELD_DELETE: CommandDef = CommandDef {
 
 pub(super) const SYMBOL_FIELD_MOVE: CommandDef = CommandDef {
     name: "symbol.field_move",
+    effects: &[],
     title: "Move a field of one sheet or label up or down",
     description: "Swaps a user field of one sheet or label with the field above or below it, as the Move Up and Move                   Down buttons of KiCad's Sheet Properties and Label Properties dialogs do. As in KiCad, the first                   row after the mandatory fields cannot move up, the last row cannot move down, and a mandatory                   field cannot move. A symbol has no such buttons and refuses.",
     args: &[

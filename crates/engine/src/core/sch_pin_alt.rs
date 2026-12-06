@@ -13,6 +13,7 @@ use crate::sch::lib_symbol::LibItem;
 
 pub(super) const SYMBOL_PIN_ALT: CommandDef = CommandDef {
     name: "symbol.pin_alt",
+    effects: &[],
     title: "Choose the alternate function of a pin",
     description: "Sets the alternate pin function of the pins of one placed symbol that have the given number, as the \
                   Alternate column of the pin table of KiCad's Symbol Properties dialog does. The base name of the \

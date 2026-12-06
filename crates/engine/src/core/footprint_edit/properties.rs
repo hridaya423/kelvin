@@ -26,6 +26,7 @@ const ZONE_CONNECTIONS: &[&str] = &["inherited", "none", "thermal", "full"];
 
 pub(in super::super) const SET_PROPERTIES: CommandDef = CommandDef {
     name: "footprint.set_properties",
+    effects: &[],
     title: "Footprint properties",
     description: "Changes the properties of a library footprint that the footprint editor's Footprint Properties \
                   dialog holds besides its fields and name: description, keywords, type and attributes, overrides, \

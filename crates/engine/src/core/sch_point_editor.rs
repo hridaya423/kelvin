@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_point_editor.cpp (addCorner, removeCorner, removeCornerCondition).
 
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use crate::geom::seg::Seg;
@@ -31,6 +32,8 @@ pub(super) const ARC_MODE: ArgDef = ArgDef::new("arc_mode", ArgKind::Text, "How 
 
 pub(super) const ITEM_EDIT_POINTS: QueryDef = QueryDef {
     name: "sch_item.edit_points",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Edit points of a schematic item",
     description: "The handles of KiCad's point editor on a graphic shape, a rule area, a text box or a hierarchical sheet of a schematic sheet: the points,                   and the sides, each with its two points and the centre that sch_item.move_point moves, in nanometres.                   A rectangle has its four corners, its centre and its corner radius, an arc its start, midpoint, end and                   centre, a circle its centre and a point on it, a Bezier curve its ends and control points, a polyline                   and a rule area their corners. An indicator side has no centre.",
     args: &[ArgDef::new("id", ArgKind::Id, "The graphic shape, the rule area, the text box or the hierarchical sheet.").required()],
@@ -39,6 +42,7 @@ pub(super) const ITEM_EDIT_POINTS: QueryDef = QueryDef {
 
 pub(super) const ITEM_MOVE_POINT: CommandDef = CommandDef {
     name: "sch_item.move_point",
+    effects: &[],
     title: "Move a point of a schematic item",
     description: "One step of a drag of the point editor on a graphic shape or a rule area of a schematic sheet: the edit                   point, or the centre of the side, goes to `to`, and the shape follows as KiCad's point editor updates                   it. A moved point of a polyline turns no arc into a corner, as the schematic has none.                   sch_item.edit_points lists the points and the sides.",
     args: &[ArgDef::new("id", ArgKind::Id, "The graphic shape, the rule area, the text box or the hierarchical sheet.").required(), POINT, LINE, TO, ARC_MODE],
@@ -216,6 +220,7 @@ const ARGS: &[ArgDef] = &[
 
 pub(super) const SHAPE_ADD_CORNER: CommandDef = CommandDef {
     name: "shape.add_corner",
+    effects: &[],
     title: "Add corner",
     description: "Adds a corner to a graphic polyline or a rule area, as KiCad's point editor does: the corner divides \
                   the segment nearest to the point, the first one of equal distances. A rule area's outline is closed, \
@@ -227,6 +232,7 @@ pub(super) const SHAPE_ADD_CORNER: CommandDef = CommandDef {
 
 pub(super) const SHAPE_REMOVE_CORNER: CommandDef = CommandDef {
     name: "shape.remove_corner",
+    effects: &[],
     title: "Remove corner",
     description: "Removes the corner at the point from a graphic polyline with more than two corners or a rule area \
                   with more than three, as KiCad's point editor does. When the first corner also closes the outline \

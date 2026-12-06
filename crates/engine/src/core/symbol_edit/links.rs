@@ -2,6 +2,7 @@
 // onClickOrphansButton, validateLibIds, TransferDataFromWindow) and SCH_SYMBOL::UpdateFields
 // (eeschema/sch_symbol.cpp).
 
+use crate::core::{Effect, ReadScope};
 use std::cmp::Ordering;
 
 use serde_json::{Value, json};
@@ -27,6 +28,7 @@ use super::export::library_symbol;
 
 pub(in crate::core) const SYMBOL_SET_LIBRARY_LINKS: CommandDef = CommandDef {
     name: "symbol.set_library_links",
+    effects: &[Effect::ContactsLibraryServer],
     title: "Edit symbol library links",
     description: "Changes the library identifier of every symbol that has the identifier in from, as KiCad's Bulk Edit \
                   Symbol Library Links does for each row of its grid whose new identifier is set. Each symbol takes \
@@ -43,6 +45,8 @@ pub(in crate::core) const SYMBOL_SET_LIBRARY_LINKS: CommandDef = CommandDef {
 
 pub(in crate::core) const SYMBOL_LIBRARY_LINKS: QueryDef = QueryDef {
     name: "symbol.library_links",
+    effects: &[Effect::ContactsLibraryServer],
+    scope: ReadScope::Schematic,
     title: "Symbol library links",
     description: "The rows of KiCad's Bulk Edit Symbol Library Links grid: each library identifier that the schematic's \
                   symbols use, with the references of its symbols (sorted, a reference once) and whether the library \

@@ -12,6 +12,7 @@ use super::CommandError;
 
 pub(super) const STITCH_VIAS: CommandDef = CommandDef {
     name: "board.stitch_vias",
+    effects: &[],
     title: "Add stitching vias",
     description: "Places free through vias for a net at an even spacing along the board edge or along a copper zone's \
                   outline, in one undo step. A via is placed only where the net has zone copper outline on two or more \

@@ -1,3 +1,4 @@
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -20,6 +21,8 @@ const ITEMS: ArgDef = ArgDef::new("items", ArgKind::Texts, "The uuids of the ite
 
 pub(super) const INSPECT_CLEARANCE: QueryDef = QueryDef {
     name: "board.inspect_clearance",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Clearance resolution",
     description: "Reports how the clearance between two items of the board resolves, as Clearance Resolution of the \
                   Inspect menu does: for each layer, zone connection, silkscreen, courtyard, hole, edge and physical \
@@ -31,6 +34,8 @@ pub(super) const INSPECT_CLEARANCE: QueryDef = QueryDef {
 
 pub(super) const INSPECT_CONSTRAINTS: QueryDef = QueryDef {
     name: "board.inspect_constraints",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Constraints resolution",
     description: "Reports how the constraints of one item of the board resolve, as Constraints Resolution of the \
                   Inspect menu does: track width, via, hole size, solder mask and paste, text, keepouts and assertions, \
@@ -41,6 +46,8 @@ pub(super) const INSPECT_CONSTRAINTS: QueryDef = QueryDef {
 
 pub(super) const INSPECT_VIOLATION: QueryDef = QueryDef {
     name: "board.inspect_violation",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Inspect violation",
     description: "Reports how the rule behind a DRC violation resolves for the items of the violation, as Inspect \
                   violation of the DRC window does. Only violations of the tests that have a resolution report \
@@ -111,6 +118,8 @@ fn inspect_violation(engine: &Engine, args: &Args) -> Result<Value, CommandError
 
 pub(super) const DIFF_FOOTPRINT: QueryDef = QueryDef {
     name: "board.diff_footprint",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Compare footprint with library",
     description: "Reports how a footprint of the board differs from its library item, as Compare Footprint with Library \
                   of the Inspect menu does: each property that differs, or that the library setting does not hold, and \

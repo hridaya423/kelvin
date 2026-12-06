@@ -30,6 +30,7 @@ pub fn read_hatch_offsets(board: Option<&Board>) -> Value {
 
 pub const HATCH_OFFSETS: CommandDef = CommandDef {
     name: "zone_hatch_offsets.set",
+    effects: &[],
     title: "Set zone hatch offsets",
     description: "Sets the default offset of the hatched zone fill per copper layer, as the Zone Hatch Offsets page of \
                   Board Setup does. Each entry names an enabled copper layer (F.Cu, In1.Cu, ...) with offset [x, y] \

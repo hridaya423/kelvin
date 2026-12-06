@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_line_wire_bus_tool.cpp (UnfoldBus, doUnfoldBus, the unfold steps of
 // doDrawSegments, and finishSegments for an unfold).
 
+use crate::core::ReadScope;
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
@@ -25,6 +26,8 @@ use super::{CommandError, Engine, sch_connection, sch_create, sch_wire};
 
 pub(super) const BUS_MEMBERS: QueryDef = QueryDef {
     name: "bus.members",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "List bus members",
     description: "The members that KiCad's Unfold from Bus menu lists for a bus line: each member's full local name,                   and, for a member that is itself a bus, its own members. `ui` is the name as KiCad's PrintBusForUI shows it. A bus member is a submenu (`submenu` true) that holds its own members, and the members of a differential pair that end in +, -, P or N are grouped under one submenu, as the menu of KiCad nests them.",
     args: &[
@@ -177,6 +180,7 @@ pub fn print_bus_for_ui(group: &str) -> String {
 
 pub(super) const BUS_UNFOLD: CommandDef = CommandDef {
     name: "bus.unfold",
+    effects: &[],
     title: "Unfold from bus",
     description: "Breaks a member out of a bus, as KiCad's unfold tool does: a wire-to-bus entry on the bus at the point \
                   nearest to at, leaning towards the first point; a label with the member's name at the first point, \

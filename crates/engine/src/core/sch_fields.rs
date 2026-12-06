@@ -4,6 +4,7 @@
 // with SCH_SHEET_LIST::GetSymbols( SYMBOL_FILTER_NON_POWER )) and FieldNamesAreDuplicates
 // (common/template_fieldnames.cpp).
 
+use crate::core::ReadScope;
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
@@ -26,6 +27,7 @@ use super::{CommandError, Engine};
 
 pub(super) const SYMBOL_SET_FIELDS: CommandDef = CommandDef {
     name: "symbol.set_fields",
+    effects: &[],
     title: "Set symbol fields",
     description: "Sets fields of symbols by reference, as KiCad's symbol fields table applies its edits: every unit with \
                   the reference, on every sheet path, gets the value. A symbol on a shared sheet has one field for all \
@@ -49,6 +51,7 @@ pub(super) const SYMBOL_SET_FIELDS: CommandDef = CommandDef {
 
 pub(super) const SYMBOL_ADD_FIELD: CommandDef = CommandDef {
     name: "symbol.add_field",
+    effects: &[],
     title: "Add symbol field",
     description: "Adds a field column to the symbol fields table and applies the table, as KiCad's Add Field button \
                   and OK do: every symbol of the table that lacks the field gets it, empty, at the symbol's position, \
@@ -62,6 +65,7 @@ pub(super) const SYMBOL_ADD_FIELD: CommandDef = CommandDef {
 
 pub(super) const SYMBOL_RENAME_FIELD: CommandDef = CommandDef {
     name: "symbol.rename_field",
+    effects: &[],
     title: "Rename symbol field",
     description: "Renames a field column of the symbol fields table and applies the table, as KiCad's Rename Field \
                   button and OK do: each symbol of the table whose column text is not empty gets a new field with the \
@@ -85,6 +89,7 @@ pub(super) const SYMBOL_RENAME_FIELD: CommandDef = CommandDef {
 
 pub(super) const SYMBOL_REMOVE_FIELD: CommandDef = CommandDef {
     name: "symbol.remove_field",
+    effects: &[],
     title: "Remove symbol field",
     description: "Removes a field column of the symbol fields table and applies the table, as KiCad's Remove Field \
                   button and OK do: every symbol of the table loses its public fields of that name. Mandatory fields \
@@ -96,6 +101,8 @@ pub(super) const SYMBOL_REMOVE_FIELD: CommandDef = CommandDef {
 
 pub(super) const SYMBOL_FIELDS: QueryDef = QueryDef {
     name: "symbol.fields",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Symbol fields table",
     description: "The symbol fields table of the schematic: one row for each unit of each symbol on each sheet path, \
                   in page order, without power symbols. A row holds the reference, the unit, the symbol id, the sheet \

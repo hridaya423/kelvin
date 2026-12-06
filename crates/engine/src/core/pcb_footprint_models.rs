@@ -13,6 +13,7 @@ use super::CommandError;
 
 pub(super) const SET_FOOTPRINT_MODELS: CommandDef = CommandDef {
     name: "board.set_footprint_models",
+    effects: &[],
     title: "Set footprint 3D models",
     description: "Replaces the 3D models of a footprint of the board with the given list, as the 3D Models page of KiCad's Footprint \
                   Properties dialog does. Each model has a filename, and optionally show (default true), scale (default 1, 1, 1), \

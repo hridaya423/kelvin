@@ -3,6 +3,7 @@
 // pcbnew/footprint.cpp (GetCoverageArea, CoverageRatio), for the board editor with every element visible, where
 // pruneObscuredSelectionCandidates changes nothing and no selection restricts FilterCollectorForFootprints.
 
+use crate::core::ReadScope;
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -52,6 +53,8 @@ use super::{CommandError, Engine};
 
 pub(super) const SELECT_POINT: QueryDef = QueryDef {
     name: "board.select_point",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Select at a point",
     description: "Returns the ids that KiCad's selection tool selects with a click at point. More than one id is what \
                   KiCad's disambiguation menu offers. KiCad hits within 5 screen pixels, prefers the active layer, \

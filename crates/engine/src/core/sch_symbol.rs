@@ -3,6 +3,7 @@
 // GetUnplacedUnitsForSymbol (eeschema/tools/sch_tool_utils.cpp), and SCH_DRAWING_TOOLS::PlaceNextSymbolUnit with
 // the placement of a given symbol by SCH_DRAWING_TOOLS::PlaceSymbol (eeschema/tools/sch_drawing_tools.cpp).
 
+use crate::core::Effect;
 use std::collections::BTreeSet;
 
 use crate::kiid::Kiid;
@@ -22,6 +23,7 @@ use super::{CommandError, sch_create, sch_edit, sch_item};
 
 pub(super) const SYMBOL_SET_UNIT: CommandDef = CommandDef {
     name: "symbol.set_unit",
+    effects: &[Effect::ContactsLibraryServer],
     title: "Change a symbol's unit",
     description: "Changes the unit of a multi-unit symbol on the sheet path that the document is edited on, as KiCad's \
                   unit menu does. The unit count comes from the symbol library. A unit above the count becomes the \
@@ -39,6 +41,7 @@ pub(super) const SYMBOL_SET_UNIT: CommandDef = CommandDef {
 
 pub(super) const SYMBOL_SET_BODY_STYLE: CommandDef = CommandDef {
     name: "symbol.set_body_style",
+    effects: &[],
     title: "Change a symbol's body style",
     description: "Changes the body style of a symbol, such as its De Morgan alternate, as KiCad's body style command \
                   does. Without a body style, the next one is taken, and the last one wraps to the first. A body style \
@@ -53,6 +56,7 @@ pub(super) const SYMBOL_SET_BODY_STYLE: CommandDef = CommandDef {
 
 pub(super) const SYMBOL_PLACE_UNIT: CommandDef = CommandDef {
     name: "symbol.place_unit",
+    effects: &[],
     title: "Place next unit",
     description: "Places a unit of a multi-unit symbol that the schematic lacks, as KiCad's place next unit does: a copy \
                   of the symbol with the new unit on every sheet path, the symbol's reference on the edited sheet \

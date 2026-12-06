@@ -1,3 +1,4 @@
+use crate::core::Effect;
 use std::collections::BTreeMap;
 
 use crate::kiid::Kiid;
@@ -21,6 +22,7 @@ use super::{
 
 pub struct CommandDef {
     pub name: &'static str,
+    pub effects: &'static [Effect],
     pub title: &'static str,
     pub description: &'static str,
     pub args: &'static [ArgDef],
@@ -31,6 +33,7 @@ pub struct CommandDef {
 pub static COMMANDS: &[CommandDef] = &[
     CommandDef {
         name: super::CREATE_PROJECT_CALL,
+        effects: &[Effect::StagesFiles],
         title: "Create project file",
         description: "Writes <name>.kicad_pro and <name>.kicad_prl beside a schematic that was opened without a project file, as KiCad's \
                       Save As with \"Create a new project for this schematic\" writes them, holding the schematic's bus aliases and \
@@ -42,6 +45,7 @@ pub static COMMANDS: &[CommandDef] = &[
     },
     CommandDef {
         name: "item.add",
+        effects: &[],
         title: "Add items",
         description: "Adds items written as KiCad file text to a document, as a paste does: a group keeps only members \
                       from the same text, and a symbol needs its library symbol in the document or in a (lib_symbols ...) \
@@ -58,6 +62,7 @@ pub static COMMANDS: &[CommandDef] = &[
     },
     CommandDef {
         name: "item.delete",
+        effects: &[],
         title: "Delete items",
         description: "Deletes items. Deleting a group or a generator deletes its members; an item in a group leaves \
                       the group. On a schematic, as KiCad's delete does: a sheet pin leaves its sheet, a table cell \
@@ -69,6 +74,7 @@ pub static COMMANDS: &[CommandDef] = &[
     },
     CommandDef {
         name: "item.move",
+        effects: &[],
         title: "Move items",
         description: "Moves items by an offset in nanometres; moving a group or a generator moves its members. \
                       Connected wires and tracks do not follow. A schematic offset is a multiple of 100 nm.",
@@ -82,6 +88,7 @@ pub static COMMANDS: &[CommandDef] = &[
     },
     CommandDef {
         name: "item.replace",
+        effects: &[],
         title: "Replace item",
         description: "Replaces one item with new KiCad file text of the same kind and uuid, as the item query writes it. \
                       A group or a generator keeps its members.",
@@ -176,6 +183,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_cvpcb::FOOTPRINT_SET_EQUIVALENCE_FILES,
     CommandDef {
         name: "item.set",
+        effects: &[],
         title: "Set property",
         description: "Sets one property of an item as the properties panel does, with the side effects of KiCad's setter. \
                       The item.properties query lists the properties with type, unit, choices, and whether they are writable. \
@@ -226,6 +234,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_symbol_editor::SYMBOL_UPDATE_FROM_EDITOR,
     CommandDef {
         name: "variant.add",
+        effects: &[],
         title: "Add design variant",
         description: "Adds a design variant to the schematic or the board and makes it the current variant, as KiCad's \
                       new-variant dialog does. The name is trimmed; it must not be empty, \"< Default >\", or a name that \
@@ -241,6 +250,7 @@ pub static COMMANDS: &[CommandDef] = &[
     },
     CommandDef {
         name: "variant.delete",
+        effects: &[],
         title: "Remove design variant",
         description: "Removes a design variant: the list, the description, and the variant data of every symbol and sheet \
                       instance or every footprint lose it. The current variant becomes the default when it was this one.",
@@ -253,6 +263,7 @@ pub static COMMANDS: &[CommandDef] = &[
     },
     CommandDef {
         name: "variant.rename",
+        effects: &[],
         title: "Rename design variant",
         description: "Renames a design variant in the list, its description, the current variant, and every instance or \
                       footprint that holds it.",
@@ -267,6 +278,7 @@ pub static COMMANDS: &[CommandDef] = &[
     },
     CommandDef {
         name: "variant.copy",
+        effects: &[],
         title: "Copy design variant",
         description: "Makes a new design variant with the data of an existing one in every instance or footprint. The new \
                       variant takes the source's description unless one is given.",
@@ -282,6 +294,7 @@ pub static COMMANDS: &[CommandDef] = &[
     },
     CommandDef {
         name: "variant.set_description",
+        effects: &[],
         title: "Edit variant description",
         description: "Sets the description of a design variant; an empty description removes it. A schematic description \
                       is saved in the project file.",
@@ -296,6 +309,7 @@ pub static COMMANDS: &[CommandDef] = &[
     },
     CommandDef {
         name: "variant.set_current",
+        effects: &[],
         title: "Select design variant",
         description: "Selects the current design variant of the schematic or the board; an empty name or \"< Default >\" \
                       selects the default variant. No file stores the current variant.",
@@ -308,6 +322,7 @@ pub static COMMANDS: &[CommandDef] = &[
     },
     CommandDef {
         name: "variant.set_attribute",
+        effects: &[],
         title: "Set variant attribute",
         description: "Sets DNP or an exclusion of a symbol or sheet instance, or of a footprint, for one design variant, \
                       as KiCad's setters do: a variant that the instance lacks is made only when the value differs from \
@@ -325,6 +340,7 @@ pub static COMMANDS: &[CommandDef] = &[
     },
     CommandDef {
         name: "variant.set_field",
+        effects: &[],
         title: "Set variant field",
         description: "Sets the text of one field of a symbol or sheet instance, or of a footprint, for one design variant. \
                       A symbol or sheet variant holds the text only while it differs from the field's own text. The \
@@ -474,6 +490,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_table_board::ADD_STACKUP_TABLE,
     CommandDef {
         name: "zone.fill",
+        effects: &[],
         title: "Fill all zones",
         description: "Fills every zone of the board as KiCad's Fill All Zones does, with the rules of the project: \
                       clearances, thermal reliefs, minimum width, island removal and the flashing of pads and vias \
@@ -484,6 +501,7 @@ pub static COMMANDS: &[CommandDef] = &[
     },
     CommandDef {
         name: "zone.merge_filled",
+        effects: &[],
         title: "Fill all zones",
         description: "Internal: puts the fills that a background run made (`Engine::hand_over_filled_board`) into the board as one undo step. It does nothing without them.",
         args: &[],

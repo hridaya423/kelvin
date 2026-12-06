@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_point_editor.cpp as the symbol editor runs it (SCH_POINT_EDITOR with m_isSymbolEditor).
 
+use crate::core::ReadScope;
 use serde_json::Value;
 
 use crate::geom::V2;
@@ -32,6 +33,8 @@ const DRAG_PINS: ArgDef = ArgDef::new(
 
 pub(in crate::core) const LIB_SHAPE_EDIT_POINTS: QueryDef = QueryDef {
     name: "lib_shape.edit_points",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "Edit points of a symbol shape or text box",
     description: "The handles of KiCad's point editor on a rectangle, circle, arc, Bezier curve or polyline of a library \
                   symbol: the points, and the sides, each with its two points and the centre that lib_shape.move_point \
@@ -42,6 +45,7 @@ pub(in crate::core) const LIB_SHAPE_EDIT_POINTS: QueryDef = QueryDef {
 
 pub(in crate::core) const LIB_SHAPE_MOVE_POINT: CommandDef = CommandDef {
     name: "lib_shape.move_point",
+    effects: &[],
     title: "Move a point of a symbol shape",
     description: "One step of a drag of the point editor on a graphic shape of a library symbol: the edit point, or the \
                   centre of the side, goes to `to`, and the shape follows as KiCad's point editor updates it. \
@@ -55,6 +59,7 @@ const AT: ArgDef = ArgDef::new("at", ArgKind::Point, "The corner in nanometres, 
 
 pub(in crate::core) const LIB_SHAPE_ADD_CORNER: CommandDef = CommandDef {
     name: "lib_shape.add_corner",
+    effects: &[],
     title: "Add a corner to a symbol polyline",
     description: "Adds a corner to a polyline of a library symbol, as KiCad's point editor does: the corner divides the                   segment nearest to the point, the first one of equal distances.",
     args: &[LIBRARY, SYMBOL, ID, AT],
@@ -64,6 +69,7 @@ pub(in crate::core) const LIB_SHAPE_ADD_CORNER: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_SHAPE_REMOVE_CORNER: CommandDef = CommandDef {
     name: "lib_shape.remove_corner",
+    effects: &[],
     title: "Remove a corner from a symbol polyline",
     description: "Removes the corner at the point from a polyline of a library symbol with more than two corners, as KiCad's                   point editor does. When the first corner also closes the outline as the last one, the new first corner closes it.",
     args: &[LIBRARY, SYMBOL, ID, AT],

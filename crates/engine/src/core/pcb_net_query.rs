@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/connectivity/connectivity_data.cpp (GetPadCount, GetNodeCount, GetNetItems,
 // GetRatsnestForNet, GetRatsnestForComponent, RunOnUnconnectedEdges) as queries.
 
+use crate::core::ReadScope;
 use std::collections::BTreeMap;
 
 use serde_json::{Value as Json, json};
@@ -16,6 +17,8 @@ use super::{CommandError, Engine};
 
 pub(super) const NETS: QueryDef = QueryDef {
     name: "board.nets",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Nets",
     description: "Lists the board's nets with code, name, the number of pads, the number of ratsnest nodes, and the \
                   number of unconnected edges.",
@@ -25,6 +28,8 @@ pub(super) const NETS: QueryDef = QueryDef {
 
 pub(super) const NET_ITEMS: QueryDef = QueryDef {
     name: "board.net_items",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Net items",
     description: "Lists the connected items of one net: pads, tracks, arcs, vias, zones and copper shapes, with id and \
                   kind.",
@@ -34,6 +39,8 @@ pub(super) const NET_ITEMS: QueryDef = QueryDef {
 
 pub(super) const RATSNEST: QueryDef = QueryDef {
     name: "board.ratsnest",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Ratsnest",
     description: "Lists the unconnected edges of the ratsnest, as DRC reports them: for each edge its net, the ids of \
                   the two items, their anchor positions in nanometres, and whether the ratsnest shows it. Without \

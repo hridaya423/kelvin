@@ -117,6 +117,7 @@ pub fn read_schematic_formatting(file: &ProjectFile) -> Value {
 
 pub const SCHEMATIC_FORMATTING: CommandDef = CommandDef {
     name: "schematic_formatting.set",
+    effects: &[],
     title: "Set schematic formatting",
     description: "Sets the formatting of the schematic, as the Formatting page of Schematic Setup does: default text \
                   size, line width and pin symbol size and the connection grid in schematic units (100 nm), the \

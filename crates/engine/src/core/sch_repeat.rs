@@ -20,6 +20,7 @@ use super::{CommandError, sch_item};
 
 pub(super) const ITEM_REPEAT: CommandDef = CommandDef {
     name: "item.repeat",
+    effects: &[],
     title: "Repeat items",
     description: "Adds a copy of each item, moved by an offset, as KiCad's repeat of the last drawn items does: a \
                   label's last number goes up by the increment, unless it would go below zero. The copies get new \
@@ -43,6 +44,7 @@ pub(super) const ITEM_REPEAT: CommandDef = CommandDef {
 
 pub(super) const ITEM_SAVE_REPEAT: CommandDef = CommandDef {
     name: "item.save_repeat",
+    effects: &[],
     title: "Save items for repeat",
     description: "Keeps a copy of each item as the source of the next item.repeat, as KiCad's SaveCopyForRepeatItem                   does after a placement. The copies replace the saved items; the source items may change or go. Undo                   restores the saved items of before.",
     args: &[ArgDef::new("ids", ArgKind::Ids, "The items to save, all on one sheet.").required()],

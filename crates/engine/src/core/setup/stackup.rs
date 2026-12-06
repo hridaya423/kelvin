@@ -4,6 +4,7 @@
 // pcbnew/board_stackup_manager/stackup_predefined_prms.cpp, and the copper layer count part of
 // pcbnew/dialogs/panel_setup_layers.cpp (transferDataFromWindow).
 
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use crate::pcb::board::Board;
@@ -130,6 +131,7 @@ pub fn read_finish(board: Option<&Board>) -> Value {
 
 pub const STACKUP: CommandDef = CommandDef {
     name: "board_stackup.set",
+    effects: &[],
     title: "Set the physical stackup",
     description: "Sets the board's physical stackup, as the Physical Stackup page of Board Setup does: the number of \
                   copper layers (an even number from 2 to 32), impedance control, and the stackup items. An item entry \
@@ -312,6 +314,8 @@ fn stackup_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 pub const REPORT: QueryDef = QueryDef {
     name: "board_stackup.report",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "Stackup report",
     description: "Returns the text that Export to Clipboard of the Physical Stackup page copies: one line per enabled stackup item with                   its type, color, thickness, material, epsilon R and loss tangent, then the finish and its options. The arguments                   are those of board_stackup.set; the stackup is built from them and nothing changes. The finish comes from the board.",
     args: &[
@@ -339,6 +343,7 @@ fn stackup_report(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 
 pub const FINISH: CommandDef = CommandDef {
     name: "board_finish.set",
+    effects: &[],
     title: "Set the board finish",
     description: "Sets the copper finish, the edge card connector option and the plated board edge, as the Board \
                   Finish page of Board Setup does. The finish is one of: Not specified, ENIG, ENEPIG, HAL SnPb, HAL \

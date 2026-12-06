@@ -140,6 +140,7 @@ pub fn read_teardrops(file: &ProjectFile) -> Value {
 
 pub const TEARDROPS: CommandDef = CommandDef {
     name: "teardrops.set",
+    effects: &[],
     title: "Set teardrop defaults",
     description: "Sets the default teardrop properties for round pads and vias, rectangular pads, and track-to-track \
                   joints, as the Teardrops page of Board Setup does. Lengths are in nanometres; ratios are fractions \
@@ -345,6 +346,7 @@ pub fn read_tuning(file: &ProjectFile) -> Value {
 
 pub const TUNING_PATTERNS: CommandDef = CommandDef {
     name: "tuning_patterns.set",
+    effects: &[],
     title: "Set tuning pattern defaults",
     description: "Sets the default properties of length-tuning patterns for single tracks, differential pairs, and \
                   differential pair skew, as the Length-tuning Patterns page of Board Setup does. Lengths are in \
@@ -426,6 +428,7 @@ pub fn read_formatting(file: &ProjectFile, board: Option<&Board>) -> Value {
 
 pub const FORMATTING: CommandDef = CommandDef {
     name: "board_formatting.set",
+    effects: &[],
     title: "Set board formatting",
     description: "Sets the dash and gap lengths of dashed lines, as ratios of the line width, and whether the board \
                   defaults apply to footprints added to the board, as the Formatting page of Board Setup does. An \
@@ -489,6 +492,7 @@ pub fn read_mask_paste(file: &ProjectFile, board: Option<&Board>) -> Value {
 
 pub const MASK_PASTE: CommandDef = CommandDef {
     name: "mask_paste.set",
+    effects: &[],
     title: "Set solder mask and paste",
     description: "Sets the board's solder mask and paste values, as the Solder Mask/Paste page of Board Setup does. \
                   Lengths are in nanometres; the paste ratio is a fraction (-0.05 is -5%). An absent argument keeps \

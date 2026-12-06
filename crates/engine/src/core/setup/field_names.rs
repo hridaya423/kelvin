@@ -23,6 +23,7 @@ pub fn read_field_name_templates(file: &ProjectFile) -> Value {
 
 pub const FIELD_NAME_TEMPLATES: CommandDef = CommandDef {
     name: "field_name_templates.set",
+    effects: &[],
     title: "Set field name templates",
     description: "Replaces the project's field name templates, as the Field Name Templates page of Schematic Setup \
                   does. Each entry has a name, visible and url. An entry with an empty name is dropped, a name of a \

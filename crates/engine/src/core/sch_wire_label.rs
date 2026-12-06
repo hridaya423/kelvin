@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_drawing_tools.cpp (findWire, findWireLabelDriverName).
 
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use crate::sch::connectivity::design::Design as Resolver;
@@ -18,6 +19,8 @@ use super::{CommandError, Engine};
 
 pub(super) const WIRE_LABEL_NAME: QueryDef = QueryDef {
     name: "schematic.wire_label_name",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Name of the label that drives a wire",
     description: "Returns the net name that KiCad's label tool takes for a new net label or global label placed on a wire: \
                   the local name of the wire's connection when a label or a global label drives it, else an empty name. The \

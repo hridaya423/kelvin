@@ -102,6 +102,23 @@ fn an_attached_call_writes_outside_the_design_only_alone_and_inside_the_project(
 }
 
 #[test]
+fn an_attached_edit_names_no_worksheet_outside_the_project() {
+    let (mut s, _) = opened("worksheet");
+    let call = json!({ "command": "board.set_page_settings", "args": { "drawing_sheet": "../secret.kicad_wks" } });
+    for (tool, args) in [
+        ("edit", json!({ "calls": [call] })),
+        ("edit", json!({ "preview": true, "calls": [call] })),
+        ("preview_batch", json!({ "calls": [call] })),
+        ("apply_batch", json!({ "calls": [call] })),
+        ("board_set_page_settings", call["args"].clone()),
+    ] {
+        let said = ask(&mut s, tool, args);
+        assert!(said.contains("outside the project folder"), "{tool}: {said}");
+        assert!(s.agents.pending.is_none() && s.agents.proposing.is_none(), "{tool}");
+    }
+}
+
+#[test]
 fn an_attached_query_runs_no_simulator() {
     let (mut s, dir) = opened_demo("sim", "simulation/rectifier", "rectifier.kicad_pro");
     let made = |name: &str| dir.join(name);

@@ -25,6 +25,7 @@ const LAYER_DOC: &str = "The layer of the dimension, KiCad's active layer: a lay
 
 pub(super) const ADD_DIMENSION_ALIGNED: CommandDef = CommandDef {
     name: "board.add_dimension_aligned",
+    effects: &[],
     title: "Draw an aligned dimension",
     description: "Draws a dimension that measures the distance from start to end along their line, as KiCad's \
                   aligned dimension tool commits it: the board setup's dimension defaults and the text defaults of \
@@ -44,6 +45,7 @@ pub(super) const ADD_DIMENSION_ALIGNED: CommandDef = CommandDef {
 
 pub(super) const ADD_DIMENSION_ORTHOGONAL: CommandDef = CommandDef {
     name: "board.add_dimension_orthogonal",
+    effects: &[],
     title: "Draw an orthogonal dimension",
     description: "Draws a dimension that measures the horizontal or the vertical distance from start to end, as \
                   KiCad's orthogonal dimension tool commits it, with the board setup's dimension defaults and the \
@@ -64,6 +66,7 @@ pub(super) const ADD_DIMENSION_ORTHOGONAL: CommandDef = CommandDef {
 
 pub(super) const ADD_DIMENSION_CENTER: CommandDef = CommandDef {
     name: "board.add_dimension_center",
+    effects: &[],
     title: "Draw a center mark",
     description: "Draws a center mark at a centre, with the arm towards the end snapped to a multiple of 45 degrees, \
                   as KiCad's center dimension tool commits it.",
@@ -79,6 +82,7 @@ pub(super) const ADD_DIMENSION_CENTER: CommandDef = CommandDef {
 
 pub(super) const ADD_DIMENSION_RADIAL: CommandDef = CommandDef {
     name: "board.add_dimension_radial",
+    effects: &[],
     title: "Draw a radial dimension",
     description: "Draws a dimension that measures the radius from a centre to a point, as KiCad's radial dimension \
                   tool commits it: the text sits beyond the leader's knee, on the side of the point, with the board \
@@ -96,6 +100,7 @@ pub(super) const ADD_DIMENSION_RADIAL: CommandDef = CommandDef {
 
 pub(super) const ADD_DIMENSION_LEADER: CommandDef = CommandDef {
     name: "board.add_dimension_leader",
+    effects: &[],
     title: "Draw a leader",
     description: "Draws a leader as KiCad's leader tool commits it: an arrow at the start, a line to the end and a text                   beyond the end, on the side of the end that faces away from the start. The text is the argument; it                   is not a measurement. A leader whose start and end are the same point is not valid.",
     args: &[

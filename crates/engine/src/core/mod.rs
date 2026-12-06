@@ -13,6 +13,8 @@ mod parts_library;
 pub mod design;
 mod draft;
 mod write_targets;
+mod effects;
+pub use effects::{Effect, FileArg, ReadScope};
 pub mod drawing_sheet;
 pub mod footprint_edit;
 mod drc_rules;
@@ -1436,7 +1438,12 @@ fn run_calls(commit: &mut Commit, calls: &[Call]) -> Result<(), BatchError> {
         let result = match typed_items::run(commit, &call.command, &call.args) {
             Some(result) => result,
             None => match find_command(&call.command) {
-                Some(def) => Args::parse(def.args, &call.args).and_then(|args| (def.run)(commit, &args)),
+                Some(def) => {
+                    let staged = commit.staged_files();
+                    let ran = Args::parse(def.args, &call.args).and_then(|args| (def.run)(commit, &args));
+                    debug_assert!(commit.staged_files() == staged || def.effects.contains(&Effect::StagesFiles), "{} stages files and does not declare Effect::StagesFiles", def.name);
+                    ran
+                }
                 None => Err(CommandError::UnknownCommand(call.command.clone())),
             },
         };

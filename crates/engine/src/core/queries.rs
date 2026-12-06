@@ -1,3 +1,4 @@
+use crate::core::{Effect, ReadScope};
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
@@ -16,6 +17,8 @@ use super::{
 
 pub struct QueryDef {
     pub name: &'static str,
+    pub effects: &'static [Effect],
+    pub scope: ReadScope,
     pub title: &'static str,
     pub description: &'static str,
     pub args: &'static [ArgDef],
@@ -77,6 +80,8 @@ pub const ITEM_KINDS: &[&str] = &[
 pub static QUERIES: &[QueryDef] = &[
     QueryDef {
         name: "summary",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Summary",
         description: "Returns the project, the revision, the undo and redo depth, each document with its item counts per \
                       kind and whether a save would write it, and the sheet hierarchy.",
@@ -85,6 +90,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "items",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "List items",
         description: "Lists the items of one document in file order with id, kind, position in nanometres, and a short \
                       label, one page at a time. A board lists footprints, graphics, tracks, zones, points, groups, and \
@@ -100,6 +107,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "item",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Show item",
         description: "Returns one item as KiCad file text, exactly as a save writes it, with its document, kind, label and \
                       position in nanometres.",
@@ -138,6 +147,8 @@ pub static QUERIES: &[QueryDef] = &[
     sch_cvpcb::FOOTPRINT_LEGACY,
     QueryDef {
         name: "library.list",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "List libraries",
         description: "Lists the symbol or footprint libraries of the project and of the user as the library tables merge \
                       them (the project table wins a nickname; nested tables are expanded), with each library's type, \
@@ -147,6 +158,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "library.items",
+        effects: &[Effect::ContactsLibraryServer],
+        scope: ReadScope::Any,
         title: "List library items",
         description: "Lists the symbols or footprints of one library in natural name order, with the description, \
                       keywords, and the counts a chooser shows, one page at a time. A library loads on first use and \
@@ -156,6 +169,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "library.item",
+        effects: &[Effect::ContactsLibraryServer],
+        scope: ReadScope::Any,
         title: "Show library item",
         description: "Returns one library symbol (fields, description, keywords, datasheet, footprint filters, units, \
                       and every pin) or one library footprint (description, keywords, attributes, pads, layers, and \
@@ -165,6 +180,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "library.search",
+        effects: &[Effect::ContactsLibraryServer],
+        scope: ReadScope::Any,
         title: "Search libraries",
         description: "Searches the symbol or footprint libraries that a chooser lists with KiCad's ranking: every word \
                       must match, an exact name first, then the score (library id 16, name 8, keywords and library name \
@@ -175,6 +192,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "item.properties",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Show properties",
         description: "Returns every property that is available for one item, in the order of KiCad's properties panel: name, \
                       group, type, unit (lengths are in nanometres), choices for an enum, the value, and whether item.set \
@@ -187,6 +206,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "sim.run",
+        effects: &[Effect::RunsSimulator],
+        scope: ReadScope::Any,
         title: "Run simulation",
         description: "Exports the schematic as KiCad's simulator does, runs ngspice, and returns the analysis, the current \
                       plot with its vectors, the signals that sim.trace takes, the operating points of an .op analysis, \
@@ -196,6 +217,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "sim.probe",
+        effects: &[Effect::RunsSimulator],
+        scope: ReadScope::Any,
         title: "Probe the schematic",
         description: "Says which simulation signal a probe click at a sheet position names, as KiCad's probe tool does: a wire or                       junction gives the voltage of its net, a symbol pin gives the current of its symbol. The signal is null when                       nothing is hit, for the ground net, and for a symbol without a current.",
         args: &sim::PROBE_ARGS,
@@ -203,6 +226,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "sim.tuner",
+        effects: &[Effect::RunsSimulator],
+        scope: ReadScope::Any,
         title: "Tuner of a symbol",
         description: "The value that the simulator's tuner starts from for a symbol and the range of its slider: half to twice the value;                       0 to 1 for a potentiometer. Refused for a symbol that is not a passive R, L or C or a V or I source.",
         args: &sim::TUNER_ARGS,
@@ -210,6 +235,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "sim.model_editor",
+        effects: &[Effect::RunsSimulator],
+        scope: ReadScope::Any,
         title: "Simulation model editor",
         description: "The state of KiCad's Simulation Model Editor for a symbol: the source, the devices and types, the parameters in their groups, the pin assignments, the code preview, and the library models. One edit may be applied to the state first. The call keeps no state: it returns a session, and the next call takes that session back.",
         args: &sim_model_editor::SIM_MODEL_EDITOR_ARGS,
@@ -217,6 +244,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "sim.library_model_editor",
+        effects: &[Effect::RunsSimulator],
+        scope: ReadScope::Any,
         title: "Simulation model editor of a library symbol",
         description: "The state of KiCad's Simulation Model Editor for a symbol of a symbol library, as the Symbol Properties dialog opens it: the same view as sim.model_editor, with the pins of the library symbol and its fields resolved without a schematic. The call keeps no state: it returns a session, and the next call takes that session back.",
         args: &sim_model_editor::SIM_LIBRARY_MODEL_EDITOR_ARGS,
@@ -224,6 +253,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "sim.ngspice",
+        effects: &[Effect::RunsSimulator],
+        scope: ReadScope::Any,
         title: "Find ngspice",
         description: "Says whether the simulator library, ngspice, is found, and where: the path given, the KELVIN_NGSPICE variable, the folders beside the application, the folder of KiCad, then the PATH.",
         args: &sim::NGSPICE_ARGS,
@@ -231,6 +262,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "sim.signals",
+        effects: &[Effect::RunsSimulator],
+        scope: ReadScope::Any,
         title: "List simulation signals",
         description: "Runs the simulation and lists its signals as KiCad's simulator offers them: voltages first, an AC \
                       signal as gain and phase.",
@@ -239,6 +272,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "sim.trace",
+        effects: &[Effect::RunsSimulator],
+        scope: ReadScope::Any,
         title: "Simulation trace",
         description: "Runs the simulation and returns one signal as x and y values: time, frequency, or the sweep on x; \
                       volts, amperes, watts, or radians on y. A two-source DC sweep gives the number of sweeps.",
@@ -247,6 +282,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "sim.workbook",
+        effects: &[Effect::RunsSimulator],
+        scope: ReadScope::Any,
         title: "Simulation workbook",
         description: "Returns the simulator's workbook: each analysis tab with its command, netlist options, traces and \
                       measurements, the user-defined signals, and the workbook text as KiCad saves it. With run, each \
@@ -257,6 +294,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "sim.command_form",
+        effects: &[Effect::RunsSimulator],
+        scope: ReadScope::Any,
         title: "Simulation command dialog fields",
         description: "Returns the fields of the Simulation Analysis dialog for a simulation command, as the dialog fills them from the command (or for a new tab with *): the page, the fields of every page, the nets, the sources that a DC sweep can take (voltage, current, resistor, TEMP), the voltage sources that a noise analysis can take, and the simulation command of the schematic's directives.",
         args: &command_dialog::FORM_ARGS,
@@ -264,6 +303,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "sim.command_build",
+        effects: &[Effect::RunsSimulator],
+        scope: ReadScope::Any,
         title: "Simulation command from the dialog fields",
         description: "Returns the simulation command that the Simulation Analysis dialog writes for the fields of one page, or the dialog's message for a field that is empty or not valid.",
         args: &command_dialog::BUILD_ARGS,
@@ -271,6 +312,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "sim.workbook_text",
+        effects: &[Effect::RunsSimulator],
+        scope: ReadScope::Any,
         title: "Workbook text of analysis tabs",
         description: "Returns the text that Save Workbook writes for a list of analysis tabs, each with its simulation command and the signals that it plots.",
         args: &sim::WORKBOOK_TEXT_ARGS,
@@ -278,6 +321,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "nets",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "List nets",
         description: "Lists the board's nets with net code, name, effective net class, and pad count.",
         args: &[],
@@ -285,6 +330,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "components",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "List components",
         description: "Lists the board's footprints (reference, value, footprint, layer, position, schematic path) and the \
                       schematic's symbols once per sheet instance (reference, value, library id, sheet, page, position, \
@@ -294,6 +341,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "layers",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "List layers",
         description: "Lists the board's enabled layers with id, name, user name, and whether each is copper and \
                       visible, and the active layer, the opacities, the high-contrast mode, and the visible objects \
@@ -303,6 +352,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "history",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Show history",
         description: "Lists the undo history oldest first: each entry's label, author, and whether it is applied or \
                       undone, with the number applied and the revision.",
@@ -315,6 +366,8 @@ pub static QUERIES: &[QueryDef] = &[
     drawing_sheet::QUERY_PREVIEW,
     QueryDef {
         name: "calc.regulator",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Regulator calculator",
         description: "Calculates the resistors or the output voltage of an adjustable regulator with a divider, with the \
                       tolerance of the resistors and of the reference voltage, as KiCad's Regulators calculator does.",
@@ -323,6 +376,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "calc.resistor_combination",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Resistor combinations",
         description: "Finds the combination of two, three, and four resistors of an E series that is nearest to a target \
                       resistance, as KiCad's Resistor Calculator does.",
@@ -331,6 +386,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "calc.spacing_ipc2221",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "IPC-2221 spacing",
         description: "Returns the minimum conductor spacing in metres for a voltage, for each of the seven cases of \
                       IPC-2221 table 6-1, as KiCad's Electrical Spacing calculator does.",
@@ -339,6 +396,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "calc.spacing_iec60664",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "IEC 60664 spacing",
         description: "Returns the clearance, creepage, and minimum groove width in millimetres of IEC 60664-1 for a \
                       pollution degree, material group, insulation type, field, altitude, and voltages. With the inputs \
@@ -348,6 +407,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "calc.via_size",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Via size calculator",
         description: "Calculates the resistance, voltage drop, power loss, ampacity, thermal resistance, capacitance, rise \
                       time degradation, inductance, and reactance of a via, as KiCad's Via Size calculator does.",
@@ -356,6 +417,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "calc.track_width",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Track width calculator",
         description: "Calculates the track width for a current, or the current for a track width, on external and internal \
                       layers by the IPC-2221 formula, with resistance, voltage drop, and power loss.",
@@ -364,6 +427,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "calc.fusing_current",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Fusing current calculator",
         description: "Solves the adiabatic fusing equation of a copper track for its width, thickness, current, or time to \
                       fuse, as KiCad's Fusing Current calculator does.",
@@ -372,6 +437,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "calc.cable_size",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Cable size calculator",
         description: "Calculates the diameter, area, linear resistance, ampacity, DC resistance, voltage drop, and \
                       dissipated power of a wire, from its diameter, area, resistance, or current density.",
@@ -380,6 +447,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "calc.wavelength",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Wavelength calculator",
         description: "Calculates frequency, period, wavelength in vacuum and in a medium, and the speed in the medium from \
                       one of them and the relative permittivity and permeability.",
@@ -388,6 +457,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "calc.attenuator",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "RF attenuator calculator",
         description: "Calculates the resistors of a pi, tee, bridge, or splitter attenuator for an attenuation and two \
                       impedances.",
@@ -396,6 +467,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "calc.transline",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Transmission line calculator",
         description: "Analyses or synthesizes a microstrip, coupled microstrip, stripline, coupled stripline, coplanar, \
                       grounded coplanar, twisted pair, coax, or rectangular waveguide line, as KiCad's Transmission Lines \
@@ -405,6 +478,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "calc.eseries",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "E series values",
         description: "Lists the values of an E series in one decade, as KiCad's E-Series memo does.",
         args: calc::ESERIES,
@@ -412,6 +487,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "calc.color_code",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Resistor colour code",
         description: "Decodes the colour bands of a resistor into a resistance and a tolerance.",
         args: calc::BANDS,
@@ -419,6 +496,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "calc.board_class",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Board classes",
         description: "Lists the minimum line width, clearance, and hole ratios of the six board classes of KiCad's Board \
                       Classes memo.",
@@ -427,6 +506,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "calc.galvanic_corrosion",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Galvanic corrosion",
         description: "Returns the electrode potentials of the metals of KiCad's Galvanic Corrosion memo and the table of \
                       potential differences with the verdict of each pair, for a threshold in millivolts (the input \
@@ -453,6 +534,8 @@ pub static QUERIES: &[QueryDef] = &[
     super::sync::ITEM_NAME,
     QueryDef {
         name: "variants",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Show design variants",
         description: "Returns the design variants of the schematic and of the board: the names (the schematic's in \
                       KiCad's menu order, the board's in file order), each description, and the current variant (empty \
@@ -462,6 +545,8 @@ pub static QUERIES: &[QueryDef] = &[
     },
     QueryDef {
         name: "variant.item",
+        effects: &[],
+        scope: ReadScope::Any,
         title: "Show item in a variant",
         description: "Returns a symbol, sheet, or footprint as one design variant gives it: DNP and the exclusions, and the \
                       text of each field. An empty variant gives the item's own values.",

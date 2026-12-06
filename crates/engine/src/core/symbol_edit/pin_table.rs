@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_lib_edit_pin_table.cpp (DIALOG_LIB_EDIT_PIN_TABLE: TransferDataToWindow,
 // OnExportButtonClick, OnImportButtonClick and TransferDataFromWindow).
 
+use crate::core::FileArg;
+use crate::core::ReadScope;
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -24,6 +26,8 @@ const UNITS: ArgDef =
 
 pub(in crate::core) const LIB_SYMBOL_PIN_TABLE: QueryDef = QueryDef {
     name: "lib_symbol.pin_table",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Export pin table",
     description: "The pins of a symbol as the pin table's Export writes them to a file or to the clipboard: a CSV text \
                   with a header row and one row per pin (number, name, electrical type, graphic style, orientation, \
@@ -36,6 +40,7 @@ pub(in crate::core) const LIB_SYMBOL_PIN_TABLE: QueryDef = QueryDef {
 
 pub(in crate::core) const LIB_PIN_IMPORT_TABLE: CommandDef = CommandDef {
     name: "lib_pin.import_table",
+    effects: &[],
     title: "Import pin table",
     description: "Reads pins from a CSV or TSV text, as the pin table's Import does from a file or the clipboard, and \
                   applies the table to the symbol: each column is found by its header, in any order and ignoring case; \
@@ -46,7 +51,7 @@ pub(in crate::core) const LIB_PIN_IMPORT_TABLE: CommandDef = CommandDef {
         LIBRARY,
         SYMBOL,
         ArgDef::new("text", ArgKind::Text, "The CSV or TSV text, as the clipboard holds it."),
-        ArgDef::new("path", ArgKind::Text, "A CSV or TSV file to read instead, absolute or relative to the project directory."),
+        ArgDef::new("path", ArgKind::Text, "A CSV or TSV file to read instead, absolute or relative to the project directory.").file(FileArg::Path),
         ArgDef::new("mode", ArgKind::Text, "Whether the new pins replace the symbol's pins or are added to them.")
             .default("\"replace\"")
             .values(&["replace", "append"]),
@@ -67,6 +72,8 @@ fn units(args: &Args) -> EdaUnits {
 
 pub(in crate::core) const LIB_SYMBOL_PIN_TABLE_TEXT: QueryDef = QueryDef {
     name: "lib_symbol.pin_table_text",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Export rows of the pin table",
     description: "The CSV text that the pin table's Export writes for the given rows, as the dialog holds them before OK: each row has the keys of the pins that lib_symbol.pin_table returns (number, name, type, shape, orientation, number_size, name_size, length, at in nanometres, visible, unit, body_style), and the symbol gives the names of units and body styles.",
     args: &[LIBRARY, SYMBOL, UNITS, ArgDef::new("rows", ArgKind::Json, "The pins to export, in the order of the file.").required()],
@@ -75,6 +82,8 @@ pub(in crate::core) const LIB_SYMBOL_PIN_TABLE_TEXT: QueryDef = QueryDef {
 
 pub(in crate::core) const LIB_PIN_PARSE_TABLE: QueryDef = QueryDef {
     name: "lib_pin.parse_table",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "Read rows for the pin table",
     description: "Reads a CSV or TSV text, or a file, as the pin table's Import does and returns the new pins as rows with the keys of lib_symbol.pin_table, without an id and in nanometres, and the messages of KiCad's reader (unknown columns, a visibility that is no boolean). The symbol is not changed: the dialog holds the rows until OK.",
     args: &[
@@ -82,7 +91,7 @@ pub(in crate::core) const LIB_PIN_PARSE_TABLE: QueryDef = QueryDef {
         SYMBOL,
         UNITS,
         ArgDef::new("text", ArgKind::Text, "The CSV or TSV text, as the clipboard holds it."),
-        ArgDef::new("path", ArgKind::Text, "A CSV or TSV file to read instead, absolute or relative to the project directory."),
+        ArgDef::new("path", ArgKind::Text, "A CSV or TSV file to read instead, absolute or relative to the project directory.").file(FileArg::Path),
     ],
     run: lib_pin_parse_table,
 };

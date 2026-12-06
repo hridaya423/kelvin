@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_sim_model.cpp (DIALOG_SIM_MODEL: the model source, device, type, parameters, pin assignments and code preview of a symbol, and the transfer of the model into the symbol's fields).
 
+use crate::core::Effect;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -63,6 +64,7 @@ pub(super) const SIM_LIBRARY_MODEL_EDITOR_ARGS: [ArgDef; 5] = [
 
 pub(super) const SIM_SET_LIBRARY_MODEL: CommandDef = CommandDef {
     name: "sim.set_library_model",
+    effects: &[Effect::RunsSimulator],
     title: "Set simulation model of a library symbol",
     description: "Writes the working state of sim.library_model_editor into a library symbol, as the OK button of KiCad's Simulation Model \
                   Editor does when the Symbol Properties dialog opens it: the Sim.* fields take the new values (new ones are hidden), Sim.* \
@@ -78,6 +80,7 @@ pub(super) const SIM_SET_LIBRARY_MODEL: CommandDef = CommandDef {
 
 pub(super) const SIM_SET_MODEL: CommandDef = CommandDef {
     name: "sim.set_model",
+    effects: &[Effect::RunsSimulator],
     title: "Set simulation model",
     description: "Writes the working state of sim.model_editor into a symbol, as the OK button of KiCad's Simulation Model Editor does: the Sim.* \
                   fields take the new values (new ones are hidden), Sim.* fields that the state does not hold are removed, and the Value takes the \

@@ -18,6 +18,7 @@ use super::CommandError;
 
 pub(super) const HEAL_SHAPES: CommandDef = CommandDef {
     name: "board_item.heal_shapes",
+    effects: &[],
     title: "Heal shapes",
     description: "Joins the ends of graphic segments, arcs and beziers that lie within a tolerance of each other, as \
                   KiCad's Heal Shapes does. Two segments meet where their lines cross when they cross or turn by more \
@@ -93,6 +94,7 @@ fn heal_shapes(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 pub(super) const SIMPLIFY_POLYGONS: CommandDef = CommandDef {
     name: "board_item.simplify_polygons",
+    effects: &[],
     title: "Simplify polygons",
     description: "Removes the points of graphic polygons and zone outlines that lie within the tolerance of the line \
                   that skips them, as KiCad's Simplify Polygons does. Arc points stay. A polygon or zone of a \

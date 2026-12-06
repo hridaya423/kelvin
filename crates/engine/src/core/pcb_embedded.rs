@@ -2,6 +2,7 @@
 // pcbnew/api/api_pcb_utils.cpp (UnpackEmbeddedFiles), common/tool/embed_tool.cpp (EMBED_TOOL::AddFile, RemoveFile)
 // and common/embedded_files.cpp (EMBEDDED_FILES::AddFile from a disk file, RemoveFile).
 
+use crate::core::FileArg;
 use std::path::Path;
 
 use serde_json::Value;
@@ -16,6 +17,7 @@ use super::{CommandError, Engine};
 
 pub const SET_EMBEDDED_FILES: CommandDef = CommandDef {
     name: "board.set_embedded_files",
+    effects: &[],
     title: "Set the embedded files of the board",
     description: "Checks each file as the IPC API does (the data must decode and decompress, and the hash must match; an empty hash is \
                   filled in) and then adds the files to the embedded files of the board, or with replace makes them the embedded \
@@ -70,17 +72,19 @@ fn set_embedded_files(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
 
 pub const ADD_EMBEDDED_FILE: CommandDef = CommandDef {
     name: "board.add_embedded_file",
+    effects: &[],
     title: "Embed a file in the board",
     description: "Reads a file, compresses it and adds it to the embedded files of the board under its file name. The type comes from \
                   the extension: STP, STPZ, STEP, WRL and WRZ are models, WOFF, WOFF2, TTF and OTF are fonts, PDF is a datasheet, \
                   KICAD_WKS is a drawing sheet, anything else is other. A file with the same name stays as it is.",
-    args: &[ArgDef::new("file", ArgKind::Text, "The file, absolute or relative to the project directory.").required()],
+    args: &[ArgDef::new("file", ArgKind::Text, "The file, absolute or relative to the project directory.").file(FileArg::Path).required()],
     kicad_actions: &["common.Embed.embededFile"],
     run: add_embedded_file,
 };
 
 pub const REMOVE_EMBEDDED_FILE: CommandDef = CommandDef {
     name: "board.remove_embedded_file",
+    effects: &[],
     title: "Remove an embedded file from the board",
     description: "Removes the embedded file of that name from the board. A name that no file has changes nothing.",
     args: &[ArgDef::new("name", ArgKind::Text, "The name of the embedded file.").required()],
@@ -90,6 +94,7 @@ pub const REMOVE_EMBEDDED_FILE: CommandDef = CommandDef {
 
 pub const SET_EMBEDDED_FONTS: CommandDef = CommandDef {
     name: "board.set_embedded_fonts",
+    effects: &[],
     title: "Embed the fonts in the board file",
     description: "Sets the flag that makes the board file keep its embedded font files (the Embed fonts check box of the embedded files page of the board setup).",
     args: &[ArgDef::new("embed", ArgKind::Bool, "True to embed the fonts.").required()],

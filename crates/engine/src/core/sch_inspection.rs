@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_inspection_tool.cpp (DiffSymbol): the Summary page of the schematic and
 // library compare. The Visual page, which draws the two symbols, is not part of the report.
 
+use crate::core::ReadScope;
 use serde_json::{Value, json};
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -17,6 +18,8 @@ const ITEM: ArgDef = ArgDef::new("item", ArgKind::Text, "The uuid of the symbol.
 
 pub(super) const DIFF_SYMBOL: QueryDef = QueryDef {
     name: "sch.diff_symbol",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Compare symbol with library",
     description: "Reports how a symbol of the schematic differs from its library item, as Compare Symbol with Library \
                   of the Inspect menu does: each difference of the graphics, pins, fields, footprint filters and keywords, \

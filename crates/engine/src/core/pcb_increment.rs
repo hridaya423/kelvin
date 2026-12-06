@@ -17,6 +17,7 @@ use super::CommandError;
 
 pub(super) const TEXT_INCREMENT: CommandDef = CommandDef {
     name: "board_text.increment",
+    effects: &[],
     title: "Increment board texts",
     description: "Steps a number or a letter run in the text of the board texts and footprint texts among the items, \
                   as KiCad's Increment commands do in the board editor: the rightmost such part (primary) or the \

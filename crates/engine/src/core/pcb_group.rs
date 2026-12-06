@@ -16,6 +16,7 @@ use super::CommandError;
 
 pub(super) const GROUP: CommandDef = CommandDef {
     name: "board_item.group",
+    effects: &[],
     title: "Group items",
     description: "Makes a new unnamed group of the board items, as KiCad's Group Items does: footprint children, \
                   targets and teardrop zones (which KiCad's selection never holds) cannot be grouped and are left out; an item that is in a group or a tuning pattern leaves \
@@ -28,6 +29,7 @@ pub(super) const GROUP: CommandDef = CommandDef {
 
 pub(super) const UNGROUP: CommandDef = CommandDef {
     name: "board_item.ungroup",
+    effects: &[],
     title: "Ungroup items",
     description: "Removes the groups and tuning patterns among the items, as KiCad's Ungroup Items does: their \
                   members stay where they are, in no group. Items that are not groups are left alone.",
@@ -96,6 +98,7 @@ fn ungroup(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 pub(super) const ADD_TO_GROUP: CommandDef = CommandDef {
     name: "board_item.add_to_group",
+    effects: &[],
     title: "Add items to a group",
     description: "Adds the items to the one group among the ids, as KiCad's Add Items to a group does: an item that is in another \
                   group leaves it, and items that cannot be grouped (targets, teardrop zones, footprint children) are left out. \
@@ -107,6 +110,7 @@ pub(super) const ADD_TO_GROUP: CommandDef = CommandDef {
 
 pub(super) const REMOVE_FROM_GROUP: CommandDef = CommandDef {
     name: "board_item.remove_from_group",
+    effects: &[],
     title: "Remove items from their groups",
     description: "Takes each item out of the group that holds it, as KiCad's Remove Items does. A group that is left with fewer \
                   than two members is removed, and its last member stays on the board outside any group. Items that are in no \
@@ -186,6 +190,7 @@ fn remove_from_group(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
 
 pub(super) const GROUP_SET: CommandDef = CommandDef {
     name: "board_group.set",
+    effects: &[],
     title: "Edit group properties",
     description: "Sets the name, the lock, the design block library link and the members of a group, as the Group \
                   Properties dialog does on OK: an argument left out keeps its value. The lock goes to the members the \

@@ -18,6 +18,7 @@ const FILTER: &str = "Delete the items of this kind that are in this state.";
 
 pub(super) const DELETE_ITEMS: CommandDef = CommandDef {
     name: "board.delete_items",
+    effects: &[],
     title: "Delete items",
     description: "Deletes items of the board by kind, state and layer, as KiCad's Delete Items dialog does. all deletes every zone, \
                   drawing, footprint and track on every layer. Otherwise each kind that is set is deleted, and the locked and \

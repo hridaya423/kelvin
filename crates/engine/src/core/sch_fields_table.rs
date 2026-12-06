@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_symbol_fields_table.cpp (LoadFieldNames, setScope, ApplyBomPreset) over
 // eeschema/fields_data_model.cpp: the rows and columns that the symbol fields table shows.
 
+use crate::core::ReadScope;
 use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
@@ -20,6 +21,8 @@ use super::{CommandError, Engine};
 
 pub(super) const SYMBOL_FIELDS_TABLE: QueryDef = QueryDef {
     name: "symbol.fields_table",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Symbol fields table grid",
     description: "The grid of KiCad's Symbol Fields Table: the columns with their labels, visibility and grouping, and one \
                   row for each symbol or group of symbols, with the text of each column as the table shows it (the \

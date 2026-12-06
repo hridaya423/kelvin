@@ -30,6 +30,7 @@ use super::CommandError;
 
 pub(super) const CONVERT_TO_LINES: CommandDef = CommandDef {
     name: "board_item.convert_to_lines",
+    effects: &[],
     title: "Create lines from selection",
     description: "Converts graphic rectangles, polygons and zones into graphic lines on a layer, as KiCad's Create \
                   Lines from Selection in the board editor: one line per polygon edge, holes included, each with the \
@@ -47,6 +48,7 @@ pub(super) const CONVERT_TO_LINES: CommandDef = CommandDef {
 
 pub(super) const CONVERT_TO_TRACKS: CommandDef = CommandDef {
     name: "board_item.convert_to_tracks",
+    effects: &[],
     title: "Create tracks from selection",
     description: "Converts graphic segments, arcs, rectangles, polygons and zones into tracks and arc tracks on a copper \
                   layer, as KiCad's Create Tracks from Selection in the board editor: one track per polygon edge, \
@@ -62,6 +64,7 @@ pub(super) const CONVERT_TO_TRACKS: CommandDef = CommandDef {
 
 pub(super) const CONVERT_TO_ARC: CommandDef = CommandDef {
     name: "board_item.convert_to_arc",
+    effects: &[],
     title: "Create arc from selection",
     description: "Converts the first selected graphic shape or track into an arc, as KiCad's Create Arc from Selection \
                   in the board editor. A graphic segment gives a graphic arc, a straight track gives an arc track with \

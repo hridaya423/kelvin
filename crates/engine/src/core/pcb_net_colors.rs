@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_painter.cpp (PCB_RENDER_SETTINGS::UpdateColors: the colour of a net, else the pcb colour of its net class) and pcbnew/ratsnest/ratsnest_view_item.cpp (the same choice for the ratsnest lines) as a query: the colour that each net takes when the net colour mode is on.
 
+use crate::core::ReadScope;
 use serde_json::{Value as Json, json};
 
 use crate::pcb::net_settings::NetSettings;
@@ -11,6 +12,8 @@ use super::{CommandError, Engine};
 
 pub(super) const NET_COLORS: QueryDef = QueryDef {
     name: "board.net_colors",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Net colours",
     description: "Lists the nets that have a colour when the net colour mode is on (code 0 is the net of the items without a net: it takes the colour of the default net class): the colour that the project assigns to the net, \
                   else the pcb colour of its net class (red, green, blue and alpha from 0 to 1, and which of the two it is).",

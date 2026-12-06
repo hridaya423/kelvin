@@ -26,6 +26,7 @@ const ZONE_BORDER_HATCH_MAXDIST_MM: f64 = 2.0;
 
 pub(super) const EDIT_ZONE: CommandDef = CommandDef {
     name: "board.edit_zone",
+    effects: &[],
     title: "Edit zone properties",
     description: "Sets the properties of the selected zones in one step, as KiCad's Copper Zone Properties and Non Copper Zone \
                   Properties dialogs do: the layers, the name, the net, locked, the fill mode and its hatch values, the clearance \

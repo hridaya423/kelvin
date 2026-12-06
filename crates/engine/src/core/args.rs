@@ -1,3 +1,4 @@
+use super::FileArg;
 use serde_json::{Map, Value, json};
 
 use crate::kiid::Kiid;
@@ -44,11 +45,12 @@ pub struct ArgDef {
     pub default: Option<&'static str>,
     pub description: &'static str,
     pub values: &'static [&'static str],
+    pub file: Option<FileArg>,
 }
 
 impl ArgDef {
     pub const fn new(name: &'static str, kind: ArgKind, description: &'static str) -> ArgDef {
-        ArgDef { name, kind, required: false, default: None, description, values: &[] }
+        ArgDef { name, kind, required: false, default: None, description, values: &[], file: None }
     }
 
     pub const fn required(self) -> ArgDef {
@@ -61,6 +63,10 @@ impl ArgDef {
 
     pub const fn values(self, values: &'static [&'static str]) -> ArgDef {
         ArgDef { values, ..self }
+    }
+
+    pub const fn file(self, role: FileArg) -> ArgDef {
+        ArgDef { file: Some(role), ..self }
     }
 }
 

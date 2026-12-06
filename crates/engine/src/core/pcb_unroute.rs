@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/tools/pcb_selection_tool.cpp (unrouteSelected, unrouteSegment).
 
+use crate::core::ReadScope;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value as Json, json};
@@ -21,6 +22,7 @@ const IDS: &str = "The selection: footprints, pads, tracks, vias, arcs, zones an
 
 pub(super) const UNROUTE_SELECTED: CommandDef = CommandDef {
     name: "board.unroute_selected",
+    effects: &[],
     title: "Unroute selected",
     description: "Deletes the tracks, arcs, vias and copper shapes that connect the selected items, up to the next pad, as KiCad's \
                   Unroute Selected does: a footprint stands for its pads, a tuning pattern for its members, and every tuning \
@@ -32,6 +34,7 @@ pub(super) const UNROUTE_SELECTED: CommandDef = CommandDef {
 
 pub(super) const UNROUTE_SEGMENT: CommandDef = CommandDef {
     name: "board.unroute_segment",
+    effects: &[],
     title: "Unroute segment",
     description: "Deletes the selected tracks, arcs and vias, or the whole tuning pattern that holds one of them, as KiCad's Unroute \
                   Segment does. The segments that touch the deleted ones stay: board.unroute_segment_remainder names them.",
@@ -42,6 +45,8 @@ pub(super) const UNROUTE_SEGMENT: CommandDef = CommandDef {
 
 pub(super) const UNROUTE_SEGMENT_REMAINDER: QueryDef = QueryDef {
     name: "board.unroute_segment_remainder",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Items left by Unroute Segment",
     description: "Returns the items that touch the segments which board.unroute_segment would delete and that stay: the selection \
                   that KiCad restores after the unroute, so that the next press goes on one segment further.",

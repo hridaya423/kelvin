@@ -22,6 +22,7 @@ const STEP_ALTERNATIVES: [&str; 9] = ["stp", "step", "STP", "STEP", "Stp", "Step
 
 pub(super) const COLLECT_3D_MODELS: CommandDef = CommandDef {
     name: "board.collect_3d_models",
+    effects: &[],
     title: "Collect and embed 3D models",
     description: "Finds the file of each 3D model of the footprints of the board, as the 3D model resolver does, copies it into the \
                   embedded files of the board and points the model at the embedded copy (a name that starts with kicad-embed:// is \

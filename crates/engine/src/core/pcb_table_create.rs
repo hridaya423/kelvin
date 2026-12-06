@@ -22,6 +22,7 @@ use super::CommandError;
 
 pub(super) const ADD_TABLE: CommandDef = CommandDef {
     name: "board.add_table",
+    effects: &[],
     title: "Draw a table",
     description: "Draws a table with empty cells as KiCad's Draw Tables tool commits it when the dialog closes with OK \
                   and nothing changed: the first corner is the top left corner, the columns are 15 text widths wide and \

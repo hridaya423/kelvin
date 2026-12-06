@@ -33,6 +33,7 @@ pub fn read_bom_presets(file: &ProjectFile) -> Value {
 
 pub const BOM_PRESETS: CommandDef = CommandDef {
     name: "bom_presets.set",
+    effects: &[],
     title: "Set the BOM presets",
     description: "Replaces the project's Bill of Materials presets and Bill of Materials formatting presets, as the BOM \
                   Presets page of Schematic Setup does: the page deletes presets, and its import takes them from \

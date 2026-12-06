@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/tools/drawing_tool.cpp (PlaceImportedGraphics) and pcbnew/import_gfx/dialog_import_graphics.cpp
 // (TransferDataFromWindow).
 
+use crate::core::FileArg;
 use std::path::Path;
 
 use crate::geom::V2;
@@ -29,6 +30,7 @@ use super::CommandError;
 
 pub(super) const IMPORT_GRAPHICS: CommandDef = CommandDef {
     name: "board.import_graphics",
+    effects: &[],
     title: "Import Graphics",
     description: "Imports the graphic shapes of an SVG or DXF file as board graphics on a layer, as KiCad's Import \
                   Graphics does: an SVG file is read in millimetres at 96 dpi, a DXF file in the units of its header \
@@ -37,7 +39,7 @@ pub(super) const IMPORT_GRAPHICS: CommandDef = CommandDef {
                   lands on that point, as the interactive placement does; with `origin` the import offset is set, as \
                   the dialog's Place at does; with neither the file's own coordinates stay.",
     args: &[
-        ArgDef::new("file", ArgKind::Text, "The SVG or DXF file; a relative name is relative to the project folder.").required(),
+        ArgDef::new("file", ArgKind::Text, "The SVG or DXF file; a relative name is relative to the project folder.").file(FileArg::Path).required(),
         ArgDef::new("layer", ArgKind::Text, "The layer of the graphics: a layer name of the board, such as Dwgs.User.").required(),
         ArgDef::new("scale", ArgKind::Number, "The import scale, positive.").default("1.0"),
         ArgDef::new("units", ArgKind::Text, "The unit of a DXF file without units in its header: inches, feet, millimeters, centimeter or mils.").default("\"Inches\""),

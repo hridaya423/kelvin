@@ -32,6 +32,7 @@ pub fn read_component_classes(file: &ProjectFile) -> Value {
 
 pub const COMPONENT_CLASSES: CommandDef = CommandDef {
     name: "component_classes.set",
+    effects: &[],
     title: "Set component classes",
     description: "Replaces the project's component class assignments, as the Component Classes page of Board Setup \
                   does. Each assignment names a class, whether all or any of its conditions must match, and its \

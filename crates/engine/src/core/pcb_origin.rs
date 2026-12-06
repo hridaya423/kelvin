@@ -10,6 +10,7 @@ use super::CommandError;
 
 pub const SET_TITLE_BLOCK: CommandDef = CommandDef {
     name: "board.set_title_block",
+    effects: &[],
     title: "Set the title block of the board",
     description: "Replaces the title, date, revision, company and the nine comments of the board's title block. \
                   An argument that is absent sets that field to the empty text, as the IPC API command does.",
@@ -34,6 +35,7 @@ pub const SET_TITLE_BLOCK: CommandDef = CommandDef {
 
 pub const SET_ORIGIN: CommandDef = CommandDef {
     name: "board.set_origin",
+    effects: &[],
     title: "Set the grid origin or the drill origin",
     description: "Sets the grid origin or the drill and place file origin of the board, in nanometres.",
     args: &[

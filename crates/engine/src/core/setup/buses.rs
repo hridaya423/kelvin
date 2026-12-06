@@ -33,6 +33,7 @@ fn split_members(cell: &str) -> impl Iterator<Item = &str> {
 
 pub const BUS_ALIASES_SET: CommandDef = CommandDef {
     name: "bus_aliases.set",
+    effects: &[],
     title: "Set bus alias definitions",
     description: "Replaces the project's bus aliases, as the Bus Alias Definitions page of Schematic Setup does. Each \
                   alias has a name and a list of members (nets or nested buses); a member entry with spaces gives one \

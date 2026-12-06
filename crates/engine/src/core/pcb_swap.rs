@@ -23,6 +23,7 @@ use super::CommandError;
 
 pub(super) const SWAP: CommandDef = CommandDef {
     name: "board_item.swap",
+    effects: &[],
     title: "Swap items",
     description: "Swaps the positions of board items pair by pair along the list, as KiCad's Swap does: the first with \
                   the second, then the second with the third. Two footprints also swap their orientations, and when \

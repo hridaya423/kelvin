@@ -4,6 +4,7 @@
 // and common/tool/construction_manager.cpp (CONSTRUCTION_MANAGER::InvolvesAllGivenRealItems), for a grid helper without state:
 // no snap lines; the items whose construction geometry is active come in as an argument.
 
+use crate::core::ReadScope;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -50,6 +51,8 @@ use super::{CommandError, Engine};
 
 pub(super) const SNAP: QueryDef = QueryDef {
     name: "board.snap",
+    effects: &[],
+    scope: ReadScope::Board,
     title: "Snap a point",
     description: "Returns the point where KiCad's board tools put the cursor: the nearest anchor of an item within the \
                   snap range (pad centres, corners and edge midpoints, via centres, track and shape ends, midpoints, \

@@ -15,6 +15,7 @@ use super::{Edit, LIBRARY, SYMBOL, item_index};
 
 pub(in crate::core) const LIB_PIN_CONVERT_STACKED: CommandDef = CommandDef {
     name: "lib_pin.convert_stacked",
+    effects: &[],
     title: "Convert stacked pins",
     description: "Makes one pin of several pins at one place, as Convert Stacked Pins does: the pin with the lowest \
                   number takes the stacked notation of all their numbers, such as [1-3,5], and the others are removed. \
@@ -26,6 +27,7 @@ pub(in crate::core) const LIB_PIN_CONVERT_STACKED: CommandDef = CommandDef {
 
 pub(in crate::core) const LIB_PIN_EXPLODE_STACKED: CommandDef = CommandDef {
     name: "lib_pin.explode_stacked",
+    effects: &[],
     title: "Explode stacked pin",
     description: "Makes one pin for each number of a pin with stacked notation, as Explode Stacked Pin does: the pin \
                   keeps the lowest number and is shown; each other number gets a hidden copy at the same place (a \

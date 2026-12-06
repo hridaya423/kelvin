@@ -38,6 +38,7 @@ const UNITS_DOC: &str = "The units of the lengths in the table: mm, inch or mils
 
 pub(super) const ADD_BOARD_CHARACTERISTICS: CommandDef = CommandDef {
     name: "board.add_board_characteristics",
+    effects: &[],
     title: "Place board characteristics",
     description: "Places a table of the board characteristics, as KiCad's Add Board Characteristics does: the copper \
                   layer count, the board thickness and overall dimensions, the smallest track, spacing and hole, the \
@@ -54,6 +55,7 @@ pub(super) const ADD_BOARD_CHARACTERISTICS: CommandDef = CommandDef {
 
 pub(super) const ADD_STACKUP_TABLE: CommandDef = CommandDef {
     name: "board.add_stackup_table",
+    effects: &[],
     title: "Place a board stackup table",
     description: "Places a table of the board stackup, as KiCad's Add Stackup Table does: a row of headers and one row \
                   for each layer and sublayer of the stackup with its name, type, material, thickness, color, epsilon \

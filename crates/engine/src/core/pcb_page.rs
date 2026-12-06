@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_page_settings.cpp (SavePageSettings) and pcbnew/dialogs/dialog_pcb_page_settings.cpp: the paper and the title block of the board.
 
+use crate::core::FileArg;
 use serde_json::json;
 
 use crate::pcb::page::{PageInfo, PageSizeType};
@@ -17,6 +18,7 @@ const COMMENTS: [&str; 9] = ["comment1", "comment2", "comment3", "comment4", "co
 
 pub(super) const SET_PAGE_SETTINGS: CommandDef = CommandDef {
     name: "board.set_page_settings",
+    effects: &[],
     title: "Set the paper and the title block of the board",
     description: "Sets the paper size and orientation and the title block of the board, as KiCad's Page Settings dialog does. \
                   An argument that is absent leaves its setting as it is.",
@@ -38,8 +40,8 @@ pub(super) const SET_PAGE_SETTINGS: CommandDef = CommandDef {
         ArgDef::new("comment7", ArgKind::Text, "Comment 7."),
         ArgDef::new("comment8", ArgKind::Text, "Comment 8."),
         ArgDef::new("comment9", ArgKind::Text, "Comment 9."),
-        ArgDef::new("drawing_sheet", ArgKind::Text, "The drawing sheet file of the project, relative to the project folder, or kicad-embed://<name> for a file in the embedded files of the board; empty text selects the default drawing sheet."),
-        ArgDef::new("drawing_sheet_embed", ArgKind::Text, "A .kicad_wks file to embed in the board; the drawing sheet of the project becomes the embedded copy. Overrides drawing_sheet."),
+        ArgDef::new("drawing_sheet", ArgKind::Text, "The drawing sheet file of the project, relative to the project folder, or kicad-embed://<name> for a file in the embedded files of the board; empty text selects the default drawing sheet.").file(FileArg::Worksheet),
+        ArgDef::new("drawing_sheet_embed", ArgKind::Text, "A .kicad_wks file to embed in the board; the drawing sheet of the project becomes the embedded copy. Overrides drawing_sheet.").file(FileArg::Reads),
     ],
     kicad_actions: &[],
     run: set_page_settings,

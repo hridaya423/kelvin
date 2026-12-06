@@ -17,6 +17,7 @@ const EDGES: &[&str] = &["left", "center_x", "right", "top", "center_y", "bottom
 
 pub(super) const ITEM_ALIGN: CommandDef = CommandDef {
     name: "item.align",
+    effects: &[],
     title: "Align items",
     description: "Aligns schematic items by their bounding boxes, as KiCad's align commands do: each item moves so \
                   that its left, right, top, or bottom edge, or its centre, equals the target item's. Without a target, \

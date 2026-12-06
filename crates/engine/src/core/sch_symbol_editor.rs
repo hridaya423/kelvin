@@ -22,6 +22,7 @@ use super::{CommandError, Engine};
 
 pub(super) const SYMBOL_UPDATE_FROM_EDITOR: CommandDef = CommandDef {
     name: "symbol.update_from_editor",
+    effects: &[],
     title: "Save the symbol of the symbol editor into the schematic",
     description: "Writes the symbol that the symbol editor holds for a schematic symbol (`Engine::open_schematic_symbol`) back, as \
                   KiCad's Save Symbol to Schematic does: the symbol and each other unit with the same reference take the edited \

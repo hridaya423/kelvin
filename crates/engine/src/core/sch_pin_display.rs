@@ -12,6 +12,7 @@ use super::CommandError;
 
 pub(super) const SYMBOL_PIN_DISPLAY: CommandDef = CommandDef {
     name: "symbol.pin_display",
+    effects: &[],
     title: "Show or hide the pin numbers and the pin names of a symbol",
     description: "Sets whether the pin numbers and the pin names of one placed symbol show, as the two check boxes Show \
                   pin numbers and Show pin names of KiCad's Symbol Properties dialog do. The setting is part of the \

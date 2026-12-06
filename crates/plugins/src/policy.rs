@@ -1,4 +1,6 @@
-use kelvin_engine::core::{ArgDef, ArgKind, COMMANDS, Diff, Engine, QUERIES, VCS_COMMANDS, VCS_QUERIES};
+use std::path::{Component, Path};
+
+use kelvin_engine::core::{ArgDef, COMMANDS, Diff, Effect, Engine, FileArg, QUERIES, ReadScope, VCS_COMMANDS, VCS_QUERIES};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -104,33 +106,8 @@ fn denied(target: &str, needed: Permission) -> Failure {
     )
 }
 
-const BOARD_GROUPS: &[&str] = &["board", "board_item", "route", "zone", "footprint", "drc", "drc_rules", "pcb", "predefined_sizes", "rule_area"];
-const SCHEMATIC_GROUPS: &[&str] = &[
-    "symbol", "schematic", "sheet", "sch", "sch_item", "erc", "lib_symbol", "label", "wire", "bus", "pin", "sheet_pin", "no_connect", "annotation", "symbol_library", "terminal",
-];
-
-pub fn reads(query: &str) -> Option<Permission> {
-    if query == "part.search" {
-        return Some(Permission::Network);
-    }
-    let group = query.split('.').next().unwrap_or_default();
-    if BOARD_GROUPS.contains(&group) {
-        Some(Permission::BoardRead)
-    } else if SCHEMATIC_GROUPS.contains(&group) {
-        Some(Permission::SchematicRead)
-    } else {
-        None
-    }
-}
-
-const FILE_ARGS: &[&str] = &["path", "file", "directory", "dir", "output"];
-const READ_ARGS: &[&str] = &["equivalence_files", "input", "directories", "files", "netlist", "drawing_sheet_embed"];
-const PLACE_ARGS: &[&str] = &["source", "drawing_sheet", "output_directory", "models_dir", "dest", "archive"];
-const NAME_ONLY: &[&str] = &["board.export_vrml", "board.export_specctra_dsn"];
-
 fn given<'a>(args: &'a Value, def: &ArgDef) -> Option<&'a Value> {
-    let embedded_data = def.name == "files" && def.kind == ArgKind::Json;
-    args.get(def.name).filter(|_| !embedded_data).filter(|value| match value {
+    args.get(def.name).filter(|value| match value {
         Value::Null => false,
         Value::String(text) => !text.is_empty(),
         Value::Array(items) => !items.is_empty(),
@@ -138,32 +115,47 @@ fn given<'a>(args: &'a Value, def: &ArgDef) -> Option<&'a Value> {
     })
 }
 
+fn named(op: &Operation, args: &Value, role: FileArg) -> Option<&'static str> {
+    op.args.iter().find(|def| def.file == Some(role) && given(args, def).is_some()).map(|def| def.name)
+}
+
 pub fn read_argument(op: &Operation, args: &Value) -> Option<&'static str> {
-    op.args.iter().find(|def| READ_ARGS.contains(&def.name) && given(args, def).is_some()).map(|def| def.name)
+    named(op, args, FileArg::Reads)
 }
 
 pub fn wire_file_argument(op: &Operation, args: &Value) -> Option<&'static str> {
-    let named = op.args.iter().find(|def| FILE_ARGS.contains(&def.name) && given(args, def).is_some()).map(|def| def.name);
-    named.filter(|_| !NAME_ONLY.contains(&op.name)).or_else(|| read_argument(op, args))
+    named(op, args, FileArg::Path).or_else(|| read_argument(op, args))
+}
+
+pub(crate) fn worksheet_outside(op: &Operation, args: &Value) -> Option<&'static str> {
+    let leaves = |name: &str| {
+        if name.starts_with("kicad-embed://") {
+            return false;
+        }
+        let relative = name.strip_prefix("${KIPRJMOD}/").unwrap_or(name);
+        let inside = |part: Component| matches!(part, Component::Normal(_) | Component::CurDir);
+        relative.contains(['$', '%', ':']) || relative.starts_with('\\') || relative.split(['/', '\\']).any(|part| part == "..") || !Path::new(relative).components().all(inside)
+    };
+    let worksheet = |def: &&ArgDef| def.file == Some(FileArg::Worksheet) && given(args, def).and_then(Value::as_str).is_some_and(leaves);
+    op.args.iter().find(worksheet).map(|def| def.name)
 }
 
 pub fn file_arguments<'a>(command: &str, args: &'a Value) -> Vec<(&'static str, &'a Value)> {
     let Some(op) = operation(command) else { return Vec::new() };
-    let lists = [FILE_ARGS, READ_ARGS, PLACE_ARGS];
-    op.args.iter().filter(|def| lists.iter().any(|list| list.contains(&def.name))).filter_map(|def| given(args, def).map(|value| (def.name, value))).collect()
+    op.args.iter().filter(|def| def.file.is_some()).filter_map(|def| given(args, def).map(|value| (def.name, value))).collect()
 }
 
-pub fn refusal(name: &str, args: &[ArgDef]) -> Option<&'static str> {
-    if name.starts_with("sim.") {
+pub fn refusal(effects: &[Effect], args: &[ArgDef]) -> Option<&'static str> {
+    if effects.contains(&Effect::RunsSimulator) {
         return Some("it starts the simulator, a separate program");
     }
-    if name.starts_with("vcs.") {
+    if effects.contains(&Effect::RunsGit) {
         return Some("it runs Git on the project folder");
     }
-    if crate::outside::downloads(name) {
+    if effects.contains(&Effect::DownloadsPart) {
         return Some("it downloads a part from the network; use kelvin.parts.import");
     }
-    if args.iter().any(|def| FILE_ARGS.contains(&def.name)) {
+    if args.iter().any(|def| matches!(def.file, Some(FileArg::Path | FileArg::TextPath))) {
         return Some("it reads or writes a file, and scripts have no file system");
     }
     None
@@ -175,18 +167,31 @@ pub struct Operation {
     pub title: &'static str,
     pub description: &'static str,
     pub args: &'static [ArgDef],
+    pub effects: &'static [Effect],
+    pub scope: ReadScope,
 }
 
 impl Operation {
     pub fn refusal(&self) -> Option<&'static str> {
-        refusal(self.name, self.args)
+        refusal(self.effects, self.args)
+    }
+
+    pub fn reads(&self) -> Option<Permission> {
+        if self.effects.contains(&Effect::SearchesParts) {
+            return Some(Permission::Network);
+        }
+        match self.scope {
+            ReadScope::Board => Some(Permission::BoardRead),
+            ReadScope::Schematic => Some(Permission::SchematicRead),
+            ReadScope::Any => None,
+        }
     }
 }
 
 pub fn operations() -> impl Iterator<Item = Operation> {
-    let commands = COMMANDS.iter().map(|def| Operation { name: def.name, command: true, title: def.title, description: def.description, args: def.args });
-    let queries = QUERIES.iter().chain(VCS_QUERIES).map(|def| Operation { name: def.name, command: false, title: def.title, description: def.description, args: def.args });
-    let vcs = VCS_COMMANDS.iter().map(|def| Operation { name: def.name, command: true, title: def.title, description: def.description, args: def.args });
+    let commands = COMMANDS.iter().map(|def| Operation { name: def.name, command: true, title: def.title, description: def.description, args: def.args, effects: def.effects, scope: ReadScope::Any });
+    let queries = QUERIES.iter().chain(VCS_QUERIES).map(|def| Operation { name: def.name, command: false, title: def.title, description: def.description, args: def.args, effects: def.effects, scope: def.scope });
+    let vcs = VCS_COMMANDS.iter().map(|def| Operation { name: def.name, command: true, title: def.title, description: def.description, args: def.args, effects: &[Effect::RunsGit], scope: ReadScope::Any });
     commands.chain(queries).chain(vcs)
 }
 

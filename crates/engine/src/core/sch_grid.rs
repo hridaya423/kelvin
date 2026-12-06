@@ -3,6 +3,7 @@
 // common/tool/grid_helper.cpp (Align, computeNearest), for a view that shows every item, has its grid origin at zero,
 // and draws no construction lines.
 
+use crate::core::ReadScope;
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
@@ -28,6 +29,8 @@ const SNAP_RANGE: f64 = 55.0;
 
 pub(super) const GRID_SNAP: QueryDef = QueryDef {
     name: "grid.snap",
+    effects: &[],
+    scope: ReadScope::Any,
     title: "Snap a point",
     description: "The point that KiCad's cursor snaps to at a point of a schematic document, for an item that uses the \
                   given grid. With grid snapping, the nearest grid point (connectable items and wires on 50 mils, text \

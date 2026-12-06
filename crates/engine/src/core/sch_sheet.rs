@@ -4,6 +4,8 @@
 // createNewSheetPinFromLabel), eeschema/sync_sheet_pin/panel_sync_sheet_pins.cpp (UpdateForms, GenericSync), and
 // eeschema/tools/sch_editor_control.cpp (SaveCurrSheetCopyAs) with EnsureFileExtension (common/common.cpp).
 
+use crate::core::FileArg;
+use crate::core::{Effect, ReadScope};
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -32,6 +34,7 @@ use super::sch_properties::current_sheet;
 
 pub(super) const SHEET_SET_PAGE_NUMBER: CommandDef = CommandDef {
     name: "sheet.set_page_number",
+    effects: &[],
     title: "Set a sheet's page number",
     description: "Sets the page number of a sheet under the sheet path that the document is edited on, as KiCad's page \
                   number dialog does for a selected sheet. A page number holds letters and digits only. The root \
@@ -46,6 +49,7 @@ pub(super) const SHEET_SET_PAGE_NUMBER: CommandDef = CommandDef {
 
 pub(super) const SHEET_CLEANUP_PINS: CommandDef = CommandDef {
     name: "sheet.cleanup_pins",
+    effects: &[],
     title: "Delete unreferenced sheet pins",
     description: "Deletes the pins of a sheet that no hierarchical label in the sheet's schematic matches, as KiCad's \
                   sheet pin cleanup does when its question is answered yes. The match ignores case. When every pin has \
@@ -57,6 +61,7 @@ pub(super) const SHEET_CLEANUP_PINS: CommandDef = CommandDef {
 
 pub(super) const SHEET_AUTOPLACE_PINS: CommandDef = CommandDef {
     name: "sheet.autoplace_pins",
+    effects: &[],
     title: "Auto-place sheet pins",
     description: "Adds a sheet pin for each hierarchical label in the sheet's schematic that no pin of the sheet names,                   as KiCad's Autoplace All Sheet Pins command does. Output labels get pins on the right edge, the                   others on the left, each column sorted by text and stacked one pitch (twice the default text size,                   at least 100 mil, on the 50 mil grid) below the pins already on that edge. The sheet grows                   downwards when the new pins need it. Refused when every label has a pin.",
     args: &[ArgDef::new("id", ArgKind::Id, "The sheet.").required()],
@@ -66,6 +71,8 @@ pub(super) const SHEET_AUTOPLACE_PINS: CommandDef = CommandDef {
 
 pub(super) const SHEET_PIN_SYNC: QueryDef = QueryDef {
     name: "sheet.pin_sync",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Sheet pins and hierarchical labels",
     description: "Lists what KiCad's Sync Sheet Pins dialog shows for a sheet: the pairs of a hierarchical label in the \
                   sheet's schematic and a sheet pin with the same text and shape, the labels without such a pin (one \
@@ -76,6 +83,7 @@ pub(super) const SHEET_PIN_SYNC: QueryDef = QueryDef {
 
 pub(super) const SHEET_SYNC_PIN: CommandDef = CommandDef {
     name: "sheet.sync_pin",
+    effects: &[],
     title: "Synchronize a sheet pin and a hierarchical label",
     description: "Gives a sheet pin the text and shape of a hierarchical label in the sheet's schematic, or the label \
                   the pin's, as the two template buttons of KiCad's Sync Sheet Pins dialog do.",
@@ -91,6 +99,7 @@ pub(super) const SHEET_SYNC_PIN: CommandDef = CommandDef {
 
 pub(super) const SHEET_ADD_LABELS: CommandDef = CommandDef {
     name: "sheet.add_labels",
+    effects: &[],
     title: "Add hierarchical labels for sheet pins",
     description: "Adds to the sheet's schematic a hierarchical label for each given pin of the sheet, with the text and                   shape of the pin, as the Add Hierarchical Labels button of KiCad's Sync Sheet Pins dialog does. The                   labels stack one pitch (twice the default text size, at least 100 mil, on the 50 mil grid) below the                   lowest hierarchical label of the schematic, in its column; a schematic without one gets them at                   100 mil from the page corner. KiCad lets the user place them with the cursor.",
     args: &[ArgDef::new("id", ArgKind::Id, "The sheet.").required(), ArgDef::new("pins", ArgKind::Ids, "The pins of the sheet.").required()],
@@ -100,13 +109,14 @@ pub(super) const SHEET_ADD_LABELS: CommandDef = CommandDef {
 
 pub(super) const SHEET_SAVE_COPY: CommandDef = CommandDef {
     name: "sheet.save_copy",
+    effects: &[Effect::StagesFiles, Effect::ExportsSheetCopy],
     title: "Save a copy of a sheet",
     description: "Writes a schematic document as it is now to another file, as KiCad's Save Current Sheet Copy As \
                   does; the design keeps its own files. A name whose extension is not .kicad_sch gets it. The file is \
                   written at once and undo leaves it.",
     args: &[
         ArgDef::new("document", ArgKind::Text, "The schematic document, as summary names it.").required(),
-        ArgDef::new("path", ArgKind::Text, "The new file, absolute or relative to the project directory.").required(),
+        ArgDef::new("path", ArgKind::Text, "The new file, absolute or relative to the project directory.").file(FileArg::Path).required(),
     ],
     kicad_actions: &["eeschema.EditorControl.saveCurrSheetCopyAs"],
     run: sheet_save_copy,

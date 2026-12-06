@@ -16,6 +16,7 @@ use super::super::CommandError;
 
 pub(in super::super) const LOAD_FROM_BOARD: CommandDef = CommandDef {
     name: "footprint.load_from_board",
+    effects: &[],
     title: "Edit footprint in the footprint editor",
     description: "Opens a copy of a footprint of the board in the footprint editor, as Edit Footprint in Footprint Editor \
                   does: the document is named Nickname:Name after the footprint's library id. The copy has new ids (the \

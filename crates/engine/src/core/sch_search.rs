@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/widgets/search_handlers.cpp (SYMBOL_SEARCH_HANDLER, POWER_SEARCH_HANDLER, TEXT_SEARCH_HANDLER, LABEL_SEARCH_HANDLER, GROUP_SEARCH_HANDLER: Search and getResultCell) as the query schematic.search.
 
+use crate::core::ReadScope;
 use serde_json::{Value as Json, json};
 
 use crate::libeval::units::{EdaDataType, EdaUnits, SCH_IU_SCALE};
@@ -25,6 +26,8 @@ use super::{CommandError, Engine};
 
 pub(super) const SEARCH: QueryDef = QueryDef {
     name: "schematic.search",
+    effects: &[],
+    scope: ReadScope::Schematic,
     title: "Search pane",
     description: "Returns one tab of the search pane of the schematic editor: the column names and one row for each hit on \
                   every sheet path. The tab is symbols, power, text, labels or groups. The query matches as the pane does (a \

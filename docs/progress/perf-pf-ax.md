@@ -53,10 +53,66 @@ Today: run10 Kelvin and run1 KiCad. Ideal: the shortest transcript the surface a
 | 8 | Renders: 15 PNGs of 80 to 430 KB in 12 tasks, three repeated for the same box | t01, t06, t07 | 15 x about 1 k tokens x 2.4 = 36 k | not changed (the agent asks for them) |
 | 9 | Fixed prefix of every turn: the tool list (9,881 B in run10; 5,712 B now) | 10.5 k first turn | 12 x about 3 k = 36 k, saved already by plan 010 | in the code, not benchmarked |
 
-## Done
+## Done (commits `5278ba70c` and the two after it on this branch)
 
-(see the commit log below; filled in after each commit)
+Each row: the change, the test that pins it, the measure. All tests ran on the PC (`pc-sh pf-ax`): `kelvin-plugins` 105 passed, `kelvin-ax` 49 passed, `kelvin-cli` 9 passed (8 before the size limit below was set to 6,800), `cargo xtask comments` 0 forbidden. The security gate is untouched: no new command or query, `policy_gate.txt` unchanged, `policy_tests` inside the 105.
+
+| Finding | Change | Pinned by | Measure |
+| --- | --- | --- | --- |
+| 1, 7 | `initialize` carries `instructions` (`codemode::INSTRUCTIONS`, 1,252 B): the flow, "calls are synchronous", the kinds and names, and the one-call jobs with their arguments (`board.stitch_vias`, `board.exchange_footprints`, `board.route`, `board.route_diff_pair`, `board.place_footprint`, `schematic.annotate`, `board.update_from_schematic`, `board.repeat_layout`, `kelvin.export.fab`, `kelvin.drc.local`). Standalone and attached. | `mcp::tests::a_client_session_lists_and_calls_tools` (instructions in the reply), `replay::the_tool_list_and_the_instructions_are_sized` | tools/list 5,712 B before, 5,526 B after; instructions 1,252 B; together 6,778 B (+1,066 B, about +265 tokens a turn: the price of finding the jobs; the run10 binary sent 9,881 B) |
+| 1 | `search` leaves out the editor groups (`footprint.`, `lib_symbol.`, `ds_item.`, `vcs.`, `sim.`, ...) unless the query names them, falls back to all when nothing matches, and 16 jobs carry job words (stitching, decoupling, gerber, annotate...) | `ax::tests::the_queries_of_the_recorded_runs_find_the_one_call_job_in_the_first_hits` | 9 recorded queries, 11 wanted hits: sum of ranks 47 before (an absent hit counts 12), 29 after; `board.place_footprint` absent before, 7th after; `board.exchange_footprints` absent or 6th before, 4th and 1st after |
+| 3 | `execute` schema and `kelvin.d.ts` say "the body of a function", calls synchronous, no `.then`/`.catch`; a `TypeError` on a promise chain says so and says to use try/catch; any other "not a function" says a `find` result is `{matches, parts|pads|...}` | `tests_agent::a_promise_chain_on_a_synchronous_call_says_what_to_do` | 9 of 34 run10 errors were this class |
+| 4 | `find({kind: "footprint"})` is `part`; columns `rotation`, `angle`, `orientation`, `reference` are `rot`, `ref`; `kelvin.help("find")` describes the script API (it threw "no command or query has this name"); an argument error of `apply` or `query` shows the command's signature instead of "kelvin.help lists the arguments"; `board.route` takes pad names (`C50.1`) for `from` and `to`, a wrong pad lists the pads; a pair that "does not fit" says to use waypoints on the axes or 45 degrees, or `board.route` per net | `tests_agent` (5 tests), `replay::a_pair_that_does_not_fit_says_how_to_go_on` | 19 of 34 run10 errors were these names |
+| 5 | `report.rs` cuts a reply by value: it shortens the biggest list or text first until the 3,000 B budget holds, never below 2 rows or 160 characters, one "+N more of M" marker per list; a result that fits is whole | `report::tests` (2 new, 5 kept) | the 14-pad list of t01 survives next to a 300-row violation list; a 1.5 KB table is no longer cut to 160 characters |
+| 6 | `undo`, `redo` and `edit` replies show 3 warnings and 8 items (`items_more` gives the rest); `open` and `search` lists carry no `next` boilerplate; an `execute` reply drops `ms` unless the run took a second | `ax` tests (crawl test of hints still passes) | t09 undo reply 3,529 B before; the 18 warnings become 3 plus a count |
+| 2 | not done: see below | | |
+
+### Replays of the ideal transcripts (real engine, corpus boards, `crates/cli/src/replay.rs`)
+
+| Task | Calls | Request B | Reply B | Tokens (bytes/4) | What it proves |
+| --- | ---: | ---: | ---: | ---: | --- |
+| t04 stitching ring (multichannel_mixer) | 3 (open, `edit board.stitch_vias {net: GND, spacing: "5mm", offset: "2.5mm"}`, save) | 195 | 1,210 | 351 | 65 vias placed, 84 places tried, 19 skipped, DRC violations 115 before and 115 after. Run10 took 37 calls and 28,923 B of replies. The bench's own check (rings, 2 mm spacing, GND on both layers) was not run: that needs the KiCad oracle and the seeded board |
+| t01 part, route, check (pic_programmer) | 3 (open, one `execute`: place with nets and side, `board.route C50.1 to U2.14`, `drc.local`, save) | 500 | 1,341 | 460 | the route by pad name works; `drc.local` then shows 3 errors (silk over copper twice, zone clearance because the zone is not refilled), so the full ideal is 5 calls: add `zone.fill` and one `field.set` |
+| t03 footprint swap | 2 (open, one `execute`: exchange, fill, `drc.local C6`) | 379 | 666 | 261 | 0 errors after the swap on the corpus board |
+| t07 fab | 2 (open, `kelvin.export.fab({house: 'jlcpcb', folder: 'fab'})`) | 162 | 1,667 | 457 | writes the zip of Gerbers and drill, BOM and placement CSV, a preflight PNG and a report in one call (15.5 s in the debug build under load). Whether the bench check accepts a zip for "Gerber files" was not tested |
+| t06 pair (stickhub, unseeded) | 2 | 187 | 894 | 270 | the failure text now tells the way on. The corpus board is the routed original, so the seeded failure was not reproduced; `board.route` per leg on the seeded geometry was blocked in run10 as well |
+
+### Estimated tokens per task, today and with the ideal transcripts (bytes of replies and requests over four; images not counted; estimates until a real pass runs)
+
+"After" is the ideal transcript: measured by replay for t01, t03, t04, t07 (t01 and t03 padded for the steps the replay leaves out); for the other tasks it is today's necessary calls with the wasted ones taken out (searches, errors, retries, undo and redo, Bash listings), not replayed.
+
+| Task | Today K | After K | Calls today | Calls after | Basis |
+| --- | ---: | ---: | ---: | ---: | --- |
+| t01 | 5,244 | 1,000 | 17 | 5 | replay |
+| t02 | 8,633 | 750 | 23 | 4 | estimate |
+| t03 | 4,630 | 600 | 16 | 4 | replay plus silk fix |
+| t04 | 14,409 | 351 | 37 | 3 | replay |
+| t05 | 2,334 | 800 | 7 | 4 | estimate |
+| t06 | 15,660 | 15,660 | 41 | 41 | unchanged: no pair router that works (see below) |
+| t07 | 12,908 | 700 | 15 | 4 | replay plus two renders |
+| t08 | 5,744 | 1,900 | 24 | 6 | estimate |
+| t09 | 6,901 | 1,100 | 17 | 5 | estimate |
+| t10 | 5,008 | 1,500 | 16 | 5 | estimate |
+| t11 | 7,013 | 1,800 | 16 | 4 | estimate |
+| t12 | 5,044 | 900 | 11 | 3 | estimate |
+| all | 93,528 | 27,061 | 240 | 88 | |
+
+Without t06 the ideal total is 11,401 tokens in 47 calls against 77,868 tokens in 199 calls. With t06 as it is, the 12-task total is 88 calls against KiCad's 95: the half-of-KiCad calls target (under 48) is not reached because of t06 alone. Cost-weighted tokens depend on turns, output and the cache, not on reply bytes alone, so no CW figure is claimed here: the orchestrator's real pass decides. The fixed part (first turn 10.5 k tokens) is unchanged by this lane except the tool list, which went the other way by +265 tokens.
 
 ## Not done / floor / for another lane
 
-(filled in at the end)
+- **t06, the pair router (finding 2, 345 k of 405 k CW of run10).** `board.route_diff_pair` fails on the seeded StickHub board for the reason plan 010 found (KiCad's `buildDpContinuation`), and `board.route` per leg is blocked too (it cannot change layers). A working answer needs a router that places vias and keeps a pair together above KiCad's PNS: that is `pf-router`'s autorouter layer or a later plan, not a script helper in `crates/ax`. What this lane did: the error names the way on. Floor: until then t06 stays at about 40 calls and the lane's total call target is missed.
+- **A region DRC and the unrouted count in every `execute` reply** (so that the agent never re-reads): not done. The engine's `touched` area is private to `crates/engine/src/ax/edit.rs` (pf-drc), and a zone fill reports "modified: footprint 63", which would make the region the whole board. For another lane (pf-drc): publish the touched box of a `Diff`, and stop `zone.fill` from reporting every footprint as modified.
+- **`find` rows lack `angle`, `side` by name and the sheet path; `check` rows carry names, not ids** (t02 and t11 spent 8 calls reading `properties`). Engine files (`crates/engine/src/ax/find.rs`, `check.rs`): for pf-drc.
+- **t05**: `schematic.kicad_netlist` returns 108 KB of text. A query that lists pins whose schematic net and board net differ (or `kelvin.drc().parity` carrying pin nets) would make it 2 calls. Not verified on the seeded board.
+- **Lead refuted**: duplicate `render` calls with large PNGs. In run10, run9, run8 and run5, 0 of 59 renders repeated the same request at the same revision; the 420 KB is 15 different renders of 80 to 430 KB.
+- **Lead too small**: 10,566 first-turn cache tokens: Claude Code's own system prompt is 7.3 k to 8 k of it; the Kelvin share was the 9,881 B tool list, already cut to 5,712 B by plan 010.
+- **Not done**: the `execute` code of agents is the largest output cost (5 x); no verb here shortens it further than the one-call jobs. `render` size defaults are unchanged (800 px default, 1,000 px cap).
+- Python plugins (`worker.py`) do not get the `find` aliases (JS prelude only).
+
+## What a reviewer should attack first
+
+1. `report.rs` `cut_to`: loop termination (strings keep at least 160 characters plus a 32-character marker room; arrays keep 2 rows plus a marker) and the folded "+N more of M" marker.
+2. `anchors.rs`: only `board.route` is rewritten, from `from`/`to` text that looks like `REF.PIN` or `REF:PIN` and not `id:`; a net called `A.1`, passed as a length string, would be read as a pad name.
+3. `search` demotion: the editor word list (`EDITOR_WORDS`) decides whether `footprint.*` and `lib_*` commands are visible; a query such as "insert footprint into board" no longer finds `footprint.save_to_board` unless it says "editor".
+4. The instructions cost +265 tokens every turn; they only pay off if they save one search or one error in about five turns. A real pass must show it.

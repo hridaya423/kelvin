@@ -78,6 +78,8 @@ fn stitching_vias_are_one_edit_call() {
     println!("{answer}");
     replay.call("save", json!({}));
     replay.report("t04");
+    assert!(answer.contains("added: 6") && answer.contains("violations_before"), "{answer}");
+    assert!(replay.rows.len() == 3 && replay.rows.iter().map(|row| row.2).sum::<usize>() < 2_000);
 }
 
 #[test]
@@ -113,5 +115,14 @@ fn the_tool_list_and_the_instructions_are_sized() {
     }
     let instructions = kelvin_ax::codemode::INSTRUCTIONS.len();
     println!("tools/list {total} B, instructions {instructions} B, together {} B", total + instructions);
-    assert!(total + instructions <= 7_200, "{total} + {instructions}");
+    assert!(total + instructions <= 6_800, "{total} + {instructions}");
+}
+
+#[test]
+fn a_pair_that_does_not_fit_says_how_to_go_on() {
+    let Some(mut replay) = Replay::on("stickhub", "StickHub.kicad_pro", "t06") else { return };
+    let answer = replay.call("execute", json!({ "code": "return kelvin.apply('board.route_diff_pair', {from: 'U1.30', to: 'D23.2', layer: 'B.Cu'});" }));
+    println!("{answer}");
+    replay.report("t06");
+    assert!(answer.contains("waypoints") && answer.contains("board.route"), "{answer}");
 }

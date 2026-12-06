@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub use crate::geom::memo::{Digest, Hasher, Memo};
+pub use crate::geom::memo::{Digest, Memo};
 use crate::geom::memo::{DEFAULT_BUDGET_BYTES, DEFAULT_MIN_VERTICES};
 use crate::geom::shape_poly_set::ShapePolySet;
 

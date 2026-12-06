@@ -372,9 +372,16 @@ impl DrcInput {
 
     pub fn scoped(self) -> (ScopedDrc, Board) {
         let DrcInput { path, mut board, project, rules, rules_file } = self;
+        let projecting = phase("scoped: project vars");
         text_vars::set_project(&mut board, &path);
+        drop(projecting);
+        let synchronizing = phase("scoped: synchronize properties");
         board.synchronize_properties();
+        drop(synchronizing);
+        let sheeting = phase("scoped: drawing sheet");
         let drawing_sheet = board_drawing_sheet(&path, &board, project.as_ref(), &mut Reporter::default());
+        drop(sheeting);
+        let _settings = phase("scoped: settings");
         let settings = BoardSettings::for_board(&path, &board, project.as_ref());
         (ScopedDrc { path, project, settings, drawing_sheet, rules, rules_file, run_caches: Arc::default(), board_uuid: Kiid::random() }, board)
     }
@@ -423,7 +430,9 @@ impl ScopedDrc {
             let building = phase("run: expr board and rules");
             let mut expr = drc.expr_board();
             expr.hide_zones(narrowing.hidden_zones);
+            let ruling = phase("run: rules");
             let (mut checker, _) = DrcEngine::with_rules_text(&expr, self.rules.as_deref(), &self.rules_file);
+            drop(ruling);
             if let Some(tracks) = narrowing.tracks {
                 checker.examine_only(tracks);
             }

@@ -10,9 +10,18 @@ use crate::ax::{Format, Out, Reply, Syntax, format_of};
 use crate::plugin;
 
 pub const TESTS_AT_ONCE: usize = 2;
+const SLOW: std::time::Duration = std::time::Duration::from_secs(1);
+
+pub const INSTRUCTIONS: &str = "Kelvin edits KiCad 10 designs. Flow: open, then execute (one script per job: read, change, check, return a short answer), then save.\n\
+In execute every kelvin.* call is synchronous and returns plain data: no await, .then or .catch. find kinds: part (a footprint), symbol, pad, net, track, via, zone. Names: R1, U3.14 (pin 14), +3V3, F.Cu; REF:PIN in route anchors. find, summary and drc take mm; apply and query take whole nm or mm(1.27).\n\
+One call does each of these jobs; search \"name\" shows its arguments, so do not write your own algorithm for them:\n\
+- place a part: board.place_footprint {footprint, at, reference, value, nets:{\"1\":\"VCC\"}, side:\"back\"}; route: board.route {from:\"C50.1\", to:\"U2.14\", net}; pair: board.route_diff_pair {from:\"J1:2\", to:\"U1:30\", gap}\n\
+- stitching vias: board.stitch_vias {net, spacing, offset}; refill zones: zone.fill; swap a footprint: board.exchange_footprints {mode:\"change\", match:\"reference\", pattern, footprint}\n\
+- schematic: schematic.annotate, wire.add, field.set; board from schematic: board.update_from_schematic; copy a channel layout: board.repeat_layout\n\
+- fabrication package (Gerbers, drill, BOM, placement): kelvin.export.fab({house, folder}); render draws a picture to look at.";
 
 pub const EXECUTE: &str = "Runs JavaScript on the open design and returns what the script returns. \
-Do a whole task in one script: read, apply, check (.drc.local), return a short answer. \
+Do a whole task in one script: read, apply, check (.drc.local), return a short answer. kelvin.* calls are synchronous. \
 API (`search` finds more): kelvin.find({kind, ref, value, net, layer, near, radius, box, fields}), .summary(of?), .drc.local({near | box | parts}), \
 .drc(), .erc(), .footprints(\"R*\"), .footprint(ref), .pads(refs), .symbols(), .layers(), .items({kind, box}), .properties(id), .board.outline(), .board.zonesAt(points), \
 .apply(calls, {preview}), .query(name, args), .commands(words), .help(name); mm, toMm; a failure throws {error, cause, hint}. \
@@ -27,7 +36,7 @@ pub fn execute_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "code": { "type": "string", "description": "The body of an async function; `return` the answer." },
+            "code": { "type": "string", "description": "The body of a function; `return` the answer." },
             "preview": { "type": "boolean", "description": "Report the changes and keep none." },
         },
         "required": ["code"],
@@ -54,10 +63,34 @@ pub fn plugin_schema() -> Value {
     })
 }
 
+const SYNONYMS: [(&str, &str); 16] = [
+    ("board.place_footprint", "add put place part component capacitor resistor decoupling bypass flip bottom back side"),
+    ("board.route", "route connect wire trace track pad to pad"),
+    ("board.route_diff_pair", "route differential pair usb diff pair length match"),
+    ("board.stitch_vias", "stitching stitch via vias ground gnd ring perimeter edge fence plane"),
+    ("board.exchange_footprints", "replace swap change update footprint library package"),
+    ("zone.fill", "refill fill pour copper zones"),
+    ("schematic.annotate", "annotate renumber reannotate number references resistors"),
+    ("board.update_from_schematic", "sync netlist update pcb from schematic footprints references forward annotate"),
+    ("board.repeat_layout", "copy replicate channel layout multichannel repeat sheet"),
+    ("field.set", "move text reference value field silkscreen position size"),
+    ("wire.add", "wire connect schematic draw"),
+    ("item.delete", "delete remove erase item"),
+    ("board.add_via", "add via place"),
+    ("kelvin.export.fab", "gerber gerbers drill excellon bom cpl position placement fabrication package jlcpcb pcbway manufacturing export"),
+    ("kelvin.export.model", "3d model glb"),
+    ("kelvin.drc.local", "check drc region touched part new violations after a change"),
+];
+
 pub fn docs() -> Vec<Doc> {
     let mut docs = engine_docs();
     docs.extend(kelvin_plugins::reference::docs());
     docs.extend(crate::cli::shell_docs());
+    for (name, words) in SYNONYMS {
+        if let Some(doc) = docs.iter_mut().find(|doc| doc.name == name) {
+            doc.about.push_str(&format!("{} {words}.", crate::ax::KEYWORDS));
+        }
+    }
     docs
 }
 
@@ -154,6 +187,9 @@ pub fn answer(ran: &Outcome, preview: bool, out: Out) -> Result<String, String> 
     let mut report = kelvin_plugins::reply(ran);
     let object = report.as_object_mut().expect("an outcome is an object");
     object.remove("ok");
+    if ran.timing.script + ran.timing.engine < SLOW {
+        object.remove("ms");
+    }
     if !ran.diff.is_empty() {
         object.insert(if preview { "preview" } else { "applied" }.into(), json!(true));
         object.insert("revision".into(), json!(ran.revision));

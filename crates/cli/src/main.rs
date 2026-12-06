@@ -1,5 +1,7 @@
 mod mcp;
 mod plugin_tools;
+#[cfg(test)]
+mod replay;
 mod render;
 mod session;
 

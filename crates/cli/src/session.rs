@@ -4,6 +4,7 @@ use std::path::Path;
 
 use kelvin_ax::attach::{MAX_LINE_BYTES, TOKEN_VAR, token_file};
 use kelvin_ax::ax::{self, SCRIPTED, Syntax, TOOLS, Views};
+use kelvin_ax::codemode;
 use kelvin_engine::ax::Doc;
 use kelvin_engine::core::{COMMANDS, Call, Engine, PROJECT_OPS, QUERIES, ROUTE_STEPS, VCS_COMMANDS, VCS_QUERIES, args, project_op, vcs_command as run_vcs_command};
 use serde_json::{Value, json};
@@ -26,7 +27,7 @@ pub struct Extension {
 pub const EXTENSIONS: &[Extension] = &[Extension { tools: plugin_tools::tools }];
 
 impl Session {
-    fn new(engine: Option<Engine>) -> Session {
+    pub(crate) fn new(engine: Option<Engine>) -> Session {
         Session { engine, views: Views::default(), docs: kelvin_ax::codemode::docs(), plugins: Default::default() }
     }
 }
@@ -45,7 +46,7 @@ pub fn serve(project: Option<&str>, full_tools: bool) -> i32 {
     let mut session = Session::new(engine);
     let tools = if full_tools { tools() } else { agent_tools() };
     let stdin = std::io::stdin();
-    match mcp::serve(&mut session, &tools, stdin.lock(), std::io::stdout().lock()) {
+    match mcp::serve(&mut session, &tools, codemode::INSTRUCTIONS, stdin.lock(), std::io::stdout().lock()) {
         Ok(()) => 0,
         Err(error) => {
             eprintln!("{error}");
@@ -54,7 +55,7 @@ pub fn serve(project: Option<&str>, full_tools: bool) -> i32 {
     }
 }
 
-pub fn agent_tools() -> Vec<Tool<Session>> {
+pub(crate) fn agent_tools() -> Vec<Tool<Session>> {
     let mut tools: Vec<Tool<Session>> = TOOLS
         .iter()
         .filter(|def| !SCRIPTED.contains(&def.name))
@@ -139,7 +140,7 @@ pub fn attach(port: Option<&str>) -> i32 {
     }
     let tools = attached_tools();
     let stdin = std::io::stdin();
-    match mcp::serve(&mut remote, &tools, stdin.lock(), std::io::stdout().lock()) {
+    match mcp::serve(&mut remote, &tools, codemode::INSTRUCTIONS, stdin.lock(), std::io::stdout().lock()) {
         Ok(()) => 0,
         Err(error) => {
             eprintln!("{error}");

@@ -9,6 +9,7 @@ const UNSIGNED_INT: u32 = 5125;
 const ARRAY_BUFFER: u32 = 34962;
 const ELEMENT_ARRAY_BUFFER: u32 = 34963;
 const CLEARCOAT: &str = "KHR_materials_clearcoat";
+const _: () = assert!(cfg!(target_endian = "little"));
 
 #[derive(Debug, Clone)]
 pub struct Image {
@@ -63,39 +64,51 @@ struct Buffer {
 
 impl Buffer {
     fn view(&mut self, bytes: &[u8], target: Option<u32>) -> usize {
+        self.view_written(target, |out| out.extend_from_slice(bytes))
+    }
+
+    fn view_written(&mut self, target: Option<u32>, write: impl FnOnce(&mut Vec<u8>)) -> usize {
         while self.bytes.len() % 4 != 0 {
             self.bytes.push(0);
         }
-        let mut view = json!({ "buffer": 0, "byteOffset": self.bytes.len(), "byteLength": bytes.len() });
+        let offset = self.bytes.len();
+        write(&mut self.bytes);
+        let mut view = json!({ "buffer": 0, "byteOffset": offset, "byteLength": self.bytes.len() - offset });
         if let Some(target) = target {
             view["target"] = target.into();
         }
-        self.bytes.extend_from_slice(bytes);
         self.views.push(view);
         self.views.len() - 1
     }
 
     fn floats<const N: usize>(&mut self, values: &[[f32; N]], kind: &str, bounded: bool) -> usize {
-        let bytes: Vec<u8> = values.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
-        let view = self.view(&bytes, Some(ARRAY_BUFFER));
+        let view = self.view(bytemuck::cast_slice(values.as_flattened()), Some(ARRAY_BUFFER));
         let mut accessor = json!({ "bufferView": view, "componentType": FLOAT, "count": values.len(), "type": kind });
         if bounded {
-            let low: Vec<f32> = (0..N).map(|i| values.iter().map(|v| v[i]).fold(f32::MAX, f32::min)).collect();
-            let high: Vec<f32> = (0..N).map(|i| values.iter().map(|v| v[i]).fold(f32::MIN, f32::max)).collect();
-            accessor["min"] = low.iter().map(|v| f64::from(*v)).collect::<Vec<_>>().into();
-            accessor["max"] = high.iter().map(|v| f64::from(*v)).collect::<Vec<_>>().into();
+            let (mut low, mut high) = ([f32::MAX; N], [f32::MIN; N]);
+            for value in values {
+                for i in 0..N {
+                    low[i] = low[i].min(value[i]);
+                    high[i] = high[i].max(value[i]);
+                }
+            }
+            accessor["min"] = low.map(f64::from).to_vec().into();
+            accessor["max"] = high.map(f64::from).to_vec().into();
         }
         self.accessors.push(accessor);
         self.accessors.len() - 1
     }
 
     fn indices(&mut self, indices: &[u32], vertices: usize) -> usize {
-        let (kind, bytes): (u32, Vec<u8>) = if vertices < usize::from(u16::MAX) {
-            (UNSIGNED_SHORT, indices.iter().flat_map(|&i| (i as u16).to_le_bytes()).collect())
+        let (kind, view) = if vertices < usize::from(u16::MAX) {
+            let narrow = self.view_written(Some(ELEMENT_ARRAY_BUFFER), |out| {
+                out.reserve(indices.len() * 2);
+                indices.iter().for_each(|&i| out.extend_from_slice(&(i as u16).to_le_bytes()));
+            });
+            (UNSIGNED_SHORT, narrow)
         } else {
-            (UNSIGNED_INT, indices.iter().flat_map(|i| i.to_le_bytes()).collect())
+            (UNSIGNED_INT, self.view(bytemuck::cast_slice(indices), Some(ELEMENT_ARRAY_BUFFER)))
         };
-        let view = self.view(&bytes, Some(ELEMENT_ARRAY_BUFFER));
         self.accessors.push(json!({ "bufferView": view, "componentType": kind, "count": indices.len(), "type": "SCALAR" }));
         self.accessors.len() - 1
     }

@@ -23,6 +23,40 @@ where
     started.map_err(|_| slot.lock().unwrap_or_else(PoisonError::into_inner).take().expect("a thread that did not start left the work behind"))
 }
 
+pub struct DropLater<T: Send + 'static>(Option<T>);
+
+impl<T: Send + 'static> DropLater<T> {
+    pub fn new(value: T) -> DropLater<T> {
+        DropLater(Some(value))
+    }
+
+    pub fn into_inner(mut self) -> T {
+        self.0.take().expect("a value is held until it is taken or dropped")
+    }
+}
+
+impl<T: Send + 'static> std::ops::Deref for DropLater<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        self.0.as_ref().expect("a value is held until it is taken or dropped")
+    }
+}
+
+impl<T: Send + 'static> std::ops::DerefMut for DropLater<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        self.0.as_mut().expect("a value is held until it is taken or dropped")
+    }
+}
+
+impl<T: Send + 'static> Drop for DropLater<T> {
+    fn drop(&mut self) {
+        if let Some(value) = self.0.take() {
+            run_on_thread_or_here("kelvin-drop", move || drop(value));
+        }
+    }
+}
+
 pub struct Pending<T>(std::sync::mpsc::Receiver<T>);
 
 pub fn pooled<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Pending<T> {
@@ -66,6 +100,23 @@ mod tests {
         assert_eq!(values, (0..64).map(|n| n * 2).collect::<Vec<_>>());
         let single = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
         assert_eq!(single.install(|| pooled(|| 7).wait()), 7);
+    }
+
+    #[test]
+    fn a_value_held_for_a_later_drop_is_dropped_on_another_thread() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        struct Probe(std::sync::mpsc::Sender<Option<String>>);
+        impl Drop for Probe {
+            fn drop(&mut self) {
+                let _ = self.0.send(std::thread::current().name().map(str::to_owned));
+            }
+        }
+        let held = DropLater::new(Probe(sender));
+        drop(held);
+        assert_eq!(receiver.recv().unwrap().as_deref(), Some("kelvin-drop"));
+        let kept = DropLater::new(vec![1, 2, 3]);
+        assert_eq!(kept.len(), 3);
+        assert_eq!(kept.into_inner(), vec![1, 2, 3]);
     }
 
     #[test]

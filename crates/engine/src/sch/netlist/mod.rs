@@ -57,7 +57,7 @@ pub fn load_with_variant(file: &Path, variant_names: &[String]) -> Result<Loaded
 }
 
 pub fn export_file(file: &Path, format: SchNetlistFormat, variant_names: &[String]) -> Result<String, String> {
-    export_loaded(&load_with_variant(file, variant_names)?, format)
+    export_loaded(&crate::threads::DropLater::new(load_with_variant(file, variant_names)?), format)
 }
 
 pub fn with_variant_netlist<T>(
@@ -81,7 +81,7 @@ pub fn export_loaded(loaded: &LoadedSchematic, format: SchNetlistFormat) -> Resu
 }
 
 pub fn with_netlist<T>(file: &Path, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>) -> Result<T, String> {
-    let loaded = load_schematic(file).map_err(|error| error.to_string())?;
+    let loaded = crate::threads::DropLater::new(load_schematic(file).map_err(|error| error.to_string())?);
     with_loaded(&loaded, use_netlist)
 }
 

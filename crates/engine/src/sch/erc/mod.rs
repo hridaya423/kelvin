@@ -52,7 +52,7 @@ pub fn json_report_file(file: &Path, severities: i32, units: Units) -> Result<St
 }
 
 pub fn report_file(file: &Path, severities: i32, units: Units, json: bool, overrides: &BTreeMap<String, String>) -> Result<(String, usize), String> {
-    let mut loaded = load_schematic(file).map_err(|error| error.to_string())?;
+    let mut loaded = crate::threads::DropLater::new(load_schematic(file).map_err(|error| error.to_string())?);
     if let Some(project) = loaded.project.as_mut().filter(|_| !overrides.is_empty()) {
         let mut variables = project.text_variables();
         variables.extend(overrides.iter().map(|(name, value)| (name.clone(), value.clone())));

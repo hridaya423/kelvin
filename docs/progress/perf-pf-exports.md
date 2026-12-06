@@ -42,10 +42,52 @@ Numbers: loaded PC, best of 3 wall seconds / peak MB, before = v02 binary (`base
 | schematic plot connectivity: all items scanned for each sheet | confirmed | recalculate 222 ms (vme-wren) | grouped by screen | 376866402 |
 | gerbers | too small: the plot is 63 to 307 ms on all cores; the rest is board load | | | |
 
+## Findings added after the first table
+
+| lead | verdict | before | after | commit |
+| --- | --- | --- | --- | --- |
+| schematic graph: every line lookup scans all wires; bus entries by pairs | confirmed | sch erc vme-wren 2.21 s, jetson 1.11 s | 0.69 s, 0.53 s (best of 3) | 269fea98d |
+| ERC: no-connect counts per pin, all pin pairs, sheet path strings per use | confirmed | in the ERC figure above | in the ERC figure above | 3b51e0ec5 |
+| `Connection::clone` copies fields that nothing reads | confirmed | | | 593e67234 |
+| `pcb render` and STEP clone the loaded board | confirmed | render jetson 5.81 s / 893 MB, vme-wren 5.41 s / 1305 MB; step vme-wren 4.04 s / 488 MB, jetson 1.78 s | 2.35 s / 900 MB, 3.45 s / 1294 MB; 2.90 s / 479 MB, 0.62 s | cc7dc389d |
+| PDF numbers formatted through the general printf path | confirmed | sch pdf jetson 1.40 s, vme-wren 1.11 s | 0.93 s, 0.91 s | 90ebb353c |
+| board plot jobs build connectivity for layers that never read it (Edge.Cuts, Fab, CrtYd, user layers) | confirmed (input of the open-path investigator, `perf/neon2/open.md` Finding 5) | svg Edge.Cuts,F.Fab,F.CrtYd jetson 0.75 s, vme-wren 0.90 s, video 0.37 s | 0.52 s, 0.31 s, 0.18 s (best of 5); outputs equal (`cmp_dirs`: 15 files) | the commit of this note |
+| teardown of the loaded board on the critical path (`DropLater`, drop on a thread that the process end cancels) | small | A/B on the same binary, best of 6, sync vs async drop: gerbers jetson 852 / 796 ms, vme-wren 2237 / 2214 ms; odb 803 / 746, 854 / 813; ipc2581 and step: no difference (within 3 %) | | the same commit |
+
+The layers that read connectivity are copper and the silk, mask, paste and adhesive layers (a through-hole pad maps them to copper, `pad_flash_layer`). `LoadedBoard::connect_for` builds it when one of them is plotted, always for the Gerber job file and always before `fill_all_zones` (net propagation changes the nets the fill reads). A plot of copper, silk, mask or paste still builds it.
+
+## Where the time is now (loaded PC, best of runs, wall seconds)
+
+| command | start | now | factor | what remains |
+| --- | --- | --- | --- | --- |
+| odb jetson | 11.59 | 1.26 | 9.2 | board load 0.33, connectivity 0.18 (pf-open, pf-drc), `init_eda_data` 0.45, layers on all cores, 6.9 MB zip |
+| odb vme-wren | 4.14 | 1.07 | 3.9 | the same, load 0.14 + connectivity 0.29 |
+| ipc2581 jetson | 10.06 | 1.93 | 5.2 | 227 MB of XML: 120 MB/s end to end, formatting on all cores; load + connectivity 0.3 |
+| ipc2581 vme-wren | 4.28 | 1.63 | 2.6 | load + connectivity 0.43 |
+| gerbers jetson | 2.20 | 1.18 | 1.9 | load 0.26, plot 0.31 (all cores), job file, 18 MB written |
+| gerbers vme-wren | 5.55 | 2.2 to 5.3 (load of the PC) | 1 to 2.5 | load 0.56 + connectivity 0.29 + zone refill (pf-fill) |
+| sch pdf jetson / vme-wren | 2.06 / 2.51 | 0.93 / 0.91 | 2.2 / 2.8 | load 0.13, connectivity 0.2, page plot 0.47, end_plot (compression on the pool) |
+| sch erc jetson / vme-wren | 1.11 / 2.21 | 0.53 / 0.69 | 2.1 / 3.2 | load 0.12, connectivity 0.2, `Erc::new` |
+| pcb render jetson / vme-wren | 5.81 / 5.41 | 2.35 / 3.45 | 2.5 / 1.6 | 3D adapter `init_settings` 1.8 to 2.9 s, scene build (the 3D lane) |
+| pcb step vme-wren / jetson | 4.04 / 1.78 | 2.9 / 0.62 | 1.4 / 2.9 | model load and the 3D adapter |
+
+None of these reaches 100 times. The floor is not the disk or the compressor: jetson IPC writes 227 MB in 1.9 s (0.12 GB/s) against an NVMe disk that is not measured here but is far above that; the compressed variant `ipc2581z` takes 8.9 to 9.0 s of CPU for the same 227 MB (measured, `cpu` column of `measure.py`), about 25 MB/s per core including formatting, so on 16 cores deflate at KiCad's level bounds it near 0.6 s. What sets it is the load of the board (parse 0.3 to 0.5 s, single thread, plus connectivity 0.2 to 0.3 s, in the commands' process every time) and, for the big files, one pass of formatting on the cores. Under half a second for every export needs a board that is already loaded (a session, or the mapped cache of pf-open) and the connectivity shared between the jobs of one run; the one-shot process pays 0.3 to 0.8 s before the first byte.
+
+## For another lane
+
+- pf-open / pf-drc / pf-fill: board load (0.14 to 0.56 s) and `build_connectivity` (0.18 to 0.29 s) are now the largest single costs of every export. An export command that takes a loaded board and its connectivity (`export_*_of(job, loaded)`, as `export_svg_of` already does) would remove both in a session. The exports need: gerbers/svg/pdf/dxf the board, the project file, the drawing sheet and connectivity only for copper, silk, mask and paste layers; drill and pos the board only; ipc2581, odb, gencad, step connectivity (`flash_layer`).
+- 3D lane: `pcb render` and `pcb export step` spend 1.8 to 2.9 s in the adapter's `init_settings` and the model load; the render of the first frame is 0.4 s after that.
+- Zone refill in gerbers (`check_zones_before_plot`) is the whole difference between the gerbers of vme-wren and of jetson.
+- The sheet scene cache of the app (sheet switch within one frame) is not built: `build_sheet_scene` was not measured with `sch_snap --time`, and the cache needs a key of sheet, revision, zoom and colour configuration plus the derived `Sheets` state; build it off the UI thread with `detached`. It stays open for an app lane.
+
+## What a reviewer should attack first
+
+1. `LoadedBoard::connect_for`: the list of layers that read connectivity (copper, silk, mask, paste, adhesive) and the order with `fill_all_zones`; a job that reads `loaded.connectivity` on another layer would read an empty value.
+2. The chunked deflate (`deflate_entry`, 1 MB, sync flush, final empty chunk): equal bytes to a single deflate is proven by the zip members compared by content, not by identical compressed bytes; a tool that compares the compressed bytes of a zip would differ.
+3. `DropLater` in the jobs: a panic in a destructor now happens on another thread.
+4. PDF `Deferred` streams: the xref offsets and `/Length` are resolved at the end by shifting; a plot that writes into the stream after the first deferral is the risk.
+5. The `%g` fast path in `write_double` for 1e-4 to 1e5: exact by the property test; check values near the decade edges.
+
 ## Gates
 
-Before the first edit (perf-bin, v02): see `docs/progress/perf-pf-exports.md` section "Gate numbers" once the run ends (the run was started at 10:58 and takes more than an hour on the loaded PC).
-
-## Remaining
-
-The graph (`recalculate`), ERC (`Erc::new`, the pin pairs), PDF pages and `end_plot`, `pcb render`, `pcb export step`, the sheet scene cache of the app.
+Before the first edit (perf-bin, v02): `gates-base.local.log`. After (build of the last commit, `gates-final2/summary.txt` on the PC): see the report of the lane for the counts; comparison with the base counts is line by line equal.

@@ -134,10 +134,6 @@ pub fn via_flash_layer(via: &Via, board: &Board, inputs: &Inputs, layer: PcbLaye
     !inputs.unconnected.contains(&(via.uuid, layer))
 }
 
-pub fn via_flash_any(via: &Via, board: &Board, inputs: &Inputs, layers: Lset) -> bool {
-    layers.seq().into_iter().any(|l| via_flash_layer(via, board, inputs, l))
-}
-
 pub fn pad_shape_pos(pad: &Pad, layer: PcbLayerId) -> V2 {
     let offset = pad.padstack.copper_layer(layer).shape.offset;
     if offset == V2::ZERO {
@@ -191,10 +187,6 @@ pub fn pad_flash_layer(pad: &Pad, inputs: &Inputs, layer: i32) -> bool {
         return !inputs.unconnected.contains(&(pad.uuid, cu));
     }
     true
-}
-
-pub fn pad_flash_any(pad: &Pad, inputs: &Inputs, layers: Lset) -> bool {
-    layers.seq().into_iter().any(|l| pad_flash_layer(pad, inputs, l.0))
 }
 
 pub fn pad_mask_expansion(pad: &Pad, fp: &Footprint, board: &Board, layer: i32) -> i32 {

@@ -25,6 +25,7 @@ static BIG_AT: AtomicUsize = AtomicUsize::new(0);
 static BIG_LOG: [AtomicU64; LOG] = [const { AtomicU64::new(0) }; LOG];
 
 static SAMPLING: AtomicBool = AtomicBool::new(false);
+static EVERY: AtomicU64 = AtomicU64::new(0);
 static SITES: Mutex<Option<HashMap<String, (u64, u64)>>> = Mutex::new(None);
 
 thread_local! {
@@ -49,7 +50,9 @@ fn note(size: u64) {
         let (a, b) = m.get();
         m.set((a + 1, b + size));
     });
-    if size >= BIG && SAMPLING.load(Relaxed) && !INSIDE.with(|inside| inside.replace(true)) {
+    let every = EVERY.load(Relaxed);
+    let pick = every > 0 && ALLOCS.load(Relaxed) % every == 0;
+    if (pick || size >= BIG && SAMPLING.load(Relaxed)) && !INSIDE.with(|inside| inside.replace(true)) {
         let trace = std::backtrace::Backtrace::force_capture().to_string();
         let frames: Vec<&str> = trace.lines().filter(|line| !line.trim_start().starts_with("at ")).filter(|line| line.contains("kelvin_") || line.contains("rayon")).map(|line| line.split_once(": ").map_or(line, |(_, name)| name)).collect();
         let key = frames.iter().filter(|f| f.contains("kelvin_") && !f.contains("edit_counts_tests")).take(4).copied().collect::<Vec<_>>().join(" < ");
@@ -185,7 +188,7 @@ fn run(s: &mut State, step: &Step) {
 fn sites(name: &str) {
     let mut table: Vec<(String, (u64, u64))> = SITES.lock().unwrap().take().unwrap_or_default().into_iter().collect();
     table.sort_by_key(|(_, (_, bytes))| std::cmp::Reverse(*bytes));
-    for (site, (count, bytes)) in table.iter().take(14) {
+    for (site, (count, bytes)) in table.iter().take(16) {
         eprintln!("ksite {name}: {count} x, {:.1} MB: {site}", megabytes(*bytes));
     }
 }
@@ -226,12 +229,20 @@ fn edit(s: &mut State, name: &str, step: &Step) {
 }
 
 fn frames(name: &str, rounds: usize, mut frame: impl FnMut(usize)) {
+    let sampled = ["select-footprint", "layer-toggle", "highlight-net"].contains(&name);
+    if sampled {
+        EVERY.store(97, Relaxed);
+    }
     let mut times = Vec::new();
     let before = mark();
     for k in 0..rounds {
         let started = Instant::now();
         frame(k);
         times.push(started.elapsed().as_secs_f64() * 1000.0);
+    }
+    EVERY.store(0, Relaxed);
+    if sampled {
+        sites(name);
     }
     let total = spent(before, Instant::now());
     times.sort_by(|a, b| a.partial_cmp(b).unwrap());

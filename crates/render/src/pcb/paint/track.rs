@@ -229,7 +229,7 @@ impl Painter<'_> {
                 if !self.any_physical_visible() {
                     return LOD_HIDE;
                 }
-            } else if !self.visible_among(via_layer_set(via, board)).any() {
+            } else if !self.any_visible(via_layer_set(via, board)) {
                 return LOD_HIDE;
             }
             return lod_scale_for_threshold(i64::from(via_drill(via)), i64::from(mm(0.25)));
@@ -238,7 +238,7 @@ impl Painter<'_> {
             let flashed = if self.high_contrast() {
                 via_flash_layer(via, board, self.st.inputs, PcbLayerId(self.st.active_layer))
             } else {
-                via_flash_any(via, board, self.st.inputs, self.visible_among(via_layer_set(via, board)))
+                self.any_flash_visible(via_layer_set(via, board), |l| via_flash_layer(via, board, self.st.inputs, l))
             };
             if !flashed {
                 return LOD_HIDE;
@@ -313,7 +313,7 @@ impl Painter<'_> {
             let width = via_width(via, current);
             let annular = (width - drill) / 2;
             let mut radius = f64::from(width) / 2.0;
-            let draw = via_flash_any(via, board, self.st.inputs, self.visible_among(via_layer_set(via, board)))
+            let draw = self.any_flash_visible(via_layer_set(via, board), |l| via_flash_layer(via, board, self.st.inputs, l))
                 && via_flash_layer(via, board, self.st.inputs, current);
             if !outline {
                 self.gal.line_width = f64::from(annular);

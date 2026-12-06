@@ -298,9 +298,9 @@ impl BoardScene {
             entry.handles.iter().for_each(|h| owners[h.0 as usize] = Owner::of(item));
         }
         let (_, deps, bounds) = painted.items[0];
-        let layers = painted.reads[0];
-        if !self.items.get(&Owner::of(item)).is_some_and(|known| known.handles == entry.handles && known.deps == deps && known.bounds == bounds && known.layers == layers) {
-            Arc::make_mut(&mut self.items).insert(Owner::of(item), Entry { handles: entry.handles.clone(), deps, layers, bounds });
+        let (layers, anys) = (painted.reads[0], painted.anys[0]);
+        if !self.items.get(&Owner::of(item)).is_some_and(|known| known.handles == entry.handles && known.deps == deps && known.bounds == bounds && known.layers == layers && known.anys == anys) {
+            Arc::make_mut(&mut self.items).insert(Owner::of(item), Entry { handles: entry.handles.clone(), deps, layers, anys, bounds });
         }
     }
 

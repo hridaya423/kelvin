@@ -412,7 +412,7 @@ impl Painter<'_> {
             let flashed = if self.high_contrast() {
                 pad_flash_layer(pad, self.st.inputs, self.st.active_layer)
             } else {
-                pad_flash_any(pad, self.st.inputs, self.visible_among(pad.padstack.layer_set))
+                self.any_flash_visible(pad.padstack.layer_set, |l| pad_flash_layer(pad, self.st.inputs, l.0))
             };
             if !flashed {
                 return LOD_HIDE;

@@ -179,6 +179,7 @@ pub struct Painter<'a> {
     pub gal: Gal,
     pub deps: u8,
     pub read: Cell<Lset>,
+    pub anys: Cell<[Lset; 2]>,
     pub physical: Cell<bool>,
     pub max_error: i32,
     pub hole_plating_thickness: i32,
@@ -195,6 +196,7 @@ impl<'a> Painter<'a> {
             gal: Gal::new(),
             deps: 0,
             read: Cell::new(Lset::EMPTY),
+            anys: Cell::new([Lset::EMPTY; 2]),
             physical: Cell::new(false),
             max_error: st.board.design.max_error,
             hole_plating_thickness: (0.020 * pcb_iu_per_mm()).round() as i32,
@@ -248,6 +250,23 @@ impl<'a> Painter<'a> {
     pub fn visible_among(&self, layers: Lset) -> Lset {
         self.read.set(self.read.get().or(layers));
         self.st.visibility.layers.and(self.st.board.enabled_layers).and(layers)
+    }
+
+    pub fn any_visible(&self, set: Lset) -> bool {
+        let mut anys = self.anys.get();
+        match anys.iter().position(|known| *known == set || *known == Lset::EMPTY) {
+            Some(at) => {
+                anys[at] = set;
+                self.anys.set(anys);
+            }
+            None => self.read.set(self.read.get().or(set)),
+        }
+        self.st.visibility.layers.and(self.st.board.enabled_layers).and(set).any()
+    }
+
+    pub fn any_flash_visible(&self, candidates: Lset, flashes: impl Fn(PcbLayerId) -> bool) -> bool {
+        let flashing: Vec<PcbLayerId> = candidates.seq().into_iter().filter(|&l| flashes(l)).collect();
+        self.any_visible(Lset::of(&flashing))
     }
 
     pub fn any_physical_visible(&self) -> bool {

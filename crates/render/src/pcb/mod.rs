@@ -305,8 +305,8 @@ impl BoardScene {
         bs.scene.lod_scale = view_scale(pixels_per_nm) as f32;
         bs.scene.faint_alpha = bs.settings.faint_text_alpha as f32;
         let items = board_items(board);
-        let runs = bs.paint_runs(board, inputs, &items);
-        bs.commit_all(&items, &runs);
+        let mut runs = bs.paint_runs(board, inputs, &items);
+        bs.commit_all(&items, &mut runs);
         bs.restyle();
         bs
     }
@@ -534,12 +534,14 @@ impl BoardScene {
         }
     }
 
-    fn commit_all(&mut self, items: &[ItemId], runs: &[Painted]) {
+    fn commit_all(&mut self, items: &[ItemId], runs: &mut [Painted]) {
+        let prim_count: usize = runs.iter().map(|run| run.prims.len()).sum();
+        let run_items: Vec<Vec<(usize, u8, Option<(V2, V2)>)>> = runs.iter_mut().map(|run| std::mem::take(&mut run.items)).collect();
         let entries = || {
             let mut all: HashMap<Owner, Entry> = HashMap::with_capacity(items.len());
-            let mut owners: Vec<Owner> = Vec::with_capacity(runs.iter().map(|run| run.prims.len()).sum());
+            let mut owners: Vec<Owner> = Vec::with_capacity(prim_count);
             let mut next = 0u32;
-            for (&item, &(count, deps, bounds)) in items.iter().zip(runs.iter().flat_map(|run| &run.items)) {
+            for (&item, &(count, deps, bounds)) in items.iter().zip(run_items.iter().flatten()) {
                 let count = count as u32;
                 let handles = if count == 1 { Handles::One(Handle(next)) } else { Handles::Many((next..next + count).map(Handle).collect()) };
                 all.insert(Owner::of(item), Entry { handles, deps, bounds });
@@ -553,10 +555,10 @@ impl BoardScene {
         self.owners = Arc::new(owners);
     }
 
-    fn insert_runs(&mut self, runs: &[Painted]) {
+    fn insert_runs(&mut self, runs: &mut [Painted]) {
         let mut inserts: Vec<Insert> = Vec::with_capacity(runs.iter().map(|run| run.prims.len()).sum());
         let mut last: Option<((i32, Paint), LayerId)> = None;
-        for run in runs {
+        for run in runs.iter_mut() {
             if let Some(b) = run.bounds {
                 self.bounds = Some(join_bounds(self.bounds, b));
             }
@@ -575,6 +577,8 @@ impl BoardScene {
                 let image = images.next_if(|(at, _)| *at == k).map(|(_, shape)| shape);
                 inserts.push(Insert { layer, image, lod: prim.lod, fade: prim.fade, tint });
             }
+            drop(images);
+            run.prims = Vec::new();
         }
         let parts: Vec<&Encoded> = runs.iter().map(|run| &run.encoded).collect();
         self.scene.insert_all(&parts, &inserts);

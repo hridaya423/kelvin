@@ -23,7 +23,7 @@ use crate::pcb::track::BoardTrack;
 use crate::pcb::zone::Zone;
 
 use super::Slots;
-use super::check::{Found, GLOBAL_CODES, REGION_SKIPS, collect, reach_needed};
+use super::check::{Found, GLOBAL_CODES, REGION_SKIPS, canonical_order, collect, reach_needed};
 use super::find::net_of;
 use crate::pcb::drc::cache::{max_clearance_value, max_clearances};
 use super::names::{Boxes, Names};
@@ -218,7 +218,9 @@ impl Scene {
 
     fn full(reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &Sought) -> Scene {
         let ((found, needed), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &REGION_SKIPS, None, None, None, |_, _| Narrowing::default(), |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board, max_clearance_value(checker, context.board))));
-        let (global, local) = found.into_iter().partition(|found| is_global(found.code));
+        let (mut global, mut local): (Vec<Found>, Vec<Found>) = found.into_iter().partition(|found| is_global(found.code));
+        canonical_order(&mut global);
+        canonical_order(&mut local);
         let margin = needed.max(board_reach(&propagated));
         scoped.run_caches().evict(&propagated, false, false);
         let unique = unique_uuids(&prepared);
@@ -294,7 +296,9 @@ impl Scene {
         }
         let hide = |_: &Board, _: &BoardDesignSettings| Narrowing { hidden_zones, ..Narrowing::default() };
         let (fresh, _, _, _) = scoped.run(sub, false, &ignored, None, None, Some(whole), hide, |context, checker, violations| collect(context, checker, violations, board, names, items));
-        let local = base.local.iter().filter(|found| !affected(found)).cloned().chain(fresh.into_iter().filter(|found| affected(found))).collect();
+        let mut local: Vec<Found> = base.local.iter().filter(|found| !affected(found)).cloned().chain(fresh.into_iter().filter(|found| affected(found))).collect();
+        canonical_order(&mut global);
+        canonical_order(&mut local);
         scoped.run_caches().evict(&propagated, silk_skipped, narrowed.skips(DrcCode::ConnectionWidth));
         Scene { global, local, named, renetted: own, scoped, source: prepared, margin, dirty: Some(dirty.len()), connectivity: Mutex::new(Some(connectivity)), silk, silk_pending, narrowed, unique: base.unique, boxes }
     }

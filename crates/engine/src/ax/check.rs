@@ -144,6 +144,12 @@ pub(super) struct Found {
     pub(super) detail: String,
 }
 
+pub(super) fn canonical_order(found: &mut [Found]) {
+    let outline = DrcCode::InvalidOutline.settings_key();
+    let key = |found: &Found| (found.code, found.position.x, found.position.y, found.detail.clone(), found.severity, found.sheet, if found.code == outline { Vec::new() } else { found.uuids.clone() });
+    found.sort_by_cached_key(key);
+}
+
 pub(super) const REGION_SKIPS: [DrcCode; 18] = [
     DrcCode::UnconnectedItems,
     DrcCode::IsolatedCopper,

@@ -169,7 +169,6 @@ fn compared(scene: &Scene) -> Vec<Whole> {
             ((found.code, found.position.x, found.position.y, uuids, found.detail.clone()), named, found.severity, found.sheet, format!("{:?}", found.frame))
         })
         .collect();
-    found.sort();
     found
 }
 

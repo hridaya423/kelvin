@@ -14,6 +14,8 @@ mod ring_index;
 mod scanbeam;
 mod split_scan;
 mod stripe;
+#[cfg(test)]
+mod tests;
 
 pub use build::ClipperD;
 pub use core::*;

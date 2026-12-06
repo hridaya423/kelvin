@@ -36,14 +36,11 @@ fn zone_layer_specific_rules() {
 
 mod incremental {
     use std::path::PathBuf;
-    use std::sync::Mutex;
 
     use super::super::super::board::Board;
     use super::super::super::track::BoardTrack;
-    use super::super::fill_board_zones;
+    use super::super::{fill_all_zones, with_board_rules, FillRules, Memo};
     use crate::geom::V2;
-
-    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
     struct Random(u64);
 
@@ -75,7 +72,7 @@ mod incremental {
 
     fn edit(board: &mut Board, random: &mut Random) {
         let shift = V2::new(random.delta(), random.delta());
-        match random.below(5) {
+        match random.below(10) {
             0 | 1 => {
                 let at = random.below(board.tracks.len());
                 if let BoardTrack::Track(track) = &mut board.tracks[at] {
@@ -101,18 +98,57 @@ mod incremental {
                     board.tracks.push(BoardTrack::Track(copy));
                 }
             }
-            _ => {
+            4 => {
                 let at = random.below(board.footprints.len());
                 let moved = board.footprints[at].pos + shift;
                 board.footprints[at].pos = moved;
             }
+            5 => {
+                let at = random.below(board.tracks.len());
+                if let BoardTrack::Track(track) = &mut board.tracks[at] {
+                    track.width = (track.width + shift.x / 8).max(100_000);
+                }
+            }
+            6 => {
+                let at = random.below(board.zones.len());
+                board.zones[at].min_thickness = (board.zones[at].min_thickness + shift.x / 16).max(100_000);
+            }
+            7 => {
+                let at = random.below(board.zones.len());
+                board.zones[at].clearance = (board.zones[at].clearance + shift.x / 16).max(0);
+            }
+            8 => {
+                let at = random.below(board.tracks.len());
+                let other = random.below(board.tracks.len());
+                if let BoardTrack::Track(from) = board.tracks[other].clone()
+                    && let BoardTrack::Track(track) = &mut board.tracks[at]
+                {
+                    track.net = from.net;
+                }
+            }
+            _ => {
+                let at = random.below(board.zones.len());
+                board.zones[at].priority = random.below(4) as u32;
+            }
+        }
+    }
+
+    fn fill_with(board: &mut Board, path: &PathBuf, memo: Option<&Memo>) {
+        with_board_rules(board, path, |board, rules| fill_all_zones(board, &FillRules { memo, ..*rules }));
+    }
+
+    fn assert_same_fills(left: &Board, right: &Board, what: &str) {
+        assert_eq!(left.zones.len(), right.zones.len(), "{what}");
+        for (index, (a, b)) in left.zones.iter().zip(&right.zones).enumerate() {
+            assert_eq!(a.fills, b.fills, "{what}: the fill of zone {index} differs");
+            assert_eq!(a.is_filled, b.is_filled, "{what}: zone {index}");
         }
     }
 
     #[test]
-    fn a_refill_after_random_edits_equals_a_whole_refill() {
-        let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        crate::geom::memo::set_min_vertices(1);
+    fn a_memoized_refill_after_random_edits_equals_a_refill_without_the_memo() {
+        let memo = Memo::new(crate::geom::memo::DEFAULT_BUDGET_BYTES, 1);
+        let mut undone_hits = 0;
         for name in ["zone_filler", "notched_zones", "teardrop_qfn_thermal_pad_zone"] {
             let path = board_path(name);
             let base = load(&path);
@@ -120,28 +156,31 @@ mod incremental {
                 continue;
             }
             let mut random = Random(0x9E37_79B9_7F4A_7C15 ^ name.len() as u64);
-            for round in 0..4 {
-                super::super::memo::set_enabled(true);
-                let mut seed = base.clone();
-                fill_board_zones(&mut seed, &path);
+            let mut seed = base.clone();
+            fill_with(&mut seed, &path, Some(&memo));
+            let mut plain = base.clone();
+            fill_with(&mut plain, &path, None);
+            assert_same_fills(&seed, &plain, &format!("{name}: the first memoized fill"));
+            for round in 0..8 {
                 let mut edited = base.clone();
-                for _ in 0..=round {
+                for _ in 0..=round % 4 {
                     edit(&mut edited, &mut random);
                 }
-                let mut incremental = edited.clone();
-                fill_board_zones(&mut incremental, &path);
-                super::super::memo::set_enabled(false);
-                super::super::memo::set_enabled(true);
+                let mut memoized = edited.clone();
+                fill_with(&mut memoized, &path, Some(&memo));
                 let mut whole = edited.clone();
-                fill_board_zones(&mut whole, &path);
-                assert_eq!(incremental.zones.len(), whole.zones.len(), "{name} round {round}");
-                for (index, (a, b)) in incremental.zones.iter().zip(&whole.zones).enumerate() {
-                    assert_eq!(a.fills, b.fills, "{name} round {round}: the fill of zone {index} differs after a memoized refill");
-                    assert_eq!(a.is_filled, b.is_filled, "{name} round {round} zone {index}");
-                }
+                fill_with(&mut whole, &path, None);
+                assert_same_fills(&memoized, &whole, &format!("{name} round {round}"));
+                let before = memo.stats().0;
+                let mut undone = base.clone();
+                fill_with(&mut undone, &path, Some(&memo));
+                assert_same_fills(&undone, &plain, &format!("{name} round {round}: after the undo"));
+                undone_hits += memo.stats().0 - before;
             }
         }
-        super::super::memo::set_enabled(false);
-        crate::geom::memo::set_min_vertices(3000);
+        assert!(undone_hits > 0, "the refill after an undo found nothing in the memo");
+        let (hits, _) = memo.stats();
+        assert!(hits > 0);
+        assert!(memo.size().1 <= memo.budget());
     }
 }

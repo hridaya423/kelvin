@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::env;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -10,7 +11,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::zone::{ptr_cmp_zones, Zone};
-use kelvin_engine::pcb::zone_fill::{fill_board_zones, fill_board_zones_subset};
+use kelvin_engine::pcb::zone_fill::{fill_board_zones, fill_board_zones_subset, FillReport, Memo};
 
 const ORACLE_TIMEOUT: Duration = Duration::from_secs(1800);
 
@@ -236,7 +237,7 @@ pub fn compare(rest: &[&str]) -> ExitCode {
             }
         };
         let started = Instant::now();
-        let report = fill_board_zones(&mut ours, &path);
+        let report = gate_fill(&mut ours, &path);
         let seconds = started.elapsed().as_secs_f64();
         let kicad: f64 = time.trim().parse().unwrap_or(0.0);
         ours_seconds += seconds;
@@ -432,6 +433,35 @@ fn without_new_uuids(source: &str, written: &str) -> String {
     out
 }
 
+pub fn memo_from_env() {
+    let on = env::var("KELVIN_FILL_MEMO").is_ok_and(|mode| mode == "on");
+    if let Some(min) = env::var("KELVIN_FILL_MEMO_MIN_VERTICES").ok().and_then(|min| min.parse().ok()) {
+        kelvin_engine::pcb::zone_fill::set_fill_memo_min_vertices(min);
+    }
+    kelvin_engine::pcb::zone_fill::set_fill_memo_enabled(on);
+}
+
+pub fn gate_memo() -> Option<Memo> {
+    let on = env::var("KELVIN_FILL_MEMO").is_ok_and(|mode| mode == "on");
+    let min = env::var("KELVIN_FILL_MEMO_MIN_VERTICES").ok().and_then(|min| min.parse().ok()).unwrap_or(3000);
+    on.then(|| Memo::new(kelvin_engine::geom::memo::DEFAULT_BUDGET_BYTES, min))
+}
+
+fn gate_fill(board: &mut Board, path: &Path) -> FillReport {
+    if !kelvin_engine::pcb::zone_fill::fill_memo_policy() || env::var_os("KELVIN_FILL_MEMO_WARM").is_none() {
+        return fill_board_zones(board, path);
+    }
+    let mut cold = board.clone();
+    fill_board_zones(&mut cold, path);
+    let report = fill_board_zones(board, path);
+    assert!(
+        kelvin_engine::pcb::write_board(&cold) == kelvin_engine::pcb::write_board(board),
+        "{}: the fill with a warm memo differs from the fill with a cold memo",
+        path.display()
+    );
+    report
+}
+
 pub fn digest(rest: &[&str]) -> ExitCode {
     let root = ref_root();
     let mut failed = false;
@@ -447,7 +477,7 @@ pub fn digest(rest: &[&str]) -> ExitCode {
             }
         };
         let started = Instant::now();
-        fill_board_zones(&mut board, &path);
+        gate_fill(&mut board, &path);
         let seconds = started.elapsed().as_secs_f64();
         let written = without_new_uuids(&source, &kelvin_engine::pcb::write_board(&board));
         println!("{:016x} {seconds:9.3} s {shown}", fnv1a(written.as_bytes()));
@@ -505,8 +535,8 @@ pub fn incremental(rest: &[&str]) -> ExitCode {
             }
             let (incremental_digest, incremental_seconds) = filled_digest(&mut edited.clone(), &path, &source);
             kelvin_engine::pcb::zone_fill::set_fill_memo_enabled(false);
-            kelvin_engine::pcb::zone_fill::set_fill_memo_enabled(true);
             let (whole_digest, whole_seconds) = filled_digest(&mut edited.clone(), &path, &source);
+            kelvin_engine::pcb::zone_fill::set_fill_memo_enabled(true);
             let equal = incremental_digest == whole_digest;
             failed |= !equal;
             println!("  edit {edit}: after the edit {incremental_seconds:.3} s, whole refill {whole_seconds:.3} s, {}", if equal { "equal" } else { "DIFFERENT" });
@@ -533,14 +563,14 @@ pub fn incremental(rest: &[&str]) -> ExitCode {
             fill_board_zones_subset(&mut warm, &path, &dirty);
             let warm_seconds = started.elapsed().as_secs_f64();
             kelvin_engine::pcb::zone_fill::set_fill_memo_enabled(false);
-            kelvin_engine::pcb::zone_fill::set_fill_memo_enabled(true);
             let started = Instant::now();
             let mut cold = edited.clone();
             fill_board_zones_subset(&mut cold, &path, &dirty);
             let cold_seconds = started.elapsed().as_secs_f64();
+            kelvin_engine::pcb::zone_fill::set_fill_memo_enabled(true);
             let equal = kelvin_engine::pcb::write_board(&warm) == kelvin_engine::pcb::write_board(&cold);
             failed |= !equal;
-            println!("  dirty-zone refill {edit}: {} zones, memo warm {warm_seconds:.3} s, memo cold {cold_seconds:.3} s, {}", dirty.len(), if equal { "equal" } else { "DIFFERENT" });
+            println!("  dirty-zone refill {edit}: {} zones, memo warm {warm_seconds:.3} s, memo off {cold_seconds:.3} s, {}", dirty.len(), if equal { "equal" } else { "DIFFERENT" });
         }
     }
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }

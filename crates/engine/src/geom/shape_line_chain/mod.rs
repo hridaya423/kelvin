@@ -75,6 +75,12 @@ fn run_on_pair(p: &mut (isize, isize), mut f: impl FnMut(&mut isize)) {
 }
 
 impl ShapeLineChain {
+    pub fn heap_bytes(&self) -> usize {
+        self.points.capacity() * std::mem::size_of::<V2>()
+            + self.shapes.capacity() * std::mem::size_of::<(isize, isize)>()
+            + self.arcs.capacity() * std::mem::size_of::<ShapeArc>()
+    }
+
     pub fn new() -> ShapeLineChain {
         ShapeLineChain::default()
     }

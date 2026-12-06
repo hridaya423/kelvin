@@ -151,14 +151,18 @@ impl ShapePolySet {
     }
 
     pub fn cache_triangulation_with(&mut self, partition: bool, simplify: bool, threads: Threads) {
+        self.cache_triangulation_memo(partition, simplify, threads, None);
+    }
+
+    pub fn cache_triangulation_memo(&mut self, partition: bool, simplify: bool, threads: Threads, memo: Option<&crate::geom::memo::Memo>) {
         if self.triangulation_valid && self.hash_valid && self.hash == self.checksum() {
             return;
         }
         if self.failed_hash_valid && self.failed_hash == self.checksum() {
             return;
         }
-        let key = crate::geom::memo::poly_key(7, &[self], &[partition as i64, simplify as i64]);
-        if let Some(done) = key.and_then(crate::geom::memo::get::<Vec<TriangulatedPolygon>>) {
+        let key = memo.and_then(|memo| memo.poly_key(7, &[self], &[partition as i64, simplify as i64]));
+        if let Some(done) = key.and_then(|key| memo?.get::<Vec<TriangulatedPolygon>>(key)) {
             self.triangulated_polys = (*done).clone();
             self.triangulation_valid = true;
             self.hash = self.checksum();
@@ -228,8 +232,10 @@ impl ShapePolySet {
         if self.triangulation_valid {
             self.hash = self.checksum();
             self.hash_valid = true;
-            if let Some(key) = key {
-                crate::geom::memo::put(key, self.triangulated_polys.clone(), self.total_vertices() as usize * 48, started.elapsed());
+            if let (Some(key), Some(memo)) = (key, memo) {
+                let stored = self.triangulated_polys.clone();
+                let bytes = super::triangulated::triangulation_heap_bytes(&stored);
+                memo.put(key, stored, bytes, started.elapsed());
             }
         } else {
             self.failed_hash = self.checksum();

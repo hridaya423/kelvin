@@ -130,6 +130,7 @@ fn network_check() -> ExitCode {
 
 fn main() -> ExitCode {
     keep_kicad_cli_out_of_the_user_settings();
+    zones::memo_from_env();
     let code = run();
     eprintln!("{}", oracle_run::child_process_line());
     for path in PRIVATE_WORK.lock().expect("the work list is not poisoned").drain(..) {

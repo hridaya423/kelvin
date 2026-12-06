@@ -583,6 +583,16 @@ impl<'a> Clipper64<'a> {
     }
 
     fn check_split_owner(&mut self, outrec: u32, splits_owner: u32) -> bool {
+        if self.split_owner_stack.contains(&(splits_owner, self.recursive_split_sets)) {
+            return false;
+        }
+        self.split_owner_stack.push((splits_owner, self.recursive_split_sets));
+        let found = self.check_split_owner_scanned(outrec, splits_owner);
+        self.split_owner_stack.pop();
+        found
+    }
+
+    fn check_split_owner_scanned(&mut self, outrec: u32, splits_owner: u32) -> bool {
         let splits = self.outrec_list[splits_owner as usize].splits.as_ref().unwrap();
         let scan = match self.split_scans.remove(&splits_owner) {
             Some(mut scan) if scan.is_complete(splits.len()) || scan.calls < scan.rebuild_after => {
@@ -625,6 +635,7 @@ impl<'a> Clipper64<'a> {
                 continue;
             }
             self.outrec_list[split as usize].recursive_split = Some(outrec);
+            self.recursive_split_sets += 1;
 
             if self.outrec_list[split as usize].splits.is_some() && self.check_split_owner(outrec, split) {
                 return true;

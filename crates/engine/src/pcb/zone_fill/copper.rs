@@ -476,7 +476,7 @@ impl Filler<'_> {
             holes.append_set(part);
         }
         let _scope = op_trace::scope("holes_simplify");
-        super::memo::simplify(holes);
+        super::memo::simplify(self.memo, holes);
     }
 
     fn knockout(&self, zone: usize, layer: PcbLayerId, job: &Knockout, zone_boundingbox: &Box2I, holes: &mut ShapePolySet) {
@@ -577,7 +577,7 @@ impl Filler<'_> {
                 let _adopted = op_trace::adopt(&context);
                 let _scope = op_trace::scope("zone_clearance");
                 let mut poly = ShapePolySet::new();
-                super::zone_geom::zone_fill_to_polygon(fill, &mut poly, *clearance, ErrorLoc::Outside, max_error);
+                super::zone_geom::zone_fill_to_polygon(fill, &mut poly, *clearance, ErrorLoc::Outside, max_error, self.memo);
                 poly
             })
             .collect();
@@ -585,7 +585,7 @@ impl Filler<'_> {
             holes.append_set(poly);
         }
         let _scope = op_trace::scope("zone_clearances_simplify");
-        super::memo::simplify(holes);
+        super::memo::simplify(self.memo, holes);
     }
 
     fn higher_priority_knockouts(&self, zone: usize, layer: PcbLayerId) -> ShapePolySet {
@@ -607,6 +607,14 @@ impl Filler<'_> {
         if half_min_width - epsilon <= epsilon {
             return;
         }
+        let key = self.memo.and_then(|memo| memo.poly_key(9, &[&*fill, same_net_apron], &[min_thickness as i64, self.max_error as i64]));
+        if let Some(done) = key.and_then(|key| super::memo::get_poly(self.memo, key)) {
+            let _scope = crate::geom::op_trace::scope("prune_memo_hit");
+            *fill = done.clone_drop_triangulation();
+            return;
+        }
+        let started = std::time::Instant::now();
+        let _scope = crate::geom::op_trace::scope("prune");
         let pre_deflate = fill.clone_drop_triangulation();
         if same_net_apron.outline_count() > 0 {
             let mut apron = same_net_apron.clone_drop_triangulation();
@@ -619,6 +627,9 @@ impl Filler<'_> {
         delete_blobs(fill, min_thickness);
         fill.inflate(half_min_width - epsilon, CornerStrategy::RoundAllCorners, self.max_error, true);
         fill.boolean_intersection(&pre_deflate);
+        if let Some(key) = key {
+            super::memo::put_poly(self.memo, key, fill, started.elapsed());
+        }
     }
 
     pub(super) fn fill_copper_zone(&self, zone: usize, layer: PcbLayerId, smoothed_outline: &ShapePolySet, max_extents: &ShapePolySet, caches: &mut super::FillCaches) -> ShapePolySet {
@@ -662,7 +673,7 @@ impl Filler<'_> {
                             }
                         }
                         if added_keepout_holes {
-                            super::memo::simplify(&mut clearance_holes);
+                            super::memo::simplify(self.memo, &mut clearance_holes);
                         }
                     }
                     clearance_holes
@@ -690,7 +701,7 @@ impl Filler<'_> {
         }
         let higher_priority_knockouts = self.higher_priority_knockouts(zone, layer);
         let memo_key = (!hatch).then(|| self.back_half_key(zone, &fill, &clearance_holes, &zone_clearances, &thermal_spokes, &thermal_pad_holes, &higher_priority_knockouts, smoothed_outline, max_extents)).flatten();
-        if let Some(job) = memo_key.and_then(super::memo::get_job) {
+        if let Some(job) = memo_key.and_then(|key| super::memo::get_job(self.memo, key)) {
             caches.pre_knockout_fill = job.pre_knockout_fill.as_ref().map(ShapePolySet::clone_drop_triangulation);
             caches.same_net_apron = job.same_net_apron.as_ref().map(ShapePolySet::clone_drop_triangulation);
             return job.fill.clone_drop_triangulation();
@@ -801,7 +812,7 @@ impl Filler<'_> {
         stages.next("final_fracture");
         fill.fracture(true);
         if let Some(key) = memo_key {
-            super::memo::put_job(key, &super::memo::JobResult { fill: fill.clone(), pre_knockout_fill: caches.pre_knockout_fill.clone(), same_net_apron: caches.same_net_apron.clone() }, started.elapsed());
+            super::memo::put_job(self.memo, key, &super::memo::JobResult { fill: fill.clone(), pre_knockout_fill: caches.pre_knockout_fill.clone(), same_net_apron: caches.same_net_apron.clone() }, started.elapsed());
         }
         fill
     }
@@ -819,12 +830,13 @@ impl Filler<'_> {
         smoothed_outline: &ShapePolySet,
         max_extents: &ShapePolySet,
     ) -> Option<super::memo::Digest> {
+        let memo = self.memo?;
         let z = self.zones[zone].zone;
         let vertices: i32 = [fill, clearance_holes, zone_clearances, thermal_pad_holes, higher_priority_knockouts, smoothed_outline, max_extents].iter().map(|poly| poly.total_vertices()).sum();
-        if !super::memo::worth_keeping(vertices) {
+        if !memo.worth_keeping(vertices) {
             return None;
         }
-        let mut hasher = super::memo::Hasher::new(3);
+        let mut hasher = memo.hasher(3);
         hasher.int(z.min_thickness as i64).int(self.max_error as i64).flag(self.iterative_refill).int(thermal_spokes.len() as i64);
         for spoke in thermal_spokes {
             if !hasher.chain(spoke) {

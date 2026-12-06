@@ -128,3 +128,118 @@ The same board again on cm5_minima costs 0.107 to 0.143 s. One run printed 11.23
 - pf-drc (`pcb/connectivity`): `ConnectivityData::build` costs 0.08 to 0.23 s on jetson for every fill; a connectivity that persists between fills and updates by the edited items would remove it.
 - `pcb/teardrop`: `update_teardrops` costs about 0.23 s per fill on jetson (warm); not parallel and not memoized.
 - pf-edit: the fill commands clone the whole `Board` and compare in `merge_filled`; patching only the zones whose fill changed would remove both.
+
+## Round 2, part A (verification, 2026-12-06): Neon's design for the zone fill, checked
+
+Lab: `~/kelvin-build/tmp-pf-fill/neon-lab/` (a copy of Neon's scratch folder; its originals are untouched). Everything below was built with `rustc --edition=2024 -O` on the MacBook (Apple M4 Pro, 3 to 4 other processes running), single files, nothing on the PC. Each number is marked measured (run here), read (from code) or computed.
+
+### Is `clipper_ref` the kernel that Kelvin ships?
+
+Yes. `diff -r` of all 14 files (`ael.rs build.rs core.rs engine.rs minkowski.rs mod.rs msvc_sort.rs offset.rs polytree.rs rectclip.rs ring_index.rs scanbeam.rs split_scan.rs stripe.rs`) and of `rectclip/` against `crates/engine/src/geom/clipper/` at `cc0fb1965`: 0 differing lines (measured). The shipped pipeline around it also matches what Neon benchmarks: `inflate2` with `simplify` runs `ClipperOffset::execute` and then `Clipper64::execute_tree(Union, Positive)` with `preserve_collinear=false` (`clipper_ops.rs:76-94`, read), and every boolean is `execute_tree` with `FillRule::NonZero` and a `ZCallback` (`clipper_ops.rs:354-370`, read). What the lab does not cover: the arc and `z_values` handling of `ShapePolySet`, and `ClipperBuffers`.
+
+### Reproduction of Neon's numbers
+
+The 8 jetson cases, `clipper_ref` against `clipper_fast`, byte-exact on 8 of 8 (measured, `bin/bench_fast`, best of 3):
+
+| case | ref ms | fast ms | speedup |
+| --- | ---: | ---: | ---: |
+| `in2_knockouts` union (175k in) | 103.97 | 32.54 | 3.20 |
+| `z103` simplify_union (82k in) | 27.58 | 16.92 | 1.63 |
+| `z105 - in2_knockouts` difference (241k in) | 133.88 | 48.46 | 2.76 |
+| `z105` deflate -149 um square | 81.57 | 46.08 | 1.77 |
+| `z105_def` inflate_simplify +149 um round | 238.98 | 84.00 | 2.85 |
+| `z110` deflate | 42.65 | 27.89 | 1.53 |
+| `z110_def` inflate_simplify | 100.95 | 50.51 | 2.00 |
+| `z105_def` SINGLE execute_tree (not a shipped path) | 733.25 | 82.51 | 8.89 |
+
+The geometric mean of the 7 shipped paths is 2.16x. The 8.89x row compares against a configuration that no zone fill runs: `lab` shows that the single `execute_tree` offset is not equal to the two pass `inflate_simplify` (different contour lengths), so the engine cannot use it. Do not quote 8.89x.
+
+The floor witnesses reproduce (measured): the 3 polygon witness of a far away polygon moving an intersection by (5, 4) nm (`bin/lab`: `(52632, 47368)` alone, `(52637, 47364)` with the far triangle), `verify_misc` Test 2 (splitting `in2_knockouts` into its 1,610 bbox components gives 12 changed ring vertices of 2,240 rings), Test 3 (`A - (B1 u B2)` differs from `(A - B1) - B2`), Test 1 (`boolean_add(empty)` after `inflate_simplify` is the identity on 1,705 of 1,705 rings of z104, z105, z110), Test 4 (all 4 fills strictly inside the L shaped `Edge.Cuts`), and `clamp_coverage` and `clamp_coverage2` (0 of 10 remote shifts each). Caveat on the last two: the synthetic track sits at x = 300 mm and the board spans x 60 to 239 mm, so the test adds scanlines but touches no copper. It says that remote scanlines do not move vertices in 20 trials, not that a track inside the dense bus is safe.
+
+### Fuzzing: `clipper_fast` is not exact
+
+Neon ran 500 cases. I ran `fuzz2` (two sweeps per case, `execute_tree` and `execute`, with random `preserve_collinear`, `reverse_solution`, `ZCallback` and open paths in 1 of 5 cases; 4 clip types and 4 fill rules; output compared point by point including `z`) over 9 generators: random dense (4 scales), near parallel slanted quads, grid rectangles (horizontal runs, shared edges), horizontal runs, collinear overlaps, a small vertex pool (coincident vertices and spikes), touching rings, a tiny lattice, and huge coordinates (1e12 up to 4e18, so the 2^62 range of the products). Plus 3,000 `ClipperOffset` plus union cases per seed over all join and end types.
+
+- `clipper_fast`, seeds 1 to 40, 10,000 cases per generator (about 3.9 million cases) plus a second run of 39 seeds on the three degenerate generators (collinear, pool, tiny lattice; 1.17 million cases): 25 cases differ (lattice scale coordinates, at most 15 units), 0 in the near parallel, grid, horizontal run, touching and huge coordinate generators, 0 one sided panics. 120,000 offset plus union cases: 0 differences.
+- `fuzz3` on real jetson data (6,000 random windows of 4 to 40 mm, 43.7 million input vertices; per window: union as tree and as paths, rectangle clip, `z - in2` difference, deflate and inflate_simplify of z103, z105, z110): about 75,000 operations, 0 differences.
+- The reference itself aborts on 9 of these cases (stack overflow, SIGABRT). They are not differences: both kernels run `check_split_owner`/`check_split_owner_with` (`build.rs:585-640`) and the recursion has no guard on its first call (`pts.is_none() && splits.is_some()`), so a cycle in the split lists recurses forever. Minimal input (Xor, NonZero, `fuzz2 runcase`): subject `(36,27) (63,27) (63,45) (72,45); (27,18) (27,45) (63,45); (27,45) (54,45) (54,36) (54,45) (18,45) (45,45) (45,36)`, clip `(27,45) (72,45) (9,45) (9,36)`; all horizontal collinear overlaps on y = 45. It is in `neon-lab/crash_min.txt`. KiCad's C++ `CheckSplitOwner` overflows on the same input (checked in part B: `~/kelvin-build/tmp-pf-fill/ref/crash.cpp` built with clang from KiCad's own `clipper.engine.cpp` exits with signal 11), so it is a KiCad crash and the fix is a deviation (`docs/deviations.md`, lane pf-fill). It is a pf-fill file (`geom/clipper/build.rs`), so it is mine to report: an abort of the whole process on a degenerate zone is worse than a wrong vertex.
+
+Minimal witness (shrunk by `fuzz2 case`): three triangles `(-5,6) (8,-2) (7,-6)`, `(5,-3) (-4,6) (-4,-7)`, `(-10,12) (-13,15) (3,-2)`, Union, NonZero, either `preserve_collinear`. The reference keeps the true corner `(-4,6)` of the second triangle; `clipper_fast` drops it (output `(4,-3) (-4,5) (-4,-7)`). It vanishes at 3x scale. This is a wrong polygon, not a reordering.
+
+Root cause (measured by dumping both AELs): at y = 6 the reference inserts the minimum `(-5,6)` after the joined pair `[-13,15>3,-2] [-10,12>3,-2]` (the `JoinWith::Right` skip in `insert_left_edge`, `ael.rs:67-72`), so the AEL after insertion has `curr_x` sequence -5, -4, -4, -5, -5, -4: not sorted. The next insertion (vertical edge, x = -4) stops at the first invalid resident from the head. Neon's `insert_left_edge` replaces the head scan by `find_last_lt` (binary search for the last edge with `edge_x < newcomer_x`) and its proof (sub-proof 4 of Finding 1) assumes `edge_x` is monotone across the AEL. The `JoinWith::Right` skip makes it non monotone, so the binary search lands after the `-5` pair where the reference stops before it. The two kernels build different AELs and then different intersection nodes.
+
+Fix tested in `clipper_fixed/` (12 lines): a flag `non_monotone` set when the join skip is taken, `insert_left_edge` uses the head scan while it is set, and the flag is cleared at the start of the next insertion phase when a scan finds `edge_x` monotone again (the scan costs O(W) only while the flag is set). Results (measured): the 3 failing seeds and the minimal witness pass; the 8 jetson cases stay byte-exact at the same speed (2.63, 1.72, 2.75, 1.82, 2.83, 1.56, 1.99 with the machine busier); the fixed kernel has 0 differences in about 4.4 million cases (seeds 1 to 40 on 8 to 9 generators with the 9 reference crashes skipped, plus 1.17 million on the degenerate generators where the unfixed kernel fails 15 times) and 0 in 120,000 offset cases.
+
+On real data the AEL is monotone at 100.00 % of the scanlines (44,035 scanlines of `in2` union, 70,178 of `z105 - in2`, measured with a state dump in a copy of the reference), so the failure class does not occur there; it is a rare lattice scale degeneracy. That is why 8 of 8 and 75,000 of 75,000 pass and why a final fill gate cannot find it. A port needs a differential gate over every sweep, not only over the final fills (see the plan).
+
+### Verdict per finding
+
+| finding | verdict | number |
+| --- | --- | --- |
+| 1 kernel: 2.7 to 2.8x on the real sweeps | confirmed, with a haircut | 1.53 to 3.20x per sweep, 2.16x geometric mean; the stage mix on z105 gives about 2.2x, not 3x; the 64 byte `Active` (+15 to 25 %) is not built, so not measured |
+| 1 kernel: exact | refuted as stated, repaired | 25 mismatches in about 5 million fuzz cases (lattice scale), 0 on 75,000 real data operations; cause `JoinWith::Right` skip vs binary search; 12 line guard in the lab copy: 0 in 4.4 million |
+| 1 SINGLE `execute_tree` 8.89x | refuted as relevant | the single pass is not equal to the shipped two pass `inflate_simplify` |
+| 1 `process_horz_joins` 25 to 67x | confirmed for tree sweeps | the engine runs every boolean as `execute_tree`, so this lands on every boolean (z103 simplify_union spends 44 % there) |
+| 1 no `ZCallback` on zero arc booleans 10 to 12 % | changed | the callback costs 2 % in the kernel (`zcb`: +2.2 %, +2.4 %, +10.9 %, -1.2 % on two inputs, noisy); the allocation of `z_values` in `clipper_ops.rs` is not measured here |
+| 2 dirty zone pipeline (persistent index, connectivity, flashing) | plausible, not measured by Neon; matches my round 1 rows | the 0.2 s warm floor of round 1 is exactly these structures |
+| 2 CLEIP with the `S_Y` certificate | unproven; replaced in my plan | the evidence is 20 synthetic edits at x = 300 mm outside the board, none inside the bus; no proof that a missing recorded interval is impossible; see "sweep journal" below |
+| 3 `z105` wave 0 `inflate_simplify` equals the first pass | not settled | vertex counts equal (99,026 in, 75,659 out in both), hashes not checked; settle with a hash log in part B |
+| 3 `z == changed_zone` skip | changed | z103's 0.10 s is off the critical path (wave 0 waits for z105's 0.77 s), so no wall gain until z105 is under 0.1 s; Neon's own guard text shows the skip needs the net wide condition |
+| 4 teardrops 0.16 to 0.19 s | confirmed by reading | `rebuild` builds `ExprBoard` and `DrcEngine` eagerly and clones every track (`teardrop/mod.rs:73-110`); my round 1 trace shows 0.23 s; not my files |
+| 4 `reevaluate_flashing` lazy | confirmed for cold fills | my round 1 memo already takes the warm cost to 0.014 s; cold 0.10 s becomes about 0.01 s |
+| 4 `outside_board` exact containment | confirmed by reading | the predicate is `area(O n island) < area/2` over each outline without holes (`mod.rs:929-943`); an outline inside O that crosses no edge and misses all holes gives `area(O n I) = area(I)`; 0.07 s on the giant z105 outline |
+| 4 empty `boolean_add(thermal_rings)` | needs the corpus | 1,705 of 1,705 rings equal on three zones; no corpus run yet; 20 to 90 ms on the z105 chain |
+| 5 splitting by box or X is refuted | confirmed | 12 vertex diffs on 2,240 rings; the giant component holds 66.9 % of the vertices |
+| 6 DCEL, GPU | confirmed refuted | no number needed beyond Finding 5 |
+| (new) reference kernel aborts on degenerate input | found here | 9 aborts in about 5 million fuzz cases, same recursion in both kernels; minimal input in `neon-lab/crash_min.txt` |
+
+### Attacking the floor claim (0.55 to 0.85 s cold, exact)
+
+What is proven: a split by bounding box or by X is not exact (witness plus 12 real vertex diffs) and the giant component caps it at 1.31x. What is not proven: that no exact parallel sweep exists. The floor figure itself is an engineering estimate (1.5 million serial sweep vertices times 200 to 250 ns), not a lower bound.
+
+Things Neon did not try, with what I measured:
+
+1. A split into Y bands with a state transfer. The sweep state at a scanline is not a function of the geometry: the reference AEL is not sorted by `curr_x` after a joined pair skip (above), and the pairing of hot edges into output rings is almost never the adjacent pairing (measured on the real sweeps: only 8.1 % of the scanlines of the `in2` union and 2.1 % of `z105 - in2` have hot edges paired as 1-2, 3-4, ...; mean 88.9 and 32.0 hot edges per scanline). So a band cannot start from a guessed state and a verification of the guess would fail almost everywhere. A cheap topology only pre pass is the same work as the sweep. Verdict: not a way to a 10x.
+2. Sharing sweep state between the nine layers or between the zones of one layer. The inputs differ per layer (items), per zone (own net items are not knocked out), and the union output is not associative in form (Test 3 witness). The only share is by the memo, which the round 1 design already does for equal inputs.
+3. A sweep journal (my proposal; the part that does give a large factor for edits, not for the cold fill). A Clipper sweep is deterministic from the top scanline down. After one added or removed knockout, the AEL state before the first changed scanline is the base run's state, and after the last changed scanline the state equals the base run's again. I measured it: state hash of every scanline (all AEL edges with bot, top, `curr_x`, winding counts, join flag, and the position of the partner edge of each hot edge) in the base run and in a run with one extra copy of a real track (12 random positions in the dense bus, each sweep):
+   - `in2_knockouts` union (44,035 scanlines): the states differ on 0.24 to 3.21 % of the scanlines (median 0.59 %), then equal for the rest of the sweep.
+   - `z105 - in2` difference (70,178 scanlines): 0.24 to 2.52 % (median 1.00 %).
+   - The output rings: 2,238 to 2,240 of 2,240 rings are vertex for vertex equal to the base run and in the same relative order, in 24 of 24 trials (0 to 3 rings change).
+   So a runtime verified resume (restore the saved state above the first changed scanline, sweep the window, compare the state hash with the saved one at each scanline until it matches, then replay the saved output events) would recompute 0.2 to 3 % of a sweep, exact by determinism plus the explicit equality check, with no certificate and no board level argument. The compare also catches the case of the minima order changing the AEL. What it needs: checkpoints of the AEL (about 100 edges to 600 edges, tens of KB) every N scanlines, an undo log for in place changes of output points, and an event log for the suffix. Cost model (computed): memcpy of 1M vertices per stage is about 3 to 5 ms, so a chain of 8 stages is 25 to 40 ms unless the fill is stored in a chunked structure that shares unchanged rings between versions. So 1 ms is not reachable for a giant zone with copying data structures; 10 to 40 ms is.
+4. Persistence across sessions. "Cold" is the first computation of a board ever. The memo keys are content digests, so the store can live on disk (mmap, 76 MB for jetson). A refill of an unchanged board then costs the digests of the zone inputs plus the read: with per item digests kept up to date by the edit core, a few ms. That is exact by construction and it is the only route I see to the 3.5 ms whole refill target; it does not make the first ever fill faster.
+
+Conclusion on the floor: first ever fill of jetson, exact: about 0.6 to 0.9 s on the PC (kernel 2.2x, F3, F4, serial passes), not under 0.3 s without a new idea. Whole refill 3.5 ms: only as a cache hit (persistent memo plus dirty tracking). Refill after one edit: 1 ms for edits that touch no giant zone (small zones, memo and dirty tracking), 10 to 40 ms for a giant zone with the sweep journal, 0.4 to 0.65 s without it.
+
+### Port plan, in order of gain per risk
+
+Every step: `cargo xtask zones-compare` (159 boards, 6,769 zones equal), `cargo xtask drc-compare` (empty differences file), `triangulation-digest` and `--unpartitioned` (26 of 26), `connectivity-digest`, `zones-digest`, `roundtrip`, `zones-incremental`, `cargo xtask comments`. Steps 4 to 6 add the kernel differential gate.
+
+0. The reference crash (stack overflow in `check_split_owner`, minimal input in `crash_min.txt`). First read KiCad's C++ for the same recursion; if C++ also recurses without bound, a guard is a deviation that stops a crash (allowed by the porting rules, needs an entry in `docs/deviations.md` in the same commit). Gate: `zones-compare` unchanged, plus the fuzz crash cases return instead of aborting.
+1. Intra run memo of the prune `inflate_simplify` and of the refill after `boolean_subtract` (Finding 3). First a hash log (5 minutes, no behaviour change) to see whether the first pass and wave 0 polygons are byte equal. Content addressed, so exact by construction. Expected: up to 0.6 s of the critical path if equal. My files.
+2. Dead work in my files: `reevaluate_flashing` by net and layer with a `ForceFlashed` item (cold 0.10 s), `outside_board` containment shortcut (0.07 s), `BoardIndex` as a flat vector (0.045 s). Gate: `zones-compare` plus `drc-compare` (islands feed the DRC).
+3. Dead work in other lanes' files: `update_teardrops` (0.16 to 0.19 s), net filtered island search in `connectivity/algo.rs`. Give to pf-drc and the teardrop owner.
+4. Kernel step A: `process_horz_joins` with ring tags and the stripe index (`horz_index.rs`). Lands on every boolean because the engine runs `execute_tree`. New gate: `xtask kernel-diff`, which runs both kernels on every Clipper call of the corpus fills and compares the trees; the lab `fuzz2` and `fuzz3` go in as unit gates (10,000 cases per generator, 6,000 real windows).
+5. Kernel step B: the empty `boolean_add` guard (copper.rs:771) together with the first corpus run of step 4's gate. Only after `zones-compare` is equal on all 159 boards.
+6. Kernel step C: the kinetic AEL with the `non_monotone` guard and the 4 ary heap; keep the reference kernel in the tree behind a runtime switch for `kernel-diff` and for bisecting. Expected 2.2x on the sweeps, 2.0 to 2.5x on the z105 chain.
+7. Dirty zone persistence (Finding 2 step 1): persistent `BoardIndex`, `RuleParts`, connectivity and the memo store, no board clone in the fill commands. Gives the whole refill of an unchanged board in the ms range. Needs pf-drc and pf-edit (shared structures).
+8. Research with a measured start: sweep journal (point 3 above) in `Clipper64`; a disk memo.
+
+### Reproduce
+
+`cd ~/kelvin-build/tmp-pf-fill/neon-lab; ./bin/bench_fast; ./bin/fuzz2 10000 <seed>` (`FUZZ_KINDS=a,b` to select generators, `fuzz2 case` shrinks the stored witness); `./bin/fuzz3 3000 <seed>`; `./bin/sigexp in2 12` and `./bin/sigexp diff 12` (the state hash experiment); `./bin/dbg_case` (the two AEL dumps); `bin/fuzz2f` and `bin/bench_fixed` use `clipper_fixed/`.
+
+
+## Round 2, part B (new worktree `pf-fill2`, branch `t3/pf-fill-round2` from `cc0fb1965`)
+
+State at the first disk stop (nothing committed yet, nothing of part B built or run; edits in the worktree, see `git status`):
+
+- Memo repair (critic findings Important 1 to 3): `geom/memo.rs` is a `Memo` value with an owner (the registry in `zone_fill/memo.rs` holds one `Memo` per board path, `release_fill_memo` and `release_all_fill_memos` free it), a byte budget charged with true heap bytes (`heap_bytes` on `ShapeLineChain`, `ShapePolySet`, triangulations, `RTree`, `PolyContainmentIndex`), a random seed per `Memo` in the hasher, and no global store. A policy switch `set_fill_memo_enabled` replaces the old global switch; the gates read `KELVIN_FILL_MEMO=on`, `KELVIN_FILL_MEMO_MIN_VERTICES` and `KELVIN_FILL_MEMO_WARM=1` so that each gate runs once with the memo off and once on, and both runs must print equal results.
+- Property test `a_refill_after_random_edits_equals_a_whole_refill` (module `incremental` in `zone_fill/tests.rs`) compares against a memo-off refill, counts hits, requires hits after an undo, and covers 10 edit kinds.
+- Reference crash: the C++ build crashes on the same input, so the guard in `check_split_owner` (`geom/clipper/build.rs`) is a deviation. Entry in `docs/deviations.md` (lane pf-fill); test `geom::clipper::tests::split_owner_cycle_ends_instead_of_overflowing_the_stack`. The decision belongs to the orchestrator: see "For the orchestrator".
+- Finding 3: `post_knockout_min_width_prune` is memoized as a function (key tag 9: the fill, the same-net apron, `min_thickness`, `max_error`). Real hit count on the cold jetson is not measured yet.
+- Dead work: `reevaluate_flashing` is lazy by (net, layer); `remove_islands_outside_board` skips Clipper for an island whose bounding box no outline edge touches (inside or outside by one vertex test). Neither is built or measured yet.
+
+## For the orchestrator
+
+- Disk stop (2026-12-06 21:0x): drive D has 14.7 GB free and the build guard (rule 27) refuses every build under 15 GB. No build, gate or test of part B has run. Everything above is uncompiled except that the first `cargo check` (snapshot before the crash guard, the prune memo and the lazy flashing) found one error, `self` in the free function `zone_fill_to_polygon`, which is fixed by a `memo` parameter (not rechecked). I resume when drive D is back over 15 GB, or when you say that another drive may be used.
+- Deviation to decide: the `check_split_owner` guard (entry in `docs/deviations.md`, lane pf-fill). The exact port aborts the process on the lattice input of the entry; the guard changes no output of an input that does not crash.

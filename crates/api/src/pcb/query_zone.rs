@@ -202,6 +202,7 @@ fn rules_answer(engine: &Engine, board: &Board, zone: Zone, name: &str, argument
         prototype_zone_fill: false,
         iterative_refill: false,
         progress: None,
+        memo: None,
     };
     let (mut board, index) = with_zone(board, zone);
     let outline = board_outline(arguments);

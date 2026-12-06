@@ -13,7 +13,7 @@ mod tests;
 mod zone_geom;
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -21,9 +21,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use rayon::prelude::*;
 
 use crate::geom::box2::Box2I;
+pub use crate::geom::memo::Memo;
 use crate::geom::op_trace::{self, Stages};
 use crate::geom::poly_containment_index::PolyContainmentIndex;
 use crate::geom::shape::ShapeRef;
+use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::{ShapePolySet, Threads};
 use crate::geom::stl_sort;
 use crate::progress_reporter::ProgressReporter;
@@ -50,7 +52,8 @@ use super::teardrop::update_teardrops;
 use super::track::BoardTrack;
 use super::zone::{CornerSmoothing, IslandRemovalMode, Zone};
 
-pub use memo::set_enabled as set_fill_memo_enabled;
+pub use memo::{enabled as fill_memo_policy, owned_stats as fill_memo_stats, release as release_fill_memo, release_all as release_all_fill_memos, set_enabled as set_fill_memo_enabled, set_min_vertices as set_fill_memo_min_vertices};
+
 pub use zone_geom::higher_priority;
 
 const EXTRA_CLEARANCE: i32 = 500;
@@ -66,6 +69,7 @@ pub struct FillRules<'a> {
     pub prototype_zone_fill: bool,
     pub iterative_refill: bool,
     pub progress: Option<&'a ProgressReporter>,
+    pub memo: Option<&'a Memo>,
 }
 
 pub const REFILL_PHASES: i32 = 4;
@@ -143,6 +147,7 @@ fn with_project_rules(board: &mut Board, path: &Path, project: Option<ProjectFil
     let design = BoardDesignSettings::load(project.as_ref(), board);
     let net_settings = NetSettings::load(project.as_ref(), &board.legacy);
     let rules_path = path.with_extension("kicad_dru");
+    let memo = memo::for_board(path);
     let rules = FillRules {
         design: &design,
         net_settings: &net_settings,
@@ -151,6 +156,7 @@ fn with_project_rules(board: &mut Board, path: &Path, project: Option<ProjectFil
         prototype_zone_fill: local.is_some_and(|local| local.board().prototype_zone_fills),
         iterative_refill: true,
         progress: None,
+        memo: memo.as_deref(),
     };
     drop(_scope);
     let _scope = op_trace::scope("run");
@@ -233,6 +239,7 @@ struct Worker<'a> {
     expr: ExprBoard<'a>,
     engine: DrcEngine,
     bboxes: Mutex<HashMap<ItemId, Box2I>>,
+    memo: Option<&'a Memo>,
 }
 
 impl<'a> Worker<'a> {
@@ -240,7 +247,7 @@ impl<'a> Worker<'a> {
         let mut expr = ExprBoard::with_courtyards(board, rules.design, rules.net_settings, connectivity, parts.courtyards.clone());
         expr.component_classes = parts.component_classes.clone();
         let engine = DrcEngine::new(&expr, rules.rules_path).0;
-        Worker { expr, engine, bboxes: Mutex::default() }
+        Worker { expr, engine, bboxes: Mutex::default(), memo: rules.memo }
     }
 }
 
@@ -261,6 +268,7 @@ struct Filler<'a> {
     index: Option<&'a BoardIndex>,
     state: &'a FillState,
     live: Option<&'a LiveFills>,
+    memo: Option<&'a Memo>,
 }
 
 impl<'a> Filler<'a> {
@@ -276,6 +284,7 @@ impl<'a> Filler<'a> {
             index,
             state,
             live,
+            memo: worker.memo,
         }
     }
 
@@ -366,7 +375,7 @@ pub struct SmoothedPoly {
 fn single_worker<'a>(board: &'a Board, rules: &'a FillRules, connectivity: &'a ConnectivityData) -> Worker<'a> {
     let expr = expr_board(board, rules, connectivity);
     let engine = DrcEngine::new(&expr, rules.rules_path).0;
-    Worker { expr, engine, bboxes: Mutex::default() }
+    Worker { expr, engine, bboxes: Mutex::default(), memo: rules.memo }
 }
 
 pub fn zone_smoothed_poly(board: &mut Board, rules: &FillRules, zone: usize, layer: PcbLayerId, board_outline: Option<&ShapePolySet>, with_apron: bool) -> Option<SmoothedPoly> {
@@ -492,7 +501,7 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
         if let Some(fill) = filled {
             if board.zones.get(z).is_some_and(|zone| zone.is_on_copper_layer()) {
                 let _scope = op_trace::scope("triangulate");
-                cache_fill_triangulation(board, z, layer, &fill);
+                cache_fill_triangulation(board, z, layer, &fill, rules.memo);
             }
             let _ = live.slots[i].set(fill);
             if let Some(progress) = rules.progress {
@@ -520,9 +529,13 @@ fn fill_with_connectivity(board: &mut Board, rules: &FillRules, zones: &[u32], c
     let report = fill_traced(board, rules, zones, connectivity);
     op_trace::report("zone fill");
     if op_trace::enabled() {
-        let (hits, misses) = memo::stats();
-        let (entries, bytes) = crate::geom::memo::size();
-        eprintln!("TRACE fill memo: enabled {}, {hits} hits, {misses} misses, {entries} entries, {bytes} bytes", memo::enabled());
+        match rules.memo {
+            Some(memo) => {
+                let ((hits, misses), (entries, bytes)) = (memo.stats(), memo.size());
+                eprintln!("TRACE fill memo: on, {hits} hits, {misses} misses, {entries} entries, {bytes} bytes");
+            }
+            None => eprintln!("TRACE fill memo: off"),
+        }
     }
     report
 }
@@ -652,7 +665,7 @@ fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity
     stages.next("publish_final");
     publish_fills(board, &state, &to_fill);
     stages.next("reevaluate_flashing");
-    reevaluate_flashing(board, board_cu);
+    reevaluate_flashing(board, board_cu, rules.memo);
     FillReport { refill_converged }
 }
 
@@ -669,8 +682,8 @@ fn published_outlines(fill: &ShapePolySet) -> Vec<LineChain> {
         .collect()
 }
 
-fn cache_fill_triangulation(board: &Board, zone: usize, layer: PcbLayerId, fill: &ShapePolySet) {
-    super::connectivity::algo::cache_zone_fill_triangulation(board, zone, layer, published_outlines(fill));
+fn cache_fill_triangulation(board: &Board, zone: usize, layer: PcbLayerId, fill: &ShapePolySet, memo: Option<&Memo>) {
+    super::connectivity::algo::cache_zone_fill_triangulation(board, zone, layer, published_outlines(fill), memo);
 }
 
 fn publish_fills(board: &mut Board, state: &FillState, items: &[FillKey]) {
@@ -825,15 +838,48 @@ fn set_conditional_flashing(board: &mut Board, board_cu: Lset, max_error: i32) {
     }
 }
 
-fn reevaluate_flashing(board: &mut Board, board_cu: Lset) {
-    let jobs: Vec<(&Zone, PcbLayerId)> = board.zones.iter().filter(|zone| !zone.is_rule_area).flat_map(|zone| zone.layers.seq().into_iter().map(move |layer| (zone, layer))).collect();
+fn reevaluate_flashing(board: &mut Board, board_cu: Lset, memo: Option<&Memo>) {
+    let copper_count = board.copper_layer_count;
+    let mut via_queries: Vec<(usize, PcbLayerId, i32, crate::geom::V2, i32)> = Vec::new();
+    for (t, track) in board.tracks.iter().enumerate() {
+        let BoardTrack::Via(via) = track else { continue };
+        let hole_radius = via.drill_value(&board.legacy, board.net_name(via.net)) / 2;
+        for layer in via.layer_set(copper_count, board.design.tent_vias_front, board.design.tent_vias_back).and(board_cu).seq() {
+            if via.zone_layer_override(layer) != ZoneLayerOverride::ForceFlashed {
+                continue;
+            }
+            via_queries.push((t, layer, via.net, via.pos, hole_radius.max(via.width(layer) / 2)));
+        }
+    }
+    let mut pad_queries: Vec<(usize, usize, PcbLayerId, i32, crate::geom::V2, i32)> = Vec::new();
+    for (f, fp) in board.footprints.iter().enumerate() {
+        for (p, pad) in fp.pads.iter().enumerate() {
+            let drill = pad.padstack.drill.size;
+            let hole_radius = if drill.x > 0 && drill.y > 0 { drill.x.min(drill.y) / 2 } else { 0 };
+            for layer in pad.padstack.layer_set.and(board_cu).seq() {
+                if pad.zone_layer_override(layer) != ZoneLayerOverride::ForceFlashed {
+                    continue;
+                }
+                let size = pad.padstack.copper_layer(layer).shape.size;
+                pad_queries.push((f, p, layer, pad.net, pad.pos, hole_radius.max(size.x.min(size.y) / 2)));
+            }
+        }
+    }
+    let wanted: HashSet<(i32, PcbLayerId)> = via_queries.iter().map(|q| (q.2, q.1)).chain(pad_queries.iter().map(|q| (q.3, q.2))).collect();
+    let jobs: Vec<(&Zone, PcbLayerId)> = board
+        .zones
+        .iter()
+        .filter(|zone| !zone.is_rule_area)
+        .flat_map(|zone| zone.layers.seq().into_iter().map(move |layer| (zone, layer)))
+        .filter(|(zone, layer)| wanted.contains(&(zone.net, *layer)))
+        .collect();
     let indexes: Vec<Option<Arc<PolyContainmentIndex>>> = jobs
         .par_iter()
         .map(|&(zone, layer)| {
             let outlines = zone.fills.get(&layer).map_or(&[][..], |fill| &fill.outlines[..]);
             let vertices: usize = outlines.iter().map(|outline| outline.points.len()).sum();
-            let key = memo::worth_keeping(vertices as i32).then(|| {
-                let mut hasher = memo::Hasher::new(8);
+            let key = memo.filter(|memo| memo.worth_keeping(vertices as i32)).map(|memo| {
+                let mut hasher = memo.hasher(8);
                 hasher.word(outlines.len() as u64);
                 for outline in outlines {
                     hasher.word(outline.points.len() as u64).flag(outline.closed);
@@ -843,7 +889,7 @@ fn reevaluate_flashing(board: &mut Board, board_cu: Lset) {
                 }
                 hasher.finish()
             });
-            if let Some(index) = key.and_then(crate::geom::memo::get::<PolyContainmentIndex>) {
+            if let Some(index) = key.and_then(|key| memo?.get::<PolyContainmentIndex>(key)) {
                 return Some(index);
             }
             let started = std::time::Instant::now();
@@ -852,8 +898,9 @@ fn reevaluate_flashing(board: &mut Board, board_cu: Lset) {
                 let mut index = PolyContainmentIndex::default();
                 index.build(&fill);
                 let index = Arc::new(index);
-                if let Some(key) = key {
-                    crate::geom::memo::put_arc(key, index.clone(), vertices * 40, started.elapsed());
+                if let (Some(key), Some(memo)) = (key, memo) {
+                    let bytes = index.heap_bytes();
+                    memo.put_arc(key, index.clone(), bytes, started.elapsed());
                 }
                 index
             })
@@ -870,38 +917,8 @@ fn reevaluate_flashing(board: &mut Board, board_cu: Lset) {
             .get(&(net, layer))
             .is_some_and(|zones| zones.iter().any(|(bbox, index)| bbox.inflated_by(radius).contains(center) && index.contains(center, radius)))
     };
-    let copper_count = board.copper_layer_count;
-    let mut changes: Vec<(usize, PcbLayerId)> = Vec::new();
-    for (t, track) in board.tracks.iter().enumerate() {
-        let BoardTrack::Via(via) = track else { continue };
-        let hole_radius = via.drill_value(&board.legacy, board.net_name(via.net)) / 2;
-        for layer in via.layer_set(copper_count, board.design.tent_vias_front, board.design.tent_vias_back).and(board_cu).seq() {
-            if via.zone_layer_override(layer) != ZoneLayerOverride::ForceFlashed {
-                continue;
-            }
-            let reach = hole_radius.max(via.width(layer) / 2);
-            if !reaches(via.net, layer, via.pos, reach) {
-                changes.push((t, layer));
-            }
-        }
-    }
-    let mut pad_changes: Vec<(usize, usize, PcbLayerId)> = Vec::new();
-    for (f, fp) in board.footprints.iter().enumerate() {
-        for (p, pad) in fp.pads.iter().enumerate() {
-            let drill = pad.padstack.drill.size;
-            let hole_radius = if drill.x > 0 && drill.y > 0 { drill.x.min(drill.y) / 2 } else { 0 };
-            for layer in pad.padstack.layer_set.and(board_cu).seq() {
-                if pad.zone_layer_override(layer) != ZoneLayerOverride::ForceFlashed {
-                    continue;
-                }
-                let size = pad.padstack.copper_layer(layer).shape.size;
-                let reach = hole_radius.max(size.x.min(size.y) / 2);
-                if !reaches(pad.net, layer, pad.pos, reach) {
-                    pad_changes.push((f, p, layer));
-                }
-            }
-        }
-    }
+    let changes: Vec<(usize, PcbLayerId)> = via_queries.iter().filter(|&&(_, layer, net, center, reach)| !reaches(net, layer, center, reach)).map(|&(t, layer, ..)| (t, layer)).collect();
+    let pad_changes: Vec<(usize, usize, PcbLayerId)> = pad_queries.iter().filter(|&&(_, _, layer, net, center, reach)| !reaches(net, layer, center, reach)).map(|&(f, p, layer, ..)| (f, p, layer)).collect();
     for (t, layer) in changes {
         let BoardTrack::Via(via) = &mut board.tracks[t] else { unreachable!() };
         via.zone_layer_overrides.insert(layer, ZoneLayerOverride::ForceNoZoneConnection);
@@ -909,6 +926,26 @@ fn reevaluate_flashing(board: &mut Board, board_cu: Lset) {
     for (f, p, layer) in pad_changes {
         board.footprints[f].pads[p].zone_layer_overrides.insert(layer, ZoneLayerOverride::ForceNoZoneConnection);
     }
+}
+
+fn outline_edge_boxes(outline: &ShapePolySet) -> Vec<[i64; 4]> {
+    let mut boxes = Vec::new();
+    for chains in outline.cpolygons() {
+        for chain in chains.iter() {
+            let points = chain.cpoints();
+            for (i, a) in points.iter().enumerate() {
+                let b = points[(i + 1) % points.len()];
+                boxes.push([a.x.min(b.x) as i64, a.y.min(b.y) as i64, a.x.max(b.x) as i64, a.y.max(b.y) as i64]);
+            }
+        }
+    }
+    boxes
+}
+
+fn edge_boxes_touch(edge_boxes: &[[i64; 4]], island: &ShapeLineChain) -> bool {
+    let b = island.bbox(0);
+    let (x0, y0, x1, y1) = (b.left() as i64 - 1, b.top() as i64 - 1, b.right() as i64 + 1, b.bottom() as i64 + 1);
+    edge_boxes.iter().any(|e| e[0] <= x1 && e[2] >= x0 && e[1] <= y1 && e[3] >= y0)
 }
 
 fn remove_islands_outside_board(board: &Board, zones: &[u32], state: &mut FillState) {
@@ -924,6 +961,7 @@ fn remove_islands_outside_board(board: &Board, zones: &[u32], state: &mut FillSt
         }
     }
     let outline = &state.board_outline;
+    let edge_boxes = outline_edge_boxes(outline);
     let fills = &state.fills;
     let tests: Vec<(usize, i32)> = keys.iter().enumerate().flat_map(|(k, (key, _))| (0..fills[key].outline_count()).rev().map(move |jj| (k, jj))).collect();
     let outside: Vec<bool> = tests
@@ -934,6 +972,10 @@ fn remove_islands_outside_board(board: &Board, zones: &[u32], state: &mut FillSt
             let island_area = test_poly.area(true);
             if island_area < *min_area {
                 return false;
+            }
+            if !edge_boxes_touch(&edge_boxes, test_poly) {
+                let inside = outline.contains(test_poly.cpoint(0), -1, 1, false);
+                return !inside && 0.0 < island_area / 2.0;
             }
             let mut island = ShapePolySet::new();
             island.add_outline(test_poly);
@@ -1113,7 +1155,7 @@ impl Refill<'_> {
                 let filler = Filler::new(&worker, &zones, None, state, None, iterative);
                 let refilled = filler.refill_zone_from_cache(z as usize, layer, &snapshot);
                 if let Some(refilled) = &refilled {
-                    cache_fill_triangulation(board, z as usize, layer, &refilled.fill);
+                    cache_fill_triangulation(board, z as usize, layer, &refilled.fill, self.rules.memo);
                 }
                 refilled
             })

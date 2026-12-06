@@ -13,6 +13,6 @@ kelvin-api.workspace = true
 kelvin-engine.workspace = true
 kelvin-plugins.workspace = true
 kelvin-render.workspace = true
-png = "0.18"
+png.workspace = true
 serde.workspace = true
 serde_json.workspace = true

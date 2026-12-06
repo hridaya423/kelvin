@@ -12,7 +12,7 @@ earcut = "0.4"
 rayon = "1"
 rustc-hash = "2"
 skrifa.workspace = true
-png = "0.18"
+png.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 pollster = "1"
 serde_json.workspace = true

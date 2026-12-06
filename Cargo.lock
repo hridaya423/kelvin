@@ -2475,7 +2475,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "native-tls",
  "pdf-extract",
- "png 0.17.16",
+ "png 0.18.1",
  "rayon",
  "regex",
  "rusqlite",

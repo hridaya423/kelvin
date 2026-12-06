@@ -47,7 +47,7 @@ fn decode_png(bytes: &[u8]) -> Option<WxImage> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::IDENTITY);
     let mut reader = decoder.read_info().ok()?;
-    let mut buffer = vec![0u8; reader.output_buffer_size()];
+    let mut buffer = vec![0u8; reader.output_buffer_size()?];
     let frame = reader.next_frame(&mut buffer).ok()?;
     let info = reader.info();
     let (width, height) = (frame.width as usize, frame.height as usize);

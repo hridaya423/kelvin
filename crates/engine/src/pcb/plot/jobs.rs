@@ -407,9 +407,7 @@ struct GerberLayerPlan {
 }
 
 fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
-    crate::stage_trace::stage("start");
     let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
-    crate::stage_trace::stage("get_board");
     loaded.select_variant(&job.plot.variant);
     loaded.load_override_drawing_sheet(&job.plot.drawing_sheet, reporter);
     let out_path = full_output_path(&job.base);
@@ -487,7 +485,6 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
         }
         plans.push(GerberLayerPlan { layer, layer_name, plot_sequence, plot_opts, path, reporter: layer_reporter });
     }
-    crate::stage_trace::stage("plans");
     let results: Vec<(bool, bool)> = plans
         .par_iter()
         .map(|plan| match start_plot_board(&ctx, &plan.plot_opts, plan.layer, &plan.layer_name, &plan.path, &page, &date) {
@@ -499,7 +496,6 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
             None => (false, false),
         })
         .collect();
-    crate::stage_trace::stage("plot layers");
     for (plan, (started, written)) in plans.into_iter().zip(results) {
         reporter.messages.extend(plan.reporter.messages);
         if started {

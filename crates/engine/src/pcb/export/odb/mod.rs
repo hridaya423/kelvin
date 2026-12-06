@@ -180,25 +180,19 @@ pub fn write_odb(
         variant: variant.to_string(),
         net_order: sorted_net_codes(board),
     };
-    crate::stage_trace::stage("odb setup");
     let matrix = odb.init_matrix_layer_data();
-    crate::stage_trace::stage("matrix");
     let mut layers: BTreeMap<String, LayerEntity> = odb.make_layer_entity();
-    crate::stage_trace::stage("make_layer_entity");
     odb.init_eda_data(&mut layers);
-    crate::stage_trace::stage("init_eda_data");
     {
         let odb = &odb;
         let mut work: Vec<(&String, &mut LayerEntity)> = layers.iter_mut().collect();
         work.par_iter_mut().for_each(|(name, layer)| odb.init_layer_entity(name, layer));
     }
-    crate::stage_trace::stage("layer features");
     for (name, layer) in layers.iter_mut() {
         for (subnet, kind, feature_id) in std::mem::take(&mut layer.feature_ids) {
             odb.eda.add_feature_id(subnet, kind, name, feature_id);
         }
     }
-    crate::stage_trace::stage("feature ids");
     let mut tree = OdbTree::default();
     tree.directory("fonts");
     tree.file("fonts/standard".into(), FONTS_STANDARD.into());
@@ -207,7 +201,6 @@ pub fn write_odb(
     tree.file("matrix/matrix".into(), matrix.generate_file());
     tree.directory("steps/pcb");
     odb.generate_step_files(&mut tree, &mut layers, now);
-    crate::stage_trace::stage("generate_step_files");
     tree.directory("misc");
     let mut info = String::new();
     let mut writer = TextWriter::new(&mut info);

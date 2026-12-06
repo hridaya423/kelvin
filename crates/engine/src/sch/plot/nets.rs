@@ -62,9 +62,7 @@ pub fn default_net_class_style(settings: &NetSettings) -> NetClassStyle {
 pub fn plot_connectivity(loaded: &LoadedSchematic) -> Connectivity {
     let design = new_design(loaded);
     let table = build_items(&design, DEFAULT_WIRE_WIDTH, DEFAULT_BUS_WIDTH);
-    crate::stage_trace::stage("plot_connectivity: build_items");
     let graph = ConnectionGraph::recalculate(&design, table, bus_aliases(loaded), load_item_orders(loaded));
-    crate::stage_trace::stage("plot_connectivity: recalculate (+item orders)");
     let rule_areas: Vec<_> = loaded.schematic.screens.iter().map(|screen| screen_rule_areas(&screen.screen.items)).collect();
     let net_settings = loaded.project.as_ref().map(|project| project.net_settings()).unwrap_or_default();
     let default_net_class = default_net_class_style(&net_settings);
@@ -107,6 +105,5 @@ pub fn plot_connectivity(loaded: &LoadedSchematic) -> Connectivity {
             items.insert((plot_sheet, uuid), info);
         }
     }
-    crate::stage_trace::stage("plot_connectivity: items");
     Connectivity { default_net_class, items }
 }

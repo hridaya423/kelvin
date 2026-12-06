@@ -128,9 +128,7 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
         reporter.report("Invalid image dimensions", Severity::Error);
         return ERR_ARGS;
     };
-    kelvin_engine::stage_trace::stage("render start");
     let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
-    kelvin_engine::stage_trace::stage("render get_board");
     if !job.variant.is_empty() {
         board.current_variant = job.variant.clone();
     }
@@ -148,7 +146,6 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
     let picture = trace_picture_owned(job, board, &board_file, reporter);
-    kelvin_engine::stage_trace::stage("render trace_picture");
     let Some(rgba) = picture.map(|picture| picture.top_down_rgba()) else {
         reporter.report("Error creating 3D render image\n", Severity::Error);
         return ERR_UNKNOWN;
@@ -157,7 +154,6 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
         RenderFormat::Png => encode_png(&rgba, real_size),
         RenderFormat::Jpeg => encode_jpeg(&rgba, real_size, 90),
     };
-    kelvin_engine::stage_trace::stage("render encode");
     if write(&out_path, &bytes) {
         reporter.report("Successfully created 3D render image\n", Severity::Info);
         OK
@@ -190,12 +186,10 @@ fn prepare_adapter(job: &PcbRender, board: Arc<Board>, connectivity: Arc<Connect
     }
     let footprint_box = |index: usize| footprint_bbox(&board, &board.footprints[index], true).unwrap_or_default();
     reporter.report("Loading…", Severity::Info);
-    kelvin_engine::stage_trace::stage("render adapter new");
     if let Err(error) = adapter.init_settings(&footprint_box, reporter) {
         reporter.report(error.message, Severity::Error);
         return None;
     }
-    kelvin_engine::stage_trace::stage("render init_settings");
     reporter.report("Load Raytracing: board", Severity::Info);
     reporter.report("Load Raytracing: layers", Severity::Info);
     Some(adapter)
@@ -207,7 +201,6 @@ fn prepared_with_models(job: &PcbRender, board: Board, board_file: &BoardFile, r
     let mut cache = ModelCache::new(project.as_ref(), board_dir).substituting_missing_wrl();
     let (board, connectivity) = loaded_board_owned(board, project.as_ref().map(|project| &project.file));
     let (board, connectivity) = (Arc::new(board), Arc::new(connectivity));
-    kelvin_engine::stage_trace::stage("render loaded_board");
     let adapter = std::thread::scope(|scope| {
         scope.spawn(|| cache.preload_footprints(&board.footprints));
         prepare_adapter(job, board.clone(), connectivity, reporter, opengl_copper_thickness)
@@ -247,9 +240,7 @@ pub fn trace_picture_owned(job: &PcbRender, board: Board, board_file: &BoardFile
     let reload_started = Instant::now();
     let mut camera = new_camera(job);
     reporter.report("Loading 3D models...", Severity::Info);
-    kelvin_engine::stage_trace::stage("render prepared_with_models");
     let scene = raytrace_scene::reload(&adapter, &mut cache, &mut camera);
-    kelvin_engine::stage_trace::stage("render reload scene");
     reporter.report(format!("Reload time {:.3} s", reload_started.elapsed().as_secs_f64()), Severity::Info);
     place_camera(job, &adapter, &mut camera);
     reporter.report("Rendering: 100 ", Severity::Info);

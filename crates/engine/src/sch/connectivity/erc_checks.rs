@@ -48,51 +48,30 @@ impl ConnectionGraph<'_> {
                 continue;
             }
             if run.enabled(ErcCode::DriverConflict) {
-                let started = std::time::Instant::now();
                 self.erc_check_multiple_drivers(sg, &mut run);
-                crate::stage_trace::add(8, started);
             }
-            let started = std::time::Instant::now();
             self.resolve_drivers(sg);
-            crate::stage_trace::add(9, started);
             if run.enabled(ErcCode::BusToNetConflict) {
-                let started = std::time::Instant::now();
                 self.erc_check_bus_to_net_conflicts(sg, &mut run);
-                crate::stage_trace::add(10, started);
             }
             if run.enabled(ErcCode::BusEntryConflict) {
-                let started = std::time::Instant::now();
                 self.erc_check_bus_to_bus_entry_conflicts(sg, &mut run);
-                crate::stage_trace::add(11, started);
             }
             if run.enabled(ErcCode::BusToBusConflict) {
-                let started = std::time::Instant::now();
                 self.erc_check_bus_to_bus_conflicts(sg, &mut run);
-                crate::stage_trace::add(12, started);
             }
             if run.enabled(ErcCode::WireDangling) {
-                let started = std::time::Instant::now();
                 self.erc_check_floating_wires(sg, &mut run);
-                crate::stage_trace::add(13, started);
             }
             if run.enabled(ErcCode::UnconnectedWireEndpoint) {
-                let started = std::time::Instant::now();
                 self.erc_check_dangling_wire_endpoints(sg, &mut run);
-                crate::stage_trace::add(14, started);
             }
             if run.enabled(ErcCode::NoconnectConnected) || run.enabled(ErcCode::NoconnectNotConnected) || run.enabled(ErcCode::PinNotConnected) {
-                let started = std::time::Instant::now();
                 self.erc_check_no_connects(sg, &mut run);
-                crate::stage_trace::add(15, started);
             }
             if run.enabled(ErcCode::LabelNotConnected) || run.enabled(ErcCode::LabelSinglePin) {
-                let started = std::time::Instant::now();
                 self.erc_check_labels(sg, &mut run);
-                crate::stage_trace::add(16, started);
             }
-        }
-        for (slot, name) in names_for_trace().into_iter().enumerate() {
-            crate::stage_trace::show(8 + slot, name);
         }
         if run.enabled(ErcCode::LabelNotConnected) {
             self.erc_check_directive_labels(&mut run);
@@ -669,8 +648,4 @@ impl ConnectionGraph<'_> {
             run.add(erc, self.table.items[label].start, child_screen);
         }
     }
-}
-
-fn names_for_trace() -> [&'static str; 9] {
-    ["multiple_drivers", "resolve_drivers", "bus_to_net", "bus_entry", "bus_to_bus", "floating_wires", "dangling_endpoints", "no_connects", "labels"]
 }

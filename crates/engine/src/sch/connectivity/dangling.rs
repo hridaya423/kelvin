@@ -41,9 +41,7 @@ impl ConnectionGraph<'_> {
         for screen in 0..screens {
             let Some(sheet) = (0..self.design.sheets.len()).rev().find(|&s| self.design.sheets[s].screen == screen) else { continue };
             self.screen_dangling(sheet, &mut state);
-            crate::stage_trace::stage("dangling screen_dangling");
             self.connected_bus_items(screen, &mut state, &items_of_screen[screen]);
-            crate::stage_trace::stage("dangling connected_bus_items");
         }
         state
     }

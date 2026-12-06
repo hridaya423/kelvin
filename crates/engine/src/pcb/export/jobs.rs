@@ -250,11 +250,8 @@ fn write_chunks(path: &Path, produce: impl FnOnce(&mut dyn FnMut(Vec<u8>))) -> s
 }
 
 fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
-    crate::stage_trace::stage("start");
     let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
-    crate::stage_trace::stage("get_board");
     let connectivity = build_connectivity(&mut board);
-    crate::stage_trace::stage("connectivity");
     let out_path = output_file_path(&job.base, &board_file, if job.compress { "zip" } else { "xml" });
     if !ensure_path_exists(&out_path, true) {
         reporter.report("Failed to create output directory\n", Severity::Error);
@@ -273,7 +270,6 @@ fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
     };
     let now = DateTime::now();
     let (xml, messages) = write_ipc2581(&board, &connectivity, &board_file.name(), &options, &now);
-    crate::stage_trace::stage("write_ipc2581 (doc built)");
     drop(connectivity);
     drop(board);
     reporter.messages.extend(messages.messages);
@@ -285,7 +281,6 @@ fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
     } else {
         write_chunks(&out_path, |sink| xml.save_chunks(sink)).is_ok()
     };
-    crate::stage_trace::stage("xml written");
     if !written {
         reporter.report(
             format!(
@@ -301,11 +296,8 @@ fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
 }
 
 fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
-    crate::stage_trace::stage("start");
     let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
-    crate::stage_trace::stage("get_board");
     let mut connectivity = build_connectivity(&mut board);
-    crate::stage_trace::stage("connectivity");
     let mut base = job.base.clone();
     if base.output_path.is_empty() {
         base.working_output_path = match job.compression_mode {
@@ -325,7 +317,6 @@ fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
     }
     let now = DateTime::now();
     let tree = write_odb(&board, &connectivity, job.units, job.precision, &job.variant, &now);
-    crate::stage_trace::stage("write_odb");
     let entries = tree.walk_order();
     let written = match job.compression_mode {
         OdbCompression::None => entries.iter().all(|(path, data)| match data {
@@ -343,7 +334,6 @@ fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
             fs::write(&out_path, archive::tgz(&list, mtime)).is_ok()
         }
     };
-    crate::stage_trace::stage("archive");
     if !written {
         reporter.report(format!("Error generating ODBPP files '{}'.", out_path.to_string_lossy()), Severity::Error);
     }

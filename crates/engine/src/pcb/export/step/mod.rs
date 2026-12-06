@@ -44,9 +44,7 @@ fn default_extension(format: Export3dFormat) -> &'static str {
 
 pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
     let started = std::time::Instant::now();
-    crate::stage_trace::stage("step start");
     let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
-    crate::stage_trace::stage("step get_board");
     let mut base = job.base.clone();
     if base.output_path.is_empty() {
         base.working_output_path = format!("{}.{}", board_file.name(), default_extension(job.format));
@@ -58,7 +56,6 @@ pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
     }
     let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
     let (board, connectivity): (_, ConnectivityData) = loaded_board_owned(board, project.as_ref().map(|project| &project.file));
-    crate::stage_trace::stage("step loaded_board");
     let mesh_format = matches!(job.format, Export3dFormat::Glb | Export3dFormat::Ply | Export3dFormat::Stl | Export3dFormat::U3d | Export3dFormat::Pdf);
     let board_directory = board_file.path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
     let mut cache = ModelCache::new(project.as_ref(), &board_directory).substituting_missing_wrl();
@@ -69,7 +66,6 @@ pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
             return ERR_UNKNOWN;
         }
     };
-    crate::stage_trace::stage("step build_board_3d_shapes");
     for warning in &built.warnings {
         reporter.report(warning.clone(), Severity::Warning);
     }
@@ -83,7 +79,6 @@ pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
             return ERR_UNKNOWN;
         }
     };
-    crate::stage_trace::stage("step write_format");
     if fs::write(&out_path, bytes).is_err() {
         reporter.report(format!("Could not write {}\n", out_path.to_string_lossy()), Severity::Error);
         return ERR_UNKNOWN;

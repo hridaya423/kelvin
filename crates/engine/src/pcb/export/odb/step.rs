@@ -157,7 +157,6 @@ impl Odb<'_> {
         tree.directory("steps/pcb/eda");
         let mut data = String::new();
         self.eda.write(&mut data, &self.units, now);
-        crate::stage_trace::stage("eda write");
         tree.file("steps/pcb/eda/data".into(), data);
         tree.directory("steps/pcb/netlists/cadnet");
         tree.file("steps/pcb/netlists/cadnet/netlist".into(), write_netlist(self.board, &self.units));

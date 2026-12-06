@@ -60,16 +60,13 @@ pub fn report_file(file: &Path, severities: i32, units: Units, json: bool, overr
     }
     with_loaded(&loaded, |netlist| {
         let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
-        crate::stage_trace::stage("with_loaded done");
         let markers = run(netlist, &settings);
-        crate::stage_trace::stage("erc run");
         let (shown, _) = report::provider(netlist, &settings, &markers, severities);
         let text = if json {
             report::json_report(netlist, &settings, &markers, severities, units)
         } else {
             report::text_report(netlist, &settings, &markers, severities, units)
         };
-        crate::stage_trace::stage("report");
         Ok((text, shown.len()))
     })
 }
@@ -89,9 +86,7 @@ pub fn run_dialog(netlist: &mut Netlist, settings: &ErcSettings, progress: Optio
 }
 
 fn run_tests_and_exclusions(mut erc: Erc, progress: Option<&ProgressReporter>) -> Vec<Marker> {
-    crate::stage_trace::stage("Erc::new done");
     erc.run_tests(&|message| {
-        crate::stage_trace::stage(message);
         progress.is_none_or(|progress| {
             progress.advance_phase(message);
             progress.keep_refreshing()
@@ -110,7 +105,6 @@ fn run_tests_and_exclusions(mut erc: Erc, progress: Option<&ProgressReporter>) -
 impl<'n, 'a> Erc<'n, 'a> {
     pub fn new(netlist: &'n mut Netlist<'a>, settings: &'n ErcSettings) -> Erc<'n, 'a> {
         let mut dangling = netlist.graph.dangling();
-        crate::stage_trace::stage("erc dangling");
         for (screen, areas) in netlist.rule_areas.iter().enumerate() {
             for (index, item) in netlist.design.screen(screen).items.iter().enumerate() {
                 if let SchItem::Label(label) = item
@@ -122,14 +116,10 @@ impl<'n, 'a> Erc<'n, 'a> {
             }
         }
         let item_counts = netlist.loaded.schematic.screens.iter().map(|s| s.screen.items.len()).collect();
-        crate::stage_trace::stage("erc rule-area directives");
         let trees = netlist.load_trees();
-        crate::stage_trace::stage("erc load_trees");
         let screens = Screens::new(trees, item_counts);
-        crate::stage_trace::stage("erc screens");
         let mut erc = Erc { netlist, settings, dangling, screens, show_all_errors: false, ref_map: BTreeMap::new() };
         erc.ref_map = erc.multi_unit_symbols();
-        crate::stage_trace::stage("erc multi_unit_symbols");
         erc
     }
 

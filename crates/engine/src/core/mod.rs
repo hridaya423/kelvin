@@ -710,6 +710,8 @@ impl Engine {
         }
         let project_file = path.with_extension("kicad_pro");
         let (project, schematic, board) = if project_file.is_file() {
+            let guess = project_file.with_extension("kicad_pcb");
+            let prefetch = std::thread::spawn(move || std::fs::read(&guess).map(|bytes| (guess, bytes)));
             let project = Project::open(&project_file).map_err(OpenError::Project)?;
             crate::trace::mark("engine open: project opened");
             let json = std::fs::read_to_string(&project_file).map_err(|error| OpenError::Io { path: project_file.clone(), error })?;
@@ -720,7 +722,10 @@ impl Engine {
             };
             let (schematic, board) = rayon::join(
                 || root.map(|root| load_fixed(&root)),
-                || project.board_file.clone().map(load_board),
+                || {
+                    let prefetched = prefetch.join().ok().and_then(Result::ok);
+                    project.board_file.clone().map(|file| load_board(file, prefetched))
+                },
             );
             crate::trace::mark("engine open: schematic and board loaded");
             let schematic = match (schematic, extension.as_str()) {
@@ -743,7 +748,7 @@ impl Engine {
         } else if extension == "kicad_sch" {
             (None, Some(load_fixed(&path).map_err(OpenError::Schematic)?), None)
         } else if extension == "kicad_pcb" {
-            (None, None, Some(load_board(path)?))
+            (None, None, Some(load_board(path, None)?))
         } else {
             return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
         };
@@ -1568,9 +1573,12 @@ fn board_item_map(board: &Board) -> BoardItems {
     items
 }
 
-fn load_board(path: PathBuf) -> Result<(PathBuf, Board), OpenError> {
+fn load_board(path: PathBuf, prefetched: Option<(PathBuf, Vec<u8>)>) -> Result<(PathBuf, Board), OpenError> {
     crate::trace::mark("load_board: start");
-    let bytes = std::fs::read(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?;
+    let bytes = match prefetched {
+        Some((file, bytes)) if file == path => bytes,
+        _ => std::fs::read(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?,
+    };
     crate::trace::mark("load_board: read");
     let parsed = crate::pcb::parse_board(&String::from_utf8_lossy(&bytes));
     crate::trace::mark("load_board: parsed");

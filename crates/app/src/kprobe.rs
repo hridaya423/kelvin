@@ -283,6 +283,7 @@ pub fn first_full_frame() {
 
 fn report() -> String {
     let mut out = String::new();
+    compact_text(&mut out);
     let rest = census();
     let (live_now, blocks_now, peak_now) = (live(), blocks(), peak());
     SAMPLING.store(false, Relaxed);
@@ -310,7 +311,6 @@ fn report() -> String {
     gpu_text(&mut out);
     stacks_text("S", &rest, &mut out);
     stacks_text("P", &peak_census, &mut out);
-    compact_text(&mut out);
     out
 }
 
@@ -321,6 +321,10 @@ fn compact_text(out: &mut String) {
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     let mut heaps = [std::ptr::null_mut(); 64];
     let count = (unsafe { GetProcessHeaps(heaps.len() as u32, heaps.as_mut_ptr()) } as usize).min(64);
+    let mut before: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
+    before.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+    unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), (&mut before as *mut PROCESS_MEMORY_COUNTERS_EX).cast(), before.cb) };
+    let _ = writeln!(out, "W1\tbefore_heap_compact_working_set\t{}\tprivate\t{}", before.WorkingSetSize, before.PrivateUsage);
     let largest: usize = heaps.iter().take(count).map(|&heap| unsafe { HeapCompact(heap, 0) }).max().unwrap_or(0);
     let mut counters: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
     counters.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;

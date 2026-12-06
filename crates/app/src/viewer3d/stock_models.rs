@@ -88,7 +88,11 @@ impl State {
             });
             let _ = send.send(outcome);
         };
-        std::thread::Builder::new().name("kelvin-3d-stock".into()).spawn(work).expect("the 3D model fetch thread starts");
+        if kelvin_engine::threads::spawn_or_give_back("kelvin-3d-stock", work).is_err() {
+            self.background_jobs.remove(&job);
+            self.toast("3D models not fetched", "Kelvin could not start a thread for the download. Try again.", false);
+            return;
+        }
         self.viewer3d.stock = StockModels { fetching: Some(Fetching { done, total, cancel, reply, job }), last: None };
     }
 

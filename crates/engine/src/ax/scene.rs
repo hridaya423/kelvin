@@ -124,8 +124,11 @@ pub fn request(slots: &Arc<Slots>, input: Input) {
     state.pending = Some(input);
     if !state.working {
         state.working = true;
-        let slots = slots.clone();
-        std::thread::Builder::new().name("kelvin-drc-scene".to_owned()).spawn(move || work(&slots)).expect("the system starts a thread");
+        let owned = slots.clone();
+        if let Err(work) = crate::threads::spawn_or_give_back("kelvin-drc-scene", move || work(&owned)) {
+            drop(state);
+            work();
+        }
     }
 }
 

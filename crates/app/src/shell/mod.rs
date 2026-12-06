@@ -64,6 +64,8 @@ pub(crate) mod layers_panel;
 #[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
+mod drop_later_tests;
+#[cfg(test)]
 mod page_settings_tests;
 #[cfg(all(test, windows))]
 pub(crate) mod send_input;
@@ -2885,7 +2887,24 @@ fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::A
 }
 
 fn drop_later<T: Send + 'static>(value: T) {
-    let _ = std::thread::Builder::new().name("kelvin-drop".into()).spawn(move || drop(value));
+    static WORKER: OnceLock<Option<std::sync::mpsc::Sender<Box<dyn Send>>>> = OnceLock::new();
+    let worker = WORKER.get_or_init(|| {
+        let (send, receive) = std::sync::mpsc::channel::<Box<dyn Send>>();
+        let started = std::thread::Builder::new().name("kelvin-drop".into()).spawn(move || {
+            for value in receive {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(value)));
+            }
+        });
+        started.ok().map(|_| send)
+    });
+    match worker {
+        Some(send) => {
+            if let Err(std::sync::mpsc::SendError(value)) = send.send(Box::new(value)) {
+                drop(value);
+            }
+        }
+        None => drop(value),
+    }
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {

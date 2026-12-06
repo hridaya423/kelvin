@@ -116,3 +116,14 @@ Without t06 the ideal total is 11,401 tokens in 47 calls against 77,868 tokens i
 2. `anchors.rs`: only `board.route` is rewritten, from `from`/`to` text that looks like `REF.PIN` or `REF:PIN` and not `id:`; a net called `A.1`, passed as a length string, would be read as a pad name.
 3. `search` demotion: the editor word list (`EDITOR_WORDS`) decides whether `footprint.*` and `lib_*` commands are visible; a query such as "insert footprint into board" no longer finds `footprint.save_to_board` unless it says "editor".
 4. The instructions cost +265 tokens every turn; they only pay off if they save one search or one error in about five turns. A real pass must show it.
+
+## Round 2 (from 2026-12-06 14:55)
+
+### For the orchestrator
+
+- 2026-12-06 round 2 start: `pc-sh` exit 75 (C 18.3 GB of 20, D 19.2 GB). C reached 21.2 GB at 20:17, then the cold build of `kelvin-engine` stopped at its own build guard (C 19.0 GB under 20). A cold build of the lane's target dir on C needs more than the margin. No build ran. Needs: C at 25 GB or more, or the ruling that pf-ax builds on D (D is under the 25 GB floor of rule 33 at 19 GB).
+- `v02` merged (fast-forward to `5b8971ed2`). The design `neon2/ax.md` is read completely.
+
+### Findings of the design (confirmed / refuted / changed)
+
+Filled in per step as each is measured; nothing is marked confirmed before a replay shows it.

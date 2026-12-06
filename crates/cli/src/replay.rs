@@ -126,3 +126,11 @@ fn a_pair_that_does_not_fit_says_how_to_go_on() {
     replay.report("t06");
     assert!(answer.contains("waypoints") && answer.contains("board.route"), "{answer}");
 }
+
+#[test]
+fn a_fill_changes_only_the_zones() {
+    let Some(mut replay) = Replay::on("multichannel", "multichannel_mixer.kicad_pro", "fill") else { return };
+    let answer = replay.call("edit", json!({ "calls": [{ "command": "zone.fill", "args": {} }] }));
+    println!("{answer}");
+    replay.report("fill");
+}

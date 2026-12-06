@@ -107,7 +107,7 @@ pub fn summary(engine: &Engine, names: &Names) -> Summary {
             vias,
             zones: board.zones.len(),
             unrouted: design.connectivity().map_or(0, |connectivity| connectivity.unconnected_count(false)),
-            drc: status(cache.drc.peek(revision), revision),
+            drc: status(cache.held(engine.drafting(), |verdicts| verdicts.drc.peek(revision)), revision),
         }
     });
     let schematic = design.schematic.as_ref().map(|schematic| {
@@ -121,7 +121,7 @@ pub fn summary(engine: &Engine, names: &Names) -> Summary {
                 symbols: schematic.screens[path.screen].screen.items.iter().filter(|item| matches!(item, SchItem::Symbol(symbol) if !is_power(symbol))).count(),
             })
             .collect();
-        SchematicFacts { symbols: sheets.iter().map(|sheet| sheet.symbols).sum(), sheets, erc: status(cache.erc.peek(revision), revision) }
+        SchematicFacts { symbols: sheets.iter().map(|sheet| sheet.symbols).sum(), sheets, erc: status(cache.held(engine.drafting(), |verdicts| verdicts.erc.peek(revision)), revision) }
     });
     let mut next = Vec::new();
     if let Some(board) = &board {

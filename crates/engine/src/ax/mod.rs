@@ -42,10 +42,26 @@ pub struct Cache(Arc<Slots>);
 #[derive(Debug, Default)]
 struct Slots {
     names: RevisionCache<Names>,
+    committed: Verdicts,
+    drafted: Verdicts,
+    scenes: scene::Scenes,
+}
+
+#[derive(Debug, Default)]
+struct Verdicts {
     drc: RevisionCache<Totals>,
     erc: RevisionCache<Totals>,
-    scenes: scene::Scenes,
     last: Mutex<Option<Arc<Report>>>,
+}
+
+impl Slots {
+    fn verdicts(&self, drafting: bool) -> &Verdicts {
+        if drafting { &self.drafted } else { &self.committed }
+    }
+
+    fn held<T>(&self, drafting: bool, read: impl Fn(&Verdicts) -> Option<T>) -> Option<T> {
+        read(self.verdicts(drafting)).or_else(|| read(self.verdicts(!drafting)))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

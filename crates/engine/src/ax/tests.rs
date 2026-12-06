@@ -916,3 +916,70 @@ fn every_argument_stored_in_millimetres_takes_nanometres() {
     let doc = engine_docs().into_iter().find(|doc| doc.name == "ds_item.move").unwrap();
     assert!(doc.args.iter().filter(|arg| arg.name.starts_with('d')).all(|arg| arg.kind == "nm" && arg.about.contains("in nanometres")), "{:?}", doc.args);
 }
+
+fn drc_status(engine: &Engine) -> Option<(u64, usize, usize)> {
+    match engine.ax().summary().board.unwrap().drc {
+        super::summary::Status::Known(totals) => Some((totals.revision, totals.errors, totals.warnings)),
+        super::summary::Status::Unknown(_) => None,
+    }
+}
+
+#[test]
+fn a_check_inside_a_draft_leaves_the_committed_report_in_place() {
+    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let committed = checked(&engine, CheckArgs::default());
+    let status = drc_status(&engine).expect("the whole-board check gives a status");
+    let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 5_000_000 } }])).unwrap();
+
+    let mut draft = engine.begin_draft().unwrap();
+    let calls = engine.ax().resolve(&moved).unwrap();
+    engine.extend_draft(&mut draft, &calls).unwrap();
+    let drafted = checked(&engine, CheckArgs::default());
+    assert_ne!(drafted.revision, committed.revision);
+    assert_eq!(engine.ax().last_check().expect("the draft reads its own report").revision, drafted.revision);
+    assert_eq!(drc_status(&engine).map(|status| status.0), Some(drafted.revision));
+    assert!(engine.ax().violation(1).is_ok());
+    engine.abort_draft(draft);
+
+    assert_eq!(engine.ax().last_check().map(|report| report.revision), Some(committed.revision));
+    assert_eq!(drc_status(&engine), Some(status));
+    assert_eq!(engine.ax().violation(1).ok().map(|violation| violation.at), Some(committed.spots[0].at));
+}
+
+#[test]
+fn a_check_inside_a_draft_that_is_applied_stays_the_report_of_the_applied_design() {
+    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    checked(&engine, CheckArgs::default());
+    let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 5_000_000 } }])).unwrap();
+    let mut draft = engine.begin_draft().unwrap();
+    let calls = engine.ax().resolve(&moved).unwrap();
+    engine.extend_draft(&mut draft, &calls).unwrap();
+    let drafted = checked(&engine, CheckArgs::default());
+    engine.commit_draft(draft, "move U1", crate::core::Author::Human);
+    assert_eq!(engine.ax().last_check().map(|report| report.revision), Some(drafted.revision));
+    assert_eq!(drc_status(&engine), Some((drafted.revision, drafted.errors, drafted.warnings)));
+}
+
+#[test]
+fn a_scene_built_inside_a_draft_is_not_served_for_the_committed_design() {
+    use super::scene::Scene;
+    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let area = || CheckArgs { parts: vec!["U1".to_owned(), "U2".to_owned()], per_rule: Some(usize::MAX), ..CheckArgs::default() };
+    let before = checked(&engine, area());
+    let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 5_000_000 } }])).unwrap();
+    let mut draft = engine.begin_draft().unwrap();
+    let calls = engine.ax().resolve(&moved).unwrap();
+    engine.extend_draft(&mut draft, &calls).unwrap();
+    let inside = checked(&engine, area());
+    let drafted_revision = engine.revision();
+    engine.abort_draft(draft);
+
+    assert!(engine.revision() < drafted_revision);
+    let after = checked(&engine, area());
+    assert_eq!(after.revision, engine.revision());
+    assert_ne!(spots(&inside, &["clearance", "shorting_items", "courtyards_overlap", "hole_clearance", "silk_overlap", "silk_over_copper"]), spots(&before, &["clearance", "shorting_items", "courtyards_overlap", "hole_clearance", "silk_overlap", "silk_over_copper"]));
+    let all: Vec<&str> = before.rules.iter().chain(&after.rules).map(|group| group.rule).collect();
+    assert_eq!(spots(&after, &all), spots(&before, &all));
+    let served = super::scene::scene(&engine.ax_cache.0, engine.ax().scene_input().unwrap());
+    assert_eq!(markers(&served), markers(&Scene::of(engine.ax().scene_input().unwrap(), None)));
+}

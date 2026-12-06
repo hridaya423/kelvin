@@ -47,11 +47,13 @@ pub fn set_project(board: &mut Board, path: &Path) {
         let (via, uvia) = drills_of(&net_settings.effective_net_class(net));
         Some((net.to_string(), (via?, uvia?)))
     }).collect();
+    let vcs_hash = vcs::current_hash(&project_path, false);
+    let vcs_short_hash = if vcs_hash == "no hash" { vcs_hash.clone() } else { vcs_hash[..8].to_string() };
     let vars = ProjectVars {
         name: project_path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(),
         text_vars: project_text_vars(&path, project_file.as_ref()).into_iter().collect(),
-        vcs_hash: vcs::current_hash(&project_path, false),
-        vcs_short_hash: vcs::current_hash(&project_path, true),
+        vcs_hash,
+        vcs_short_hash,
     };
     board.file_name = path.to_string_lossy().into_owned();
     board.project = Some(BoardProject { vars, net_classes });

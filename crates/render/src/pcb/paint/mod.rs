@@ -330,7 +330,8 @@ mod inputs_tests {
     #[test]
     fn the_unconnected_marks_are_the_old_marks_of_the_items_that_read_them() {
         let Some(root) = std::env::var_os("KELVIN_REF") else { return };
-        for name in ["kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213", "video/video", "pic_programmer/pic_programmer"] {
+        let (mut tested, mut marks) = (0, 0);
+        for name in ["kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213", "pic_programmer/pic_programmer", "jetson-agx-thor-baseboard/jetson-agx-thor-baseboard"] {
             let path = std::path::PathBuf::from(&root).join("kicad/demos").join(format!("{name}.kicad_pcb"));
             let Ok(text) = std::fs::read(&path) else { continue };
             let mut board = kelvin_engine::pcb::parse_board(&String::from_utf8_lossy(&text)).unwrap();
@@ -348,6 +349,10 @@ mod inputs_tests {
                 .collect();
             let expected: HashSet<(Kiid, PcbLayerId)> = old_inputs(&board, &connectivity).into_iter().filter(|(uuid, _)| reading.contains(uuid)).collect();
             assert_eq!(Inputs::from_connectivity(&board, &connectivity).unconnected, expected, "{name}");
+            tested += 1;
+            marks += expected.len();
         }
+        assert!(tested > 0, "a corpus board is read");
+        println!("{tested} boards, {marks} marks");
     }
 }

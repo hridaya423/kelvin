@@ -86,3 +86,15 @@ So what stands before `open_on` is 63 to 73 ms (runtime, settings, Rune); the GP
 ## Hit index adopted after the install (tried, reverted)
 
 `open_on` returned a join handle and the shell adopted the index when it finished. Realtime runs (`--realtime`, jetson, 4 interleaved pairs): `open_on` done 987 to 1,007 ms (base) against 991 to 1,259 ms; first full frame 1,045 to 1,071 ms (base) against 1,180 to 1,457 ms. The index (about 190 ms of CPU on all cores) now competes with the install and the first frame; built beside the GPU upload it hides in the wait for the device. Reverted.
+
+## Board read beside the project open (kept)
+
+`Engine::open_early` starts `std::fs::read` of `<project>.kicad_pcb` on a thread before `Project::open`; `load_board` uses the bytes when the path equals the one the project resolves, else reads as before (errors unchanged). `--realtime`, jetson, 6 interleaved pairs (order alternates), marks `load_board: parsed` in ms after `main`: 262 308 257 445 246 231 (mean 291) against 336 270 363 414 367 249 (mean 333): the parse ends 40 ms earlier on average; first full frame 1,342 1,197 1,485 1,426 1,269 1,026 (mean 1,291) against 1,577 1,200 1,716 1,423 1,432 1,011 (mean 1,393). The PC was loaded by other lanes: the spread inside one binary is 1,000 to 1,700 ms, so only the parse mark is a clean number.
+
+## Libraries beside the connectivity build (kept)
+
+`LibraryManager::for_project` ran serially before the connectivity build on the open thread (23 ms in the marks: 447 to 471 against the build start at 496). It now runs on a scoped thread; the build starts at the mark of the engine prologue.
+
+## What the timeline says (jetson, `--realtime`, C: drive, 32 threads, others running)
+
+`open_on` start to first full frame is about 1.0 s (0.92 to 1.7 s over 12 runs, binary-independent spread); with the GPU device ready at 0.22 to 0.26 s it is not on the critical path. The critical path is: board read (60 ms), parse (150 ms), prologue (50 ms), the scene build beside the connectivity build (about 480 ms, 7.5 s of CPU on about 11 cores), the join and `connect` (50 ms), the GPU upload (130 to 155 ms, 1.05 s of CPU) and the install frame (60 to 100 ms). Total process CPU at the end of `open_on`: 9.1 s.

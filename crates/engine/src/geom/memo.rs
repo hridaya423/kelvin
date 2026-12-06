@@ -1,7 +1,7 @@
 use std::any::Any;
 use std::collections::HashMap;
 use std::time::Duration;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::geom::shape_line_chain::ShapeLineChain;
@@ -11,6 +11,8 @@ pub type Digest = u128;
 
 const BUDGET_BYTES: usize = 192 << 20;
 const MIN_VERTICES: i32 = 3000;
+
+static MIN_KEPT: AtomicI32 = AtomicI32::new(MIN_VERTICES);
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static HITS: AtomicU64 = AtomicU64::new(0);
@@ -151,7 +153,12 @@ impl Hasher {
 }
 
 pub fn worth_keeping(vertices: i32) -> bool {
-    enabled() && vertices >= MIN_VERTICES
+    enabled() && vertices >= MIN_KEPT.load(Ordering::Relaxed)
+}
+
+#[cfg(test)]
+pub fn set_min_vertices(vertices: i32) {
+    MIN_KEPT.store(vertices, Ordering::Relaxed);
 }
 
 pub fn poly_key(tag: u64, parts: &[&ShapePolySet], scalars: &[i64]) -> Option<Digest> {

@@ -1,0 +1,171 @@
+use std::sync::{Arc, Mutex};
+
+use rayon::prelude::*;
+
+use super::{Cache, CacheError, Key, Kind};
+use crate::geom::shape_poly_set::{ShapePolySet, Tri, TriangulatedPolygon};
+use crate::geom::V2;
+
+pub struct FillInput<'a> {
+    pub zone: usize,
+    pub layer: i32,
+    pub rings: Vec<&'a [V2]>,
+}
+
+pub fn key(fills: &[FillInput]) -> Key {
+    let hashes: Vec<[u8; 32]> = fills
+        .par_iter()
+        .map(|fill| {
+            let mut hasher = blake3::Hasher::new();
+            hasher.update(&(fill.zone as u64).to_le_bytes());
+            hasher.update(&fill.layer.to_le_bytes());
+            hasher.update(&(fill.rings.len() as u64).to_le_bytes());
+            let mut buffer = Vec::new();
+            for ring in &fill.rings {
+                buffer.clear();
+                buffer.reserve(ring.len() * 8);
+                for point in *ring {
+                    buffer.extend_from_slice(&point.x.to_le_bytes());
+                    buffer.extend_from_slice(&point.y.to_le_bytes());
+                }
+                hasher.update(&(ring.len() as u64).to_le_bytes());
+                hasher.update(&buffer);
+            }
+            *hasher.finalize().as_bytes()
+        })
+        .collect();
+    let mut builder = Key::builder(Kind::ZoneTriangulation).number(hashes.len() as u64);
+    for hash in &hashes {
+        builder = builder.bytes(hash);
+    }
+    builder.finish()
+}
+
+fn encode_fill(polygons: &ShapePolySet) -> Vec<u8> {
+    let count = polygons.triangulated_poly_count();
+    let mut block = Vec::new();
+    block.extend_from_slice(&count.to_le_bytes());
+    for index in 0..count {
+        let polygon = polygons.triangulated_polygon(index as i32);
+        block.extend_from_slice(&polygon.get_source_outline_index().to_le_bytes());
+        block.extend_from_slice(&(polygon.triangles().len() as u32).to_le_bytes());
+        block.extend_from_slice(&(polygon.vertices().len() as u32).to_le_bytes());
+        for tri in polygon.triangles() {
+            block.extend_from_slice(&tri.a.to_le_bytes());
+            block.extend_from_slice(&tri.b.to_le_bytes());
+            block.extend_from_slice(&tri.c.to_le_bytes());
+        }
+        for vertex in polygon.vertices() {
+            block.extend_from_slice(&vertex.x.to_le_bytes());
+            block.extend_from_slice(&vertex.y.to_le_bytes());
+        }
+    }
+    block
+}
+
+pub fn encode(fills: &[Option<Arc<ShapePolySet>>]) -> Vec<u8> {
+    let blocks: Vec<Vec<u8>> = fills.par_iter().map(|fill| fill.as_ref().map_or_else(Vec::new, |polygons| encode_fill(polygons))).collect();
+    let mut payload = Vec::with_capacity(8 + blocks.len() * 8 + blocks.iter().map(Vec::len).sum::<usize>());
+    payload.extend_from_slice(&(blocks.len() as u32).to_le_bytes());
+    payload.extend_from_slice(&0u32.to_le_bytes());
+    for block in &blocks {
+        payload.extend_from_slice(&(block.len() as u64).to_le_bytes());
+    }
+    for block in &blocks {
+        payload.extend_from_slice(block);
+    }
+    payload
+}
+
+fn word(bytes: &[u8], at: usize) -> Option<[u8; 4]> {
+    bytes.get(at..at.checked_add(4)?)?.try_into().ok()
+}
+
+fn decode_fill(block: &[u8], ring_count: usize) -> Result<Vec<TriangulatedPolygon>, CacheError> {
+    let damaged = CacheError::Damaged("zone triangulation block");
+    let polygon_count = u32::from_le_bytes(word(block, 0).ok_or(damaged)?) as usize;
+    let mut at = 4usize;
+    if polygon_count > block.len() / 12 {
+        return Err(CacheError::Damaged("polygon count larger than the block"));
+    }
+    let mut polygons = Vec::with_capacity(polygon_count);
+    for _ in 0..polygon_count {
+        let source = i32::from_le_bytes(word(block, at).ok_or(CacheError::Damaged("polygon head"))?);
+        let tri_count = u32::from_le_bytes(word(block, at + 4).ok_or(CacheError::Damaged("polygon head"))?) as usize;
+        let vertex_count = u32::from_le_bytes(word(block, at + 8).ok_or(CacheError::Damaged("polygon head"))?) as usize;
+        at += 12;
+        let tri_bytes = tri_count.checked_mul(12).ok_or(CacheError::Damaged("triangle count"))?;
+        let vertex_bytes = vertex_count.checked_mul(8).ok_or(CacheError::Damaged("vertex count"))?;
+        let end = at.checked_add(tri_bytes).and_then(|end| end.checked_add(vertex_bytes)).ok_or(CacheError::Damaged("polygon size"))?;
+        if end > block.len() {
+            return Err(CacheError::Damaged("polygon larger than the block"));
+        }
+        if source < 0 || source as usize >= ring_count {
+            return Err(CacheError::Damaged("source outline outside the fill"));
+        }
+        let number = |bytes: &[u8]| i32::from_le_bytes(bytes.try_into().expect("four bytes"));
+        let triangles: Vec<Tri> = block[at..at + tri_bytes].chunks_exact(12).map(|tri| Tri { a: number(&tri[0..4]), b: number(&tri[4..8]), c: number(&tri[8..12]) }).collect();
+        let vertices: Vec<V2> = block[at + tri_bytes..end].chunks_exact(8).map(|vertex| V2 { x: number(&vertex[0..4]), y: number(&vertex[4..8]) }).collect();
+        if triangles.iter().any(|tri| [tri.a, tri.b, tri.c].iter().any(|&index| index < 0 || index as usize >= vertices.len())) {
+            return Err(CacheError::Damaged("triangle outside its vertices"));
+        }
+        polygons.push(TriangulatedPolygon::from_parts(source, triangles, vertices));
+        at = end;
+    }
+    if at != block.len() {
+        return Err(CacheError::Damaged("bytes after the last polygon"));
+    }
+    Ok(polygons)
+}
+
+pub fn decode(payload: &[u8], ring_counts: &[usize]) -> Result<Vec<Option<Vec<TriangulatedPolygon>>>, CacheError> {
+    let count = u32::from_le_bytes(word(payload, 0).ok_or(CacheError::Damaged("fill count"))?) as usize;
+    if count != ring_counts.len() || word(payload, 4) != Some([0; 4]) {
+        return Err(CacheError::Damaged("fill count of another board"));
+    }
+    let table_end = count.checked_mul(8).and_then(|bytes| bytes.checked_add(8)).filter(|&end| end <= payload.len()).ok_or(CacheError::Damaged("fill table"))?;
+    let mut blocks = Vec::with_capacity(count);
+    let mut at = table_end;
+    for k in 0..count {
+        let length = u64::from_le_bytes(payload[8 + k * 8..16 + k * 8].try_into().expect("eight bytes"));
+        let end = usize::try_from(length).ok().and_then(|length| at.checked_add(length)).filter(|&end| end <= payload.len()).ok_or(CacheError::Damaged("fill block length"))?;
+        blocks.push(&payload[at..end]);
+        at = end;
+    }
+    if at != payload.len() {
+        return Err(CacheError::Damaged("bytes after the last fill"));
+    }
+    blocks.par_iter().zip(ring_counts).map(|(block, &rings)| if block.is_empty() { Ok(None) } else { decode_fill(block, rings).map(Some) }).collect()
+}
+
+pub fn load(cache: &Cache, key: &Key, ring_counts: &[usize]) -> Result<Vec<Option<Vec<TriangulatedPolygon>>>, CacheError> {
+    let entry = cache.get(Kind::ZoneTriangulation, key)?;
+    decode(entry.payload(), ring_counts).inspect_err(|_| {
+        cache.remove(Kind::ZoneTriangulation, key);
+    })
+}
+
+struct Pending {
+    cache: Cache,
+    key: Key,
+    fills: Vec<Option<Arc<ShapePolySet>>>,
+}
+
+static PENDING: Mutex<Vec<Pending>> = Mutex::new(Vec::new());
+
+pub fn defer(cache: Cache, key: Key, fills: Vec<Option<Arc<ShapePolySet>>>) {
+    PENDING.lock().expect("no thread panics while it holds the pending writes").push(Pending { cache, key, fills });
+}
+
+pub fn write_pending() {
+    let pending = std::mem::take(&mut *PENDING.lock().expect("no thread panics while it holds the pending writes"));
+    for write in pending {
+        write.cache.put(Kind::ZoneTriangulation, &write.key, &encode(&write.fills));
+        write.cache.sweep(super::BOUND_BYTES);
+    }
+}
+
+#[cfg(test)]
+pub fn pending_count() -> usize {
+    PENDING.lock().expect("no thread panics while it holds the pending writes").len()
+}

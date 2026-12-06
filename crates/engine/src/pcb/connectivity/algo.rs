@@ -200,6 +200,15 @@ fn outline_points(outlines: &[LineChain]) -> Arc<Vec<(Vec<V2>, bool)>> {
     Arc::new(outlines.iter().map(|outline| (outline.points.clone(), outline.closed)).collect())
 }
 
+impl ZoneTriangulations {
+    #[cfg(test)]
+    pub(crate) fn entries(&self) -> Vec<((usize, i32), Arc<Vec<(Vec<V2>, bool)>>, Arc<ShapePolySet>)> {
+        let mut entries: Vec<_> = self.0.read().expect("no thread panics while it holds the zone triangulations").iter().map(|(&(zone, layer), (source, poly, _))| ((zone, layer.0), source.clone(), poly.clone())).collect();
+        entries.sort_by_key(|entry| entry.0);
+        entries
+    }
+}
+
 impl Clone for ZoneTriangulations {
     fn clone(&self) -> ZoneTriangulations {
         ZoneTriangulations(RwLock::new(self.0.read().expect("no thread panics while it holds the zone triangulations").clone()))
@@ -289,9 +298,62 @@ fn largest_first<T: Send>(board: &Board, jobs: &[(usize, PcbLayerId)], job: impl
 }
 
 pub fn cache_zone_triangulations(board: &Board) {
-    largest_first(board, &zone_layer_jobs(board), |zi, layer| {
+    cache_zone_triangulations_with(board, crate::cache::Cache::open());
+}
+
+pub fn cache_zone_triangulations_with(board: &Board, cache: Option<crate::cache::Cache>) {
+    let jobs = zone_layer_jobs(board);
+    let stored = cache.filter(|_| !all_cached(board, &jobs)).and_then(|cache| stored_triangulations(board, &jobs, cache));
+    largest_first(board, &jobs, |zi, layer| {
         zone_layer_items(board, zi, layer);
     });
+    if let Some((cache, key)) = stored {
+        let cache_map = board.zone_triangulations.0.read().expect("no thread panics while it holds the zone triangulations");
+        let fills: Vec<Option<Arc<ShapePolySet>>> = jobs.iter().map(|job| cache_map.get(job).map(|entry| entry.1.clone()).filter(|poly| poly.is_triangulation_up_to_date())).collect();
+        if fills.iter().any(Option::is_some) {
+            crate::cache::ktri::defer(cache, key, fills);
+        }
+    }
+}
+
+fn all_cached(board: &Board, jobs: &[(usize, PcbLayerId)]) -> bool {
+    let cache = board.zone_triangulations.0.read().expect("no thread panics while it holds the zone triangulations");
+    jobs.iter().all(|&(zone, layer)| {
+        let outlines = board.zones[zone].fills.get(&layer).map_or(&[][..], |fill| &fill.outlines[..]);
+        cache.get(&(zone, layer)).is_some_and(|(source, _, _)| same_outlines(source, outlines))
+    })
+}
+
+fn stored_triangulations(board: &Board, jobs: &[(usize, PcbLayerId)], cache: crate::cache::Cache) -> Option<(crate::cache::Cache, crate::cache::Key)> {
+    let inputs: Vec<crate::cache::ktri::FillInput> = jobs
+        .iter()
+        .map(|&(zone, layer)| crate::cache::ktri::FillInput {
+            zone,
+            layer: layer.0,
+            rings: board.zones[zone].fills.get(&layer).map_or_else(Vec::new, |fill| fill.outlines.iter().map(|outline| &outline.points[..]).collect()),
+        })
+        .collect();
+    let key = crate::cache::ktri::key(&inputs);
+    let ring_counts: Vec<usize> = inputs.iter().map(|input| input.rings.len()).collect();
+    let Ok(fills) = crate::cache::ktri::load(&cache, &key, &ring_counts) else { return Some((cache, key)) };
+    let built: Vec<Option<(Arc<Vec<(Vec<V2>, bool)>>, Arc<ShapePolySet>)>> = jobs
+        .par_iter()
+        .zip(fills)
+        .map(|(&(zone, layer), polygons)| {
+            let polygons = polygons?;
+            let outlines = board.zones[zone].fills.get(&layer).map_or(&[][..], |fill| &fill.outlines[..]);
+            let mut poly = board.zones[zone].fill_poly_set(layer);
+            poly.install_triangulation(polygons);
+            Some((outline_points(outlines), Arc::new(poly)))
+        })
+        .collect();
+    let mut map = board.zone_triangulations.0.write().expect("no thread panics while it holds the zone triangulations");
+    for (&job, entry) in jobs.iter().zip(built) {
+        if let Some((source, poly)) = entry {
+            map.entry(job).or_insert((source, poly, ZoneLayers::default()));
+        }
+    }
+    None
 }
 
 fn zone_layers_in_parallel(board: &Board, jobs: &[(usize, PcbLayerId)]) -> Vec<Vec<Arc<ZoneLayer>>> {

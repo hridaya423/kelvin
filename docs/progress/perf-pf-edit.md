@@ -34,11 +34,32 @@ Reading: no frame kind except the select and the layer toggle is near the 8.3 ms
 
 ## Findings
 
+Numbers: jetson, perf profile, loaded PC (times indicative; counts exact). "before" is the profile above, "after" the run of the named commit.
+
 | Lead | Verdict | Gain | Commit |
 | --- | --- | --- | --- |
+| A layer toggle repaints every item that reads visibility (`repaint_where` on `deps::VISIBILITY`) | confirmed, changed: the painters read the toggled layer's visibility only for a locked shadow, a footprint side, text and zones; the pad and via reads were over wide (any flash layer) | layer toggle 495 ms and 2.8 GB to 27 ms and 141 MB (F.Cu); 10.7 M allocations to 0.5 M. Each `Entry` records the layers it read (`layers`), the sets it asks "is any visible" about (`anys`, a pad's or via's flash layers) and a physical-layer flag; a toggle repaints an item only when one of its reads can flip | `67fb05412`, `d9db703a2` |
+| Hit index dropped by `Scene::clone`, rebuilt on every edit (172 MB of allocations) | refuted as a win: a retained, shared index saved 170 MB of the background rebuild but made the edit carry about twice as slow (50 ms) for a reason I could not isolate; reverted | none | `446ad053d` |
+| Copy-on-write copies of the scene pools on the engine thread (`drawn` clone) | refuted: a hollow `drawn` scene moved no number | none | `446ad053d` |
+| `plan` allocates 3 uuid vectors and 3 hash maps per edit | confirmed, small: 70 MB of 1.1 GB; the plan compares in place | about 6% of the rebuild's bytes | `67fb05412` |
+| `board_items` builds an 18 MB vector three times per edit (`nets`, `connect`, `picks`) | confirmed, small: an iterator, and `connect` skips the scan when no flash changed | 54 MB per edit | `446ad053d` |
+| `spawn_rebuild` runs a second `ConnectivityData::build` per edit (80 to 130 ms, 890 ms contended) | confirmed; the edit through the engine thread now reads the live connectivity on the engine thread (`Carried.connected`) and the rebuild uses it | see "Edit through the engine thread" below | `ff2a58b94` |
+| `BoardScene::patched` is O(board) for an edit that the carry already drew in place | confirmed; an edit carried in place (`Carry::Picks`) catches up only the zones, the outline and the items repainted since the last patch (`BoardScene::caught_up`) | see below | `ff2a58b94` |
+
+### Where the 1.1 GB of one edit goes (sampled, `KELVIN_SITES=1`, stride 997)
+
+The background rebuild allocates 1.0 to 1.2 GB and 1.5 to 1.7 M blocks for a track move; the scene's own pools are about 100 MB of it. The blocks come from, in order of samples on `move-track#1`: the pick tables carried for the new board (`tables::picks` 197 samples, footprint hulls and boxes: `footprint_hull::bounding_hull`, `text_to_polygon`, `text_bbox`, `Clipper64::execute` about 600 samples together), and the full `ConnectivityData::build` (`add_cluster`, `search_connections`, about 180 samples). These are not the render scene. The pick tables belong to lane `pf-mem`; the connectivity read is this lane's (done for the engine-thread path).
 
 ## For another lane
 
+- `pf-mem`: the largest allocation count of an edit is the carried pick tables. `Carried::fresh` and `PickGeometry::carried` recompute footprint hulls with Clipper for every footprint on every edit (`footprint_hull::bounding_hull` → `transform_oval_to_polygon`, `text_to_polygon`, `Clipper64::execute`: about 600 of 1,600 samples). Only the edited footprints' hulls change. Also `tables::picks` calls `board_items` (now an iterator in this lane's change: the one-line edit in `tables.rs` is mine).
+- Engine (`pf-drc` or the engine lane): per edit the engine rebuilds `SnapIndex::build` (41 MB), `board_item_map` (33 MB), `each_child_id` (21 MB) in `prepare_board_lookups_later`, and `Shared<Footprint>::deref_mut` clones a footprint's drawings 111 to 148 times (20 to 26 MB) on a track move.
+- `p014` (renderer): `Renderer::cull` recreates its buffers and bind groups whenever a layer's primitive or triangle count changes, and `Renderer::composite` creates a bind group for every warped zoom frame. Static reading, not measured here.
+
 ## What remains
 
+(to fill)
+
 ## What a reviewer should attack first
+
+(to fill)

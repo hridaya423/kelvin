@@ -173,15 +173,40 @@ fn call(command: &str, args: serde_json::Value) -> Call {
     Call { command: command.into(), args }
 }
 
+fn sent_away(s: &mut State, send: impl FnOnce(&mut State) -> bool) -> bool {
+    if std::env::var_os("KELVIN_AWAY").is_none() {
+        return false;
+    }
+    s.defer_refresh = true;
+    if !send(s) {
+        s.defer_refresh = false;
+        return false;
+    }
+    s.hand_shown_board_over();
+    s.take_engine_back();
+    true
+}
+
 fn run(s: &mut State, step: &Step) {
     match step {
         Step::Apply(call) => {
+            if sent_away(s, |s| s.send_call_away(call)) {
+                return;
+            }
             if let Err(error) = s.engine_apply(call.clone()) {
                 eprintln!("kcount refused {}: {error}", call.command);
             }
         }
-        Step::Undo => drop(s.history_apply(false)),
-        Step::Redo => drop(s.history_apply(true)),
+        Step::Undo => {
+            if !sent_away(s, |s| s.send_history_away(false)) {
+                drop(s.history_apply(false));
+            }
+        }
+        Step::Redo => {
+            if !sent_away(s, |s| s.send_history_away(true)) {
+                drop(s.history_apply(true));
+            }
+        }
     }
 }
 
@@ -194,10 +219,10 @@ fn sites(name: &str) {
 }
 
 fn edit(s: &mut State, name: &str, step: &Step) {
-    let sample = name.starts_with("move-track#1") || name.starts_with("move-small-footprint#1");
+    let sample = std::env::var_os("KELVIN_SITES").is_some() && (name.starts_with("move-track#1") || name.starts_with("move-big-footprint#1"));
     SAMPLING.store(false, Relaxed);
     if sample {
-        EVERY.store(53, Relaxed);
+        EVERY.store(997, Relaxed);
     }
     let before = mark();
     let started = Instant::now();
@@ -232,9 +257,9 @@ fn edit(s: &mut State, name: &str, step: &Step) {
 }
 
 fn frames(name: &str, rounds: usize, mut frame: impl FnMut(usize)) {
-    let sampled = ["select-footprint", "layer-toggle", "highlight-net"].contains(&name);
+    let sampled = std::env::var_os("KELVIN_SITES").is_some() && ["select-footprint", "layer-toggle", "highlight-net"].contains(&name);
     if sampled {
-        EVERY.store(97, Relaxed);
+        EVERY.store(499, Relaxed);
     }
     let mut times = Vec::new();
     let before = mark();

@@ -214,6 +214,30 @@ impl Pairing<'_> {
 }
 
 impl BoardScene {
+    pub fn caught_up(&mut self, board: &Board, inputs: &Inputs, view: &ViewOptions, pixels_per_nm: f64, changed: &[Kiid]) -> bool {
+        if !same_painting(&self.built.view, view) || self.built.pixels_per_nm != pixels_per_nm {
+            return false;
+        }
+        let wanted: FxHashSet<Kiid> = changed.iter().copied().collect();
+        let mut items: Vec<ItemId> = self.repainted.drain().collect();
+        items.push(ItemId::BoardOutline);
+        items.extend(board.zones.iter().enumerate().filter(|(_, zone)| wanted.contains(&zone.uuid)).map(|(i, _)| ItemId::Zone(i)));
+        for (f, fp) in board.footprints.iter().enumerate() {
+            let whole = wanted.contains(&fp.uuid);
+            items.extend(fp.zones.iter().enumerate().filter(|(_, zone)| whole || wanted.contains(&zone.uuid)).map(|(i, _)| ItemId::FpZone(f, i)));
+        }
+        items.sort_unstable();
+        items.dedup();
+        items.retain(|item| self.items.contains_key(&Owner::of(*item)));
+        self.update_items(board, inputs, &items);
+        self.repainted.clear();
+        true
+    }
+
+    pub fn refresh_bounds(&mut self) {
+        self.bounds = self.items.par_iter().filter_map(|(_, e)| e.bounds).reduce_with(|a, b| join_bounds(Some(a), b));
+    }
+
     pub fn patched(mut self, old_board: &Board, board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64, changed: &[Kiid]) -> Result<BoardScene, BoardScene> {
         let Some(plan) = self.plan(old_board, board, &view, pixels_per_nm, changed) else { return Err(self) };
         self.scene.clear_emphasis();

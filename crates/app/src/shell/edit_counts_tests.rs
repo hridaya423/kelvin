@@ -55,7 +55,7 @@ fn note(size: u64) {
     if (pick || size >= BIG && SAMPLING.load(Relaxed)) && !INSIDE.with(|inside| inside.replace(true)) {
         let trace = std::backtrace::Backtrace::force_capture().to_string();
         let frames: Vec<&str> = trace.lines().filter(|line| !line.trim_start().starts_with("at ")).filter(|line| line.contains("kelvin_") || line.contains("rayon")).map(|line| line.split_once(": ").map_or(line, |(_, name)| name)).collect();
-        let key = frames.iter().filter(|f| f.contains("kelvin_") && !f.contains("edit_counts_tests")).take(4).copied().collect::<Vec<_>>().join(" < ");
+        let key = frames.iter().filter(|f| f.contains("kelvin_") && !f.contains("edit_counts_tests")).take(5).copied().collect::<Vec<_>>().join(" < ");
         if let Ok(mut sites) = SITES.lock() {
             let entry = sites.get_or_insert_with(HashMap::new).entry(key).or_default();
             entry.0 += 1;
@@ -187,15 +187,18 @@ fn run(s: &mut State, step: &Step) {
 
 fn sites(name: &str) {
     let mut table: Vec<(String, (u64, u64))> = SITES.lock().unwrap().take().unwrap_or_default().into_iter().collect();
-    table.sort_by_key(|(_, (_, bytes))| std::cmp::Reverse(*bytes));
+    table.sort_by_key(|(_, (count, _))| std::cmp::Reverse(*count));
     for (site, (count, bytes)) in table.iter().take(16) {
         eprintln!("ksite {name}: {count} x, {:.1} MB: {site}", megabytes(*bytes));
     }
 }
 
 fn edit(s: &mut State, name: &str, step: &Step) {
-    let sample = name.starts_with("move-small-footprint#1") || name.starts_with("move-track#1") || name.starts_with("delete-track#1");
-    SAMPLING.store(sample, Relaxed);
+    let sample = name.starts_with("move-track#1") || name.starts_with("move-small-footprint#1");
+    SAMPLING.store(false, Relaxed);
+    if sample {
+        EVERY.store(53, Relaxed);
+    }
     let before = mark();
     let started = Instant::now();
     run(s, step);
@@ -205,7 +208,7 @@ fn edit(s: &mut State, name: &str, step: &Step) {
     let started = Instant::now();
     let built = s.rebuilding.take().map(|(done, _)| done.recv().expect("the rebuild ends"));
     let waited = spent(before, started);
-    SAMPLING.store(false, Relaxed);
+    EVERY.store(0, Relaxed);
     report(name, "rebuild thread (wait)", &waited);
     if sample {
         sites(name);

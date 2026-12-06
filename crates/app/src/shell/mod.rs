@@ -1449,11 +1449,13 @@ impl State {
         if in_background {
             let board = board.clone();
             let carried = self.returned.as_mut().and_then(|returned| returned.carried.take()).filter(|carried| carried.change == change && std::sync::Arc::ptr_eq(&carried.board, &board));
+            let mut connected = None;
             let carry = match carried {
                 Some(carried) => {
                     if let Some(beside) = beside.take() {
                         beside(self);
                     }
+                    connected = carried.connected;
                     carried.carry
                 }
                 None => {
@@ -1472,7 +1474,7 @@ impl State {
                 }
             };
             let canvas = &mut self.canvases[BOARD];
-            let job = Rebuild { snapshot: board, view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, hidden_nets, emphasis, uploaded: canvas.scene.clone(), stager: canvas.stager.clone() };
+            let job = Rebuild { snapshot: board, view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, connected, rules, hidden_nets, emphasis, uploaded: canvas.scene.clone(), stager: canvas.stager.clone() };
             self.connecting = None;
             return Some(job);
         }

@@ -15,7 +15,7 @@ use serde_json::json;
 
 use super::keymap::Action;
 use super::model::{ComponentEntry, Document, NetClassCache, NetEntry};
-use super::pcb::{Carry, Pcb};
+use super::pcb::{Carry, Connected, Pcb};
 use super::plugins::{Seen, Settled};
 use super::sheets::Sheets;
 use super::{BOARD, BoardChange, SHEET, State, View, board_change, board_only, built_document, carry_over, drop_later, edit_tail, fresh_sheets, sheet_colors, sheet_scene, tools};
@@ -120,6 +120,7 @@ pub(super) struct Carried {
     pub(super) change: BoardChange,
     pub(super) board: Arc<Board>,
     pub(super) carry: Option<Carry>,
+    pub(super) connected: Option<Connected>,
 }
 
 pub(super) struct Back {
@@ -166,12 +167,14 @@ impl Shown {
         } else if let Some(diff) = returned.refreshed().filter(|diff| board_only(engine, diff)) {
             let change = &board_change(engine, diff);
             let snapshot = engine.design().board_snapshot();
+            let live = engine.design().connectivity();
             std::thread::scope(|scope| {
                 let carrying = match (snapshot, board.as_mut()) {
                     (Some(snapshot), Some((pcb, scene))) if *change != BoardChange::None => Some(scope.spawn(move || {
                         let (kept, carry) = carry_over(pcb.take(), scene, &snapshot, change);
                         *pcb = kept;
-                        Carried { change: change.clone(), board: snapshot, carry }
+                        let connected = live.map(|connectivity| Connected::from_connectivity(&snapshot, connectivity));
+                        Carried { change: change.clone(), board: snapshot, carry, connected }
                     })),
                     _ => None,
                 };

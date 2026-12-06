@@ -77,7 +77,12 @@ fn collide_item(item_shape: ShapeRef, edge: ShapeRef, clearance: i32, actual: Op
     }
 }
 
+pub static FILL_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub static FILL_TRIS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn collide_fill_triangles(fill: &ShapePolySet, edge: ShapeRef, clearance: i32, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
+    FILL_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    FILL_TRIS.fetch_add((0..fill.triangulated_poly_count() as i32).map(|i| fill.triangulated_polygon(i).triangles().len()).sum::<usize>(), std::sync::atomic::Ordering::Relaxed);
     let mut reach = edge.bbox(0);
     reach.inflate_by(clearance.max(0) + REACH_MARGIN);
     let wants_nearest = actual.is_some() || location.is_some();
@@ -450,6 +455,7 @@ pub fn run(run: &mut DrcRun) -> bool {
     }
     drop(outlining);
     let _items = phase("edge: items");
+    let _counts = Counts;
     let epsilon = board.drc_epsilon();
     let mut items = Vec::new();
     run.for_each_geometry_item(&ALL_BASIC_ITEMS, Lset(u128::MAX), |item| {
@@ -550,6 +556,16 @@ fn test_item(test: &mut EdgeClearance, item: ItemId, done: usize, count: usize, 
             if unknown && !outline.is_empty() {
                 test.resolve_silk_disposition(item, item_shape, outline);
             }
+        }
+    }
+}
+
+struct Counts;
+
+impl Drop for Counts {
+    fn drop(&mut self) {
+        if std::env::var_os("KELVIN_DRC_TRACE").is_some() {
+            eprintln!("edge: fill calls {}, triangles {}", FILL_CALLS.swap(0, std::sync::atomic::Ordering::Relaxed), FILL_TRIS.swap(0, std::sync::atomic::Ordering::Relaxed));
         }
     }
 }

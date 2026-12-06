@@ -186,6 +186,20 @@ impl<'e> Eval<'e, '_, '_> {
         true
     }
 
+    fn keepout_reaches(&self, c: &EngineConstraint) -> bool {
+        let (Some(zone), Some(item)) = (c.implicit_keepout_zone, self.a) else { return true };
+        let board = self.board;
+        let Some(ItemRef::Zone(data)) = Some(zone.view(board.board)) else { return true };
+        if board.item_by_uuid(&data.uuid) != Some(zone) {
+            return true;
+        }
+        let is_area_of_item = zone == item || matches!((zone, item), (ItemId::FpZone { footprint, .. }, ItemId::Footprint(index)) if footprint == index);
+        if is_area_of_item {
+            return false;
+        }
+        zone.layer_set(board.board).and(item.layer_set(board.board)).any() && board.bounding_box(zone).intersects(&board.bounding_box(item))
+    }
+
     fn process_constraint(&mut self, c: &'e EngineConstraint) {
         let rule = &self.engine.rules[c.rule];
         let source_ty = self.engine.source_constraint(c).ty;
@@ -232,6 +246,9 @@ impl<'e> Eval<'e, '_, '_> {
                 report!(self.report, "{text} is not a drilled hole; rule ignored.");
                 return;
             }
+        }
+        if source_ty == DrcConstraintType::Disallow && self.report.is_none() && !self.keepout_reaches(c) {
+            return;
         }
         if self.engine.condition(c).is_none() {
             if self.report.is_some() {

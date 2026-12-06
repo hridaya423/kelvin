@@ -120,3 +120,41 @@ So the ledger of `cut1` (working set 1,725.4 MB):
 The named holders (live heap by owner, GPU by allocation name, slack, images) sum to within 1.7 % of the working set.
 
 `KPROBE` now also compacts the heaps after the report and prints the working set again (`W2`, `Y2`): the next run says how much of the slack a compaction returns (Windows' `HeapCompact`), i.e. whether it is fragmentation or only committed.
+
+## Job 2, step 2: `Picks` built into one pooled list (commit `0b...` see `git log`): the open's peak and the slack
+
+`tables.rs::picks` built a `HashMap<Kiid, (usize, Vec<ItemId>)>`: one `Vec` for each of 400,000 ids, 74 to 100 MB at the open's peak and 400,000 small blocks that fragment the heap. Now `Building` keeps the ids in order, one `(head, tail)` pair for each and one pool of `(ItemId, next)` links, and `Picks::packed` writes the final arrays. Proof: `shell::pcb::tables::tests::the_packed_pick_table_holds_what_the_hash_map_of_vectors_held` copies the old algorithm into the test and compares every entry on pic_programmer and video (1 passed); `pick_pin_tests` unchanged digests (run on step 1).
+
+Readings (probe, jetson, scale 2, UHD; `cut3` to `cut6`; four runs):
+
+| Reading | Step 1 (`cut1`, `cut2`) | Step 2 (`cut3`, `cut5`, `cut6`) |
+| --- | ---: | ---: |
+| Heap peak at the open, MB | 957, 966 | 907, 905, 904 |
+| Heap committed minus allocated after the open (slack), MB | 292, 295 | 218, 216, 236 |
+| Working set at rest, MB | 1,725, 1,760 | 1,740, 1,741, 1,753 |
+| `HeapCompact` at rest (`W1` against `W2`, taken before the stacks are resolved) | | 1,741.1 to 1,741.1 and 1,753.1 to 1,753.1: **it returns nothing** (largest free block 2.4 to 4.8 MB): the slack is fragmentation, not a trim that was never asked for |
+
+One run in four (`cut4`) held 81 MB more live heap: a `HashMap`-derived `Vec` collected inside `Engine::open_early` (`in_place_collect`) that was still alive at 30 s; it is not from this lane's code. For `pf-open`.
+
+The working set at rest did not move with the peak (the freed peak is committed but the pages are not all resident), the slack is the heap's committed excess; the next cut is the peak itself (step 3 of `docs/plans/compact-board-model.md`).
+
+## Floors (probe, same program): what a window holds with an almost empty board
+
+| Reading | pic_programmer, scale 1 (`tiny1`) | pic_programmer, scale 2 (`tiny2`) | jetson, scale 1 (`jet1`) | jetson, scale 2 (`cut5`) |
+| --- | ---: | ---: | ---: | ---: |
+| Working set MB | 289.7 | 574.4 | 1,229.8 | 1,741.2 |
+| Images resident | 55.6 | 55.6 | 57.9 | 57.6 |
+| Heap live / committed | 28.1 / 70.4 | 28.2 / 70.8 | 580.4 / 831.4 | 580.1 / 825.3 |
+| GPU allocations (wgpu report) | 118.2 | 401.6 | 372.6 | 894.5 |
+| of it headless-only readback buffers | 20.3 | 79.2 | 20.3 | 79.2 |
+| of it coverage array | 46.3 | 177.2 | 128.4 | 491.8 |
+
+Scale 1 against scale 2 on jetson: 1,230 against 1,741 MB. A window at scale 2 needs 574 MB for a 100-component board; at scale 1, 290 MB.
+
+## For another lane (from this lane's readings)
+
+| Lane | File | Finding | Size |
+| --- | --- | --- | ---: |
+| `pf-open`, `pf-edit` | `crates/render/src/pcb/mod.rs` (`paint_runs`, `commit_all`, `insert_runs`), `scene.rs::insert_all`, `encode.rs` | The open's peak: runs of `Painted` (`PaintedPrim` + `Encoded`) for the whole board, then `Vec<Insert>` for all 2.87 million prims, then the pools; freed afterwards, 216 to 236 MB stay committed. This lane only made `insert_runs` free each run's `PaintedPrim` list as it goes (see its commit); the real fix is to paint and insert in chunks with exact pool sizes, and to give `Insert` f32 `lod`/`fade` (40 B to 24 B). | peak 905 MB against 580 at rest |
+| `pf-open` | `Engine::open_early` (`crates/engine/src/core/mod.rs:903`) | An 81 MB `Vec` collected from a `HashMap` that is alive at rest in one of four runs; the courtyard session (22 MB) and the snap index (39 MB) are prepared there at open. | 81 + 22 + 39 |
+| p014 | `crates/render/src/renderer/` | `kelvin cull list` 13.2, `look ids` 10.1, `image` 7.9, `rest list` 3.4, `board` 39.8 (two RGBA8 targets at scale 2), `offscreen` 20.6, Rune `kept instances` 32.5, `kept regions` 20.6, `isolated group` 25.4. | 174 at scale 2 |

@@ -86,3 +86,37 @@ What changed (lines of the shared files are named):
 - `crates/app/src/shell/tools/board.rs`: `footprint_owners` removed; `single_footprint_of` finds the owner footprint from `pcb.painted(&id)` (the item whose own uuid is `id`; a `Footprint` item is its own owner).
 
 Proof that picking is unchanged: `shell::pick_pin_tests` on the edited code: pic_programmer 2,947 hits digest `0xf80f084932fd317d`, video 5,253 `0x278bacdae5ad6075`, jetson 6,289 `0xc4e408dd49b51a5d`: the same three digests as on `bc131afe1`; the cold pass equals the complete pass on all three boards (1 passed, 286 s). Cold click cost on jetson in that test: 184 s for 7,120 clicks cold against 81 s with the geometry already built (the machine was loaded; the first click of each footprint computes its hull and its texts: about 14 ms more per click when every click lands on an unseen footprint; the hover already warms the candidates through `spawn_pick_warm` before the click).
+
+## Ledger 2: the same run after job 2 step 1 (`f804aa901`), two runs (`cut1`, `cut2`; reports in `~/kelvin-build/tmp-pf-mem/`)
+
+| Measure | Ledger 1 (`base1`) | `cut1` | `cut2` | Change |
+| --- | ---: | ---: | ---: | ---: |
+| Working set MB | 1,864.4 | 1,725.4 | 1,759.8 | -139 / -105 |
+| Heap live MB (exact) | 690.8 | 578.3 | 578.2 | **-112.5** |
+| Heap blocks | 785,623 | 517,773 | 517,715 | -267,900 |
+| Heap peak MB (open, scene paint at about 1.6 s) | 963.4 | 957.3 | 965.7 | 0 |
+| `kelvin: pick geometry` thread, wall | 18,460 ms | 22 ms | 23 ms | |
+| Pick geometry owner | 97.1 | 0.4 | 0.8 | -96.7 |
+| Footprint owners | 12.6 | 0 | 0 | -12.6 |
+| Pick map | 31.6 | 25.4 | 26.0 | -6 |
+| Everything else (scene 161, model 109, painter 58, connectivity 47, snap 39, uuid map 27, hit 25, courtyard 22 to 25, schematic 23, Rune 19, fonts 5) | | unchanged within the census error | | |
+
+The heap fell by exactly what job 2 held (112.5 MB), and the working set by about the same, less the spread of a loaded machine (two runs of one binary differ by 35 MB).
+
+**The new finding: allocator slack.** The probe's heap summary (`HeapSummary` of the process heap): allocated 606.5 MB, **committed 898.5 MB**, so 292 MB (`cut1`) and 295 MB (`cut2`) are committed beyond the live blocks. This is the largest holder with no owner in ledger 1. The heap peaks at 957 MB during the open (the scene paint: `BoardScene::paint_into` builds `Vec<GpuPrim>` runs and polygon scratch of about 128 + 110 + 50 + 31 MB, then `insert_runs` copies them into the scene pools while both are alive; the pick table is built as a hash map of one `Vec` for each id, 74 MB at that moment), then 380 MB are freed, and Windows' heap keeps the freed segments committed because live blocks are interleaved. Private resident memory (1,667 MB) minus the heap committed (898 MB) leaves 768 MB for the GPU allocations (894 MB reported, of which about 126 MB are not resident: the headless readback buffers) and the driver.
+
+So the ledger of `cut1` (working set 1,725.4 MB):
+
+| Holder | MB | Share |
+| --- | ---: | ---: |
+| GPU allocations resident (wgpu report 894.5 MB; about 768 MB resident, the rest of it is in the readback buffers that no window has) | 768 | 44.5 % |
+| Heap, live blocks, named by owner in the table above | 578.3 | 33.5 % |
+| Heap slack (committed minus allocated, the open's freed peak) | 292.0 | 16.9 % |
+| Images (kelvin-app.exe 32 MB, Intel driver, system DLLs) | 57.6 | 3.3 % |
+| Mapped | 0.9 | 0.1 % |
+| Sum | 1,696.8 | 98.3 % |
+| Difference to the working set (the heap's committed pages that are not resident cannot be split from GPU memory in this reading) | 28.6 | 1.7 % |
+
+The named holders (live heap by owner, GPU by allocation name, slack, images) sum to within 1.7 % of the working set.
+
+`KPROBE` now also compacts the heaps after the report and prints the working set again (`W2`, `Y2`): the next run says how much of the slack a compaction returns (Windows' `HeapCompact`), i.e. whether it is fragmentation or only committed.

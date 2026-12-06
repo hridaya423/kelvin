@@ -288,3 +288,38 @@ Before: the first drag position cost 122 ms (the session was built then). Now th
 ### For pf-edit (written because the order says to)
 
 `crates/app/src/shell/tools/hover.rs`, in `update`: if the new hover is a footprint, `super::courtyard::warm(s)`. `crates/app/src/shell/tools/courtyard.rs`: `pub fn warm(s: &State)`, no-op unless the board is shown and courtyard collisions are on. Nothing else of the move tool changes: `courtyard::init` at `start_move` finds the session ready, `shades` reads it as before.
+
+### The warm courtyard session, measured (PC, jetson, perf profile, loaded)
+
+| | Before | After |
+| --- | ---: | ---: |
+| First drag position (`edit_speed_tests`) | 122 ms | 4.5 ms (the next five: 2.3 to 2.8 ms; before: 1.6 to 2.9 ms) |
+| Session built | on the drag | in the background in 200 ms after the pointer enters a footprint |
+| Small board, first query after the warm-up | | 0.31 ms |
+| Resting heap | session absent | session absent until a footprint is hovered; released 10 s after its last use |
+
+The remaining 4.5 ms against 2.7 ms of the later positions is the first move of the footprint's courtyards in the cached copy (`cached.board.footprints[index]` is replaced once).
+
+## `neon2/scene.md` checked against this lane's ledger (orchestrator's order of the same day)
+
+Units first: the report's "MB" is 10^6 bytes in the byte arithmetic (2,874,154 x 40 B = 114.97 MB, 133.2 MB for prims and tris together) and the ledger's is 2^20 (cut11: 127 MB for the same bytes, 162.5 MB for prims, tris, slots, looks and emphasis). The comparison below converts; a difference under 5 % is "confirmed".
+
+| Line of the report | Verdict | This lane's number |
+| --- | --- | --- |
+| Scene CPU at rest 250.5 MB = `scene prims, tris, slots` 162.5 + `render (other)` 56.2 + painter maps 7.0 + hit index 24.8 | confirmed | the same rows of `cut11`, sum 250.5 (2^20 units) |
+| Peak: 247 scene + 237 painter + 52 render = about 536 MB | confirmed | `cut11` peak snapshot (t = 1,493 ms): 247.0, 237.0, 51.8 |
+| 2,874,154 `GpuPrim`, 569,203 `GpuTri`, 2,316,150 slots | confirmed | same counts in `cut` reports and the scene digest |
+| 1 `PrimPage`: 117.8 MB for 11,500 pages | confirmed | 2,874,154 x 40 B = 109.6 MB (2^20), GPU `kelvin prims` 120.2 (64 KiB rounding of 109 buffers) |
+| 2 `TriPage`: 18.7 MB | confirmed | 17.4 MB of bytes, 19.1 on the GPU |
+| 3, 4 `PageDir`, `PageChunks`: 0.11 and 1.65 MB | not checkable against the ledger (today's `Chunks` and `Lists` sit in `render (other)`) | consistent: 13,780 x 120 B = 1.65 MB |
+| 6 slot records: today slots 18.5 + look_of 9.3 + owners 18.5 = 46.3 MB; after, 32 B x 420,000 = 13.44 MB | confirmed (today), changed (after) | today: 2,316,150 x 8, x 4 and x 8 B is right. After: the 420,000 holds only if text is coalesced to one slot per text item and the footprint editor is left out: see the `FpDrawing` line |
+| 7 `ItemTable`: 373,000 x 32 B = 11.94 MB against 55 to 70 MB | confirmed | `board_items` has 376,804 ids with a uuid (366,000 as items in `all_items`); today `render (other)` 56.2 + painter maps 7.0 = 63 |
+| 11 `HitGrid`: 24.8 MB falls to 4.95 MB because handles fall 5.5 times | **refuted, changed to about 16 to 18 MB** | `HitIndex::build` keeps one box for each slot and each 32 prims of a slot (`CHUNK = 32`, `chunk_boxes_of`), and the grid is `sqrt(boxes)` cells a side with at most 512: for 2.3 M or for 0.5 M boxes it stays 512 x 512, so the cell is the same (about 0.35 mm on jetson). The 24.8 MB are 5.9 M entries at 4 B (first chunk) plus 2 x 262,144 offsets: 2.6 cells for each of 2.3 M boxes. A text item as one slot has boxes of 32 consecutive segments (3 characters, about 3 x 1 mm): about 37 cells each, 59,000 boxes for the 1.88 M glyph segments = 2.2 M entries, a third of the text's 4.9 M today, not a fifth. Measure `entries.len()` after step 1 of the report's landing order before counting on 5 MB; with box-per-item the grid would have to be finer |
+| 12 `NarrowPickLru`: pick on painted primitives without the CPU copy, 256 items, 0.25 MB | changed (the cost, not the memory) | the memory is right. A narrow pick on an item that is not in the cache repaints it: pf-edit measured `patch.paint` 3 to 45 ms for an edit (the big footprints at the top); a hover over a footprint today costs 0.04 ms. The first hover over each item would cost its paint. It needs the candidates painted when the pointer rests (or at selection), and the pin digests prove the answers, not the latency |
+| Phase 1b: coalescing all `FpDrawing` of a footprint into one slot (CPU 32.8 to 8.1 MB) | changed | the board view never selects one `FpDrawing` alone (`hover.rs:66`: `!host.footprint_editor` maps it to its footprint), so it holds there; the footprint editor does select single shapes, so it keeps per-shape slots (its scenes are one footprint) |
+| Scene CPU after phase 1 = 32.8 MB (the gate "scene CPU at most 38 MB") | changed | 32.8 + 12 (the corrected hit index) = about 45 MB; the gate would fail at 38 MB, pass at 50 |
+| Mapped cache unmapped after the upload so it is not in the working set | confirmed in principle | `UnmapViewOfFile` removes the pages from the working set; the standby copy is system cache, not the process. Not measured here |
+| Peak open scene portion 48 MB (32.8 resident + 16 MB ring) | changed | with the corrected hit index 60 MB; the other 140 MB of the open's peak (`Painted.encoded`, `Vec<Insert>`, pools) go with the ring, as the report says |
+| `Scene` floor 7 to 8 MB of metadata | confirmed as the floor of the design | not reachable on a board of 330,081 footprint shapes before phase 1b |
+
+The split of the work stands as the orchestrator wrote it: pf-edit coalesces the handles and builds the slabs; this lane joins at step 5 (narrow pick, end of the CPU copy) and owns 6c. A design note for 6c is below; nothing of the slab or the coalescing is started here.

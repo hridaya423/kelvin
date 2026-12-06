@@ -14,7 +14,7 @@ use crate::jobs::{
 use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::{Footprint, LibId};
-use crate::pcb::connectivity::{build_connectivity, is_back_board_tech, is_front_board_tech, ConnectivityData};
+use crate::pcb::connectivity::{build_connectivity, layer_reads_connectivity, ConnectivityData};
 use crate::pcb::export::jobs::{absolute, ensure_path_exists, fill_all_zones, full_output_path, native, output_file_path, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use crate::pcb::export::{BoardFile, DateTime, Reporter, Severity};
 use crate::pcb::layer::*;
@@ -30,7 +30,7 @@ use crate::project::project_file::ProjectFile;
 use crate::threads::DropLater;
 use super::gerber_jobfile::GerberJobfileWriter;
 use super::gerber_placefile::{place_file_name, PlacefileGerberWriter};
-use super::layers::{plot_board_layers, seq_stackup_for_plotting, ui_order, PlotBoard};
+use super::layers::{plot_board_layers, seq_stackup_for_plotting, ui_order, PlotBoard, PlotConnectivity};
 use super::params::PlotParams;
 use super::pcb_plotter::{plot, plot_job_to_plot_opts, PlotJob, PlotNames};
 use super::pcbplot::{build_plot_file_name, gerber_protel_extension};
@@ -68,6 +68,10 @@ pub struct LoadedBoard {
 }
 
 impl LoadedBoard {
+    fn plot_connectivity(&self) -> PlotConnectivity<'_> {
+        if self.connected { PlotConnectivity::Built(&self.connectivity) } else { PlotConnectivity::Unbuilt }
+    }
+
     pub fn plot_board<'a>(&'a self, variant: &'a str) -> PlotBoard<'a> {
         PlotBoard {
             board: &self.board,
@@ -75,7 +79,7 @@ impl LoadedBoard {
             project: self.project.as_ref(),
             drawing_sheet: &self.drawing_sheet,
             visibility: &self.visibility,
-            connectivity: &self.connectivity,
+            connectivity: self.plot_connectivity(),
             variant,
             fab_line_width: self.fab_line_width,
             hidden_items: &self.hidden_items,
@@ -105,8 +109,7 @@ impl LoadedBoard {
     }
 
     fn connect_for(&mut self, layers: &[PcbLayerId], common_layers: &[PcbLayerId]) {
-        let reads_connectivity = |layer: &PcbLayerId| layer.is_copper() || is_front_board_tech(*layer) || is_back_board_tech(*layer);
-        if layers.iter().chain(common_layers).any(reads_connectivity) {
+        if layers.iter().chain(common_layers).any(|&layer| layer_reads_connectivity(layer)) {
             self.connect();
         }
     }
@@ -503,7 +506,7 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
     }
     let board = &loaded.board;
     let board_plot_options = &board.plot_params;
-    let mut jobfile_writer = GerberJobfileWriter::new(board, &loaded.file, loaded.project.as_ref(), &loaded.connectivity);
+    let mut jobfile_writer = GerberJobfileWriter::new(board, &loaded.file, loaded.project.as_ref(), loaded.plot_connectivity());
     let date = DateTime::now();
     let ctx = loaded.plot_board(&job.plot.variant);
     let sheet_name = job.base.var_overrides.get("SHEETNAME").map(String::as_str).unwrap_or("");

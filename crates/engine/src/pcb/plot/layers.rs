@@ -13,7 +13,7 @@ use crate::geom::trigo::rotate_point_around;
 use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
-use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::connectivity::{layer_reads_connectivity, ConnectivityData};
 use crate::pcb::footprint_courtyard::courtyard;
 use crate::pcb::item_polygons::{geom_angle, merge_primitives_as_polygon, pad_round_rect_corner_radius, pad_to_polygon};
 use crate::pcb::layer::*;
@@ -59,13 +59,39 @@ fn footprint_effective_shape(board: &Board, footprint: &Footprint) -> ShapeCompo
     compound
 }
 
+#[derive(Clone, Copy)]
+pub enum PlotConnectivity<'a> {
+    Built(&'a ConnectivityData),
+    Unbuilt,
+}
+
+impl PlotConnectivity<'_> {
+    pub fn flash_layer(&self, board: &Board, item: ItemRef, layer: PcbLayerId) -> bool {
+        match self {
+            PlotConnectivity::Built(connectivity) => connectivity.flash_layer(board, item, layer),
+            PlotConnectivity::Unbuilt => {
+                assert!(!layer_reads_connectivity(layer), "layer {layer:?} reads connectivity that the job did not build");
+                static EMPTY: std::sync::LazyLock<ConnectivityData> = std::sync::LazyLock::new(ConnectivityData::default);
+                EMPTY.flash_layer(board, item, layer)
+            }
+        }
+    }
+
+    pub fn built(&self) -> &ConnectivityData {
+        match self {
+            PlotConnectivity::Built(connectivity) => connectivity,
+            PlotConnectivity::Unbuilt => panic!("the job read connectivity that it did not build"),
+        }
+    }
+}
+
 pub struct PlotBoard<'a> {
     pub board: &'a Board,
     pub board_path: &'a std::path::Path,
     pub project: Option<&'a crate::project::project_file::ProjectFile>,
     pub drawing_sheet: &'a crate::project::drawing_sheet::DrawingSheet,
     pub visibility: &'a crate::pcb::footprint_bbox::BoardVisibility,
-    pub connectivity: &'a ConnectivityData,
+    pub connectivity: PlotConnectivity<'a>,
     pub variant: &'a str,
     pub fab_line_width: i32,
     pub hidden_items: &'a [i32],

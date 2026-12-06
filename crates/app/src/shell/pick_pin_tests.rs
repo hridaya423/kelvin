@@ -54,16 +54,24 @@ fn digest(lines: &[String]) -> u64 {
 
 #[test]
 fn a_click_on_pic_programmer_video_and_jetson_picks_the_items_it_picked_before_the_pick_geometry_changed() {
-    for (name, project, expected_hits, expected_digest) in BOARDS {
+    let mut found = Vec::new();
+    for (name, project, _, _) in BOARDS {
         let mut s = opened(project);
         let points = probe_points(&s, 1500);
+        let started = std::time::Instant::now();
         let cold = picks_at(&s, &points);
+        let cold_ms = started.elapsed().as_secs_f64() * 1000.0;
         s.pcb.as_mut().unwrap().complete_pick_data();
+        let started = std::time::Instant::now();
         let filled = picks_at(&s, &points);
+        let filled_ms = started.elapsed().as_secs_f64() * 1000.0;
         assert_eq!(cold, filled, "{name}: a click picks as a complete pick fill does");
         let hits = filled.iter().filter(|line| !line.contains(": [] / []")).count();
-        eprintln!("pick pin {name}: points {} lines {} hits {hits} digest {:#018x}", points.len(), filled.len(), digest(&filled));
+        eprintln!("pick pin {name}: points {} lines {} hits {hits} digest {:#018x} cold {cold_ms:.0} ms filled {filled_ms:.0} ms", points.len(), filled.len(), digest(&filled));
         assert!(hits > filled.len() / 20, "{name}: the probe points reach items");
-        assert_eq!((hits, digest(&filled)), (expected_hits, expected_digest), "{name}: the picks of every probe point");
+        found.push((name, hits, digest(&filled)));
+    }
+    for ((name, _, expected_hits, expected_digest), (_, hits, digest)) in BOARDS.into_iter().zip(found) {
+        assert_eq!((hits, digest), (expected_hits, expected_digest), "{name}: the picks of every probe point");
     }
 }

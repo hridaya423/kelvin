@@ -98,3 +98,45 @@ So what stands before `open_on` is 63 to 73 ms (runtime, settings, Rune); the GP
 ## What the timeline says (jetson, `--realtime`, C: drive, 32 threads, others running)
 
 `open_on` start to first full frame is about 1.0 s (0.92 to 1.7 s over 12 runs, binary-independent spread); with the GPU device ready at 0.22 to 0.26 s it is not on the critical path. The critical path is: board read (60 ms), parse (150 ms), prologue (50 ms), the scene build beside the connectivity build (about 480 ms, 7.5 s of CPU on about 11 cores), the join and `connect` (50 ms), the GPU upload (130 to 155 ms, 1.05 s of CPU) and the install frame (60 to 100 ms). Total process CPU at the end of `open_on`: 9.1 s.
+
+## Hidden shapes at the fit scale (measured, not changed)
+
+`KELVIN_OPEN_TRACE=1 pcb_bench-e` counts the primitives that the scene paints although `lod >= view_scale(pixels_per_nm)` hides them at the fit scale (`PRIMS_ALL`, `PRIMS_HIDDEN`): jetson 39 %, video 68 %, vme-wren 75 %. They are painted, encoded (earcut for zone polygons), committed and uploaded at open and drawn by no frame until the user zooms in. The design that removes them from the first frame: a partial scene at open (`paint_into` drops prims with `lod >= scale`), then `rebuild_board(BoardChange::Whole)` after the first frame (`frame_drawn`). Not built: it needs a flag in `ViewOptions` and `same_painting` (crates/render/src/pcb/mod.rs, shared with pf-edit's rebuild path), a trigger in `shell/mod.rs`, and the pick geometry would be built twice (`carry_over` stops the fill and returns no carry for `Whole`). Estimated gain on jetson: scene build 480 ms to about 300 ms and the upload 1.05 CPU-s to about 0.65 CPU-s, so about -25 % of the open; vme-wren up to -70 %. Risk: a zoom before the rebuild ends shows a partial scene. Left for the orchestrator to decide with pf-edit.
+
+## Upload profile (`renderer/upload.rs`, not this lane's file)
+
+`GpuParts::uploaded` to `Renderer::sync` on jetson: 130 to 155 ms wall, 1.05 s of process CPU. Buffer writes (`chunks.write`) per layer dominate (308 to 476 ms summed over layers, serial in the layer loop); `scan_layer` and `lean.sort` follow. The temporary timers were reverted.
+
+## Findings table
+
+| Lead | Verdict | Gain | Commit |
+| --- | --- | --- | --- |
+| open is 7.9 s (scoreboard) | stale: bare engine open 0.55 s; app `open_on` start to first full frame 0.92 to 1.7 s on C:, 1.0 s typical; 3.5 s before `open_on` were hard-disk waits (D:) under other lanes' builds, 63 to 73 ms on C: | measurement | `ed1cebbf3`, `64c65480f` |
+| `Inputs::from_connectivity` walks 32 layers per pad and via | confirmed | marks 12,771 (items that read them), 2.0 ms; scene digest equal | `eb932de8c`, pin test `35130e2f5` |
+| renderers made one after the other | refuted as a gain (parallel creation slower); beside the parse already | reverted | `1ae901ea5` |
+| board read before the project open | confirmed, small | parse ends 40 ms earlier (mean of 6 interleaved pairs) | `1ae901ea5` |
+| libraries on the open thread before the connectivity build | confirmed, small | 23 ms off the critical path | `266d7f05b` |
+| allocator (mimalloc) | refuted for memory (+200 to 650 MB peak) | -27 % CPU in the parallel phase | reverted |
+| chunked parallel read | refuted | none | reverted |
+| parallel scene commit | refuted (slower: 122 and 147 ms against 87 and 99 ms) | none | `c0d21ca2c` |
+| deferred hit index | refuted (first full frame 130 to 390 ms later) | none | `a50e14f18` |
+| hidden shapes painted at open | confirmed, not built (see above) | up to 25 % (jetson), 70 % (vme-wren) | open |
+| `earcut` of zone polygons in the encoder | counted (trace counters), not the open's critical path | see counters | `b6a61c30a` |
+
+## For another lane
+
+- pf-edit or renderer owner: `renderer/upload.rs` writes buffers serially per layer (308 to 476 ms summed, 1.05 CPU-s on jetson): a per-layer parallel upload (staging buffers filled on rayon, one queue submit) would take the 130 to 155 ms upload to the 50 ms range.
+- pf-mem: allocator contention in the parallel phases costs 27 % of the CPU (mimalloc A/B), at +200 to 650 MB of peak; a scene-build arena or fewer small allocations would give part of it.
+- pf-drc / pf-fill: zone triangulation in the connectivity build is about 1.5 to 2.5 CPU-s on jetson, the largest piece of the engine open.
+- Scoreboard: the 7.9 s and 3.8 s numbers of 2026-11-29 are stale; the open is 1.0 s on C: with the NVMe, 0.55 s for the bare engine.
+
+## Floor
+
+On jetson the critical path is board read 60 ms, parse 150 ms, prologue 50 ms, scene beside the connectivity build about 480 ms (7.5 CPU-s on 11 of 32 cores), join and connect 50 ms, upload 130 to 155 ms, install frame 60 to 100 ms: about 1.0 s. The 0.8 s target is reachable only with the hidden-shape cut (-0.25 s) or a parallel upload (-0.1 s); not reached by what was kept. The CLI board load (parse alone, 0.15 s on 32 threads) stays above the 0.1 s target: the piece parse is already parallel and the file read is 60 ms.
+
+## What a reviewer should attack first
+
+1. `Inputs::from_connectivity` (`paint/mod.rs`): `flash_reads_connectivity` must match every reader of `unconnected` in `paint/geometry.rs`; the pin test compares with the old loop on three boards only.
+2. The board prefetch in `Engine::open_early`: the guess `<project>.kicad_pcb` is used only when it equals the resolved board file; a project that names another file reads again (double read, no wrong data).
+3. The libraries scoped thread: its result is joined after the connectivity build; an error path must not leave the thread running.
+4. `trace.rs` `process_cpu_ms`: two `unsafe` calls (`libc::getrusage`, `GetProcessTimes`). Proof obligation: the out-parameters are properly sized, owned stack values (`MaybeUninit<rusage>`, `FILETIME`) that the call writes before they are read, and the result is read only after a success return; the test `the_process_cpu_time_grows` (trace.rs) would fail on a zero or non-growing value. Only active under `KELVIN_OPEN_TRACE`.

@@ -118,3 +118,16 @@ fn the_compare_divider_swipes_and_resets_from_the_keyboard() {
     assert_eq!(split(&mut rt), None);
     assert_eq!(read(&mut rt, |s| s.compare().unwrap().mode), Mode::Swipe, "Space on the divider is not the compare view's flip");
 }
+
+#[test]
+fn tab_goes_from_one_split_pane_through_the_divider_to_the_other() {
+    let mut rt = with_project(&demo_copy("order"));
+    rt.update(|s: &mut State, _| crate::shell::workspace::scenes::split_view(s));
+    rt.frame(1.0 / 60.0);
+    tab_to(&mut rt, "canvas1");
+    for next in ["split-divider", "canvas0"] {
+        press(&mut rt, Key::Tab);
+        let focused: Vec<String> = rt.elements().iter().filter(|e| e.focused).filter_map(|e| e.key.clone()).collect();
+        assert_eq!(focused, [next]);
+    }
+}

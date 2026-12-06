@@ -201,6 +201,7 @@ fn divider(s: &State) -> El {
         .help("Drag or use the arrow keys to resize; double-click or press Enter to share evenly")
         .cursor(Cursor::ResizeColumn)
         .focusable(true)
+        .tab_index(5)
         .focus_ring(2.0, 0.0, c.accent)
         .preserve_focus_on_press(true)
         .on_key(divider_key)

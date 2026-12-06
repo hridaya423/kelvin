@@ -25,7 +25,8 @@ use crate::pcb::model3d::cache::ModelCache;
 use crate::project::Project;
 
 use super::jobs::{ensure_path_exists, full_output_path, get_board, native, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
-use super::vrml::loaded_board;
+use super::vrml::loaded_board_owned;
+use crate::threads::DropLater;
 use super::{Reporter, Severity};
 
 fn default_extension(format: Export3dFormat) -> &'static str {
@@ -55,7 +56,8 @@ pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
     let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
-    let (board, connectivity): (_, ConnectivityData) = loaded_board(&board, project.as_ref().map(|project| &project.file));
+    let (board, connectivity): (_, ConnectivityData) = loaded_board_owned(board, project.as_ref().map(|project| &project.file));
+    let (board, connectivity) = (DropLater::new(board), DropLater::new(connectivity));
     let mesh_format = matches!(job.format, Export3dFormat::Glb | Export3dFormat::Ply | Export3dFormat::Stl | Export3dFormat::U3d | Export3dFormat::Pdf);
     let board_directory = board_file.path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
     let mut cache = ModelCache::new(project.as_ref(), &board_directory).substituting_missing_wrl();

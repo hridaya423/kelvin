@@ -1,6 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/odbpp/odb_eda_data.cpp.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write;
+
+use rayon::prelude::*;
 
 use crate::core::pcb_item::move_footprint;
 use crate::geom::shape::ErrorLoc;
@@ -19,7 +22,7 @@ use crate::pcb::shape::FillType;
 use crate::pcb::trigo::{ANGLE_0, ANGLE_180};
 use crate::pcb::units::mm_to_iu;
 
-use super::super::hash_eda::{footprint_key, HASH_POS, REL_COORD};
+use super::super::hash_eda::{footprint_digest, HASH_POS, REL_COORD};
 use super::super::DateTime;
 use super::attribute::{write_record_attributes, AttrManager, RecordAttributes};
 use super::features::SurfaceData;
@@ -73,7 +76,7 @@ impl Outline {
 pub struct Pin {
     pub index: usize,
     pub name: String,
-    center: (String, String),
+    center: V2,
     pin_type: &'static str,
     etype: &'static str,
     mtype: &'static str,
@@ -95,11 +98,10 @@ pub struct Package {
 pub struct EdaData {
     nets_map: BTreeMap<i32, usize>,
     nets: Vec<Net>,
-    packages_map: HashMap<Vec<String>, usize>,
     packages: Vec<Package>,
+    footprint_packages: Vec<usize>,
     layers_map: HashMap<String, usize>,
     layers: Vec<String>,
-    eda_footprint_keys: Vec<Vec<String>>,
     attributes: AttrManager,
 }
 
@@ -111,7 +113,56 @@ fn effective_polygon(board: &Board, pad: &Pad) -> ShapePolySet {
     set
 }
 
-fn make_pin(board: &Board, fp: &Footprint, pad: &Pad, index: usize, units: &Units) -> Pin {
+fn normalized_footprint(board: &Board, footprint: &Footprint) -> Footprint {
+    let mut fp = footprint.clone();
+    let delta = V2::ZERO - fp.pos;
+    move_footprint(&mut fp, delta);
+    if footprint.is_flipped() {
+        flip_footprint(board, &mut fp);
+        rotate_footprint(&mut fp, ANGLE_180, board.design.max_error);
+        flip_footprint(board, &mut fp);
+    }
+    set_footprint_orientation(&mut fp, ANGLE_0, board.design.max_error);
+    fp
+}
+
+fn build_package(board: &Board, fp: &Footprint, package_index: usize) -> Package {
+    let mut name = remove_whitespace(&fp.fpid.item);
+    if name.is_empty() {
+        name = "__".into();
+    }
+    let bbox = footprint_bbox(board, &BoardVisibility::default(), fp, true);
+    let mut pitch = if fp.pads.len() < 2 { mm_to_iu(1.0) as u64 } else { u64::MAX };
+    for (i, pad1) in fp.pads.iter().enumerate() {
+        for pad2 in &fp.pads[i + 1..] {
+            pitch = pitch.min((pad1.pos - pad2.pos).euclidean_norm() as u64);
+        }
+    }
+    let front = courtyard(fp, F_CRTYD);
+    let back = courtyard(fp, B_CRTYD);
+    let outline = if back.outline_count() > 0 {
+        back
+    } else if front.outline_count() > 0 {
+        front
+    } else {
+        bounding_hull(board, fp).unwrap_or_else(ShapePolySet::new)
+    };
+    let outlines = (0..outline.outline_count()).map(|index| Outline(SurfaceData::new(outline.cpolygon(index), FillType::FilledShape))).collect();
+    let pins = fp.pads.iter().enumerate().map(|(index, pad)| make_pin(board, fp, pad, index)).collect();
+    Package {
+        index: package_index,
+        name,
+        pitch,
+        xmin: bbox.position().x as i64,
+        ymin: bbox.position().y as i64,
+        xmax: bbox.end().x as i64,
+        ymax: bbox.end().y as i64,
+        outlines,
+        pins,
+    }
+}
+
+fn make_pin(board: &Board, fp: &Footprint, pad: &Pad, index: usize) -> Pin {
     let mut name = remove_whitespace(&pad.number);
     if pad.attribute == PadAttrib::Npth {
         name = format!("NPTH{index}");
@@ -140,7 +191,7 @@ fn make_pin(board: &Board, fp: &Footprint, pad: &Pad, index: usize, units: &Unit
     Pin {
         index,
         name,
-        center: units.add_xy(pad.fp_relative_position(Some(&fp.frame()))),
+        center: pad.fp_relative_position(Some(&fp.frame())),
         pin_type: if has_hole { "T" } else { "S" },
         etype,
         mtype,
@@ -154,11 +205,10 @@ impl EdaData {
         EdaData {
             nets_map: BTreeMap::from([(0, 0)]),
             nets: vec![none],
-            packages_map: HashMap::new(),
             packages: Vec::new(),
+            footprint_packages: Vec::new(),
             layers_map: HashMap::new(),
             layers: Vec::new(),
-            eda_footprint_keys: Vec::new(),
             attributes: AttrManager::default(),
         }
     }
@@ -204,60 +254,32 @@ impl EdaData {
     }
 
     pub fn package_of(&self, footprint: usize) -> &Package {
-        &self.packages[self.packages_map[&self.eda_footprint_keys[footprint]]]
+        &self.packages[self.footprint_packages[footprint]]
     }
 
-    pub fn add_package(&mut self, board: &Board, footprint: &Footprint, units: &Units) {
-        let mut fp = footprint.clone();
-        let delta = V2::ZERO - fp.pos;
-        move_footprint(&mut fp, delta);
-        if footprint.is_flipped() {
-            flip_footprint(board, &mut fp);
-            rotate_footprint(&mut fp, ANGLE_180, board.design.max_error);
-            flip_footprint(board, &mut fp);
+    pub fn add_packages(&mut self, board: &Board) {
+        let digests: Vec<u128> = board
+            .footprints
+            .par_iter()
+            .map(|footprint| {
+                let fp = normalized_footprint(board, footprint);
+                footprint_digest(board, &fp, HASH_POS | REL_COORD, |index, layer| pad_flash_layer(&fp.pads[index], layer, |_| false))
+            })
+            .collect();
+        let mut package_of_digest: HashMap<u128, usize> = HashMap::new();
+        let mut representatives: Vec<usize> = Vec::new();
+        for (index, digest) in digests.into_iter().enumerate() {
+            let package = *package_of_digest.entry(digest).or_insert_with(|| {
+                representatives.push(index);
+                representatives.len() - 1
+            });
+            self.footprint_packages.push(package);
         }
-        set_footprint_orientation(&mut fp, ANGLE_0, board.design.max_error);
-        let key = footprint_key(board, &fp, HASH_POS | REL_COORD, |index, layer| pad_flash_layer(&fp.pads[index], layer, |_| false));
-        self.eda_footprint_keys.push(key.clone());
-        let pkg_index = self.packages_map.len();
-        if self.packages_map.contains_key(&key) {
-            return;
-        }
-        self.packages_map.insert(key, self.packages.len());
-        let mut name = remove_whitespace(&fp.fpid.item);
-        if name.is_empty() {
-            name = "__".into();
-        }
-        let bbox = footprint_bbox(board, &BoardVisibility::default(), &fp, true);
-        let mut pitch = if fp.pads.len() < 2 { mm_to_iu(1.0) as u64 } else { u64::MAX };
-        for (i, pad1) in fp.pads.iter().enumerate() {
-            for pad2 in &fp.pads[i + 1..] {
-                pitch = pitch.min((pad1.pos - pad2.pos).euclidean_norm() as u64);
-            }
-        }
-        let front = courtyard(&fp, F_CRTYD);
-        let back = courtyard(&fp, B_CRTYD);
-        let outline = if back.outline_count() > 0 {
-            back
-        } else if front.outline_count() > 0 {
-            front
-        } else {
-            bounding_hull(board, &fp).unwrap_or_else(ShapePolySet::new)
-        };
-        let outlines =
-            (0..outline.outline_count()).map(|index| Outline(SurfaceData::new(outline.cpolygon(index), FillType::FilledShape))).collect();
-        let pins = fp.pads.iter().enumerate().map(|(index, pad)| make_pin(board, &fp, pad, index, units)).collect();
-        self.packages.push(Package {
-            index: pkg_index,
-            name,
-            pitch,
-            xmin: bbox.position().x as i64,
-            ymin: bbox.position().y as i64,
-            xmax: bbox.end().x as i64,
-            ymax: bbox.end().y as i64,
-            outlines,
-            pins,
-        });
+        self.packages = representatives
+            .par_iter()
+            .enumerate()
+            .map(|(package_index, &index)| build_package(board, &normalized_footprint(board, &board.footprints[index]), package_index))
+            .collect();
     }
 
     pub fn write(&self, out: &mut String, units: &Units, now: &DateTime) {
@@ -309,7 +331,9 @@ impl EdaData {
                 outline.write(out, units);
             }
             for pin in &pkg.pins {
-                out.push_str(&format!("PIN {} {} {} {} 0 {} {}\n", pin.name, pin.pin_type, pin.center.0, pin.center.1, pin.etype, pin.mtype));
+                let _ = write!(out, "PIN {} {} ", pin.name, pin.pin_type);
+                units.write_xy(out, pin.center);
+                let _ = writeln!(out, " 0 {} {}", pin.etype, pin.mtype);
                 for outline in &pin.outlines {
                     outline.write(out, units);
                 }

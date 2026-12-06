@@ -7,7 +7,7 @@ use crate::pcb::text::FieldId;
 use crate::pcb::text_vars::shown_text;
 
 use super::super::Severity;
-use super::package::{normalized_clone, package_key};
+use super::package::normalized_shell;
 use super::xml::NodeId;
 use super::Ipc2581Writer;
 
@@ -32,11 +32,11 @@ impl Ipc2581Writer<'_> {
         let board = self.board;
         let mut entries: BTreeMap<String, BomEntry> = BTreeMap::new();
         for (index, fp_it) in board.footprints.iter().enumerate() {
-            let fp = normalized_clone(board, fp_it);
-            if !self.footprint_dict.contains_key(&package_key(board, &fp)) {
-                self.report(format!("Footprint {} not found in dictionary; BOM data may be incomplete.", fp.fpid.item), Severity::Warning);
+            if !self.footprint_dict.contains_key(&self.package_digests[index]) {
+                self.report(format!("Footprint {} not found in dictionary; BOM data may be incomplete.", fp_it.fpid.item), Severity::Warning);
                 continue;
             }
+            let fp = normalized_shell(board, fp_it);
             let oem_design_ref = match self.oem_ref_dict.get(&index) {
                 Some(name) => name.clone(),
                 None => {

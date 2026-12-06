@@ -11,6 +11,7 @@ use crate::pcb::track::BoardTrack;
 use crate::pcb::units::mm_to_iu;
 
 use super::component::ComponentsManager;
+use super::eda::{FeatureIdType, SubnetRef};
 use super::features::FeaturesManager;
 use super::util::{gen_legal_entity_name, DrillTools};
 use super::{Item, Odb};
@@ -21,6 +22,8 @@ pub struct LayerEntity {
     pub tools: Option<DrillTools>,
     pub components: Option<ComponentsManager>,
     pub features: FeaturesManager,
+    pub feature_ids: Vec<(SubnetRef, FeatureIdType, usize)>,
+    pub features_text: String,
 }
 
 impl Odb<'_> {
@@ -43,43 +46,47 @@ impl Odb<'_> {
     }
 
     pub(super) fn new_layer_entity(&self, items: BTreeMap<i32, Vec<Item>>, layer: PcbLayerId, name: &str) -> LayerEntity {
-        LayerEntity { items, layer, tools: None, components: None, features: FeaturesManager::new(self.units, name) }
+        LayerEntity {
+            items,
+            layer,
+            tools: None,
+            components: None,
+            features: FeaturesManager::new(self.units, name),
+            feature_ids: Vec::new(),
+            features_text: String::new(),
+        }
     }
 
-    pub(super) fn init_layer_entity(&mut self, name: &str, entity: &mut LayerEntity) {
+    pub(super) fn init_layer_entity(&self, name: &str, entity: &mut LayerEntity) {
         if name.contains("drill") {
             self.init_drill_data(name, entity);
             self.init_feature_data(entity);
-            return;
-        }
-        if ["filling", "capping", "covering", "plugging", "tenting"].iter().any(|kind| name.contains(kind)) {
+        } else if ["filling", "capping", "covering", "plugging", "tenting"].iter().any(|kind| name.contains(kind)) {
             self.init_auxilliary_data(name, entity);
             self.init_feature_data(entity);
-            return;
-        }
-        if entity.layer != UNDEFINED_LAYER {
+        } else if entity.layer != UNDEFINED_LAYER {
             self.init_feature_data(entity);
         }
+        entity.feature_ids = std::mem::take(&mut entity.features.feature_ids);
+        entity.features_text = entity.features.generate_feature_file();
+        entity.features = FeaturesManager::new(self.units, name);
     }
 
-    fn init_feature_data(&mut self, entity: &mut LayerEntity) {
+    fn init_feature_data(&self, entity: &mut LayerEntity) {
         if entity.items.is_empty() {
             return;
         }
-        let mut nets: Vec<(&str, i32)> = self.board.nets.iter().enumerate().map(|(code, name)| (name.as_str(), code as i32)).collect();
-        nets.sort();
-        for (_, code) in nets {
+        for &code in &self.net_order {
             let Some(items) = entity.items.get_mut(&code) else { continue };
             items.sort_by_key(|&item| self.item_order(item));
             if items.is_empty() {
                 continue;
             }
-            let items = items.clone();
-            self.init_feature_list(&mut entity.features, entity.layer, &items);
+            self.init_feature_list(&mut entity.features, entity.layer, items);
         }
     }
 
-    fn init_drill_data(&mut self, name: &str, entity: &mut LayerEntity) {
+    fn init_drill_data(&self, name: &str, entity: &mut LayerEntity) {
         let board = self.board;
         entity.items.clear();
         let mut tools = DrillTools::new(self.units.units_str);
@@ -155,7 +162,7 @@ impl Odb<'_> {
         entity.tools = Some(tools);
     }
 
-    fn init_auxilliary_data(&mut self, name: &str, entity: &mut LayerEntity) {
+    fn init_auxilliary_data(&self, name: &str, entity: &mut LayerEntity) {
         entity.items.clear();
         for (&(kind, first, second), vias) in &self.auxiliary_layers {
             let Some(layer_name) = self.auxiliary_layer_name(kind, first, second) else { return };

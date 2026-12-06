@@ -52,7 +52,7 @@ pub fn json_report_file(file: &Path, severities: i32, units: Units) -> Result<St
 }
 
 pub fn report_file(file: &Path, severities: i32, units: Units, json: bool, overrides: &BTreeMap<String, String>) -> Result<(String, usize), String> {
-    let mut loaded = load_schematic(file).map_err(|error| error.to_string())?;
+    let mut loaded = crate::threads::DropLater::new(load_schematic(file).map_err(|error| error.to_string())?);
     if let Some(project) = loaded.project.as_mut().filter(|_| !overrides.is_empty()) {
         let mut variables = project.text_variables();
         variables.extend(overrides.iter().map(|(name, value)| (name.clone(), value.clone())));
@@ -116,7 +116,8 @@ impl<'n, 'a> Erc<'n, 'a> {
             }
         }
         let item_counts = netlist.loaded.schematic.screens.iter().map(|s| s.screen.items.len()).collect();
-        let screens = Screens::new(netlist.load_trees(), item_counts);
+        let trees = netlist.load_trees();
+        let screens = Screens::new(trees, item_counts);
         let mut erc = Erc { netlist, settings, dangling, screens, show_all_errors: false, ref_map: BTreeMap::new() };
         erc.ref_map = erc.multi_unit_symbols();
         erc

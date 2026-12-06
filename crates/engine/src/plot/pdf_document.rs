@@ -5,7 +5,7 @@ use crate::font::strings::{EscapeContext, escape_string};
 use crate::geom::box2::Box2I;
 use crate::geom::{V2, V2D};
 
-use super::pdf::{OutlineNode, PdfPlotter, UserBox, encode_double, encode_string};
+use super::pdf::{Deferred, OutlineNode, PdfPlotter, UserBox, encode_double, encode_string};
 use super::plotter::clamp_to_i32;
 
 const SHOW_MENU_JS: &str = r#"
@@ -105,14 +105,61 @@ impl PdfPlotter {
     fn close_pdf_stream(&mut self) {
         let data = std::mem::take(&mut self.base.out);
         self.in_stream = false;
-        let compressed = miniz_oxide::deflate::compress_to_vec_zlib(&data, 9);
-        self.output.extend_from_slice(&compressed);
+        let stream = self.defer_stream(data);
         self.out("\nendstream\n");
         self.close_pdf_object();
         self.start_pdf_object(self.stream_length_handle);
-        let line = format!("{}\n", compressed.len());
-        self.out(&line);
+        self.defer_length(stream);
         self.close_pdf_object();
+    }
+
+    fn defer_stream(&mut self, data: Vec<u8>) -> usize {
+        let pending = crate::threads::pooled(move || miniz_oxide::deflate::compress_to_vec_zlib(&data, 9));
+        self.deferred.push((self.output.len(), Deferred::Stream(pending)));
+        self.deferred.len() - 1
+    }
+
+    fn defer_length(&mut self, stream: usize) {
+        self.deferred.push((self.output.len(), Deferred::Length(stream)));
+    }
+
+    fn resolve_deferred(&mut self) {
+        let deferred = std::mem::take(&mut self.deferred);
+        if deferred.is_empty() {
+            return;
+        }
+        let mut positions = Vec::with_capacity(deferred.len());
+        let mut kinds = Vec::with_capacity(deferred.len());
+        for (at, entry) in deferred {
+            positions.push(at);
+            kinds.push(match entry {
+                Deferred::Stream(pending) => Ok(pending.wait()),
+                Deferred::Length(stream) => Err(stream),
+            });
+        }
+        let mut resolved = Vec::with_capacity(self.output.len() + kinds.iter().map(|kind| kind.as_ref().map_or(16, Vec::len)).sum::<usize>());
+        let mut added = Vec::with_capacity(positions.len());
+        let mut copied = 0;
+        for (&at, kind) in positions.iter().zip(&kinds) {
+            resolved.extend_from_slice(&self.output[copied..at]);
+            copied = at;
+            match kind {
+                Ok(bytes) => resolved.extend_from_slice(bytes),
+                Err(stream) => {
+                    let length = kinds[*stream].as_ref().map_or(0, Vec::len);
+                    resolved.extend_from_slice(format!("{length}\n").as_bytes());
+                }
+            }
+            added.push(resolved.len() - at);
+        }
+        resolved.extend_from_slice(&self.output[copied..]);
+        for offset in self.xref_table.iter_mut().filter(|offset| **offset != 0) {
+            let inserted = positions.partition_point(|&at| at <= *offset);
+            if inserted > 0 {
+                *offset += added[inserted - 1];
+            }
+        }
+        self.output = resolved;
     }
 
     pub fn start_plot_named(&mut self, page_number: &str, page_name: &str) -> bool {
@@ -442,13 +489,11 @@ impl PdfPlotter {
                     pixels.push(crate::geom::util::ki_round(r as f64 * 0.2126 + g as f64 * 0.7152 + b as f64 * 0.0722) as u8);
                 }
             }
-            let compressed = miniz_oxide::deflate::compress_to_vec_zlib(&pixels, 9);
-            self.output.extend_from_slice(&compressed);
+            let stream = self.defer_stream(pixels);
             self.out("\nendstream\n");
             self.close_pdf_object();
             self.start_pdf_object(len_handle);
-            let line = format!("{}\n", compressed.len());
-            self.out(&line);
+            self.defer_length(stream);
             self.close_pdf_object();
             if smask_handle != -1 {
                 self.start_pdf_object(smask_handle);
@@ -459,13 +504,11 @@ impl PdfPlotter {
                 );
                 self.out(&s);
                 let alpha: Vec<u8> = image.rgba.chunks_exact(4).map(|pixel| pixel[3]).collect();
-                let compressed = miniz_oxide::deflate::compress_to_vec_zlib(&alpha, 9);
-                self.output.extend_from_slice(&compressed);
+                let stream = self.defer_stream(alpha);
                 self.out("\nendstream\n");
                 self.close_pdf_object();
                 self.start_pdf_object(smask_len_handle);
-                let line = format!("{}\n", compressed.len());
-                self.out(&line);
+                self.defer_length(stream);
                 self.close_pdf_object();
             }
         }
@@ -705,13 +748,11 @@ impl PdfPlotter {
         let references: String = view_handles.iter().map(|handle| format!("{handle} 0 R ")).collect();
         let line = format!("<<\n/Type /3D\n/Subtype /U3D\n/DV 0\n/VA [{references}]\n/Length {length_handle} 0 R\n/Filter /FlateDecode\n>>\nstream\n");
         self.out(&line);
-        let compressed = miniz_oxide::deflate::compress_to_vec_zlib(model, 9);
-        self.output.extend_from_slice(&compressed);
+        let stream = self.defer_stream(model.to_vec());
         self.out("\nendstream\n");
         self.close_pdf_object();
         self.start_pdf_object(length_handle);
-        let line = format!("{}\n", compressed.len());
-        self.out(&line);
+        self.defer_length(stream);
         self.close_pdf_object();
     }
 
@@ -755,6 +796,7 @@ impl PdfPlotter {
         };
         self.out(&s);
         self.close_pdf_object();
+        self.resolve_deferred();
         let xref_start = self.output.len();
         let mut s = format!("xref\n0 {}\n0000000000 65535 f \n", self.xref_table.len());
         for offset in &self.xref_table[1..] {

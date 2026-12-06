@@ -69,13 +69,15 @@ pub fn plot_connectivity(loaded: &LoadedSchematic) -> Connectivity {
     let net_classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
     let mut styles: HashMap<String, (String, String, NetClassStyle)> = HashMap::new();
     let mut items = HashMap::new();
+    let mut ids_of_screen: Vec<Vec<usize>> = vec![Vec::new(); loaded.schematic.screens.len()];
+    for (id, item) in graph.table.items.iter().enumerate() {
+        ids_of_screen[item.screen].push(id);
+    }
     for (plot_sheet, &sheet) in loaded.hierarchy.iter().enumerate() {
         let screen_index = design.sheets[sheet].screen;
         let screen = &loaded.schematic.screens[screen_index].screen;
-        for (id, item) in graph.table.items.iter().enumerate() {
-            if item.screen != screen_index {
-                continue;
-            }
+        for &id in &ids_of_screen[screen_index] {
+            let item = &graph.table.items[id];
             let uuid = match (&screen.items[item.index], item.ty) {
                 (SchItem::Sheet(sheet_item), ItemType::SheetPin) => sheet_item.pins[item.sub].uuid,
                 (SchItem::Symbol(symbol), ItemType::Pin) => symbol.pins[item.sub].uuid,

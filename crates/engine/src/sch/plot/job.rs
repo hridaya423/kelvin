@@ -123,7 +123,8 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
     };
     let loaded = load_schematic(&root_file).map_err(SchPlotError::Load)?;
     let parsed_symbols = loaded.parsed_symbols.clone().unwrap_or_default();
-    Ok(session_of(job, root_file, project, loaded, parsed_symbols))
+    let session = session_of(job, root_file, project, loaded, parsed_symbols);
+    Ok(session)
 }
 
 pub fn session_of_loaded(loaded: LoadedSchematic, root_file: PathBuf, project: Option<Project>) -> SchPlotSession {

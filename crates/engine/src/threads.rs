@@ -23,6 +23,66 @@ where
     started.map_err(|_| slot.lock().unwrap_or_else(PoisonError::into_inner).take().expect("a thread that did not start left the work behind"))
 }
 
+pub struct DropLater<T: Send + 'static>(Option<T>);
+
+impl<T: Send + 'static> DropLater<T> {
+    pub fn new(value: T) -> DropLater<T> {
+        DropLater(Some(value))
+    }
+
+    pub fn into_inner(mut self) -> T {
+        self.0.take().expect("a value is held until it is taken or dropped")
+    }
+}
+
+impl<T: Send + 'static> std::ops::Deref for DropLater<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        self.0.as_ref().expect("a value is held until it is taken or dropped")
+    }
+}
+
+impl<T: Send + 'static> std::ops::DerefMut for DropLater<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        self.0.as_mut().expect("a value is held until it is taken or dropped")
+    }
+}
+
+impl<T: Send + 'static> Drop for DropLater<T> {
+    fn drop(&mut self) {
+        if let Some(value) = self.0.take() {
+            run_on_thread_or_here("kelvin-drop", move || drop(value));
+        }
+    }
+}
+
+pub struct Pending<T>(std::sync::mpsc::Receiver<T>);
+
+pub fn pooled<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Pending<T> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    rayon::spawn(move || {
+        let _ = sender.send(work());
+    });
+    Pending(receiver)
+}
+
+impl<T> Pending<T> {
+    pub fn wait(self) -> T {
+        loop {
+            match self.0.try_recv() {
+                Ok(value) => return value,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    if rayon::yield_now().is_none() {
+                        return self.0.recv().expect("pooled work sends its result");
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => panic!("pooled work sends its result"),
+            }
+        }
+    }
+}
+
 pub fn run_on_thread_or_here(name: &str, work: impl FnOnce() + Send + 'static) {
     if let Err(work) = spawn_or_give_back(name, work) {
         work();
@@ -32,6 +92,32 @@ pub fn run_on_thread_or_here(name: &str, work: impl FnOnce() + Send + 'static) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pooled_work_returns_in_the_order_it_is_waited_for() {
+        let pending: Vec<_> = (0..64).map(|n| pooled(move || n * 2)).collect();
+        let values: Vec<i32> = pending.into_iter().map(Pending::wait).collect();
+        assert_eq!(values, (0..64).map(|n| n * 2).collect::<Vec<_>>());
+        let single = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+        assert_eq!(single.install(|| pooled(|| 7).wait()), 7);
+    }
+
+    #[test]
+    fn a_value_held_for_a_later_drop_is_dropped_on_another_thread() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        struct Probe(std::sync::mpsc::Sender<Option<String>>);
+        impl Drop for Probe {
+            fn drop(&mut self) {
+                let _ = self.0.send(std::thread::current().name().map(str::to_owned));
+            }
+        }
+        let held = DropLater::new(Probe(sender));
+        drop(held);
+        assert_eq!(receiver.recv().unwrap().as_deref(), Some("kelvin-drop"));
+        let kept = DropLater::new(vec![1, 2, 3]);
+        assert_eq!(kept.len(), 3);
+        assert_eq!(kept.into_inner(), vec![1, 2, 3]);
+    }
 
     #[test]
     fn a_started_thread_runs_the_work_and_a_failed_start_gives_it_back() {

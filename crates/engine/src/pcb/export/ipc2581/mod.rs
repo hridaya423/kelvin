@@ -22,6 +22,7 @@ use crate::pcb::layer::PcbLayerId;
 use crate::pcb::setup::Stackup;
 use crate::pcb::units::IU_PER_MM;
 
+use crate::plot::fmt::write_fixed;
 use xml::{NodeId, XmlDoc};
 
 use super::{DateTime, Reporter, Severity};
@@ -88,7 +89,8 @@ struct Ipc2581Writer<'a> {
     backdrill_spec_used: BTreeSet<String>,
     backdrill_spec_index: i32,
     cad_header_node: Option<NodeId>,
-    footprint_dict: HashMap<Vec<String>, String>,
+    footprint_dict: HashMap<u128, String>,
+    package_digests: Vec<u128>,
     footprint_refdes_dict: HashMap<String, usize>,
     footprint_refdes_reverse_dict: HashMap<usize, String>,
     oem_ref_dict: BTreeMap<usize, String>,
@@ -102,14 +104,21 @@ struct Ipc2581Writer<'a> {
     reporter: Reporter,
 }
 
+pub(super) fn write_float_val(out: &mut String, value: f64, sigfig: usize) {
+    let start = out.len();
+    write_fixed(out, value, sigfig);
+    while out[start..].ends_with("00") {
+        out.pop();
+    }
+    if &out[start..] == "-0.0" {
+        out.truncate(start);
+        out.push_str("0.0");
+    }
+}
+
 fn float_val(value: f64, sigfig: usize) -> String {
-    let mut text = format!("{value:.sigfig$}");
-    while text.ends_with("00") {
-        text.pop();
-    }
-    if text == "-0.0" {
-        return "0.0".into();
-    }
+    let mut text = String::new();
+    write_float_val(&mut text, value, sigfig);
     text
 }
 
@@ -324,6 +333,10 @@ impl Ipc2581Xml {
     pub fn text(&self) -> String {
         self.doc.save(self.root)
     }
+
+    pub fn save_chunks(&self, sink: &mut dyn FnMut(Vec<u8>)) {
+        self.doc.save_chunks(self.root, sink);
+    }
 }
 
 pub fn write_ipc2581(board: &Board, connectivity: &ConnectivityData, board_name: &str, options: &Ipc2581Options, now: &DateTime) -> (Ipc2581Xml, Reporter) {
@@ -371,6 +384,7 @@ pub fn write_ipc2581(board: &Board, connectivity: &ConnectivityData, board_name:
         backdrill_spec_index: 0,
         cad_header_node: None,
         footprint_dict: HashMap::new(),
+        package_digests: Vec::new(),
         footprint_refdes_dict: HashMap::new(),
         footprint_refdes_reverse_dict: HashMap::new(),
         oem_ref_dict: BTreeMap::new(),

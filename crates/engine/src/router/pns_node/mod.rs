@@ -474,6 +474,7 @@ impl<'r> World<'r> {
     }
 
     pub fn branch(&mut self, node: NodeId) -> NodeId {
+        super::pns_counters::bump(super::pns_counters::Counter::NodeBranches);
         let id = NodeId(self.nodes.len() as u32);
         let is_root = self.is_root(node);
         let parent = self.node(node);
@@ -482,6 +483,7 @@ impl<'r> World<'r> {
         child.parent = Some(node);
         child.max_clearance = parent.max_clearance;
         if !is_root {
+            super::pns_counters::add(super::pns_counters::Counter::BranchItemsCopied, parent.index.size() as u64);
             for item in parent.index.iter() {
                 child.index.add(self.item(item));
             }

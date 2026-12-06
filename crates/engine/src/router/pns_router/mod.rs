@@ -188,6 +188,7 @@ impl<'r> Router<'r> {
     }
 
     pub fn sync_world(&mut self) {
+        super::pns_counters::bump(super::pns_counters::Counter::WorldBuilds);
         self.clear_world();
 
         let mut world = Router::new_world(self.iface);

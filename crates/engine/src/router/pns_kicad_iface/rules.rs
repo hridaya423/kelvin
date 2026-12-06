@@ -83,6 +83,9 @@ pub(crate) fn needs_connectivity(board: &Board) -> bool {
 
 impl BoardRules {
     pub fn new(board: &Board, project: Option<&ProjectFile>, rules_path: Option<&Path>) -> BoardRules {
+        let _span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsRulesBuild);
+        crate::router::pns_counters::bump(crate::router::pns_counters::Counter::BoardClones);
+        crate::router::pns_counters::bump(crate::router::pns_counters::Counter::RulesBuilds);
         let mut board = board.clone();
         let design = BoardDesignSettings::load(project, &board);
         let net_settings = NetSettings::load(project, &board.legacy);

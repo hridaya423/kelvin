@@ -79,6 +79,7 @@ fn length_via(board: &Board, via: &PcbVia, connected_pad: Option<LengthPad>) -> 
 }
 
 pub fn tuning_board_items(board: &Board, connectivity: Option<&ConnectivityData>, max_error: i32) -> TuningBoardItems {
+    crate::router::pns_counters::bump(crate::router::pns_counters::Counter::TuningItemsBuilt);
     let mut items = TuningBoardItems { pads: BTreeMap::new(), vias: BTreeMap::new() };
 
     for footprint in &board.footprints {

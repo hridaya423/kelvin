@@ -270,6 +270,7 @@ impl World<'_> {
     pub fn query_joints(&self, node: NodeId, b: &Box2I, layer_mask: PnsLayerRange, kind_mask: i32) -> Vec<&Joint> {
         let data = self.node(node);
         let mut joints = Vec::new();
+        super::super::pns_counters::add(super::super::pns_counters::Counter::JointScans, data.joints.len() as u64);
         for j in data.joints.values().flatten() {
             if !j.layers.overlaps(&layer_mask) {
                 continue;

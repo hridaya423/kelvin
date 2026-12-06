@@ -816,6 +816,7 @@ impl Shove {
     }
 
     fn shove_iteration(&mut self, ctx: &mut AlgoCtx<'_, '_>) -> ShoveStatus {
+        crate::router::pns_counters::bump(crate::router::pns_counters::Counter::ShoveIterations);
         let mut current_line = self.line_stack.last().expect("line stack is not empty").clone();
         let node = self.current_node;
         let corner_mode = ctx.settings.get_corner_mode();

@@ -52,10 +52,21 @@ impl ToolBase {
         rules_path: Option<&Path>,
         make_iface: impl for<'b> FnOnce(&'b Board, &'b BoardRules) -> Result<KicadIface<'b>, KicadIfaceError>,
     ) -> Result<ToolBase, KicadIfaceError> {
-        let owner = SessionBoard { board: board.clone(), rules: BoardRules::new(board, project, rules_path) };
-        let iface = IfaceCell::try_new(owner, |owner| make_iface(&owner.board, &owner.rules))?;
+        crate::router::pns_counters::bump(crate::router::pns_counters::Counter::BoardClones);
+        let cloned = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsBoardClone);
+        let session_board = board.clone();
+        drop(cloned);
+        let rules = BoardRules::new(board, project, rules_path);
+        let owner = SessionBoard { board: session_board, rules };
+        let iface = {
+            let _span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsIfaceNew);
+            IfaceCell::try_new(owner, |owner| make_iface(&owner.board, &owner.rules))?
+        };
         let mut cell = RouterCell::new(iface, |iface| Router::new(iface.borrow_dependent()));
-        cell.with_dependent_mut(|_, router| router.sync_world());
+        cell.with_dependent_mut(|_, router| {
+            let _span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsWorldSync);
+            router.sync_world()
+        });
         Ok(ToolBase { cell })
     }
 

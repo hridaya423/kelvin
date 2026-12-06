@@ -357,3 +357,17 @@ fn an_interrupted_swap_that_lost_the_history_folder_is_restored_from_the_old_one
     assert!(hist.is_dir() && !old.exists());
     assert_eq!(commit_count(&dir), 3);
 }
+
+#[test]
+fn a_file_is_stored_as_the_blob_that_its_bytes_make() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    let history = LocalHistory::with_config(&dir, HistoryConfig::default());
+    assert!(history.init());
+    let bytes: Vec<u8> = (0..300_000u32).map(|n| (n * 31 % 251) as u8).collect();
+    let file = temp.path().join("copy.bin");
+    std::fs::write(&file, &bytes).unwrap();
+    let by_bytes = history.store_blob(&bytes).expect("the bytes are stored");
+    assert_eq!(history.store_file(&file), Some(by_bytes));
+    assert_eq!(history.store_file(&temp.path().join("missing.bin")), None);
+}

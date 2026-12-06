@@ -493,43 +493,45 @@ impl State {
             return;
         };
         let sources = documents(engine);
-        let mut history_files = sources.clone();
-        let not_written: Vec<PathBuf> = sources.iter().filter(|source| !saved.contains(source)).cloned().collect();
-        history_files.extend(project_state_files(engine));
-        let others: Vec<PathBuf> = saved.iter().filter(|file| !history_files.contains(file)).cloned().collect();
-        history_files.extend(others);
+        let state_files = project_state_files(engine);
         let dir = engine.design().dir.clone();
         let config = self.autosave.config();
-        let forget: Vec<PathBuf> = saved.iter().filter(|file| sources.contains(file)).cloned().collect();
         self.autosave.due = None;
         if !engine.modified().is_empty() {
             self.autosave.done_at_revision = None;
         }
-        let mut tags: Vec<(&str, &str)> = [("kicad_pcb", "PCB Save", "pcb"), ("kicad_sch", "SCH Save", "sch")]
-            .into_iter()
-            .filter(|(extension, ..)| saved.iter().any(|file| file.extension().is_some_and(|ext| ext == *extension)))
-            .map(|(_, title, tag)| (title, tag))
-            .collect();
-        if tags.is_empty() && !saved.is_empty() {
-            tags.push(("Project Save", "project"));
-        }
-        let commits = config.enabled && !tags.is_empty();
-        if !commits && forget.is_empty() {
+        let commits = config.enabled && !saved.is_empty();
+        if saved.is_empty() {
             self.autosave.writing = previous;
             return;
         }
         let baseline = commits.then(|| self.autosave.unmarked.take()).flatten();
         let unsaved = (commits && !engine.modified().is_empty() && !engine.drafting()).then(|| snapshot(engine));
         let files_at_open = self.autosave.files_at_open.clone();
+        let saved = saved.to_vec();
         let work = move || {
             if let Some(previous) = previous {
                 let _ = previous.join();
             }
+            let forget: Vec<PathBuf> = saved.iter().filter(|file| sources.contains(file)).cloned().collect();
             if !forget.is_empty() {
                 HistoryManager::new(LocalHistory::with_config(&dir, config.clone())).remove_autosave_files_of(&forget);
             }
             if !commits {
                 return true;
+            }
+            let not_written: Vec<PathBuf> = sources.iter().filter(|source| !saved.contains(source)).cloned().collect();
+            let mut history_files = sources;
+            history_files.extend(state_files);
+            let others: Vec<PathBuf> = saved.iter().filter(|file| !history_files.contains(file)).cloned().collect();
+            history_files.extend(others);
+            let mut tags: Vec<(&str, &str)> = [("kicad_pcb", "PCB Save", "pcb"), ("kicad_sch", "SCH Save", "sch")]
+                .into_iter()
+                .filter(|(extension, ..)| saved.iter().any(|file| file.extension().is_some_and(|ext| ext == *extension)))
+                .map(|(_, title, tag)| (title, tag))
+                .collect();
+            if tags.is_empty() {
+                tags.push(("Project Save", "project"));
             }
             let committed = commit_save(&dir, config.clone(), history_files, not_written, baseline, &tags);
             if let Some(unsaved) = unsaved {

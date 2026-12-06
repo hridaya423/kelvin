@@ -11,6 +11,7 @@ use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::board_bbox::zone_bbox;
 use crate::pcb::drc::code::DrcCode;
+use crate::pcb::drc::phase::phase;
 use crate::pcb::drc::silk_clearance::{SilkCarry, SilkHits};
 use crate::pcb::footprint::Footprint;
 use crate::pcb::footprint_bbox::{BoardVisibility, footprint_bbox};
@@ -190,14 +191,18 @@ impl Scene {
     fn build(input: Input, base: Option<&Scene>, board_uuid: Option<Kiid>) -> Scene {
         let Input { template, board, names, items, .. } = input;
         let reach = RuleReach::of(template.rules_text());
+        let scoping = phase("build: scoped");
         let (mut scoped, prepared) = template.scoped();
+        drop(scoping);
         if let Some(board_uuid) = board_uuid {
             scoped.keep_board_uuid(board_uuid);
         }
         if let Some(base) = base {
             scoped.share_run_caches(base.scoped.run_caches());
         }
+        let diffing = phase("build: diff");
         let changes = base.filter(|base| reach.local && base.scoped.same_source(&scoped)).and_then(|base| Some((base, changes(&base.source, &prepared)?)));
+        drop(diffing);
         match changes.filter(|(_, changes)| !forces_full(changes, &reach)) {
             Some((base, changes)) if changes.is_empty() => {
                 let connectivity = Mutex::new(base.take_connectivity());
@@ -218,9 +223,14 @@ impl Scene {
 
     #[allow(clippy::too_many_arguments)]
     fn updated(base: &Scene, changes: &[Change], reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &BoardItems) -> Scene {
+        let _whole_step = phase("updated: all");
+        let framing = phase("updated: frame");
         let frame = frame(&prepared);
+        drop(framing);
         let local_codes: Vec<DrcCode> = DrcCode::ALL.into_iter().filter(|code| !GLOBAL_CODES.contains(code)).collect();
+        let carrying = phase("updated: carry connectivity");
         let carried = base.take_connectivity().and_then(|data| carry_connectivity(data, &base.source, &prepared));
+        drop(carrying);
         let changed: Arc<HashSet<Kiid>> = Arc::new(changes.iter().flat_map(|change| change.items.iter().copied()).collect());
         let stale: HashSet<Kiid> = changed.iter().chain(&base.silk_pending).copied().collect();
         let stale = Arc::new(stale);
@@ -236,10 +246,13 @@ impl Scene {
             narrowed = narrow::narrowed(Edit { boxes, items: &changed, renetted: &renetted, touch, margin, base: &base.global, board_uuid }, propagated, names);
             narrowed.narrowing()
         };
+        let whole_pass = phase("updated: whole pass");
         let ((mut global, needed, whole), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &local_codes, carried, silk, None, narrow, |context, checker, violations| {
             let whole = max_clearances(checker, context.board);
             (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board, whole.clearance), whole)
         });
+        drop(whole_pass);
+        let _splice = phase("updated: splice and sub board");
         global.extend(base.global.iter().filter(|found| narrowed.carries(found)).cloned());
         let silk_skipped = narrowed.skips(DrcCode::SilkClearance);
         let (silk, silk_pending) = if silk_skipped { (base.silk.clone(), Arc::unwrap_or_clone(stale)) } else { (silk, HashSet::new()) };
@@ -257,6 +270,11 @@ impl Scene {
             let skipped: Vec<&str> = narrowed.skipped.iter().map(|code| code.settings_key()).collect();
             let (hidden, zones) = narrowed.zones_hidden;
             eprintln!("drc scene: examined {examined} of {} tracks, hid {hidden} of {zones} zones, skipped {skipped:?}", propagated.tracks.len());
+        }
+        drop(_splice);
+        let _local_pass = phase("updated: local pass");
+        if std::env::var_os("KELVIN_DRC_TRACE").is_some() {
+            eprintln!("drc scene: sub board {} footprints, {} tracks, {} drawings, margin {margin}, {} dirty boxes", sub.footprints.len(), sub.tracks.len(), sub.drawings.len(), dirty.len());
         }
         let hide = |_: &Board, _: &BoardDesignSettings| Narrowing { hidden_zones, ..Narrowing::default() };
         let (fresh, _, _, _) = scoped.run(sub, false, &ignored, None, None, Some(whole), hide, |context, checker, violations| collect(context, checker, violations, board, names, items));

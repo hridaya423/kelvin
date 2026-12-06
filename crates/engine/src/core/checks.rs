@@ -26,6 +26,7 @@ use crate::pcb::drc::interactive_courtyard_clearance::interactive_courtyard_conf
 use crate::pcb::layer::F_CU;
 use crate::pcb::drc::job::{BoardSettings, DrcBoard, board_drawing_sheet, schematic_netlist};
 use crate::pcb::drc::marker_list::{DrcMarkers, drc_lists};
+use crate::pcb::drc::phase::phase;
 use crate::pcb::drc::provider::RunOptions;
 use crate::pcb::drc::report::{Providers, ReportContext, Violation, effective_exclusions, resolve_exclusions};
 use crate::pcb::drc::silk_clearance::{SilkCarry, SilkHits};
@@ -402,17 +403,24 @@ impl ScopedDrc {
 
     #[allow(clippy::too_many_arguments)]
     pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], carried: Option<ConnectivityData>, silk: Option<SilkCarry>, board_max_clearances: Option<MaxClearances>, narrow: impl FnOnce(&Board, &BoardDesignSettings) -> Narrowing, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board, ConnectivityData, Option<Arc<SilkHits>>) {
+        let loading = phase("run: load and connectivity");
         let mut drc = DrcBoard::with_loaded_settings(&self.path, board, self.project.clone(), self.settings.clone(), !whole, carried);
+        drop(loading);
         drc.state.drawing_sheet = Some(self.drawing_sheet.clone());
         drc.state.board_uuid = self.board_uuid;
         if whole {
+            let _islands = phase("run: isolated islands");
             drc.find_isolated_islands();
         }
-        let narrowing = narrow(&drc.board, &drc.design);
+        let narrowing = {
+            let _narrow = phase("run: narrow");
+            narrow(&drc.board, &drc.design)
+        };
         for &code in ignored.iter().chain(&narrowing.ignored) {
             drc.design.set_severity(code, Severity::Ignore);
         }
         let result = {
+            let building = phase("run: expr board and rules");
             let mut expr = drc.expr_board();
             expr.hide_zones(narrowing.hidden_zones);
             let (mut checker, _) = DrcEngine::with_rules_text(&expr, self.rules.as_deref(), &self.rules_file);
@@ -426,9 +434,16 @@ impl ScopedDrc {
             checker.use_board_max_clearances(board_max_clearances);
             let exclusions = effective_exclusions(&expr);
             let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
-            let mut violations = run_tests(&checker, &expr, &drc.state, options, None);
+            drop(building);
+            let mut violations = {
+                let _tests = phase("run: tests");
+                run_tests(&checker, &expr, &drc.state, options, None)
+            };
             resolve_exclusions(&mut violations, &exclusions);
+            let reporting = phase("run: report context");
             let context = ReportContext::new(&expr, options.units, drc.state.board_uuid, BoardFile::new(&self.path).full_name(), DateTime::now().iso8601());
+            drop(reporting);
+            let _collecting = phase("run: collect");
             (use_run(&context, &checker, &violations), checker.take_silk_hits())
         };
         (result.0, drc.board, drc.connectivity, result.1)

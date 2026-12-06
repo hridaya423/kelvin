@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use super::*;
 
 mod narrow;
+mod profile;
 
 fn copied(project: &str, stem: &str) -> PathBuf {
     copied_from(&format!("demos/{project}"), stem, project)

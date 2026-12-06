@@ -308,7 +308,9 @@ impl BoardScene {
         kelvin_engine::trace::mark("scene: items listed");
         let runs = bs.paint_runs(board, inputs, &items);
         kelvin_engine::trace::mark(&format!(
-            "scene: painted (earcut: {} calls, {} points, {:.0} ms of thread time)",
+            "scene: painted ({} of {} shapes hidden at this scale; earcut: {} calls, {} points, {:.0} ms of thread time)",
+            crate::encode::PRIMS_HIDDEN.load(std::sync::atomic::Ordering::Relaxed),
+            crate::encode::PRIMS_ALL.load(std::sync::atomic::Ordering::Relaxed),
             crate::encode::EARCUT_CALLS.load(std::sync::atomic::Ordering::Relaxed),
             crate::encode::EARCUT_POINTS.load(std::sync::atomic::Ordering::Relaxed),
             crate::encode::EARCUT_NS.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1e6
@@ -539,6 +541,10 @@ impl BoardScene {
         let count = prims.len();
         let scale = view_scale(self.pixels_per_nm);
         let mut bounds = None;
+        if kelvin_engine::trace::enabled() {
+            crate::encode::PRIMS_ALL.fetch_add(count as u64, std::sync::atomic::Ordering::Relaxed);
+            crate::encode::PRIMS_HIDDEN.fetch_add(prims.iter().filter(|prim| prim.lod >= scale).count() as u64, std::sync::atomic::Ordering::Relaxed);
+        }
         for Prim { layer, paint, lod, fade, shape } in prims {
             if lod < scale {
                 bounds = Some(join_bounds(bounds, shape_bounds(&shape)));

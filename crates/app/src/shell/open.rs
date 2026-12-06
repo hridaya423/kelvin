@@ -31,7 +31,6 @@ pub struct Opened {
     pub doc_board: Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>,
     pub net_classes: Option<super::model::NetClassCache>,
     pub board_ready: Option<Prepared>,
-    pub indexing: Option<JoinHandle<Scene>>,
     pub sheet_ready: Option<Prepared>,
     pub parse_ms: f64,
     pub scene_ms: f64,
@@ -173,25 +172,21 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
                 (pcb, scene)
             });
             let board_ms = started.elapsed().as_secs_f64() * 1000.0;
-            let mut indexing = None;
             let board_ready = pcb.as_mut().and_then(|(_, scene)| {
                 let indexed = scene.clone();
-                indexing = Some(
-                    std::thread::Builder::new()
-                        .name("kelvin-hit-index".into())
-                        .spawn(move || {
-                            indexed.build_hit_index();
-                            kelvin_engine::trace::mark("hit index built");
-                            indexed
-                        })
-                        .expect("the hit index thread starts"),
-                );
-                kelvin_engine::trace::mark("open_on: waiting for renderer");
-                let ready = board_renderer.and_then(|made| made.recv().ok()).map(|(parts, renderer)| parts.uploaded(renderer, scene));
-                kelvin_engine::trace::mark("open_on: uploaded");
-                ready
+                std::thread::scope(|inner| {
+                    let indexed = inner.spawn(move || {
+                        indexed.build_hit_index();
+                        indexed
+                    });
+                    kelvin_engine::trace::mark("open_on: waiting for renderer");
+                    let ready = board_renderer.and_then(|made| made.recv().ok()).map(|(parts, renderer)| parts.uploaded(renderer, scene));
+                    kelvin_engine::trace::mark("open_on: uploaded");
+                    scene.adopt_hit_index(indexed.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
+                    ready
+                })
             });
-            (pcb, board_ready, board_ms, indexing)
+            (pcb, board_ready, board_ms)
         });
         let started = Instant::now();
         let mut sheets = early_sheets.or_else(|| engine.design().schematic.as_ref().map(|schematic| Sheets::new(schematic, engine.project.as_ref())));
@@ -206,11 +201,11 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
         let sheet_ready = sheet_scene.as_mut().zip(sheet_renderer.and_then(|made| made.recv().ok())).map(|(scene, (parts, renderer))| parts.uploaded(renderer, scene));
         (board_side.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), (sheets, doc, net_classes, sheet_scene, sheet_ready, scene_ms))
     });
-    let (pcb, board_ready, board_ms, indexing) = board_side;
+    let (pcb, board_ready, board_ms) = board_side;
     let doc_board = engine.design().board_snapshot();
     as_opened.wait_until_read();
     kelvin_engine::trace::mark("open_on: done");
-    Ok(Opened { engine, as_opened, sheets, sheet_scene, pcb, connecting, connected, doc, doc_board, net_classes, board_ready, indexing, sheet_ready, parse_ms, scene_ms, board_ms })
+    Ok(Opened { engine, as_opened, sheets, sheet_scene, pcb, connecting, connected, doc, doc_board, net_classes, board_ready, sheet_ready, parse_ms, scene_ms, board_ms })
 }
 
 pub fn spawn(path: PathBuf, look: Look, waker: Waker) -> Opening {

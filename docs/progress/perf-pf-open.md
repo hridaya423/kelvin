@@ -82,3 +82,7 @@ So what stands before `open_on` is 63 to 73 ms (runtime, settings, Rune); the GP
 ## Parallel scene commit (tried, reverted)
 
 `insert_runs` (layer keys by run-length segments), the slot plan of `Scene::insert_all` (chunked prefix sums) and the look ids (segments) were made parallel with the same first-appearance order; digests equal on jetson, video, pic_programmer. Marks painted to committed on jetson, interleaved: serial 87 and 99 ms, parallel 122 and 147 ms (`insert_runs` list 28 to 35 ms against 28, slot plan 5 against 12, looks 20 against 11). `pcb_bench` build p50 on pic_programmer 10 to 11 ms against 11 to 23 ms. The three serial loops are cheap beside the cost of waking the pool on a loaded machine: no gain, reverted. The serial tail is not the lever; the time of the commit is the 3.4 M primitives written once (137 MB) and the contention with the connectivity build.
+
+## Hit index adopted after the install (tried, reverted)
+
+`open_on` returned a join handle and the shell adopted the index when it finished. Realtime runs (`--realtime`, jetson, 4 interleaved pairs): `open_on` done 987 to 1,007 ms (base) against 991 to 1,259 ms; first full frame 1,045 to 1,071 ms (base) against 1,180 to 1,457 ms. The index (about 190 ms of CPU on all cores) now competes with the install and the first frame; built beside the GPU upload it hides in the wait for the device. Reverted.

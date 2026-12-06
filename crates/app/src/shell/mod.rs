@@ -548,7 +548,6 @@ pub struct State {
     Tab pub calculator: Option<Box<crate::calculator::Calculator>>,
     Tab pub report: Option<crate::report_dialog::Report>,
     Tab connecting: Option<Receiver<Connected>>,
-    Tab indexing: Option<std::thread::JoinHandle<Scene>>,
     Tab rebuilding: Option<(Receiver<(Pcb, Scene)>, f64)>,
     Tab board_waiting: Option<BoardChange>,
     Tab board_view_replay: bool,
@@ -839,7 +838,6 @@ impl State {
             calculator: None,
             report: None,
             connecting: None,
-            indexing: None,
             rebuilding: None,
             board_waiting: None,
             board_view_replay: false,
@@ -1027,10 +1025,6 @@ impl State {
         if let Some((pcb, scene)) = opened.pcb {
             self.canvases[BOARD].scene = scene;
             self.canvases[BOARD].prepared = opened.board_ready;
-            self.indexing = opened.indexing;
-            if self.loads_wait {
-                self.take_indexed();
-            }
             self.pcb = Some(Box::new(pcb));
             self.read_layer_alphas();
         }
@@ -1224,17 +1218,6 @@ impl State {
             Ok(Err(message)) => self.opening = Opening::Failed { path: path.clone(), message },
             Err(TryRecvError::Disconnected) => self.opening = Opening::Failed { path: path.clone(), message: "The loader stopped before it finished.".into() },
             Err(TryRecvError::Empty) => return false,
-        }
-        true
-    }
-
-    fn take_indexed(&mut self) -> bool {
-        if !self.indexing.as_ref().is_some_and(|indexing| indexing.is_finished() || self.loads_wait) {
-            return false;
-        }
-        let Some(indexing) = self.indexing.take() else { return false };
-        if let Ok(indexed) = indexing.join() {
-            self.canvases[BOARD].scene.adopt_hit_index(indexed);
         }
         true
     }
@@ -2962,7 +2945,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_rebuilt() | s.take_connected() | s.take_indexed() | s.take_libraries() | s.take_part() | tools::select::take_pick(s, tx);
+    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | s.take_part() | tools::select::take_pick(s, tx);
     s.take_preferences_reveal(tx);
     if let Some(point) = s.pointer_warp.take() {
         tx.warp_pointer(point);

@@ -57,14 +57,14 @@ WAVE 4 (P2 Final Architecture & Hygiene — 1 lane)
 
 | # | Plan | Wave | Priority | Effort | Risk | Category | Depends on | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 001 | [Authenticate localhost attach port 47913 & Mode::Park gate](001-attach-security-and-park-gate.md) | 1 | P0 | M | MED | security | none | in progress (lane p001) |
+| 001 | [Authenticate localhost attach port 47913 & Mode::Park gate](001-attach-security-and-park-gate.md) | 1 | P0 | M | MED | security | none | merged (`0e25538fe`, three rounds, two security reviews); merge check in work |
 | 002 | [Monotonic design_generation, saving.rs dirty safety & LiveConnectivity](002-engine-draft-generation-and-save-safety.md) | 1 | P0 | M | MED | bug | none | done (merged `d6cc7b929`; step 1 not needed, see note) |
 | 003 | [Blender injection, HTTP transport, plugin trust & watcher polling](003-http-blender-trust-and-watcher-hardening.md) | 1 | P0 | M | LOW | security | none | done (merged `b7b4dd91a`, two security reviews) |
 | 004 | [2D coverage array MRT/Clear, parked-tab VRAM & Metal timestamps](004-2d-coverage-mrt-vram-and-parked-tabs.md) | 1 | P1 | L | HIGH | perf | none | steps 1, 2, 4 merged (`681137f46`); step 3 not built (see Results); follow-up in work (lane p004) |
 | 005 | [Drop CPU prim shadows, Shared<ZoneTriangulations> & ax::Scene Board](005-ram-footprint-cpu-prims-and-shared-board.md) | 1 | P1 | L | MED | perf | none | done, targets not met (merged; steps 1 and 3 rest on wrong premises, see Results) |
 | 011 | [Stale ghost-diff banner, Agent Bar states, Studio capture & HUD panels](011-ux-broken-states-agentbar-and-studio-capture.md) | 1 | P0 | M | LOW | ux | none | done (merged `ebf545719`) |
-| 009 | [Attached search docs, kelvin.d.ts/reference.rs, prompts, truncation & droid](009-ax-attach-search-sdk-discovery-and-prompts.md) | 2 | P0 | M | LOW | reliability | 001 | not started |
-| 007 | [Incremental AX region DRC (zone cache/global scope) & warm QuickJS pool](007-incremental-ax-region-drc-and-warm-quickjs.md) | 2 | P1 | L | HIGH | perf | 005 | not started |
+| 009 | [Attached search docs, kelvin.d.ts/reference.rs, prompts, truncation & droid](009-ax-attach-search-sdk-discovery-and-prompts.md) | 2 | P0 | M | LOW | reliability | 001 | in progress (lane p009) |
+| 007 | [Incremental AX region DRC (zone cache/global scope) & warm QuickJS pool](007-incremental-ax-region-drc-and-warm-quickjs.md) | 2 | P1 | L | HIGH | perf | 005 | in progress (lane p007) |
 | 008 | [Studio 3D single BoardAdapter, half-res SSAO, bake reuse & 3D exports](008-studio3d-single-adapter-halfres-ssao-and-exports.md) | 2 | P2 | L | MED | perf | 011 | done (merged `646b0c3d7`; step 3 skipped, step 5 partly, see Results) |
 | 012 | [Press scale, reduced motion, a11y, Split 3D/Auto-Sync, copy & theme ratchet](012-ux-press-scale-a11y-tokens-and-split-polish.md) | 2 | P1 | L | LOW | ux | 011 | done (merged `9a0778e68`) |
 | 006 | [UI-thread offloading (preview/ghost/1.5 ms step) & drag snap/spatial caches](006-ui-thread-offloading-and-drag-snap-cache.md) | 3 | P1 | M | MED | perf | 001, 009, 011, 012 | not started |

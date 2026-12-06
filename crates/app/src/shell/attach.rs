@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
 use kelvin_cli::ax::{Out, Reply, Started, Syntax, TOOLS, Views, base64, format_of};
-use kelvin_engine::ax::{self as facade, AxError, Doc, Fault, batch_error, engine_docs};
+use kelvin_engine::ax::{self as facade, AxError, Doc, Fault, batch_error};
 use kelvin_engine::core::{Applied, Author, COMMANDS, Call, DocId, Editor, Engine, QUERIES, describe};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
@@ -407,7 +407,7 @@ impl State {
 
     fn agent_start(&mut self, tool: &str, args: Value, reply: Sender<Result<Value, String>>) {
         if self.agents.docs.is_empty() {
-            self.agents.docs = engine_docs();
+            self.agents.docs = kelvin_cli::codemode::docs();
         }
         let job = match kelvin_cli::ax::start(self.engine.as_mut(), &mut self.agents.views, &self.agents.docs, tool, args, Syntax::Mcp) {
             Started::Done(answer) => {
@@ -758,6 +758,21 @@ mod tests {
         let engine = s.engine.as_ref().unwrap();
         let index = engine.ax().names().part("U1").unwrap() as usize;
         engine.design().board.as_ref().unwrap().1.footprints[index].pos.x
+    }
+
+    #[test]
+    fn an_attached_search_covers_the_script_api_and_the_shell() {
+        let project = pic_programmer("search-docs");
+        let mut s = State::blank();
+        s.install(open::open(&project, s.look(), None).unwrap());
+        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        for wanted in ["kelvin.board.stitchPlan", "kelvin.export.fab", "kelvin.panel.write", "kelvin pcb export gerbers"] {
+            let found = text(&ask(&mut s, "search", json!({ "query": wanted })));
+            assert!(found.contains(wanted), "{wanted}: {found}");
+        }
+        assert_eq!(s.agents.docs, kelvin_cli::codemode::docs());
+        assert!(s.agents.pending.is_none());
+        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
     }
 
     #[test]

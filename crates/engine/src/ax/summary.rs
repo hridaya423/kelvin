@@ -318,30 +318,16 @@ pub fn inspect(engine: &Engine, names: &Names, target: &str) -> Result<(Inspecte
     }
     if target.contains('.') && names.is_part(target.rsplit_once('.').map_or("", |(reference, _)| reference)) {
         let (footprint, pads) = names.pads(board, target)?;
-        let pad = &board.footprints[footprint as usize].pads[pads[0] as usize];
-        let layer = pad.padstack.layer_set.seq().into_iter().find(|layer| layer.is_copper()).unwrap_or(F_CU);
-        let size = pad.size(layer);
-        let drill = pad.padstack.drill.size.x;
-        let facts = PadFacts {
-            pad: pad_label(&board.footprints[footprint as usize], pads[0] as usize),
-            net: board.net_name(pad.net).to_owned(),
-            x: mm(pad.pos.x.into()),
-            y: mm(pad.pos.y.into()),
-            shape: shape_name(pad.shape(layer)).to_owned(),
-            size_mm: [mm(size.x.into()), mm(size.y.into())],
-            drill_mm: (drill > 0).then(|| mm(drill.into())),
-            layers: copper_layers(board, pad.padstack.layer_set.seq()),
-        };
-        let next = vec![Hint::new("find", "what is close to the pad").arg("near", target).arg("radius", 1)];
-        return Ok((Inspected::Pad(facts), next));
+        return Ok(pad_facts(board, footprint as usize, pads[0] as usize, target));
     }
     if names.is_symbol(target) {
         return inspect_symbol(engine, names, target);
     }
     if let Some(item) = id_of(target).and_then(|uuid| engine.board_item(&uuid)) {
         if let crate::pcb::expr::item::ItemId::Pad { footprint, pad } = item {
-            let name = pad_label(&board.footprints[footprint as usize], pad as usize);
-            return inspect(engine, names, &name);
+            let label = pad_label(&board.footprints[footprint as usize], pad as usize);
+            let alone = names.pads(board, &label).is_ok_and(|(found, pads)| found == footprint && pads == [pad]);
+            return Ok(pad_facts(board, footprint as usize, pad as usize, if alone { &label } else { target }));
         }
         let bbox = engine.ax().item_box(item).unwrap_or_default();
         let net = match item {
@@ -356,6 +342,26 @@ pub fn inspect(engine: &Engine, names: &Names, target: &str) -> Result<(Inspecte
     Err(AxError::new(Fault::NotFound, Some(target), "no part, pad, net, symbol or item id has this name", "find lists the parts and the nets")
         .then(Hint::new("find", "the parts").arg("kind", "part"))
         .then(Hint::new("find", "the nets").arg("kind", "net")))
+}
+
+fn pad_facts(board: &Board, footprint: usize, index: usize, near: &str) -> (Inspected, Vec<Hint>) {
+    let footprint = &board.footprints[footprint];
+    let pad = &footprint.pads[index];
+    let layer = pad.padstack.layer_set.seq().into_iter().find(|layer| layer.is_copper()).unwrap_or(F_CU);
+    let size = pad.size(layer);
+    let drill = pad.padstack.drill.size.x;
+    let facts = PadFacts {
+        pad: pad_label(footprint, index),
+        net: board.net_name(pad.net).to_owned(),
+        x: mm(pad.pos.x.into()),
+        y: mm(pad.pos.y.into()),
+        shape: shape_name(pad.shape(layer)).to_owned(),
+        size_mm: [mm(size.x.into()), mm(size.y.into())],
+        drill_mm: (drill > 0).then(|| mm(drill.into())),
+        layers: copper_layers(board, pad.padstack.layer_set.seq()),
+    };
+    let next = vec![Hint::new("find", "what is close to the pad").arg("near", near).arg("radius", 1)];
+    (Inspected::Pad(facts), next)
 }
 
 fn inspect_symbol(engine: &Engine, names: &Names, target: &str) -> Result<(Inspected, Vec<Hint>), AxError> {

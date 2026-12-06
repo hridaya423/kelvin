@@ -12,7 +12,8 @@
  * fraction is refused.
  * Limits of one run: 5 s of script time, 30 s in all for execute (120 s for a plugin), 256 MB of
  * script memory for the run and its nested plugins, 100,000 kelvin calls, 20,000 applied commands,
- * 32 KB of logs. A result over 24 KB comes back cut, with its size.
+ * 32 KB of logs. A result comes back cut, with its size, when it is over 3 KB in the reply of the
+ * execute tool or of a plugin run in the MCP server, or over 24 KB elsewhere.
  */
 
 declare const params: Record<string, any>;
@@ -82,20 +83,20 @@ type Place = string | [number, number];
 type Row = Record<string, string | number | boolean>;
 
 /**
- * kelvin.export: file outputs. Each writes inside the project folder, needs files.write, and writes nothing
+ * File outputs: fab, ibom and model. Each writes inside the project folder, needs files.write, and writes nothing
  * in a preview. Paths are relative to the project folder, and a link must not lead out of it. No output replaces a KiCad design or library file. A run that writes files lists them in its reply.
  */
 interface KelvinExport {
-  /** kelvin.export.fab: Gerbers, drill files, zip, BOM, placement file, preflight sheet (with a 3D view) and report for a board house: "jlcpcb", "pcbway" or "oshpark". */
+  /** Gerbers, drill files, zip, BOM, placement file, preflight sheet (with a 3D view) and report for a board house: "jlcpcb", "pcbway" or "oshpark". */
   fab(options: { house: string; smd_only?: boolean; drc?: boolean; refill?: boolean; view3d?: boolean; folder?: string }): { house: string; folder: string; files: string[]; bom_lines: number; placements: number; passed: number; warnings: number; failed: number; problems: { level: "warn" | "fail"; check: string; detail: string }[] };
-  /** kelvin.export.ibom: one offline HTML assembly view with its BOM. */
+  /** One offline HTML assembly view with its BOM. */
   ibom(options?: { file?: string; tracks?: boolean }): { file: string; bytes: number; parts: number; bom_lines: number };
-  /** kelvin.export.model: a binary glTF (.glb) or a .pcb3d archive of the board. */
+  /** A binary glTF (.glb) or a .pcb3d archive of the board. */
   model(options: { format: "glb" | "pcb3d"; file?: string; components?: boolean; picture?: boolean }): { file: string; bytes: number };
 }
 
 /**
- * kelvin.parts: parts into the project library libs/kelvin-parts. The files are written at once, undo does
+ * Parts into the project library libs/kelvin-parts: search, import, datasheet and create. The files are written at once, undo does
  * not remove them, and a preview writes nothing. A preview refuses kelvin.parts.import, which would download.
  */
 interface KelvinParts {
@@ -238,4 +239,9 @@ declare namespace kelvin {
   };
 
   function log(...values: any[]): void;
+}
+
+declare namespace kelvin {
+  const _export: KelvinExport;
+  export { _export as export };
 }

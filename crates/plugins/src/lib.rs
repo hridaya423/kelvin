@@ -38,7 +38,7 @@ pub use manifest::{FILE_NAME, Manifest, Mount, Param, ParamKind, Runtime, valid_
 pub use outside::{admit, barred_query, refused_in_preview, runs_alone, staged_inside};
 pub use policy::{Permission, Permissions, file_arguments};
 pub use reads::{matches, wanted};
-pub use report::{changes, listing, outcome};
+pub use report::{REPLY_RESULT_BYTES, changes, listing, outcome, reply};
 pub use scaffold::{Scaffolded, scaffold};
 pub use testing::{Delta, RuleCount, Scratch, Test, copy_design, test};
 pub use registry::{Broken, Changes, Plugin, Registry, Scope, Stamp, config_dir, project_plugins, scope_of, user_plugins};

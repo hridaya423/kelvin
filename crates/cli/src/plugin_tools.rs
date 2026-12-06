@@ -1,6 +1,5 @@
 use kelvin_cli::ax;
 use kelvin_cli::codemode::{self, EXECUTE, PLUGIN};
-use kelvin_engine::ax::Doc;
 use serde_json::Value;
 
 use crate::mcp::{Tool, ToolOutput};
@@ -11,10 +10,6 @@ pub fn tools() -> Vec<Tool<Session>> {
         Tool { name: "execute".to_string(), description: EXECUTE.to_string(), input_schema: codemode::execute_schema(), call: execute },
         Tool { name: "plugin".to_string(), description: PLUGIN.to_string(), input_schema: codemode::plugin_schema(), call: plugin },
     ]
-}
-
-pub fn docs() -> Vec<Doc> {
-    codemode::docs()
 }
 
 fn output(reply: ax::Reply) -> ToolOutput {

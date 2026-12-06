@@ -446,14 +446,14 @@ fn script_failure(error: kelvin_engine::ax::AxError, call: &str) -> Failure {
 
 fn argument_hint(cause: &str, args: &Value) -> Option<String> {
     if cause.contains("expected an integer, found") && cause.rsplit("found ").next().is_some_and(|found| found.contains('.')) {
-        return Some("kelvin.query takes lengths and positions in integer nanometres: write mm(117.5), not 117.5".to_string());
+        return Some("kelvin.query and kelvin.apply take lengths and positions in whole nanometres: write mm(117.5) or \"117.5mm\", not 117.5".to_string());
     }
     if !(cause.contains("is not a UUID") || cause.contains("no item has id")) {
         return None;
     }
     let is_uuid = |text: &str| text.len() == 36 && text.bytes().filter(|&b| b == b'-').count() == 4;
     let named = args.as_object()?.values().flat_map(|value| value.as_array().cloned().unwrap_or_else(|| vec![value.clone()])).find_map(|value| value.as_str().filter(|text| !is_uuid(text)).map(str::to_string))?;
-    Some(format!("ids are UUIDs, not references or prefixed names: kelvin.footprint({named:?}).id gives a footprint's id, kelvin.items({{kind, box}}) any item's"))
+    Some(format!("a name is not read in this place, which takes a UUID: kelvin.footprint({named:?}).id gives a footprint's id, kelvin.items({{kind, box}}) any item's"))
 }
 
 fn help(name: &str) -> Result<Value, Failure> {
@@ -469,4 +469,28 @@ fn help(name: &str) -> Result<Value, Failure> {
         help["refused"] = json!(format!("scripts cannot call it: {reason}"));
     }
     Ok(help)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn an_argument_hint_names_only_calls_the_script_api_declares() {
+        let hints = [
+            argument_hint("argument `x`: expected an integer, found 117.5", &json!({})).unwrap(),
+            argument_hint("argument `id`: \"U1\" is not a UUID", &json!({ "id": "U1" })).unwrap(),
+        ];
+        assert!(hints[0].contains("kelvin.apply") && hints[0].contains("mm(117.5)"), "{}", hints[0]);
+        assert!(hints[1].contains("kelvin.footprint(\"U1\").id"), "{}", hints[1]);
+        let declared: Vec<String> = reference::docs().into_iter().map(|doc| doc.name).collect();
+        let named: Vec<&str> = hints.iter().flat_map(|hint| hint.match_indices("kelvin.").map(|(at, _)| hint[at..].split(|c: char| !(c.is_alphanumeric() || c == '.')).next().unwrap())).collect();
+        assert_eq!(named.len(), 4, "{named:?}");
+        for name in named {
+            assert!(declared.iter().any(|known| known == name), "{name}");
+        }
+        assert_eq!(argument_hint("no net has this name", &json!({ "net": "GND" })), None);
+    }
 }

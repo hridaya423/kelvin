@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::super::engine_away::{Preview, Returned};
 use super::super::{State, tools};
-use super::ghost::{Seen, inspect};
+use super::ghost::{Seen, inspect, result_lines};
 use super::params::Said;
 
 const STEP: Duration = Duration::from_millis(4);
@@ -168,7 +168,7 @@ impl State {
                     panel.said = Some(if run.cancel { Said::cancelled() } else { Said::of(&ran) });
                 }
                 match parked {
-                    Some(parked) => self.propose_parked(parked, seen, run.title, author, 0, None, None, report),
+                    Some(parked) => self.propose_parked(parked, seen, run.title, author, 0, None, None, result_lines(&report), report),
                     None if ran.result.is_ok() => match ran.outputs.files.first().and_then(|written| written.path.parent()) {
                         Some(folder) => {
                             let count = ran.outputs.files.len();
@@ -181,7 +181,7 @@ impl State {
                 }
             }
             Origin::Agent { session, reply, out, preview } => match parked {
-                Some(parked) => self.propose_parked(parked, seen, run.title, author, session, Some(reply), Some(out), report),
+                Some(parked) => self.propose_parked(parked, seen, run.title, author, session, Some(reply), Some(out), result_lines(&report), kelvin_plugins::reply(&ran)),
                 None if run.cancel => {
                     let cancelled = Failure::new("cancelled", run.title, "the user stopped the run", "ask the user before running it again");
                     let _ = reply.send(Err(codemode::failed(&cancelled, &ran.logs.lines, out)));

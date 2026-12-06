@@ -65,6 +65,33 @@ Verdicts on the leads:
 
 Memo size after the cold fill: 113 entries, 76.6 MB. Warm floor by stage (the same board again, 1.13 s): first_pass 0.30, refill 0.26, teardrops 0.23, flashing 0.14, outside_board 0.08, island passes 0.09, rule parts 0.03.
 
+## Fixed cost of a subset fill (commit 6)
+
+A subset fill with no zone (`fill_board_zones_subset(board, path, &[])`, the app's `zone.fill_dirty` path with nothing to do) on jetson, `zones-incremental` trace, one block each:
+
+| stage | before | after |
+| --- | ---: | ---: |
+| wall | 0.678 s | 0.234 s |
+| connectivity_build (whole board, `ConnectivityData::build`) | 0.229 | 0.077 |
+| first_pass setup (zone infos, board index, rule engine) | 0.187 | 0.085 (board_index 0.067, worker 0.010) |
+| reevaluate_flashing | 0.104 | 0.014 |
+| rule_parts | 0.076 | 0.022 |
+| conditional_flashing | 0.063 | 0.032 |
+| island_map | 0.017 | 0.002 |
+
+The numbers are single runs on a PC with 4 to 10 foreign `rustc`; the connectivity row moves most with load (0.077 to 0.229 s). What changed: `reevaluate_flashing` builds a containment index of every fill: it is memoized by a digest of the fill's outline points, so the unchanged zones cost nothing; `set_conditional_flashing` runs vias and pads on rayon (each result depends on one via or pad and the zone outlines only, collected in order).
+What is left is whole-board work that the engine redoes for every fill because nothing persists between fills: connectivity (`pcb/connectivity`, pf-drc's files), the bounding box of every item, the rule engine, the clone of the board in the fill commands. See "Floor".
+
+## Per-outline triangulation (commit 6)
+
+`cache_triangulation` with `partition = true` handled the outlines of a fill one after the other; each outline is independent, so they run on rayon now and their results are joined in outline order (the rule that pops a trailing empty polygon before the next push is applied at the join). Gate: `triangulation-digest` (partitioned and `--unpartitioned`) 26 of 26 board files equal to the baseline binary, `connectivity-digest` 26 of 26 equal.
+
+## Gates run on commit 6 (PC, against `C:/kelvin-build/perf-bin/xtask.exe`, the unchanged `v02` build)
+
+- `triangulation-digest`: per-board files equal (26 files). `--unpartitioned`: equal (26). `connectivity-digest`: equal (26).
+- `zones-digest`: 26 of 26 equal.
+- `zones-incremental jetson`: the fill after the edit equals the whole refill of the edited board (3 of 3), the subset fill with the memo warm equals the one with the memo cold (3 of 3).
+
 ## Next
 
 1. Profile 2 with stage (`scope`) rows: fixed costs of a subset fill, teardrops, connectivity, island passes.

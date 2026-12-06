@@ -54,6 +54,10 @@ pub fn trace_color(index: usize) -> Color {
     crate::theme::plot::trace(index)
 }
 
+pub fn shown_color(c: &Colors, dark_well: bool, index: usize) -> Color {
+    if c.appearance == crate::theme::Appearance::Porcelain && !dark_well { crate::theme::plot::trace_on_light_ground(index) } else { trace_color(index) }
+}
+
 pub fn trace_hex(index: usize) -> String {
     let c = trace_color(index);
     let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -165,10 +169,10 @@ pub(super) fn dashed(points: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
     pieces
 }
 
-fn legend(c: &Colors, run: &Run, top: f32, right: f32) -> El {
+fn legend(c: &Colors, dark: bool, run: &Run, top: f32, right: f32) -> El {
     let width = run.traces.iter().map(|t| t.name().chars().count()).max().unwrap_or(0) as f32 * 7.0 + 44.0;
     let rows = run.traces.iter().enumerate().map(|(index, trace)| {
-        let swatch = el().w(16.0).h(3.0).radius(radius::FULL).fill(trace_color(index));
+        let swatch = el().w(16.0).h(3.0).radius(radius::FULL).fill(shown_color(c, dark, index));
         row().h(18.0).gap(8.0).items_center().child(swatch).child(text(trace.name()).font(ty::FIGURE).color(c.ink))
     });
     col().w(width).px(8.0).py(4.0).fill(c.raised).radius(radius::TIP).border(0.5, c.edge).pin(None, Some(top), Some(right), None).children(rows)
@@ -334,7 +338,7 @@ pub fn drawing(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>], w: f3
     for (index, trace) in run.traces.iter().enumerate() {
         let Some(y_axis) = y_axes[trace.axis.min(2)] else { continue };
         let unit: Vec<[f32; 2]> = decimated(trace).filter(|(x, y)| x.is_finite() && y.is_finite() && (!log_x || *x > 0.0)).map(|(x, y)| [x_axis.at(x), y_axis.at(y)]).collect();
-        let color = trace_color(index);
+        let color = shown_color(c, look.dark, index);
         for piece in clipped(&unit) {
             let points: Vec<[f32; 2]> = piece.into_iter().map(|[u, v]| corner(u, v)).collect();
             let pieces = if look.dotted && trace.axis == 1 { dashed(&points) } else { vec![points] };
@@ -369,7 +373,7 @@ pub fn plot(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>], w: f32, 
         }
     });
     let well = well.map(|[x0, y0, x1, y1]| el().pin(Some(x0), Some(y0), Some(w - x1), Some(h - y1)).fill(crate::theme::plot::well()));
-    let key = look.legend.then(|| legend(c, run, look.margins.top + 8.0, look.margins.right + 8.0));
+    let key = look.legend.then(|| legend(c, look.dark, run, look.margins.top + 8.0, look.margins.right + 8.0));
     el().w(w).h(h).children(well).child(canvas(shape).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))).children(labels).children(key)
 }
 

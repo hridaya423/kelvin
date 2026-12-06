@@ -6,6 +6,10 @@ pub fn trace(index: usize) -> Color {
     oklch(0.76, 0.13, HUES[index % HUES.len()])
 }
 
+pub fn trace_on_light_ground(index: usize) -> Color {
+    oklch(0.6, 0.13, HUES[index % HUES.len()])
+}
+
 pub fn well() -> Color {
     oklch(0.12, 0.0, 0.0)
 }

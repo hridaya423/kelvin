@@ -411,8 +411,8 @@ pub fn view(s: &State) -> Option<El> {
     let failed = matches!(bar.status, Status::NotFound | Status::End);
     let head = row()
         .h(44.0)
-        .px(10.0)
-        .gap(6.0)
+        .px(crate::theme::step::S2H)
+        .gap(crate::theme::step::S1H)
         .items_center()
         .child(icon(&glyphs::SEARCH, 16.0).color(c.ink_muted))
         .child(input)
@@ -475,9 +475,9 @@ pub fn view(s: &State) -> Option<El> {
             chip("find-replace-references", "Replace in references", o.references, c, |o| o.references = !o.references),
         ];
         row().key("find-options")
-            .px(10.0)
-            .pb(10.0)
-            .gap(6.0)
+            .px(crate::theme::step::S2H)
+            .pb(crate::theme::step::S2H)
+            .gap(crate::theme::step::S1H)
             .flex_wrap()
             .items_center()
             .children(if sheet { Vec::new() } else { board.into() })
@@ -534,7 +534,7 @@ pub fn view(s: &State) -> Option<El> {
             .child(el().grow(1.0))
             .child(
                 row().key("find-key-hint")
-                    .gap(6.0)
+                    .gap(crate::theme::step::S1H)
                     .items_center()
                     .child(caps(c, &["Enter".into()]))
                     .child(text("next").font(ty::LABEL).color(c.ink_muted))
@@ -575,12 +575,12 @@ pub fn view(s: &State) -> Option<El> {
                 _ => false,
             });
         let button = |key: &'static str, label: &'static str| {
-            row().key(key).h(24.0).px(10.0).items_center().radius(radius::ROW).border(0.5, c.rule).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).focusable(true).role("button").label(label).child(text(label).font(ty::LABEL).color(c.ink))
+            row().key(key).h(24.0).px(crate::theme::step::S2H).items_center().radius(radius::ROW).border(0.5, c.rule).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).focusable(true).role("button").label(label).child(text(label).font(ty::LABEL).color(c.ink))
         };
         row().key("find-replace-row")
-            .px(10.0)
-            .pb(10.0)
-            .gap(6.0)
+            .px(crate::theme::step::S2H)
+            .pb(crate::theme::step::S2H)
+            .gap(crate::theme::step::S1H)
             .items_center()
             .child(icon(&glyphs::ARROW_RIGHT, 16.0).color(c.ink_muted))
             .child(input)

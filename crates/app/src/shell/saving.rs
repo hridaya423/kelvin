@@ -86,13 +86,18 @@ impl State {
     }
 
     fn save_without_waiting(&mut self, editor: Editor) -> bool {
+        let p0 = std::time::Instant::now();
         self.finish_saving();
+        let p1 = p0.elapsed();
         if super::workspace::shared::holds_back_save(self) {
             return false;
         }
+        let p2 = p0.elapsed();
         let Some(engine) = self.engine.as_mut() else { return false };
         let saved = engine.save_board_later(editor).map_err(|error| error.to_string());
+        let p3 = p0.elapsed();
         let local = layers_panel::local_text(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
+        eprintln!("TEMP-PROFILE save finish {:?} holds {:?} save_board_later {:?} local_text {:?}", p1, p2, p3, p0.elapsed());
         let saved = saved.and_then(|(files, board)| match local {
             Ok(local) => Ok((files, board, local)),
             Err(error) => {
@@ -181,11 +186,17 @@ impl State {
     }
 
     fn written(&mut self, files: &[PathBuf]) {
+        let t0 = std::time::Instant::now();
         self.doc.dirty = self.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.drc_rules_modified());
+        let t1 = t0.elapsed();
         self.autosave_saved(files);
+        let t2 = t0.elapsed();
         super::workspace::shared::written(self, files);
+        let t3 = t0.elapsed();
         self.vcs_refresh();
+        let t4 = t0.elapsed();
         crate::project_manager::saved(self);
+        eprintln!("TEMP-PROFILE written dirty {:?} autosave_saved {:?} shared {:?} vcs {:?} pm {:?}", t1, t2, t3, t4, t0.elapsed());
     }
 
     fn save_failed(&mut self, documents: &[(DocId, PathBuf)], written: &[PathBuf], error: String) {

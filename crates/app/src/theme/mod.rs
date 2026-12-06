@@ -58,7 +58,9 @@ pub mod step {
     pub const S1: f32 = 4.0;
     pub const S1H: f32 = 6.0;
     pub const S2: f32 = 8.0;
+    pub const S2H: f32 = 10.0;
     pub const S3: f32 = 12.0;
+    pub const S3H: f32 = 14.0;
     pub const S4: f32 = 16.0;
     pub const S5: f32 = 20.0;
     pub const S6: f32 = 24.0;

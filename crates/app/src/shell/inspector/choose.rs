@@ -161,7 +161,7 @@ pub fn view(s: &State, anchor: &str, c: &Colors) -> Option<El> {
             .key("choose-search")
             .label(if list == ChoiceList::Nets { "Filter nets" } else { "Filter fonts" })
             .single_line()
-            .py(6.0)
+            .py(crate::theme::step::S1H)
             .px(space::ROW_PAD)
             .radius(radius::ROW)
             .fill(c.well)

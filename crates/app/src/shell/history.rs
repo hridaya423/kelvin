@@ -4,7 +4,10 @@ use std::rc::Rc;
 use rune::{Cursor, Drag, El, Tx, el, row, text};
 use serde_json::json;
 
-use super::{BoardChange, State};
+use kelvin_engine::core::{Applied, Engine};
+
+use super::engine_away::{Preview, Returned};
+use super::State;
 use super::chrome::{caps, pill};
 use super::keymap::Action;
 use crate::theme::{motion, radius, text as ty};
@@ -60,22 +63,43 @@ impl State {
         if self.plugin_locks_board() {
             return;
         }
-        let Some(engine) = self.engine.as_mut() else { return };
-        let mut diffs = Vec::new();
-        loop {
-            let step = match engine.undo_depth().cmp(&applied) {
-                std::cmp::Ordering::Greater => engine.undo(),
-                std::cmp::Ordering::Less => engine.redo(),
-                std::cmp::Ordering::Equal => break,
-            };
-            let Some(step) = step else { break };
-            diffs.push(step.diff);
+        let Some(depth) = self.engine.as_ref().map(Engine::undo_depth) else { return };
+        if depth == applied {
+            return;
         }
-        if !diffs.is_empty() {
-            let board = diffs.iter().fold(BoardChange::None, |change, diff| change.and(self.board_change(diff)));
+        if self.may_go_away() && self.history_ready().is_ok() {
+            self.send_away(Preview::None, None, move |engine| Returned::Scrubbed(walk_to(engine, applied)));
+            return;
+        }
+        let Some(engine) = self.engine.as_mut() else { return };
+        if let Some(step) = walk_to(engine, applied) {
+            let board = self.board_change(&step.diff);
             self.refresh(board);
         }
     }
+}
+
+fn walk_to(engine: &mut Engine, applied: usize) -> Option<Applied> {
+    let mut all: Option<Applied> = None;
+    loop {
+        let step = match engine.undo_depth().cmp(&applied) {
+            std::cmp::Ordering::Greater => engine.undo(),
+            std::cmp::Ordering::Less => engine.redo(),
+            std::cmp::Ordering::Equal => break,
+        };
+        let Some(step) = step else { break };
+        match all.as_mut() {
+            Some(all) => {
+                all.revision = step.revision;
+                all.description = step.description;
+                all.diff.added.extend(step.diff.added);
+                all.diff.removed.extend(step.diff.removed);
+                all.diff.modified.extend(step.diff.modified);
+            }
+            None => all = Some(step),
+        }
+    }
+    all
 }
 
 fn scrub(n: usize, step: f32) -> impl Fn(&mut State, &mut Drag, &mut Tx) {
@@ -112,7 +136,7 @@ pub fn view(s: &State) -> Option<El> {
     Some(
         pill(c)
             .key("history")
-            .pl(14.0)
+            .pl(crate::theme::step::S3H)
             .pr(8.0)
             .gap(12.0)
             .transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT))

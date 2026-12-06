@@ -8,7 +8,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 use super::analysis_view;
 use crate::shell::keymap::Action;
 use super::tuner::{ESeries, TunerField};
-use super::plot::{self, plot, trace_color};
+use super::plot::{self, plot, shown_color};
 use kelvin_engine::sim::spice_value::{PFX_NONE, SpiceValue, SpiceValueFormat};
 
 use super::{Bottom, NOT_FOUND, Panel, Run, Simulator, TITLE, Trace, Tuner, default_cursor_format, format, format_slot, sim};
@@ -69,13 +69,13 @@ fn line_row(s: &State, i: usize) -> El {
 
 const SWEEP_SWATCH_W: f32 = 16.0;
 
-fn signal_row(c: &Colors, run: &Run, chosen: &[String], selected: &[String], signal: &str) -> El {
+fn signal_row(c: &Colors, dark: bool, run: &Run, chosen: &[String], selected: &[String], signal: &str) -> El {
     let at = chosen.iter().position(|name| name == signal);
     let drawn = at.is_some();
     let sweeps: Vec<usize> = run.traces.iter().enumerate().filter(|(_, trace)| trace.signal == signal).map(|(index, _)| index).collect();
     let swatch = match (at, sweeps.as_slice()) {
-        (Some(_), [_, _, ..]) => row().w(SWEEP_SWATCH_W).h(10.0).children(sweeps.iter().map(|&index| el().w(SWEEP_SWATCH_W / sweeps.len() as f32).h(10.0).fill(trace_color(index)))),
-        _ => el().w(10.0).h(10.0).radius(radius::FULL).fill(at.map_or(c.rule, |at| trace_color(sweeps.first().copied().unwrap_or(at)))),
+        (Some(_), [_, _, ..]) => row().w(SWEEP_SWATCH_W).h(10.0).children(sweeps.iter().map(|&index| el().w(SWEEP_SWATCH_W / sweeps.len() as f32).h(10.0).fill(shown_color(c, dark, index)))),
+        _ => el().w(10.0).h(10.0).radius(radius::FULL).fill(at.map_or(c.rule, |at| shown_color(c, dark, sweeps.first().copied().unwrap_or(at)))),
     };
     let (name, menu_name) = (signal.to_owned(), signal.to_owned());
     let selected_row = selected.iter().any(|name| name == signal);
@@ -101,7 +101,7 @@ fn signals(s: &State, c: &Colors, w: f32, bordered: bool, rows: Option<usize>) -
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let head = row().h(32.0).px(16.0).items_center().child(text("Signals").font(ty::LABEL_STRONG).color(c.ink));
     let body = match simulator.run.as_ref() {
-        Some(run) if !run.signals.is_empty() => col().px(8.0).gap(0.0).children(run.signals.iter().map(|signal| signal_row(c, run, &simulator.chosen, &simulator.selected_signals, signal))),
+        Some(run) if !run.signals.is_empty() => col().px(8.0).gap(0.0).children(run.signals.iter().map(|signal| signal_row(c, simulator.look.dark, run, &simulator.chosen, &simulator.selected_signals, signal))),
         Some(run) if !run.points.is_empty() => col().px(16.0).child(text("An operating point has no trace to plot. Its values are in the plot area and on the schematic.").font(ty::LABEL).color(c.ink_muted).wrap()),
         Some(_) => col().px(16.0).child(text("This analysis offers no signal.").font(ty::LABEL).color(c.ink_muted).wrap()),
         None => col().px(16.0).child(text("Run the simulation to list its signals.").font(ty::LABEL).color(c.ink_muted).wrap()),

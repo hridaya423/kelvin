@@ -462,7 +462,7 @@ pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
         .key("arg-box-output")
         .h(FIELD_H)
         .w_full()
-        .px(10.0)
+        .px(crate::theme::step::S2H)
         .gap(8.0)
         .items_center()
         .fill(c.well)
@@ -478,10 +478,10 @@ pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
     } else {
         format!("Also writes {} beside it.", also.iter().map(|(extension, _)| format!(".{extension}")).collect::<Vec<_>>().join(" and "))
     };
-    let head = row().gap(6.0).items_center().child(text(label).font(ty::LABEL_STRONG).color(c.ink));
+    let head = row().gap(crate::theme::step::S1H).items_center().child(text(label).font(ty::LABEL_STRONG).color(c.ink));
     Some(
         col().key("field-output")
-            .gap(6.0)
+            .gap(crate::theme::step::S1H)
             .w_full()
             .child(head)
             .child(boxed)

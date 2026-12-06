@@ -67,6 +67,8 @@ mod frame_blocking_tests;
 #[cfg(test)]
 mod surface_tests;
 #[cfg(test)]
+mod surprise_tests;
+#[cfg(test)]
 mod contrast_tests;
 #[cfg(test)]
 mod dialog_tests;

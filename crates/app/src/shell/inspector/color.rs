@@ -301,10 +301,10 @@ pub fn view(picker: &Picker, t: &crate::theme::Theme) -> El {
                 }),
         );
         if (n + 1) % columns == 0 {
-            grid.push(row().gap(6.0).children(std::mem::take(&mut cells)));
+            grid.push(row().gap(crate::theme::step::S1H).children(std::mem::take(&mut cells)));
         }
     }
-    let defined = col().gap(6.0).child(text("Defined Colors").font(ty::MICRO).color(c.ink_muted)).children(grid);
+    let defined = col().gap(crate::theme::step::S1H).child(text("Defined Colors").font(ty::MICRO).color(c.ink_muted)).children(grid);
     let reset = if picker.default == Color4d::UNSPECIFIED { "Clear Color" } else { "Reset to Default" };
     let buttons = row()
         .gap(8.0)

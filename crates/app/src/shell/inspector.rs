@@ -168,7 +168,7 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
     let label = s.tr(&p.name).to_owned();
     let toggle = p.edit == Edit::Toggle;
     let name = text(label.clone()).font(ty::LABEL).color(c.ink_muted).w(if toggle { WIDTH - 2.0 * space::ROW_PAD - 16.0 - SWITCH_W } else { NAME_WIDTH }).shrink().max_lines(1).truncate().help_when_truncated(label);
-    let base = row().key(cell_key(&p.name)).min_h(space::ROW_H).px(space::ROW_PAD).py(2.0).gap(8.0).items_center().radius(radius::ROW).child(name);
+    let base = row().key(cell_key(&p.name)).min_h(space::ROW_H).px(space::ROW_PAD).py(crate::theme::step::HALF).gap(8.0).items_center().radius(radius::ROW).child(name);
     let line = match &p.edit {
         Edit::ReadOnly(reason) => {
             let shown = el().grow(1.0).min_w(0.0).child(value(s, p, c.ink_muted, c));
@@ -203,7 +203,7 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
         }
     };
     let error = editing.then(|| d.error.clone()).flatten();
-    let message = error.map(|m| row().w_full().px(space::ROW_PAD).pb(6.0).child(text(m).font(ty::LABEL).color(c.error).wrap().grow(1.0).min_w(0.0)));
+    let message = error.map(|m| row().w_full().px(space::ROW_PAD).pb(crate::theme::step::S1H).child(text(m).font(ty::LABEL).color(c.error).wrap().grow(1.0).min_w(0.0)));
     col().w_full().child(line).children(message)
 }
 
@@ -398,7 +398,7 @@ pub fn view(s: &State, sel: &Selection, rows: usize) -> El {
     });
     let actions = (!sel.actions.is_empty()).then(|| {
         if sel.actions.len() <= ACTION_BUTTONS {
-            col().px(8.0).py(8.0).child(row().gap(6.0).children(sel.actions.iter().map(|&a| action_button(s, a, &sel.reference))))
+            col().px(8.0).py(8.0).child(row().gap(crate::theme::step::S1H).children(sel.actions.iter().map(|&a| action_button(s, a, &sel.reference))))
         } else {
             let lines = sel.actions.chunks(ACTIONS_PER_ROW).map(|line| row().children(line.iter().map(|&a| action_link(s, a, &sel.reference))));
             col().px(4.0).pt(4.0).pb(4.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).children(lines)

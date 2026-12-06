@@ -495,7 +495,7 @@ fn part_meta(s: &State, p: &ComponentEntry) -> String {
     }
 }
 
-fn verb(s: &State, hit: &Hit) -> String {
+pub(super) fn verb(s: &State, hit: &Hit) -> String {
     match &hit.target {
         Target::Command(a) => s.keymap.binding(*a).name.clone(),
         Target::Engine(_) => "Fill in the arguments".into(),
@@ -616,7 +616,7 @@ pub fn open_form(s: &mut State, name: &str) {
 
 fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
     let hint = |keys: &[&str], words: String| {
-        row().gap(6.0).items_center().child(caps(c, &keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>())).child(text(words).font(ty::LABEL).color(c.ink_muted).truncate())
+        row().gap(crate::theme::step::S1H).items_center().child(caps(c, &keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>())).child(text(words).font(ty::LABEL).color(c.ink_muted).truncate())
     };
     let reason = selected.and_then(|h| h.disabled).filter(|_| scope_of(&s.ui.query.text).0 == Some('/'));
     let selected = selected.filter(|h| h.disabled.is_none());
@@ -690,7 +690,7 @@ fn list(s: &State) -> El {
     let index = s.ui.palette_index.min(total.saturating_sub(1));
     if scope_of(&s.ui.query.text).0 == Some('/') {
         let (results, selected) = tree(s, groups, index);
-        return frame(s, results.py(2.0), (total == 0).then(|| empty(s)), selected.as_ref());
+        return frame(s, results.py(crate::theme::step::HALF), (total == 0).then(|| empty(s)), selected.as_ref());
     }
     let mut rows = Vec::new();
     let mut slots: Vec<(f32, f32, usize)> = Vec::new();
@@ -730,7 +730,7 @@ fn list(s: &State) -> El {
             }
             _ => tx.live_only(),
         });
-    frame(s, results.py(2.0), (total == 0).then(|| empty(s)), selected)
+    frame(s, results.py(crate::theme::step::HALF), (total == 0).then(|| empty(s)), selected)
 }
 
 fn empty(s: &State) -> El {
@@ -772,10 +772,10 @@ fn frame(s: &State, results: El, empty: Option<El>, selected: Option<&Hit>) -> E
     col().key("palette-list")
         .w_full()
         .child(row().h(44.0).px(12.0).gap(12.0).items_center().child(icon(&rune_kit::glyphs::SEARCH, 16.0).color(c.ink_muted)).child(query).child(caps(c, &["Esc".into()])))
-        .child(el().h(0.5).fill(c.rule).my(2.0))
+        .child(el().h(0.5).fill(c.rule).my(crate::theme::step::HALF))
         .child(results)
         .children(empty)
-        .child(footer(s, selected, c).mt(2.0))
+        .child(footer(s, selected, c).mt(crate::theme::step::HALF))
 }
 
 pub const DIALOG_TOP: f32 = 0.08;

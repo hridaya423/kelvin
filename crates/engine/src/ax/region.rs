@@ -199,7 +199,7 @@ impl Region {
         }
     }
 
-    pub fn sub_board(&self, board: &Board, frame: &Board, named: &Named, names: &Names, margin: i32) -> (Board, Vec<bool>) {
+    pub fn members(&self, board: &Board, named: &Named, names: &Names, margin: i32) -> Members {
         let max_error = board.design.max_error;
         let mut reach: Vec<Box2I> = self.reach.iter().map(|bbox| bbox.inflated_by(margin)).collect();
         let wholes = names.whole_boxes(board);
@@ -231,21 +231,47 @@ impl Region {
             }
         }
         reach.append(&mut cut);
+        Members {
+            footprints: (0..board.footprints.len()).filter(|&index| kept(&reach, index)).collect(),
+            tracks: board.tracks.iter().zip(track_boxes).enumerate().filter(|(_, (_, bbox))| meets(&reach, bbox)).map(|(index, _)| index).collect(),
+            drawings: board.drawings.iter().enumerate().filter(|(_, drawing)| outline_layer(drawing.layer()) || drawing_bbox(board, None, drawing).is_some_and(|bbox| meets(&reach, &bbox))).map(|(index, _)| index).collect(),
+            hidden: board.zones.iter().map(|zone| !zone.is_rule_area && !meets(&reach, &zone_bbox(zone))).collect(),
+        }
+    }
+
+    pub fn sub_board(&self, board: &Board, frame: &Board, named: &Named, names: &Names, margin: i32) -> (Board, Vec<bool>) {
+        let members = self.members(board, named, names, margin);
+        (self.build(board, frame, &members), members.hidden)
+    }
+
+    pub fn build(&self, board: &Board, frame: &Board, members: &Members) -> Board {
         let mut sub = frame.clone();
-        sub.footprints = (0..board.footprints.len()).filter(|&index| kept(&reach, index)).map(|index| board.footprints[index].clone()).collect();
-        sub.tracks = Shared::new(board.tracks.iter().zip(track_boxes).filter(|(_, bbox)| meets(&reach, bbox)).map(|(track, _)| track.clone()).collect());
-        sub.drawings = Shared::new(
-            board
-                .drawings
-                .iter()
-                .filter(|drawing| outline_layer(drawing.layer()) || drawing_bbox(board, None, drawing).is_some_and(|bbox| meets(&reach, &bbox)))
-                .cloned()
-                .collect(),
-        );
+        sub.footprints = members.footprints.iter().map(|&index| board.footprints[index].clone()).collect();
+        sub.tracks = Shared::new(members.tracks.iter().map(|&index| board.tracks[index].clone()).collect());
+        sub.drawings = Shared::new(members.drawings.iter().map(|&index| board.drawings[index].clone()).collect());
         sub.zones = board.zones.clone();
         sub.zone_triangulations = board.zone_triangulations.clone();
-        let hidden = board.zones.iter().map(|zone| !zone.is_rule_area && !meets(&reach, &zone_bbox(zone))).collect();
-        (sub, hidden)
+        sub
+    }
+}
+
+pub struct Members {
+    pub footprints: Vec<usize>,
+    pub tracks: Vec<usize>,
+    pub drawings: Vec<usize>,
+    pub hidden: Vec<bool>,
+}
+
+impl Members {
+    pub fn uuids(&self, board: &Board) -> HashSet<Kiid> {
+        let mut found = HashSet::new();
+        for &index in &self.footprints {
+            found.extend(ids(BoardRef::Footprint(&board.footprints[index])));
+        }
+        found.extend(self.tracks.iter().map(|&index| board.tracks[index].uuid()));
+        found.extend(self.drawings.iter().map(|&index| board.drawings[index].uuid()));
+        found.extend(board.zones.iter().zip(&self.hidden).filter(|(_, hidden)| !**hidden).map(|(zone, _)| zone.uuid));
+        found
     }
 }
 

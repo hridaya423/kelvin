@@ -1,9 +1,10 @@
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::core::carry_connectivity_of_unique_items;
 use super::sought::Sought;
-use crate::core::checks::{DrcInput, Narrowing, ScopedDrc};
+use crate::core::checks::{DrcInput, Examining, Narrowing, ScopedDrc};
 use crate::core::pcb_item::{BoardRef, each_child_id, ids};
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
@@ -25,10 +26,12 @@ use crate::pcb::zone::Zone;
 use super::Slots;
 use super::check::{Found, GLOBAL_CODES, REGION_SKIPS, canonical_order, collect, is_maintained, maintained_codes, reach_needed};
 use super::find::net_of;
-use crate::pcb::drc::cache::{max_clearance_value, max_clearances};
+use crate::pcb::drc::cache::{MaxClearances, max_clearance_value, max_clearances};
+use crate::pcb::drc::engine::DrcEngine;
+use crate::pcb::expr::ExprBoard;
 use super::names::{Boxes, Names};
 use super::narrow::{self, Edit, Narrowed, Touch};
-use super::region::{EXACT_REACH, Named, Region, RuleReach, board_reach, frame};
+use super::region::{EXACT_REACH, Members, Named, Region, RuleReach, board_reach, frame};
 
 pub struct Scene {
     pub global: Vec<Found>,
@@ -217,7 +220,7 @@ impl Scene {
     }
 
     fn full(reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &Sought) -> Scene {
-        let ((found, needed), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &REGION_SKIPS, None, None, None, |_, _| Narrowing::default(), |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board, max_clearance_value(checker, context.board))));
+        let ((found, needed), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &REGION_SKIPS, None, None, None, |_, _| Narrowing::default(), |_, _| Examining::default(), |context, checker, violations| (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board, max_clearance_value(checker, context.board))));
         let (mut global, mut local): (Vec<Found>, Vec<Found>) = found.into_iter().partition(|found| is_global(found.code));
         canonical_order(&mut global);
         canonical_order(&mut local);
@@ -253,6 +256,8 @@ impl Scene {
         let nets: Option<HashSet<i32>> = changes.iter().map(|change| change.nets.as_ref()).collect::<Option<Vec<_>>>().filter(|_| !scoped.rules_text().is_some_and(mentions_copper_rules)).map(|lists| lists.into_iter().flatten().copied().collect());
         let mut narrowed = Narrowed::default();
         let mut examined: Arc<HashSet<Kiid>> = Arc::default();
+        let stash: RefCell<Option<Vec<(Kiid, Box2I)>>> = RefCell::new(None);
+        let planned: RefCell<Option<Plan>> = RefCell::new(None);
         let narrow = |propagated: &Board, design: &BoardDesignSettings| {
             let own = renetted(&prepared, propagated);
             let renetted: Vec<&(Kiid, Box2I)> = base.renetted.iter().chain(&own).collect();
@@ -261,13 +266,23 @@ impl Scene {
             let margin = base.margin.max(board_reach(propagated)).saturating_add(EXACT_REACH).saturating_add(design.solder_mask_to_copper_clearance.max(0));
             examined = Arc::new(changed.iter().copied().chain(renetted.iter().map(|(id, _)| *id)).collect());
             narrowed = narrow::narrowed(Edit { boxes, items: &changed, renetted: &renetted, touch, nets: nets.clone(), margin, base: &base.global, board_uuid }, propagated, names);
+            *stash.borrow_mut() = Some(own);
             Narrowing { items: Some(examined.clone()), ..narrowed.narrowing() }
         };
+        let examine = |expr: &ExprBoard, checker: &DrcEngine| {
+            let propagated = expr.board;
+            let whole = max_clearances(checker, expr);
+            let margin = reach_needed(checker, expr, whole.clearance).max(board_reach(propagated));
+            let named = reach.named(propagated);
+            let own = stash.borrow_mut().take().unwrap_or_else(|| renetted(&prepared, propagated));
+            let dirty: Vec<Box2I> = changes.iter().flat_map(|change| &change.boxes).chain(base.renetted.iter().chain(&own).map(|(_, bbox)| bbox)).map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect();
+            let members = Region::of_boxes(dirty.clone()).members(propagated, &named, names, margin.saturating_add(EXACT_REACH));
+            let region = Arc::new(members.uuids(propagated));
+            *planned.borrow_mut() = Some(Plan { margin, whole, named, own, dirty, members });
+            Examining { region: Some(region), board_max_clearances: Some(whole) }
+        };
         let whole_pass = phase("updated: whole pass");
-        let ((mut global, needed, whole), propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &local_codes, carried, silk, None, narrow, |context, checker, violations| {
-            let whole = max_clearances(checker, context.board);
-            (collect(context, checker, violations, board, names, items), reach_needed(checker, context.board, whole.clearance), whole)
-        });
+        let (mut global, propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &local_codes, carried, silk, None, narrow, examine, |context, checker, violations| collect(context, checker, violations, board, names, items));
         drop(whole_pass);
         let (fresh_maintained, mut global): (Vec<Found>, Vec<Found>) = global.into_iter().partition(|found| is_maintained(found.provider));
         let _splice = phase("updated: splice and sub board");
@@ -278,14 +293,12 @@ impl Scene {
         global.extend(base.global.iter().filter(|found| narrowed.carries(found, net_of_found)).cloned());
         let silk_skipped = narrowed.skips(DrcCode::SilkClearance);
         let (silk, silk_pending) = if silk_skipped { (base.silk.clone(), Arc::unwrap_or_clone(stale)) } else { (silk, HashSet::new()) };
-        let margin = needed.max(board_reach(&propagated));
-        let named = reach.named(&propagated);
-        let own = renetted(&prepared, &propagated);
+        let Plan { margin, whole, named, own, dirty, members } = planned.into_inner().expect("the whole pass planned the region");
         let moved: Vec<&(Kiid, Box2I)> = base.renetted.iter().chain(&own).collect();
-        let dirty: Vec<Box2I> = changes.iter().flat_map(|change| &change.boxes).chain(moved.iter().map(|(_, bbox)| bbox)).map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect();
         let affected = |found: &Found| dirty.iter().any(|bbox| bbox.contains(found.position)) || found.uuids.iter().any(|uuid| changed.contains(uuid) || moved.iter().any(|(id, _)| id == uuid));
         let ignored: Vec<DrcCode> = REGION_SKIPS.iter().chain(&GLOBAL_CODES).chain(&maintained).copied().collect();
-        let (sub, hidden_zones) = Region::of_boxes(dirty.clone()).sub_board(&propagated, &frame, &named, names, margin.saturating_add(EXACT_REACH));
+        let sub = Region::of_boxes(Vec::new()).build(&propagated, &frame, &members);
+        let hidden_zones = members.hidden;
         narrowed.zones_hidden.0 = hidden_zones.iter().filter(|&&hidden| hidden).count();
         if std::env::var_os("KELVIN_DRC_TRACE").is_some() {
             let examined = narrowed.tracks.as_ref().map_or(propagated.tracks.len(), |tracks| tracks.len());
@@ -299,7 +312,7 @@ impl Scene {
             eprintln!("drc scene: sub board {} footprints, {} tracks, {} drawings, margin {margin}, {} dirty boxes", sub.footprints.len(), sub.tracks.len(), sub.drawings.len(), dirty.len());
         }
         let hide = |_: &Board, _: &BoardDesignSettings| Narrowing { hidden_zones, ..Narrowing::default() };
-        let (fresh, _, _, _) = scoped.run(sub, false, &ignored, None, None, Some(whole), hide, |context, checker, violations| collect(context, checker, violations, board, names, items));
+        let (fresh, _, _, _) = scoped.run(sub, false, &ignored, None, None, Some(whole), hide, |_, _| Examining::default(), |context, checker, violations| collect(context, checker, violations, board, names, items));
         let kept = |found: &Found| if is_maintained(found.provider) { !found.uuids.iter().any(|uuid| examined.contains(uuid)) } else { !affected(found) };
         let mut local: Vec<Found> = base.local.iter().filter(|found| kept(found)).cloned().chain(fresh.into_iter().filter(|found| affected(found))).chain(fresh_maintained).collect();
         canonical_order(&mut global);
@@ -407,6 +420,15 @@ struct Change {
     part_or_zone: bool,
     full: bool,
     touch: Touch,
+}
+
+struct Plan {
+    margin: i32,
+    whole: MaxClearances,
+    named: Named,
+    own: Vec<(Kiid, Box2I)>,
+    dirty: Vec<Box2I>,
+    members: Members,
 }
 
 fn forces_full(changes: &[Change], reach: &RuleReach) -> bool {

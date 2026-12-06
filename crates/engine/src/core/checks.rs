@@ -17,6 +17,7 @@ use crate::pcb::board::Board;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::cache::{MaxClearances, RunCaches};
+use crate::pcb::expr::ExprBoard;
 use crate::pcb::drc::code::DrcCode;
 use crate::kiid::Kiid;
 use crate::pcb::drc::describe::item_description;
@@ -356,6 +357,12 @@ pub struct Narrowing {
     pub hidden_zones: Vec<bool>,
 }
 
+#[derive(Default)]
+pub struct Examining {
+    pub region: Option<Arc<HashSet<Kiid>>>,
+    pub board_max_clearances: Option<MaxClearances>,
+}
+
 pub struct ScopedDrc {
     path: PathBuf,
     project: Option<ProjectFile>,
@@ -415,7 +422,7 @@ impl ScopedDrc {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], carried: Option<ConnectivityData>, silk: Option<SilkCarry>, board_max_clearances: Option<MaxClearances>, narrow: impl FnOnce(&Board, &BoardDesignSettings) -> Narrowing, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board, ConnectivityData, Option<Arc<SilkHits>>) {
+    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], carried: Option<ConnectivityData>, silk: Option<SilkCarry>, board_max_clearances: Option<MaxClearances>, narrow: impl FnOnce(&Board, &BoardDesignSettings) -> Narrowing, examine: impl FnOnce(&ExprBoard, &DrcEngine) -> Examining, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board, ConnectivityData, Option<Arc<SilkHits>>) {
         let loading = phase("run: load and connectivity");
         let mut drc = DrcBoard::with_loaded_settings(&self.path, board, self.project.clone(), self.settings.clone(), !whole, carried);
         drop(loading);
@@ -452,7 +459,11 @@ impl ScopedDrc {
             checker.skip_ignored_providers();
             checker.share_run_caches(self.run_caches.clone());
             checker.keep_silk_hits(silk);
-            checker.use_board_max_clearances(board_max_clearances);
+            let examining = examine(&expr, &checker);
+            if let Some(region) = examining.region {
+                checker.examine_region(region);
+            }
+            checker.use_board_max_clearances(board_max_clearances.or(examining.board_max_clearances));
             let exclusions = effective_exclusions(&expr);
             let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
             drop(building);

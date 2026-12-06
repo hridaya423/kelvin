@@ -482,6 +482,78 @@ fn nested_plugins_share_one_memory_budget() {
     assert!(text.contains("memory limit"), "{text}");
 }
 
+const LEAVE: &str = "Object.prototype.leaked = 1; globalThis.secret = 'x'; Array.prototype.push = null; globalThis.stolen = kelvin.apply; return 1";
+const SEEN: &str = "const list = [1]; return [Object.prototype.leaked === undefined, globalThis.secret === undefined, list.push(2), typeof globalThis.stolen]";
+
+fn nothing_left() -> Value {
+    json!([true, true, 2, "undefined"])
+}
+
+fn js_plugin(name: &str, permissions: &str, source: &str) -> Plugin {
+    let dir = scratch(name);
+    let manifest = format!("id = \"{name}\"\nname = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"\"\nentry = \"index.js\"\nmounts = [\"mcp\"]\npermissions = [{permissions}]\n");
+    std::fs::write(dir.join("kelvin-plugin.toml"), manifest).unwrap();
+    std::fs::write(dir.join("index.js"), source).unwrap();
+    Plugin::load(&dir, Scope::User).unwrap()
+}
+
+#[test]
+fn the_next_plugin_sees_nothing_that_another_plugin_left_in_the_interpreter() {
+    let mut engine = engine("warm-plugins");
+    let leaves = js_plugin("warm-leaves", "\"board.read\"", LEAVE);
+    let looks = js_plugin("warm-looks", "\"board.read\"", SEEN);
+    let mut script = Script::agent("const first = kelvin.plugin('warm-leaves'); const second = kelvin.plugin('warm-looks'); return [first, second]");
+    script.callable = vec![leaves.clone(), looks.clone()];
+    assert_eq!(value(run(&mut engine, script, Mode::Apply)), json!([1, nothing_left()]));
+    let mut runner = Runner::default();
+    for (plugin, expected) in [(&leaves, json!(1)), (&looks, nothing_left()), (&leaves, json!(1)), (&looks, nothing_left())] {
+        let invocation = Invocation { params: &Default::default(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false };
+        assert_eq!(value(runner.run(&mut engine, plugin, invocation).unwrap()), expected);
+    }
+}
+
+#[test]
+fn an_apply_sees_nothing_of_the_preview_before_it() {
+    let mut engine = engine("warm-preview");
+    let previewed = go(&mut engine, "globalThis.previewed = kelvin.footprint('R1').x; const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); return typeof globalThis.previewed", Mode::Preview);
+    assert_eq!(value(previewed), json!("number"));
+    let applied = go(&mut engine, "const r = kelvin.footprint('R1'); return [typeof globalThis.previewed, r.x]", Mode::Apply);
+    assert_eq!(value(applied), json!(["undefined", 110_130_000]));
+}
+
+#[test]
+fn a_run_with_fewer_permissions_cannot_use_what_an_earlier_run_kept() {
+    let mut engine = engine("warm-permissions");
+    value(go(&mut engine, "globalThis.stolen = kelvin.apply; return 1", Mode::Apply));
+    let mut narrow = Script::agent("const r = kelvin.footprint('R1'); if (globalThis.stolen) return 'kept'; kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); return 'moved'");
+    narrow.permissions = Permissions::of(&[Permission::BoardRead]);
+    let text = error(run(&mut engine, narrow, Mode::Apply));
+    assert!(text.contains("permission"), "{text}");
+    assert_eq!(value(go(&mut engine, "return kelvin.footprint('R1').x", Mode::Apply)), json!(110_130_000));
+}
+
+#[test]
+fn a_project_plugin_sees_nothing_of_a_user_plugin_and_an_untrusted_one_stays_refused() {
+    let mut engine = engine("warm-trust");
+    let users = js_plugin("warm-users", "\"board.read\"", "globalThis.trusted = true; return 1");
+    let project = scratch("warm-project");
+    std::fs::write(project.join("t.kicad_pcb"), BOARD).unwrap();
+    let written = |name: &str, manifest: &str, entry: &str, source: &str| {
+        let dir = project.join(".kelvin/plugins").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("kelvin-plugin.toml"), manifest).unwrap();
+        std::fs::write(dir.join(entry), source).unwrap();
+        Plugin::load(&dir, Scope::Project).unwrap()
+    };
+    let projects = written("warm-projects", "id = \"warm-projects\"\nname = \"P\"\nversion = \"0.1.0\"\ndescription = \"\"\nentry = \"index.js\"\nmounts = [\"mcp\"]\npermissions = [\"board.read\"]\n", "index.js", "return typeof globalThis.trusted");
+    let mut script = Script::agent("kelvin.plugin('warm-users'); return kelvin.plugin('warm-projects')");
+    script.callable = vec![users, projects];
+    assert_eq!(value(run(&mut engine, script, Mode::Apply)), json!("undefined"));
+    let evil = written("evil", PY_MANIFEST, "plugin.py", "def run(kelvin, params):\n    return 1\n");
+    let refused = crate::test(&mut Runner::default(), &evil, &project.join("t.kicad_pcb"), &Default::default(), &[], |_| {}).err().unwrap();
+    assert!(refused.to_string().contains("not trusted"), "{refused}");
+}
+
 #[test]
 fn python_runs_start_from_a_fresh_module_and_cannot_panic_the_host() {
     let (mut engine, dir) = (engine("python-fresh"), scratch("python-fresh-plugin"));

@@ -776,13 +776,17 @@ impl Engine {
                 let args = Early { board: board.clone(), schematic: schematic.as_ref(), project: project.as_ref() };
                 scope.spawn(move || early(args))
             });
-            let library_manager = match &project {
-                Some(project) => LibraryManager::for_project(project),
-                None => LibraryManager::for_directory(Some(&dir)),
-            };
-            crate::trace::mark("engine open: libraries");
+            let libraries = scope.spawn(|| {
+                let made = match &project {
+                    Some(project) => LibraryManager::for_project(project),
+                    None => LibraryManager::for_directory(Some(&dir)),
+                };
+                crate::trace::mark("engine open: libraries");
+                made
+            });
             let connectivity = board.as_mut().map(|(_, board)| design::board_connectivity(board));
             crate::trace::mark("engine open: connectivity built");
+            let library_manager = libraries.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
             (early.map(|early| early.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))), connectivity, library_manager)
         });
         drop(seen);
@@ -1564,9 +1568,43 @@ fn board_item_map(board: &Board) -> BoardItems {
     items
 }
 
+fn read_in_chunks(path: &Path) -> std::io::Result<Vec<u8>> {
+    use rayon::prelude::*;
+    const CHUNK: usize = 8 << 20;
+    let file = std::fs::File::open(path)?;
+    let len = file.metadata()?.len() as usize;
+    if len < 4 * CHUNK {
+        return std::fs::read(path);
+    }
+    let mut bytes = vec![0u8; len];
+    let read = bytes.par_chunks_mut(CHUNK).enumerate().try_for_each(|(k, chunk)| read_exact_at(&file, chunk, (k * CHUNK) as u64));
+    match read {
+        Ok(()) => Ok(bytes),
+        Err(_) => std::fs::read(path),
+    }
+}
+
+#[cfg(unix)]
+fn read_exact_at(file: &std::fs::File, chunk: &mut [u8], at: u64) -> std::io::Result<()> {
+    std::os::unix::fs::FileExt::read_exact_at(file, chunk, at)
+}
+
+#[cfg(windows)]
+fn read_exact_at(file: &std::fs::File, mut chunk: &mut [u8], mut at: u64) -> std::io::Result<()> {
+    while !chunk.is_empty() {
+        let read = std::os::windows::fs::FileExt::seek_read(file, chunk, at)?;
+        if read == 0 {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        at += read as u64;
+        chunk = &mut chunk[read..];
+    }
+    Ok(())
+}
+
 fn load_board(path: PathBuf) -> Result<(PathBuf, Board), OpenError> {
     crate::trace::mark("load_board: start");
-    let bytes = std::fs::read(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?;
+    let bytes = read_in_chunks(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?;
     crate::trace::mark("load_board: read");
     let parsed = crate::pcb::parse_board(&String::from_utf8_lossy(&bytes));
     crate::trace::mark("load_board: parsed");

@@ -78,12 +78,6 @@ impl<T: Pod + Zeroable> Pool<T> {
         self.alloc(items)
     }
 
-    pub(super) fn hollow(&mut self) {
-        self.items = Arc::default();
-        self.base = None;
-        self.dirty.clear();
-    }
-
     pub(super) fn append_marked(&mut self, count: usize) {
         if count > 0 {
             let end = self.items.len() as u32;

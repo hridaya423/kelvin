@@ -20,7 +20,6 @@ pub fn spawn_connectivity(snapshot: Arc<Board>, waker: Option<Waker>) -> Receive
             let started = Instant::now();
             let mut shared = ReadOnly { board: &snapshot, wrote: false };
             let mut connectivity = ConnectivityData::build(&mut shared);
-            eprintln!("kprobe connectivity.build {:.3}", started.elapsed().as_secs_f64() * 1000.0);
             let mut written = None;
             if shared.wrote {
                 let board = written.insert(Board::clone(&snapshot));
@@ -127,20 +126,19 @@ pub fn spawn_rebuild(job: Rebuild, waker: Option<Waker>) -> Receiver<(Pcb, Scene
     std::thread::Builder::new()
         .name("kelvin-board-rebuild".into())
         .spawn(move || {
-            use kelvin_render::pf::timed as t;
             let connecting = spawn_connectivity(job.snapshot.clone(), None);
-            let (mut pcb, mut scene) = t("rebuild.rebuilt", || Pcb::rebuilt(&job.snapshot, job.view, job.viewport, job.margin, job.carry));
+            let (mut pcb, mut scene) = Pcb::rebuilt(&job.snapshot, job.view, job.viewport, job.margin, job.carry);
             pcb.hide_nets(&mut scene, job.hidden_nets);
-            if let Ok(connected) = t("rebuild.wait_connectivity", || connecting.recv()) {
+            if let Ok(connected) = connecting.recv() {
                 pcb.set_ratsnest_rules(&mut scene, job.rules);
-                t("rebuild.connect", || pcb.connect(&mut scene, &job.snapshot, connected));
+                pcb.connect(&mut scene, &job.snapshot, connected);
             }
-            t("rebuild.select", || pcb.select_footprints(&mut scene, &job.snapshot, &job.emphasis.selected));
-            t("rebuild.emphasize", || pcb.emphasize(&mut scene, &job.emphasis.brightened, &job.emphasis.nets));
-            t("rebuild.share_with", || scene.share_with(&job.uploaded));
+            pcb.select_footprints(&mut scene, &job.snapshot, &job.emphasis.selected);
+            pcb.emphasize(&mut scene, &job.emphasis.brightened, &job.emphasis.nets);
+            scene.share_with(&job.uploaded);
             drop(job.uploaded);
             if let Some(stager) = job.stager {
-                t("rebuild.stage", || stager.stage(&mut scene));
+                stager.stage(&mut scene);
             }
             let _ = send.send((pcb, scene));
             if let Some(waker) = waker {

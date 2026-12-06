@@ -28,7 +28,7 @@ pub use color::{HighContrastMode, ItemClass, Opacities, Paint, Palette, RenderSe
 pub use layers::Visibility;
 use layers::is_physical_layer;
 pub use page::BoardPage;
-pub use paint::{board_items, flash_reads_connectivity, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
+pub use paint::{board_item_iter, board_items, flash_reads_connectivity, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
 
 use crate::gerber::Page;
 use crate::scene::{Corners, Emphasis, Encoded, Handle, Insert, LayerId, LayerStyle, Scene, Shape};

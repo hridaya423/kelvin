@@ -8,7 +8,6 @@ mod hit;
 pub mod library;
 pub mod model3d;
 pub mod pcb;
-pub mod pf;
 mod renderer;
 mod scene;
 pub mod sch;

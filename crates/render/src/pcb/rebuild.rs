@@ -28,10 +28,7 @@ fn same_painting(a: &ViewOptions, b: &ViewOptions) -> bool {
         && (&a.net_color_index, &a.selected_footprints, &a.forced_transparency) == (&b.net_color_index, &b.selected_footprints, &b.forced_transparency)
 }
 
-fn ordered_items(board: &Board, painted: &FxHashSet<ItemId>, again: &FxHashMap<ItemId, ItemId>) -> Vec<ItemId> {
-    if !crate::pf::on("order") {
-        return board_items(board).into_iter().filter(|item| painted.contains(item) || again.contains_key(item)).collect();
-    }
+fn ordered_items(painted: &FxHashSet<ItemId>, again: &FxHashMap<ItemId, ItemId>) -> Vec<ItemId> {
     let mut items: Vec<ItemId> = painted.iter().copied().chain(again.keys().copied().filter(|item| !painted.contains(item))).collect();
     items.sort_unstable_by_key(|&item| match item {
         ItemId::Track(i) => (0, 0, 0, i),
@@ -218,20 +215,17 @@ impl Pairing<'_> {
 
 impl BoardScene {
     pub fn patched(mut self, old_board: &Board, board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64, changed: &[Kiid]) -> Result<BoardScene, BoardScene> {
-        use crate::pf::timed as t;
-        let Some(plan) = t("patch.plan", || self.plan(old_board, board, &view, pixels_per_nm, changed)) else { return Err(self) };
-        t("patch.clear_emphasis", || self.scene.clear_emphasis());
+        let Some(plan) = self.plan(old_board, board, &view, pixels_per_nm, changed) else { return Err(self) };
+        self.scene.clear_emphasis();
         let old_items = std::mem::take(&mut self.items);
-        t("patch.released", || {
-            for item in &plan.released {
-                self.drop_shapes(old_items.get(&Owner::of(*item)).map_or(&[][..], |e| &e.handles));
-            }
-        });
+        for item in &plan.released {
+            self.drop_shapes(old_items.get(&Owner::of(*item)).map_or(&[][..], |e| &e.handles));
+        }
         let remap = &plan.remap;
         let kept = |item: &ItemId| !plan.released.contains(item) && !plan.again.contains_key(item);
-        self.items = t("patch.items", || Arc::new(old_items.par_iter().filter(|(item, _)| kept(&item.id())).map(|(item, e)| (Owner::of(remap.of(item.id()).expect("a kept item has a place on the new board")), e.clone())).collect()));
+        self.items = Arc::new(old_items.par_iter().filter(|(item, _)| kept(&item.id())).map(|(item, e)| (Owner::of(remap.of(item.id()).expect("a kept item has a place on the new board")), e.clone())).collect());
         if remap.shifted {
-            t("patch.owners", || Arc::make_mut(&mut self.owners).par_iter_mut().for_each(|owner| *owner = owner.item().and_then(|item| remap.of(item)).map_or(Owner::NONE, Owner::of)));
+            Arc::make_mut(&mut self.owners).par_iter_mut().for_each(|owner| *owner = owner.item().and_then(|item| remap.of(item)).map_or(Owner::NONE, Owner::of));
         }
         self.view = view;
         self.settings = BoardScene::settings_for(&self.view);
@@ -239,36 +233,30 @@ impl BoardScene {
         self.scene.lod_scale = view_scale(pixels_per_nm) as f32;
         self.scene.faint_alpha = self.settings.faint_text_alpha as f32;
         let again: FxHashMap<ItemId, ItemId> = plan.again.iter().map(|(&old, &new)| (new, old)).collect();
-        let order: Vec<ItemId> = t("patch.order", || ordered_items(board, &plan.painted, &again));
-        let painted: Vec<Painted> = t("patch.paint", || order.par_iter().map(|&item| self.painted(board, inputs, item)).collect());
+        let order: Vec<ItemId> = ordered_items(&plan.painted, &again);
+        let painted: Vec<Painted> = order.par_iter().map(|&item| self.painted(board, inputs, item)).collect();
         let mut placed = Vec::new();
-        t("patch.rewrite", || {
-            for (item, painted) in order.into_iter().zip(painted) {
-                match again.get(&item).map(|old| &old_items[&Owner::of(*old)]) {
-                    Some(entry) if self.fits(entry, &painted) => self.rewrite(item, entry, painted),
-                    Some(entry) => {
-                        self.drop_shapes(&entry.handles);
-                        placed.push((item, painted));
-                    }
-                    None => placed.push((item, painted)),
+        for (item, painted) in order.into_iter().zip(painted) {
+            match again.get(&item).map(|old| &old_items[&Owner::of(*old)]) {
+                Some(entry) if self.fits(entry, &painted) => self.rewrite(item, entry, painted),
+                Some(entry) => {
+                    self.drop_shapes(&entry.handles);
+                    placed.push((item, painted));
                 }
+                None => placed.push((item, painted)),
             }
-        });
-        t("patch.commit", || {
-            for (item, painted) in placed {
-                self.commit(item, painted);
-            }
-        });
+        }
+        for (item, painted) in placed {
+            self.commit(item, painted);
+        }
         std::thread::spawn(move || drop(old_items));
-        t("patch.bounds", || self.bounds = self.items.par_iter().filter_map(|(_, e)| e.bounds).reduce_with(|a, b| join_bounds(Some(a), b)));
-        t("patch.page", || self.board_page = BoardPage::of(board, self.view.drawing_sheet.clone(), &self.view.file_name));
-        t("patch.built", || {
-            let kept = std::mem::take(&mut self.built.uuids);
-            let uuids = if crate::pf::on("built") && top_uuid_iter(board).eq(kept.iter().copied()) { kept } else { top_uuids(board) };
-            self.built = Built { view: self.view.clone(), pixels_per_nm, uuids };
-        });
+        self.bounds = self.items.par_iter().filter_map(|(_, e)| e.bounds).reduce_with(|a, b| join_bounds(Some(a), b));
+        self.board_page = BoardPage::of(board, self.view.drawing_sheet.clone(), &self.view.file_name);
+        let kept = std::mem::take(&mut self.built.uuids);
+        let uuids = if top_uuid_iter(board).eq(kept.iter().copied()) { kept } else { top_uuids(board) };
+        self.built = Built { view: self.view.clone(), pixels_per_nm, uuids };
         self.repainted.clear();
-        t("patch.restyle", || self.restyle());
+        self.restyle();
         Ok(self)
     }
 
@@ -324,22 +312,21 @@ impl BoardScene {
         let wanted: FxHashSet<Kiid> = changed.iter().copied().collect();
         let plan = Plan { remap: Remap::default(), released: FxHashSet::default(), painted: FxHashSet::default(), again: FxHashMap::default() };
         let mut pairing = Pairing { wanted: &wanted, found: FxHashSet::default(), plan };
-        let fast = crate::pf::on("pair");
         let tracks = |b: &Board| b.tracks.iter().map(|t| t.uuid()).collect::<Vec<Kiid>>();
         let drawings = |b: &Board| b.drawings.iter().map(|d| d.uuid()).collect::<Vec<Kiid>>();
         let zones = |b: &Board| b.zones.iter().map(|z| z.uuid).collect::<Vec<Kiid>>();
         let points = |b: &Board| b.points.iter().map(|p| p.uuid).collect::<Vec<Kiid>>();
-        if fast && old.tracks.len() == board.tracks.len() && old.tracks.iter().zip(&board.tracks).all(|(a, b)| a.uuid() == b.uuid()) {
+        if old.tracks.len() == board.tracks.len() && old.tracks.iter().zip(&board.tracks).all(|(a, b)| a.uuid() == b.uuid()) {
             pairing.pair_in_place(0, board.tracks.len(), &|j| board.tracks[j].uuid(), ItemId::Track).or_else(|| pairing.pair(0, &tracks(old), &tracks(board), ItemId::Track))?;
         } else {
             pairing.pair(0, &tracks(old), &tracks(board), ItemId::Track)?;
         }
-        if fast && old.drawings.len() == board.drawings.len() && old.drawings.iter().zip(&board.drawings).all(|(a, b)| a.uuid() == b.uuid()) {
+        if old.drawings.len() == board.drawings.len() && old.drawings.iter().zip(&board.drawings).all(|(a, b)| a.uuid() == b.uuid()) {
             pairing.pair_in_place(1, board.drawings.len(), &|j| board.drawings[j].uuid(), ItemId::Drawing).or_else(|| pairing.pair(1, &drawings(old), &drawings(board), ItemId::Drawing))?;
         } else {
             pairing.pair(1, &drawings(old), &drawings(board), ItemId::Drawing)?;
         }
-        if fast && old.zones.len() == board.zones.len() && old.zones.iter().zip(&board.zones).all(|(a, b)| a.uuid == b.uuid) {
+        if old.zones.len() == board.zones.len() && old.zones.iter().zip(&board.zones).all(|(a, b)| a.uuid == b.uuid) {
             pairing.pair_in_place(2, board.zones.len(), &|j| board.zones[j].uuid, ItemId::Zone).or_else(|| pairing.pair(2, &zones(old), &zones(board), ItemId::Zone))?;
         } else {
             pairing.pair(2, &zones(old), &zones(board), ItemId::Zone)?;

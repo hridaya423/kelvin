@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use kelvin_engine::geom::V2;
 use rayon::prelude::*;
 
@@ -133,7 +131,6 @@ const MAX_CELLS_PER_SIDE: i64 = 512;
 const BIG_ITEM_CELLS: i64 = 256;
 const BUILD_BANDS: usize = 64;
 const FRESH_LIMIT: usize = 1 << 14;
-const MAX_EXTRA_RUNS: usize = 8;
 
 pub(crate) type Entry = (u32, u32);
 
@@ -151,20 +148,15 @@ fn band_slices<'a, 'c, T>(mut rest: &'a mut [T], counts: impl Iterator<Item = &'
     out
 }
 
-struct Grid {
-    first_offsets: Vec<u32>,
-    firsts: Vec<u32>,
-    offsets: Vec<u32>,
-    entries: Vec<Entry>,
-}
-
-#[derive(Clone)]
 pub(crate) struct HitIndex {
     origin: [i64; 2],
     cell: i64,
     dims: [i64; 2],
-    grid: Arc<Grid>,
-    extra: Vec<Arc<Vec<(u32, Entry)>>>,
+    first_offsets: Vec<u32>,
+    firsts: Vec<u32>,
+    offsets: Vec<u32>,
+    entries: Vec<Entry>,
+    extra: Vec<Vec<Entry>>,
     big: Vec<(Entry, (V2, V2))>,
     fresh: Vec<(Entry, (V2, V2))>,
     built: usize,
@@ -178,7 +170,7 @@ impl HitIndex {
         let side = ((boxes.len() as f64).sqrt().ceil() as i64).clamp(1, MAX_CELLS_PER_SIDE);
         let cell = (span / side).max(1) + 1;
         let dims = [(i64::from(hi.x) - i64::from(lo.x)) / cell + 1, (i64::from(hi.y) - i64::from(lo.y)) / cell + 1];
-        let mut index = HitIndex { origin: [i64::from(lo.x), i64::from(lo.y)], cell, dims, grid: Arc::new(Grid { first_offsets: Vec::new(), firsts: Vec::new(), offsets: Vec::new(), entries: Vec::new() }), extra: Vec::new(), big: Vec::new(), fresh: Vec::new(), built: boxes.len(), added: 0 };
+        let mut index = HitIndex { origin: [i64::from(lo.x), i64::from(lo.y)], cell, dims, first_offsets: Vec::new(), firsts: Vec::new(), offsets: Vec::new(), entries: Vec::new(), extra: Vec::new(), big: Vec::new(), fresh: Vec::new(), built: boxes.len(), added: 0 };
         let ranges: Vec<([i64; 2], [i64; 2])> = boxes.par_iter().map(|&(_, (lo, hi))| index.range(lo, hi)).collect();
         let big = |(a, b): &([i64; 2], [i64; 2])| (b[0] - a[0] + 1) * (b[1] - a[1] + 1) > BIG_ITEM_CELLS;
         index.big = boxes.iter().zip(&ranges).filter(|(_, r)| big(r)).map(|(&placed, _)| placed).collect();
@@ -241,7 +233,10 @@ impl HitIndex {
                 }
             });
         });
-        index.grid = Arc::new(Grid { first_offsets, firsts, offsets, entries });
+        index.first_offsets = first_offsets;
+        index.firsts = firsts;
+        index.offsets = offsets;
+        index.entries = entries;
         index
     }
 
@@ -264,20 +259,21 @@ impl HitIndex {
         let ranges: Vec<([i64; 2], [i64; 2])> = fresh.iter().map(|&(_, (lo, hi))| self.range(lo, hi)).collect();
         let big = |(a, b): &([i64; 2], [i64; 2])| (b[0] - a[0] + 1) * (b[1] - a[1] + 1) > BIG_ITEM_CELLS;
         self.big.extend(fresh.iter().zip(&ranges).filter(|(_, r)| big(r)).map(|(&placed, _)| placed));
-        let width = self.dims[0];
-        let mut run: Vec<(u32, Entry)> = fresh
-            .iter()
-            .zip(&ranges)
-            .filter(|(_, r)| !big(r))
-            .flat_map(|((entry, _), (a, b))| (a[1]..=b[1]).flat_map(move |y| (a[0]..=b[0]).map(move |x| ((y * width + x) as u32, *entry))))
-            .collect();
-        run.par_sort_unstable_by_key(|&(cell, _)| cell);
-        self.extra.push(Arc::new(run));
-        if self.extra.len() > MAX_EXTRA_RUNS {
-            let mut merged: Vec<(u32, Entry)> = self.extra.iter().flat_map(|run| run.iter().copied()).collect();
-            merged.par_sort_unstable_by_key(|&(cell, _)| cell);
-            self.extra = vec![Arc::new(merged)];
+        let (width, height) = (self.dims[0] as usize, self.dims[1] as usize);
+        let rows_per_band = height.div_ceil(BUILD_BANDS);
+        if self.extra.is_empty() {
+            self.extra = vec![Vec::new(); width * height];
         }
+        self.extra.par_chunks_mut(rows_per_band * width).enumerate().for_each(|(band, cells)| {
+            let (first, last) = (band * rows_per_band, ((band + 1) * rows_per_band).min(height));
+            for ((entry, _), (a, b)) in fresh.iter().zip(&ranges).filter(|(_, r)| !big(r)) {
+                for y in (a[1] as usize).max(first)..(b[1] as usize + 1).min(last) {
+                    for x in a[0] as usize..=b[0] as usize {
+                        cells[(y - first) * width + x].push(*entry);
+                    }
+                }
+            }
+        });
     }
 
     pub(crate) fn admits(&self, (a0, a1): (V2, V2), lo: V2, hi: V2) -> bool {
@@ -297,14 +293,11 @@ impl HitIndex {
         for y in a[1]..=b[1] {
             for x in a[0]..=b[0] {
                 let cell = (y * self.dims[0] + x) as usize;
-                let grid = &*self.grid;
-                out.extend(grid.firsts[grid.first_offsets[cell] as usize..grid.first_offsets[cell + 1] as usize].iter().map(|&packed| (packed & !TRIS, packed & TRIS)));
-                out.extend_from_slice(&grid.entries[grid.offsets[cell] as usize..grid.offsets[cell + 1] as usize]);
-            }
-            let (first, last) = ((y * self.dims[0] + a[0]) as u32, (y * self.dims[0] + b[0]) as u32);
-            for run in &self.extra {
-                let from = run.partition_point(|&(cell, _)| cell < first);
-                out.extend(run[from..].iter().take_while(|&&(cell, _)| cell <= last).map(|&(_, entry)| entry));
+                out.extend(self.firsts[self.first_offsets[cell] as usize..self.first_offsets[cell + 1] as usize].iter().map(|&packed| (packed & !TRIS, packed & TRIS)));
+                out.extend_from_slice(&self.entries[self.offsets[cell] as usize..self.offsets[cell + 1] as usize]);
+                if let Some(more) = self.extra.get(cell) {
+                    out.extend_from_slice(more);
+                }
             }
         }
         out.sort_unstable();

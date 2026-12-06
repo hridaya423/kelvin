@@ -293,19 +293,23 @@ pub enum ItemId {
 }
 
 pub fn board_items(board: &Board) -> Vec<ItemId> {
-    let mut items = Vec::new();
-    items.extend((0..board.tracks.len()).map(ItemId::Track));
-    items.extend((0..board.drawings.len()).map(ItemId::Drawing));
-    items.extend((0..board.zones.len()).map(ItemId::Zone));
-    items.extend((0..board.points.len()).map(ItemId::Point));
-    for (f, fp) in board.footprints.iter().enumerate() {
-        items.push(ItemId::Footprint(f));
-        items.extend((0..fp.pads.len()).map(|i| ItemId::FpPad(f, i)));
-        items.extend((0..fp.drawings.len()).map(|i| ItemId::FpDrawing(f, i)));
-        items.extend((0..fp.fields.len()).map(|i| ItemId::FpField(f, i)));
-        items.extend((0..fp.zones.len()).map(|i| ItemId::FpZone(f, i)));
-        items.extend((0..fp.points.len()).map(|i| ItemId::FpPoint(f, i)));
-    }
-    items.push(ItemId::BoardOutline);
-    items
+    board_item_iter(board).collect()
+}
+
+pub fn board_item_iter(board: &Board) -> impl Iterator<Item = ItemId> + '_ {
+    let footprints = board.footprints.iter().enumerate().flat_map(|(f, fp)| {
+        std::iter::once(ItemId::Footprint(f))
+            .chain((0..fp.pads.len()).map(move |i| ItemId::FpPad(f, i)))
+            .chain((0..fp.drawings.len()).map(move |i| ItemId::FpDrawing(f, i)))
+            .chain((0..fp.fields.len()).map(move |i| ItemId::FpField(f, i)))
+            .chain((0..fp.zones.len()).map(move |i| ItemId::FpZone(f, i)))
+            .chain((0..fp.points.len()).map(move |i| ItemId::FpPoint(f, i)))
+    });
+    (0..board.tracks.len())
+        .map(ItemId::Track)
+        .chain((0..board.drawings.len()).map(ItemId::Drawing))
+        .chain((0..board.zones.len()).map(ItemId::Zone))
+        .chain((0..board.points.len()).map(ItemId::Point))
+        .chain(footprints)
+        .chain(std::iter::once(ItemId::BoardOutline))
 }

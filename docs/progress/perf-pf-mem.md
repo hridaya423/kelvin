@@ -158,3 +158,17 @@ Scale 1 against scale 2 on jetson: 1,230 against 1,741 MB. A window at scale 2 n
 | `pf-open`, `pf-edit` | `crates/render/src/pcb/mod.rs` (`paint_runs`, `commit_all`, `insert_runs`), `scene.rs::insert_all`, `encode.rs` | The open's peak: runs of `Painted` (`PaintedPrim` + `Encoded`) for the whole board, then `Vec<Insert>` for all 2.87 million prims, then the pools; freed afterwards, 216 to 236 MB stay committed. This lane only made `insert_runs` free each run's `PaintedPrim` list as it goes (see its commit); the real fix is to paint and insert in chunks with exact pool sizes, and to give `Insert` f32 `lod`/`fade` (40 B to 24 B). | peak 905 MB against 580 at rest |
 | `pf-open` | `Engine::open_early` (`crates/engine/src/core/mod.rs:903`) | An 81 MB `Vec` collected from a `HashMap` that is alive at rest in one of four runs; the courtyard session (22 MB) and the snap index (39 MB) are prepared there at open. | 81 + 22 + 39 |
 | p014 | `crates/render/src/renderer/` | `kelvin cull list` 13.2, `look ids` 10.1, `image` 7.9, `rest list` 3.4, `board` 39.8 (two RGBA8 targets at scale 2), `offscreen` 20.6, Rune `kept instances` 32.5, `kept regions` 20.6, `isolated group` 25.4. | 174 at scale 2 |
+
+## Job 2, step 3: the board scene frees each run's painted prims while it builds the inserts (commit `bc92ceb29`, `render/src/pcb/mod.rs`, outside this lane's list: `insert_runs` and `commit_all`)
+
+Two probe runs (`cut7`, `cut8`), jetson, scale 2, same program with the one change:
+
+| Reading | cut6 (before) | cut7 | cut8 |
+| --- | ---: | ---: | ---: |
+| Live heap peak MB | 904.4 | 811.6 | 807.4 |
+| Peak working set MB | 2,035.3 | 1,955.1 | 1,954.1 |
+| Working set at rest MB | 1,753.1 | 1,738.3 | 1,704.1 |
+| Heap slack MB (committed - allocated) | 235.6 | 223.7 | 221.0 |
+| Live heap at rest MB | 580.5 | 579.2 | 579.0 |
+
+Peak -93 to -97 MB, slack -12 to -15 MB, rest unchanged on the heap (the working set at rest varies by 15 to 35 MB between identical runs). Tests: `cargo test -p kelvin-render --lib` 130 passed, 4 ignored; app `board_rebuild_tests` 12 passed. The rest of the peak is `Painted.encoded` (GpuPrim) + `Vec<Insert>` + the pools filled at the same time; removing those needs the streaming open of `render.md` finding 2 (design in `docs/plans/compact-board-model.md`).

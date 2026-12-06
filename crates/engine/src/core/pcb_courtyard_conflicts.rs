@@ -84,14 +84,6 @@ fn rules_stamp(path: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|meta| meta.modified()).ok()
 }
 
-pub(super) fn prepare(cache: &CourtyardCache, revision: u64, source: &Board, file: Option<&ProjectFile>, rules_path: &std::path::Path) {
-    let mut guard = cache.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if guard.as_ref().is_some_and(|cached| cached.revision >= revision) {
-        return;
-    }
-    *guard = Some(fresh(revision, source, file, rules_path));
-}
-
 fn fresh(revision: u64, source: &Board, file: Option<&ProjectFile>, rules_path: &std::path::Path) -> Cached {
     let zones: Vec<Zone> = source.zones.iter().map(|zone| Zone { fills: Default::default(), ..zone.clone() }).collect();
     let board = Board { tracks: Default::default(), zones: zones.into(), markers: Vec::new(), zone_triangulations: Default::default(), ..source.clone() };

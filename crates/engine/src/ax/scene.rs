@@ -271,10 +271,15 @@ impl Scene {
         };
         let examine = |expr: &ExprBoard, checker: &DrcEngine| {
             let propagated = expr.board;
+            let clearing = phase("plan: clearances");
             let whole = max_clearances(checker, expr);
             let margin = reach_needed(checker, expr, whole.clearance).max(board_reach(propagated));
+            drop(clearing);
+            let naming = phase("plan: named");
             let named = reach.named(propagated);
             let own = stash.borrow_mut().take().unwrap_or_else(|| renetted(&prepared, propagated));
+            drop(naming);
+            let _members = phase("plan: members");
             let dirty: Vec<Box2I> = changes.iter().flat_map(|change| &change.boxes).chain(base.renetted.iter().chain(&own).map(|(_, bbox)| bbox)).map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect();
             let members = Region::of_boxes(dirty.clone()).members(propagated, &named, names, margin.saturating_add(EXACT_REACH));
             let region = Arc::new(members.uuids(propagated));

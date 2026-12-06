@@ -269,3 +269,16 @@ Saving: per parked jetson tab about 700 MB heap and 150 MB of GPU buffers. Not p
 - The headless readback buffers (79 MB at scale 2, 20 MB at scale 1) are in every headless reading of this campaign and in the user's 1,857 MB figure; a window has none. Both numbers are given where it matters.
 - The Mac's 2,411 MB (1,031 MB graphics) could not be re-measured (the MacBook has 14 GB free disk, below the build floor); the PC ledger is the one this plan is built on. Metal's graphics figure holds the same coverage array and buffers, so steps 2, 5, 7 and 10 apply to it unchanged.
 
+
+## Call-site counts (measured by grep on 2026-12-06, branch tip of pf-mem)
+
+| Access | Lines | Files |
+| --- | ---: | ---: |
+| `.drawings` | 848 | 281 |
+| `.pads` | 1,090 | 357 |
+| `.number` | 583 | 256 |
+| `fpid` | 333 | 125 |
+| `.uuid` | 3,317 | 643 |
+| `Kiid` | 3,638 | 646 |
+
+A shared footprint template changes the meaning of `.drawings` and `.pads` (children stored in the footprint frame, read through the instance transform): 1,938 lines in about 500 files, which is the collision surface of the six engine lanes. Interned strings change `.number` and `fpid` readers only where they compare or print: 916 lines in about 330 files, mostly through `Deref<Target = str>` with no edit at the call site. A UUID table changes `Kiid` in 3,638 lines and saves nothing inside the model (a `Kiid` is 16 B in the struct, a table index is 4 B only if the model moves to an arena; the saving already taken was in the lookup maps).

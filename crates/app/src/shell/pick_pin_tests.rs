@@ -17,8 +17,12 @@ const BOARDS: [(&str, &str, usize, u64); 3] = [
 ];
 
 fn opened(project: &str) -> State {
+    opened_from("pick-pin", project)
+}
+
+fn opened_from(owner: &str, project: &str) -> State {
     let mut s = State::blank();
-    s.install(open::open(Path::new(crate::test_ref::demo_for("pick-pin", project)), s.look(), None).unwrap());
+    s.install(open::open(Path::new(crate::test_ref::demo_for(owner, project)), s.look(), None).unwrap());
     s.set_view(View::Board);
     while s.connecting.is_some() {
         s.take_connected();
@@ -139,7 +143,7 @@ fn the_footprint_of_a_selection_is_the_one_that_v02_found_also_where_an_id_is_sh
     let (at, _) = uuid_after(segment);
     let shared = format!("{}{}{}", &text[..at], pad_uuid, &text[at + 36..]);
     std::fs::write(&file, shared).unwrap();
-    let s = opened(BOARDS[0].1);
+    let s = opened_from("pick-share", BOARDS[0].1);
     let (_, shared_ids) = same_owner_as_v02(&s);
     assert!(shared_ids >= 1, "the board holds an id of a track and of a pad");
 }

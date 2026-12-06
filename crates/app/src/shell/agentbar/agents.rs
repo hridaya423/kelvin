@@ -7,7 +7,7 @@ use kelvin_cli::attach::TOKEN_VAR;
 use serde::Deserialize;
 use serde_json::json;
 
-pub const BRIEF: &str = "You work inside Kelvin, a PCB editor, on the design the user has open. Reach it only through the kelvin tools. Name parts U1, pads U1.3, nets +3V3, layers F.Cu; lengths are mm. Each edit call becomes one proposal that the user sees on the canvas and accepts or rejects; the call returns when they decide. Answer in two or three plain sentences.";
+pub const BRIEF: &str = "You work inside Kelvin, a PCB editor, on the design the user has open. Reach it only through the kelvin tools. Name parts U1, pads U1.3, nets +3V3, layers F.Cu. The summary, check and render tools and kelvin.find use mm. edit and kelvin.apply take whole nanometres or a length with its unit such as 1.5mm; in execute, mm(1.5) writes nanometres, and toMm(x) turns the nanometres that reads such as kelvin.footprints give into mm. An edit, execute or plugin call that changes the design becomes one proposal that the user sees on the canvas and accepts or rejects; the call returns when they decide. Answer in two or three plain sentences.";
 
 const SESSION_ID_MAX: usize = 128;
 const PASSED_ENV: [&str; 19] = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "TZ", "TMPDIR", "USERPROFILE", "USERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "SystemRoot", "SystemDrive", "TEMP", "TMP", "PATHEXT", "ComSpec"];

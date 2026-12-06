@@ -69,12 +69,16 @@ pub fn get<T: Any + Send + Sync>(key: Digest) -> Option<Arc<T>> {
 }
 
 pub fn put<T: Any + Send + Sync>(key: Digest, value: T, bytes: usize, cost: Duration) {
+    put_arc(key, Arc::new(value), bytes, cost);
+}
+
+pub fn put_arc<T: Any + Send + Sync>(key: Digest, value: Arc<T>, bytes: usize, cost: Duration) {
     with_store(|store| {
         if store.map.contains_key(&key) {
             return;
         }
         store.bytes += bytes;
-        store.map.insert(key, Entry { value: Arc::new(value), bytes, nanos: cost.as_nanos() as u64 });
+        store.map.insert(key, Entry { value, bytes, nanos: cost.as_nanos() as u64 });
         while store.bytes > BUDGET_BYTES {
             let cheapest = store.map.iter().min_by(|a, b| (a.1.nanos as u128 * b.1.bytes.max(1) as u128).cmp(&(b.1.nanos as u128 * a.1.bytes.max(1) as u128)).then_with(|| a.0.cmp(b.0))).map(|(key, _)| *key);
             let Some(cheapest) = cheapest else { break };

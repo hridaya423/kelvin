@@ -449,6 +449,8 @@ impl BoardIndex {
 }
 
 fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData, parts: &RuleParts, state: &mut FillState, to_fill: &[FillKey]) -> Option<Vec<(FillKey, FillCaches)>> {
+    let mut stages = Stages::new();
+    stages.next("dag_setup");
     let zones = zone_infos(board);
     let order = fill_order(&zones, to_fill);
     let index: HashMap<FillKey, usize> = order.iter().enumerate().map(|(i, &key)| (key, i)).collect();
@@ -470,8 +472,11 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
     seeds.sort_by_key(|&i| std::cmp::Reverse(zones[order[i].0].bbox.area()));
     let live = LiveFills { index, slots: (0..order.len()).map(|_| OnceLock::new()).collect() };
     let caches: Vec<Mutex<FillCaches>> = (0..order.len()).map(|_| Mutex::default()).collect();
+    stages.next("worker");
     let worker = Worker::new(board, rules, connectivity, parts);
+    stages.next("board_index");
     let index = BoardIndex::new(board, &worker);
+    stages.next("jobs");
     let pass_context = op_trace::context();
     let work = |i: usize| {
         if cancelled(rules) {
@@ -738,67 +743,75 @@ fn set_conditional_flashing(board: &mut Board, board_cu: Lset, max_error: i32) {
         found
     };
 
-    let mut via_overrides: Vec<(usize, Vec<(PcbLayerId, ZoneLayerOverride)>)> = Vec::new();
-    for (t, track) in board.tracks.iter().enumerate() {
-        let BoardTrack::Via(via) = track else { continue };
-        if !via.padstack.remove_unconnected() {
-            via_overrides.push((t, Vec::new()));
-            continue;
-        }
-        let bbox = via.bounding_box();
-        let center = via.pos;
-        let hole_radius = via.drill_value(&board.legacy, board.net_name(via.net)) / 2 + 1;
-        let test = |outline: &ShapePolySet| outline.contains(center, -1, hole_radius, false);
-        let mut overrides = Vec::new();
-        for layer in via.board_layer_set(board).and(board_cu).seq() {
-            if !via.conditionally_flashed(layer) {
-                continue;
+    let shared: &Board = &*board;
+    let via_overrides: Vec<(usize, Vec<(PcbLayerId, ZoneLayerOverride)>)> = shared
+        .tracks
+        .par_iter()
+        .enumerate()
+        .filter_map(|(t, track)| {
+            let BoardTrack::Via(via) = track else { return None };
+            if !via.padstack.remove_unconnected() {
+                return Some((t, Vec::new()));
             }
-            let value = if in_pour_keepout(board, &bbox, layer, center) {
-                ZoneLayerOverride::ForceNoZoneConnection
-            } else {
-                let drill = &via.padstack.drill;
-                let start_end_only = via.padstack.unconnected_layer_mode == super::padstack::UnconnectedLayerMode::StartEndOnly;
-                match highest_priority_zone(board, &bbox, layer, via.net, &test) {
-                    Some(z) if board.zones[z].net == via.net && (!start_end_only || layer == drill.start || layer == drill.end) => {
-                        ZoneLayerOverride::ForceFlashed
-                    }
-                    _ => ZoneLayerOverride::ForceNoZoneConnection,
-                }
-            };
-            overrides.push((layer, value));
-        }
-        via_overrides.push((t, overrides));
-    }
-
-    let mut pad_overrides: Vec<(usize, usize, Vec<(PcbLayerId, ZoneLayerOverride)>)> = Vec::new();
-    for (f, fp) in board.footprints.iter().enumerate() {
-        for (p, pad) in fp.pads.iter().enumerate() {
-            if !pad.padstack.remove_unconnected() {
-                pad_overrides.push((f, p, Vec::new()));
-                continue;
-            }
-            let bbox = pad.build_effective_shapes(max_error).bbox;
-            let center = pad.pos;
-            let test = |outline: &ShapePolySet| outline.contains(center, -1, 0, false);
+            let bbox = via.bounding_box();
+            let center = via.pos;
+            let hole_radius = via.drill_value(&shared.legacy, shared.net_name(via.net)) / 2 + 1;
+            let test = |outline: &ShapePolySet| outline.contains(center, -1, hole_radius, false);
             let mut overrides = Vec::new();
-            for layer in pad.padstack.layer_set.and(board_cu).seq() {
-                if !pad.conditionally_flashed(layer) {
+            for layer in via.board_layer_set(shared).and(board_cu).seq() {
+                if !via.conditionally_flashed(layer) {
                     continue;
                 }
-                let value = if in_pour_keepout(board, &bbox, layer, center) {
+                let value = if in_pour_keepout(shared, &bbox, layer, center) {
                     ZoneLayerOverride::ForceNoZoneConnection
                 } else {
-                    match highest_priority_zone(board, &bbox, layer, pad.net, &test) {
-                        Some(z) if board.zones[z].net == pad.net => ZoneLayerOverride::ForceFlashed,
+                    let drill = &via.padstack.drill;
+                    let start_end_only = via.padstack.unconnected_layer_mode == super::padstack::UnconnectedLayerMode::StartEndOnly;
+                    match highest_priority_zone(shared, &bbox, layer, via.net, &test) {
+                        Some(z) if shared.zones[z].net == via.net && (!start_end_only || layer == drill.start || layer == drill.end) => {
+                            ZoneLayerOverride::ForceFlashed
+                        }
                         _ => ZoneLayerOverride::ForceNoZoneConnection,
                     }
                 };
                 overrides.push((layer, value));
             }
-            pad_overrides.push((f, p, overrides));
-        }
-    }
+            Some((t, overrides))
+        })
+        .collect();
+
+    let pad_overrides: Vec<(usize, usize, Vec<(PcbLayerId, ZoneLayerOverride)>)> = shared
+        .footprints
+        .par_iter()
+        .enumerate()
+        .flat_map_iter(|(f, fp)| {
+            let (in_pour_keepout, highest_priority_zone) = (&in_pour_keepout, &highest_priority_zone);
+            fp.pads.iter().enumerate().map(move |(p, pad)| {
+                if !pad.padstack.remove_unconnected() {
+                    return (f, p, Vec::new());
+                }
+                let bbox = pad.build_effective_shapes(max_error).bbox;
+                let center = pad.pos;
+                let test = |outline: &ShapePolySet| outline.contains(center, -1, 0, false);
+                let mut overrides = Vec::new();
+                for layer in pad.padstack.layer_set.and(board_cu).seq() {
+                    if !pad.conditionally_flashed(layer) {
+                        continue;
+                    }
+                    let value = if in_pour_keepout(shared, &bbox, layer, center) {
+                        ZoneLayerOverride::ForceNoZoneConnection
+                    } else {
+                        match highest_priority_zone(shared, &bbox, layer, pad.net, &test) {
+                            Some(z) if shared.zones[z].net == pad.net => ZoneLayerOverride::ForceFlashed,
+                            _ => ZoneLayerOverride::ForceNoZoneConnection,
+                        }
+                    };
+                    overrides.push((layer, value));
+                }
+                (f, p, overrides)
+            })
+        })
+        .collect();
 
     for (t, overrides) in via_overrides {
         let BoardTrack::Via(via) = &mut board.tracks[t] else { unreachable!() };
@@ -814,18 +827,39 @@ fn set_conditional_flashing(board: &mut Board, board_cu: Lset, max_error: i32) {
 
 fn reevaluate_flashing(board: &mut Board, board_cu: Lset) {
     let jobs: Vec<(&Zone, PcbLayerId)> = board.zones.iter().filter(|zone| !zone.is_rule_area).flat_map(|zone| zone.layers.seq().into_iter().map(move |layer| (zone, layer))).collect();
-    let indexes: Vec<Option<PolyContainmentIndex>> = jobs
+    let indexes: Vec<Option<Arc<PolyContainmentIndex>>> = jobs
         .par_iter()
         .map(|&(zone, layer)| {
+            let outlines = zone.fills.get(&layer).map_or(&[][..], |fill| &fill.outlines[..]);
+            let vertices: usize = outlines.iter().map(|outline| outline.points.len()).sum();
+            let key = memo::worth_keeping(vertices as i32).then(|| {
+                let mut hasher = memo::Hasher::new(8);
+                hasher.word(outlines.len() as u64);
+                for outline in outlines {
+                    hasher.word(outline.points.len() as u64).flag(outline.closed);
+                    for point in &outline.points {
+                        hasher.word((point.x as u32 as u64) | ((point.y as u32 as u64) << 32));
+                    }
+                }
+                hasher.finish()
+            });
+            if let Some(index) = key.and_then(crate::geom::memo::get::<PolyContainmentIndex>) {
+                return Some(index);
+            }
+            let started = std::time::Instant::now();
             let fill = zone.fill_poly_set(layer);
             (!fill.is_empty()).then(|| {
                 let mut index = PolyContainmentIndex::default();
                 index.build(&fill);
+                let index = Arc::new(index);
+                if let Some(key) = key {
+                    crate::geom::memo::put_arc(key, index.clone(), vertices * 40, started.elapsed());
+                }
                 index
             })
         })
         .collect();
-    let mut filled: HashMap<(i32, PcbLayerId), Vec<(Box2I, PolyContainmentIndex)>> = HashMap::new();
+    let mut filled: HashMap<(i32, PcbLayerId), Vec<(Box2I, Arc<PolyContainmentIndex>)>> = HashMap::new();
     for ((zone, layer), index) in jobs.into_iter().zip(indexes) {
         if let Some(index) = index {
             filled.entry((zone.net, layer)).or_default().push((zone_bbox(zone), index));

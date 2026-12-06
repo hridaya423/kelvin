@@ -173,7 +173,7 @@ impl ShapePolySet {
         self.failed_hash_valid = false;
         let mut triangulated_polys = Vec::new();
         if partition {
-            for ii in 0..self.outline_count() {
+            let outline = |ii: i32| {
                 let mut flattened = ShapePolySet::from_outline(self.coutline(ii));
                 for jj in 0..self.hole_count(ii) {
                     flattened.add_hole(self.chole(ii, jj), -1);
@@ -186,7 +186,21 @@ impl ShapePolySet {
                     flattened.simplify();
                 }
                 let mut partitions = partition_poly_into_regular_cell_grid(&flattened, 10_000_000);
-                if triangulate_cells(&mut partitions, ii, &mut triangulated_polys, threads) {
+                let mut local = Vec::new();
+                let valid = triangulate_cells(&mut partitions, ii, &mut local, threads);
+                (local, valid)
+            };
+            let count = self.outline_count();
+            let results: Vec<(Vec<TriangulatedPolygon>, bool)> = match threads {
+                Threads::Pool if count > 1 => (0..count).into_par_iter().map(outline).collect(),
+                _ => (0..count).map(outline).collect(),
+            };
+            for (local, valid) in results {
+                if !local.is_empty() && triangulated_polys.last().is_some_and(|t: &TriangulatedPolygon| t.get_triangle_count() == 0) {
+                    triangulated_polys.pop();
+                }
+                triangulated_polys.extend(local);
+                if valid {
                     self.triangulation_valid = true;
                 }
             }

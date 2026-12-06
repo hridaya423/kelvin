@@ -323,3 +323,19 @@ Units first: the report's "MB" is 10^6 bytes in the byte arithmetic (2,874,154 x
 | `Scene` floor 7 to 8 MB of metadata | confirmed as the floor of the design | not reachable on a board of 330,081 footprint shapes before phase 1b |
 
 The split of the work stands as the orchestrator wrote it: pf-edit coalesces the handles and builds the slabs; this lane joins at step 5 (narrow pick, end of the CPU copy) and owns 6c. A design note for 6c is below; nothing of the slab or the coalescing is started here.
+
+## Round 3, item 4: an MCP session on jetson (Mac, `kelvin mcp`, perf profile with `mem-probe`, light reports per step)
+
+Machine: the MacBook (loaded by other lanes), `tools/mem/mcp_session.py`. Live heap is the exact counter; resident is `ps rss`.
+
+| Step | Live heap | Peak heap | Resident | Time |
+| --- | ---: | ---: | ---: | ---: |
+| started (the project loads in the background at start) | 605.9 MB | 637.7 MB | 966 MB | |
+| after `open` | 713.3 MB | 1,038.9 MB | 1,227 MB | 14.1 s |
+| after `check` (whole board DRC) | 995.3 MB | 1,457.4 MB | 1,859 MB | 46.9 s |
+| after `edit` (move C276) | 1,158.6 MB | 1,457.4 MB | 1,738 MB | 0.7 s |
+| after `save` | 1,012.0 MB | 1,457.4 MB | 1,793 MB | 27.3 s |
+
+Finding: nothing of the painter, the render scene or the pick tables is alive (stacks containing `kelvin_render`, `pick`, `snap`, `hit`: 0.0 MB). What is alive after a check is the DRC scene that `prepare_check` builds in the background after every open and every edit (`ax::scene`, held by `Engine::ax_cache`): `RunCaches` (silk text shapes about 190 MB scaled, zone R-trees about 45 to 120 MB, zone segments 22 MB), a second `Board` handle, the connectivity data carried to the next scene, and, right after an edit, the old and the new scene together (1,159 MB).
+
+Cut tried (this commit): `RunCaches::clear()` after the session has been idle for 30 s (`ax::scene::release_when_idle`, a thread that holds a `Weak` of the slots and checks every 5 s). The caches are keyed by content and rebuilt lazily for the region that the next check reads, so the next check is correct; test `the_shape_caches_of_a_scene_are_released_when_the_session_is_idle_and_the_next_check_agrees`.

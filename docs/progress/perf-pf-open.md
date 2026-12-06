@@ -49,3 +49,32 @@ App open of jetson (`kelvin-app <pro> --snap --first-pixels`, base binary): proc
 | `ed1cebbf3`, `61f93325d` | trace marks and `board-dark` scene | baseline PNGs |
 | next | `Inputs::from_connectivity`: marks only for items that read them (`flash_reads_connectivity`); pin test `the_unconnected_marks_are_the_old_marks_of_the_items_that_read_them` | scene digest equal; 2.0 ms |
 | next | renderers of the open thread made in parallel | trace marks `gpu thread:` |
+
+## Open timeline on the C: drive (the earlier 3.5 to 3.9 s before `open_on` were disk waits)
+
+The runs above on `D:` (hard disk, with other lanes linking beside) showed seconds between the marks. The same binary with exe, board copy and outputs on `C:` (NVMe), `--realtime --fps 60 --frames 150` (the window path, headless), jetson, two runs, marks in ms after `main`, CPU in process CPU ms:
+
+| Step | run 1 | run 2 |
+| --- | ---: | ---: |
+| `open_on` starts | 63 | 73 |
+| empty shell first frame | 208 | 172 |
+| GPU device and parts received (`kelvin-open-gpu`) | 255 | 223 |
+| `load_board` start, read done (85 MB) | 123, 182 | 171, 269 |
+| parsed | 328 | 426 |
+| scene start, connectivity start | 366 | 457 |
+| scene painted, commit end, restyled, built | 634, 849, 887, 939 | 698, 874, 886, 937 |
+| connectivity built, engine open done | 727, 809 | 759, 804 |
+| open_on: connected, then upload (wait for renderer to uploaded) | 1003, 1022 to 1177 | 965, 974 to 1108 |
+| `open_on` done, first full frame | 1196, 1277 | 1119, 1181 |
+
+CPU at the marks (run 1): 0.1 s before the parse, 1.7 s after it, 7.1 s when the engine open is done, 9.1 s after the upload. The upload of the board (`Renderer::sync`, 134 to 155 ms) costs 1.05 s of CPU: that is `renderer/upload.rs` (per layer `scan_layer`, `chunks.write`, `lean.sort`), not this lane's file. In the headless `--snap` mode the upload takes 17 ms (no real device), so only the realtime mode shows it.
+
+So what stands before `open_on` is 63 to 73 ms (runtime, settings, Rune); the GPU device arrives at 223 to 255 ms, beside the parse, and is not on the critical path. The 3.5 s were I/O waits of the exe, the board copy and the shader cache on the hard disk under other lanes' builds.
+
+## Allocator experiment (not adopted)
+
+`mimalloc` as the global allocator of `kelvin-app` (feature build, jetson `--snap --first-pixels`, same machine, interleaved): process CPU between the start of the connectivity build and the end of its algorithm (scene beside it) 3.9 s with the system allocator, 2.8 s with mimalloc (-27 %); `open_on` done 0.93 to 1.02 s against 0.75 to 0.79 s. Peak working set 1,336 to 1,378 MB with the system allocator, 1,578 to 2,025 MB with mimalloc (`MIMALLOC_PURGE_DELAY=0` does not lower it: 1,581 to 1,596 MB). The memory target (600 MB) is worth more than 150 ms: not adopted, removed again. For lane pf-mem: allocation contention is a real cost of the parallel phases (a custom arena for the scene build or fewer small allocations would give part of it without the resident growth).
+
+## Chunked read (not adopted)
+
+`read_exact_at` on 8 MB chunks in parallel for the 85 MB board: read 59 to 65 ms against 72 ms serial (marks), 280 ms of CPU; no gain worth keeping, removed. `mmap` would need `unsafe` and a new direct dependency (`memmap2` is only transitive).

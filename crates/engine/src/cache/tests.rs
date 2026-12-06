@@ -12,11 +12,19 @@ use crate::pcb::connectivity::algo::cache_zone_triangulations_with;
 
 static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-fn scratch(name: &str) -> PathBuf {
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn scratch(name: &str) -> (Cache, Scratch) {
     let dir = std::env::temp_dir().join(format!("kelvin-cache-tests-{}-{name}-{}", std::process::id(), COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("the scratch folder is made");
-    dir
+    (Cache::at(&dir), Scratch(dir))
 }
 
 fn key_of(seed: u64) -> Key {
@@ -55,7 +63,7 @@ fn payload_of_two_fills() -> (Vec<u8>, Vec<Arc<ShapePolySet>>) {
 
 #[test]
 fn an_entry_that_was_put_is_got_back_and_an_absent_one_says_so() {
-    let cache = Cache::at(scratch("round"));
+    let (cache, _scratch) = scratch("round");
     let key = key_of(1);
     assert_eq!(cache.get(Kind::ZoneTriangulation, &key).err(), Some(CacheError::Absent));
     cache.put(Kind::ZoneTriangulation, &key, b"payload bytes");
@@ -64,7 +72,7 @@ fn an_entry_that_was_put_is_got_back_and_an_absent_one_says_so() {
 
 #[test]
 fn an_entry_cut_at_every_length_and_flipped_at_every_place_is_refused_without_a_panic() {
-    let cache = Cache::at(scratch("damage"));
+    let (cache, _scratch) = scratch("damage");
     let key = key_of(2);
     let payload: Vec<u8> = (0..300u32).map(|n| (n * 7) as u8).collect();
     cache.put(Kind::ZoneTriangulation, &key, &payload);
@@ -88,7 +96,7 @@ fn an_entry_cut_at_every_length_and_flipped_at_every_place_is_refused_without_a_
 
 #[test]
 fn a_damaged_entry_is_removed_so_that_the_next_run_rewrites_it() {
-    let cache = Cache::at(scratch("removed"));
+    let (cache, _scratch) = scratch("removed");
     let key = key_of(3);
     cache.put(Kind::ZoneTriangulation, &key, b"abc");
     let path = entry_file(&cache, &key);
@@ -99,7 +107,7 @@ fn a_damaged_entry_is_removed_so_that_the_next_run_rewrites_it() {
 
 #[test]
 fn a_file_with_a_valid_header_and_checksum_under_the_name_of_another_key_is_refused() {
-    let cache = Cache::at(scratch("name"));
+    let (cache, _scratch) = scratch("name");
     let (first, second) = (key_of(4), key_of(5));
     let (payload, _) = payload_of_two_fills();
     cache.put(Kind::ZoneTriangulation, &first, &payload);
@@ -226,7 +234,7 @@ fn a_claimed_count_larger_than_the_file_allocates_nothing() {
 
 #[test]
 fn two_writers_of_the_same_key_leave_one_good_entry_and_no_temporary_file() {
-    let cache = Cache::at(scratch("race"));
+    let (cache, _scratch) = scratch("race");
     let key = key_of(6);
     let (payload, _) = payload_of_two_fills();
     std::thread::scope(|scope| {
@@ -247,7 +255,7 @@ fn two_writers_of_the_same_key_leave_one_good_entry_and_no_temporary_file() {
 
 #[test]
 fn a_write_onto_an_entry_that_another_process_holds_open_fails_quietly_and_leaves_no_temporary_file() {
-    let cache = Cache::at(scratch("held"));
+    let (cache, _scratch) = scratch("held");
     let key = key_of(7);
     cache.put(Kind::ZoneTriangulation, &key, b"first");
     let held = std::fs::File::open(entry_file(&cache, &key)).expect("the entry is held open");
@@ -260,7 +268,7 @@ fn a_write_onto_an_entry_that_another_process_holds_open_fails_quietly_and_leave
 
 #[test]
 fn the_sweep_removes_the_oldest_entries_down_to_four_fifths_of_the_bound_and_old_temporary_files() {
-    let cache = Cache::at(scratch("sweep"));
+    let (cache, _scratch) = scratch("sweep");
     let payload = vec![7u8; 1000];
     let size = (super::HEADER_BYTES + payload.len() + super::TRAILER_BYTES) as u64;
     let keys: Vec<Key> = (10..20).map(key_of).collect();
@@ -307,7 +315,7 @@ fn board_digest(board: &crate::pcb::board::Board) -> Vec<String> {
 
 #[test]
 fn a_warm_open_installs_the_same_triangulations_as_a_cold_open_on_every_corpus_board_with_zones() {
-    let cache = Cache::at(scratch("corpus"));
+    let (cache, _scratch) = scratch("corpus");
     let mut with_zones = 0;
     for path in corpus_boards() {
         let text = String::from_utf8_lossy(&std::fs::read(&path).expect("the board is read")).into_owned();

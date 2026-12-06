@@ -20,6 +20,9 @@ pub fn run(run: &mut DrcRun) -> bool {
             return;
         }
         let item = ItemId::Track(index);
+        if !run.engine.examines_item(item.uuid(run.board.board)) {
+            return;
+        }
         let ItemRef::Track(track) = item.view(run.board.board) else { return };
         let actual = track.width;
         let p0 = if track.mid.is_some() { track.start } else { (track.start + track.end) / 2.0 };

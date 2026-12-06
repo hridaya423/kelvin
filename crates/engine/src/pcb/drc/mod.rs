@@ -61,6 +61,8 @@ mod tests;
 #[cfg(test)]
 mod tests_clearance;
 #[cfg(test)]
+mod tests_maintained;
+#[cfg(test)]
 mod tests_misc;
 #[cfg(test)]
 mod tests_zone_filler;

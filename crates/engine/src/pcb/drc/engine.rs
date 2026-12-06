@@ -117,6 +117,8 @@ pub struct DrcEngine {
     board_max_clearances: Option<super::cache::MaxClearances>,
     examined_tracks: Option<Arc<HashSet<Kiid>>>,
     examined_nets: Option<Arc<HashSet<i32>>>,
+    examined_items: Option<Arc<HashSet<Kiid>>>,
+    skipped_providers: Vec<&'static str>,
 }
 
 impl DrcEngine {
@@ -154,6 +156,8 @@ impl DrcEngine {
             board_max_clearances: None,
             examined_tracks: None,
             examined_nets: None,
+            examined_items: None,
+            skipped_providers: Vec::new(),
         };
         engine.load_implicit_rules(board);
         let loaded = rules.map_or(Ok(()), |text| engine.load_rules(text, source)).and_then(|()| engine.compile_rules());
@@ -466,6 +470,22 @@ impl DrcEngine {
 
     pub fn examine_only_nets(&mut self, nets: Arc<HashSet<i32>>) {
         self.examined_nets = Some(nets);
+    }
+
+    pub fn examine_items(&mut self, items: Arc<HashSet<Kiid>>) {
+        self.examined_items = Some(items);
+    }
+
+    pub fn skip_providers(&mut self, names: Vec<&'static str>) {
+        self.skipped_providers = names;
+    }
+
+    pub(crate) fn examines_item(&self, uuid: Kiid) -> bool {
+        self.examined_items.as_ref().is_none_or(|items| items.contains(&uuid))
+    }
+
+    pub fn runs_provider(&self, name: &str, codes: &[DrcCode], design: &BoardDesignSettings) -> bool {
+        !self.skipped_providers.contains(&name) && self.runs(codes, design)
     }
 
     pub(crate) fn examines_net(&self, net: i32) -> bool {

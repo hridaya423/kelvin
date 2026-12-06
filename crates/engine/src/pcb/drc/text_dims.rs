@@ -184,7 +184,7 @@ pub fn run(run: &mut DrcRun) -> bool {
             break;
         }
         let Some(text) = text_of(run.board.board, item) else { continue };
-        if !text.base.visible {
+        if !text.base.visible || !run.engine.examines_item(item.uuid(run.board.board)) {
             continue;
         }
         let mut strikes = 0;

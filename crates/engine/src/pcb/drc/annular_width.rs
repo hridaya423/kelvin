@@ -225,7 +225,7 @@ pub fn run(run: &mut DrcRun) -> bool {
         if !run.report_progress_every(done, total, 500) {
             return false;
         }
-        if !check_annular_width(run, item) {
+        if run.engine.examines_item(item.uuid(board)) && !check_annular_width(run, item) {
             break;
         }
     }
@@ -236,7 +236,7 @@ pub fn run(run: &mut DrcRun) -> bool {
             if !run.report_progress_every(done, total, 500) {
                 return false;
             }
-            if !check_annular_width(run, item) {
+            if run.engine.examines_item(item.uuid(board)) && !check_annular_width(run, item) {
                 break;
             }
         }

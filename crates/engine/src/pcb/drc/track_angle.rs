@@ -28,7 +28,7 @@ pub fn run(run: &mut DrcRun) -> bool {
         }
         let item = ItemId::Track(index);
         let ItemRef::Track(track) = item.view(board) else { continue };
-        if track.mid.is_some() {
+        if track.mid.is_some() || !run.engine.examines_item(track.uuid) {
             continue;
         }
         let segment = Seg::new(track.start, track.end);

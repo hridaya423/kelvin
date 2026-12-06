@@ -209,37 +209,6 @@ impl RouterTool {
         self.change_settings(|current| *current = RouterTool::command_settings());
     }
 
-    pub fn pair_extent(&mut self) -> i32 {
-        self.with(|_, router, _| {
-            let sizes = router.sizes();
-            sizes.diff_pair_width * 2 + sizes.diff_pair_gap
-        })
-    }
-
-    pub fn route_sizes(&mut self) -> (i32, i32, i32) {
-        self.with(|_, router, _| {
-            let sizes = router.sizes();
-            (sizes.track_width, sizes.via_diameter, sizes.via_drill)
-        })
-    }
-
-    pub fn via_free(&mut self, at: V2, net: NetHandle, diameter: i32, drill: i32) -> bool {
-        self.with(|iface, router, _| {
-            let layers = PnsLayerRange::new(iface.get_pns_layer_from_board_layer(F_CU.0), iface.get_pns_layer_from_board_layer(B_CU.0));
-            let via = super::pns_via::Via::new(at, layers, diameter, drill, net, ViaType::Through);
-            router.get_world().check_colliding(super::pns_node::World::ROOT, ItemRef::from(&via), ANY_T).is_none()
-        })
-    }
-
-    pub fn segment_free(&mut self, from: V2, to: V2, layer: PcbLayerId, net: NetHandle, width: i32) -> bool {
-        self.with(|iface, router, _| {
-            let mut segment = Segment::new(Seg::new(from, to), net);
-            segment.set_width(width);
-            segment.base.set_layer(iface.get_pns_layer_from_board_layer(layer.0));
-            router.get_world().check_colliding(super::pns_node::World::ROOT, ItemRef::from(&segment), ANY_T).is_none()
-        })
-    }
-
     pub fn reset_sizes(&mut self) {
         self.with(|_, router, _| router.update_sizes(&super::pns_sizes_settings::SizesSettings::default()));
     }

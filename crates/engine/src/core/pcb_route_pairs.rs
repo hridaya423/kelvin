@@ -12,19 +12,15 @@ use crate::router::pns_routing_settings::PnsMode;
 use crate::router::pns_via::ViaType;
 use crate::router::router_tool::{LayerEvent, RouterTool};
 
-use crate::router::pns_kicad_iface::net_handle;
 use super::pcb_route_auto::{layers_of, Connection, Worlds};
-use super::pcb_route_lattice::{lattice_route, Lattice};
 
 const MATCH_REACH: i64 = 8_000_000;
 const DISTANCES: [f64; 7] = [500_000.0, 700_000.0, 900_000.0, 1_200_000.0, 1_600_000.0, 2_000_000.0, 2_600_000.0];
 const LATERALS: [f64; 5] = [0.0, -300_000.0, 300_000.0, -600_000.0, 600_000.0];
 const GATES_PER_END: usize = 5;
 const MIN_STEP: f64 = 500_000.0;
-const WORK_PER_LEG: u64 = 80_000_000;
-const WORK_FOR_GATES: u64 = 40_000_000;
-const WORK_FOR_LATTICE: u64 = 120_000_000;
-const LATTICE_COMBOS: usize = 12;
+const WORK_PER_LEG: u64 = 6_000_000;
+const WORK_FOR_GATES: u64 = 3_000_000;
 
 pub(super) struct PairLeg {
     pub p: usize,
@@ -182,7 +178,6 @@ struct Attempt {
 struct Combo {
     first: PcbLayerId,
     other: PcbLayerId,
-    mid: PcbLayerId,
     via_start: bool,
     via_end: bool,
     start: V2,
@@ -266,13 +261,12 @@ pub(super) fn route_leg(worlds: &mut Worlds, board: &Board, connections: &[Conne
                 let gates_start = pns_counters::get(Counter::CollisionPairs);
                 let starts_at = gates(&mut worlds.tool, conn.from, leg.n_from, first, other, via_start, mode);
                 let ends_at = gates(&mut worlds.tool, conn.to, leg.n_to, end_layer, if end_layer == first { other } else { first }, via_end, mode);
-                let mid = if via_start { other } else { first };
                 for &start in &starts_at {
                     for &end in &ends_at {
                         if pns_counters::get(Counter::CollisionPairs) - gates_start > WORK_FOR_GATES {
                             break;
                         }
-                        combos.push(Combo { first, other, mid, via_start, via_end, start, end });
+                        combos.push(Combo { first, other, via_start, via_end, start, end });
                     }
                 }
             }
@@ -302,29 +296,6 @@ pub(super) fn route_leg(worlds: &mut Worlds, board: &Board, connections: &[Conne
     ranked.sort_by_key(|(seen, vias, _)| (*seen, *vias));
     let mut tally = Tally { reasons: std::collections::BTreeMap::new(), tried: 0, total: 0, samples: Vec::new() };
     if let Some(changes) = run_attempts(worlds, &conn, ranked.into_iter().map(|(.., attempt)| attempt).collect(), mode, &mut tally)? {
-        return Ok(changes);
-    }
-    let mut found = Vec::new();
-    let lattice_start = pns_counters::get(Counter::CollisionPairs);
-    for combo in combos.iter().take(LATTICE_COMBOS) {
-        if pns_counters::get(Counter::CollisionPairs) - lattice_start > WORK_FOR_LATTICE {
-            break;
-        }
-        let _ = begin(&mut worlds.tool, conn.from, combo.first, combo.other, mode);
-        let width = worlds.tool.pair_extent();
-        worlds.tool.abort();
-        let spec = Lattice { layers: &[combo.mid], start: combo.mid, goals: &[combo.mid], net: net_handle(conn.net), width, via: None };
-        let Some(path) = lattice_route(&mut worlds.tool, combo.start, combo.end, &spec) else { continue };
-        let mut path: Vec<V2> = std::iter::once(combo.start).chain(path.iter().map(|waypoint| waypoint.at)).chain(std::iter::once(combo.end)).collect();
-        path.dedup();
-        if !spaced(conn.from, &path) {
-            continue;
-        }
-        let last = path.len() - 1;
-        let plan = path.iter().enumerate().map(|(i, &wp)| (wp, (i == 0 && combo.via_start) || (i == last && combo.via_end))).collect();
-        found.push(Attempt { first: combo.first, other: combo.other, plan });
-    }
-    if let Some(changes) = run_attempts(worlds, &conn, found, mode, &mut tally)? {
         return Ok(changes);
     }
     worlds.tool.set_diff_pair(false);

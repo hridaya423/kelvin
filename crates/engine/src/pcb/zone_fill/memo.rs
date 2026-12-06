@@ -45,6 +45,21 @@ pub fn release(path: &Path) {
     }
 }
 
+#[derive(Debug)]
+pub struct Owner(PathBuf);
+
+impl Owner {
+    pub fn new(board: PathBuf) -> Owner {
+        Owner(board)
+    }
+}
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        release(&self.0);
+    }
+}
+
 pub fn release_all() {
     *OWNER.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
 }

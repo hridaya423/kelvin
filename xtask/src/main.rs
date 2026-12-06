@@ -92,6 +92,7 @@ mod text_vars;
 mod sync;
 mod kernel_fuzz;
 mod zones;
+mod zones_attack;
 mod api;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
@@ -268,6 +269,7 @@ fn run() -> ExitCode {
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
         ["zones-digest", rest @ ..] if rest.len() <= 1 => zones::digest(rest),
         ["zones-incremental", rest @ ..] if rest.len() <= 1 => zones::incremental(rest),
+        ["zones-attack", rest @ ..] => zones_attack::run(rest),
         ["kernel-diff", rest @ ..] if rest.len() <= 1 => zones::kernel_diff(rest),
         ["kernel-fuzz", rest @ ..] if rest.len() <= 2 => kernel_fuzz::run(rest),
         ["sync-compare", rest @ ..] if rest.len() <= 1 => sync::compare(rest),

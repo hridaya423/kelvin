@@ -190,3 +190,80 @@ impl Hasher {
         (a as u128) | ((b as u128) << 64)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::shape_arc::ShapeArc;
+    use crate::geom::V2;
+
+    fn square(size: i32, vertices_per_side: i32) -> ShapePolySet {
+        let mut chain = ShapeLineChain::new();
+        let step = size / vertices_per_side;
+        for i in 0..vertices_per_side {
+            chain.append(V2::new(i * step, 0), false);
+        }
+        for i in 0..vertices_per_side {
+            chain.append(V2::new(size, i * step), false);
+        }
+        for i in 0..vertices_per_side {
+            chain.append(V2::new(size - i * step, size), false);
+        }
+        for i in 0..vertices_per_side {
+            chain.append(V2::new(0, size - i * step), false);
+        }
+        chain.set_closed(true);
+        let mut set = ShapePolySet::new();
+        set.add_outline(&chain);
+        set
+    }
+
+    #[test]
+    fn a_set_with_an_arc_is_never_keyed() {
+        let memo = Memo::new(DEFAULT_BUDGET_BYTES, 1);
+        let plain = square(100_000, 4);
+        assert!(memo.poly_key(1, &[&plain], &[]).is_some());
+        let mut chain = ShapeLineChain::new();
+        chain.append_arc(&ShapeArc::new(V2::new(0, 0), V2::new(50_000, 50_000), V2::new(100_000, 0), 0));
+        chain.append(V2::new(50_000, -50_000), false);
+        chain.set_closed(true);
+        assert!(chain.arc_count() > 0);
+        let mut with_arc = ShapePolySet::new();
+        with_arc.add_outline(&chain);
+        assert!(memo.poly_key(1, &[&plain, &with_arc], &[]).is_none());
+    }
+
+    #[test]
+    fn the_key_follows_every_vertex_the_tag_the_scalars_and_the_memo() {
+        let memo = Memo::new(DEFAULT_BUDGET_BYTES, 1);
+        let base = square(100_000, 4);
+        let key = memo.poly_key(1, &[&base], &[7]).expect("keyed");
+        assert_eq!(key, memo.poly_key(1, &[&base], &[7]).expect("keyed"));
+        assert_ne!(key, memo.poly_key(2, &[&base], &[7]).expect("keyed"));
+        assert_ne!(key, memo.poly_key(1, &[&base], &[8]).expect("keyed"));
+        assert_ne!(key, memo.poly_key(1, &[&square(100_001, 4)], &[7]).expect("keyed"));
+        assert_ne!(key, Memo::new(DEFAULT_BUDGET_BYTES, 1).poly_key(1, &[&base], &[7]).expect("keyed"));
+    }
+
+    #[test]
+    fn the_store_holds_at_most_its_budget_counts_real_bytes_and_returns_what_it_stored() {
+        let sets: Vec<ShapePolySet> = (1..=6).map(|n| square(1_000_000 + n, 250)).collect();
+        let bytes = sets[0].heap_bytes();
+        assert!(bytes > 8 * 1000, "{bytes}");
+        let memo = Memo::new(3 * (bytes + 200), 1);
+        let keys: Vec<Digest> = sets.iter().map(|set| memo.poly_key(1, &[set], &[]).expect("keyed")).collect();
+        for (key, set) in keys.iter().zip(&sets) {
+            memo.put(*key, set.clone(), set.heap_bytes(), Duration::from_millis(1));
+            assert!(memo.size().1 <= memo.budget());
+        }
+        let (entries, held) = memo.size();
+        assert!(entries <= 3 && entries >= 2, "{entries}");
+        assert!(held >= entries * bytes);
+        let kept: Vec<_> = keys.iter().zip(&sets).filter(|(key, _)| memo.get::<ShapePolySet>(**key).is_some()).collect();
+        assert_eq!(kept.len(), entries);
+        for (key, set) in kept {
+            let found = memo.get::<ShapePolySet>(*key).expect("kept");
+            assert_eq!(found.coutline(0).cpoints(), set.coutline(0).cpoints());
+        }
+    }
+}

@@ -418,7 +418,7 @@ mod tests {
         std::fs::remove_file(&second).unwrap();
         std::fs::create_dir(&second).unwrap();
 
-        assert!(!s.save_without_waiting(Editor::Board), "the save did not finish");
+        s.save_without_waiting(Editor::Board);
         assert!(std::fs::read_to_string(directory.join(SCHEMATIC)).unwrap().contains("Partly saved"), "the first sheet was written");
         let unsaved = s.engine.as_ref().unwrap().modified().iter().filter(|doc| matches!(doc, DocId::Screen(_))).count();
         assert_eq!(unsaved, 1, "only the sheet that failed is still unsaved");

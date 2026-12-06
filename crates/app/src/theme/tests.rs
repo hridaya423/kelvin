@@ -456,3 +456,50 @@ fn the_cold_theme_tells_a_pressed_control_from_an_active_one() {
         assert_ne!(c.active, c.pressed, "{}: a pressed control looks like an active one", appearance.name());
     }
 }
+
+fn frame_touches(line: &str) -> Vec<&'static str> {
+    const KINDS: [(&str, &[&str]); 5] = [
+        ("file", &["std::fs::", "File::open(", "File::create(", "atomic_file::"]),
+        ("process", &["Command::new("]),
+        ("wait", &[".join()", ".recv()", ".lock()"]),
+        ("settings", &["HistoryConfig::load(", "AutoBackup::load(", "load_from_file("]),
+        ("whole design", &["engine_apply(", "engine_apply_all(", ".apply_batch(", ".query("]),
+    ];
+    KINDS.iter().flat_map(|(kind, patterns)| patterns.iter().flat_map(move |pattern| line.match_indices(pattern).map(move |_| *kind))).collect()
+}
+
+const FRAME_TOUCH_BUDGET: &str = include_str!("frame_touch_budget.txt");
+
+#[test]
+fn places_that_read_or_write_a_file_start_a_process_wait_or_walk_the_design_only_go_down_in_each_file() {
+    let mut counted = std::collections::BTreeMap::<(String, &str), usize>::new();
+    for fault in faults(frame_touches, "") {
+        let (place, rest) = fault.split_once(": ").unwrap_or_default();
+        let kind = rest.trim_end_matches("; ");
+        let kind = ["file", "process", "wait", "settings", "whole design"].into_iter().find(|known| *known == kind).expect("a known kind");
+        *counted.entry((place.split(':').next().unwrap_or_default().replace('\\', "/"), kind)).or_default() += 1;
+    }
+    let budget: std::collections::BTreeMap<(&str, &str), usize> = FRAME_TOUCH_BUDGET
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split('\t');
+            Some(((parts.next()?, parts.next()?), parts.next()?.parse().expect("a count")))
+        })
+        .collect();
+    let table: String = counted.iter().map(|((file, kind), count)| format!("{file}\t{kind}\t{count}\n")).collect();
+    let mut faults = Vec::new();
+    for ((file, kind), count) in &counted {
+        match budget.get(&(file.as_str(), *kind)) {
+            Some(allowed) if count == allowed => {}
+            Some(allowed) if count < allowed => faults.push(format!("{file}: {count} places of kind '{kind}', {allowed} in the budget: lower it")),
+            Some(allowed) => faults.push(format!("{file}: {count} places of kind '{kind}', only {allowed} allowed: a new one must run off the frame thread; if it does, raise the budget")),
+            None => faults.push(format!("{file}: {count} places of kind '{kind}', none allowed: run it off the frame thread; if it already does, add it to the budget")),
+        }
+    }
+    for (file, kind) in budget.keys() {
+        if !counted.contains_key(&(file.to_string(), *kind)) {
+            faults.push(format!("{file}: no place of kind '{kind}' left: remove its line from the budget"));
+        }
+    }
+    assert!(faults.is_empty(), "{}\nthe budget as it stands now (theme/frame_touch_budget.txt):\n{table}", faults.join("\n"));
+}

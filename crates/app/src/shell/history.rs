@@ -2,9 +2,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use rune::{Cursor, Drag, El, Tx, el, row, text};
-use serde_json::json;
 
-use kelvin_engine::core::{Applied, Engine};
+use kelvin_engine::core::{Applied, Author, Engine};
 
 use super::engine_away::{Preview, Returned};
 use super::State;
@@ -40,16 +39,11 @@ fn entries(s: &State) -> Option<Kept> {
         Some(kept) => kept,
         None => {
             BUILT.with(|built| built.set(built.get() + 1));
-            let history = engine.query("history", &json!({})).ok()?;
-            let entries: Vec<Entry> = history["entries"]
-                .as_array()?
-                .iter()
-                .map(|e| Entry {
-                    label: e["label"].as_str().unwrap_or_default().to_owned(),
-                    author: e["author"]["name"].as_str().unwrap_or("You").to_owned(),
-                })
+            let entries: Vec<Entry> = engine
+                .history_entries()
+                .map(|(label, author)| Entry { label: label.to_owned(), author: match author { Author::Agent { name } => name.clone(), Author::Human => "You".to_owned() } })
                 .collect();
-            let applied = history["applied"].as_u64().unwrap_or(0) as usize;
+            let applied = engine.undo_depth();
             let kept: Kept = Rc::new((entries, applied));
             KEPT.with(|slot| *slot.borrow_mut() = Some((key, kept.clone())));
             kept

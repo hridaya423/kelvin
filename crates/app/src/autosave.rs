@@ -486,7 +486,7 @@ impl State {
         history_files.extend(others);
         let dir = engine.design().dir.clone();
         let config = self.autosave.config();
-        let forget = saved.iter().any(|file| sources.contains(file)).then(|| sources.clone());
+        let forget: Vec<PathBuf> = saved.iter().filter(|file| sources.contains(file)).cloned().collect();
         self.autosave.due = None;
         if !engine.modified().is_empty() {
             self.autosave.done_at_revision = None;
@@ -500,7 +500,7 @@ impl State {
             tags.push(("Project Save", "project"));
         }
         let commits = config.enabled && !tags.is_empty();
-        if !commits && forget.is_none() {
+        if !commits && forget.is_empty() {
             self.autosave.writing = previous;
             return;
         }
@@ -511,8 +511,8 @@ impl State {
             if let Some(previous) = previous {
                 let _ = previous.join();
             }
-            if let Some(sources) = forget {
-                HistoryManager::new(LocalHistory::with_config(&dir, config.clone())).remove_autosave_files_of(&sources);
+            if !forget.is_empty() {
+                HistoryManager::new(LocalHistory::with_config(&dir, config.clone())).remove_autosave_files_of(&forget);
             }
             if !commits {
                 return true;

@@ -25,10 +25,16 @@ fn copy_tree(from: &Path, to: &Path) {
 
 impl Replay {
     fn on(project: &str, file: &str, test: &str) -> Option<Replay> {
-        let reference = PathBuf::from(std::env::var("KELVIN_REF").ok()?).join("kicad/demos").join(project);
-        let dir = std::env::temp_dir().join(format!("kelvin-replay-{test}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        copy_tree(&reference, &dir);
+        let dir = match std::env::var("KELVIN_BENCH_RUN") {
+            Ok(run) => PathBuf::from(run).join("work"),
+            Err(_) => {
+                let reference = PathBuf::from(std::env::var("KELVIN_REF").ok()?).join("kicad/demos").join(project);
+                let dir = std::env::temp_dir().join(format!("kelvin-replay-{test}-{}", std::process::id()));
+                let _ = std::fs::remove_dir_all(&dir);
+                copy_tree(&reference, &dir);
+                dir
+            }
+        };
         let mut replay = Replay { session: Session::new(None), tools: agent_tools(), rows: Vec::new() };
         replay.call("open", json!({ "path": dir.join(file).to_string_lossy() }));
         Some(replay)
@@ -133,4 +139,5 @@ fn a_fill_changes_only_the_zones() {
     let answer = replay.call("edit", json!({ "calls": [{ "command": "zone.fill", "args": {} }] }));
     println!("{answer}");
     replay.report("fill");
+    assert!(answer.contains("changed: 2") && !answer.contains("footprint"), "{answer}");
 }

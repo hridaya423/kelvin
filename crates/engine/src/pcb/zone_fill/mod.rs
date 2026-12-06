@@ -763,7 +763,7 @@ fn set_conditional_flashing(board: &mut Board, board_cu: Lset, max_error: i32) {
     }
     for (f, p, overrides) in pad_overrides {
         let pad = &mut board.footprints[f].pads[p];
-        pad.zone_layer_overrides.clear();
+        pad.zone_layer_overrides.values_mut().for_each(|value| *value = ZoneLayerOverride::None);
         pad.zone_layer_overrides.extend(overrides);
     }
 }

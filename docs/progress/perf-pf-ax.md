@@ -127,3 +127,10 @@ Without t06 the ideal total is 11,401 tokens in 47 calls against 77,868 tokens i
 ### Findings of the design (confirmed / refuted / changed)
 
 Filled in per step as each is measured; nothing is marked confirmed before a replay shows it.
+
+#### Finding 1 step 1: `zone.fill` marks all footprints modified — **changed**
+
+- Confirmed: replay `a_fill_changes_only_the_zones` (multichannel_mixer, one `zone.fill`) reported `changed: 116` (all 114 footprints plus 2 zones), 978 B of replies (`open` 495 B, `edit` 483 B).
+- Changed cause: not `old != new` in `merge_filled`. `Pad::new` stores an explicit `None` for every copper layer in `zone_layer_overrides`; the fill code emptied the map (`zone_fill/mod.rs`, `clear()`) before it extended it. KiCad's `PAD::ClearZoneLayerOverrides` (`pcbnew/pad.cpp:285`) sets every copper layer to `ZLO_NONE`, so the empty map was a deviation, not KiCad's behaviour. Fix is the port-faithful one: reset the existing entries to `None`, then extend. `merge_filled` is unchanged.
+- After: `changed: 2` (the two zones), 800 B of replies. Engine fill tests: 107 passed (0 failed). t04 replay through `docs/ax/bench-replay.sh 4`: checker `task 4: pass`, 3 calls, 191 B of requests, 1,207 B of replies (before: 1,210 B). The stitching reply itself does not change; the gain is for every call that fills and then reads `changed`/`touched` (t03, t06, any `zone.fill`).
+- Saved files stay byte-identical (the overrides are not written).

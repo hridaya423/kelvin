@@ -72,9 +72,9 @@ fn near(dice: &mut Dice, at: V2, reach: i32) -> V2 {
     V2::new(at.x + dice.shift(reach), at.y + dice.shift(reach))
 }
 
-const KINDS: [&str; 20] = [
+const KINDS: [&str; 25] = [
     "move a footprint", "turn a footprint", "move a track", "delete a track", "add a track", "add a loose track", "move a via", "delete a via", "add a via", "widen a track",
-    "change a track's layer", "change a track's net", "add a silk line", "add a mask line", "add a user line", "add a copper line", "delete or move a drawing", "move a field", "move a zone", "undo",
+    "change a track's layer", "change a track's net", "add a silk line", "add a mask line", "add a user line", "add a copper line", "delete or move a drawing", "move a field", "move a zone", "add an edge line", "add a keepout", "fill the zones", "set a severity", "set a constraint", "undo",
 ];
 
 fn call(kind: &str, board: &Board, dice: &mut Dice) -> Option<Value> {
@@ -137,6 +137,27 @@ fn call(kind: &str, board: &Board, dice: &mut Dice) -> Option<Value> {
         "move a zone" => {
             let zones: Vec<_> = board.zones.iter().filter(|zone| !zone.is_rule_area).collect();
             moved(dice.pick(&zones)?.uuid, dice, 300_000)
+        }
+        "add an edge line" => {
+            let from = somewhere(dice)?;
+            line("Edge.Cuts", from, near(dice, from, 4_000_000))
+        }
+        "add a keepout" => {
+            let at = somewhere(dice)?;
+            let corners: Vec<Value> = [(0, 0), (3_000_000, 0), (3_000_000, 3_000_000), (0, 3_000_000)].iter().map(|(dx, dy)| json!([at.x + dx, at.y + dy])).collect();
+            let layer = ["F.Cu", "B.Cu"][dice.below(2)];
+            json!({ "command": "board.add_rule_area", "args": { "layer": layer, "points": corners, "settings": { "keepout_tracks": dice.below(2) == 0, "keepout_vias": dice.below(2) == 0, "keepout_pads": dice.below(2) == 0, "keepout_zone_fills": dice.below(2) == 0, "keepout_footprints": dice.below(2) == 0 } } })
+        }
+        "fill the zones" => json!({ "command": "zone.fill", "args": {} }),
+        "set a severity" => {
+            let code = DrcCode::ALL[dice.below(DrcCode::ALL.len())];
+            let severity = ["error", "warning", "ignore"][dice.below(3)];
+            json!({ "command": "drc.set_severity", "args": { "code": code.settings_key(), "severity": severity } })
+        }
+        "set a constraint" => {
+            let key = ["min_clearance", "min_track_width", "min_connection", "min_copper_edge_clearance", "min_silk_clearance", "min_hole_clearance", "min_via_diameter"][dice.below(7)];
+            let value = [0, 100_000, 200_000, 500_000, 1_000_000][dice.below(5)];
+            json!({ "command": "constraints.set", "args": { key: value } })
         }
         _ => return None,
     })
@@ -254,6 +275,19 @@ fn a_chain_of_edits_gives_the_scene_that_a_full_run_gives() {
 fn a_chain_of_edits_with_every_check_reporting_gives_the_scene_that_a_full_run_gives() {
     let mut tally = Tally::default();
     walk(reporting(copied("pic_programmer", "pic_programmer"), &DrcCode::ALL), 40, 0x2545_f491_4f6c_dd1d, &mut tally);
+}
+
+const WALK_RULES: &str = "(version 1)\n\
+    (rule via_track (condition \"A.Type == 'Via' && B.Type == 'Track'\") (constraint clearance (min 0.35mm)))\n\
+    (rule pad_track (condition \"A.Type == 'Pad' && B.Type == 'Track' && A.Layer == 'F.Cu'\") (constraint clearance (min 0.3mm)))\n\
+    (rule wide (condition \"A.Type == 'Track' && A.Layer == 'B.Cu'\") (constraint track_width (min 0.2mm)))\n\
+    (rule holes (condition \"A.Type == 'Via'\") (constraint hole_clearance (min 0.4mm)))\n\
+    (rule no_vias (layer \"B.Cu\") (condition \"A.Type == 'Via' && B.Type == 'Track' && B.Layer == 'F.Cu'\") (constraint disallow via))\n";
+
+#[test]
+fn a_chain_of_edits_on_a_board_with_custom_rules_gives_the_scene_that_a_full_run_gives() {
+    let mut tally = Tally::default();
+    walk(changed(&copied("pic_programmer", "pic_programmer"), "walk-rules", "", WALK_RULES), 40, 0x1234_5678_9abc_def1, &mut tally);
 }
 
 #[test]

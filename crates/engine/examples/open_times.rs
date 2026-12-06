@@ -19,6 +19,9 @@ fn stages(project: &Path) {
     cache_zone_triangulations(&board);
     let triangulation = ms(started);
     let started = Instant::now();
+    kelvin_engine::cache::write_pending();
+    let cache_write = ms(started);
+    let started = Instant::now();
     let mut data = ConnectivityData::default();
     data.algo.build(&board);
     let items = ms(started);
@@ -42,7 +45,7 @@ fn stages(project: &Path) {
     let libraries_ms = ms(started);
     drop(libraries);
     println!(
-        "stages parse {parse:.0} triangulation {triangulation:.0} items {items:.0} search {search:.0} propagate {propagate:.0} ratsnest {ratsnest:.0} | schematic {sch:.0} ({:?} screens) project {project_ms:.0} libraries {libraries_ms:.0}",
+        "stages parse {parse:.0} triangulation {triangulation:.0} (cache write {cache_write:.0}) items {items:.0} search {search:.0} propagate {propagate:.0} ratsnest {ratsnest:.0} | schematic {sch:.0} ({:?} screens) project {project_ms:.0} libraries {libraries_ms:.0}",
         schematic.ok()
     );
 }

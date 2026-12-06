@@ -49,6 +49,59 @@ pub(super) fn normalized_clone(board: &crate::pcb::board::Board, footprint: &Foo
     fp
 }
 
+pub(super) fn normalized_shell(board: &crate::pcb::board::Board, footprint: &Footprint) -> Footprint {
+    let mut fp = Footprint {
+        drawings: Vec::new(),
+        fpid: footprint.fpid.clone(),
+        initial_comments: footprint.initial_comments.clone(),
+        file_format_version_at_load: footprint.file_format_version_at_load.clone(),
+        locked: footprint.locked.clone(),
+        placed: footprint.placed.clone(),
+        layer: footprint.layer.clone(),
+        uuid: footprint.uuid.clone(),
+        pos: footprint.pos.clone(),
+        orient: footprint.orient.clone(),
+        lib_description: footprint.lib_description.clone(),
+        keywords: footprint.keywords.clone(),
+        fields: footprint.fields.clone(),
+        filters: footprint.filters.clone(),
+        path: footprint.path.clone(),
+        sheetname: footprint.sheetname.clone(),
+        sheetfile: footprint.sheetfile.clone(),
+        units: footprint.units.clone(),
+        private_layers: footprint.private_layers.clone(),
+        net_tie_pad_groups: footprint.net_tie_pad_groups.clone(),
+        duplicate_pad_numbers_are_jumpers: footprint.duplicate_pad_numbers_are_jumpers.clone(),
+        jumper_pad_groups: footprint.jumper_pad_groups.clone(),
+        solder_mask_margin: footprint.solder_mask_margin.clone(),
+        solder_paste_margin: footprint.solder_paste_margin.clone(),
+        solder_paste_margin_ratio: footprint.solder_paste_margin_ratio.clone(),
+        clearance: footprint.clearance.clone(),
+        zone_connection: footprint.zone_connection.clone(),
+        attributes: footprint.attributes.clone(),
+        allow_missing_courtyard: footprint.allow_missing_courtyard.clone(),
+        allow_solder_mask_bridges: footprint.allow_solder_mask_bridges.clone(),
+        stackup_mode: footprint.stackup_mode.clone(),
+        stackup_layers: footprint.stackup_layers.clone(),
+        pads: footprint.pads.clone(),
+        models: footprint.models.clone(),
+        embedded_fonts: footprint.embedded_fonts.clone(),
+        embedded_files: footprint.embedded_files.clone(),
+        component_classes: footprint.component_classes.clone(),
+        points: footprint.points.clone(),
+        zones: footprint.zones.clone(),
+        groups: footprint.groups.clone(),
+        variants: footprint.variants.clone(),
+    };
+    let origin = V2::ZERO - fp.pos;
+    move_footprint(&mut fp, origin);
+    set_footprint_orientation(&mut fp, ANGLE_0, board.design.max_error);
+    if fp.is_flipped() {
+        flip_footprint(board, &mut fp);
+    }
+    fp
+}
+
 pub(super) fn package_digest(board: &crate::pcb::board::Board, footprint: &Footprint) -> u128 {
     let fp = normalized_clone(board, footprint);
     footprint_digest(board, &fp, HASH_POS | REL_COORD, |index, layer| pad_flash_layer(&fp.pads[index], layer, |_| false))

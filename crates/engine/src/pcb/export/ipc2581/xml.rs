@@ -12,6 +12,7 @@ pub struct NodeId(u32);
 
 #[derive(Debug, Clone, Copy)]
 struct Node {
+    run: u32,
     name: u32,
     first_attribute: u32,
     last_attribute: u32,
@@ -20,6 +21,15 @@ struct Node {
     last_child: u32,
     prev: u32,
     next: u32,
+}
+
+#[derive(Debug)]
+struct PointRun {
+    x_name: u32,
+    y_name: u32,
+    scale: f64,
+    sigfig: usize,
+    points: Vec<[i32; 2]>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -68,6 +78,7 @@ pub struct XmlDoc {
     nodes: Pages<Node>,
     attributes: Pages<Attribute>,
     values: Vec<String>,
+    runs: Vec<PointRun>,
     names: Vec<String>,
     name_index: HashMap<String, u32>,
 }
@@ -109,8 +120,21 @@ impl XmlDoc {
 
     pub fn new_node(&mut self, name: &str) -> NodeId {
         let name = self.intern(name);
-        let node = Node { name, first_attribute: NONE, last_attribute: NONE, parent: NONE, first_child: NONE, last_child: NONE, prev: NONE, next: NONE };
+        let node = Node { run: NONE, name, first_attribute: NONE, last_attribute: NONE, parent: NONE, first_child: NONE, last_child: NONE, prev: NONE, next: NONE };
         NodeId(self.nodes.push(node))
+    }
+
+    pub fn add_point_run(&mut self, parent: NodeId, name: &str, x_name: &str, y_name: &str, scale: f64, sigfig: usize, points: impl Iterator<Item = [i32; 2]>) {
+        let points: Vec<[i32; 2]> = points.collect();
+        if points.is_empty() {
+            return;
+        }
+        let node = self.new_node(name);
+        let (x_name, y_name) = (self.intern(x_name), self.intern(y_name));
+        self.runs.push(PointRun { x_name, y_name, scale, sigfig, points });
+        let run = (self.runs.len() - 1) as u32;
+        self.node_mut(node.0).run = run;
+        self.add_child(parent, node);
     }
 
     pub fn name(&self, node: NodeId) -> &str {
@@ -237,7 +261,10 @@ impl XmlDoc {
         }
         len += 1;
         for child in self.children(node) {
-            len += 1 + indent + 2 + self.node_len(child, indent + 2);
+            len += match self.node(child).run {
+                NONE => 1 + indent + 2 + self.node_len(child, indent + 2),
+                run => self.runs[run as usize].points.len() * (indent + 2 + 48),
+            };
         }
         len + 1 + indent + 3 + name
     }
@@ -258,13 +285,38 @@ impl XmlDoc {
         }
         out.push('>');
         for child in self.children(node) {
-            indentation(out, indent + 2);
-            self.output_node(out, child, indent + 2);
+            match self.node(child).run {
+                NONE => {
+                    indentation(out, indent + 2);
+                    self.output_node(out, child, indent + 2);
+                }
+                run => self.output_run(out, self.name(child), &self.runs[run as usize], indent + 2),
+            }
         }
         indentation(out, indent);
         out.push_str("</");
         out.push_str(self.name(node));
         out.push('>');
+    }
+}
+
+impl XmlDoc {
+    fn output_run(&self, out: &mut String, name: &str, run: &PointRun, indent: usize) {
+        let (x_name, y_name) = (&self.names[run.x_name as usize], &self.names[run.y_name as usize]);
+        for &[x, y] in &run.points {
+            indentation(out, indent);
+            out.push('<');
+            out.push_str(name);
+            out.push(' ');
+            out.push_str(x_name);
+            out.push_str("=\"");
+            super::write_float_val(out, run.scale * x as f64, run.sigfig);
+            out.push_str("\" ");
+            out.push_str(y_name);
+            out.push_str("=\"");
+            super::write_float_val(out, -run.scale * y as f64, run.sigfig);
+            out.push_str("\"/>");
+        }
     }
 }
 

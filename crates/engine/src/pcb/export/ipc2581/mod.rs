@@ -22,6 +22,7 @@ use crate::pcb::layer::PcbLayerId;
 use crate::pcb::setup::Stackup;
 use crate::pcb::units::IU_PER_MM;
 
+use crate::plot::fmt::write_fixed;
 use xml::{NodeId, XmlDoc};
 
 use super::{DateTime, Reporter, Severity};
@@ -103,14 +104,21 @@ struct Ipc2581Writer<'a> {
     reporter: Reporter,
 }
 
+pub(super) fn write_float_val(out: &mut String, value: f64, sigfig: usize) {
+    let start = out.len();
+    write_fixed(out, value, sigfig);
+    while out[start..].ends_with("00") {
+        out.pop();
+    }
+    if &out[start..] == "-0.0" {
+        out.truncate(start);
+        out.push_str("0.0");
+    }
+}
+
 fn float_val(value: f64, sigfig: usize) -> String {
-    let mut text = format!("{value:.sigfig$}");
-    while text.ends_with("00") {
-        text.pop();
-    }
-    if text == "-0.0" {
-        return "0.0".into();
-    }
+    let mut text = String::new();
+    write_float_val(&mut text, value, sigfig);
     text
 }
 

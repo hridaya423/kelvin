@@ -7,7 +7,7 @@ use crate::pcb::text::FieldId;
 use crate::pcb::text_vars::shown_text;
 
 use super::super::Severity;
-use super::package::normalized_clone;
+use super::package::normalized_shell;
 use super::xml::NodeId;
 use super::Ipc2581Writer;
 
@@ -36,7 +36,7 @@ impl Ipc2581Writer<'_> {
                 self.report(format!("Footprint {} not found in dictionary; BOM data may be incomplete.", fp_it.fpid.item), Severity::Warning);
                 continue;
             }
-            let fp = normalized_clone(board, fp_it);
+            let fp = normalized_shell(board, fp_it);
             let oem_design_ref = match self.oem_ref_dict.get(&index) {
                 Some(name) => name.clone(),
                 None => {

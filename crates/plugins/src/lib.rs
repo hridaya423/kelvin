@@ -1,3 +1,4 @@
+mod anchors;
 mod builtin;
 mod clock;
 mod error;
@@ -50,3 +51,6 @@ mod tests;
 
 #[cfg(test)]
 mod policy_tests;
+
+#[cfg(test)]
+mod tests_agent;

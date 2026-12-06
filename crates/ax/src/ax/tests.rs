@@ -488,3 +488,38 @@ fn a_render_box_refuses_nanometres_and_takes_lengths_with_their_unit() {
     let corners: Vec<f64> = picture["box_mm"].as_array().unwrap().iter().map(|mm| mm.as_f64().unwrap()).collect();
     assert!(corners[0] <= 86.0 && corners[2] >= 89.0 && corners[2] < 100.0 && corners[1] <= 117.0 && corners[3] < 130.0, "{picture}");
 }
+
+#[test]
+fn the_queries_of_the_recorded_runs_find_the_one_call_job_in_the_first_hits() {
+    let docs = crate::codemode::docs();
+    let mut views = Views::default();
+    let cases = [
+        ("add footprint from library; flip to bottom; assign pad net; add track; add via; refill zones", &["board.place_footprint", "zone.fill"][..]),
+        ("replace footprint; move footprint; move field text; drc", &["board.exchange_footprints"]),
+        ("change footprint of placed part from library; update footprint; move footprint on board; edit footprint field position; silkscreen text move", &["board.exchange_footprints"]),
+        ("route differential pair; add track; add via; track length; net class diff pair gap; remove tracks", &["board.route_diff_pair"]),
+        ("add GND stitching vias around the board edge", &["board.stitch_vias"]),
+        ("export gerber excellon drill; BOM csv; component placement position file; render png", &["kelvin.export.fab"]),
+        ("annotate; set symbol reference; update board from schematic; symbols with positions and instances", &["schematic.annotate", "board.update_from_schematic"]),
+        ("refill zones", &["zone.fill"]),
+        ("copy channel layout to another sheet", &["board.repeat_layout"]),
+    ];
+    let mut before_total = 0;
+    let mut after_total = 0;
+    for (query, wanted) in cases {
+        let reply = call(None, &mut views, &docs, "search", json!({ "query": query, "limit": 12, "format": "json" }), Syntax::Mcp).unwrap();
+        let found: Value = serde_json::from_str(&reply.text).unwrap();
+        let lines: Vec<String> = found["results"].as_array().unwrap().iter().map(|line| line.as_str().unwrap().to_owned()).collect();
+        let (_, plain) = kelvin_engine::ax::search(&docs, query, 12);
+        let before: Vec<&str> = plain.iter().map(|doc| doc.name.as_str()).collect();
+        for name in wanted {
+            let after_rank = lines.iter().position(|line| line.starts_with(&format!("{name}(")) || line.starts_with(&format!("{name} ")));
+            let before_rank = before.iter().position(|own| own == name);
+            println!("search {query:?}: {name} rank before {before_rank:?} after {after_rank:?}");
+            assert!(after_rank.is_some_and(|rank| rank < 10), "{query}: {name} is not in the first 10: {lines:?}");
+            before_total += before_rank.unwrap_or(12);
+            after_total += after_rank.unwrap_or(12);
+        }
+    }
+    println!("search ranks summed: before {before_total}, after {after_total}");
+}

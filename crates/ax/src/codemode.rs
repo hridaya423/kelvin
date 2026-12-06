@@ -12,13 +12,13 @@ use crate::plugin;
 pub const TESTS_AT_ONCE: usize = 2;
 const SLOW: std::time::Duration = std::time::Duration::from_secs(1);
 
-pub const INSTRUCTIONS: &str = "Kelvin edits KiCad 10 designs. Flow: open, then execute (one script per job: read, change, check, return a short answer), then save.\n\
-In execute every kelvin.* call is synchronous and returns plain data: no await, .then or .catch. find kinds: part (a footprint), symbol, pad, net, track, via, zone. Names: R1, U3.14 (pin 14), +3V3, F.Cu; REF:PIN in route anchors. find, summary and drc take mm; apply and query take whole nm or mm(1.27).\n\
-One call does each of these jobs; search \"name\" shows its arguments, so do not write your own algorithm for them:\n\
-- place a part: board.place_footprint {footprint, at, reference, value, nets:{\"1\":\"VCC\"}, side:\"back\"}; route: board.route {from:\"C50.1\", to:\"U2.14\", net}; pair: board.route_diff_pair {from:\"J1:2\", to:\"U1:30\", gap}\n\
-- stitching vias: board.stitch_vias {net, spacing, offset}; refill zones: zone.fill; swap a footprint: board.exchange_footprints {mode:\"change\", match:\"reference\", pattern, footprint}\n\
-- schematic: schematic.annotate, wire.add, field.set; board from schematic: board.update_from_schematic; copy a channel layout: board.repeat_layout\n\
-- fabrication package (Gerbers, drill, BOM, placement): kelvin.export.fab({house, folder}); render draws a picture to look at.";
+pub const INSTRUCTIONS: &str = "Kelvin edits KiCad 10 designs: open, then execute (one script per job: read, change, check, return a short answer), then save.\n\
+In execute every kelvin.* call is synchronous and returns plain data (no await, .then or .catch). find kinds: part (a footprint), symbol, pad, net, track, via, zone. Names: R1, U3.14, +3V3, F.Cu. find, summary and drc take mm; apply and query whole nm or mm(1.27). Names in one apply are read before it runs: place in one apply, route in the next.\n\
+One call does each of these jobs (search \"name\" shows the arguments); do not write your own algorithm for them:\n\
+- place: board.place_footprint {footprint, at, reference, value, nets:{\"1\":\"VCC\"}, side:\"back\"}; route: board.route {from:\"C50.1\", to:\"U2.14\", net}; pair: board.route_diff_pair {from:\"J1:2\", to:\"U1:30\", gap}; then zone.fill\n\
+- stitching vias: board.stitch_vias {net, spacing, offset}; swap a footprint: board.exchange_footprints {mode:\"change\", match:\"reference\", pattern, footprint}\n\
+- schematic: schematic.annotate, wire.add, field.set; board from schematic: board.update_from_schematic; copy a channel: board.repeat_layout\n\
+- board-house package (Gerbers, drill, BOM, placement): kelvin.export.fab({house, folder}); check a change: kelvin.drc.local({parts:[\"C50\"]})";
 
 pub const EXECUTE: &str = "Runs JavaScript on the open design and returns what the script returns. \
 Do a whole task in one script: read, apply, check (.drc.local), return a short answer. kelvin.* calls are synchronous. \
@@ -28,8 +28,7 @@ API (`search` finds more): kelvin.find({kind, ref, value, net, layer, near, radi
 find, summary and drc take mm or \"87.63mm\" (toMm(x) for a read). apply and query take names (U1, U1.3, id:<uuid>) and lengths as whole nm, mm(1.27) or \"1.27mm\". Reads give nm and ids. All changes of a run are one undo step; a throw changes nothing. \
 Limits: 5 s of script, 30 s in all. A result over 3 KB comes back with long lists cut.";
 
-pub const PLUGIN: &str = "Plugins: a folder with kelvin-plugin.toml and a JS or Python script. list: plugins and their params. scaffold {id}: writes a working plugin. \
-test {id or dir, params}: runs it on a copy; gives errors, the DRC change and a before/after picture. run: on the open design, one undo step. reload: rereads changed plugins. \
+pub const PLUGIN: &str = "Plugins: a folder with kelvin-plugin.toml and a JS or Python script. list; scaffold {id} writes a working plugin; test {id or dir, params} runs it on a copy and gives errors, the DRC change and a picture; run applies it (one undo step); reload. \
 Python has no sandbox, also in test; a project's Python plugin runs only after the user runs `kelvin plugin trust DIR`.";
 
 pub fn execute_schema() -> Value {

@@ -419,7 +419,7 @@ const EDITOR_GROUPS: [&str; 17] = [
     "footprint.", "footprint_item.", "footprint_library.", "lib_symbol.", "lib_pin.", "lib_item.", "lib_shape.", "lib_field.", "symbol_library.", "library.", "ds_item.", "ds_settings.", "design_block.", "vcs.", "pcm.", "sim.",
     "viewports_",
 ];
-const EDITOR_WORDS: [&str; 15] = ["library", "libraries", "editor", "lib_", "design block", "worksheet", "drawing sheet", "git", "vcs", "pcm", "plugin manager", "simulat", "spice", "viewport", "ds_"];
+const EDITOR_WORDS: [&str; 15] = ["editor", "lib_", "symbol library", "footprint library", "library table", "libraries", "design block", "worksheet", "drawing sheet", " git", "vcs", "pcm", "simulat", "spice", "viewport"];
 
 fn searched<'d>(docs: &'d [Doc], query: &str, limit: usize) -> (usize, Vec<&'d Doc>) {
     let wanted = query.to_lowercase();

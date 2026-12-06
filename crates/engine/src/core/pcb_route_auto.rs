@@ -20,6 +20,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::pcb_autoroute::selected_items;
+use super::pcb_route_pairs::{match_pairs, route_leg, skew_of};
 use super::pcb_route::{apply, command_tool, finish_command, RouterInputs};
 use super::CommandError;
 
@@ -46,6 +47,7 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
         ArgDef::new("items", ArgKind::Ids, "Pads, footprints, tracks and vias: only connections that touch them are routed."),
         ArgDef::new("vias", ArgKind::Bool, "Try a through via at the start of a connection.").default("true"),
         ArgDef::new("ripup", ArgKind::Integer, "Rounds of rip-up and reroute for connections that failed.").default("2"),
+        ArgDef::new("pairs", ArgKind::Bool, "Route the two nets of a differential pair (names ending in +/-, P/N or _P/_N) together, as KiCad's differential pair router does.").default("true"),
         ArgDef::new("shove", ArgKind::Bool, "Retry the connections that still fail in shove mode.").default("true"),
     ],
     kicad_actions: &["pcbnew.InteractiveRouter.Autoroute"],
@@ -53,13 +55,13 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
 };
 
 #[derive(Clone, Copy)]
-struct Connection {
-    net: i32,
-    source: ItemRef,
-    target: ItemRef,
-    from: V2,
-    to: V2,
-    length: i64,
+pub(super) struct Connection {
+    pub(super) net: i32,
+    pub(super) source: ItemRef,
+    pub(super) target: ItemRef,
+    pub(super) from: V2,
+    pub(super) to: V2,
+    pub(super) length: i64,
 }
 
 #[derive(Clone, Copy)]
@@ -72,6 +74,7 @@ struct Variant {
 struct Entry {
     connection: usize,
     changes: Vec<BoardChange>,
+    pair: bool,
 }
 
 fn connections(edges: &[crate::pcb::connectivity::UnconnectedEdge], nets: &Option<BTreeSet<i32>>, items: &[ItemRef]) -> Vec<Connection> {
@@ -91,7 +94,7 @@ fn connections(edges: &[crate::pcb::connectivity::UnconnectedEdge], nets: &Optio
     found
 }
 
-fn layers_of(board: &Board, item: ItemRef) -> Vec<PcbLayerId> {
+pub(super) fn layers_of(board: &Board, item: ItemRef) -> Vec<PcbLayerId> {
     let set = board.item_layer_set(item);
     board.enabled_layers.cu_stack().into_iter().filter(|layer| set.contains(*layer)).collect()
 }
@@ -215,7 +218,7 @@ fn blockers(log: &[Entry], connections: &[Connection], failed: usize) -> Vec<usi
     let mut scored: Vec<(usize, usize)> = log
         .iter()
         .filter(|entry| connections[entry.connection].net != connections[failed].net)
-        .filter(|entry| entry.changes.iter().all(|change| matches!(change, BoardChange::Add { .. })))
+        .filter(|entry| !entry.pair && entry.changes.iter().all(|change| matches!(change, BoardChange::Add { .. })))
         .filter_map(|entry| {
             let near = track_segments(entry).filter(|seg| seg.squared_distance_seg(&line) <= CORRIDOR * CORRIDOR).count();
             (near > 0).then_some((near, entry.connection))
@@ -253,6 +256,7 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let shove = args.bool("shove");
     let variants_of: Vec<Vec<Variant>> = connections.iter().map(|connection| variants(board, connection, vias)).collect();
     let base = board.clone();
+    let base_board = &base;
 
     let mut tool = command_tool(commit)?;
     let mut log: Vec<Entry> = Vec::new();
@@ -260,15 +264,30 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut passes = Vec::new();
     let mut rebuilt = false;
 
-    for index in 0..connections.len() {
+    let mut done: BTreeSet<usize> = BTreeSet::new();
+    let mut pair_notes = Vec::new();
+    if args.bool("pairs") {
+        for leg in match_pairs(&connections, &net_names) {
+            match route_leg(&mut tool, base_board, &connections, &leg, PnsMode::Walkaround) {
+                Ok(changes) => {
+                    pair_notes.push(json!({ "pair": [net_names[connections[leg.p].net as usize], net_names[connections[leg.n].net as usize]], "skew_nm": skew_of(&changes, connections[leg.p].net, connections[leg.n].net) }));
+                    done.insert(leg.p);
+                    done.insert(leg.n);
+                    log.push(Entry { connection: leg.p, changes, pair: true });
+                }
+                Err(reason) => pair_notes.push(json!({ "pair": [net_names[connections[leg.p].net as usize], net_names[connections[leg.n].net as usize]], "reason": reason })),
+            }
+        }
+    }
+    for index in (0..connections.len()).filter(|index| !done.contains(index)) {
         match try_connection(&mut tool, &connections[index], &variants_of[index], PnsMode::Walkaround) {
-            Ok(changes) => log.push(Entry { connection: index, changes }),
+            Ok(changes) => log.push(Entry { connection: index, changes, pair: false }),
             Err(reason) => {
                 failed.insert(index, reason);
             }
         }
     }
-    passes.push(json!({ "pass": "walkaround", "routed": log.len(), "failed": failed.len() }));
+    passes.push(json!({ "pass": "walkaround", "routed": done.len() + log.iter().filter(|entry| !entry.pair).count(), "failed": failed.len(), "pairs": pair_notes }));
 
     let inputs = RouterInputs::of(commit.design(), commit.project(), None, None);
     let ripup_start = pns_counters::get(Counter::CollisionPairs);
@@ -291,13 +310,13 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             let mut trial = inputs.build(&scratch).map_err(|error| CommandError::Refused(error.to_string()))?;
             rebuilt = true;
             let Ok(first) = try_connection(&mut trial, &connections[index], &variants_of[index], PnsMode::Walkaround) else { continue };
-            let mut entries = vec![Entry { connection: index, changes: first }];
+            let mut entries = vec![Entry { connection: index, changes: first, pair: false }];
             let mut order = chosen.clone();
             order.sort_by_key(|&connection| (connections[connection].length, connection));
             let mut all = true;
             for connection in order {
                 match try_connection(&mut trial, &connections[connection], &variants_of[connection], PnsMode::Walkaround) {
-                    Ok(changes) => entries.push(Entry { connection, changes }),
+                    Ok(changes) => entries.push(Entry { connection, changes, pair: false }),
                     Err(_) => {
                         all = false;
                         break;
@@ -330,7 +349,7 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let mut routed = 0;
         for index in waiting {
             if let Ok(changes) = try_connection(&mut shoving, &connections[index], &variants_of[index], PnsMode::Shove) {
-                log.push(Entry { connection: index, changes });
+                log.push(Entry { connection: index, changes, pair: false });
                 failed.remove(&index);
                 routed += 1;
             }

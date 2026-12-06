@@ -183,6 +183,7 @@ pub struct CheckJob {
     revision: u64,
     names: Arc<Names>,
     slots: Arc<Slots>,
+    drafted: bool,
 }
 
 enum Run {
@@ -252,7 +253,7 @@ impl Ax<'_> {
                 }
             }
         };
-        Ok(CheckJob { run, per_rule, scope: scope_text(&scope, args.erc), scope_args, revision: self.engine.revision(), names: self.names.clone(), slots: self.engine.ax_cache.0.clone() })
+        Ok(CheckJob { run, per_rule, scope: scope_text(&scope, args.erc), scope_args, revision: self.engine.revision(), names: self.names.clone(), slots: self.engine.ax_cache.0.clone(), drafted: self.engine.drafting() })
     }
 
     pub(super) fn scene_input(&self) -> Result<Input, AxError> {
@@ -284,7 +285,8 @@ impl Ax<'_> {
     }
 
     pub fn last_check(&self) -> Option<Arc<Report>> {
-        self.engine.ax_cache.0.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().filter(|report| report.revision == self.engine.revision())
+        let revision = self.engine.revision();
+        self.engine.ax_cache.0.held(self.engine.drafting(), |verdicts| verdicts.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().filter(|report| report.revision == revision))
     }
 
     pub fn violation(&self, n: usize) -> Result<Violation, AxError> {
@@ -304,15 +306,15 @@ fn mm_area([x1, y1, x2, y2]: [f64; 4]) -> Box2I {
 
 impl CheckJob {
     pub fn run(self) -> Report {
-        let slots = self.slots.clone();
+        let (slots, drafted) = (self.slots.clone(), self.drafted);
         let report = self.run_aside();
-        *slots.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(report.clone()));
+        *slots.verdicts(drafted).last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(report.clone()));
         report
     }
 
     pub fn run_aside(self) -> Report {
         let started = Instant::now();
-        let CheckJob { run, per_rule, scope, scope_args, revision, names, slots } = self;
+        let CheckJob { run, per_rule, scope, scope_args, revision, names, slots, drafted } = self;
         let (check, found, capped) = match run {
             Run::Board { input, board, items } => {
                 let (found, capped) = input.run(drc_options(), None, |context, checker, violations, _| {
@@ -340,9 +342,10 @@ impl CheckJob {
         if scope_args.is_empty() || check == Checked::Erc {
             let capped = report.rules.iter().filter(|group| group.capped).map(|group| group.rule).collect();
             let totals = Totals { revision, errors: report.errors, warnings: report.warnings, capped };
+            let verdicts = slots.verdicts(drafted);
             match check {
-                Checked::Drc => slots.drc.put(revision, totals),
-                Checked::Erc => slots.erc.put(revision, totals),
+                Checked::Drc => verdicts.drc.put(revision, totals),
+                Checked::Erc => verdicts.erc.put(revision, totals),
             }
         }
         report

@@ -199,7 +199,7 @@ impl Region {
         }
     }
 
-    pub fn sub_board(&self, board: &Board, frame: &Board, named: &Named, names: &Names, margin: i32) -> Board {
+    pub fn sub_board(&self, board: &Board, frame: &Board, named: &Named, names: &Names, margin: i32) -> (Board, Vec<bool>) {
         let max_error = board.design.max_error;
         let mut reach: Vec<Box2I> = self.reach.iter().map(|bbox| bbox.inflated_by(margin)).collect();
         let wholes = names.whole_boxes(board);
@@ -244,7 +244,8 @@ impl Region {
         );
         sub.zones = board.zones.clone();
         sub.zone_triangulations = board.zone_triangulations.clone();
-        sub
+        let hidden = board.zones.iter().map(|zone| !zone.is_rule_area && !meets(&reach, &zone_bbox(zone))).collect();
+        (sub, hidden)
     }
 }
 

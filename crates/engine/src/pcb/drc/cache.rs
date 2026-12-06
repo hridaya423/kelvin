@@ -179,11 +179,11 @@ impl RunCaches {
         self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).insert(key, Arc::new(entry));
     }
 
-    pub fn evict(&self, board: &Board) {
+    pub fn evict(&self, board: &Board, keep_text_shapes: bool, keep_narrow_spots: bool) {
         let generation = self.generation.fetch_add(1, Ordering::Relaxed);
         let used = |stamp: &AtomicU64| stamp.load(Ordering::Relaxed) == generation;
-        self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, entry| used(&entry.used));
-        self.text_shapes.write().unwrap_or_else(PoisonError::into_inner).retain(|_, entry| used(&entry.used));
+        self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, entry| keep_narrow_spots || used(&entry.used));
+        self.text_shapes.write().unwrap_or_else(PoisonError::into_inner).retain(|_, entry| keep_text_shapes || used(&entry.used));
         let live = |zone: ItemId| match zone {
             ItemId::Zone(index) => board.zones.get(index as usize),
             ItemId::FpZone { footprint, zone } => board.footprints.get(footprint as usize).and_then(|footprint| footprint.zones.get(zone as usize)),
@@ -328,6 +328,9 @@ impl DrcCaches {
             .enumerate()
             .flat_map(|(f, fp)| (0..fp.zones.len() as u32).map(move |zone| ItemId::FpZone { footprint: f as u32, zone }));
         for item in board_zones.chain(footprint_zones) {
+            if matches!(item, ItemId::Zone(index) if board.zone_hidden(index as usize)) {
+                continue;
+            }
             let zone = zone_of(pcb, item).expect("a zone item names a zone");
             if zone.is_rule_area {
                 continue;

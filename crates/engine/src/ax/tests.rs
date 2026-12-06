@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use super::*;
 
+mod narrow;
+
 fn copied(project: &str, stem: &str) -> PathBuf {
     copied_from(&format!("demos/{project}"), stem, project)
 }
@@ -206,7 +208,7 @@ fn a_sub_board_keeps_the_whole_board_outline() {
     let area = crate::geom::box2::Box2I::by_corners(crate::geom::V2::new(140_000_000, 110_000_000), crate::geom::V2::new(150_000_000, 120_000_000));
     let frame = super::region::frame(board);
     let named = super::region::RuleReach::of(None).named(board);
-    let sub = super::region::Region::around(board, ax.names(), area).sub_board(board, &frame, &named, ax.names(), super::region::EXACT_REACH);
+    let (sub, _) = super::region::Region::around(board, ax.names(), area).sub_board(board, &frame, &named, ax.names(), super::region::EXACT_REACH);
     let rings = |board| {
         let outline = update_board_outline(board);
         outline.cpolygons().iter().map(|polygon| polygon.iter().map(|ring| ring.cpoints().to_vec()).collect::<Vec<_>>()).collect::<Vec<_>>()
@@ -754,11 +756,11 @@ fn a_board_part_without_the_barcode_keeps_the_physical_reach_of_the_whole_board(
     let ax = engine.ax();
     let board = ax.board().unwrap();
     let area = Box2I::by_corners(V2::new(90_000_000, 50_000_000), V2::new(100_000_000, 60_000_000));
-    let sub = Region::around(board, ax.names(), area).sub_board(board, &frame(board), &RuleReach::of(None).named(board), ax.names(), EXACT_REACH);
+    let (sub, _) = Region::around(board, ax.names(), area).sub_board(board, &frame(board), &RuleReach::of(None).named(board), ax.names(), EXACT_REACH);
     let (scoped, prepared) = ax.scene_input().unwrap().template.scoped();
-    let (whole, _, _, _) = scoped.run(prepared, true, &DrcCode::ALL, None, None, None, |context, checker, _| max_clearances(checker, context.board));
+    let (whole, _, _, _) = scoped.run(prepared, true, &DrcCode::ALL, None, None, None, |_, _| Default::default(), |context, checker, _| max_clearances(checker, context.board));
     assert_eq!(whole.physical, 1_000_000);
-    let reach = |given| scoped.run(sub.clone(), false, &DrcCode::ALL, None, None, given, |context, checker, _| DrcCaches::generate(checker, context.board).max_physical_clearance).0;
+    let reach = |given| scoped.run(sub.clone(), false, &DrcCode::ALL, None, None, given, |_, _| Default::default(), |context, checker, _| DrcCaches::generate(checker, context.board).max_physical_clearance).0;
     assert_eq!(reach(None), 0);
     assert_eq!(reach(Some(whole)), 1_000_000);
 }
@@ -944,4 +946,71 @@ fn a_pad_asked_by_id_is_that_pad_when_its_name_stands_for_others() {
     }
     assert_eq!(asked(&format!("id:{}", id(33))), ("TP10.2".to_owned(), 252.0, 70.0, "TP10.2".to_owned()));
     assert_eq!(asked("TP10.1"), ("TP10.1".to_owned(), 248.0, 70.0, "TP10.1".to_owned()));
+}
+
+fn drc_status(engine: &Engine) -> Option<(u64, usize, usize)> {
+    match engine.ax().summary().board.unwrap().drc {
+        super::summary::Status::Known(totals) => Some((totals.revision, totals.errors, totals.warnings)),
+        super::summary::Status::Unknown(_) => None,
+    }
+}
+
+#[test]
+fn a_check_inside_a_draft_leaves_the_committed_report_in_place() {
+    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let committed = checked(&engine, CheckArgs::default());
+    let status = drc_status(&engine).expect("the whole-board check gives a status");
+    let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 5_000_000 } }])).unwrap();
+
+    let mut draft = engine.begin_draft().unwrap();
+    let calls = engine.ax().resolve(&moved).unwrap();
+    engine.extend_draft(&mut draft, &calls).unwrap();
+    let drafted = checked(&engine, CheckArgs::default());
+    assert_ne!(drafted.revision, committed.revision);
+    assert_eq!(engine.ax().last_check().expect("the draft reads its own report").revision, drafted.revision);
+    assert_eq!(drc_status(&engine).map(|status| status.0), Some(drafted.revision));
+    assert!(engine.ax().violation(1).is_ok());
+    engine.abort_draft(draft);
+
+    assert_eq!(engine.ax().last_check().map(|report| report.revision), Some(committed.revision));
+    assert_eq!(drc_status(&engine), Some(status));
+    assert_eq!(engine.ax().violation(1).ok().map(|violation| violation.at), Some(committed.spots[0].at));
+}
+
+#[test]
+fn a_check_inside_a_draft_that_is_applied_stays_the_report_of_the_applied_design() {
+    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    checked(&engine, CheckArgs::default());
+    let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 5_000_000 } }])).unwrap();
+    let mut draft = engine.begin_draft().unwrap();
+    let calls = engine.ax().resolve(&moved).unwrap();
+    engine.extend_draft(&mut draft, &calls).unwrap();
+    let drafted = checked(&engine, CheckArgs::default());
+    engine.commit_draft(draft, "move U1", crate::core::Author::Human);
+    assert_eq!(engine.ax().last_check().map(|report| report.revision), Some(drafted.revision));
+    assert_eq!(drc_status(&engine), Some((drafted.revision, drafted.errors, drafted.warnings)));
+}
+
+#[test]
+fn a_scene_built_inside_a_draft_is_not_served_for_the_committed_design() {
+    use super::scene::Scene;
+    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let area = || CheckArgs { parts: vec!["U1".to_owned(), "U2".to_owned()], per_rule: Some(usize::MAX), ..CheckArgs::default() };
+    let before = checked(&engine, area());
+    let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 5_000_000 } }])).unwrap();
+    let mut draft = engine.begin_draft().unwrap();
+    let calls = engine.ax().resolve(&moved).unwrap();
+    engine.extend_draft(&mut draft, &calls).unwrap();
+    let inside = checked(&engine, area());
+    let drafted_revision = engine.revision();
+    engine.abort_draft(draft);
+
+    assert!(engine.revision() < drafted_revision);
+    let after = checked(&engine, area());
+    assert_eq!(after.revision, engine.revision());
+    assert_ne!(spots(&inside, &["clearance", "shorting_items", "courtyards_overlap", "hole_clearance", "silk_overlap", "silk_over_copper"]), spots(&before, &["clearance", "shorting_items", "courtyards_overlap", "hole_clearance", "silk_overlap", "silk_over_copper"]));
+    let all: Vec<&str> = before.rules.iter().chain(&after.rules).map(|group| group.rule).collect();
+    assert_eq!(spots(&after, &all), spots(&before, &all));
+    let served = super::scene::scene(&engine.ax_cache.0, engine.ax().scene_input().unwrap());
+    assert_eq!(markers(&served), markers(&Scene::of(engine.ax().scene_input().unwrap(), None)));
 }

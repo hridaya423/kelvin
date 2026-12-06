@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_engine.cpp (InitEngine, loadImplicitRules, loadRules, compileRules, the
 // constraint queries and the error limits) and pcbnew/drc/drc_engine.h.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -110,6 +110,7 @@ pub struct DrcEngine {
     silk_carry: Option<super::silk_clearance::SilkCarry>,
     silk_hits: Option<Mutex<Option<Arc<super::silk_clearance::SilkHits>>>>,
     board_max_clearances: Option<super::cache::MaxClearances>,
+    examined_tracks: Option<Arc<HashSet<Kiid>>>,
 }
 
 impl DrcEngine {
@@ -141,6 +142,7 @@ impl DrcEngine {
             silk_carry: None,
             silk_hits: None,
             board_max_clearances: None,
+            examined_tracks: None,
         };
         engine.load_implicit_rules(board);
         let loaded = rules.map_or(Ok(()), |text| engine.load_rules(text, source)).and_then(|()| engine.compile_rules());
@@ -408,6 +410,14 @@ impl DrcEngine {
 
     pub fn take_silk_hits(&self) -> Option<Arc<super::silk_clearance::SilkHits>> {
         self.silk_hits.as_ref().and_then(|store| store.lock().expect("the lock is not poisoned").take())
+    }
+
+    pub fn examine_only(&mut self, tracks: Arc<HashSet<Kiid>>) {
+        self.examined_tracks = Some(tracks);
+    }
+
+    pub(crate) fn examines_track(&self, uuid: Kiid) -> bool {
+        self.examined_tracks.as_ref().is_none_or(|tracks| tracks.contains(&uuid))
     }
 
     pub fn runs(&self, codes: &[DrcCode], design: &BoardDesignSettings) -> bool {

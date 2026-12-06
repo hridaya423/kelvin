@@ -1,5 +1,5 @@
 use crate::core::ReadScope;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -346,6 +346,13 @@ impl DrcInput {
     }
 }
 
+#[derive(Default)]
+pub struct Narrowing {
+    pub ignored: Vec<DrcCode>,
+    pub tracks: Option<Arc<HashSet<Kiid>>>,
+    pub hidden_zones: Vec<bool>,
+}
+
 pub struct ScopedDrc {
     path: PathBuf,
     project: Option<ProjectFile>,
@@ -394,19 +401,24 @@ impl ScopedDrc {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], carried: Option<ConnectivityData>, silk: Option<SilkCarry>, board_max_clearances: Option<MaxClearances>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board, ConnectivityData, Option<Arc<SilkHits>>) {
+    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], carried: Option<ConnectivityData>, silk: Option<SilkCarry>, board_max_clearances: Option<MaxClearances>, narrow: impl FnOnce(&Board, &BoardDesignSettings) -> Narrowing, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board, ConnectivityData, Option<Arc<SilkHits>>) {
         let mut drc = DrcBoard::with_loaded_settings(&self.path, board, self.project.clone(), self.settings.clone(), !whole, carried);
         drc.state.drawing_sheet = Some(self.drawing_sheet.clone());
         drc.state.board_uuid = self.board_uuid;
         if whole {
             drc.find_isolated_islands();
         }
-        for &code in ignored {
+        let narrowing = narrow(&drc.board, &drc.design);
+        for &code in ignored.iter().chain(&narrowing.ignored) {
             drc.design.set_severity(code, Severity::Ignore);
         }
         let result = {
-            let expr = drc.expr_board();
+            let mut expr = drc.expr_board();
+            expr.hide_zones(narrowing.hidden_zones);
             let (mut checker, _) = DrcEngine::with_rules_text(&expr, self.rules.as_deref(), &self.rules_file);
+            if let Some(tracks) = narrowing.tracks {
+                checker.examine_only(tracks);
+            }
             checker.report_every_error();
             checker.skip_ignored_providers();
             checker.share_run_caches(self.run_caches.clone());

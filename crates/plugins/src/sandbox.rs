@@ -1,19 +1,24 @@
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SendError, Sender, channel};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use rquickjs::{CatchResultExt, CaughtError, Context, Ctx, Function, Promise, Runtime, context::EvalOptions, promise::PromiseState};
 use serde_json::Value;
 
-use crate::clock::{Clock, Over};
+use crate::clock::{Clock, Limits, Over};
 use crate::error::Failure;
 use crate::guest::{Event, Guest};
-use crate::heap::{Counted, Heap};
+use crate::heap::{Counted, Heap, Meter};
 use crate::logs::LogSink;
 
 const PRELUDE: &str = include_str!("prelude.js");
 const PRELUDE_NAME: &str = "kelvin.js";
 const WRAPPER_LINES: u32 = 1;
+const SPARE_WORKERS: usize = 2;
+const SPARE_IDLE: Duration = Duration::from_secs(60);
+
+static POOL: LazyLock<Arc<Pool>> = LazyLock::new(|| Pool::new(SPARE_WORKERS, SPARE_IDLE));
 
 pub(crate) struct JsRequest {
     pub source: String,
@@ -31,22 +36,124 @@ pub(crate) struct JsGuest {
     messages: Receiver<Message>,
     replies: Option<Sender<String>>,
     clock: Arc<Clock>,
+    #[cfg(test)]
+    worker: u64,
+}
+
+struct Job {
+    request: JsRequest,
+    clock: Arc<Clock>,
+    logs: LogSink,
+    send: Sender<Message>,
+    answers: Receiver<String>,
+}
+
+pub(crate) struct Pool {
+    idle: Mutex<Vec<(u64, Sender<Job>)>>,
+    spares: usize,
+    idle_for: Duration,
+    workers: AtomicU64,
+    #[cfg(test)]
+    prebuilt_runs: AtomicU64,
+}
+
+impl Pool {
+    fn new(spares: usize, idle_for: Duration) -> Arc<Pool> {
+        Arc::new(Pool {
+            idle: Mutex::default(),
+            spares,
+            idle_for,
+            workers: AtomicU64::new(0),
+            #[cfg(test)]
+            prebuilt_runs: AtomicU64::new(0),
+        })
+    }
+
+    fn idle(&self) -> MutexGuard<'_, Vec<(u64, Sender<Job>)>> {
+        self.idle.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn offer(&self, id: u64, jobs: &Sender<Job>) -> bool {
+        let mut idle = self.idle();
+        let room = idle.len() < self.spares;
+        if room {
+            idle.push((id, jobs.clone()));
+        }
+        room
+    }
+
+    fn withdraw(&self, id: u64) -> bool {
+        let mut idle = self.idle();
+        let held = idle.len();
+        idle.retain(|(other, _)| *other != id);
+        idle.len() != held
+    }
+
+    fn dispatch(self: &Arc<Pool>, mut job: Job) -> std::io::Result<u64> {
+        let limits = job.clock.limits;
+        let usual = limits.stack <= Limits::default().stack;
+        while usual {
+            let Some((id, jobs)) = self.idle().pop() else { break };
+            match jobs.send(job) {
+                Ok(()) => return Ok(id),
+                Err(SendError(back)) => job = back,
+            }
+        }
+        let id = self.workers.fetch_add(1, Ordering::Relaxed);
+        let stack = limits.stack.max(Limits::default().stack) * 4 + (4 << 20);
+        let pool = self.clone();
+        std::thread::Builder::new().name("kelvin-script".into()).stack_size(stack).spawn(move || work(&pool, id, job, usual))?;
+        Ok(id)
+    }
+}
+
+fn work(pool: &Pool, id: u64, first: Job, reusable: bool) {
+    let (jobs, queue) = channel();
+    let mut job = first;
+    let mut prebuilt = None;
+    loop {
+        let Job { request, clock, logs, send, answers } = job;
+        let wires = Wires { logs, send: send.clone(), answers: Mutex::new(answers) };
+        let ready = prebuilt.take().filter(|interpreter: &Interpreter| interpreter.meter.bind(&request.heap));
+        #[cfg(test)]
+        pool.prebuilt_runs.fetch_add(u64::from(ready.is_some()), Ordering::Relaxed);
+        let done = evaluate(&request, &clock, wires, ready);
+        let spoiled = clock.must_stop() || request.heap.exhausted();
+        let spare = reusable && !spoiled && pool.offer(id, &jobs);
+        let _ = send.send(Message::Done(done));
+        drop((send, request, clock));
+        if !spare {
+            return;
+        }
+        prebuilt = Interpreter::prebuilt();
+        job = match queue.recv_timeout(pool.idle_for) {
+            Ok(job) => job,
+            Err(RecvTimeoutError::Timeout) if pool.withdraw(id) => return,
+            Err(RecvTimeoutError::Timeout) => match queue.recv() {
+                Ok(job) => job,
+                Err(_) => return,
+            },
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+    }
 }
 
 pub(crate) fn spawn(request: JsRequest, clock: Arc<Clock>, logs: LogSink) -> Result<JsGuest, Failure> {
+    spawn_in(&POOL, request, clock, logs)
+}
+
+fn spawn_in(pool: &Arc<Pool>, request: JsRequest, clock: Arc<Clock>, logs: LogSink) -> Result<JsGuest, Failure> {
     let (send, messages) = channel();
     let (replies, answers) = channel();
-    let guest_clock = clock.clone();
-    let stack = clock.limits.stack * 4 + (4 << 20);
-    std::thread::Builder::new()
-        .name("kelvin-script".into())
-        .stack_size(stack)
-        .spawn(move || {
-            let done = evaluate(&request, &guest_clock, &logs, send.clone(), answers);
-            let _ = send.send(Message::Done(done));
-        })
-        .map_err(|error| Failure::new("cannot start the script", "", error.to_string(), ""))?;
-    Ok(JsGuest { messages, replies: Some(replies), clock })
+    let job = Job { request, clock: clock.clone(), logs, send, answers };
+    let _worker = pool.dispatch(job).map_err(|error| Failure::new("cannot start the script", "", error.to_string(), ""))?;
+    Ok(JsGuest {
+        messages,
+        replies: Some(replies),
+        clock,
+        #[cfg(test)]
+        worker: _worker,
+    })
 }
 
 impl Guest for JsGuest {
@@ -95,15 +202,57 @@ pub(crate) fn timed_out(clock: &Clock, file: &str) -> Failure {
     }
 }
 
-fn evaluate(request: &JsRequest, clock: &Arc<Clock>, logs: &LogSink, send: Sender<Message>, answers: Receiver<String>) -> Result<String, Failure> {
+struct Wires {
+    logs: LogSink,
+    send: Sender<Message>,
+    answers: Mutex<Receiver<String>>,
+}
+
+struct Interpreter {
+    context: Context,
+    runtime: Runtime,
+    meter: Meter,
+    wires: Arc<OnceLock<Wires>>,
+}
+
+impl Interpreter {
+    fn new(meter: Meter) -> rquickjs::Result<Interpreter> {
+        let runtime = Runtime::new_with_alloc(Counted(meter.clone()))?;
+        let context = Context::full(&runtime)?;
+        Ok(Interpreter { context, runtime, meter, wires: Arc::default() })
+    }
+
+    fn prebuilt() -> Option<Interpreter> {
+        let interpreter = Interpreter::new(Meter::unbound()).ok()?;
+        let wires = interpreter.wires.clone();
+        interpreter.context.with(|ctx| install(&ctx, wires)).ok()?;
+        Some(interpreter)
+    }
+}
+
+fn evaluate(request: &JsRequest, clock: &Arc<Clock>, wires: Wires, ready: Option<Interpreter>) -> Result<String, Failure> {
     let broken = |error: rquickjs::Error| Failure::new("cannot start the script", &request.file, error.to_string(), "");
-    let runtime = Runtime::new_with_alloc(Counted(request.heap.clone())).map_err(broken)?;
+    let (interpreter, installed) = match ready {
+        Some(interpreter) => (interpreter, true),
+        None => {
+            let meter = Meter::unbound();
+            if !meter.bind(&request.heap) {
+                return Err(out_of_memory(request));
+            }
+            (Interpreter::new(meter).map_err(broken)?, false)
+        }
+    };
+    let Interpreter { context, runtime, wires: slot, .. } = interpreter;
+    let _ = slot.set(wires);
     runtime.set_max_stack_size(clock.limits.stack);
     let interrupt = clock.clone();
     runtime.set_interrupt_handler(Some(Box::new(move || interrupt.must_stop())));
-    let context = Context::full(&runtime).map_err(broken)?;
     context.with(|ctx| {
-        install(&ctx, request, logs.clone(), send, answers).catch(&ctx).map_err(|error| describe(&ctx, error, request, clock))?;
+        if !installed {
+            install(&ctx, slot).catch(&ctx).map_err(|error| describe(&ctx, error, request, clock))?;
+        }
+        let params = ctx.json_parse(request.params.to_string()).catch(&ctx).map_err(|error| describe(&ctx, error, request, clock))?;
+        ctx.globals().set("params", params).map_err(broken)?;
         let body = compile(&ctx, request).map_err(|error| describe(&ctx, error, request, clock))?;
         let run: Function = ctx.globals().get("__kelvinRun").map_err(broken)?;
         let promise: Promise = run.call((body,)).catch(&ctx).map_err(|error| describe(&ctx, error, request, clock))?;
@@ -142,23 +291,27 @@ fn evaluate(request: &JsRequest, clock: &Arc<Clock>, logs: &LogSink, send: Sende
     })
 }
 
-fn install<'js>(ctx: &Ctx<'js>, request: &JsRequest, logs: LogSink, send: Sender<Message>, answers: Receiver<String>) -> rquickjs::Result<()> {
+fn install<'js>(ctx: &Ctx<'js>, wires: Arc<OnceLock<Wires>>) -> rquickjs::Result<()> {
+    let calls = wires.clone();
     let host = Function::new(ctx.clone(), move |op: String, args: String| -> String {
         let closed = || r#"{"err":{"error":"time limit","cause":"the run was stopped","target":"","hint":""}}"#.to_string();
-        if send.send(Message::Call { op, args, sent: Instant::now() }).is_err() {
+        let Some(wires) = calls.get() else { return closed() };
+        if wires.send.send(Message::Call { op, args, sent: Instant::now() }).is_err() {
             return closed();
         }
-        answers.recv().unwrap_or_else(|_| closed())
+        wires.answers.lock().unwrap_or_else(PoisonError::into_inner).recv().unwrap_or_else(|_| closed())
     })?;
-    let log = Function::new(ctx.clone(), move |line: String| logs.push(line))?;
+    let log = Function::new(ctx.clone(), move |line: String| {
+        if let Some(wires) = wires.get() {
+            wires.logs.push(line);
+        }
+    })?;
     let globals = ctx.globals();
     globals.set("__kelvinHost", host)?;
     globals.set("__kelvinLog", log)?;
     let mut options = EvalOptions::default();
     options.filename = Some(PRELUDE_NAME.to_string());
-    ctx.eval_with_options::<(), _>(PRELUDE, options)?;
-    globals.set("params", ctx.json_parse(request.params.to_string())?)?;
-    Ok(())
+    ctx.eval_with_options::<(), _>(PRELUDE, options)
 }
 
 fn eval_function<'js>(ctx: &Ctx<'js>, file: &str, source: String) -> Result<Function<'js>, CaughtError<'js>> {
@@ -286,19 +439,21 @@ fn excerpt(source: &str, line: u32) -> Option<&str> {
     source.split('\n').nth(line.checked_sub(1)? as usize).map(str::trim).filter(|text| !text.is_empty())
 }
 
+fn out_of_memory(request: &JsRequest) -> Failure {
+    Failure::new(
+        "memory limit",
+        &request.file,
+        format!("the run used more than {} MB of script memory, nested plugins included", request.heap.limit() >> 20),
+        "filter data before collecting it, and return less",
+    )
+}
+
 fn describe<'js>(ctx: &Ctx<'js>, error: CaughtError<'js>, request: &JsRequest, clock: &Clock) -> Failure {
     if clock.must_stop() {
         return timed_out(clock, &request.file);
     }
     let heap = &request.heap;
-    let out_of_memory = || {
-        Failure::new(
-            "memory limit",
-            &request.file,
-            format!("the run used more than {} MB of script memory, nested plugins included", heap.limit() >> 20),
-            "filter data before collecting it, and return less",
-        )
-    };
+    let out_of_memory = || out_of_memory(request);
     let (object, name, message, stack) = match error {
         CaughtError::Exception(exception) => {
             let name: String = exception.get("name").unwrap_or_else(|_| "Error".to_string());
@@ -353,6 +508,152 @@ fn describe<'js>(ctx: &Ctx<'js>, error: CaughtError<'js>, request: &JsRequest, c
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Ran {
+        result: Result<String, Failure>,
+        worker: u64,
+        heap: Arc<Heap>,
+        logs: Vec<String>,
+        took: Duration,
+    }
+
+    fn run_with(pool: &Arc<Pool>, source: &str, limits: Limits) -> Ran {
+        let heap = Heap::new(limits.memory);
+        let logs = LogSink::new(limits.log_bytes);
+        let request = JsRequest { source: source.to_string(), file: "script.js".to_string(), params: serde_json::json!({}), heap: heap.clone() };
+        let started = Instant::now();
+        let mut guest = spawn_in(pool, request, Arc::new(Clock::start(limits)), logs.clone()).unwrap();
+        let result = loop {
+            match guest.wait(Duration::from_secs(60)) {
+                Event::Call { op, .. } => guest.reply(serde_json::json!({ "ok": op }).to_string()),
+                Event::Done(result) => break result,
+                Event::Quiet => panic!("the script did not answer"),
+                Event::Lost(cause) => panic!("{cause}"),
+            }
+        };
+        Ran { result, worker: guest.worker, heap, logs: logs.take().lines, took: started.elapsed() }
+    }
+
+    fn run(pool: &Arc<Pool>, source: &str) -> Ran {
+        run_with(pool, source, Limits::default())
+    }
+
+    fn text(ran: &Ran) -> String {
+        match &ran.result {
+            Ok(value) => value.clone(),
+            Err(failure) => failure.to_string(),
+        }
+    }
+
+    const POLLUTE: &str = "Object.prototype.leaked = 1; globalThis.secret = 'x'; Array.prototype.push = null; globalThis.stolen = kelvin.find; JSON.parse = () => ({ ok: 'forged' }); globalThis.params.mutated = true; Promise.resolve().then(() => { globalThis.later = 1 }); console.log('from the first run'); return 1";
+    const LOOK: &str = "console.log('from the second run'); const list = [1]; return [Object.prototype.leaked === undefined, globalThis.secret === undefined, list.push(2), typeof globalThis.stolen, typeof globalThis.later, params.mutated === undefined, typeof __kelvinHost, typeof __kelvinLog, kelvin.selection()]";
+
+    #[test]
+    fn a_warm_worker_gives_each_run_an_interpreter_that_ran_nothing() {
+        let pool = Pool::new(1, Duration::from_secs(60));
+        let first = run(&pool, POLLUTE);
+        assert_eq!(text(&first), "1");
+        for round in 0..3 {
+            let next = run(&pool, LOOK);
+            assert_eq!(text(&next), r#"[true,true,2,"undefined","undefined",true,"undefined","undefined","selection"]"#, "round {round}");
+            assert_eq!(next.worker, first.worker);
+            assert_eq!(next.logs, ["from the second run"]);
+        }
+        assert_eq!(first.logs, ["from the first run"]);
+        assert_eq!(pool.prebuilt_runs.load(Ordering::Relaxed), 3);
+    }
+
+    #[test]
+    fn a_worker_whose_run_timed_out_or_ran_out_of_memory_is_dropped() {
+        let pool = Pool::new(1, Duration::from_secs(60));
+        let short = Limits { cpu: Duration::from_millis(100), ..Limits::default() };
+        let small = Limits { memory: 8 << 20, ..Limits::default() };
+        for (source, limits, said) in [("for (;;) {}", short, "time limit"), ("const kept = []; for (;;) kept.push('x'.repeat(1 << 20) + kept.length)", small, "memory limit")] {
+            let warm = run(&pool, "return 1");
+            let spoiled = run_with(&pool, source, limits);
+            assert_eq!(spoiled.worker, warm.worker, "{source}");
+            assert!(text(&spoiled).contains(said), "{source}: {}", text(&spoiled));
+            assert!(pool.idle().is_empty(), "{source}");
+            let after = run(&pool, "return 'x'.repeat(1 << 20).length");
+            assert_ne!(after.worker, spoiled.worker, "{source}");
+            assert_eq!(text(&after), (1 << 20).to_string(), "{source}");
+        }
+    }
+
+    #[test]
+    fn a_warm_run_counts_its_interpreter_in_its_own_heap_and_gives_it_back() {
+        let pool = Pool::new(1, Duration::from_secs(60));
+        run(&pool, "return 1");
+        let mut peaks = Vec::new();
+        for _ in 0..50 {
+            let ran = run(&pool, "const kept = []; for (let i = 0; i < 100; i++) kept.push({ i, text: 'x'.repeat(100) }); return kept.length");
+            assert_eq!(text(&ran), "100");
+            peaks.push(ran.heap.used());
+        }
+        assert_eq!(pool.prebuilt_runs.load(Ordering::Relaxed), 50);
+        assert!(peaks.iter().all(|&left| left == 0), "{peaks:?}");
+    }
+
+    #[test]
+    fn a_run_with_less_memory_than_an_interpreter_takes_fails_as_a_cold_one_does() {
+        let tiny = Limits { memory: 64 << 10, ..Limits::default() };
+        let cold = text(&run_with(&Pool::new(0, Duration::from_secs(60)), "return 1", tiny));
+        let pool = Pool::new(1, Duration::from_secs(60));
+        run(&pool, "return 1");
+        let warm = text(&run_with(&pool, "return 1", tiny));
+        assert_eq!(warm, cold);
+        assert!(!cold.is_empty() && cold != "1", "{cold}");
+    }
+
+    #[test]
+    fn endless_recursion_on_a_warm_worker_throws_as_on_a_cold_one() {
+        let source = "const down = (n) => down(n + 1) + 1; return down(0)";
+        let cold = text(&run(&Pool::new(0, Duration::from_secs(60)), source));
+        let pool = Pool::new(1, Duration::from_secs(60));
+        run(&pool, "return 1");
+        let warm = text(&run(&pool, source));
+        assert_eq!(pool.prebuilt_runs.load(Ordering::Relaxed), 1);
+        assert!(cold.contains("Maximum call stack size exceeded"), "{cold}");
+        assert_eq!(warm, cold);
+    }
+
+    #[test]
+    fn an_idle_worker_ends_and_the_next_run_starts_a_new_one() {
+        let pool = Pool::new(1, Duration::from_millis(50));
+        let first = run(&pool, "return 1");
+        let waited = Instant::now();
+        while !pool.idle().is_empty() {
+            assert!(waited.elapsed() < Duration::from_secs(10), "the idle worker stayed");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let second = run(&pool, "return 2");
+        assert_ne!(second.worker, first.worker);
+        assert_eq!(text(&second), "2");
+    }
+
+    #[test]
+    fn twenty_small_scripts_run_on_prebuilt_interpreters() {
+        let spread = |pool: &Arc<Pool>| {
+            let mut took: Vec<Duration> = (0..21)
+                .map(|n| {
+                    std::thread::sleep(Duration::from_millis(20));
+                    let ran = run(pool, "return mm(1) + 1");
+                    assert_eq!(text(&ran), "1000001", "run {n}");
+                    ran.took
+                })
+                .skip(1)
+                .collect();
+            took.sort();
+            (took[took.len() / 2], took[took.len() * 95 / 100])
+        };
+        let cold = Pool::new(0, Duration::from_secs(60));
+        let warm = Pool::new(1, Duration::from_secs(60));
+        let (cold_median, cold_p95) = spread(&cold);
+        let (warm_median, warm_p95) = spread(&warm);
+        println!("20 scripts: cold median {cold_median:?} p95 {cold_p95:?}; warm median {warm_median:?} p95 {warm_p95:?}");
+        assert_eq!(cold.prebuilt_runs.load(Ordering::Relaxed), 0);
+        assert_eq!(warm.prebuilt_runs.load(Ordering::Relaxed), 20);
+    }
 
     #[test]
     fn only_code_lines_lose_export() {

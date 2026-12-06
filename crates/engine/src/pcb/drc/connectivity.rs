@@ -25,6 +25,9 @@ fn check_dangling(run: &mut DrcRun, done: &mut usize, count: usize) -> bool {
     let board = run.board.board;
     for index in 0..board.tracks.len() as u32 {
         let item = ItemId::Track(index);
+        if !run.engine.examines_track(item.uuid(board)) {
+            continue;
+        }
         let exceed_t = run.is_error_limit_exceeded(DrcCode::DanglingTrack);
         let exceed_v = run.is_error_limit_exceeded(DrcCode::DanglingVia);
         let is_via = matches!(item.view(board), ItemRef::Via(_));
@@ -61,6 +64,9 @@ fn check_post_machined(run: &mut DrcRun) {
         }
         let item = ItemId::Track(index);
         let ItemRef::Track(track) = item.view(board) else { continue };
+        if !run.engine.examines_track(track.uuid) {
+            continue;
+        }
         let layer = track.layer;
         for other in connected_parents(run, item, true) {
             let is_post_machined = match other.view(board) {
@@ -98,6 +104,9 @@ fn check_not_centered_on_via(run: &mut DrcRun) {
         }
         let item = ItemId::Track(index);
         let ItemRef::Track(track) = item.view(board) else { continue };
+        if !run.engine.examines_track(track.uuid) {
+            continue;
+        }
         for other in connected_parents(run, item, true) {
             let ItemRef::Via(via) = other.view(board) else { continue };
             let via_pos = via.pos;

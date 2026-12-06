@@ -7,17 +7,17 @@ use crate::pcb::layer::PcbLayerId;
 use crate::pcb::track::BoardTrack;
 use crate::project::layer_pairs::LayerPair;
 use crate::router::pns_counters::{self, Counter};
-use crate::router::pns_kicad_iface::{net_handle, BoardChange};
+use crate::router::pns_kicad_iface::BoardChange;
 use crate::router::pns_routing_settings::PnsMode;
 use crate::router::pns_via::ViaType;
 use crate::router::router_tool::{LayerEvent, RouterTool};
 
-use super::pcb_route_auto::{layers_of, Connection};
+use super::pcb_route_auto::{layers_of, Connection, Worlds};
 
 const MATCH_REACH: i64 = 8_000_000;
 const APPROACH: f64 = 2_000_000.0;
 const MIN_STEP: f64 = 500_000.0;
-const WORK_PER_LEG: u64 = 6_000_000;
+const WORK_PER_LEG: u64 = 20_000_000;
 
 pub(super) struct PairLeg {
     pub p: usize,
@@ -119,38 +119,33 @@ fn plans(leg: &PairLeg, conn: &Connection, vias_needed: &[usize]) -> Vec<Vec<(V2
 }
 
 fn run_plan(tool: &mut RouterTool, conn: &Connection, plan: &[(V2, bool)], first: PcbLayerId, other: PcbLayerId, mode: PnsMode) -> Result<(), String> {
+    tool.reset_sizes();
     tool.set_mode(mode);
     tool.set_diff_pair(true);
     tool.set_active_layer(first);
-    tool.set_layer_pair(LayerPair::new(first, other));
-    tool.start(conn.from, net_handle(conn.net)).map_err(|failure| {
-        tool.abort();
-        failure.reason
-    })?;
-    for &(waypoint, via) in plan {
+    if first.0 != 0 && first.0 != 2 || other.0 != 0 && other.0 != 2 {
+        tool.set_layer_pair(LayerPair::new(first, other));
+    }
+    tool.start(conn.from, crate::router::pns_item::NetHandle::NULL).map_err(|failure| failure.reason)?;
+    for (index, &(waypoint, via)) in plan.iter().enumerate() {
         tool.move_to(waypoint);
         if via && let Err(failure) = tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: None }) {
-            tool.abort();
             return Err(failure.reason);
         }
         if !tool.pair_head_fixable() {
-            let reason = tool.head_failure().map_or("the pair does not fit".to_string(), |failure| failure.reason);
-            tool.abort();
-            return Err(reason);
+            let reason = tool.head_failure().map_or("the pair does not fit".to_string(), |failure| format!("{} at ({:.2},{:.2})", failure.reason, f64::from(failure.at.x) / 1e6, f64::from(failure.at.y) / 1e6));
+            return Err(format!("waypoint {index}: {reason}"));
         }
         if tool.fix(waypoint) {
-            tool.abort();
             return Err("the pair ended before its end".to_string());
         }
     }
     tool.move_to(conn.to);
     if !tool.pair_head_fixable() {
-        let reason = tool.head_failure().map_or("the pair does not fit".to_string(), |failure| failure.reason);
-        tool.abort();
-        return Err(reason);
+        let reason = tool.head_failure().map_or("the pair does not fit".to_string(), |failure| format!("{} at ({:.2},{:.2})", failure.reason, f64::from(failure.at.x) / 1e6, f64::from(failure.at.y) / 1e6));
+        return Err(format!("the end: {reason}"));
     }
     if !tool.fix(conn.to) {
-        tool.abort();
         return Err("the pair ends on no item of its two nets".to_string());
     }
     Ok(())
@@ -169,38 +164,71 @@ pub(super) fn skew_of(changes: &[BoardChange], net_p: i32, net_n: i32) -> i64 {
     (length(net_p) - length(net_n)).abs().round() as i64
 }
 
-pub(super) fn route_leg(tool: &mut RouterTool, board: &Board, connections: &[Connection], leg: &PairLeg, mode: PnsMode) -> Result<Vec<BoardChange>, String> {
-    let conn = &connections[leg.p];
-    let source = layers_of(board, conn.source);
-    let target = layers_of(board, conn.target);
+struct Attempt {
+    conn: Connection,
+    leg: PairLeg,
+    first: PcbLayerId,
+    other: PcbLayerId,
+    plan: Vec<(V2, bool)>,
+}
+
+pub(super) fn route_leg(worlds: &mut Worlds, board: &Board, connections: &[Connection], leg: &PairLeg, mode: PnsMode) -> Result<Vec<BoardChange>, String> {
+    let forward = connections[leg.p];
+    let backward = Connection { source: forward.target, target: forward.source, from: forward.to, to: forward.from, ..forward };
+    let backward_leg = PairLeg { p: leg.p, n: leg.n, n_from: leg.n_to, n_to: leg.n_from };
     let copper = board.enabled_layers.cu_stack();
-    let common: Vec<PcbLayerId> = source.iter().copied().filter(|layer| target.contains(layer)).collect();
-    let first = common.first().or(source.first()).copied().ok_or("the pair has no layer to start on")?;
-    let (counts, other): (&[usize], PcbLayerId) = if common.is_empty() {
-        (&[1], target.iter().copied().find(|layer| *layer != first).ok_or("the pair has no layer to end on")?)
-    } else {
-        (&[0, 2], copper.iter().copied().find(|layer| *layer != first).unwrap_or(first))
-    };
+    let mut attempts: Vec<Attempt> = Vec::new();
+    for (conn, leg) in [(forward, PairLeg { p: leg.p, n: leg.n, n_from: leg.n_from, n_to: leg.n_to }), (backward, backward_leg)] {
+        let source = layers_of(board, conn.source);
+        let target = layers_of(board, conn.target);
+        let mut starts: Vec<PcbLayerId> = source.iter().copied().filter(|layer| target.contains(layer)).collect();
+        starts.extend(source.iter().copied().filter(|layer| !target.contains(layer)));
+        for first in starts {
+            let (counts, other): (&[usize], Option<PcbLayerId>) = if target.contains(&first) {
+                (&[0, 2], copper.iter().copied().find(|layer| *layer != first))
+            } else {
+                (&[1], target.iter().copied().find(|layer| *layer != first))
+            };
+            let Some(other) = other else { continue };
+            for plan in plans(&leg, &conn, counts) {
+                attempts.push(Attempt { conn, leg: leg_copy(&leg), first, other, plan });
+            }
+        }
+    }
+    attempts.sort_by_key(|attempt| (attempt.plan.iter().filter(|(_, via)| *via).count(), attempt.plan.len()));
     let work_start = pns_counters::get(Counter::CollisionPairs);
     let mut reasons: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-    let all = plans(leg, conn, counts);
-    let total = all.len();
+    let total = attempts.len();
     let mut tried = 0;
-    for plan in all {
+    let mut samples: Vec<String> = Vec::new();
+    for attempt in attempts {
         if pns_counters::get(Counter::CollisionPairs) - work_start > WORK_PER_LEG {
             *reasons.entry("the search budget is spent".to_string()).or_default() += 1;
             break;
         }
         tried += 1;
-        match run_plan(tool, conn, &plan, first, other, mode) {
+        match run_plan(&mut worlds.tool, &attempt.conn, &attempt.plan, attempt.first, attempt.other, mode) {
             Ok(()) => {
-                tool.set_diff_pair(false);
-                return Ok(tool.take_changes());
+                worlds.tool.set_diff_pair(false);
+                let changes = worlds.tool.take_changes();
+                worlds.keep(&changes);
+                return Ok(changes);
             }
-            Err(why) => *reasons.entry(why).or_default() += 1,
+            Err(why) => {
+                worlds.clean()?;
+                if samples.len() < 6 {
+                    let path: Vec<String> = attempt.plan.iter().map(|(wp, via)| format!("({:.2},{:.2}){}", f64::from(wp.x) / 1e6, f64::from(wp.y) / 1e6, if *via { "v" } else { "" })).collect();
+                    samples.push(format!("{}>{} L{}->{} {} => {why}", f64::from(attempt.conn.from.x) / 1e6, f64::from(attempt.conn.to.x) / 1e6, attempt.first.0, attempt.other.0, path.join(" ")));
+                }
+                *reasons.entry(why).or_default() += 1;
+            }
         }
     }
-    tool.set_diff_pair(false);
+    worlds.tool.set_diff_pair(false);
     let summary: Vec<String> = reasons.iter().map(|(why, count)| format!("{count}x {why}")).collect();
-    Err(format!("{tried} of {total} plans tried: {}", summary.join("; ")))
+    Err(format!("{tried} of {total} plans tried: {}; first plans: {}", summary.join("; "), samples.join(" | ")))
+}
+
+fn leg_copy(leg: &PairLeg) -> PairLeg {
+    PairLeg { p: leg.p, n: leg.n, n_from: leg.n_from, n_to: leg.n_to }
 }

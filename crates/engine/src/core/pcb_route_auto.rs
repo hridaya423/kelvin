@@ -24,6 +24,37 @@ use super::pcb_route_pairs::{match_pairs, route_leg, skew_of};
 use super::pcb_route::{apply, command_tool, finish_command, RouterInputs};
 use super::CommandError;
 
+pub(super) struct Worlds<'a> {
+    pub(super) tool: RouterTool,
+    inputs: &'a RouterInputs,
+    base: Board,
+    kept: Vec<BoardChange>,
+    pub(super) rebuilt: bool,
+}
+
+impl<'a> Worlds<'a> {
+    pub(super) fn new(tool: RouterTool, inputs: &'a RouterInputs, base: Board) -> Worlds<'a> {
+        Worlds { tool, inputs, base, kept: Vec::new(), rebuilt: false }
+    }
+
+    pub(super) fn keep(&mut self, changes: &[BoardChange]) {
+        self.kept.extend_from_slice(changes);
+    }
+
+    pub(super) fn clean(&mut self) -> Result<(), String> {
+        self.tool.abort();
+        if self.tool.idle() {
+            return Ok(());
+        }
+        let mut board = self.base.clone();
+        apply_to_board(&mut board, &self.kept);
+        self.tool = self.inputs.build(&board).map_err(|error| error.to_string())?;
+        self.tool.use_command_settings();
+        self.rebuilt = true;
+        Ok(())
+    }
+}
+
 const CORRIDOR: i64 = 1_500_000;
 const BLOCKERS_PER_RIPUP: usize = 3;
 const WORK_PER_CONNECTION: u64 = 1_500_000;
@@ -135,11 +166,7 @@ fn start_variant(tool: &mut RouterTool, connection: &Connection, variant: &Varia
         tool.set_layer_pair(LayerPair::new(variant.layer, other));
         tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: None }).map_err(|failure| failure.reason)?;
     }
-    if let Err(failure) = tool.start(connection.from, net_handle(connection.net)) {
-        tool.cancel();
-        return Err(failure.reason);
-    }
-    Ok(())
+    tool.start(connection.from, net_handle(connection.net)).map_err(|failure| failure.reason)
 }
 
 fn finish_variant(tool: &mut RouterTool, connection: &Connection, variant: &Variant) -> Result<(), String> {
@@ -147,35 +174,33 @@ fn finish_variant(tool: &mut RouterTool, connection: &Connection, variant: &Vari
         let Some(point) = waypoint(connection) else { return Err("the connection is too short for two vias".to_string()) };
         tool.move_to(point);
         if let Some(failure) = tool.head_failure() {
-            tool.abort();
             return Err(failure.reason);
         }
-        if let Err(failure) = tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: None }) {
-            tool.abort();
-            return Err(failure.reason);
-        }
+        tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: None }).map_err(|failure| failure.reason)?;
         tool.fix(point);
     }
     tool.route_to(connection.to).map_err(|failure| failure.reason)
 }
 
-fn try_connection(tool: &mut RouterTool, connection: &Connection, variants: &[Variant], mode: PnsMode) -> Result<Vec<BoardChange>, String> {
+fn try_connection(worlds: &mut Worlds, connection: &Connection, variants: &[Variant], mode: PnsMode) -> Result<Vec<BoardChange>, String> {
     let work_start = pns_counters::get(Counter::CollisionPairs);
     let mut reason = "the connection has no layer to route on".to_string();
     for variant in variants {
         if pns_counters::get(Counter::CollisionPairs) - work_start > WORK_PER_CONNECTION {
             return Err(format!("{reason}; the search budget is spent"));
         }
-        tool.set_mode(mode);
-        if let Err(why) = start_variant(tool, connection, variant) {
-            reason = why;
-            continue;
-        }
-        match finish_variant(tool, connection, variant) {
-            Ok(()) => return Ok(tool.take_changes()),
+        worlds.tool.reset_sizes();
+        worlds.tool.set_mode(mode);
+        let attempt = start_variant(&mut worlds.tool, connection, variant).and_then(|()| finish_variant(&mut worlds.tool, connection, variant));
+        match attempt {
+            Ok(()) => {
+                let changes = worlds.tool.take_changes();
+                worlds.keep(&changes);
+                return Ok(changes);
+            }
             Err(why) => {
                 reason = why;
-                tool.abort();
+                worlds.clean()?;
             }
         }
     }
@@ -258,17 +283,18 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let base = board.clone();
     let base_board = &base;
 
-    let mut tool = command_tool(commit)?;
+    let inputs = RouterInputs::of(commit.design(), commit.project(), None, None);
+    let mut main = Worlds::new(command_tool(commit)?, &inputs, base.clone());
     let mut log: Vec<Entry> = Vec::new();
     let mut failed: BTreeMap<usize, String> = BTreeMap::new();
     let mut passes = Vec::new();
-    let mut rebuilt = false;
+    let mut diverged = false;
 
     let mut done: BTreeSet<usize> = BTreeSet::new();
     let mut pair_notes = Vec::new();
     if args.bool("pairs") {
         for leg in match_pairs(&connections, &net_names) {
-            match route_leg(&mut tool, base_board, &connections, &leg, PnsMode::Walkaround) {
+            match route_leg(&mut main, base_board, &connections, &leg, PnsMode::Walkaround) {
                 Ok(changes) => {
                     pair_notes.push(json!({ "pair": [net_names[connections[leg.p].net as usize], net_names[connections[leg.n].net as usize]], "skew_nm": skew_of(&changes, connections[leg.p].net, connections[leg.n].net) }));
                     done.insert(leg.p);
@@ -280,7 +306,7 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     for index in (0..connections.len()).filter(|index| !done.contains(index)) {
-        match try_connection(&mut tool, &connections[index], &variants_of[index], PnsMode::Walkaround) {
+        match try_connection(&mut main, &connections[index], &variants_of[index], PnsMode::Walkaround) {
             Ok(changes) => log.push(Entry { connection: index, changes, pair: false }),
             Err(reason) => {
                 failed.insert(index, reason);
@@ -289,7 +315,6 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     passes.push(json!({ "pass": "walkaround", "routed": done.len() + log.iter().filter(|entry| !entry.pair).count(), "failed": failed.len(), "pairs": pair_notes }));
 
-    let inputs = RouterInputs::of(commit.design(), commit.project(), None, None);
     let ripup_start = pns_counters::get(Counter::CollisionPairs);
     'rounds: for round in 0..ripup {
         if failed.is_empty() {
@@ -307,8 +332,9 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             }
             let skip: BTreeSet<usize> = chosen.iter().copied().collect();
             let scratch = replay(&base, &log, &skip);
-            let mut trial = inputs.build(&scratch).map_err(|error| CommandError::Refused(error.to_string()))?;
-            rebuilt = true;
+            let mut trial = Worlds::new(inputs.build(&scratch).map_err(|error| CommandError::Refused(error.to_string()))?, &inputs, scratch);
+            trial.tool.use_command_settings();
+            diverged = true;
             let Ok(first) = try_connection(&mut trial, &connections[index], &variants_of[index], PnsMode::Walkaround) else { continue };
             let mut entries = vec![Entry { connection: index, changes: first, pair: false }];
             let mut order = chosen.clone();
@@ -339,11 +365,13 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
     let mut final_tool = None;
     if shove && !failed.is_empty() {
-        let mut shoving = if rebuilt {
+        let mut shoving = if diverged {
             let scratch = replay(&base, &log, &BTreeSet::new());
-            inputs.build(&scratch).map_err(|error| CommandError::Refused(error.to_string()))?
+            let mut worlds = Worlds::new(inputs.build(&scratch).map_err(|error| CommandError::Refused(error.to_string()))?, &inputs, scratch);
+            worlds.tool.use_command_settings();
+            worlds
         } else {
-            tool
+            main
         };
         let waiting: Vec<usize> = failed.keys().copied().collect();
         let mut routed = 0;
@@ -355,9 +383,9 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             }
         }
         passes.push(json!({ "pass": "shove", "routed": routed }));
-        final_tool = (!rebuilt).then_some(shoving);
-    } else if !rebuilt {
-        final_tool = Some(tool);
+        final_tool = (!diverged && !shoving.rebuilt).then_some(shoving.tool);
+    } else if !diverged && !main.rebuilt {
+        final_tool = Some(main.tool);
     }
 
     let vias_placed = vias_in(&log);

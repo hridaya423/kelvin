@@ -205,7 +205,16 @@ impl RouterTool {
         !self.routing_in_progress() && !self.iface().has_commits()
     }
 
+    pub fn use_command_settings(&mut self) {
+        self.change_settings(|current| *current = RouterTool::command_settings());
+    }
+
+    pub fn reset_sizes(&mut self) {
+        self.with(|_, router, _| router.update_sizes(&super::pns_sizes_settings::SizesSettings::default()));
+    }
+
     pub fn reset_session(&mut self, size_choice: SizeChoice, layer_pairs: LayerPairSettings, settings: super::pns_routing_settings::RoutingSettings) {
+        self.reset_sizes();
         *self.iface().size_choice() = size_choice;
         self.state.layer_pairs = layer_pairs;
         self.change_settings(|current| *current = settings);

@@ -68,9 +68,20 @@ pub struct Encoded {
 
 impl Encoded {
     pub fn extend<'a>(&mut self, shapes: impl ExactSizeIterator<Item = &'a Shape> + Clone) {
+        self.extend_runs(shapes, &[]);
+    }
+
+    pub fn extend_runs<'a>(&mut self, shapes: impl ExactSizeIterator<Item = &'a Shape> + Clone, joined: &[bool]) {
+        let len = shapes.len();
+        let ends_here = |k: usize| k + 1 == len || !joined.get(k + 1).copied().unwrap_or(false);
         let points: usize = shapes.clone().map(|shape| if let Shape::Polygon { outline, holes } = shape { outline.len() + holes.iter().map(Vec::len).sum::<usize>() } else { 1 }).sum();
-        if points < PARALLEL_ENCODE_POINTS || shapes.len() < 2 {
-            shapes.for_each(|shape| self.push(shape));
+        if points < PARALLEL_ENCODE_POINTS || len < 2 {
+            for (k, shape) in shapes.enumerate() {
+                encode::encode(shape, 0, &mut self.prims, &mut self.tris);
+                if ends_here(k) {
+                    self.ends.push((self.prims.len(), self.tris.len()));
+                }
+            }
             return;
         }
         let shapes: Vec<&Shape> = shapes.collect();
@@ -82,10 +93,12 @@ impl Encoded {
                 part
             })
             .collect();
-        for part in parts {
+        for (k, part) in parts.into_iter().enumerate() {
             self.prims.extend_from_slice(&part.prims);
             self.tris.extend_from_slice(&part.tris);
-            self.ends.push((self.prims.len(), self.tris.len()));
+            if ends_here(k) {
+                self.ends.push((self.prims.len(), self.tris.len()));
+            }
         }
     }
 
@@ -186,6 +199,7 @@ pub struct Scene {
     big_bounds: Arc<HashMap<u32, (V2, V2)>>,
     free_slots: Vec<u32>,
     pub(crate) emphasis: Pool<u32>,
+    lit_words: Vec<u32>,
     pub(crate) looks: Pool<Look>,
     pub(crate) look_of: Pool<u32>,
     look_ids: HashMap<[u32; 3], u32>,
@@ -297,6 +311,7 @@ impl Scene {
             big_bounds: Arc::default(),
             free_slots: Vec::new(),
             emphasis: Pool::default(),
+            lit_words: Vec::new(),
             looks: Pool::default(),
             look_of: Pool::default(),
             look_ids: HashMap::new(),
@@ -866,6 +881,14 @@ impl Scene {
         self.moving.iter().flat_map(|m| m.points.iter().map(move |&(layer, (lo, hi))| (layer, (lo + m.by, hi + m.by))))
     }
 
+    fn note_lit(&mut self, word: u32) {
+        self.lit_words.push(word);
+        if self.lit_words.len() > self.emphasis.items.len() {
+            self.lit_words.sort_unstable();
+            self.lit_words.dedup();
+        }
+    }
+
     fn is_moving(&self, id: u32) -> bool {
         (self.emphasis.items[id as usize / 4] >> ((id % 4) * 8)) & MOVING != 0
     }
@@ -874,6 +897,9 @@ impl Scene {
         let (word, bit) = ((id / 4) as usize, MOVING << ((id % 4) * 8));
         let value = if on { self.emphasis.items[word] | bit } else { self.emphasis.items[word] & !bit };
         if value != self.emphasis.items[word] {
+            if self.emphasis.items[word] == 0 {
+                self.note_lit(word as u32);
+            }
             self.emphasis.write(word as u32, value);
         }
     }
@@ -943,14 +969,18 @@ impl Scene {
     }
 
     pub fn hit_test(&self, at: V2, slop: i32) -> Vec<(Handle, f64)> {
-        self.hits(at, slop, &|_| true, false)
+        self.hits(at, slop, &|_| true, false, false).into_iter().map(|(handle, distance, _)| (handle, distance)).collect()
+    }
+
+    pub fn hit_test_by_prim(&self, at: V2, slop: i32) -> Vec<(Handle, f64, (V2, V2))> {
+        self.hits(at, slop, &|_| true, false, true)
     }
 
     pub fn first_hit(&self, at: V2, slop: i32, accept: &dyn Fn(Handle) -> bool) -> Option<Handle> {
-        self.hits(at, slop, accept, true).first().map(|&(handle, _)| handle)
+        self.hits(at, slop, accept, true, false).first().map(|&(handle, ..)| handle)
     }
 
-    fn hits(&self, at: V2, slop: i32, accept: &dyn Fn(Handle) -> bool, first: bool) -> Vec<(Handle, f64)> {
+    fn hits(&self, at: V2, slop: i32, accept: &dyn Fn(Handle) -> bool, first: bool, by_prim: bool) -> Vec<(Handle, f64, (V2, V2))> {
         let reach = (f64::from(slop) * std::f64::consts::SQRT_2).ceil() as i32;
         let (lo, hi) = (V2::new(at.x.saturating_sub(reach), at.y.saturating_sub(reach)), V2::new(at.x.saturating_add(reach), at.y.saturating_add(reach)));
         let slop = f64::from(slop);
@@ -964,18 +994,32 @@ impl Scene {
             if !self.layers[self.slots[id as usize].layer() as usize].style.visible || self.zoomed_out(id) || !self.bounds(Handle(id)).is_some_and(near) || !accept(Handle(id)) {
                 continue;
             }
-            let at = if self.is_moving(id) { target - moved } else { target };
+            let (at, by) = if self.is_moving(id) { (target - moved, moved) } else { (target, V2::ZERO) };
             let chunks = || run.iter().map(|&(_, chunk)| self.chunk(id, chunk));
+            if by_prim && self.is_run_of_shapes(id) {
+                for p in chunks().flat_map(|(prims, _)| prims).filter(|p| hit::prim_hit(p, at, slop)) {
+                    let (lo, hi) = hit::prim_bounds(p);
+                    found.push((Handle(id), hit::prim_distance(p, at), (lo + by, hi + by)));
+                }
+                continue;
+            }
             if !chunks().any(|(prims, tris)| prims.iter().any(|p| hit::prim_hit(p, at, slop)) || tris.iter().any(|t| hit::tri_hit(t, at))) {
                 continue;
             }
             let distances = chunks().flat_map(|(prims, tris)| prims.iter().map(|p| hit::prim_distance(p, at)).chain(tris.iter().map(|t| hit::tri_distance(t, at))));
-            found.push((Handle(id), distances.fold(f64::INFINITY, f64::min)));
+            let bounds = self.bounds(Handle(id)).expect("a hit slot has bounds");
+            found.push((Handle(id), distances.fold(f64::INFINITY, f64::min), bounds));
             if first {
                 break;
             }
         }
         found
+    }
+
+    fn is_run_of_shapes(&self, id: u32) -> bool {
+        let slot = self.slot(id);
+        let (prims, _) = self.elements(id);
+        slot.prims.len() > 1 && slot.tris.is_empty() && prims.iter().all(|p| p.kind & 0xFF != KIND_EDGE)
     }
 
     pub fn query(&self, lo: V2, hi: V2) -> Vec<Handle> {
@@ -1019,6 +1063,9 @@ impl Scene {
             }
         }
         if value != self.emphasis.items[word as usize] {
+            if self.emphasis.items[word as usize] == 0 {
+                self.note_lit(word);
+            }
             self.emphasis.write(word, value);
             self.damage_slot(id);
         }
@@ -1053,7 +1100,9 @@ impl Scene {
 
     pub fn clear_emphasis(&mut self) {
         self.settle();
-        let lit: Vec<(u32, u32)> = self.emphasis.items.par_iter().enumerate().filter(|(_, word)| **word != 0).map(|(k, &word)| (k as u32, word)).collect();
+        let mut lit: Vec<(u32, u32)> = std::mem::take(&mut self.lit_words).into_iter().map(|k| (k, self.emphasis.items[k as usize])).filter(|&(_, word)| word != 0).collect();
+        lit.sort_unstable_by_key(|&(k, _)| k);
+        lit.dedup_by_key(|&mut (k, _)| k);
         for (k, word) in lit {
             self.emphasis.write(k, 0);
             (0..4).filter(|byte| (word >> (byte * 8)) & 0xFF != 0).for_each(|byte| self.damage_slot(k * 4 + byte));
@@ -1170,6 +1219,7 @@ impl Clone for Scene {
             big_bounds: self.big_bounds.clone(),
             free_slots: self.free_slots.clone(),
             emphasis: self.emphasis.clone(),
+            lit_words: self.lit_words.clone(),
             looks: self.looks.clone(),
             look_of: self.look_of.clone(),
             look_ids: self.look_ids.clone(),

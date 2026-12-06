@@ -289,6 +289,16 @@ pub(crate) fn shape_bounds(shape: &Shape) -> (V2, V2) {
     (lo, hi)
 }
 
+fn runs_on(before: &Prim, after: &Prim) -> bool {
+    let one_prim = |shape: &Shape| !matches!(shape, Shape::Polygon { .. } | Shape::Polyline { .. } | Shape::Image { .. });
+    before.layer == after.layer
+        && before.paint == after.paint
+        && before.lod.to_bits() == after.lod.to_bits()
+        && before.fade.to_bits() == after.fade.to_bits()
+        && one_prim(&before.shape)
+        && one_prim(&after.shape)
+}
+
 impl BoardScene {
     pub fn build(board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64) -> BoardScene {
         let settings = BoardScene::settings_for(&view);
@@ -524,13 +534,17 @@ impl BoardScene {
         if self.view.flipped {
             prims.iter_mut().for_each(|prim| prim.shape = mirror(&prim.shape));
         }
-        out.encoded.extend(prims.iter().map(|prim| &prim.shape));
-        let count = prims.len();
+        let joined: Vec<bool> = (0..prims.len()).map(|k| k > 0 && runs_on(&prims[k - 1], &prims[k])).collect();
+        out.encoded.extend_runs(prims.iter().map(|prim| &prim.shape), &joined);
+        let count = joined.iter().filter(|&&joins| !joins).count();
         let scale = view_scale(self.pixels_per_nm);
         let mut bounds = None;
-        for Prim { layer, paint, lod, fade, shape } in prims {
+        for (k, Prim { layer, paint, lod, fade, shape }) in prims.into_iter().enumerate() {
             if lod < scale {
                 bounds = Some(join_bounds(bounds, shape_bounds(&shape)));
+            }
+            if joined[k] {
+                continue;
             }
             if matches!(shape, Shape::Image { .. }) {
                 out.images.push((out.prims.len(), shape));

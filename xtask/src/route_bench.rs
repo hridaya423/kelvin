@@ -98,10 +98,12 @@ fn peak_reset() {
 
 const SMALL: [&str; 2] = ["ecc83/ecc83-pp.kicad_pcb", "pic_programmer/pic_programmer.kicad_pcb"];
 const MEDIUM: [&str; 2] = ["multichannel/multichannel_mixer.kicad_pcb", "cm5_minima/CM5_MINIMA_3.kicad_pcb"];
+const PAIRS: [&str; 1] = ["stickhub/StickHub.kicad_pcb"];
+const PAIR_NETS: [&str; 2] = ["/D+", "/D-"];
 const JETSON: [&str; 1] = ["jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb"];
 
 fn boards_of(set: &str) -> Vec<(&'static str, &'static str)> {
-    let list: Vec<(&str, &str)> = [("small", SMALL.as_slice()), ("medium", MEDIUM.as_slice()), ("jetson", JETSON.as_slice())]
+    let list: Vec<(&str, &str)> = [("small", SMALL.as_slice()), ("medium", MEDIUM.as_slice()), ("jetson", JETSON.as_slice()), ("pairs", PAIRS.as_slice())]
         .into_iter()
         .filter(|(name, _)| set == "all" || set == *name)
         .flat_map(|(name, boards)| boards.iter().map(move |board| (name, *board)))
@@ -368,7 +370,11 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
     let open_seconds = opened.elapsed().as_secs_f64();
     let live_after_open = LIVE.load(Ordering::Relaxed);
 
-    let nets = pick_nets(engine.design().pcb(), options.nets, options.seed);
+    let nets: BTreeSet<i32> = if set == "pairs" {
+        PAIR_NETS.iter().filter_map(|name| engine.design().pcb().find_net_by_name(name)).collect()
+    } else {
+        pick_nets(engine.design().pcb(), options.nets, options.seed)
+    };
     if nets.is_empty() {
         return Err("no routed net of two to eight pads without a zone".into());
     }
@@ -403,6 +409,7 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
     let done = engine.design().pcb();
     let routed_now = reference_of(done, &nets);
     let hash = result_hash(done);
+    let skew = if set == "pairs" { pair_skew(done, &nets) } else { Value::Null };
     let complete: BTreeSet<i32> = nets.iter().copied().filter(|net| !remaining.iter().any(|e| e.net == *net)).collect();
     let (mut length, mut vias, mut segments) = (0.0, 0, 0);
     let (mut length_done, mut length_ref_done) = (0.0, 0.0);
@@ -469,11 +476,20 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
         "designer_vias": designer_vias,
         "length_nm": length,
         "designer_length_nm": designer_length,
+        "pair_skew_nm": skew,
         "length_ratio_complete_nets": if length_ref_done > 0.0 { length_done / length_ref_done } else { 0.0 },
         "drc": drc,
         "failed": failed.iter().take(8).collect::<Vec<_>>(),
         "per_connection": records,
     }))
+}
+
+fn pair_skew(board: &Board, nets: &BTreeSet<i32>) -> Value {
+    let lengths: Vec<f64> = nets.iter().map(|net| reference_of(board, &BTreeSet::from([*net])).get(net).map_or(0.0, |r| r.length)).collect();
+    match lengths.as_slice() {
+        [a, b] => json!((a - b).abs()),
+        _ => Value::Null,
+    }
 }
 
 fn step_record(engine: &mut Engine, edges: &[Edge], mode: &str) -> Result<Value, String> {

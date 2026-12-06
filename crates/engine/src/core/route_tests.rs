@@ -1183,3 +1183,21 @@ fn the_autorouter_changes_layers_with_a_via_when_the_ends_share_no_layer() {
     assert!(applied.output[0]["vias"].as_u64().unwrap() >= 1);
     assert!(tracks(&engine).1 >= 1);
 }
+
+#[test]
+fn the_autorouter_routes_stickhubs_usb_pair_as_a_pair_with_vias_in_one_call() {
+    let (mut engine, pair, dir) = stickhub_without_its_usb_pair("auto");
+    let applied = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["/D+", "/D-"] }))]).unwrap();
+    let output = applied.output[0].clone();
+    let board = engine.design().pcb();
+    let length = |net: i32| -> f64 {
+        board.tracks.iter().filter_map(|track| if let BoardTrack::Track(t) = track { Some(t) } else { None }).filter(|t| t.net == net).map(|t| f64::from(t.end.x - t.start.x).hypot(f64::from(t.end.y - t.start.y))).sum()
+    };
+    let vias = |net: i32| board.tracks.iter().filter(|track| track.net() == net && matches!(track, BoardTrack::Via(_))).count();
+    assert!(output["failed"].as_array().unwrap().is_empty(), "{output}");
+    assert!(length(pair[0]) > 0.0 && length(pair[1]) > 0.0, "{output}");
+    assert!((length(pair[0]) - length(pair[1])).abs() < 250_000.0, "{} {} {output}", length(pair[0]), length(pair[1]));
+    assert!(vias(pair[0]) >= 1 && vias(pair[0]) == vias(pair[1]), "{output}");
+    assert!(output["passes"][0]["pairs"].as_array().unwrap().iter().all(|p| p.get("skew_nm").is_some()), "{output}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

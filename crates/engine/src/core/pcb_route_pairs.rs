@@ -182,20 +182,25 @@ pub(super) fn route_leg(tool: &mut RouterTool, board: &Board, connections: &[Con
         (&[0, 2], copper.iter().copied().find(|layer| *layer != first).unwrap_or(first))
     };
     let work_start = pns_counters::get(Counter::CollisionPairs);
-    let mut reason = "no plan fits".to_string();
-    for plan in plans(leg, conn, counts) {
+    let mut reasons: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    let all = plans(leg, conn, counts);
+    let total = all.len();
+    let mut tried = 0;
+    for plan in all {
         if pns_counters::get(Counter::CollisionPairs) - work_start > WORK_PER_LEG {
-            reason.push_str("; the search budget is spent");
+            *reasons.entry("the search budget is spent".to_string()).or_default() += 1;
             break;
         }
+        tried += 1;
         match run_plan(tool, conn, &plan, first, other, mode) {
             Ok(()) => {
                 tool.set_diff_pair(false);
                 return Ok(tool.take_changes());
             }
-            Err(why) => reason = why,
+            Err(why) => *reasons.entry(why).or_default() += 1,
         }
     }
     tool.set_diff_pair(false);
-    Err(reason)
+    let summary: Vec<String> = reasons.iter().map(|(why, count)| format!("{count}x {why}")).collect();
+    Err(format!("{tried} of {total} plans tried: {}", summary.join("; ")))
 }

@@ -14,7 +14,7 @@ pub fn stage(name: &str) {
     eprintln!("stage {name}: {since:.1} ms");
 }
 
-static SLOTS: [std::sync::atomic::AtomicU64; 8] = [const { std::sync::atomic::AtomicU64::new(0) }; 8];
+static SLOTS: [std::sync::atomic::AtomicU64; 24] = [const { std::sync::atomic::AtomicU64::new(0) }; 24];
 
 pub fn add(slot: usize, since: Instant) {
     SLOTS[slot].fetch_add(since.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);

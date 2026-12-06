@@ -62,7 +62,6 @@ impl Erc<'_, '_> {
 
             let mut needs_driver: Option<usize> = None;
             let mut needs_driver_type = PinType::Unspecified;
-            let mut has_driver = false;
             let mut pins_needing_drivers = Vec::new();
             let mut non_power_pins_needing_drivers = Vec::new();
             let mut power_in_pins_needing_drivers = Vec::new();
@@ -70,6 +69,15 @@ impl Erc<'_, '_> {
             let mut mismatches: Vec<(usize, usize, PinError)> = Vec::new();
             let mut mismatch_counts: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
 
+            let pair_tests = self.settings.is_test_enabled(ErcCode::PinToPinWarning);
+            let mut by_type: Vec<(PinType, Vec<usize>)> = Vec::new();
+            for (index, pin) in pins.iter().enumerate() {
+                let pin_type = kind(pin);
+                match by_type.iter_mut().find(|(known, _)| *known == pin_type) {
+                    Some((_, list)) => list.push(index),
+                    None => by_type.push((pin_type, vec![index])),
+                }
+            }
             for ref_index in 0..pins.len() {
                 let ref_pin = &pins[ref_index];
                 let ref_type = kind(ref_pin);
@@ -93,22 +101,30 @@ impl Erc<'_, '_> {
                         needs_driver_type = ref_type;
                     }
                 }
-                has_driver |= driving(ref_type, power_net);
-                for test_index in ref_index + 1..pins.len() {
-                    let test_pin = &pins[test_index];
-                    if graph.is_stacked(ref_pin.pin, test_pin.pin) && ref_pin.sheet == test_pin.sheet {
-                        continue;
-                    }
-                    let test_type = kind(test_pin);
-                    has_driver |= driving(test_type, power_net);
-                    let erc = self.settings.pin_map_value(ref_type, test_type);
-                    if erc != PinError::Ok && self.settings.is_test_enabled(ErcCode::PinToPinWarning) {
-                        mismatches.push((ref_index, test_index, erc));
+                if pair_tests {
+                    let mut lists: Vec<&[usize]> = by_type
+                        .iter()
+                        .filter(|(test_type, _)| self.settings.pin_map_value(ref_type, *test_type) != PinError::Ok)
+                        .map(|(_, list)| &list[list.partition_point(|&index| index <= ref_index)..])
+                        .collect();
+                    loop {
+                        let Some(next) = lists.iter().filter_map(|list| list.first().copied()).min() else { break };
+                        for list in lists.iter_mut().filter(|list| list.first() == Some(&next)) {
+                            *list = &list[1..];
+                        }
+                        let test_pin = &pins[next];
+                        if graph.is_stacked(ref_pin.pin, test_pin.pin) && ref_pin.sheet == test_pin.sheet {
+                            continue;
+                        }
+                        let test_type = kind(test_pin);
+                        let erc = self.settings.pin_map_value(ref_type, test_type);
+                        mismatches.push((ref_index, next, erc));
                         mismatch_counts.insert(ref_index, ErcSettings::pin_type_weight(ref_type));
-                        mismatch_counts.insert(test_index, ErcSettings::pin_type_weight(test_type));
+                        mismatch_counts.insert(next, ErcSettings::pin_type_weight(test_type));
                     }
                 }
             }
+            let has_driver = pins.iter().any(|pin| driving(kind(pin), power_net));
 
             let mut descending: Vec<(usize, usize)> = mismatch_counts.into_iter().map(|(index, count)| (count, index)).collect();
             descending.sort_by_key(|&(count, _)| std::cmp::Reverse(count));

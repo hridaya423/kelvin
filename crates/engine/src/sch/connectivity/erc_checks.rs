@@ -21,6 +21,7 @@ struct Run<'s> {
     settings: &'s ErcSettings,
     dangling: &'s Dangling,
     screens: &'s mut Screens,
+    no_connect_nets: std::collections::HashMap<String, (usize, usize)>,
 }
 
 impl Run<'_> {
@@ -35,7 +36,7 @@ impl Run<'_> {
 
 impl ConnectionGraph<'_> {
     pub fn run_erc(&mut self, settings: &ErcSettings, dangling: &Dangling, screens: &mut Screens) {
-        let mut run = Run { settings, dangling, screens };
+        let mut run = Run { settings, dangling, screens, no_connect_nets: std::collections::HashMap::new() };
         let mut seen_drivers = BTreeSet::new();
         for sg in 0..self.subgraphs.len() {
             if self.subgraphs[sg].absorbed {
@@ -47,30 +48,51 @@ impl ConnectionGraph<'_> {
                 continue;
             }
             if run.enabled(ErcCode::DriverConflict) {
+                let started = std::time::Instant::now();
                 self.erc_check_multiple_drivers(sg, &mut run);
+                crate::stage_trace::add(8, started);
             }
+            let started = std::time::Instant::now();
             self.resolve_drivers(sg);
+            crate::stage_trace::add(9, started);
             if run.enabled(ErcCode::BusToNetConflict) {
+                let started = std::time::Instant::now();
                 self.erc_check_bus_to_net_conflicts(sg, &mut run);
+                crate::stage_trace::add(10, started);
             }
             if run.enabled(ErcCode::BusEntryConflict) {
+                let started = std::time::Instant::now();
                 self.erc_check_bus_to_bus_entry_conflicts(sg, &mut run);
+                crate::stage_trace::add(11, started);
             }
             if run.enabled(ErcCode::BusToBusConflict) {
+                let started = std::time::Instant::now();
                 self.erc_check_bus_to_bus_conflicts(sg, &mut run);
+                crate::stage_trace::add(12, started);
             }
             if run.enabled(ErcCode::WireDangling) {
+                let started = std::time::Instant::now();
                 self.erc_check_floating_wires(sg, &mut run);
+                crate::stage_trace::add(13, started);
             }
             if run.enabled(ErcCode::UnconnectedWireEndpoint) {
+                let started = std::time::Instant::now();
                 self.erc_check_dangling_wire_endpoints(sg, &mut run);
+                crate::stage_trace::add(14, started);
             }
             if run.enabled(ErcCode::NoconnectConnected) || run.enabled(ErcCode::NoconnectNotConnected) || run.enabled(ErcCode::PinNotConnected) {
+                let started = std::time::Instant::now();
                 self.erc_check_no_connects(sg, &mut run);
+                crate::stage_trace::add(15, started);
             }
             if run.enabled(ErcCode::LabelNotConnected) || run.enabled(ErcCode::LabelSinglePin) {
+                let started = std::time::Instant::now();
                 self.erc_check_labels(sg, &mut run);
+                crate::stage_trace::add(16, started);
             }
+        }
+        for (slot, name) in names_for_trace().into_iter().enumerate() {
+            crate::stage_trace::show(8 + slot, name);
         }
         if run.enabled(ErcCode::LabelNotConnected) {
             self.erc_check_directive_labels(&mut run);
@@ -249,31 +271,18 @@ impl ConnectionGraph<'_> {
         let subgraph = &self.subgraphs[sg];
         let sheet = subgraph.sheet;
         let screen = self.sheet_screen_index(sheet);
-        let mut pin = None;
-        let mut unique_pins: Vec<ItemId> = Vec::new();
-        let mut unique_labels = 0;
-        let net_name = self.resolved_subgraph_name(sg);
-        let mut process = |graph: SgId| {
-            for &id in &self.subgraphs[graph].items {
-                match self.table.items[id].ty {
-                    ItemType::Pin => {
-                        if graph == sg {
-                            pin = Some(id);
-                        }
-                        if !unique_pins.iter().any(|&other| self.is_stacked(id, other)) {
-                            unique_pins.push(id);
-                        }
-                    }
-                    ItemType::Label(LabelKind::Local | LabelKind::Global | LabelKind::Hierarchical) => unique_labels += 1,
-                    _ => {}
-                }
-            }
-        };
-        match self.net_name_to_subgraphs.get(&net_name) {
-            Some(subgraphs) => subgraphs.iter().for_each(|&s| process(s)),
-            None => process(sg),
-        }
         if let Some(no_connect) = subgraph.no_connect {
+            let net_name = self.resolved_subgraph_name(sg);
+            let group = self.net_name_to_subgraphs.get(&net_name);
+            let (unique_pins, unique_labels) = match group {
+                Some(subgraphs) => *run.no_connect_nets.entry(net_name).or_insert_with(|| self.unique_pins_and_labels(subgraphs)),
+                None => self.unique_pins_and_labels(&[sg]),
+            };
+            let pin = if group.is_some_and(|subgraphs| !subgraphs.contains(&sg)) {
+                None
+            } else {
+                subgraph.items.iter().rev().find(|&&id| self.table.items[id].ty == ItemType::Pin).copied()
+            };
             if !subgraph.hier_pins.is_empty() || !subgraph.hier_ports.is_empty() {
                 let clean = subgraph.items.iter().all(|&id| {
                     !matches!(
@@ -292,7 +301,7 @@ impl ConnectionGraph<'_> {
             if self.nc_pin_at(screen, sheet, no_connect_pos) {
                 return;
             }
-            if unique_pins.len() > 1 && run.enabled(ErcCode::NoconnectConnected) {
+            if unique_pins > 1 && run.enabled(ErcCode::NoconnectConnected) {
                 let erc = ErcItem::new(ErcCode::NoconnectConnected).sheet_specific(sheet).sheets(sheet, None);
                 let (erc, position) = match pin {
                     Some(pin) => (erc.items(Some(self.item_ref(pin)), Some(self.item_ref(no_connect))), self.table.items[pin].start),
@@ -300,7 +309,7 @@ impl ConnectionGraph<'_> {
                 };
                 run.add(erc, position, screen);
             }
-            if unique_pins.is_empty() && unique_labels == 0 && run.enabled(ErcCode::NoconnectNotConnected) {
+            if unique_pins == 0 && unique_labels == 0 && run.enabled(ErcCode::NoconnectNotConnected) {
                 let erc = ErcItem::new(ErcCode::NoconnectNotConnected).item(self.item_ref(no_connect)).sheet_specific(sheet).sheets(sheet, None);
                 run.add(erc, no_connect_pos, screen);
             }
@@ -352,6 +361,25 @@ impl ConnectionGraph<'_> {
                 }
             }
         }
+    }
+
+    fn unique_pins_and_labels(&self, subgraphs: &[SgId]) -> (usize, usize) {
+        let mut unique_pins: Vec<ItemId> = Vec::new();
+        let mut unique_labels = 0;
+        for &graph in subgraphs {
+            for &id in &self.subgraphs[graph].items {
+                match self.table.items[id].ty {
+                    ItemType::Pin => {
+                        if !unique_pins.iter().any(|&other| self.is_stacked(id, other)) {
+                            unique_pins.push(id);
+                        }
+                    }
+                    ItemType::Label(LabelKind::Local | LabelKind::Global | LabelKind::Hierarchical) => unique_labels += 1,
+                    _ => {}
+                }
+            }
+        }
+        (unique_pins.len(), unique_labels)
     }
 
     pub fn is_stacked(&self, a: ItemId, b: ItemId) -> bool {
@@ -641,4 +669,8 @@ impl ConnectionGraph<'_> {
             run.add(erc, self.table.items[label].start, child_screen);
         }
     }
+}
+
+fn names_for_trace() -> [&'static str; 9] {
+    ["multiple_drivers", "resolve_drivers", "bus_to_net", "bus_entry", "bus_to_bus", "floating_wires", "dangling_endpoints", "no_connects", "labels"]
 }

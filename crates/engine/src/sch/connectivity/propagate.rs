@@ -285,9 +285,11 @@ impl ConnectionGraph<'_> {
             self.sheet_to_subgraphs.entry(sheet).or_default().push(sg);
             self.update_item_connections(sg);
         }
+        crate::stage_trace::stage("finish update_item_connections");
         if !global_subgraphs.is_empty() {
             self.canonicalize_global_names(&global_subgraphs);
         }
+        crate::stage_trace::stage("finish canonicalize_global_names");
         for sg in self.driver_subgraphs.clone() {
             if !self.subgraphs[sg].dirty {
                 continue;
@@ -302,10 +304,13 @@ impl ConnectionGraph<'_> {
                 self.propagate_to_neighbors(sg, true);
             }
         }
+        crate::stage_trace::stage("finish propagate");
         self.link_multiple_bus_parents();
+        crate::stage_trace::stage("finish link_multiple_bus_parents");
         for sg in self.driver_subgraphs.clone() {
             self.update_item_connections_task(sg);
         }
+        crate::stage_trace::stage("finish update_item_connections_task");
         self.net_name_to_subgraphs.clear();
         let mut keys = Vec::new();
         for sg in self.driver_subgraphs.clone() {

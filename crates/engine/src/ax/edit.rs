@@ -406,7 +406,6 @@ pub fn touched_box(old: &Board, engine: &Engine, diff: &Diff) -> Option<Box2I> {
             }
         });
     }
-    eprintln!("DBG gone {} old boxes {:?} tracks {}", gone.len(), boxes, old.tracks.len());
     boxes.extend(diff.modified.iter().chain(&diff.added).filter_map(|change| item_box(board, &names, &items, &change.id)));
     hull(boxes)
 }

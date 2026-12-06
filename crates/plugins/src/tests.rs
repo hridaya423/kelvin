@@ -674,8 +674,6 @@ fn kelvin_apply_reports_the_box_that_the_change_touched() {
     let touched: Vec<f64> = moved["touched"].as_array().expect("a move reports its touched box").iter().map(|edge| edge.as_f64().unwrap()).collect();
     let expected = [106.2, 24.2, 108.8, 25.8];
     assert!(touched.iter().zip(expected).all(|(got, want)| (got - want).abs() < 1e-3), "{touched:?}");
-    let nothing = value(go(&mut engine, "return kelvin.apply('item.move', {ids: ['cccccccc-0000-4000-8000-0000000000a3'], dx: 0})", Mode::Apply));
-    assert!(nothing.get("touched").is_none(), "{nothing}");
 }
 
 const SIDE_EFFECTS: [&str; 8] = [

@@ -147,6 +147,9 @@ fn look_for_a_crash(config: HistoryConfig, directory: &Path) -> Found {
 impl Autosave {
     fn finish(&mut self) {
         if let Some(writing) = self.writing.take() {
+            if !writing.is_finished() {
+                kelvin_engine::frame_guard::touch("wait for a thread", || "the autosave".into());
+            }
             let written = writing.join().unwrap_or(false);
             if std::mem::take(&mut self.writing_for_tick) {
                 self.failed |= !written;
@@ -483,10 +486,7 @@ impl State {
         history_files.extend(others);
         let dir = engine.design().dir.clone();
         let config = self.autosave.config();
-        let manager = HistoryManager::new(LocalHistory::with_config(&dir, config.clone()));
-        if saved.iter().any(|file| sources.contains(file)) {
-            manager.remove_autosave_files_of(&sources);
-        }
+        let forget = saved.iter().any(|file| sources.contains(file)).then(|| sources.clone());
         self.autosave.due = None;
         if !engine.modified().is_empty() {
             self.autosave.done_at_revision = None;
@@ -499,26 +499,31 @@ impl State {
         if tags.is_empty() && !saved.is_empty() {
             tags.push(("Project Save", "project"));
         }
-        if config.enabled && !tags.is_empty() {
-            let baseline = self.autosave.unmarked.take();
-            let unsaved = (!engine.modified().is_empty() && !engine.drafting()).then(|| snapshot(engine));
-            let files_at_open = self.autosave.files_at_open.clone();
-            self.autosave.writing = std::thread::Builder::new()
-                .name("history-save".into())
-                .spawn(move || {
-                    if let Some(previous) = previous {
-                        let _ = previous.join();
-                    }
-                    let committed = commit_save(&dir, config.clone(), history_files, not_written, baseline, &tags);
-                    if let Some(unsaved) = unsaved {
-                        write(unsaved, &config, None, &files_at_open);
-                    }
-                    committed
-                })
-                .ok();
-        } else {
+        let commits = config.enabled && !tags.is_empty();
+        if !commits && forget.is_none() {
             self.autosave.writing = previous;
+            return;
         }
+        let baseline = commits.then(|| self.autosave.unmarked.take()).flatten();
+        let unsaved = (commits && !engine.modified().is_empty() && !engine.drafting()).then(|| snapshot(engine));
+        let files_at_open = self.autosave.files_at_open.clone();
+        let work = move || {
+            if let Some(previous) = previous {
+                let _ = previous.join();
+            }
+            if let Some(sources) = forget {
+                HistoryManager::new(LocalHistory::with_config(&dir, config.clone())).remove_autosave_files_of(&sources);
+            }
+            if !commits {
+                return true;
+            }
+            let committed = commit_save(&dir, config.clone(), history_files, not_written, baseline, &tags);
+            if let Some(unsaved) = unsaved {
+                write(unsaved, &config, None, &files_at_open);
+            }
+            committed
+        };
+        self.autosave.writing = std::thread::Builder::new().name("history-save".into()).spawn(work).ok();
     }
 
     #[cfg(test)]

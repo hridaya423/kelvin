@@ -60,6 +60,14 @@ pub struct FindBar {
     pub replacing: bool,
     pub recall: [Option<usize>; 2],
     hits: Option<KeptHits>,
+    pending: Option<Pending>,
+}
+
+struct Pending {
+    signature: String,
+    board: (u64, usize, usize),
+    forward: bool,
+    results: std::sync::mpsc::Receiver<Vec<Value>>,
 }
 
 struct KeptHits {
@@ -128,7 +136,7 @@ pub fn open(s: &mut State) {
     } else {
         preload(s).filter(|text| !text.is_empty()).unwrap_or_else(|| s.find.pcb.text.clone())
     };
-    s.find_bar = Some(Box::new(FindBar { edit: TextEdit::new(&text), options, more: false, status: Status::Idle, replace: TextEdit::new(&s.ui.eeschema.base.params.find_replace_replace_string), replacing: false, recall: [None; 2], hits: None }));
+    s.find_bar = Some(Box::new(FindBar { edit: TextEdit::new(&text), options, more: false, status: Status::Idle, replace: TextEdit::new(&s.ui.eeschema.base.params.find_replace_replace_string), replacing: false, recall: [None; 2], hits: None, pending: None }));
 }
 
 pub fn open_replacing(s: &mut State) {
@@ -199,18 +207,72 @@ pub fn search(s: &mut State, forward: bool) {
     let signature = args.to_string();
     let hits = match kept_hits(s, &signature) {
         Some(hits) => hits,
+        None if beside_the_frame(s) => return start_beside_the_frame(s, signature, args, forward),
         None => {
             if let Err(error) = s.engine_apply(Call { command: "board.find".into(), args }) {
                 s.toast("Find", error, false);
                 return;
             }
             let hits = Rc::new(s.last_output["hits"].as_array().cloned().unwrap_or_default());
-            if let (Some(board), Some(bar)) = (board_state(s), s.find_bar.as_mut()) {
-                bar.hits = Some(KeptHits { signature: signature.clone(), board, list: hits.clone() });
-            }
+            keep(s, &signature, &hits);
             hits
         }
     };
+    walk(s, &hits, signature, find, wrap, forward);
+}
+
+fn keep(s: &mut State, signature: &str, hits: &Rc<Vec<Value>>) {
+    if let (Some(board), Some(bar)) = (board_state(s), s.find_bar.as_mut()) {
+        bar.hits = Some(KeptHits { signature: signature.to_owned(), board, list: hits.clone() });
+    }
+}
+
+fn beside_the_frame(s: &State) -> bool {
+    s.waker.is_some() && !rune::is_headless() && s.engine.is_some()
+}
+
+fn start_beside_the_frame(s: &mut State, signature: String, args: Value, forward: bool) {
+    let (Some(board), Some(engine)) = (board_state(s), s.engine.as_ref()) else { return };
+    let mut aside = engine.aside();
+    let (send, results) = std::sync::mpsc::channel();
+    let waker = s.waker.clone();
+    kelvin_engine::threads::run_on_thread_or_here("kelvin-find", move || {
+        let hits = aside.apply_batch(&[Call { command: "board.find".into(), args }]).ok().and_then(|applied| applied.output.first().and_then(|output| output["hits"].as_array().cloned())).unwrap_or_default();
+        let _ = send.send(hits);
+        if let Some(waker) = waker {
+            waker();
+        }
+    });
+    if let Some(bar) = s.find_bar.as_mut() {
+        bar.pending = Some(Pending { signature, board, forward, results });
+    }
+}
+
+pub fn poll(s: &mut State) -> bool {
+    let Some(pending) = s.find_bar.as_mut().and_then(|bar| bar.pending.as_ref()) else { return false };
+    let hits = match pending.results.try_recv() {
+        Ok(hits) => hits,
+        Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+            if let Some(bar) = s.find_bar.as_mut() {
+                bar.pending = None;
+            }
+            return false;
+        }
+    };
+    let Some(Pending { signature, board, forward, .. }) = s.find_bar.as_mut().and_then(|bar| bar.pending.take()) else { return false };
+    let Some(bar) = s.find_bar.as_ref() else { return false };
+    if bar.args().to_string() != signature || board_state(s) != Some(board) {
+        return false;
+    }
+    let (wrap, find) = (bar.options.wrap, bar.text().to_owned());
+    let hits = Rc::new(hits);
+    keep(s, &signature, &hits);
+    walk(s, &hits, signature, find, wrap, forward);
+    true
+}
+
+fn walk(s: &mut State, hits: &Rc<Vec<Value>>, signature: String, find: String, wrap: bool, forward: bool) {
     let remembered = s.find.pcb.hit.take().filter(|(kept, _)| *kept == signature).map(|(_, id)| id);
     let current = remembered.and_then(|id| hits.iter().position(|hit| hit["id"].as_str() == Some(id.as_str())));
     let target = match (forward, current) {

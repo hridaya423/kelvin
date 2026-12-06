@@ -45,6 +45,7 @@ pub mod settings;
 pub mod sexpr;
 pub mod sim;
 pub mod specctra;
+pub mod frame_guard;
 pub mod text_eval;
 pub mod threads;
 pub mod update_check;

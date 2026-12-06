@@ -89,6 +89,7 @@ impl Git {
     }
 
     pub(crate) fn command(&self, args: &[&str]) -> Command {
+        crate::frame_guard::touch("process", || format!("git {}", args.join(" ")));
         let mut command = Command::new("git");
         command.arg("-C").arg(&self.dir);
         if let Some(git_dir) = &self.git_dir {

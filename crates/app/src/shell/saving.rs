@@ -227,6 +227,9 @@ impl State {
         let Some(mut saving) = self.saving.take() else { return };
         let Some(writing) = saving.writing.take() else { return };
         let started = std::time::Instant::now();
+        if !writing.is_finished() {
+            kelvin_engine::frame_guard::touch("wait for a thread", || "the save".into());
+        }
         let written = writing.join().unwrap_or_else(|_| Written { files: Vec::new(), failure: Some("The save stopped before it finished.".into()) });
         if rune::is_headless() {
             eprintln!("kelvin: headless save wait {:.3} ms at {:.3} ms", started.elapsed().as_secs_f64() * 1000.0, self.ui.now * 1000.0);

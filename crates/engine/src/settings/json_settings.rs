@@ -227,6 +227,7 @@ impl<T: Params + Default> JsonSettings<T> {
     }
 
     pub fn load_from_file(&mut self, dir: Option<&Path>) -> Result<(), SettingsError> {
+        crate::frame_guard::touch("settings read", || dir.map_or_else(String::new, |dir| dir.display().to_string()));
         self.doc.internals = Value::Null;
         self.load();
         let path = self.path_in(dir);

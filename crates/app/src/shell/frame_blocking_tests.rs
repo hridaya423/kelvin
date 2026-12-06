@@ -134,3 +134,42 @@ fn the_history_bar_builds_its_list_once_for_each_state_of_the_history() {
     assert_eq!(history::built() - before, 3, "so does a step back");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+fn beside(s: &mut State) {
+    s.waker = Some(Arc::new(|| {}));
+    s.first_frame = true;
+}
+
+fn poll_until(s: &mut State, until: impl Fn(&State) -> bool) {
+    let started = Instant::now();
+    while !until(s) {
+        find_bar::poll(s);
+        assert!(started.elapsed().as_secs() < 30, "the search did not end");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn a_search_runs_beside_the_frame_and_an_outdated_result_is_dropped() {
+    let (directory, mut s) = board_copy("pf-ux-find-beside");
+    beside(&mut s);
+    s.run(Action::Find);
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
+    let (_, touches) = kelvin_engine::frame_guard::watching(|| find_bar::search(&mut s, true));
+    assert!(touches.is_empty(), "the frame ran {touches:?}");
+    assert!(s.selected.is_empty(), "nothing is selected before the result comes");
+    poll_until(&mut s, |s| !s.selected.is_empty());
+    assert!(matches!(s.find_bar.as_ref().unwrap().status, find_bar::Status::Found { .. }));
+
+    s.selected.clear();
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("C1");
+    find_bar::search(&mut s, true);
+    move_first_footprint(&mut s, 1_270_000);
+    let started = Instant::now();
+    while started.elapsed().as_millis() < 1500 {
+        find_bar::poll(&mut s);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(s.selected.is_empty(), "the result of a search that the edit outdated is dropped");
+    let _ = std::fs::remove_dir_all(&directory);
+}

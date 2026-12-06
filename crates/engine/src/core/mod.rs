@@ -982,6 +982,7 @@ impl Engine {
     }
 
     pub fn apply_batch(&mut self, calls: &[Call]) -> Result<Applied, BatchError> {
+        crate::frame_guard::touch("edit", || describe(calls));
         self.apply(Transaction { label: describe(calls), author: Author::Human, calls: calls.to_vec() })
     }
 
@@ -1354,6 +1355,7 @@ impl Engine {
     }
 
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, CommandError> {
+        crate::frame_guard::touch("query", || name.to_owned());
         let def = find_query(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
         (def.run)(self, &Args::parse(def.args, args)?)
     }

@@ -95,7 +95,7 @@ impl Pcb {
             } else if let Some(z) = board.zones.iter().position(|zone| zone.uuid == *id) {
                 (old.zones[z].uuid == *id && old.zones[z].net == board.zones[z].net).then_some(())?;
             } else if let Some(t) = board.tracks.iter().position(|track| track.uuid() == *id) {
-                (old.tracks[t].uuid() == *id && net_of(old, ItemId::Track(t)) == net_of(board, ItemId::Track(t))).then_some(())?;
+                (old.tracks[t].uuid() == *id).then_some(())?;
             } else {
                 return None;
             }

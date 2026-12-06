@@ -198,7 +198,7 @@ pub(super) fn same_lists(a: &Board, b: &Board) -> bool {
 
 pub(super) fn same_footprint_parts(a: &Footprint, b: &Footprint) -> bool {
     let fields = |f: &Footprint| f.fields.iter().map(|field| (field.text.base.text.clone(), field.text.base.visible)).collect::<Vec<_>>();
-    let pads = |f: &Footprint| f.pads.iter().map(|pad| (pad.uuid, pad.net)).collect::<Vec<_>>();
+    let pads = |f: &Footprint| f.pads.iter().map(|pad| pad.uuid).collect::<Vec<_>>();
     let drawings = |f: &Footprint| f.drawings.iter().map(|drawing| (drawing.uuid(), std::mem::discriminant(drawing))).collect::<Vec<_>>();
     a.uuid == b.uuid
         && fields(a) == fields(b)

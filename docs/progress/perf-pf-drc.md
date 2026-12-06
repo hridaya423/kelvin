@@ -126,6 +126,11 @@ Gates run this round: `cargo test --profile perf -p kelvin-engine --lib -- ax:: 
 ### Blockers
 - From about 14:55 `pc-sh` refuses every command: "disk floor (C 18091 MB of 20000, D 19269 MB of 15000)", and `mini-sh` too (13,858 MB of 15,000 on the mini). The two last changes (the fast path of the rule lookup and the removal of the temporary counters) have a Mac `cargo check -p kelvin-engine --lib --tests` and nothing else. They need: `pcb::drc:: ax::` (expect 293 passed), the jetson profile (expect 379 markers, zone loop and visit times), and `cargo xtask drc-compare`.
 
+### Round 3 (Mac only; PC refused again at 21:2x: C 19,801 MB of 20,000)
+- The gate run of the three unbuilt commits did not run: the build guard of `crates/engine/build.rs` panicked (disk floor), `pc-sh` now refuses (exit 75). Still unrun, in this order: `pcb::drc:: ax::` (expect 293 + 2 passed), the jetson profile (379 markers), `cargo xtask drc-compare` on the whole corpus. Commits that have only a Mac `cargo check`: memo (`07c8fc8fb`), `Examined::run` single build (`fe452d67e`), canonical order (`7574638c4`), extended walks (`5c98979e2`).
+- `ax::scene`: the findings of every scene path are sorted by (code, position, detail, severity, sheet, uuids; the outline code without uuids) by `canonical_order`; the walk tests (`compared`) no longer sort, so they now prove the order too.
+- Blind spots of `narrow.rs` closed in code, unrun: report order (above); edits of severity (`drc.set_severity`), constraints (`constraints.set`), Edge.Cuts lines, keepout rule areas, zone fills (new `KINDS`); a walk on pic_programmer with five custom rules (`WALK_RULES`). Still open: `report_all_track_errors:false` (a whole-board `check` path, not a scene path), 18 `REGION_SKIPS` codes (a scene never reports them by design), net-stealing of free pads and duplicate-UUID boards, exclusions.
+
 ### Next, in order
 1. The 304 k item-against-zone rule lookups (18 us each, 5.7 s): memoise `eval(Clearance)` by (kind, net, layers, local override) of the item and the zone when every rule condition for the type reads only `Type`, `NetClass`, `NetName`, `Net`, `Layer`, `inDiffPair`, `isCoupledDiffPair`; test: the memoised and the machine value on every pair of the corpus boards.
 2. `disallow` items (59 to 79 ms single thread in the local pass): index the keepouts.

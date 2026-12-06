@@ -79,6 +79,7 @@ fn sheet(c: &Colors) -> Sheet {
 
 fn kelvin(c: &Colors) -> Vec<(i32, Color4d)> {
     let Sheet { body, body_fill, quiet, global, hierarchical, frame, notes, private_notes, drawing_sheet, page_limits, hidden, selection } = sheet(c);
+    let muted = if c.appearance == Appearance::Cold { oklch(0.715, 0.014, 258.0) } else { c.ink_muted };
     let overrides = [
         (LAYER_SCHEMATIC_BACKGROUND, c.ground),
         (LAYER_WIRE, c.wire),
@@ -90,9 +91,9 @@ fn kelvin(c: &Colors) -> Vec<(i32, Color4d)> {
         (LAYER_PIN, body),
         (LAYER_DEVICE_BACKGROUND, body_fill),
         (LAYER_PINNUM, quiet),
-        (LAYER_PINNAM, c.ink_muted),
+        (LAYER_PINNAM, muted),
         (LAYER_REFERENCEPART, c.ink),
-        (LAYER_VALUEPART, c.ink_muted),
+        (LAYER_VALUEPART, muted),
         (LAYER_FIELDS, quiet),
         (LAYER_LOCLABEL, c.ink),
         (LAYER_GLOBLABEL, global),
@@ -102,7 +103,7 @@ fn kelvin(c: &Colors) -> Vec<(i32, Color4d)> {
         (LAYER_SHEET, frame),
         (LAYER_SHEET_BACKGROUND, Color::TRANSPARENT),
         (LAYER_SHEETNAME, c.ink),
-        (LAYER_SHEETFILENAME, c.ink_muted),
+        (LAYER_SHEETFILENAME, muted),
         (LAYER_SHEETLABEL, hierarchical),
         (LAYER_SHEETFIELDS, quiet),
         (LAYER_NOTES, notes),
@@ -115,7 +116,7 @@ fn kelvin(c: &Colors) -> Vec<(i32, Color4d)> {
         (LAYER_HOVERED, c.accent),
         (LAYER_SCHEMATIC_ANCHOR, c.accent),
         (LAYER_HIDDEN, hidden),
-        (LAYER_SCHEMATIC_AUX_ITEMS, c.ink_muted),
+        (LAYER_SCHEMATIC_AUX_ITEMS, muted),
         (LAYER_EXCLUDED_FROM_SIM, hidden.alpha(0.95)),
         (LAYER_ERC_ERR, c.error.alpha(0.8)),
         (LAYER_ERC_WARN, c.warning.alpha(0.8)),

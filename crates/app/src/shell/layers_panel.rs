@@ -124,7 +124,7 @@ pub fn disclosure(s: &State, key: &str, title: &str, count: Option<usize>, open:
         .cursor(Cursor::Pointer)
         .on_press(toggle)
         .child(text(title.to_owned()).font(ty::LABEL).color(c.ink_muted))
-        .children(count.map(|n| text(n.to_string()).font(ty::FIGURE).color(c.ink_muted.alpha(0.7))))
+        .children(count.map(|n| text(n.to_string()).font(ty::FIGURE).color(c.ink_muted)))
         .child(spacer())
         .child(icon(&glyphs::CHEVRON_DOWN, 16.0).color(c.ink_muted).rotate(if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).rotate_motion(motion::FAST))
 }

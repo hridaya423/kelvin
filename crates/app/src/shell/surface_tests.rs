@@ -71,6 +71,7 @@ fn walk(rt: &mut rune::Runtime<State>, shift: bool) -> Vec<String> {
     for _ in 0..400 {
         press(rt, Key::Tab, shift);
         let Some(path) = focused(rt) else { continue };
+        let path = path.strip_suffix("/inspector-field").map_or(path.clone(), str::to_owned);
         if seen.first() == Some(&path) {
             return seen;
         }
@@ -98,11 +99,19 @@ fn tab_and_shift_tab_cycle_through_every_surface_of_the_board_and_the_schematic(
                 faults.push(format!("{what}: Tab never reaches {path} ({})", label.as_deref().unwrap_or("no name")));
             }
         }
+        for (direction, walked) in [("Tab", &forward), ("Shift+Tab", &backward)] {
+            let once: HashSet<&String> = walked.iter().collect();
+            if once.len() != walked.len() {
+                let twice: Vec<&String> = walked.iter().filter(|path| walked.iter().filter(|other| other == path).count() > 1).collect();
+                faults.push(format!("{what}: {direction} stops twice at {twice:?}"));
+            }
+        }
         let (mut a, mut b) = (forward.clone(), backward.clone());
         a.sort();
         b.sort();
         if a != b {
-            faults.push(format!("{what}: Shift+Tab visits {} stops and Tab {}", backward.len(), forward.len()));
+            let only = |from: &[String], other: &[String]| from.iter().filter(|path| !other.contains(path)).cloned().collect::<Vec<_>>();
+            faults.push(format!("{what}: Shift+Tab visits {} stops and Tab {}; only Tab: {:?}; only Shift+Tab: {:?}", backward.len(), forward.len(), only(&forward, &backward), only(&backward, &forward)));
         }
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));
@@ -133,11 +142,26 @@ fn tab_leaves_the_inspector_at_its_last_row_and_shift_tab_at_its_first() {
 
     rt.update(|_: &mut State, tx| tx.focus(first.clone(), true));
     frames(&mut rt, 3);
-    press(&mut rt, Key::Tab, true);
-    assert!(!in_the_inspector(&rt), "Shift+Tab on the first row goes back to the surface before the inspector: {:?}", focused(&rt));
+    let mut left = false;
+    for _ in 0..4 {
+        press(&mut rt, Key::Tab, true);
+        if !in_the_inspector(&rt) {
+            left = true;
+            break;
+        }
+    }
+    assert!(left, "Shift+Tab on the first row goes back past the controls of the inspector header to the surface before it: {:?}", focused(&rt));
 
     rt.update(|_: &mut State, tx| tx.focus(last.clone(), true));
     frames(&mut rt, 3);
-    press(&mut rt, Key::Tab, false);
-    assert!(!in_the_inspector(&rt), "Tab on the last row goes on to the next surface: {:?}", focused(&rt));
+    let mut left = false;
+    for _ in 0..4 {
+        press(&mut rt, Key::Tab, false);
+        assert!(focused(&rt).is_some_and(|path| !path.contains("inspector-rows")), "Tab on the last row stays among the rows: {:?}", focused(&rt));
+        if !in_the_inspector(&rt) {
+            left = true;
+            break;
+        }
+    }
+    assert!(left, "Tab on the last row goes past the buttons under the rows to the next surface: {:?}", focused(&rt));
 }

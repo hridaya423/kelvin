@@ -118,6 +118,9 @@ pub fn kit(c: &Colors) -> Kit {
     kit.c.hover = c.hover;
     kit.c.pressed = c.ink.alpha(0.154);
     kit.c.text_muted = c.ink_muted;
+    if c.appearance == Appearance::Porcelain {
+        kit.c.text_faint = c.ink_muted;
+    }
     kit.c.icon_muted = c.ink_muted;
     kit.radius = rune_kit::Radius { xs: radius::KEYCAP, sm: radius::TIP, md: radius::ROW, lg: radius::PANEL, xl: radius::SHEET };
     kit.motion = rune_kit::Motion { control: motion::FAST, overlay: motion::MODERATE, disclosure: motion::MODERATE };

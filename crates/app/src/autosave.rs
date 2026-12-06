@@ -1476,7 +1476,8 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(2));
             }
         };
-        let told = |s: &State| s.ui.toasts.iter().filter(|toast| toast.title == "Autosave failed").count();
+        let before = s.ui.next_toast;
+        let told = |s: &State| s.ui.next_toast - before;
         failing(&mut s, false);
         assert_eq!(told(&s), 1);
         failing(&mut s, false);

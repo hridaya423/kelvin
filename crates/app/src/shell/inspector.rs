@@ -194,7 +194,7 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
                 .fill(if editing && d.popup.is_some() { c.active } else { Color::TRANSPARENT })
                 .hover(c.hover).press(c.pressed)
                 .cursor(Cursor::Pointer)
-                .focusable(true)
+                .focusable(!open)
                 .role("button")
                 .label(p.name.clone())
                 .motion(motion::FAST)

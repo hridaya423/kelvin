@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/odbpp/odb_netlist.cpp.
 
 use std::collections::BTreeMap;
+use std::fmt::Write;
 
 use crate::pcb::board::Board;
 use crate::pcb::layer::*;
@@ -110,25 +111,27 @@ pub fn write_netlist(board: &Board, units: &Units) -> String {
     init_pad_net_points(board, &mut records);
     let mut out = String::from("H optimize n staggered n\n");
     for (code, records) in &records {
-        out.push_str(&format!("${code} {}\n", gen_legal_net_name(&records[0].netname)));
+        let _ = writeln!(out, "${code} {}", gen_legal_net_name(&records[0].netname));
     }
     out.push_str("#\n#Netlist points\n#\n");
     for (code, records) in &records {
         for record in records {
-            out.push_str(&format!("{code} "));
+            let _ = write!(out, "{code} ");
             if record.hole {
-                out.push_str(&units.data2string(record.drill_radius as f64));
+                units.write_data(&mut out, record.drill_radius as f64);
             } else {
                 out.push('0');
             }
-            out.push_str(&format!(
-                " {} {} {} ",
-                units.data2string(record.x_location as f64),
-                units.data2string(record.y_location as f64),
-                record.side
-            ));
+            out.push(' ');
+            units.write_data(&mut out, record.x_location as f64);
+            out.push(' ');
+            units.write_data(&mut out, record.y_location as f64);
+            let _ = write!(out, " {} ", record.side);
             if !record.hole {
-                out.push_str(&format!("{} {} ", units.data2string(record.x_size as f64), units.data2string(record.y_size as f64)));
+                units.write_data(&mut out, record.x_size as f64);
+                out.push(' ');
+                units.write_data(&mut out, record.y_size as f64);
+                out.push(' ');
             }
             let exposure = match record.soldermask {
                 3 => "c",
@@ -136,7 +139,7 @@ pub fn write_netlist(board: &Board, units: &Units) -> String {
                 1 => "p",
                 _ => "e",
             };
-            out.push_str(&format!("e {exposure}"));
+            let _ = write!(out, "e {exposure}");
             if record.hole {
                 out.push_str(" staggered 0 0 0");
             }

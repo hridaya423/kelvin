@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/ipc2581/pcb_io_ipc2581.cpp (isOppositeSideSilk, addPackage,
 // generateComponents) with pcbnew/footprint.cpp (GetBoundingHull, FindPadByNumber).
 
+use rayon::prelude::*;
 use std::collections::BTreeMap;
 
 use crate::core::pcb_item::move_footprint;
@@ -22,7 +23,7 @@ use crate::pcb::text_polygons::draw_rotation;
 use crate::pcb::text_vars::shown_text;
 use crate::pcb::trigo::{ANGLE_0, ANGLE_180};
 
-use super::super::hash_eda::{footprint_key, HASH_POS, REL_COORD};
+use super::super::hash_eda::{footprint_digest, HASH_POS, REL_COORD};
 use super::step::has_hole;
 use super::xml::NodeId;
 use super::Ipc2581Writer;
@@ -48,8 +49,9 @@ pub(super) fn normalized_clone(board: &crate::pcb::board::Board, footprint: &Foo
     fp
 }
 
-pub(super) fn package_key(board: &crate::pcb::board::Board, fp: &Footprint) -> Vec<String> {
-    footprint_key(board, fp, HASH_POS | REL_COORD, |index, layer| pad_flash_layer(&fp.pads[index], layer, |_| false))
+pub(super) fn package_digest(board: &crate::pcb::board::Board, footprint: &Footprint) -> u128 {
+    let fp = normalized_clone(board, footprint);
+    footprint_digest(board, &fp, HASH_POS | REL_COORD, |index, layer| pad_flash_layer(&fp.pads[index], layer, |_| false))
 }
 
 fn find_pad_by_number<'f>(footprint: &'f Footprint, number: &str) -> Option<&'f crate::pcb::pad::Pad> {
@@ -60,15 +62,15 @@ impl Ipc2581Writer<'_> {
     fn add_package(&mut self, component: NodeId, index: usize) -> Option<NodeId> {
         let board = self.board;
         let was_flipped = board.footprints[index].is_flipped();
-        let fp = normalized_clone(board, &board.footprints[index]);
-        let key = package_key(board, &fp);
-        let name = self.gen_string(&format!("{}_{}", fp.fpid.item, self.footprint_dict.len() + 1), None);
+        let key = self.package_digests[index];
+        let name = self.gen_string(&format!("{}_{}", board.footprints[index].fpid.item, self.footprint_dict.len() + 1), None);
         let inserted = !self.footprint_dict.contains_key(&key);
         let id = self.footprint_dict.entry(key).or_insert(name.clone()).clone();
         self.add_attribute(component, "packageRef", &id);
         if !inserted {
             return None;
         }
+        let fp = normalized_clone(board, &board.footprints[index]);
         let package = self.doc.new_node("Package");
         let mut other_side_view: Option<NodeId> = None;
         self.add_attribute(package, "name", &name);
@@ -270,6 +272,7 @@ impl Ipc2581Writer<'_> {
         let mut package_nodes = Vec::new();
         let generate_unique = self.oem_ref.is_empty();
         let board = self.board;
+        self.package_digests = board.footprints.par_iter().map(|fp| package_digest(board, fp)).collect();
         for (index, fp) in board.footprints.iter().enumerate() {
             let component = self.doc.new_node("Component");
             let refdes = self.component_name(index);

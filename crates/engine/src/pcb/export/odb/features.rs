@@ -2,6 +2,7 @@
 // and its records, ODB_SURFACE_DATA).
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write;
 
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::ErrorLoc;
@@ -16,6 +17,7 @@ use crate::pcb::shape_geom::geom_angle;
 use crate::pcb::trigo::{EdaAngle, ANGLE_0, ANGLE_360};
 use crate::pcb::units::ki_round;
 
+use super::eda::{FeatureIdType, SubnetRef};
 use super::attribute::{write_record_attributes, Attr, AttrManager, RecordAttributes};
 use super::super::ipc2581::shape_poly_set;
 use super::util::{CheckOnce, Units};
@@ -57,23 +59,23 @@ impl SurfaceData {
         let mut is_island = CheckOnce::new();
         for contour in &self.polygons {
             let Some(&last) = contour.last() else { continue };
-            let (x, y) = units.add_xy(last);
-            out.push_str(&format!("OB {x} {y} {}\n", if is_island.first() { "I" } else { "H" }));
+            out.push_str("OB ");
+            units.write_xy(out, last);
+            out.push_str(if is_island.first() { " I\n" } else { " H\n" });
             for &point in contour {
-                let (x, y) = units.add_xy(point);
-                out.push_str(&format!("OS {x} {y}\n"));
+                out.push_str("OS ");
+                units.write_xy(out, point);
+                out.push('\n');
             }
             out.push_str("OE\n");
         }
     }
 }
 
-type Xy = (String, String);
-
 enum Record {
-    Line { start: Xy, end: Xy, symbol: u32 },
-    Arc { start: Xy, end: Xy, center: Xy, symbol: u32, clockwise: bool },
-    Pad { center: Xy, symbol: u32, angle: EdaAngle, mirror: bool },
+    Line { start: V2, end: V2, symbol: u32 },
+    Arc { start: V2, end: V2, center: V2, symbol: u32, clockwise: bool },
+    Pad { center: V2, symbol: u32, angle: EdaAngle, mirror: bool },
     Surface(Option<SurfaceData>),
 }
 
@@ -86,9 +88,11 @@ pub struct FeaturesManager {
     pub units: Units,
     pub layer_name: String,
     symbols: HashMap<String, u32>,
+    circle_symbols: HashMap<i64, u32>,
     all_symbols: BTreeMap<u32, String>,
     features: Vec<Feature>,
     attributes: AttrManager,
+    pub feature_ids: Vec<(SubnetRef, FeatureIdType, usize)>,
 }
 
 impl FeaturesManager {
@@ -97,14 +101,17 @@ impl FeaturesManager {
             units,
             layer_name: layer_name.to_string(),
             symbols: HashMap::new(),
+            circle_symbols: HashMap::new(),
             all_symbols: BTreeMap::new(),
             features: Vec::new(),
             attributes: AttrManager::default(),
+            feature_ids: Vec::new(),
         }
     }
 
-    pub fn feature_count(&self) -> usize {
-        self.features.len()
+    pub fn record_feature_id(&mut self, subnet: SubnetRef, kind: FeatureIdType) {
+        let feature_id = self.features.len().wrapping_sub(1);
+        self.feature_ids.push((subnet, kind, feature_id));
     }
 
     pub fn add_attribute_to_last(&mut self, attr: Attr) {
@@ -127,9 +134,14 @@ impl FeaturesManager {
         self.units.sym_double2string(value)
     }
 
-    fn circle_symbol(&mut self, diameter: f64) -> u32 {
-        let key = format!("r{}", self.sym(diameter));
-        self.symbol_index(key)
+    fn circle_symbol(&mut self, diameter: i64) -> u32 {
+        if let Some(&index) = self.circle_symbols.get(&diameter) {
+            return index;
+        }
+        let key = format!("r{}", self.sym(diameter as f64));
+        let index = self.symbol_index(key);
+        self.circle_symbols.insert(diameter, index);
+        index
     }
 
     fn push(&mut self, record: Record) {
@@ -137,19 +149,16 @@ impl FeaturesManager {
     }
 
     fn push_pad(&mut self, center: V2, symbol: u32, angle: EdaAngle, mirror: bool) {
-        let center = self.units.add_xy(center);
         self.push(Record::Pad { center, symbol, angle, mirror });
     }
 
     pub fn add_feature_line(&mut self, start: V2, end: V2, width: i64) {
-        let symbol = self.circle_symbol(width as f64);
-        let (start, end) = (self.units.add_xy(start), self.units.add_xy(end));
+        let symbol = self.circle_symbol(width);
         self.push(Record::Line { start, end, symbol });
     }
 
     fn add_feature_arc(&mut self, start: V2, end: V2, center: V2, width: i64, clockwise: bool) {
-        let symbol = self.circle_symbol(width as f64);
-        let (start, end, center) = (self.units.add_xy(start), self.units.add_xy(end), self.units.add_xy(center));
+        let symbol = self.circle_symbol(width);
         self.push(Record::Arc { start, end, center, symbol, clockwise });
     }
 
@@ -269,7 +278,7 @@ impl FeaturesManager {
         let height = self.sym(plot_size.y.abs() as f64);
         match pad.shape(layer) {
             PadShape::Circle => {
-                let symbol = self.circle_symbol(plot_size.x as f64);
+                let symbol = self.circle_symbol(plot_size.x as i64);
                 self.push_pad(center, symbol, orientation, mirror);
             }
             PadShape::Rectangle => {
@@ -338,30 +347,36 @@ impl FeaturesManager {
 
     fn write_feature(&self, out: &mut String, feature: &Feature) {
         let attributes = &feature.attributes;
+        let units = &self.units;
         match &feature.record {
             Record::Line { start, end, symbol } => {
-                out.push_str(&format!("L {} {} {} {} {symbol} P 0", start.0, start.1, end.0, end.1));
+                out.push_str("L ");
+                units.write_xy(out, *start);
+                out.push(' ');
+                units.write_xy(out, *end);
+                let _ = write!(out, " {symbol} P 0");
                 write_record_attributes(out, attributes);
             }
             Record::Arc { start, end, center, symbol, clockwise } => {
-                out.push_str(&format!(
-                    "A {} {} {} {} {} {} {symbol} P 0 {}",
-                    start.0,
-                    start.1,
-                    end.0,
-                    end.1,
-                    center.0,
-                    center.1,
-                    if *clockwise { "Y" } else { "N" }
-                ));
+                out.push_str("A ");
+                units.write_xy(out, *start);
+                out.push(' ');
+                units.write_xy(out, *end);
+                out.push(' ');
+                units.write_xy(out, *center);
+                let _ = write!(out, " {symbol} P 0 {}", if *clockwise { "Y" } else { "N" });
                 write_record_attributes(out, attributes);
             }
             Record::Pad { center, symbol, angle, mirror } => {
-                out.push_str(&format!("P {} {} {symbol} P 0 ", center.0, center.1));
+                out.push_str("P ");
+                units.write_xy(out, *center);
+                let _ = write!(out, " {symbol} P 0 ");
                 if *mirror {
-                    out.push_str(&format!("9 {}", self.units.double2string(angle.normalized().degrees())));
+                    out.push_str("9 ");
+                    units.write_double(out, angle.normalized().degrees());
                 } else {
-                    out.push_str(&format!("8 {}", self.units.double2string((ANGLE_360 - *angle).normalized().degrees())));
+                    out.push_str("8 ");
+                    units.write_double(out, (ANGLE_360 - *angle).normalized().degrees());
                 }
                 write_record_attributes(out, attributes);
             }
@@ -370,7 +385,7 @@ impl FeaturesManager {
                 write_record_attributes(out, attributes);
                 out.push('\n');
                 if let Some(data) = data {
-                    data.write(out, &self.units);
+                    data.write(out, units);
                 }
                 out.push_str("SE");
             }

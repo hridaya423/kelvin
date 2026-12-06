@@ -121,9 +121,13 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
     } else {
         None
     };
+    crate::stage_trace::stage("open_session start");
     let loaded = load_schematic(&root_file).map_err(SchPlotError::Load)?;
+    crate::stage_trace::stage("load_schematic");
     let parsed_symbols = loaded.parsed_symbols.clone().unwrap_or_default();
-    Ok(session_of(job, root_file, project, loaded, parsed_symbols))
+    let session = session_of(job, root_file, project, loaded, parsed_symbols);
+    crate::stage_trace::stage("session_of");
+    Ok(session)
 }
 
 pub fn session_of_loaded(loaded: LoadedSchematic, root_file: PathBuf, project: Option<Project>) -> SchPlotSession {
@@ -574,6 +578,7 @@ impl SchPlotSession {
         plotter.creation_date = pdf_date(unix_seconds());
         plotter.resolve_uri = self.uri_resolver();
         let sheets = self.plot_sheets();
+        crate::stage_trace::stage("pdf setup");
         let orders: Vec<_> = sheets
             .par_iter()
             .map(|&index| {
@@ -583,6 +588,7 @@ impl SchPlotSession {
                 (tree, order)
             })
             .collect();
+        crate::stage_trace::stage("pdf plot orders");
         for (i, index) in sheets.into_iter().enumerate() {
             let ctx = self.context(index);
             let len = ctx.sheet().path.0.len();
@@ -616,7 +622,9 @@ impl SchPlotSession {
             }
             plot_screen_in_order(&mut plotter, &ctx, &orders[i].0, &orders[i].1);
         }
+        crate::stage_trace::stage("pdf pages plotted");
         plotter.end_plot();
+        crate::stage_trace::stage("pdf end_plot");
         std::mem::take(&mut plotter.output)
     }
 }

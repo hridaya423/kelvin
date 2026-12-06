@@ -29,13 +29,18 @@ pub struct LoadedSchematic {
 }
 
 pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
+    crate::stage_trace::stage("sch start");
     let mut parsed = None;
     let mut loaded = load_schematic_with(file, |files, project_name| {
         let schematic = load_top_level_sheets(files, project_name)?;
+        crate::stage_trace::stage("load_top_level_sheets");
         parsed = Some(schematic.clone());
+        crate::stage_trace::stage("schematic clone");
         Ok(schematic)
     })?;
+    crate::stage_trace::stage("loaded_from");
     loaded.parsed_symbols = parsed.map(|parsed| changed_symbols(&parsed, &loaded.schematic));
+    crate::stage_trace::stage("changed_symbols");
     Ok(loaded)
 }
 

@@ -114,14 +114,18 @@ impl<'a> Ipc2581Writer<'a> {
         self.add_attribute(datum, "x", "0.0");
         self.add_attribute(datum, "y", "0.0");
         self.generate_profile(step);
+        crate::stage_trace::stage("profile");
         self.generate_components(step);
+        crate::stage_trace::stage("components");
         let attribute = self.insert_node(step, "NonstandardAttribute");
         self.last_padstack = Some(attribute);
         self.add_attribute(attribute, "name", "FOOTPRINT_COUNT");
         self.add_attribute(attribute, "type", "INTEGER");
         self.add_attribute(attribute, "value", &self.board.footprints.len().to_string());
         self.generate_layer_features(step);
+        crate::stage_trace::stage("layer_features");
         self.generate_layer_set_drill(step);
+        crate::stage_trace::stage("layer_set_drill");
         self.generate_layer_set_auxilliary(step);
     }
 

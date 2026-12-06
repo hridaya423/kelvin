@@ -88,7 +88,8 @@ struct Ipc2581Writer<'a> {
     backdrill_spec_used: BTreeSet<String>,
     backdrill_spec_index: i32,
     cad_header_node: Option<NodeId>,
-    footprint_dict: HashMap<Vec<String>, String>,
+    footprint_dict: HashMap<u128, String>,
+    package_digests: Vec<u128>,
     footprint_refdes_dict: HashMap<String, usize>,
     footprint_refdes_reverse_dict: HashMap<usize, String>,
     oem_ref_dict: BTreeMap<usize, String>,
@@ -278,13 +279,20 @@ impl<'a> Ipc2581Writer<'a> {
     fn generate_ecad_section(&mut self) -> NodeId {
         let ecad = self.append_node(self.root, "Ecad");
         self.add_attribute(ecad, "name", "Design");
+        crate::stage_trace::stage("ipc header");
         self.add_cad_header(ecad);
+        crate::stage_trace::stage("add_cad_header");
         let cad_data = self.append_node(ecad, "CadData");
         self.generate_cad_layers(cad_data);
+        crate::stage_trace::stage("cad_layers");
         self.generate_drill_layers(cad_data);
+        crate::stage_trace::stage("drill_layers");
         self.generate_auxilliary_layers(cad_data);
+        crate::stage_trace::stage("aux_layers");
         self.generate_stackup(cad_data);
+        crate::stage_trace::stage("stackup");
         self.generate_step_section(cad_data);
+        crate::stage_trace::stage("step_section");
         self.prune_unused_backdrill_specs();
         ecad
     }
@@ -296,6 +304,7 @@ impl<'a> Ipc2581Writer<'a> {
         self.generate_history_section();
         let ecad = self.generate_ecad_section();
         let bom = self.generate_bom_section(ecad);
+        crate::stage_trace::stage("bom");
         let avl = self.generate_avl_section();
         if bom.is_some() || avl.is_some() {
             let content = self.content_node;
@@ -371,6 +380,7 @@ pub fn write_ipc2581(board: &Board, connectivity: &ConnectivityData, board_name:
         backdrill_spec_index: 0,
         cad_header_node: None,
         footprint_dict: HashMap::new(),
+        package_digests: Vec::new(),
         footprint_refdes_dict: HashMap::new(),
         footprint_refdes_reverse_dict: HashMap::new(),
         oem_ref_dict: BTreeMap::new(),

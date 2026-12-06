@@ -1,6 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/odbpp/odb_component.cpp.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
+
+use crate::geom::V2;
 
 use crate::pcb::board::Board;
 use crate::pcb::footprint::{Footprint, FP_SMD, FP_THROUGH_HOLE};
@@ -14,8 +17,8 @@ use super::util::{gen_legal_component_name, remove_whitespace, Units};
 
 pub struct Toeprint {
     pub pin_num: usize,
-    pub center: (String, String),
-    pub rot: String,
+    pub center: V2,
+    pub rot: f64,
     pub mirror: &'static str,
     pub net_num: usize,
     pub subnet_num: usize,
@@ -25,8 +28,8 @@ pub struct Toeprint {
 pub struct Component {
     pub index: usize,
     pkg_ref: usize,
-    center: (String, String),
-    rot: String,
+    center: V2,
+    rot: Option<f64>,
     mirror: &'static str,
     comp_name: String,
     part_name: String,
@@ -43,12 +46,9 @@ pub struct ComponentsManager {
 }
 
 impl ComponentsManager {
-    pub fn add_component(&mut self, board: &Board, fp: &Footprint, package: &Package, variant: &str, units: &Units) -> &mut Component {
+    pub fn add_component(&mut self, board: &Board, fp: &Footprint, package: &Package, variant: &str) -> &mut Component {
         let index = self.components.len();
-        let mut rot = "0".to_string();
-        if fp.orient != ANGLE_0 {
-            rot = units.double2string((ANGLE_360 - fp.orient).normalized().degrees());
-        }
+        let rot = (fp.orient != ANGLE_0).then(|| (ANGLE_360 - fp.orient).normalized().degrees());
         let mut comp_name = gen_legal_component_name(fp.reference());
         let part_name = remove_whitespace(&format!("{}_{}", fp.fpid.library, fp.fpid.item));
         if comp_name.is_empty() {
@@ -89,7 +89,7 @@ impl ComponentsManager {
         self.components.push(Component {
             index,
             pkg_ref: package.index,
-            center: units.add_xy(fp.pos),
+            center: fp.pos,
             rot,
             mirror: if fp.is_flipped() { "M" } else { "N" },
             comp_name,
@@ -105,21 +105,26 @@ impl ComponentsManager {
         let mut out = format!("UNITS={}\n", units.units_str);
         self.attributes.write_attributes(&mut out);
         for comp in &self.components {
-            out.push_str(&format!("# CMP {}\n", comp.index));
-            out.push_str(&format!(
-                "CMP {} {} {} {} {} {} {}",
-                comp.pkg_ref, comp.center.0, comp.center.1, comp.rot, comp.mirror, comp.comp_name, comp.part_name
-            ));
+            let _ = writeln!(out, "# CMP {}", comp.index);
+            let _ = write!(out, "CMP {} ", comp.pkg_ref);
+            units.write_xy(&mut out, comp.center);
+            out.push(' ');
+            match comp.rot {
+                Some(degrees) => units.write_double(&mut out, degrees),
+                None => out.push('0'),
+            }
+            let _ = write!(out, " {} {} {}", comp.mirror, comp.comp_name, comp.part_name);
             write_record_attributes(&mut out, &comp.attributes);
             out.push('\n');
             for (key, value) in &comp.properties {
                 out.push_str(&format!("PRP {key} {value}\n"));
             }
             for toep in &comp.toeprints {
-                out.push_str(&format!(
-                    "TOP {} {} {} {} {} {} {} {}\n",
-                    toep.pin_num, toep.center.0, toep.center.1, toep.rot, toep.mirror, toep.net_num, toep.subnet_num, toep.toeprint_name
-                ));
+                let _ = write!(out, "TOP {} ", toep.pin_num);
+                units.write_xy(&mut out, toep.center);
+                out.push(' ');
+                units.write_double(&mut out, toep.rot);
+                let _ = writeln!(out, " {} {} {} {}", toep.mirror, toep.net_num, toep.subnet_num, toep.toeprint_name);
             }
             out.push_str("#\n");
         }

@@ -46,6 +46,7 @@ pub mod sexpr;
 pub mod sim;
 pub mod specctra;
 pub mod text_eval;
+pub mod stage_trace;
 pub mod threads;
 pub mod update_check;
 pub mod validators;

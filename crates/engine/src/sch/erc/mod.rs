@@ -60,13 +60,16 @@ pub fn report_file(file: &Path, severities: i32, units: Units, json: bool, overr
     }
     with_loaded(&loaded, |netlist| {
         let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
+        crate::stage_trace::stage("with_loaded done");
         let markers = run(netlist, &settings);
+        crate::stage_trace::stage("erc run");
         let (shown, _) = report::provider(netlist, &settings, &markers, severities);
         let text = if json {
             report::json_report(netlist, &settings, &markers, severities, units)
         } else {
             report::text_report(netlist, &settings, &markers, severities, units)
         };
+        crate::stage_trace::stage("report");
         Ok((text, shown.len()))
     })
 }
@@ -86,7 +89,9 @@ pub fn run_dialog(netlist: &mut Netlist, settings: &ErcSettings, progress: Optio
 }
 
 fn run_tests_and_exclusions(mut erc: Erc, progress: Option<&ProgressReporter>) -> Vec<Marker> {
+    crate::stage_trace::stage("Erc::new done");
     erc.run_tests(&|message| {
+        crate::stage_trace::stage(message);
         progress.is_none_or(|progress| {
             progress.advance_phase(message);
             progress.keep_refreshing()

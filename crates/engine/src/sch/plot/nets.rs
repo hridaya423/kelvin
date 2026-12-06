@@ -62,20 +62,24 @@ pub fn default_net_class_style(settings: &NetSettings) -> NetClassStyle {
 pub fn plot_connectivity(loaded: &LoadedSchematic) -> Connectivity {
     let design = new_design(loaded);
     let table = build_items(&design, DEFAULT_WIRE_WIDTH, DEFAULT_BUS_WIDTH);
+    crate::stage_trace::stage("plot_connectivity: build_items");
     let graph = ConnectionGraph::recalculate(&design, table, bus_aliases(loaded), load_item_orders(loaded));
+    crate::stage_trace::stage("plot_connectivity: recalculate (+item orders)");
     let rule_areas: Vec<_> = loaded.schematic.screens.iter().map(|screen| screen_rule_areas(&screen.screen.items)).collect();
     let net_settings = loaded.project.as_ref().map(|project| project.net_settings()).unwrap_or_default();
     let default_net_class = default_net_class_style(&net_settings);
     let net_classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
     let mut styles: HashMap<String, (String, String, NetClassStyle)> = HashMap::new();
     let mut items = HashMap::new();
+    let mut ids_of_screen: Vec<Vec<usize>> = vec![Vec::new(); loaded.schematic.screens.len()];
+    for (id, item) in graph.table.items.iter().enumerate() {
+        ids_of_screen[item.screen].push(id);
+    }
     for (plot_sheet, &sheet) in loaded.hierarchy.iter().enumerate() {
         let screen_index = design.sheets[sheet].screen;
         let screen = &loaded.schematic.screens[screen_index].screen;
-        for (id, item) in graph.table.items.iter().enumerate() {
-            if item.screen != screen_index {
-                continue;
-            }
+        for &id in &ids_of_screen[screen_index] {
+            let item = &graph.table.items[id];
             let uuid = match (&screen.items[item.index], item.ty) {
                 (SchItem::Sheet(sheet_item), ItemType::SheetPin) => sheet_item.pins[item.sub].uuid,
                 (SchItem::Symbol(symbol), ItemType::Pin) => symbol.pins[item.sub].uuid,
@@ -103,5 +107,6 @@ pub fn plot_connectivity(loaded: &LoadedSchematic) -> Connectivity {
             items.insert((plot_sheet, uuid), info);
         }
     }
+    crate::stage_trace::stage("plot_connectivity: items");
     Connectivity { default_net_class, items }
 }

@@ -81,13 +81,8 @@ impl Odb<'_> {
         features.add_pad_shape(self.board, &pad, false, layer, expansion);
     }
 
-    fn last_feature(features: &FeaturesManager) -> usize {
-        features.feature_count().wrapping_sub(1)
-    }
-
-    fn add_track(&mut self, features: &mut FeaturesManager, layer: PcbLayerId, index: usize) {
+    fn add_track(&self, features: &mut FeaturesManager, layer: PcbLayerId, index: usize) {
         let Some(&subnet) = self.track_subnets.get(&index) else { return };
-        let layer_name = features.layer_name.clone();
         match &self.board.tracks[index] {
             BoardTrack::Track(track) => {
                 let mut shape = EdaShape::new(if track.mid.is_some() { ShapeType::Arc } else { ShapeType::Segment });
@@ -100,9 +95,10 @@ impl Odb<'_> {
                 }
                 shape.stroke.width = track.width;
                 features.add_shape(self.board, &shape, UNDEFINED_LAYER);
-                self.eda.add_feature_id(subnet, FeatureIdType::Copper, &layer_name, Self::last_feature(features));
+                features.record_feature_id(subnet, FeatureIdType::Copper);
             }
             BoardTrack::Via(via) => {
+                let layer_name = &features.layer_name;
                 let hole = if layer != UNDEFINED_LAYER {
                     layer_name.contains("plugging")
                 } else {
@@ -111,11 +107,11 @@ impl Odb<'_> {
                 let geometry = Attr::Geometry(format!("VIA_RoundD{}", via.width(layer)));
                 if hole {
                     self.add_via_drill_hole(features, via, layer);
-                    self.eda.add_feature_id(subnet, FeatureIdType::Hole, &layer_name, Self::last_feature(features));
+                    features.record_feature_id(subnet, FeatureIdType::Hole);
                     features.add_attribute_to_last(Attr::Drill(Drill::Via));
                 } else {
                     self.add_via(features, index, via, layer);
-                    self.eda.add_feature_id(subnet, FeatureIdType::Copper, &layer_name, Self::last_feature(features));
+                    features.record_feature_id(subnet, FeatureIdType::Copper);
                     features.add_attribute_to_last(Attr::PadUsage(PadUsage::Via));
                 }
                 features.add_attribute_to_last(geometry);
@@ -123,14 +119,13 @@ impl Odb<'_> {
         }
     }
 
-    fn add_zone(&mut self, features: &mut FeaturesManager, layer: PcbLayerId, index: usize) {
+    fn add_zone(&self, features: &mut FeaturesManager, layer: PcbLayerId, index: usize) {
         let zone = &self.board.zones[index];
         let fill = zone.fill_poly_set(layer);
-        let layer_name = features.layer_name.clone();
         for ii in 0..fill.outline_count() {
             features.add_contour(&fill, ii, FillType::FilledShape);
             let Some(&subnet) = self.plane_subnets.get(&(layer, index)) else { return };
-            self.eda.add_feature_id(subnet, FeatureIdType::Copper, &layer_name, Self::last_feature(features));
+            features.record_feature_id(subnet, FeatureIdType::Copper);
             if zone.teardrop_type != TeardropType::None {
                 features.add_attribute_to_last(Attr::TearDrop);
             }
@@ -263,21 +258,21 @@ impl Odb<'_> {
         }
     }
 
-    fn add_pad(&mut self, features: &mut FeaturesManager, layer: PcbLayerId, fi: usize, pi: usize) {
+    fn add_pad(&self, features: &mut FeaturesManager, layer: PcbLayerId, fi: usize, pi: usize) {
         let Some(&subnet) = self.pad_subnets.get(&(fi, pi)) else { return };
         let footprint = &self.board.footprints[fi];
         let pad = &footprint.pads[pi];
-        let layer_name = features.layer_name.clone();
+        let is_drill_layer = features.layer_name.contains("drill");
         let has_hole = pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0;
         if layer != UNDEFINED_LAYER {
             let expansion = pad_expansion(self, pad, Some(footprint), layer);
             features.add_pad_shape(self.board, pad, footprint.is_flipped(), layer, expansion);
-            self.eda.add_feature_id(subnet, FeatureIdType::Copper, &layer_name, Self::last_feature(features));
+            features.record_feature_id(subnet, FeatureIdType::Copper);
             features.add_attribute_to_last(Attr::PadUsage(PadUsage::Toeprint));
             if !has_hole {
                 features.add_attribute_to_last(Attr::Smd);
             }
-        } else if layer_name.contains("drill") {
+        } else if is_drill_layer {
             let mut dummy = pad.clone();
             dummy.padstack.mode = PadstackMode::Normal;
             let drill = pad.padstack.drill.size;
@@ -287,7 +282,7 @@ impl Odb<'_> {
             shape.size = drill;
             features.add_pad_shape(self.board, &dummy, footprint.is_flipped(), layer, V2::ZERO);
             if pad.attribute == PadAttrib::Pth {
-                self.eda.add_feature_id(subnet, FeatureIdType::Hole, &layer_name, Self::last_feature(features));
+                features.record_feature_id(subnet, FeatureIdType::Hole);
                 features.add_attribute_to_last(Attr::Drill(Drill::Plated));
             } else {
                 features.add_attribute_to_last(Attr::Drill(Drill::NonPlated));
@@ -295,7 +290,7 @@ impl Odb<'_> {
         }
     }
 
-    pub(super) fn init_feature_list(&mut self, features: &mut FeaturesManager, layer: PcbLayerId, items: &[Item]) {
+    pub(super) fn init_feature_list(&self, features: &mut FeaturesManager, layer: PcbLayerId, items: &[Item]) {
         let board = self.board;
         for &item in items {
             match item {

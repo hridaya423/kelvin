@@ -129,15 +129,21 @@ fn item_orders_of(trees: &[RTree<usize, i32, 3>], loaded: &LoadedSchematic) -> V
 
 impl<'a> Netlist<'a> {
     pub fn new(loaded: &'a LoadedSchematic, design: &'a Design<'a>) -> Netlist<'a> {
+        crate::stage_trace::stage("netlist new");
         let table = build_items(design, DEFAULT_WIRE_WIDTH, DEFAULT_BUS_WIDTH);
+        crate::stage_trace::stage("build_items");
         let trees = load_trees(loaded);
         let orders = item_orders_of(&trees, loaded);
+        crate::stage_trace::stage("load_trees");
         let graph = ConnectionGraph::recalculate(design, table, bus_aliases(loaded), orders);
+        crate::stage_trace::stage("recalculate");
         let lib_table = LibraryTable::read(&loaded.project_dir.join("sym-lib-table"), LibraryTableType::Symbol).ok();
         let net_settings = loaded.project.as_ref().map(|p| p.net_settings()).unwrap_or_default();
         let rule_areas: Vec<Vec<RuleArea<'a>>> = loaded.schematic.screens.iter().map(|s| screen_rule_areas(&s.screen.items)).collect();
         let net_classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
+        crate::stage_trace::stage("net_classes");
         design.set_pin_nets(pin_nets(design, &graph, &net_classes));
+        crate::stage_trace::stage("pin_nets");
         Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas, item_orders: Vec::new(), trees }
     }
 

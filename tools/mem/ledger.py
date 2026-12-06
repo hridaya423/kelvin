@@ -127,5 +127,18 @@ def show(path, top=14):
         print(f"\ntimeline: {len(pts)} points, highest live {top_pt[1] / MB:,.1f} MB at {top_pt[0]} ms; first full frame at {d['F'].get('first_full_frame_ms')} ms")
 
 
+def grep(path, needles):
+    d = parse(path)
+    live = d["H"]["live"]
+    total = sum(w for w, _, _ in d["S"]) or 1.0
+    for needle in needles:
+        hit = sum(w for w, _, frames in d["S"] if any(needle in f for f in frames))
+        print(f"{hit / total * live / MB:9.1f} MB  stacks containing {needle!r}")
+
+
 if __name__ == "__main__":
-    show(sys.argv[1])
+    if "--grep" in sys.argv:
+        at = sys.argv.index("--grep")
+        grep(sys.argv[1], sys.argv[at + 1:])
+    else:
+        show(sys.argv[1])

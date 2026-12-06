@@ -36,14 +36,12 @@ pub(super) fn spawn_pick_fill(board: &Arc<Board>, tables: &Tables, stopped: Arc<
     std::thread::Builder::new()
         .name("kelvin-pick-fill".into())
         .spawn(move || {
-            let (owners, filling) = {
-                let tables = tables.get();
-                (tables.owners.clone(), tables.geometry.clone())
-            };
+            let filling = tables.get().geometry.clone();
             drop(tables);
             let started = Instant::now();
-            owners.get_or_init(|| footprint_owners(&board));
-            filling.fill(&board, || Arc::strong_count(&filling) > 1 && !stopped.load(Ordering::Relaxed));
+            if Arc::strong_count(&filling) > 1 && !stopped.load(Ordering::Relaxed) {
+                filling.prepare(&board);
+            }
             eprintln!("kelvin: pick geometry {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
         })
         .expect("the pick fill thread starts");
@@ -84,7 +82,6 @@ pub fn spawn_pick_warm(pcb: &Pcb, items: Vec<kelvin_engine::pcb::expr::item::Ite
 #[derive(Clone)]
 pub struct Carried {
     pub(super) geometry: Arc<PickGeometry>,
-    pub(super) owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
     pub(super) footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
     pub(super) picks: Arc<Picks>,
     pub(super) nets: Arc<HashMap<i32, Vec<ItemId>>>,
@@ -98,7 +95,7 @@ impl Carried {
             let picks = picks(board);
             (joined(boxes), joined(nets), picks)
         });
-        Carried { geometry, owners: Arc::new(OnceLock::new()), footprint_boxes, picks: Arc::new(picks), nets: Arc::new(nets) }
+        Carried { geometry, footprint_boxes, picks: Arc::new(picks), nets: Arc::new(nets) }
     }
 }
 
@@ -127,23 +124,37 @@ impl Tables {
 
 #[derive(Default)]
 pub(super) struct Picks {
-    at: HashMap<Kiid, (u32, u32, u32)>,
+    keys: Vec<Kiid>,
+    by_key: Vec<u32>,
+    starts: Vec<u32>,
     items: Vec<ItemId>,
 }
 
 impl Picks {
     pub(super) fn get(&self, id: &Kiid) -> Option<(usize, &[ItemId])> {
-        self.at.get(id).map(|&(order, start, len)| (order as usize, &self.items[start as usize..(start + len) as usize]))
+        let at = self.by_key.binary_search_by(|&order| self.keys[order as usize].cmp(id)).ok()?;
+        let order = self.by_key[at] as usize;
+        Some((order, &self.items[self.starts[order] as usize..self.starts[order + 1] as usize]))
     }
 
     fn packed(picks: HashMap<Kiid, (usize, Vec<ItemId>)>) -> Picks {
         let mut entries: Vec<(Kiid, (usize, Vec<ItemId>))> = picks.into_iter().collect();
         entries.sort_unstable_by_key(|&(_, (order, _))| order);
-        let mut packed = Picks { at: HashMap::with_capacity(entries.len()), items: Vec::with_capacity(entries.iter().map(|(_, (_, items))| items.len()).sum()) };
-        for (id, (order, items)) in entries {
-            packed.at.insert(id, (order as u32, packed.items.len() as u32, items.len() as u32));
+        let mut packed = Picks {
+            keys: Vec::with_capacity(entries.len()),
+            by_key: Vec::new(),
+            starts: Vec::with_capacity(entries.len() + 1),
+            items: Vec::with_capacity(entries.iter().map(|(_, (_, items))| items.len()).sum()),
+        };
+        for (position, (id, (order, items))) in entries.into_iter().enumerate() {
+            assert_eq!(order, position, "the orders of the pick table count from zero without a gap");
+            packed.keys.push(id);
+            packed.starts.push(packed.items.len() as u32);
             packed.items.extend(items);
         }
+        packed.starts.push(packed.items.len() as u32);
+        packed.by_key = (0..packed.keys.len() as u32).collect();
+        packed.by_key.sort_unstable_by_key(|&order| packed.keys[order as usize]);
         packed
     }
 }

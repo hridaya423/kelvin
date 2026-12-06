@@ -6,7 +6,8 @@ The user: "memory cant be this shit. Make memory AS EFFICIENT as possible." Targ
 
 ## State
 
-Started. Nothing is done yet.
+First ledger reading taken (below). Job 2 edits written, not yet built or measured. Job 3 not written.
+The PC and the MacBook drop off the network about every hour: commit after every step.
 
 ## Corrections to the brief (what the code shows)
 
@@ -20,3 +21,45 @@ Started. Nothing is done yet.
 - `crates/app/src/shell/pick_pin_tests.rs`: picks of pic_programmer, video and jetson at a grid of points, cold against complete, and a digest per board.
 
 `unsafe`: the probe's `GlobalAlloc` forwards each call to `System` with the same layout and pointer, and updates counters around it. Its obligation is that `dealloc` and `realloc` see the layout and pointer that `System` returned; the probe adds no allocation of its own to the user's block. Test: `kprobe::tests::live_bytes_follow_a_large_block_and_the_census_names_its_stack` (feature `mem-probe`). The `VirtualQuery` and `QueryWorkingSetEx` calls pass buffers of the sizes they are told.
+
+## Ledger 1: jetson at rest, PC, Intel UHD 770 (the default adapter), headless, `--size 1440x900 --scale 2 --fps 30 --frames 6000 --realtime`, report 30 s after the first full frame
+
+Program: v02 at `e68d4ba1d` plus the probe (`perf` profile, `--features mem-probe`). Raw report: `~/kelvin-build/tmp-pf-mem/base1.report` (Mac), `D:/kelvin/build/tmp-v02-pf-mem/runs/base1.report` (PC). Command: `D:/kelvin/build/tmp-v02-pf-mem/run_probe.sh <exe> <tag> jetson-agx-thor-baseboard`, then `python3 tools/mem/ledger.py <report>`. One run, machine loaded: bytes are exact (counters), owners are a sampled census scaled to the exact live heap.
+
+| What | MB |
+| --- | ---: |
+| Working set (`K32GetProcessMemoryInfo`) | 1,864.4 (peak working set 2,040.2) |
+| of it: private pages resident | 1,803.7 |
+| of it: image pages resident (`kelvin-app.exe` 32.3, Intel driver DLLs about 12, the rest system DLLs) | 59.8 |
+| of it: mapped | 0.9 |
+| Private resident, split: heap live (exact counter, 785,623 blocks) | 690.8 |
+| Private resident, split: GPU allocations of wgpu's allocator report (UHD memory is system memory) | 894.4 |
+| Private resident, split: left (allocator slack and fragmentation, thread stacks, driver CPU memory, the probe's own sample table): not yet split, see the heap summary line of ledger 2 | 218.5 |
+
+Heap by owner, 690.8 MB (stack census at 128 KiB mean gap, scaled by 1.008):
+
+| Owner | MB | Code |
+| --- | ---: | --- |
+| Scene prims, tris, slots (CPU copy of the GPU buffers; `GpuPrim` 40 B, `GpuTri` 32 B) | 161.4 | `render::scene::Scene::insert_all`, `new_slot` |
+| Board model after the parse (footprints 74 of it) | 108.9 | `engine::pcb::parser` |
+| **Pick geometry** (`rendered` and `text_covers` polygon sets, `hulls`) | 97.1 | `engine::core::pcb_select_point::PickGeometry` (83.2 + 10.2 of it is `ShapeLineChain::clone` inside `rendered`) |
+| Board painter: item map, slot owners, handles | 53.8 + 6.7 | `render::pcb` (hashbrown map 24.7, slot owners 17.8, `Box<[Handle]>` 7.0) |
+| Connectivity and zone triangulations | 46.7 | `engine::pcb::connectivity` |
+| Snap index | 39.4 | `engine::core::pcb_snap::SnapIndex::build` |
+| **Pick map** (`Picks`) | 31.6 | `app::shell::pcb::tables::picks` |
+| Board item map (uuid) | 27.2 | `engine::core::board_item_map` |
+| Hit index of the scene | 25.2 | `render::hit::HitIndex::build` |
+| Schematic and sheets | 23.7 | `engine::sch`, `render::sch` |
+| Courtyard session | 21.7 | `engine::core::pcb_courtyard_conflicts` |
+| Rune and UI (glyph atlas, instances) | 20.5 | |
+| **Footprint owners** | 12.6 | `app::shell::tools::board::footprint_owners` |
+| Fonts | 5.0 | |
+| Engine other, unmapped | 4.7 + 4.1 | |
+
+Peak of the open (timeline thread, 20 ms): live heap peak 963.4 MB at about 1.55 s after the start, while the scene is built (census at the peak: scene prims and painter scratch about 596, board model 108, pick map 100 (the table is built twice then), connectivity 62). The rest value is 690.8 MB: the open holds about 270 MB more than the rest.
+
+GPU allocations (wgpu allocator report, 894.4 MB): coverage 491.8, prims 120.2, readback ring 59.4 and readback 19.8 (**headless runs only**: a window has neither), board textures 39.8, kept instances 32.5, Rune isolated groups 25.4, offscreen 20.6, kept regions 20.6, tris 19.1, cull lists 13.2, look ids 10.1, images 7.9, rest list 3.4.
+
+Reading: the working set is 48 % GPU allocations, 37 % heap, 3 % program and driver images, 12 % not yet split. The coverage array (plan 014, lane p014) is 26 % of the whole. Of the heap, 97 + 32 + 12.6 MB (pick geometry, pick map, footprint owners) are this lane's first cut, 161 MB is the scene copy, 109 MB the model.
+
+`pf-open`'s fact: the pick geometry fill runs after the first frame and is a large part of the 39.8 s of process CPU of one jetson open (here: `kelvin: pick geometry 18,460 ms` wall on a loaded machine). Cutting the fill removes that CPU too.

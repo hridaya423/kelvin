@@ -535,20 +535,14 @@ fn footprint_in_visible_layers(board: &Board, footprint: &Footprint, at: V2, rea
         && (!direct_hit || layers.seq().into_iter().any(|layer| hit_test_on_layer(board, footprint, at, reach, layer)))
 }
 
-pub fn footprint_owners(board: &Board) -> HashMap<Kiid, usize> {
-    let mut owners = HashMap::new();
-    for f in 0..board.footprints.len() {
-        let fields = (0..board.footprints[f].fields.len()).map(move |k| Painted::FpField(f, k));
-        for item in footprint_parts(board, f).chain(fields).filter_map(engine_item) {
-            owners.entry(item.uuid(board)).or_insert(f);
-        }
-    }
-    owners
-}
-
 fn single_footprint_of(pcb: &Pcb, board: &Board, selected: &[Kiid]) -> Option<usize> {
-    let owners = pcb.footprint_owners(|| footprint_owners(board));
-    let owner = |id: Kiid| owners.get(&id).copied();
+    let owner = |id: Kiid| {
+        let item = pcb.painted(&id).iter().filter_map(|&painted| engine_item(painted)).find(|item| item.uuid(board) == id)?;
+        match item {
+            ItemId::Footprint(f) => Some(f as usize),
+            other => other.parent_footprint(),
+        }
+    };
     let mut single = None;
     for &id in selected {
         let found = owner(id)?;

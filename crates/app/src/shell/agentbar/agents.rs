@@ -3,7 +3,7 @@ use std::ffi::OsStr;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use kelvin_cli::attach::TOKEN_VAR;
+use kelvin_ax::attach::TOKEN_VAR;
 use serde::Deserialize;
 use serde_json::json;
 

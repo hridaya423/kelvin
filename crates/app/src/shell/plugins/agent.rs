@@ -1,7 +1,7 @@
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use kelvin_cli::ax::{Out, base64};
-use kelvin_cli::codemode::{self, Action, ExecuteArgs, PluginArgs, TESTS_AT_ONCE};
+use kelvin_ax::ax::{Out, base64};
+use kelvin_ax::codemode::{self, Action, ExecuteArgs, PluginArgs, TESTS_AT_ONCE};
 use kelvin_engine::core::Author;
 use kelvin_plugins::{Invocation, Limits, Mode, Plugin, Registry, Runner, Script};
 use serde_json::{Map, Value, json};

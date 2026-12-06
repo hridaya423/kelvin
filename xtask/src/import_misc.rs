@@ -159,7 +159,7 @@ fn compare_legacy_schematics(filter: Option<&str>) -> ExitCode {
         }
         let out = work.join("kelvin-svg");
         let argv: Vec<String> = ["kelvin", "sch", "export", "svg", "-o"].iter().map(|s| s.to_string()).chain([out.display().to_string(), file.display().to_string()]).collect();
-        let outcome = kelvin_cli::cli::execute(&argv);
+        let outcome = kelvin_ax::cli::execute(&argv);
         let svgs = |dir: &Path| -> Vec<String> {
             let mut names: Vec<String> = fs::read_dir(dir)
                 .map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".svg")).collect())

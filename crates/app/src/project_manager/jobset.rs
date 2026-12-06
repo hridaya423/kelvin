@@ -638,7 +638,7 @@ pub fn scene_job(s: &mut State, index: usize) {
 }
 
 pub fn scene_log(s: &mut State) {
-    use kelvin_cli::cli::jobset_run::{DestinationRunLog, JobRunLog};
+    use kelvin_ax::cli::jobset_run::{DestinationRunLog, JobRunLog};
     scene(s);
     let Some(editor) = s.manager.editor.as_ref() else { return };
     let destination = editor.jobset.destinations[0].clone();

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use super::open::Opening;
 use super::keymap::Action;
-use super::{State, View, tools};
+use super::{Class, State, View, tools};
 
 pub use memory::resident_bytes;
 
@@ -74,24 +74,9 @@ impl Workspace {
 }
 
 pub(crate) fn hand_app_to(from: &mut State, to: &mut State) {
-    std::mem::swap(&mut from.theme, &mut to.theme);
-    std::mem::swap(&mut from.keymap, &mut to.keymap);
-    std::mem::swap(&mut from.agents, &mut to.agents);
-    std::mem::swap(&mut from.manager, &mut to.manager);
-    std::mem::swap(&mut from.background_jobs, &mut to.background_jobs);
-    std::mem::swap(&mut from.palette, &mut to.palette);
-    std::mem::swap(&mut from.updates, &mut to.updates);
-    std::mem::swap(&mut from.translations, &mut to.translations);
-    std::mem::swap(&mut from.navlib, &mut to.navlib);
-    std::mem::swap(&mut from.api, &mut to.api);
-    std::mem::swap(&mut from.workspace, &mut to.workspace);
-    std::mem::swap(&mut from.ui, &mut to.ui);
-    std::mem::swap(&mut from.ui.view, &mut to.ui.view);
-    std::mem::swap(&mut from.ui.hierarchy_collapsed, &mut to.ui.hierarchy_collapsed);
-    std::mem::swap(&mut from.ui.selected_violation, &mut to.ui.selected_violation);
-    std::mem::swap(&mut from.ui.inspect, &mut to.ui.inspect);
-    std::mem::swap(&mut from.ui.marquee, &mut to.ui.marquee);
-    std::mem::swap(&mut from.ui.hover, &mut to.ui.hover);
+    let kept_by_the_window = [Class::Window, Class::Carried];
+    from.swap_fields(to, &kept_by_the_window);
+    from.ui.swap_fields(&mut to.ui, &kept_by_the_window);
     let (leaving, window): (Vec<_>, Vec<_>) = std::mem::take(&mut to.ui.toasts).into_iter().partition(|toast| toast.undo);
     let mut toasts = window;
     for mut toast in std::mem::take(&mut from.ui.toasts) {
@@ -116,7 +101,14 @@ pub(crate) fn hand_app_to(from: &mut State, to: &mut State) {
 
 fn hand_tab_to(from: &mut State, to: &mut State) {
     hand_app_to(from, to);
-    from.manager.swap_project(&mut to.manager);
+    from.manager.swap_fields(&mut to.manager, &[Class::Tab]);
+    from.palette.swap_fields(&mut to.palette, &[Class::Tab]);
+    from.ui.swap_fields(&mut to.ui, &[Class::Carried]);
+    to.palette.menu = None;
+    hand_agents_back(from, to);
+}
+
+fn hand_agents_back(from: &mut State, to: &mut State) {
     std::mem::swap(&mut from.agents, &mut to.agents);
     to.agents.events = from.agents.events.take();
     let port = from.agents.port.or(to.agents.port);
@@ -125,11 +117,6 @@ fn hand_tab_to(from: &mut State, to: &mut State) {
     (from.agents.token, to.agents.token) = (token.clone(), token);
     to.agents.wake_window = None;
     from.agents.wake_window = to.waker.clone();
-    std::mem::swap(&mut from.palette.form, &mut to.palette.form);
-    std::mem::swap(&mut from.palette.form_from_list, &mut to.palette.form_from_list);
-    std::mem::swap(&mut from.palette.import_layers, &mut to.palette.import_layers);
-    std::mem::swap(&mut from.ui.palette_open, &mut to.ui.palette_open);
-    to.palette.menu = None;
 }
 
 pub(crate) fn route_agent_event(s: &mut State, event: super::attach::Event) -> Option<super::attach::Event> {
@@ -487,3 +474,6 @@ mod tests;
 
 #[cfg(test)]
 mod recheck_tests;
+
+#[cfg(test)]
+mod tab_state_tests;

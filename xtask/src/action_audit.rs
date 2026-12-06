@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use kelvin_engine::action::ACTIONS;
 use kelvin_engine::core::{COMMANDS, ROUTE_STEPS};
 
-const SOURCE_ROOTS: &[&str] = &["crates/app/src", "crates/app/tests", "crates/cli/src", "crates/engine/src", "crates/engine/tests", "crates/render/src", "xtask/src"];
+const SOURCE_ROOTS: &[&str] = &["crates/app/src", "crates/app/tests", "crates/ax/src", "crates/cli/src", "crates/engine/src", "crates/engine/tests", "crates/render/src", "xtask/src"];
 const KEYMAP: &str = "crates/app/src/shell/keymap.rs";
 const MENU_TABLE: &str = "crates/app/src/shell/palette/menubar.rs";
 const ACTION_FRAMEWORK: &str = "crates/engine/src/action/";

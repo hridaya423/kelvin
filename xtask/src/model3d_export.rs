@@ -685,7 +685,7 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
             .chain(options.iter().map(|s| s.to_string()))
             .chain(["-o".into(), actual_path.to_string_lossy().into_owned(), copy.to_string_lossy().into_owned()])
             .collect();
-        let outcome = kelvin_cli::cli::execute(&argv);
+        let outcome = kelvin_ax::cli::execute(&argv);
         let seconds = started.elapsed().as_secs_f64();
         if matches!(format, "brep" | "xao") {
             let reference = work.join(format!("kicad-{case}-ref.step"));

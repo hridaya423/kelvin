@@ -5,7 +5,7 @@ use std::process::{ExitCode, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
-use kelvin_cli::cli;
+use kelvin_ax::cli;
 use kelvin_engine::jobs::jobset::Jobset;
 use kelvin_engine::project::json;
 use serde_json::Value;

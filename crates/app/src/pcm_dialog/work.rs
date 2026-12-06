@@ -186,7 +186,7 @@ pub fn spawn(pcm: &mut Pcm, job: Job) {
     if rune::is_headless() || cfg!(test) {
         run();
     } else {
-        std::thread::Builder::new().name("kelvin-pcm".into()).spawn(run).expect("a thread starts");
+        kelvin_engine::threads::run_on_thread_or_here("kelvin-pcm", run);
     }
 }
 

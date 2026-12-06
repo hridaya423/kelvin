@@ -203,7 +203,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             let mut argv = vec!["kicad-cli".to_string()];
             argv.extend(arguments(case, &actual, &input));
             let started = Instant::now();
-            let outcome = std::panic::catch_unwind(|| kelvin_cli::cli::execute(&argv));
+            let outcome = std::panic::catch_unwind(|| kelvin_ax::cli::execute(&argv));
             let elapsed = started.elapsed().as_secs_f64();
             let paths = [&input.parent().expect("a file has a parent").to_path_buf(), &expected, &actual];
             match outcome {

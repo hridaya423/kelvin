@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
-use kelvin_cli::ax::Out;
+use kelvin_ax::ax::Out;
 use kelvin_engine::ax::{AxError, Fault};
 use kelvin_engine::core::{Applied, Author, Diff, DocId, Engine, Parked, Stale};
 use kelvin_engine::kiid::Kiid;

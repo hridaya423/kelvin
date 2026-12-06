@@ -120,7 +120,7 @@ pub(crate) fn work(run: impl FnOnce() + Send + 'static) {
     if session_only() {
         run();
     } else {
-        std::thread::Builder::new().name("kelvin-remote-provider".into()).spawn(run).expect("a thread starts");
+        kelvin_engine::threads::run_on_thread_or_here("kelvin-remote-provider", run);
     }
 }
 

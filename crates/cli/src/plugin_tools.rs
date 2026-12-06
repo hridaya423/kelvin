@@ -1,5 +1,5 @@
-use kelvin_cli::ax;
-use kelvin_cli::codemode::{self, EXECUTE, PLUGIN};
+use kelvin_ax::ax;
+use kelvin_ax::codemode::{self, EXECUTE, PLUGIN};
 use serde_json::Value;
 
 use crate::mcp::{Tool, ToolOutput};

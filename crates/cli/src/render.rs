@@ -135,5 +135,5 @@ impl Frame {
 }
 
 fn output(numbers: Value, png: &[u8]) -> ToolOutput {
-    ToolOutput { text: numbers.to_string(), png_base64: vec![kelvin_cli::ax::base64(png)] }
+    ToolOutput { text: numbers.to_string(), png_base64: vec![kelvin_ax::ax::base64(png)] }
 }

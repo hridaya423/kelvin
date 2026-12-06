@@ -105,7 +105,7 @@ mod tests {
     fn add(total: &mut i64, _: &str, arguments: Value) -> Result<ToolOutput, String> {
         let by = arguments["by"].as_i64().ok_or("`by` must be an integer")?;
         *total += by;
-        Ok(ToolOutput { text: format!("total: {total}"), png_base64: vec![kelvin_cli::ax::base64(&[1, 2, 3, 4])] })
+        Ok(ToolOutput { text: format!("total: {total}"), png_base64: vec![kelvin_ax::ax::base64(&[1, 2, 3, 4])] })
     }
 
     #[test]

@@ -31,6 +31,7 @@ use kelvin_engine::project::template::{ProjectTemplate, TemplateFolders};
 use rune::{FileDialogOptions, TextEdit, Tx};
 use serde_json::json;
 
+use crate::shell::classified::classified;
 use crate::shell::keymap::Action;
 use crate::shell::{State, View};
 
@@ -84,35 +85,37 @@ enum Ask {
     OpenJobset,
 }
 
+classified! {
 pub struct Manager {
-    pub shown: bool,
-    pub pane: Pane,
-    pub recent: Vec<Recent>,
-    pub templates: Vec<ProjectTemplate>,
-    pub template: Option<usize>,
-    pub template_folders: TemplateFolders,
-    pub template_filter: template_list::Filter,
-    pub template_search: TextEdit,
-    pub template_browsed: Option<PathBuf>,
-    pub template_recent: Vec<PathBuf>,
-    pub name: TextEdit,
-    pub folder: TextEdit,
-    pub new_folder: bool,
-    pub cloning: Box<repository::Form>,
-    pub form_error: Option<String>,
-    pub entry: TextEdit,
-    pub entry_error: Option<String>,
-    pub entry_extension_asked: bool,
-    pub files: Option<Files>,
-    pub prompt: Option<Prompt>,
-    jobs: Option<jobs::Run>,
-    pub run_logs: Vec<(PathBuf, kelvin_cli::cli::jobset_run::DestinationRunLog)>,
-    pub editor: Option<Box<jobset::Editor>>,
-    pub scene_dir: Option<crate::shell::scene_dir::SceneDir>,
-    pub welcome: welcome::Welcome,
-    editing: Vec<PathBuf>,
-    ask: Option<Ask>,
-    locks: Vec<Lockfile>,
+    Window pub shown: bool,
+    Window pub pane: Pane,
+    Window pub recent: Vec<Recent>,
+    Window pub templates: Vec<ProjectTemplate>,
+    Window pub template: Option<usize>,
+    Window pub template_folders: TemplateFolders,
+    Window pub template_filter: template_list::Filter,
+    Window pub template_search: TextEdit,
+    Window pub template_browsed: Option<PathBuf>,
+    Window pub template_recent: Vec<PathBuf>,
+    Window pub name: TextEdit,
+    Window pub folder: TextEdit,
+    Window pub new_folder: bool,
+    Window pub cloning: Box<repository::Form>,
+    Window pub form_error: Option<String>,
+    Window pub entry: TextEdit,
+    Window pub entry_error: Option<String>,
+    Window pub entry_extension_asked: bool,
+    Tab pub files: Option<Files>,
+    Window pub prompt: Option<Prompt>,
+    Window jobs: Option<jobs::Run>,
+    Window pub run_logs: Vec<(PathBuf, kelvin_ax::cli::jobset_run::DestinationRunLog)>,
+    Window pub editor: Option<Box<jobset::Editor>>,
+    Window pub scene_dir: Option<crate::shell::scene_dir::SceneDir>,
+    Window pub welcome: welcome::Welcome,
+    Window editing: Vec<PathBuf>,
+    Window ask: Option<Ask>,
+    Tab locks: Vec<Lockfile>,
+}
 }
 
 impl Default for Manager {
@@ -195,11 +198,6 @@ impl Manager {
 
     pub fn project(&self) -> Option<&Path> {
         self.files.as_ref().map(|f| f.project.as_path())
-    }
-
-    pub(crate) fn swap_project(&mut self, other: &mut Manager) {
-        std::mem::swap(&mut self.files, &mut other.files);
-        std::mem::swap(&mut self.locks, &mut other.locks);
     }
 }
 

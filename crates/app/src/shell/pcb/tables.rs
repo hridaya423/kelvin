@@ -13,8 +13,10 @@ pub(super) struct Coming {
 
 impl Coming {
     pub(super) fn spawn(make: impl FnOnce() -> Carried + Send + 'static) -> Arc<Coming> {
-        let thread = std::thread::Builder::new().name("kelvin-pick-tables".into()).spawn(make).expect("the pick tables thread starts");
-        Arc::new(Coming { tables: OnceLock::new(), thread: Mutex::new(Some(thread)) })
+        match kelvin_engine::threads::spawn_or_give_back("kelvin-pick-tables", make) {
+            Ok(thread) => Arc::new(Coming { tables: OnceLock::new(), thread: Mutex::new(Some(thread)) }),
+            Err(make) => Arc::new(Coming { tables: OnceLock::from(make()), thread: Mutex::new(None) }),
+        }
     }
 
     pub(super) fn waited(&self) -> &Carried {

@@ -33,7 +33,7 @@ pub static UPDATE_SYMBOL_FIELDS: Dialog = Dialog {
     changed: unchanged,
     key: title_key,
     check: no_check,
-    apply: "OK",
+    apply: "Update fields",
     buttons: &[],
     default: None,
     modeless: false,

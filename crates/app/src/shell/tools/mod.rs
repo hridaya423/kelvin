@@ -1581,6 +1581,10 @@ pub fn guides_scene(s: &mut State, at: [f64; 2], points_per_mm: f64) {
     smart_guides::scene(s, at, points_per_mm);
 }
 
+pub fn gap_guides_scene(s: &mut State, gap: i32, axis: usize, points_per_mm: f64) {
+    smart_guides::gap_scene(s, gap, axis, points_per_mm);
+}
+
 pub fn sheet_scene_at(s: &mut State, at: [f64; 2], points_per_mm: f64) {
     s.set_view(View::Schematic);
     s.canvases[super::SHEET].jump_to(([at[0] * 1e4, at[1] * 1e4], points_per_mm * 1e-4));

@@ -678,6 +678,31 @@ fn the_waiting_ghost_is_framed_between_the_proposal_card_and_the_bar() {
 }
 
 #[test]
+fn with_reduced_motion_the_busy_halo_rests_in_view() {
+    let mut rt = waiting_in_a_window("still", 1440.0, 900.0);
+    rt.set_system_reduced_motion(true);
+    for step in [1, 24, 48] {
+        frames(&mut rt, step);
+        let halos: Vec<f32> = rt.elements().iter().filter(|e| e.key.as_deref() == Some("presence-halo")).map(|e| e.opacity).collect();
+        assert!(!halos.is_empty() && halos.iter().all(|&opacity| opacity == 1.0), "{halos:?}");
+    }
+    rt.update(|s: &mut State, _| stop(s));
+}
+
+#[test]
+fn a_narrow_window_puts_the_proposal_card_beside_the_layers_panel() {
+    let mut rt = waiting_in_a_window("narrow", 640.0, 900.0);
+    let [panel_x, _, panel_w, _] = rect_of(&rt, "layers");
+    let [card_x, _, card_w, _] = rect_of(&rt, "proposal");
+    assert!(card_x >= panel_x + panel_w && card_x + card_w <= 640.0, "the card spans {card_x} to {}, the panel ends at {}", card_x + card_w, panel_x + panel_w);
+    for key in ["reject", "accept"] {
+        let [x, _, w, _] = rect_of(&rt, key);
+        assert!(x >= card_x && x + w <= card_x + card_w + 0.5, "{key} stays inside the card");
+    }
+    rt.update(|s: &mut State, _| stop(s));
+}
+
+#[test]
 fn a_waiting_proposal_keeps_the_talk_and_takes_a_click_on_accept_or_reject() {
     for (key, label, moved) in [("agent-accept", "Accept", 3_000_000), ("agent-reject", "Reject", 0)] {
         let mut rt = waiting_in_a_window(key, 1440.0, 900.0);

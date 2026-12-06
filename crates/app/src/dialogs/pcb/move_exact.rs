@@ -36,7 +36,7 @@ pub static MOVE_EXACT: Dialog = Dialog {
     changed,
     key,
     check: no_check,
-    apply: "OK",
+    apply: "Move",
     buttons: &[],
     default: None,
     modeless: false,

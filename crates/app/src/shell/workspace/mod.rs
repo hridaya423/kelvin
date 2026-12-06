@@ -417,7 +417,7 @@ pub fn left(s: &mut State) {
 pub fn poll(s: &mut State, now: f64) -> bool {
     measure(s);
     bom::refresh(s);
-    let mut changed = split::follow(s) | sync::poll(s, now) | shared::spread(s);
+    let mut changed = split::follow(s) | split::build_model(s) | sync::poll(s, now) | shared::spread(s);
     shared::announce(s);
     shared::ask_when_due(s);
     for tab in &mut s.workspace.tabs {
@@ -438,6 +438,8 @@ pub fn run(s: &mut State, action: Action) {
             step(s, false);
         }
         Action::SplitView => split::toggle(s),
+        Action::SplitViewModel => split::toggle_model(s),
+        Action::ToggleBoardCheck => sync::toggle(s),
         Action::FullWidthPane => split::full_width(s),
         Action::ToggleBom => bom::toggle(s),
         Action::CopyCircuit => circuit::copy(s),

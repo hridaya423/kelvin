@@ -3,6 +3,7 @@ use std::thread::JoinHandle;
 
 use kelvin_engine::core::{Call, Engine};
 use rune::{Cursor, El, col, el, row, text};
+use rune_kit::Switch;
 use serde_json::{Map, Value};
 
 use super::super::keymap::Action;
@@ -14,6 +15,8 @@ const SETTLE: f64 = 0.35;
 const PROGRESS_AFTER: f64 = 0.1;
 const LISTED: usize = 8;
 pub const COMMAND: &str = "board.update_from_schematic";
+const AUTO: &str = "Check the board after each edit";
+const AUTO_OFF: &str = "When off, Kelvin compares the board with the schematic only when you ask.";
 
 pub(super) struct Running {
     revision: u64,
@@ -29,6 +32,8 @@ pub struct Sync {
     pub changes: Vec<Change>,
     pub problem: Option<String>,
     pub open: bool,
+    pub off: bool,
+    asked: Option<u64>,
     options: Map<String, Value>,
     replaces: bool,
     adds: bool,
@@ -166,7 +171,7 @@ fn take_result(s: &mut State, result: Result<Value, String>) {
             s.sync.problem = Some(error);
         }
     }
-    if pending(s) == 0 {
+    if pending(s) == 0 && !s.sync.off {
         s.sync.open = false;
     }
 }
@@ -205,7 +210,24 @@ fn finish(s: &mut State) -> bool {
 
 pub(crate) fn baseline(s: &mut State) {
     let revision = s.engine.as_ref().map(Engine::revision);
-    *s.sync = Sync { seen: revision.map(|revision| (revision, 0.0)), checked: revision, ..Sync::default() };
+    *s.sync = Sync { seen: revision.map(|revision| (revision, 0.0)), checked: revision, off: s.sync.off, ..Sync::default() };
+}
+
+pub fn toggle(s: &mut State) {
+    s.sync.off = !s.sync.off;
+    if s.sync.off {
+        s.toast("Board check is off", AUTO_OFF, false);
+    } else {
+        s.toast("Board check is on", "Kelvin compares the board with the schematic after each edit.", false);
+    }
+}
+
+pub fn check_now(s: &mut State) {
+    let Some(revision) = s.engine.as_ref().map(Engine::revision) else { return };
+    if s.sync.running.is_none() {
+        s.sync.asked = Some(revision);
+        start(s, revision, s.ui.now);
+    }
 }
 
 pub fn poll(s: &mut State, now: f64) -> bool {
@@ -213,6 +235,9 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     let Some(revision) = s.engine.as_ref().map(Engine::revision) else { return finished };
     if !watched(s) {
         return finished;
+    }
+    if s.sync.off {
+        return finished || s.sync.running.is_some();
     }
     let Some((seen, at)) = s.sync.seen else { return finished };
     if seen != revision {
@@ -314,7 +339,11 @@ fn badge(s: &State, c: &Colors, count: usize, busy: bool) -> El {
         (false, count) => format!("{count} board updates from the schematic"),
     };
     let dot = if busy { c.ink_muted } else if danger { c.error } else { c.accent };
-    row().key("sync-badge")
+    disclosure_row(c, "sync-badge", words, dot, if busy { c.ink_muted } else { c.ink }, open)
+}
+
+fn disclosure_row(c: &Colors, key: &'static str, words: String, dot: rune::Color, ink: rune::Color, open: bool) -> El {
+    row().key(key)
         .h(space::ROW_H)
         .px(space::ROW_PAD + 2.0)
         .gap(space::ROW_PAD)
@@ -332,8 +361,46 @@ fn badge(s: &State, c: &Colors, count: usize, busy: bool) -> El {
             s.sync.open = !s.sync.open;
         })
         .child(el().size(size::STATUS_DOT, size::STATUS_DOT).radius(radius::FULL).fill(dot).a11y_hidden())
-        .child(text(words).font(ty::LABEL_STRONG).color(if busy { c.ink_muted } else { c.ink }))
+        .child(text(words).font(ty::LABEL_STRONG).color(ink))
         .child(chrome::disclosure(c, open))
+}
+
+fn auto_row(s: &State) -> El {
+    let c = &s.theme.c;
+    let words = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .child(text(AUTO).font(ty::LABEL_STRONG).color(c.ink))
+        .child(text(AUTO_OFF).font(ty::LABEL).color(c.ink_muted).wrap());
+    let switch = Switch::new(!s.sync.off).label(AUTO).hide_label().on_toggle(|s: &mut State| s.sync.off = !s.sync.off).build(&s.theme.kit).key("sync-auto");
+    row().px(space::ROW_PAD + 2.0).py(space::ROW_PAD - 2.0).gap(space::EDGE).items_center().child(words).child(switch)
+}
+
+fn rule(c: &Colors) -> El {
+    el().h(0.5).mx(space::ROW_PAD - 2.0).fill(c.rule)
+}
+
+fn surface(c: &Colors) -> El {
+    chrome::surface(c).key("sync").padding(space::STRIP_PAD).gap(space::STRIP_GAP).max_w(size::POPOVER_W).transition(motion::fade(motion::MODERATE, motion::FAST_EXIT))
+}
+
+fn off_view(s: &State, busy: bool) -> El {
+    let c = &s.theme.c;
+    let open = s.sync.open;
+    let words = if busy { "Checking board updates…" } else { "Board check is off" };
+    let head = disclosure_row(c, "sync-badge", words.to_owned(), c.ink_muted, if busy { c.ink_muted } else { c.ink }, open);
+    let mut panel = surface(c).child(head);
+    if open {
+        let revision = s.engine.as_ref().map(Engine::revision);
+        let answered = s.sync.running.is_none() && s.sync.checked == revision && s.sync.asked == revision;
+        let found = s.sync.problem.clone().or_else(|| s.sync.changes.iter().find(|change| change.kind == Kind::Refused).map(Change::shown)).unwrap_or_else(|| "No board updates to apply.".to_owned());
+        let line = if answered { found } else { "The board is not compared with the schematic after edits.".to_owned() };
+        let idle = s.sync.running.is_none();
+        let check = chrome::button_if(&s.theme.kit, "sync-check", if idle { "Check now" } else { "Checking…" }, chrome::Weight::Secondary, idle).on_press(check_now);
+        let body = col().px(space::ROW_PAD + 2.0).py(space::ROW_PAD - 2.0).gap(space::ROW_PAD + 2.0).child(text(line).font(ty::LABEL).color(c.ink_muted).wrap()).child(row().justify_end().child(check));
+        panel = panel.child(rule(c)).child(body).child(rule(c)).child(auto_row(s));
+    }
+    panel.clip_rounded(radius::PANEL)
 }
 
 fn quiet_pill(c: &Colors, words: String, dot: rune::Color) -> El {
@@ -356,6 +423,9 @@ pub fn view(s: &State) -> Option<El> {
     let k = &s.theme.kit;
     let busy = s.sync.running.as_ref().is_some_and(|running| s.ui.now - running.since >= PROGRESS_AFTER);
     let refused = s.sync.changes.iter().find(|change| change.kind == Kind::Refused).map(Change::shown);
+    if s.sync.off && (checking(s) || count == 0) {
+        return Some(off_view(s, busy));
+    }
     if count == 0 {
         return match (s.sync.problem.clone().or(refused), busy) {
             (_, true) => Some(quiet_pill(c, "Checking the board against the schematic…".to_owned(), c.ink_muted)),
@@ -364,7 +434,7 @@ pub fn view(s: &State) -> Option<El> {
         };
     }
     let stale = checking(s);
-    let mut panel = chrome::surface(c).key("sync").padding(space::STRIP_PAD).gap(space::STRIP_GAP).max_w(size::POPOVER_W).transition(motion::fade(motion::MODERATE, motion::FAST_EXIT)).child(badge(s, c, count, busy));
+    let mut panel = surface(c).child(badge(s, c, count, busy));
     if s.sync.open {
         let more = s.sync.changes.len().saturating_sub(LISTED);
         let list = col().key("sync-list")
@@ -380,7 +450,7 @@ pub fn view(s: &State) -> Option<El> {
             .justify_end()
             .child(chrome::button(k, "sync-options", "Options…", chrome::Weight::Secondary).on_press(|s: &mut State| s.run(Action::UpdatePcbFromSchematic)))
             .child(update);
-        panel = panel.child(el().h(0.5).mx(space::ROW_PAD - 2.0).fill(c.rule)).child(list).child(col().px(space::ROW_PAD + 2.0).pb(space::ROW_PAD - 2.0).gap(space::ROW_PAD + 2.0).child(keeps).child(buttons));
+        panel = panel.child(rule(c)).child(list).child(col().px(space::ROW_PAD + 2.0).pb(space::ROW_PAD - 2.0).gap(space::ROW_PAD + 2.0).child(keeps).child(buttons)).child(rule(c)).child(auto_row(s));
     }
     Some(panel.clip_rounded(radius::PANEL))
 }

@@ -37,7 +37,7 @@ pub static ASSIGN_NETCLASS: Dialog = Dialog {
     changed,
     key: title_key,
     check: no_check,
-    apply: "OK",
+    apply: "Assign",
     buttons: &[],
     default: None,
     modeless: false,

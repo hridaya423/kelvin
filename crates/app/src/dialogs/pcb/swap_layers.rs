@@ -47,7 +47,7 @@ pub static SWAP_LAYERS: Dialog = Dialog {
     changed: unchanged,
     key: title_key,
     check: no_check,
-    apply: "OK",
+    apply: "Swap layers",
     buttons: &[],
     default: None,
     modeless: false,

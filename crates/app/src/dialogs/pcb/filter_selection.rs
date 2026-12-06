@@ -40,7 +40,7 @@ pub static FILTER_SELECTION: Dialog = Dialog {
     changed,
     key: title_key,
     check: no_check,
-    apply: "OK",
+    apply: "Filter",
     buttons: &[],
     default: None,
     modeless: false,

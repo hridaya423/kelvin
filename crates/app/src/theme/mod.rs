@@ -14,6 +14,11 @@ mod tests;
 pub use colors::{Appearance, Colors};
 pub use layers::LayerPalette;
 
+pub fn srgb([r, g, b]: [f32; 3]) -> rune::Color {
+    let [r, g, b] = [r, g, b].map(rune::color::srgb_decode);
+    rune::Color { r, g, b, a: 1.0 }
+}
+
 pub mod radius {
     pub const INSET: f32 = 4.0;
     pub const PANEL: f32 = 12.0;
@@ -56,6 +61,7 @@ pub mod stroke {
 pub mod size {
     pub const DOT: f32 = 6.0;
     pub const STATUS_DOT: f32 = 8.0;
+    pub const PANE_MARK: f32 = 2.0;
     pub const POPOVER_W: f32 = 460.0;
     pub const TAB_W: f32 = 168.0;
     pub const TAB_MIN_W: f32 = 112.0;

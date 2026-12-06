@@ -445,7 +445,7 @@ pub(super) fn view(s: &State) -> Option<El> {
             .shrink()
             .min_h(0.0)
             .clip_rounded(radius::PANEL)
-            .transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT))
+            .motion(motion::MODERATE)
             .role("region")
             .label("Assembly")
             .child(head)
@@ -473,5 +473,5 @@ pub(super) fn overlay(s: &State) -> Vec<El> {
             shape = shape.stroke_with(ring.clone(), true, 3.5, LineCap::Round, s.theme.c.ground).stroke_with(ring, true, 1.75, LineCap::Round, s.theme.c.warning);
         }
     }
-    vec![canvas(shape).key("assembly-pin-one").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))]
+    vec![canvas(shape).key("assembly-pin-one").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).transition(motion::at_once())]
 }

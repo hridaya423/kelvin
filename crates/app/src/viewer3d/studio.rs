@@ -10,6 +10,7 @@ use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
 use kelvin_engine::settings::layer_ids::{LAYER_3D_SILKSCREEN_BOTTOM, LAYER_3D_SILKSCREEN_TOP, LAYER_3D_SOLDERMASK_BOTTOM, LAYER_3D_SOLDERMASK_TOP};
 use kelvin_render::model3d::camera::TrackBall;
 use kelvin_render::model3d::encode_png;
+use kelvin_render::model3d::spheres_gizmo::navigator_size;
 use kelvin_render::model3d::turntable::turntable_camera;
 use kelvin_render::model3d::pbr::{Backdrop, Instances, PlaceKey, Preset, Studio, StudioHeadless, StudioScene, View, instances, place_key};
 use rune::{El, el, row, text};
@@ -488,7 +489,7 @@ fn clear_of_navigator(s: &State) -> f32 {
         return space::EDGE;
     }
     let panel = if viewer.panel_shown() { space::EDGE + super::appearance::WIDTH + space::EDGE } else { 0.0 };
-    panel + viewer.camera.window_size[1] as f32 / 8.0 / viewer.scale + space::BUTTON_GAP
+    panel + navigator_size(viewer.camera.window_size[1]) as f32 / viewer.scale + space::BUTTON_GAP
 }
 
 #[cfg(test)]
@@ -581,7 +582,7 @@ mod tests {
             rt.frame(1.0 / 60.0);
         }
         let pill = rt.elements().iter().find(|e| e.key.as_deref() == Some("studio-capture")).expect("the capture pill").rect;
-        let navigator_right = 12.0 + super::super::appearance::WIDTH + 12.0 + 1224.0 / 8.0 / 2.0;
+        let navigator_right = 12.0 + super::super::appearance::WIDTH + 12.0 + kelvin_render::model3d::spheres_gizmo::navigator_size(1224) as f32 / 2.0;
         assert!(pill[0] >= navigator_right, "the pill starts at {} and the navigator ends at {navigator_right}", pill[0]);
         assert!(pill[0] + pill[2] <= 960.0, "the pill ends at {}", pill[0] + pill[2]);
     }

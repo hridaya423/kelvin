@@ -1,13 +1,13 @@
-use rune::{El, LoopSpec, col, el, icon, row, spacer, text};
+use rune::{El, col, el, icon, row, spacer, text};
 use rune_kit::glyphs;
 
 use super::State;
 use super::chrome::{pill, surface};
 use super::keymap::Action;
 use super::model::{AgentSession, Proposal};
-use crate::theme::{Colors, motion, radius, text as ty};
+use crate::theme::{Colors, motion, radius, size as sizes, text as ty};
 
-const CARD_W: f32 = 440.0;
+pub const CARD_W: f32 = 440.0;
 
 pub(super) fn presence_dot(c: &Colors, busy: bool) -> El {
     let halo = el().key("presence-halo")
@@ -15,7 +15,7 @@ pub(super) fn presence_dot(c: &Colors, busy: bool) -> El {
         .size(14.0, 14.0)
         .radius(radius::FULL)
         .fill(c.ink.alpha(0.18))
-        .looping(LoopSpec::opacity(1.6, 0.0, 0.0, 1.0));
+        .looping(motion::breathe(1.0, 0.0));
     el().size(6.0, 6.0).radius(radius::FULL).fill(c.ink).children(busy.then_some(halo))
 }
 
@@ -45,7 +45,23 @@ fn button(s: &State, key: &str, label: &str, caps: Vec<String>, primary: bool) -
     super::chrome::button_caps(&s.theme.kit, &s.theme.c, key, label, caps, super::chrome::Weight::of(primary))
 }
 
-pub fn proposal(s: &State, p: &Proposal) -> El {
+fn answers(s: &State) -> El {
+    let c = &s.theme.c;
+    let line = row().padding(8.0).pt(12.0).gap(8.0).items_center();
+    let reject = |label, primary| button(s, "reject", label, s.keymap.caps(Action::RejectProposal), primary).on_press(|s: &mut State| s.run(Action::RejectProposal));
+    if s.proposal_stale() {
+        return line
+            .child(el().ml(4.0).size(sizes::STATUS_DOT, sizes::STATUS_DOT).radius(radius::FULL).fill(c.error).a11y_hidden())
+            .child(text("No longer applies").font(ty::LABEL_STRONG).color(c.ink))
+            .child(spacer())
+            .child(reject("Dismiss", true));
+    }
+    line.child(spacer())
+        .child(reject("Reject", false))
+        .child(button(s, "accept", "Accept", s.keymap.caps(Action::AcceptProposal), true).on_press(|s: &mut State| s.run(Action::AcceptProposal)))
+}
+
+pub fn proposal(s: &State, p: &Proposal, width: f32) -> El {
     let c = &s.theme.c;
     let commands = col()
         .padding(10.0)
@@ -55,7 +71,8 @@ pub fn proposal(s: &State, p: &Proposal) -> El {
         .children(p.commands.iter().map(|cmd| text(cmd.clone()).font(ty::MONO).color(c.ink_muted).max_lines(1).truncate()));
     surface(c)
         .key("proposal")
-        .w(CARD_W)
+        .w(width)
+        .on_layout(|s: &mut State, [_, y, _, height]| s.agent_bar.card_bottom = Some(y + height))
         .padding(4.0)
         .transition(motion::rise(motion::MODERATE, motion::MODERATE_EXIT, -6.0))
         .role("dialog")
@@ -70,13 +87,5 @@ pub fn proposal(s: &State, p: &Proposal) -> El {
                 .child(text(p.summary.clone()).font(ty::LABEL).color(c.ink_muted)),
         )
         .child(commands.mx(8.0))
-        .child(
-            row().padding(8.0)
-                .pt(12.0)
-                .gap(8.0)
-                .items_center()
-                .child(spacer())
-                .child(button(s, "reject", "Reject", s.keymap.caps(Action::RejectProposal), false).on_press(|s: &mut State| s.run(Action::RejectProposal)))
-                .child(button(s, "accept", "Accept", s.keymap.caps(Action::AcceptProposal), true).on_press(|s: &mut State| s.run(Action::AcceptProposal))),
-        )
+        .child(answers(s))
 }

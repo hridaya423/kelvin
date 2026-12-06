@@ -47,7 +47,7 @@ pub static POSITION_RELATIVE: Dialog = Dialog {
     changed,
     key: title_key,
     check,
-    apply: "OK",
+    apply: "Move",
     buttons: &BUTTONS,
     default: None,
     modeless: false,

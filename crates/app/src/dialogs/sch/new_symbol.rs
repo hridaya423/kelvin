@@ -44,7 +44,7 @@ pub static NEW_SYMBOL: Dialog = Dialog {
     changed,
     key: title_key,
     check,
-    apply: "OK",
+    apply: "Create symbol",
     buttons: &[],
     default: None,
     modeless: false,

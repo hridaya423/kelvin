@@ -6,7 +6,7 @@ use kelvin_engine::geom::corner_strategy::CornerStrategy;
 use kelvin_engine::geom::shape::ARC_LOW_DEF;
 use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::kiid::Kiid;
-use rune::{Align, Cursor, El, LoopSpec, PointerEvent, Tx, col, el, text};
+use rune::{Align, Cursor, El, PointerEvent, Tx, col, el, text};
 use serde_json::json;
 
 use super::model::Selection;
@@ -387,7 +387,8 @@ impl State {
         let side = |open: bool, width: f32| if open { edge + f64::from(width) } else { 0.0 };
         let (left_open, right_open) = match view {
             View::Schematic if super::workspace::split::showing_both(self) => (left_open && self.ui.view == view, right_open && self.ui.view == view),
-            View::Board if super::workspace::split::showing_both(self) => (false, right_open && self.ui.view == view),
+            View::Board if super::workspace::split::sheet_beside(self) => (false, right_open && self.ui.view == view),
+            View::Board if super::workspace::split::model_beside(self) => (left_open, false),
             _ => (left_open, right_open),
         };
         [side(left_open, left_width), top, side(right_open, inspector::WIDTH), bottom]
@@ -546,7 +547,7 @@ const GO_TO_KEEP: f64 = 2.0;
 pub(super) fn notice(s: &State, key: &str, title: String, detail: String, busy: bool) -> El {
     let c = &s.theme.c;
     let title = text(title).font(ty::BODY_STRONG).color(c.ink);
-    let title = if busy { title.looping(LoopSpec::opacity(1.6, 0.0, 0.55, 1.0)) } else { title };
+    let title = if busy { title.looping(motion::breathe(1.0, 0.55)) } else { title };
     col().key(key.to_owned())
         .max_w(440.0)
         .gap(6.0)

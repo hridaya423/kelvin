@@ -110,6 +110,10 @@ pub fn sphere_vertices() -> Vec<Vertex> {
     triangles
 }
 
+pub fn navigator_size(viewport_height: i32) -> i32 {
+    viewport_height / 8
+}
+
 impl SpheresGizmo {
     pub fn set_viewport(&mut self, x: i32, y: i32, width: i32, height: i32) {
         self.viewport = [x, y, width, height];
@@ -120,7 +124,7 @@ impl SpheresGizmo {
     }
 
     fn size(&self) -> i32 {
-        self.viewport[3] / 8
+        navigator_size(self.viewport[3])
     }
 
     pub fn handle_mouse_input(&mut self, mouse_x: i32, mouse_y: i32) {

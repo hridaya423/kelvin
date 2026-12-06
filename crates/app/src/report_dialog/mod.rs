@@ -109,7 +109,7 @@ pub fn view(s: &State) -> Option<El> {
         col().key("report-box").h(BOX_H).padding(10.0).gap(4.0).scroll(ScrollSpec { stick_bottom: false }).children(shown.iter().map(|block| report_block(block, k, c)))
     };
     let clear = report.clearable.then(|| Button::new("Clear").variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).on_press(State::clear_report).build(k).key("report-clear"));
-    let ok = Button::new("OK").variant(ButtonVariant::Submit).on_press(State::close_report).build(k).key("report-ok");
+    let ok = Button::new("Close").variant(ButtonVariant::Submit).on_press(State::close_report).build(k).key("report-ok");
     let card = col()
         .key("report-card")
         .w(CARD_W)

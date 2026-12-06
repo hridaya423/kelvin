@@ -74,6 +74,8 @@ mod view_control_tests;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
+mod keyboard_tests;
+#[cfg(test)]
 mod stack_tests;
 #[cfg(test)]
 mod manager_tests;
@@ -1340,7 +1342,7 @@ impl State {
         if board != BoardChange::None {
             rebuild = self.prepare_board_rebuild_beside(board, &mut documents);
             self.viewer3d.board_changed();
-            if self.ui.view == View::Board3d && self.ui.pcbnew.pcb_display_live_3d_refresh {
+            if (self.ui.view == View::Board3d || workspace::split::model_beside(self)) && self.ui.pcbnew.pcb_display_live_3d_refresh {
                 self.start_3d_build(false);
             }
         }
@@ -2073,7 +2075,7 @@ impl State {
                     self.symbol_pin_library(pinned);
                 }
             }
-            Action::NewTab | Action::NextTab | Action::PreviousTab | Action::SplitView | Action::FullWidthPane | Action::ToggleBom | Action::CopyCircuit | Action::PasteCircuit => workspace::run(self, a),
+            Action::NewTab | Action::NextTab | Action::PreviousTab | Action::SplitView | Action::SplitViewModel | Action::FullWidthPane | Action::ToggleBoardCheck | Action::ToggleBom | Action::CopyCircuit | Action::PasteCircuit => workspace::run(self, a),
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
@@ -2458,6 +2460,7 @@ impl State {
                     self.go_to_sheet(index);
                 }
             }
+            Action::AcceptProposal if self.proposal_stale() => self.toast("This proposal no longer applies", "Dismiss it, or ask the agent to propose it again.", false),
             Action::AcceptProposal => self.settle_proposal(true),
             Action::AgentBar => agentbar::toggle(self),
             Action::StopAgent => agentbar::stop(self),
@@ -2976,7 +2979,7 @@ fn tooltip(t: &Theme) -> HelpLook {
         .gap(6.0)
         .delay(0.2)
         .skip_delay(0.3)
-        .fade(0.08, 0.06, 0.97)
+        .fade(motion::TIP_ENTER, motion::FAST_EXIT.into(), motion::TIP_SCALE)
         .keycaps(c.ground.alpha(0.08), c.ground.alpha(0.62), ty::MICRO, false)
         .keycap_shape(16.0, 4.0, 3.0, 2.0, 8.0)
         .shadows([Shadow { y: 4.0, blur: 14.0, color: c.shadow, ..Shadow::default() }])
@@ -3097,9 +3100,18 @@ pub(super) fn canvas_key(s: &State) -> Option<String> {
     (s.ui.view != View::Board3d).then(|| format!("canvas{}", s.ui.view.canvas()))
 }
 
-fn top_center(s: &State) -> Option<El> {
+fn top_center(s: &State, window_w: f32) -> Option<El> {
     let (session, proposal) = (s.doc.agent.session.as_ref(), s.doc.agent.proposal.as_ref());
-    (session.is_some() || proposal.is_some()).then(|| col().gap(8.0).items_center().children(session.map(|session| agent::presence(s, session))).children(proposal.map(|p| agent::proposal(s, p))))
+    if session.is_none() && proposal.is_none() {
+        return None;
+    }
+    let sheet_side = s.ui.panels && workspace::split::sheet_beside(s);
+    let panel = (s.panel_insets(s.ui.view)[0] as f32).max(if sheet_side { space::EDGE + layers_panel::WIDTH } else { 0.0 });
+    let covers = proposal.is_some() && panel > 0.0 && (window_w - agent::CARD_W) / 2.0 < panel + space::BUTTON_GAP;
+    let (left, right) = if covers { (panel + space::BUTTON_GAP, space::EDGE) } else { (0.0, 0.0) };
+    let width = agent::CARD_W.min(window_w - left - right);
+    let stack = col().gap(8.0).items_center().children(session.map(|session| agent::presence(s, session))).children(proposal.map(|p| agent::proposal(s, p, width)));
+    Some(row().key("agent").pin(Some(left), Some(space::EDGE), Some(right), None).justify_center().child(stack))
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -3147,7 +3159,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(vertex_pane::overlay(s))
         .children(workspace::sync::view(s).filter(|_| !workspace::split::showing_both(s) && !s.manager.shown).map(|badge| row().key("sync-row").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(badge)))
         .children(autoplace::panel(s).map(|p| row().key("autoplace").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(p)))
-        .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
+        .children(top_center(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w)))
         .children(agentbar::view(s).map(|bar| row().key("agent-bar-row").pin(Some(0.0), None, Some(0.0), Some(bottom + agentbar::LIFT)).justify_center().child(bar.tab_index(2))))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .children((!welcome).then(|| chrome_stop(hud::status(s).key("status"), 8).pin(Some(0.0), None, Some(0.0), Some(0.0))))
@@ -3509,6 +3521,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("workspace-tabs", workspace::scenes::tabs),
     ("workspace-split", workspace::scenes::split_view),
     ("workspace-split-full", workspace::scenes::split_full),
+    ("workspace-split-board", workspace::scenes::split_board),
+    ("workspace-split-model", workspace::scenes::split_model),
+    ("workspace-split-model-selected", workspace::scenes::split_model_selected),
+    ("workspace-sync-off", workspace::scenes::sync_off),
+    ("workspace-sync-off-open", workspace::scenes::sync_off_open),
+    ("workspace-sync-off-checked", workspace::scenes::sync_off_checked),
     ("workspace-sync", workspace::scenes::sync_badge),
     ("workspace-sync-open", workspace::scenes::sync_open),
     ("workspace-sync-split", workspace::scenes::sync_split),
@@ -3820,6 +3838,7 @@ Produce PCB")),
         (crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS.buttons[0].press)(s);
     }),
     ("toast-long-title", |s| s.toast("Update or change footprints from the library", "2 items changed.", true)),
+    ("toast-action", |s| s.toast_with_action("Fabrication files written", "12 files in fab/.", ("Open project folder", keymap::Action::BrowseProject))),
     ("hotkey-feedback", |s| {
         s.ui.common.input_hotkey_feedback = true;
         s.run(Action::MagneticSnapAllLayers);
@@ -4078,6 +4097,7 @@ Produce PCB")),
     ("agent-bar-no-project", agentbar::scenes::no_project),
     ("agent-ghost", agentbar::scenes::ghost),
     ("agent-bar-waiting", agentbar::scenes::waiting),
+    ("agent-bar-waiting-stale", agentbar::scenes::waiting_stale),
     ("agent-ghost-added", agentbar::scenes::added),
     ("agent-ghost-removed", agentbar::scenes::removed),
     ("agent-ghost-stale", agentbar::scenes::stale),
@@ -4122,6 +4142,9 @@ Produce PCB")),
     }),
     ("move-courtyard-conflict", tools::courtyard_scene),
     ("craft-guides", |s| tools::guides_scene(s, [95.0, 115.0], 18.0)),
+    ("craft-guides-short", |s| tools::gap_guides_scene(s, 1_000_000, 0, 24.0)),
+    ("craft-guides-long", |s| tools::gap_guides_scene(s, 100_250_000, 0, 3.0)),
+    ("craft-guides-rows", |s| tools::gap_guides_scene(s, 1_000_000, 1, 24.0)),
     ("craft-rubber", |s| tools::sheet_scene_at(s, [129.54, 129.54], 12.0)),
     ("move-ratsnest", |s| {
         s.ui.view = View::Board;

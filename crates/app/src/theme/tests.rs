@@ -19,7 +19,7 @@ fn starts_number(rest: &str) -> bool {
 
 fn literals(line: &str) -> Vec<&'static str> {
     let mut found = Vec::new();
-    for (call, kind) in [(".radius(", "radius"), ("oklch(", "colour"), ("oklcha(", "colour"), ("Color::rgb(", "colour"), ("Color::rgba(", "colour"), ("Color::from_rgb(", "colour")] {
+    for (call, kind) in [(".press_scale(", "press scale"), (".radius(", "radius"), ("oklch(", "colour"), ("oklcha(", "colour"), ("Color::rgb(", "colour"), ("Color::rgba(", "colour"), ("Color::from_rgb(", "colour")] {
         let mut from = 0;
         while let Some(at) = line[from..].find(call) {
             let end = from + at + call.len();
@@ -62,6 +62,19 @@ fn dialog_faults(line: &str) -> Vec<&'static str> {
     found
 }
 
+fn outside_tests(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut lines = text.lines().enumerate().peekable();
+    std::iter::from_fn(move || loop {
+        let (no, line) = lines.next()?;
+        let opens = line.trim_start().starts_with("#[cfg(test)]") && lines.peek().is_some_and(|(_, next)| next.trim_end().ends_with('{'));
+        if !opens {
+            return Some((no, line));
+        }
+        let close = format!("{}}}", &line[..line.len() - line.trim_start().len()]);
+        lines.find(|(_, line)| *line == close);
+    })
+}
+
 fn faults(check: fn(&str) -> Vec<&'static str>, fix: &str) -> Vec<String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
@@ -69,15 +82,7 @@ fn faults(check: fn(&str) -> Vec<&'static str>, fix: &str) -> Vec<String> {
     let mut faults = Vec::new();
     for file in files {
         let text = std::fs::read_to_string(&file).expect("a source file reads");
-        let lines: Vec<&str> = text.lines().collect();
-        let mut in_tests = false;
-        for (no, line) in lines.iter().enumerate() {
-            if line.trim_start().starts_with("#[cfg(test)]") && lines.get(no + 1).is_some_and(|next| next.trim_end().ends_with('{')) {
-                in_tests = true;
-            }
-            if in_tests {
-                continue;
-            }
+        for (no, line) in outside_tests(&text) {
             for kind in check(line) {
                 faults.push(format!("{}:{}: {kind}; {fix}", file.strip_prefix(&root).unwrap_or(&file).display(), no + 1));
             }
@@ -90,6 +95,41 @@ fn faults(check: fn(&str) -> Vec<&'static str>, fix: &str) -> Vec<String> {
 fn radii_type_sizes_and_colours_come_from_the_theme() {
     let faults = faults(literals, "use a token of crate::theme");
     assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+#[test]
+fn code_after_a_test_module_is_still_checked() {
+    let source = "a\n#[cfg(test)]\nmod tests {\n    b\n}\nc\nmod m {\n    #[cfg(test)]\n    fn t() {\n        d\n    }\n    e\n}";
+    let seen: Vec<&str> = outside_tests(source).map(|(_, line)| line.trim()).collect();
+    assert_eq!(seen, ["a", "c", "mod m {", "e", "}"]);
+}
+
+fn hand_built_colours(line: &str) -> Vec<&'static str> {
+    line.match_indices("Color { r").map(|_| "hand-built colour").collect()
+}
+
+fn pure_colours(line: &str) -> Vec<&'static str> {
+    ["Color::WHITE", "Color::BLACK"].iter().flat_map(|name| line.match_indices(name)).map(|_| "pure white or black").collect()
+}
+
+fn spacing_literals(line: &str) -> Vec<&'static str> {
+    [".px(", ".py(", ".pt(", ".pb(", ".pl(", ".pr(", ".gap(", ".m(", ".mx(", ".my(", ".mt(", ".mb(", ".ml(", ".mr(", ".padding("]
+        .iter()
+        .flat_map(|call| line.match_indices(call).filter(|(at, call)| starts_number(&line[at + call.len()..])))
+        .map(|_| "spacing literal")
+        .collect()
+}
+
+#[test]
+fn raw_colours_and_spacing_literals_do_not_grow() {
+    for (check, most, fix) in [
+        (hand_built_colours as fn(&str) -> Vec<&'static str>, 21, "use a token of crate::theme, or crate::theme::srgb for a design's own colour"),
+        (pure_colours, 2, "use a token of crate::theme"),
+        (spacing_literals, 2349, "use a token of crate::theme::space"),
+    ] {
+        let found = faults(check, fix);
+        assert!(found.len() <= most, "{} now, {most} allowed; the last ones:\n{}", found.len(), found.iter().rev().take(5).cloned().collect::<Vec<_>>().join("\n"));
+    }
 }
 
 #[test]

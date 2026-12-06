@@ -1,4 +1,4 @@
-use rune::{Anim, Curve, Easing, Spring, SpringPair, Transition};
+use rune::{Anim, Curve, Easing, LoopSpec, Spring, SpringPair, Transition};
 
 pub const AT_ONCE: Spring = Spring::NONE;
 pub const FAST: Spring = Spring::new(0.08, 0.0);
@@ -7,10 +7,18 @@ pub const SLOW: Spring = Spring::new(0.17, 0.0);
 
 pub const BUSY_AFTER: f64 = 0.1;
 pub const PRESS_SCALE: f32 = 0.97;
+pub const CARD_PRESS_SCALE: f32 = 0.985;
+pub const TIP_ENTER: f64 = 0.08;
+pub const TIP_SCALE: f32 = 0.97;
+const BREATH: f64 = 1.6;
 pub const DISABLED_OPACITY: f32 = 0.4;
 pub const FAST_EXIT: f32 = 0.06;
 pub const MODERATE_EXIT: f32 = 0.12;
 pub const HAND_OVER: f32 = 0.32;
+
+pub fn breathe(rest: f32, dim: f32) -> LoopSpec {
+    LoopSpec::opacity(BREATH, 0.0, rest, dim)
+}
 
 pub fn exit_tween(duration: f32) -> Curve {
     Curve::tween(duration, Easing::EASE_IN)

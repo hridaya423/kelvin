@@ -60,7 +60,7 @@ use super::keymap::Action;
 use super::{HEADLESS_OPEN_AT, State, View};
 
 pub use gpu::Viewer3dGpu;
-pub use stage::{stage, status};
+pub use stage::{pane, stage, status};
 
 pub const MARK: u32 = 0x6B33;
 const DELTA_MOVE_STEP_FACTOR: f32 = 0.7;

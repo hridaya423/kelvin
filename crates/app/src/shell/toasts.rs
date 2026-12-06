@@ -3,7 +3,7 @@ use rune::{Cursor, El, col, row, spacer, text};
 use super::State;
 use super::chrome::{caps, surface};
 use super::keymap::Action;
-use crate::theme::{motion, space, text as ty};
+use crate::theme::{motion, radius, space, text as ty};
 
 pub const LIFETIME: f64 = 4.0;
 pub const LEAVE: f64 = 0.15;
@@ -64,10 +64,16 @@ pub fn view(s: &State) -> El {
                 let id = t.id;
                 row()
                     .key(format!("toast-action{id}"))
-                    .pt(4.0)
+                    .self_start()
+                    .mt(4.0)
+                    .radius(radius::KEYCAP)
                     .role("button")
                     .label(label)
                     .cursor(Cursor::Pointer)
+                    .focusable(true)
+                    .focus_ring(2.0, 2.0, c.accent)
+                    .preserve_focus_on_press(true)
+                    .press_scale(motion::PRESS_SCALE)
                     .on_press(move |s: &mut State| {
                         s.ui.toasts.retain(|toast| toast.id != id);
                         s.run(action);

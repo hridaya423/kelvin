@@ -73,7 +73,7 @@ pub static CREATE_ARRAY: Dialog = Dialog {
     changed: unchanged,
     key: title_key,
     check: no_check,
-    apply: "OK",
+    apply: "Create array",
     buttons: &BUTTONS,
     default: None,
     modeless: false,

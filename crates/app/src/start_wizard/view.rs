@@ -65,7 +65,7 @@ fn appearance_tile(c: &Colors, appearance: Appearance) -> El {
         .fill(if on { c.active } else { rune::Color::TRANSPARENT })
         .hover(c.hover)
         .press(c.pressed)
-        .press_scale(0.97)
+        .press_scale(motion::PRESS_SCALE)
         .cursor(Cursor::Pointer)
         .role("radio")
         .label(format!("{} appearance", appearance.name()))

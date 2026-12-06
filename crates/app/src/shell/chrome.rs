@@ -36,11 +36,12 @@ impl Weight {
 }
 
 pub fn button(k: &Kit, key: impl Into<String>, label: &str, weight: Weight) -> El {
-    Button::new(ellipsis(label)).variant(weight.variant()).build(k).key(key.into())
+    Button::new(ellipsis(label)).variant(weight.variant()).build(k).key(key.into()).press_scale(motion::PRESS_SCALE)
 }
 
 pub fn button_if(k: &Kit, key: impl Into<String>, label: &str, weight: Weight, enabled: bool) -> El {
-    Button::new(ellipsis(label)).variant(weight.variant()).disabled(!enabled).build(k).key(key.into())
+    let button = Button::new(ellipsis(label)).variant(weight.variant()).disabled(!enabled).build(k).key(key.into());
+    if enabled { button.press_scale(motion::PRESS_SCALE) } else { button }
 }
 
 pub fn button_caps(k: &Kit, c: &Colors, key: impl Into<String>, label: &str, caps: Vec<String>, weight: Weight) -> El {
@@ -49,12 +50,13 @@ pub fn button_caps(k: &Kit, c: &Colors, key: impl Into<String>, label: &str, cap
 
 pub fn button_caps_if(k: &Kit, c: &Colors, key: impl Into<String>, label: &str, caps: Vec<String>, weight: Weight, enabled: bool) -> El {
     let (owned, c) = (ellipsis(label), *c);
-    Button::new(owned.clone())
+    let button = Button::new(owned.clone())
         .variant(weight.variant())
         .disabled(!enabled)
         .label_with(move |font, ink| row().gap(8.0).items_center().min_w(0.0).child(text(owned).font(font).color(ink).truncate().min_w(0.0)).child(keycaps(&c, &caps, ink, ink.alpha(0.12))))
         .build(k)
-        .key(key.into())
+        .key(key.into());
+    if enabled { button.press_scale(motion::PRESS_SCALE) } else { button }
 }
 
 pub fn surface(c: &Colors) -> El {
@@ -187,6 +189,7 @@ fn button_face(c: &Colors, key: String, size: f32, active: bool) -> El {
         .fill(if active { c.active } else { Color::TRANSPARENT })
         .hover(c.hover)
         .press(c.pressed)
+        .press_scale(motion::PRESS_SCALE)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
 }

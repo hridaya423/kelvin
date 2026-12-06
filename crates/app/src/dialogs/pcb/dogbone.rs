@@ -25,7 +25,7 @@ pub static DOGBONE_CORNERS: Dialog = Dialog {
     changed: unchanged,
     key: title_key,
     check: no_check,
-    apply: "OK",
+    apply: "Add dogbones",
     buttons: &[],
     default: None,
     modeless: false,

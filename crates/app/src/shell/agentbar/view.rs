@@ -66,6 +66,7 @@ fn step_row(c: &Colors, key: String, words: &str, current: bool) -> El {
 
 fn waiting_row(s: &State, k: usize) -> El {
     let c = &s.theme.c;
+    let stale = s.proposal_stale();
     row().key(format!("agent-waiting-{k}"))
         .gap(space::ROW_PAD)
         .items_center()
@@ -75,10 +76,10 @@ fn waiting_row(s: &State, k: usize) -> El {
         .radius(radius::CONTROL)
         .fill(c.accent_wash)
         .child(icon(&glyphs::SPARKLE, 14.0).color(c.accent))
-        .child(text("The proposal is on the canvas above").font(ty::LABEL_STRONG).color(c.ink).max_lines(1).truncate().shrink())
+        .child(text(if stale { "The proposal no longer applies" } else { "The proposal is on the canvas above" }).font(ty::LABEL_STRONG).color(c.ink).max_lines(1).truncate().shrink())
         .child(spacer())
-        .child(button(s, "agent-reject", "Reject", Action::RejectProposal, false))
-        .child(button(s, "agent-accept", "Accept", Action::AcceptProposal, false))
+        .child(button(s, "agent-reject", if stale { "Dismiss" } else { "Reject" }, Action::RejectProposal, false))
+        .children((!stale).then(|| button(s, "agent-accept", "Accept", Action::AcceptProposal, false)))
 }
 
 fn turn_view(s: &State, k: usize, turn: &Turn, last: bool) -> El {
@@ -132,7 +133,7 @@ fn chip(s: &State) -> El {
 }
 
 fn button(s: &State, key: &str, label: &str, action: Action, primary: bool) -> El {
-    button_caps(&s.theme.kit, &s.theme.c, key, label, s.keymap.caps(action), Weight::of(primary)).press_scale(motion::PRESS_SCALE).on_press(move |s: &mut State| s.run(action))
+    button_caps(&s.theme.kit, &s.theme.c, key, label, s.keymap.caps(action), Weight::of(primary)).on_press(move |s: &mut State| s.run(action))
 }
 
 fn input_row(s: &State) -> El {

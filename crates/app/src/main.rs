@@ -62,10 +62,6 @@ use shell::{State, Viewer3dGpu};
 #[global_allocator]
 static ALLOCATOR: kprobe::Counting = kprobe::Counting;
 
-#[cfg(not(feature = "mem-probe"))]
-#[global_allocator]
-static ALLOCATOR: kelvin_engine::bigalloc::Paged = kelvin_engine::bigalloc::Paged;
-
 struct ShellCompositor {
     canvas: CanvasCompositor<State>,
     viewer3d: Viewer3dGpu,

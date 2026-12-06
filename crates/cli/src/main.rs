@@ -11,10 +11,6 @@ use std::io::Write;
 #[global_allocator]
 static ALLOCATOR: kelvin_engine::kprobe::Counting = kelvin_engine::kprobe::Counting;
 
-#[cfg(not(feature = "mem-probe"))]
-#[global_allocator]
-static ALLOCATOR: kelvin_engine::bigalloc::Paged = kelvin_engine::bigalloc::Paged;
-
 fn main() {
     #[cfg(feature = "mem-probe")]
     kelvin_engine::kprobe::start();

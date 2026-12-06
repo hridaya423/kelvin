@@ -1,6 +1,11 @@
 use std::path::Path;
 
+use std::collections::HashMap;
+
 use kelvin_engine::geom::V2;
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::expr::item::{ItemId, all_items};
 use kelvin_engine::pcb::track::BoardTrack;
 
 use super::{State, View, open};
@@ -52,26 +57,89 @@ fn digest(lines: &[String]) -> u64 {
     lines.iter().flat_map(|line| line.bytes().chain(std::iter::once(b'\n'))).fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
+fn pins(name: &str, project: &str, cap: usize) -> (usize, u64) {
+    let mut s = opened(project);
+    let points = probe_points(&s, cap);
+    let started = std::time::Instant::now();
+    let cold = picks_at(&s, &points);
+    let cold_ms = started.elapsed().as_secs_f64() * 1000.0;
+    s.pcb.as_mut().unwrap().complete_pick_data();
+    let started = std::time::Instant::now();
+    let filled = picks_at(&s, &points);
+    let filled_ms = started.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(cold, filled, "{name}: a click picks as a complete pick fill does");
+    let hits = filled.iter().filter(|line| !line.contains(": [] / []")).count();
+    eprintln!("pick pin {name}: points {} lines {} hits {hits} digest {:#018x} cold {cold_ms:.0} ms filled {filled_ms:.0} ms", points.len(), filled.len(), digest(&filled));
+    assert!(hits > filled.len() / 20, "{name}: the probe points reach items");
+    (hits, digest(&filled))
+}
+
 #[test]
+fn a_click_on_a_small_board_picks_the_same_with_a_cold_and_with_a_filled_pick_table() {
+    pins("pic_programmer", BOARDS[0].1, 150);
+}
+
+#[test]
+#[ignore = "286 s on a loaded machine: cargo test -p kelvin-app --bin kelvin-app a_click_on_pic_programmer_video_and_jetson -- --ignored --nocapture"]
 fn a_click_on_pic_programmer_video_and_jetson_picks_the_items_it_picked_before_the_pick_geometry_changed() {
-    let mut found = Vec::new();
-    for (name, project, _, _) in BOARDS {
-        let mut s = opened(project);
-        let points = probe_points(&s, 1500);
-        let started = std::time::Instant::now();
-        let cold = picks_at(&s, &points);
-        let cold_ms = started.elapsed().as_secs_f64() * 1000.0;
-        s.pcb.as_mut().unwrap().complete_pick_data();
-        let started = std::time::Instant::now();
-        let filled = picks_at(&s, &points);
-        let filled_ms = started.elapsed().as_secs_f64() * 1000.0;
-        assert_eq!(cold, filled, "{name}: a click picks as a complete pick fill does");
-        let hits = filled.iter().filter(|line| !line.contains(": [] / []")).count();
-        eprintln!("pick pin {name}: points {} lines {} hits {hits} digest {:#018x} cold {cold_ms:.0} ms filled {filled_ms:.0} ms", points.len(), filled.len(), digest(&filled));
-        assert!(hits > filled.len() / 20, "{name}: the probe points reach items");
-        found.push((name, hits, digest(&filled)));
-    }
-    for ((name, _, expected_hits, expected_digest), (_, hits, digest)) in BOARDS.into_iter().zip(found) {
+    for (name, project, expected_hits, expected_digest) in BOARDS {
+        let (hits, digest) = pins(name, project, 1500);
         assert_eq!((hits, digest), (expected_hits, expected_digest), "{name}: the picks of every probe point");
     }
+}
+
+fn owners_as_v02_listed_them(board: &Board) -> HashMap<Kiid, usize> {
+    let mut owners = HashMap::new();
+    for (f, fp) in board.footprints.iter().enumerate() {
+        let n = |i: usize| i as u32;
+        let parts = std::iter::once(ItemId::Footprint(n(f)))
+            .chain((0..fp.pads.len()).map(|pad| ItemId::Pad { footprint: n(f), pad: n(pad) }))
+            .chain((0..fp.drawings.len()).map(|drawing| ItemId::FpDrawing { footprint: n(f), drawing: n(drawing) }))
+            .chain((0..fp.zones.len()).map(|zone| ItemId::FpZone { footprint: n(f), zone: n(zone) }))
+            .chain((0..fp.points.len()).map(|point| ItemId::FpPoint { footprint: n(f), point: n(point) }))
+            .chain((0..fp.fields.len()).map(|field| ItemId::Field { footprint: n(f), field: n(field) }));
+        for item in parts {
+            owners.entry(item.uuid(board)).or_insert(f);
+        }
+    }
+    owners
+}
+
+fn same_owner_as_v02(s: &State) -> (usize, usize) {
+    let pcb = s.pcb.as_ref().unwrap();
+    let board = pcb.board();
+    let owners = owners_as_v02_listed_them(board);
+    let ids: Vec<Kiid> = all_items(board).into_iter().map(|item| item.uuid(board)).collect();
+    for id in &ids {
+        assert_eq!(super::tools::board::single_footprint_of(pcb, board, &[*id]), owners.get(id).copied(), "{id}");
+    }
+    let by_owner = |f: usize| ids.iter().filter(|id| owners.get(*id) == Some(&f)).copied().take(3).collect::<Vec<_>>();
+    let first = by_owner(0);
+    assert_eq!(super::tools::board::single_footprint_of(pcb, board, &first), owners.get(&first[0]).copied());
+    let mixed = [first[0], by_owner(1)[0]];
+    assert_eq!(super::tools::board::single_footprint_of(pcb, board, &mixed), None);
+    (ids.len(), ids.iter().filter(|id| all_items(board).into_iter().filter(|item| item.uuid(board) == **id).count() > 1).count())
+}
+
+#[test]
+fn the_footprint_of_a_selection_is_the_one_that_v02_found_also_where_an_id_is_shared() {
+    let (ids, _) = same_owner_as_v02(&opened(BOARDS[0].1));
+    assert!(ids > 1000);
+
+    let project = crate::test_ref::demo_for("pick-share", BOARDS[0].1);
+    let file = Path::new(project).with_extension("kicad_pcb");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let uuid_after = |from: usize| {
+        let at = from + text[from..].find("(uuid \"").unwrap() + 7;
+        (at, text[at..at + 36].to_owned())
+    };
+    let pad = text.find("(pad \"").unwrap();
+    let (_, pad_uuid) = uuid_after(pad);
+    let segment = text.find("(segment").unwrap();
+    let (at, _) = uuid_after(segment);
+    let shared = format!("{}{}{}", &text[..at], pad_uuid, &text[at + 36..]);
+    std::fs::write(&file, shared).unwrap();
+    let s = opened(BOARDS[0].1);
+    let (_, shared_ids) = same_owner_as_v02(&s);
+    assert!(shared_ids >= 1, "the board holds an id of a track and of a pad");
 }

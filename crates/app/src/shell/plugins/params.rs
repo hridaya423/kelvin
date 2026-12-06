@@ -1,3 +1,4 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 
 use kelvin_engine::sch::common::unescape_string;
@@ -94,6 +95,15 @@ impl Panel {
             })
             .collect();
         Panel { id: id.to_string(), fields, said: broken, listing: None, pick: 0, looking: Default::default() }
+    }
+
+    pub(super) fn fingerprint(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        for field in &self.fields {
+            field.text.text.hash(&mut hasher);
+            field.on.hash(&mut hasher);
+        }
+        hasher.finish()
     }
 
     pub fn values(&self) -> Map<String, Value> {

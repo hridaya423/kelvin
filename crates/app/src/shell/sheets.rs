@@ -55,6 +55,15 @@ pub struct DragPaint {
     render: SchRenderSettings,
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static SCENES_OF_HERE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+fn only<T: Clone + Default>(sheets: &[T], current: usize) -> Vec<T> {
+    sheets.iter().enumerate().map(|(at, sheet)| if at == current { sheet.clone() } else { T::default() }).collect()
+}
+
 pub struct Sheets {
     pub override_item_colors: bool,
     pub settings: SchematicSettings,
@@ -159,7 +168,41 @@ impl Sheets {
         built.scene
     }
 
+    pub(super) fn detached(&self) -> Sheets {
+        Sheets {
+            override_item_colors: self.override_item_colors,
+            settings: self.settings.clone(),
+            drawing_sheet: self.drawing_sheet.clone(),
+            drawing_sheet_file: None,
+            entries: Vec::new(),
+            current: self.current,
+            back: Vec::new(),
+            forward: Vec::new(),
+            items: Vec::new(),
+            subs: Vec::new(),
+            page_size: V2::ZERO,
+            groups: Groups::default(),
+            entered: None,
+            owner: HashMap::new(),
+            layers: SheetLayers::default(),
+            backgrounds: HashSet::new(),
+            nets: only(&self.nets, self.current),
+            markers: self.markers.clone(),
+            highlighted: String::new(),
+            status_text: None,
+            bus_members: false,
+            highlights: only(&self.highlights, self.current),
+            op_values: HashMap::new(),
+            operating: only(&self.operating, self.current),
+            zoom: self.zoom,
+            zoom_seen: 0.0,
+            zoom_moved_at: 0.0,
+        }
+    }
+
     pub fn scene_of(&self, schematic: &Schematic, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings) -> SheetScene {
+        #[cfg(test)]
+        SCENES_OF_HERE.set(SCENES_OF_HERE.get() + 1);
         self.scene_with(schematic, colors, cfg, HashMap::new())
     }
 

@@ -3,7 +3,7 @@
 use rune::{Color, El, LineCap, Shape, canvas};
 
 use super::grid_view::{frame, save_window, window, window_mut};
-use super::{pointer_snapped, screen};
+use super::screen;
 use crate::shell::{State, View};
 
 const SMALL_CROSS_SIZE: f32 = 80.0;
@@ -45,7 +45,7 @@ pub fn view(s: &State) -> Option<El> {
     let tool_runs = tool_runs(s);
     let viewport = s.canvases[frame(s).0].viewport();
     s.ui.pointer?;
-    let p = screen(s, pointer_snapped(s)?);
+    let p = screen(s, s.tools.snapped.pointer(s)?);
     Some(paint(mode, viewport, p, s.theme.c.ink, tool_runs))
 }
 

@@ -25,6 +25,7 @@ mod board_prune;
 mod construction;
 pub use construction::now_ms;
 pub(super) mod bounding_boxes;
+mod box_grid;
 pub mod cursor_view;
 pub mod grid_view;
 mod inline_drag;
@@ -75,6 +76,7 @@ pub(in crate::shell) mod select;
 mod unconnected;
 mod sheet;
 mod sheet_draw;
+mod snap_cache;
 #[cfg(test)]
 mod pin_select_tests;
 #[cfg(test)]
@@ -162,6 +164,7 @@ pub enum Active {
 #[derive(Default)]
 pub struct Tools {
     pub active: Option<Active>,
+    pub(super) snapped: snap_cache::SnapCache,
     zone_net: Option<i32>,
     sizes: Option<size_card::SizeCard>,
     pair_card: bool,

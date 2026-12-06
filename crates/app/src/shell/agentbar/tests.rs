@@ -317,7 +317,7 @@ fn a_schematic_proposal_shows_where_the_symbol_was() {
     s.agents.sessions.push((1, "Probe".into(), 0.0));
     let (reply, _answer) = std::sync::mpsc::channel();
     s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], None, None, reply);
-    until(&mut s, "the proposal", |s| s.agents.pending.is_some());
+    until(&mut s, "the proposal's ghost", |s| s.sheet_ghost_shown());
     assert_eq!(s.ui.view, crate::shell::View::Schematic);
     let pending = s.agents.pending.as_ref().unwrap();
     let (Some(Some(was)), Some(now)) = (pending.was, pending.bounds) else { panic!("the proposal knows both boxes: {:?} {:?}", pending.was, pending.bounds) };

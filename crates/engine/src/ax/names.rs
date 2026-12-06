@@ -50,6 +50,30 @@ pub(super) struct Boxes {
     pub(super) tracks: Vec<Box2I>,
 }
 
+pub(super) fn lone_box(board: &Board, item: ItemId) -> Option<Box2I> {
+    let max_error = board.design.max_error;
+    let outline = |drawing: &Drawing| drawing.layer() == EDGE_CUTS || drawing.layer() == MARGIN;
+    match item {
+        ItemId::Footprint(index) => Some(part_box(board, &board.footprints[index as usize])),
+        ItemId::Pad { footprint, pad } => Some(pad_bbox(&board.footprints[footprint as usize].pads[pad as usize], max_error)),
+        ItemId::Field { footprint, field } => {
+            let footprint = &board.footprints[footprint as usize];
+            Some(text_bbox(board, Some(footprint), &footprint.fields[field as usize].text))
+        }
+        ItemId::FpDrawing { footprint, drawing } => {
+            let footprint = &board.footprints[footprint as usize];
+            let drawing = &footprint.drawings[drawing as usize];
+            if outline(drawing) { None } else { drawing_bbox(board, Some(footprint), drawing) }
+        }
+        ItemId::Track(index) => Some(track_bbox(board, &board.tracks[index as usize])),
+        ItemId::Drawing(index) => {
+            let drawing = &board.drawings[index as usize];
+            if outline(drawing) { None } else { drawing_bbox(board, None, drawing) }
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn part_box(board: &Board, footprint: &Footprint) -> Box2I {
     footprint_bbox(board, footprint, false).unwrap_or_else(|| Box2I::by_corners(footprint.pos, footprint.pos))
 }
@@ -210,26 +234,9 @@ impl Names {
     }
 
     pub fn item_box(&self, board: &Board, item: ItemId) -> Option<Box2I> {
-        let max_error = board.design.max_error;
-        let outline = |drawing: &Drawing| drawing.layer() == EDGE_CUTS || drawing.layer() == MARGIN;
         match item {
             ItemId::Footprint(index) => Some(self.part_boxes(board)[index as usize]),
-            ItemId::Pad { footprint, pad } => Some(pad_bbox(&board.footprints[footprint as usize].pads[pad as usize], max_error)),
-            ItemId::Field { footprint, field } => {
-                let footprint = &board.footprints[footprint as usize];
-                Some(text_bbox(board, Some(footprint), &footprint.fields[field as usize].text))
-            }
-            ItemId::FpDrawing { footprint, drawing } => {
-                let footprint = &board.footprints[footprint as usize];
-                let drawing = &footprint.drawings[drawing as usize];
-                if outline(drawing) { None } else { drawing_bbox(board, Some(footprint), drawing) }
-            }
-            ItemId::Track(index) => Some(track_bbox(board, &board.tracks[index as usize])),
-            ItemId::Drawing(index) => {
-                let drawing = &board.drawings[index as usize];
-                if outline(drawing) { None } else { drawing_bbox(board, None, drawing) }
-            }
-            _ => None,
+            _ => lone_box(board, item),
         }
     }
 

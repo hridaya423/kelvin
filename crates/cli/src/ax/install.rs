@@ -6,11 +6,16 @@ use serde_json::{Value, json};
 
 pub fn install(client: &str, exe: &str, skill: &str, force: bool) -> Result<Vec<String>, AxError> {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).ok_or_else(|| AxError::new(Fault::Refused, None, "HOME is not set", "set HOME and run again"))?;
+    install_in(&home, client, exe, skill, force)
+}
+
+fn install_in(home: &Path, client: &str, exe: &str, skill: &str, force: bool) -> Result<Vec<String>, AxError> {
     match client {
-        "claude-code" => with_skill(&home.join(".claude/skills/kelvin/SKILL.md"), skill, force, &["claude", "mcp", "add", "--scope", "user", "kelvin", "--", exe, "mcp"]),
-        "codex" => with_skill(&home.join(".agents/skills/kelvin/SKILL.md"), skill, force, &["codex", "mcp", "add", "kelvin", "--", exe, "mcp"]),
-        "cursor" => Ok(vec![cursor(&home.join(".cursor/mcp.json"), exe)?]),
-        other => Err(AxError::argument("--install", format!("no client is named {other}"), "pass claude-code, codex or cursor")),
+        "claude-code" => with_skill(&home.join(".claude/skills/kelvin/SKILL.md"), skill, force, || register(&["claude", "mcp", "add", "--scope", "user", "kelvin", "--", exe, "mcp"])),
+        "codex" => with_skill(&home.join(".agents/skills/kelvin/SKILL.md"), skill, force, || register(&["codex", "mcp", "add", "kelvin", "--", exe, "mcp"])),
+        "droid" => with_skill(&home.join(".factory/skills/kelvin/SKILL.md"), skill, force, || mcp_json(&home.join(".factory/mcp.json"), exe)),
+        "cursor" => Ok(vec![mcp_json(&home.join(".cursor/mcp.json"), exe)?]),
+        other => Err(AxError::argument("--install", format!("no client is named {other}"), "pass claude-code, codex, droid or cursor")),
     }
 }
 
@@ -20,7 +25,7 @@ enum Skill {
     Theirs(String),
 }
 
-fn with_skill(path: &Path, skill: &str, force: bool, command: &[&str]) -> Result<Vec<String>, AxError> {
+fn with_skill(path: &Path, skill: &str, force: bool, register: impl FnOnce() -> Result<String, AxError>) -> Result<Vec<String>, AxError> {
     let held = match std::fs::read_to_string(path) {
         Ok(text) if text == skill => Skill::Current,
         Ok(text) => Skill::Theirs(text),
@@ -35,7 +40,7 @@ fn with_skill(path: &Path, skill: &str, force: bool, command: &[&str]) -> Result
             "keep it, or run again with --force to replace it (the old file is kept beside it as SKILL.md.bak)",
         ));
     }
-    let registered = register(command)?;
+    let registered = register()?;
     let wrote = write_skill(path, skill, held).map_err(|error| AxError::new(Fault::Refused, Some(&path.to_string_lossy()), format!("kelvin is registered ({registered}), but the skill was not written: {}", error.cause), error.hint))?;
     Ok(vec![registered, wrote])
 }
@@ -138,7 +143,7 @@ fn register(command: &[&str]) -> Result<String, AxError> {
     }
 }
 
-fn cursor(path: &Path, exe: &str) -> Result<String, AxError> {
+fn mcp_json(path: &Path, exe: &str) -> Result<String, AxError> {
     let failed = |cause: String| AxError::new(Fault::Refused, Some(&path.to_string_lossy()), format!("{cause}; nothing was written"), "fix or move the file, then run again");
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
@@ -325,25 +330,25 @@ mod tests {
         let path = scratch("cursor").join("mcp.json");
         let before = "{\n  \"zzTop\": 1,\n  \"mcpServers\": {\n    \"zeta\": { \"env\": { \"B\": \"1\", \"A\": \"2\" } },\n    \"kelvin\": { \"command\": \"/old/kelvin\", \"args\": [\"serve\"], \"env\": { \"KICAD_CLI\": \"/x/kicad-cli\" } }\n  },\n  \"big\": 12345678901234567890,\n  \"aFirst\": true\n}\n";
         std::fs::write(&path, before).unwrap();
-        assert_eq!(cursor(&path, "/new/kelvin").unwrap(), format!("updated {}, the old one is {}", path.display(), path.with_extension("json.bak").display()));
+        assert_eq!(mcp_json(&path, "/new/kelvin").unwrap(), format!("updated {}, the old one is {}", path.display(), path.with_extension("json.bak").display()));
         assert_eq!(std::fs::read_to_string(path.with_extension("json.bak")).unwrap(), before);
         let after = std::fs::read_to_string(&path).unwrap();
         assert_eq!(after, before.replace("\"/old/kelvin\"", "\"/new/kelvin\"").replace("[\"serve\"]", "[\"mcp\"]"));
-        assert_eq!(cursor(&path, "/new/kelvin").unwrap(), format!("kept {}, already current", path.display()));
+        assert_eq!(mcp_json(&path, "/new/kelvin").unwrap(), format!("kept {}, already current", path.display()));
         let other = "{\n    \"mcpServers\": {\n        \"zeta\": {}\n    },\n    \"aFirst\": 1\n}";
         std::fs::write(&path, other).unwrap();
-        cursor(&path, "/k").unwrap();
+        mcp_json(&path, "/k").unwrap();
         let after = std::fs::read_to_string(&path).unwrap();
         assert_eq!(after, "{\n    \"mcpServers\": {\n        \"zeta\": {},\n        \"kelvin\": {\n          \"command\": \"/k\",\n          \"args\": [\"mcp\"]\n        }\n    },\n    \"aFirst\": 1\n}");
         let fresh = path.with_file_name("fresh.json");
-        cursor(&fresh, "/k").unwrap();
+        mcp_json(&fresh, "/k").unwrap();
         assert_eq!(std::fs::read_to_string(&fresh).unwrap(), "{\n  \"mcpServers\": {\n    \"kelvin\": {\n      \"command\": \"/k\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}\n");
         std::fs::write(&path, "{\"theme\": \"dark\"}").unwrap();
-        cursor(&path, "/k").unwrap();
+        mcp_json(&path, "/k").unwrap();
         let after: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(after, json!({ "theme": "dark", "mcpServers": { "kelvin": { "command": "/k", "args": ["mcp"] } } }));
         std::fs::write(&path, "// comment\n{}").unwrap();
-        assert!(cursor(&path, "/k").unwrap_err().cause.contains("nothing was written"));
+        assert!(mcp_json(&path, "/k").unwrap_err().cause.contains("nothing was written"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "// comment\n{}");
     }
 
@@ -353,10 +358,10 @@ mod tests {
         let path = dir.join("kelvin/SKILL.md");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "my own notes").unwrap();
-        let refused = with_skill(&path, "generated", false, &["kelvin-no-such-client"]).unwrap_err();
+        let refused = with_skill(&path, "generated", false, || register(&["kelvin-no-such-client"])).unwrap_err();
         assert!(refused.cause.contains("nothing was installed"), "{}", refused.cause);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "my own notes");
-        let unregistered = with_skill(&path, "generated", true, &["kelvin-no-such-client"]).unwrap_err();
+        let unregistered = with_skill(&path, "generated", true, || register(&["kelvin-no-such-client"])).unwrap_err();
         assert!(unregistered.cause.contains("could not run kelvin-no-such-client") && unregistered.cause.contains("nothing was installed"), "{}", unregistered.cause);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "my own notes");
         assert!(!path.with_extension("md.bak").exists());
@@ -384,7 +389,7 @@ mod tests {
         std::fs::write(&dotfiles, before).unwrap();
         std::fs::set_permissions(&dotfiles, std::fs::Permissions::from_mode(0o600)).unwrap();
         std::os::unix::fs::symlink("../dotfiles/mcp.json", &link).unwrap();
-        let told = cursor(&link, "/k").unwrap();
+        let told = mcp_json(&link, "/k").unwrap();
         assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "{told}");
         let after: Value = serde_json::from_str(&std::fs::read_to_string(&dotfiles).unwrap()).unwrap();
         assert_eq!(after["mcpServers"]["kelvin"], json!({ "command": "/k", "args": ["mcp"] }));
@@ -405,11 +410,30 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("dotfiles/SKILL.md")).unwrap(), "generated");
         std::fs::write(&dotfiles, before).unwrap();
         std::fs::set_permissions(&dotfiles, std::fs::Permissions::from_mode(0o400)).unwrap();
-        let refused = cursor(&link, "/k").unwrap_err();
+        let refused = mcp_json(&link, "/k").unwrap_err();
         assert!(refused.cause.contains("read-only"), "{}", refused.cause);
         assert_eq!((std::fs::read_to_string(&dotfiles).unwrap().as_str(), mode(&dotfiles)), (before, 0o400));
         assert!(!link.with_extension("json.bak2").exists());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn droid_gets_its_config_file_and_its_skill_and_a_path_with_spaces_stays_one_command() {
+        let home = scratch("droid");
+        let exe = "C:\\Program Files\\Kelvin\\kelvin.exe";
+        let done = install_in(&home, "droid", exe, "generated", false).unwrap();
+        let (config, skill) = (home.join(".factory/mcp.json"), home.join(".factory/skills/kelvin/SKILL.md"));
+        assert_eq!(done, [format!("wrote {}", config.display()), format!("wrote {}", skill.display())]);
+        let written: Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+        assert_eq!(written, json!({ "mcpServers": { "kelvin": { "command": exe, "args": ["mcp"] } } }));
+        assert_eq!(std::fs::read_to_string(&skill).unwrap(), "generated");
+        std::fs::write(&skill, "my own notes").unwrap();
+        std::fs::remove_file(&config).unwrap();
+        let refused = install_in(&home, "droid", exe, "generated", false).unwrap_err();
+        assert!(refused.cause.contains("nothing was installed") && !config.exists(), "{}", refused.cause);
+        let unknown = install_in(&home, "droids", exe, "generated", false).unwrap_err();
+        assert_eq!(unknown.hint, "pass claude-code, codex, droid or cursor");
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

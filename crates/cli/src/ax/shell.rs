@@ -319,7 +319,7 @@ struct Row {
 fn rows() -> Vec<Row> {
     let mut rows = vec![Row { command: "kelvin ax".to_owned(), what: "the state of the project in this folder" }];
     rows.extend(COMMANDS.iter().map(|command| Row { command: format!("kelvin ax {}{}", command.name, operand_help(command.operand)), what: command.what }));
-    rows.push(Row { command: "kelvin ax setup --print".to_owned(), what: "a SKILL.md and the MCP registration for Claude Code, Codex and Cursor" });
+    rows.push(Row { command: "kelvin ax setup --print".to_owned(), what: "a SKILL.md and the MCP registration for Claude Code, Codex, Droid and Cursor" });
     rows
 }
 
@@ -408,7 +408,7 @@ fn setup(argv: &[String]) -> i32 {
             }
         },
         _ => {
-            say!("error: setup takes --print or --install claude-code|codex|cursor [--force]\nusage: kelvin ax setup --print\n       kelvin ax setup --install claude-code|codex|cursor [--force]\n--force replaces a SKILL.md that differs from kelvin's and keeps the old one as SKILL.md.bak");
+            say!("error: setup takes --print or --install claude-code|codex|droid|cursor [--force]\nusage: kelvin ax setup --print\n       kelvin ax setup --install claude-code|codex|droid|cursor [--force]\n--force replaces a SKILL.md that differs from kelvin's and keeps the old one as SKILL.md.bak");
             2
         }
     }
@@ -416,7 +416,7 @@ fn setup(argv: &[String]) -> i32 {
 
 fn registration(exe: &str) -> String {
     format!(
-        "Claude Code (skill in ~/.claude/skills/kelvin/SKILL.md):\n  claude mcp add --scope user kelvin -- {exe} mcp\n\nCodex (skill in ~/.agents/skills/kelvin/SKILL.md):\n  codex mcp add kelvin -- {exe} mcp\n\nCursor (~/.cursor/mcp.json):\n  {}\n",
+        "Claude Code (skill in ~/.claude/skills/kelvin/SKILL.md):\n  claude mcp add --scope user kelvin -- {exe} mcp\n\nCodex (skill in ~/.agents/skills/kelvin/SKILL.md):\n  codex mcp add kelvin -- {exe} mcp\n\nDroid (~/.factory/mcp.json, skill in ~/.factory/skills/kelvin/SKILL.md) and Cursor (~/.cursor/mcp.json):\n  {}\n",
         json!({ "mcpServers": { "kelvin": { "command": exe, "args": ["mcp"] } } })
     )
 }

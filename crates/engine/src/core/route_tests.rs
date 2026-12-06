@@ -1147,7 +1147,7 @@ fn interactive_routes_share_one_routing_world_after_a_commit_and_route_as_a_fres
 }
 
 #[test]
-fn the_autorouter_completes_crossing_connections_with_vias_in_one_undo_step_and_the_same_way_every_time() {
+fn the_autorouter_completes_connections_in_one_undo_step_and_the_same_way_every_time() {
     let run = || {
         let mut engine = crossing_board("route-autorouter");
         let applied = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
@@ -1158,9 +1158,8 @@ fn the_autorouter_completes_crossing_connections_with_vias_in_one_undo_step_and_
     assert_eq!(output["connections"], 3, "{output}");
     assert_eq!(output["routed"], 3, "{output}");
     assert!(output["failed"].as_array().unwrap().is_empty(), "{output}");
-    assert!(output["vias"].as_u64().unwrap() >= 2, "{output}");
-    let (segments, vias) = tracks(&engine);
-    assert!(segments >= 3 && vias >= 2, "{segments} segments, {vias} vias");
+    let (segments, _) = tracks(&engine);
+    assert!(segments >= 3);
     let again = run().0;
     assert_eq!(track_snapshot(&engine), track_snapshot(&again));
     engine.undo().unwrap();
@@ -1174,4 +1173,13 @@ fn the_autorouter_keeps_to_the_nets_it_is_given_and_refuses_an_unknown_net() {
     assert_eq!(applied.output[0]["connections"], 1);
     assert!(track_snapshot(&engine).iter().all(|(net, ..)| engine.design().pcb().nets[*net as usize] == "NC"));
     assert!(engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["NOPE"] }))]).is_err());
+}
+
+#[test]
+fn the_autorouter_changes_layers_with_a_via_when_the_ends_share_no_layer() {
+    let mut engine = board("route-autorouter-via", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), SMD_BACK)));
+    let applied = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
+    assert_eq!(applied.output[0]["routed"], 1, "{}", applied.output[0]);
+    assert!(applied.output[0]["vias"].as_u64().unwrap() >= 1);
+    assert!(tracks(&engine).1 >= 1);
 }

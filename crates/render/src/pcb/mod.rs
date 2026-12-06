@@ -307,14 +307,16 @@ impl BoardScene {
         let items = board_items(board);
         kelvin_engine::trace::mark("scene: items listed");
         let runs = bs.paint_runs(board, inputs, &items);
-        kelvin_engine::trace::mark(&format!(
-            "scene: painted ({} of {} shapes hidden at this scale; earcut: {} calls, {} points, {:.0} ms of thread time)",
-            crate::encode::PRIMS_HIDDEN.load(std::sync::atomic::Ordering::Relaxed),
-            crate::encode::PRIMS_ALL.load(std::sync::atomic::Ordering::Relaxed),
-            crate::encode::EARCUT_CALLS.load(std::sync::atomic::Ordering::Relaxed),
-            crate::encode::EARCUT_POINTS.load(std::sync::atomic::Ordering::Relaxed),
-            crate::encode::EARCUT_NS.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1e6
-        ));
+        if kelvin_engine::trace::enabled() {
+            kelvin_engine::trace::mark(&format!(
+                "scene: painted ({} of {} shapes hidden at this scale; earcut: {} calls, {} points, {:.0} ms of thread time)",
+                crate::encode::PRIMS_HIDDEN.load(std::sync::atomic::Ordering::Relaxed),
+                crate::encode::PRIMS_ALL.load(std::sync::atomic::Ordering::Relaxed),
+                crate::encode::EARCUT_CALLS.load(std::sync::atomic::Ordering::Relaxed),
+                crate::encode::EARCUT_POINTS.load(std::sync::atomic::Ordering::Relaxed),
+                crate::encode::EARCUT_NS.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1e6
+            ));
+        }
         bs.commit_all(&items, &runs);
         kelvin_engine::trace::mark("scene: committed");
         bs.restyle();

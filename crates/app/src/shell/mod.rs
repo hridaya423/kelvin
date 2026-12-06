@@ -985,6 +985,7 @@ impl State {
     }
 
     pub(crate) fn install(&mut self, mut opened: Opened) {
+        kelvin_engine::trace::mark("install: start");
         self.agents_forget_project();
         self.finish_saving();
         self.rebuilding = None;
@@ -1046,6 +1047,7 @@ impl State {
         crate::dialogs::pcb::migrate_3d_models::after_load(self);
         self.start_first_save_backup();
         workspace::sync::baseline(self);
+        kelvin_engine::trace::mark("install: done");
     }
 
     pub fn reopen(&mut self) {

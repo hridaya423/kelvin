@@ -7,7 +7,11 @@ use super::super::State;
 use crate::shell::open;
 
 fn opened(name: &str) -> (State, PathBuf) {
-    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer");
+    opened_demo(name, "pic_programmer", "pic_programmer.kicad_pro")
+}
+
+fn opened_demo(name: &str, demo: &str, project: &str) -> (State, PathBuf) {
+    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos").join(demo);
     let dir = std::env::temp_dir().join(format!("kelvin-attach-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -15,7 +19,7 @@ fn opened(name: &str) -> (State, PathBuf) {
         std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }
     let mut s = State::blank();
-    s.install(open::open(&dir.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    s.install(open::open(&dir.join(project), s.look(), None).unwrap());
     s.agents.sessions.push((1, "Probe".into(), 0.0));
     (s, dir)
 }
@@ -99,7 +103,7 @@ fn an_attached_call_writes_outside_the_design_only_alone_and_inside_the_project(
 
 #[test]
 fn an_attached_query_runs_no_simulator() {
-    let (mut s, dir) = opened("sim");
+    let (mut s, dir) = opened_demo("sim", "simulation/rectifier", "rectifier.kicad_pro");
     let made = |name: &str| dir.join(name);
     let at = |name: &str| made(name).display().to_string();
     let shell = |what: String| format!(".tran 1u 1m\n.control\n{what}\n.endc");
@@ -115,10 +119,19 @@ fn an_attached_query_runs_no_simulator() {
         assert!(said.contains("the simulator runs commands and loads libraries"), "{tool}: {said}");
     }
     assert!(!made("made-a").exists() && !made("shell-ran.txt").exists());
-    for (name, args) in [("lib_pin.parse_table", json!({ "library": "4xxx", "symbol": "4001", "path": at("marker.dll") })), ("footprint.auto_associate", json!({ "equivalence_files": [at("marker.dll")] }))] {
+}
+
+#[test]
+fn an_attached_query_reads_no_file_it_is_given() {
+    let (mut s, dir) = opened("reads");
+    let secret = dir.with_file_name(format!("kelvin-attach-reads-secret-{}.equ", std::process::id()));
+    std::fs::write(&secret, "'1N4004' 'SECRETLIB:SECRET_VALUE'\n").unwrap();
+    let at = secret.display().to_string();
+    for (name, args) in [("footprint.auto_associate", json!({ "equivalence_files": [at] })), ("lib_pin.parse_table", json!({ "library": "4xxx", "symbol": "4001", "path": at }))] {
         let said = ask(&mut s, "query", json!({ "name": name, "args": args }));
-        assert!(said.contains("reads no files through a query"), "{name}: {said}");
+        assert!(said.contains("reads no files through a query") && !said.contains("SECRET_VALUE"), "{name}: {said}");
     }
+    std::fs::remove_file(secret).unwrap();
 }
 
 #[test]

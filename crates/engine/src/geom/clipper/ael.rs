@@ -5,11 +5,97 @@ use super::core::{FillRule, Path64, Point64, Rect64, cross_product_sign, is_coll
 use super::engine::*;
 
 impl Clipper64<'_> {
+    #[inline]
+    pub(super) fn edge_x(&self, e: u32, y: i64) -> i64 {
+        let a = &self.ae[e as usize];
+        if a.top.y == a.bot.y { a.curr_x } else { top_x(a, y) }
+    }
+
+    #[inline]
+    pub(super) fn schedule_pair(&mut self, e1: u32, e2: u32, y_now: i64) {
+        let a1 = &self.ae[e1 as usize];
+        let a2 = &self.ae[e2 as usize];
+        if a1.top.y == a1.bot.y || a2.top.y == a2.bot.y {
+            return;
+        }
+        if a1.bot.x.max(a1.top.x) <= a2.bot.x.min(a2.top.x) {
+            return;
+        }
+        let y_lo = a1.top.y.max(a2.top.y);
+        if y_lo >= y_now {
+            return;
+        }
+        if a1.bot.x == a2.bot.x && a1.bot.y == a2.bot.y && a1.dx >= a2.dx {
+            if top_x(a1, y_lo) <= top_x(a2, y_lo) {
+                return;
+            }
+            self.cross_heap.push(CrossEvent { y_wake: y_lo, e1, e2, gen1: a1.epoch, gen2: a2.epoch }, |ev| ev.y_wake);
+            return;
+        }
+        let f1_now = a1.bot.x as f64 + a1.dx * (y_now - a1.bot.y) as f64;
+        let f2_now = a2.bot.x as f64 + a2.dx * (y_now - a2.bot.y) as f64;
+        let f1_lo = a1.bot.x as f64 + a1.dx * (y_lo - a1.bot.y) as f64;
+        let f2_lo = a2.bot.x as f64 + a2.dx * (y_lo - a2.bot.y) as f64;
+        let g_now = f1_now - f2_now;
+        let g_lo = f1_lo - f2_lo;
+        let scale = (f1_now.abs() + f2_now.abs()).max(f1_lo.abs() + f2_lo.abs());
+        let eps = 1e-6 + 1e-11 * scale;
+
+        if g_now < -eps && g_lo < -eps {
+            if g_lo < -1.5 || top_x(a1, y_lo) <= top_x(a2, y_lo) {
+                return;
+            }
+            self.cross_heap.push(CrossEvent { y_wake: y_lo, e1, e2, gen1: a1.epoch, gen2: a2.epoch }, |ev| ev.y_wake);
+            return;
+        }
+
+        let ddx = a1.dx - a2.dx;
+        if g_now <= eps && ddx >= 0.0 {
+            if ddx > 0.0 {
+                let y_m1 = y_now - 1;
+                if g_now - ddx < -eps && g_lo < -eps {
+                    if (g_lo < -1.5 || top_x(a1, y_lo) <= top_x(a2, y_lo)) && top_x(a1, y_m1) <= top_x(a2, y_m1) {
+                        return;
+                    }
+                }
+                if top_x(a1, y_m1) <= top_x(a2, y_m1) && g_now - ddx * 2.0 < -eps && g_lo < -1.5 {
+                }
+            } else if g_now < -eps {
+                if g_lo < -1.5 || top_x(a1, y_lo) <= top_x(a2, y_lo) {
+                    return;
+                }
+                self.cross_heap.push(CrossEvent { y_wake: y_lo, e1, e2, gen1: a1.epoch, gen2: a2.epoch }, |ev| ev.y_wake);
+                return;
+            } else if a1.dx == a2.dx && a1.bot == a2.bot && a1.top == a2.top {
+                return;
+            }
+        }
+
+        let y_wake = if g_now >= -eps {
+            y_now - 1
+        } else if ddx < 0.0 {
+            let dy = (-eps - g_now) / ddx;
+            let y_est = (y_now as f64 + dy).ceil() as i64;
+            y_est.clamp(y_lo, y_now - 1)
+        } else {
+            y_lo
+        };
+        self.cross_heap.push(CrossEvent { y_wake, e1, e2, gen1: a1.epoch, gen2: a2.epoch }, |ev| ev.y_wake);
+    }
+
+    #[inline]
+    pub(super) fn push_top_event(&mut self, e: u32) {
+        let a = &self.ae[e as usize];
+        self.top_heap.push(TopEvent { top_y: a.top.y, edge: e }, |ev| ev.top_y);
+    }
+
     pub(super) fn is_valid_ael_order(&self, resident: u32, newcomer: u32) -> bool {
         let r = &self.ae[resident as usize];
         let n = &self.ae[newcomer as usize];
-        if n.curr_x != r.curr_x {
-            return n.curr_x > r.curr_x;
+        let rx = if r.top.y == r.bot.y { r.curr_x } else { top_x(r, self.curr_y) };
+        let nx = if n.top.y == n.bot.y { n.curr_x } else { top_x(n, self.curr_y) };
+        if nx != rx {
+            return nx > rx;
         }
 
         let i = cross_product_sign(r.top, n.bot, n.top);
@@ -42,21 +128,156 @@ impl Clipper64<'_> {
         }
     }
 
+    pub(super) fn insert_left_and_right_edges(&mut self, lb: u32, rb: u32) {
+        let nx = self.edge_x(lb, self.curr_y);
+        let y = self.curr_y;
+        let pred_lt = if self.non_monotone { None } else { self.ael_blocks.find_last_lt(nx, |r| {
+            let ra = &self.ae[r as usize];
+            if ra.top.y == ra.bot.y { ra.curr_x } else { top_x(ra, y) }
+        }) };
+        match pred_lt {
+            None => match self.actives {
+                None => {
+                    self.ae[lb as usize].prev_in_ael = None;
+                    self.ae[lb as usize].next_in_ael = Some(rb);
+                    self.ae[rb as usize].prev_in_ael = Some(lb);
+                    self.ae[rb as usize].next_in_ael = None;
+                    self.actives = Some(lb);
+                    self.ael_blocks.insert_pair_front(lb, rb);
+                    self.schedule_pair(lb, rb, y);
+                }
+                Some(a) if !self.is_valid_ael_order(a, lb) => {
+                    self.ae[lb as usize].prev_in_ael = None;
+                    self.ae[lb as usize].next_in_ael = Some(rb);
+                    self.ae[rb as usize].prev_in_ael = Some(lb);
+                    self.ae[rb as usize].next_in_ael = Some(a);
+                    self.ae[a as usize].prev_in_ael = Some(rb);
+                    self.actives = Some(lb);
+                    self.ael_blocks.insert_pair_front(lb, rb);
+                    self.schedule_pair(lb, rb, y);
+                    self.schedule_pair(rb, a, y);
+                }
+                Some(a) => {
+                    let mut e2 = a;
+                    while let Some(n) = self.ae[e2 as usize].next_in_ael {
+                        if self.is_valid_ael_order(n, lb) {
+                            e2 = n;
+                        } else {
+                            break;
+                        }
+                    }
+                    if self.ae[e2 as usize].join_with == JoinWith::Right {
+                        self.non_monotone = true;
+                        match self.ae[e2 as usize].next_in_ael {
+                            Some(n) => e2 = n,
+                            None => return,
+                        }
+                    }
+                    let n = self.ae[e2 as usize].next_in_ael;
+                    self.ae[lb as usize].prev_in_ael = Some(e2);
+                    self.ae[e2 as usize].next_in_ael = Some(lb);
+                    self.ae[lb as usize].next_in_ael = Some(rb);
+                    self.ae[rb as usize].prev_in_ael = Some(lb);
+                    self.ae[rb as usize].next_in_ael = n;
+                    if let Some(n) = n {
+                        self.ae[n as usize].prev_in_ael = Some(rb);
+                    }
+                    self.ael_blocks.insert_pair_after(e2, lb, rb);
+                    self.schedule_pair(e2, lb, y);
+                    self.schedule_pair(lb, rb, y);
+                    if let Some(n) = n {
+                        self.schedule_pair(rb, n, y);
+                    }
+                }
+            },
+            Some(mut e2) => {
+                while let Some(n) = self.ae[e2 as usize].next_in_ael {
+                    if self.is_valid_ael_order(n, lb) {
+                        e2 = n;
+                    } else {
+                        break;
+                    }
+                }
+                if self.ae[e2 as usize].join_with == JoinWith::Right {
+                    self.non_monotone = true;
+                    match self.ae[e2 as usize].next_in_ael {
+                        Some(n) => e2 = n,
+                        None => return,
+                    }
+                }
+                let n = self.ae[e2 as usize].next_in_ael;
+                self.ae[lb as usize].prev_in_ael = Some(e2);
+                self.ae[e2 as usize].next_in_ael = Some(lb);
+                self.ae[lb as usize].next_in_ael = Some(rb);
+                self.ae[rb as usize].prev_in_ael = Some(lb);
+                self.ae[rb as usize].next_in_ael = n;
+                if let Some(n) = n {
+                    self.ae[n as usize].prev_in_ael = Some(rb);
+                }
+                self.ael_blocks.insert_pair_after(e2, lb, rb);
+                self.schedule_pair(e2, lb, y);
+                self.schedule_pair(lb, rb, y);
+                if let Some(n) = n {
+                    self.schedule_pair(rb, n, y);
+                }
+            }
+        }
+    }
+
     pub(super) fn insert_left_edge(&mut self, e: u32) {
-        match self.actives {
-            None => {
-                self.ae[e as usize].prev_in_ael = None;
-                self.ae[e as usize].next_in_ael = None;
-                self.actives = Some(e);
-            }
-            Some(a) if !self.is_valid_ael_order(a, e) => {
-                self.ae[e as usize].prev_in_ael = None;
-                self.ae[e as usize].next_in_ael = Some(a);
-                self.ae[a as usize].prev_in_ael = Some(e);
-                self.actives = Some(e);
-            }
-            Some(a) => {
-                let mut e2 = a;
+        let nx = self.edge_x(e, self.curr_y);
+        let y = self.curr_y;
+        let pred_lt = if self.non_monotone { None } else { self.ael_blocks.find_last_lt(nx, |r| {
+            let ra = &self.ae[r as usize];
+            if ra.top.y == ra.bot.y { ra.curr_x } else { top_x(ra, y) }
+        }) };
+        match pred_lt {
+            None => match self.actives {
+                None => {
+                    self.ae[e as usize].prev_in_ael = None;
+                    self.ae[e as usize].next_in_ael = None;
+                    self.actives = Some(e);
+                    self.ael_blocks.insert_front(e);
+                }
+                Some(a) if !self.is_valid_ael_order(a, e) => {
+                    self.ae[e as usize].prev_in_ael = None;
+                    self.ae[e as usize].next_in_ael = Some(a);
+                    self.ae[a as usize].prev_in_ael = Some(e);
+                    self.actives = Some(e);
+                    self.ael_blocks.insert_front(e);
+                    self.schedule_pair(e, a, y);
+                }
+                Some(a) => {
+                    let mut e2 = a;
+                    while let Some(n) = self.ae[e2 as usize].next_in_ael {
+                        if self.is_valid_ael_order(n, e) {
+                            e2 = n;
+                        } else {
+                            break;
+                        }
+                    }
+                    if self.ae[e2 as usize].join_with == JoinWith::Right {
+                        self.non_monotone = true;
+                        match self.ae[e2 as usize].next_in_ael {
+                            Some(n) => e2 = n,
+                            None => return,
+                        }
+                    }
+                    let n = self.ae[e2 as usize].next_in_ael;
+                    self.ae[e as usize].next_in_ael = n;
+                    if let Some(n) = n {
+                        self.ae[n as usize].prev_in_ael = Some(e);
+                    }
+                    self.ae[e as usize].prev_in_ael = Some(e2);
+                    self.ae[e2 as usize].next_in_ael = Some(e);
+                    self.ael_blocks.insert_after(e2, e);
+                    self.schedule_pair(e2, e, y);
+                    if let Some(n) = n {
+                        self.schedule_pair(e, n, y);
+                    }
+                }
+            },
+            Some(mut e2) => {
                 while let Some(n) = self.ae[e2 as usize].next_in_ael {
                     if self.is_valid_ael_order(n, e) {
                         e2 = n;
@@ -65,6 +286,7 @@ impl Clipper64<'_> {
                     }
                 }
                 if self.ae[e2 as usize].join_with == JoinWith::Right {
+                    self.non_monotone = true;
                     match self.ae[e2 as usize].next_in_ael {
                         Some(n) => e2 = n,
                         None => return,
@@ -77,23 +299,20 @@ impl Clipper64<'_> {
                 }
                 self.ae[e as usize].prev_in_ael = Some(e2);
                 self.ae[e2 as usize].next_in_ael = Some(e);
+                self.ael_blocks.insert_after(e2, e);
+                self.schedule_pair(e2, e, y);
+                if let Some(n) = n {
+                    self.schedule_pair(e, n, y);
+                }
             }
         }
-    }
-
-    pub(super) fn insert_right_edge(&mut self, e: u32, e2: u32) {
-        let n = self.ae[e as usize].next_in_ael;
-        self.ae[e2 as usize].next_in_ael = n;
-        if let Some(n) = n {
-            self.ae[n as usize].prev_in_ael = Some(e2);
-        }
-        self.ae[e2 as usize].prev_in_ael = Some(e);
-        self.ae[e as usize].next_in_ael = Some(e2);
     }
 
     pub(super) fn new_active(&mut self, local_minima: u32, vertex_top: u32, wind_dx: i32) -> u32 {
         let bot = self.verts[self.locmins[local_minima as usize].vertex as usize].pt;
         let top = self.verts[vertex_top as usize].pt;
+        let epoch = self.next_gen;
+        self.next_gen = self.next_gen.wrapping_add(1);
         let active = Active {
             bot,
             top,
@@ -108,6 +327,7 @@ impl Clipper64<'_> {
             next_in_sel: None,
             vertex_top,
             local_min: local_minima,
+            epoch,
             is_left_bound: false,
             join_with: JoinWith::NoJoin,
         };
@@ -133,6 +353,19 @@ impl Clipper64<'_> {
     }
 
     pub(super) fn insert_local_minima_into_ael(&mut self, bot_y: i64) {
+        let has_minima = self.minima_list.get(self.current_locmin_iter).is_some_and(|&lm| self.verts[self.locmins[lm as usize].vertex as usize].pt.y == bot_y);
+        if has_minima {
+            let mut e = self.actives;
+            let mut last = i64::MIN;
+            let mut monotone = true;
+            while let Some(x) = e {
+                let v = self.edge_x(x, bot_y);
+                if v < last { monotone = false; break; }
+                last = v;
+                e = self.ae[x as usize].next_in_ael;
+            }
+            self.non_monotone = !monotone;
+        }
         while let Some(local_minima) = self.pop_local_minima(bot_y) {
             let vertex = self.locmins[local_minima as usize].vertex;
             let flags = self.verts[vertex as usize].flags;
@@ -171,7 +404,12 @@ impl Clipper64<'_> {
 
             let lb = left_bound.unwrap();
             self.ae[lb as usize].is_left_bound = true;
-            self.insert_left_edge(lb);
+            if let Some(rb) = right_bound {
+                self.ae[rb as usize].is_left_bound = false;
+                self.insert_left_and_right_edges(lb, rb);
+            } else {
+                self.insert_left_edge(lb);
+            }
 
             let contributing = if self.is_open(lb) {
                 self.set_wind_count_for_open_path_edge(lb);
@@ -182,10 +420,8 @@ impl Clipper64<'_> {
             };
 
             if let Some(rb) = right_bound {
-                self.ae[rb as usize].is_left_bound = false;
                 self.ae[rb as usize].wind_cnt = self.ae[lb as usize].wind_cnt;
                 self.ae[rb as usize].wind_cnt2 = self.ae[lb as usize].wind_cnt2;
-                self.insert_right_edge(lb, rb);
                 if contributing {
                     let bot = self.ae[lb as usize].bot;
                     self.add_local_min_poly(lb, rb, bot, true);
@@ -208,7 +444,7 @@ impl Clipper64<'_> {
                 } else {
                     let bot = self.ae[rb as usize].bot;
                     self.check_join_right(rb, bot, false);
-                    self.scanline_list.push(self.ae[rb as usize].top.y);
+                    self.push_top_event(rb);
                 }
             } else if contributing {
                 let bot = self.ae[lb as usize].bot;
@@ -218,7 +454,7 @@ impl Clipper64<'_> {
             if is_horizontal(&self.ae[lb as usize]) {
                 self.push_horz(lb);
             } else {
-                self.scanline_list.push(self.ae[lb as usize].top.y);
+                self.push_top_event(lb);
             }
         }
     }
@@ -479,6 +715,8 @@ impl Clipper64<'_> {
 
     pub(super) fn update_edge_into_ael(&mut self, e: u32) {
         let nv = self.next_vertex(e);
+        let epoch = self.next_gen;
+        self.next_gen = self.next_gen.wrapping_add(1);
         {
             let a = &mut self.ae[e as usize];
             a.bot = a.top;
@@ -490,6 +728,7 @@ impl Clipper64<'_> {
             a.top = top;
             a.curr_x = a.bot.x;
             a.dx = get_dx(a.bot, a.top);
+            a.epoch = epoch;
         }
 
         if is_joined(&self.ae[e as usize]) {
@@ -504,7 +743,14 @@ impl Clipper64<'_> {
             return;
         }
 
-        self.scanline_list.push(self.ae[e as usize].top.y);
+        self.push_top_event(e);
+        let y = self.curr_y;
+        if let Some(p) = self.ae[e as usize].prev_in_ael {
+            self.schedule_pair(p, e, y);
+        }
+        if let Some(n) = self.ae[e as usize].next_in_ael {
+            self.schedule_pair(e, n, y);
+        }
         let bot = self.ae[e as usize].bot;
         self.check_join_left(e, bot, false);
         self.check_join_right(e, bot, true);
@@ -794,6 +1040,12 @@ impl Clipper64<'_> {
         }
         self.ae[e as usize].prev_in_ael = None;
         self.ae[e as usize].next_in_ael = None;
+        self.ae[e as usize].epoch = 0;
+        self.ael_blocks.remove(e);
+        if let (Some(p), Some(n)) = (prev, next) {
+            let y = self.curr_y;
+            self.schedule_pair(p, n, y);
+        }
         self.ae_free.push(e);
     }
 
@@ -808,7 +1060,7 @@ impl Clipper64<'_> {
             a.curr_x = top_x(a, top_y);
             sorted &= a.curr_x >= last_x;
             last_x = a.curr_x;
-            self.sel_order.push(SelEntry { x: a.curr_x, edge: x, at_top: a.top.y == top_y });
+            self.sel_order.push(SelEntry { x: a.curr_x, edge: x });
             e = a.next_in_ael;
         }
         sorted

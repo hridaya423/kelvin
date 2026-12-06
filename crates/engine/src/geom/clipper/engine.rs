@@ -82,6 +82,49 @@ pub(super) struct OutRec {
     pub pip_index: Option<StripeIndex>,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) struct CrossEvent {
+    pub y_wake: i64,
+    pub e1: u32,
+    pub e2: u32,
+    pub gen1: u32,
+    pub gen2: u32,
+}
+
+impl Ord for CrossEvent {
+    #[inline]
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.y_wake.cmp(&other.y_wake)
+    }
+}
+
+impl PartialOrd for CrossEvent {
+    #[inline]
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) struct TopEvent {
+    pub top_y: i64,
+    pub edge: u32,
+}
+
+impl Ord for TopEvent {
+    #[inline]
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.top_y.cmp(&other.top_y)
+    }
+}
+
+impl PartialOrd for TopEvent {
+    #[inline]
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 pub(super) struct Active {
     pub bot: Point64,
     pub top: Point64,
@@ -96,6 +139,7 @@ pub(super) struct Active {
     pub next_in_sel: Option<u32>,
     pub vertex_top: u32,
     pub local_min: u32,
+    pub epoch: u32,
     pub is_left_bound: bool,
     pub join_with: JoinWith,
 }
@@ -111,7 +155,6 @@ pub(super) struct IntersectNode {
 pub(super) struct SelEntry {
     pub x: i64,
     pub edge: u32,
-    pub at_top: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -132,10 +175,19 @@ pub struct Clipper64<'a> {
     pub(super) fillrule: FillRule,
     pub(super) fillpos: FillRule,
     pub(super) bot_y: i64,
+    pub(super) curr_y: i64,
+    pub(super) non_monotone: bool,
+    pub(super) next_gen: u32,
     pub(super) minima_list_sorted: bool,
     pub(super) using_polytree: bool,
     pub(super) actives: Option<u32>,
     pub(super) sel: Option<u32>,
+    pub(super) ael_blocks: super::ael_blocks::AelBlocks,
+    pub(super) cross_heap: super::heap4::MaxHeap4<CrossEvent>,
+    pub(super) top_heap: super::heap4::MaxHeap4<TopEvent>,
+    pub(super) dirty_pairs: Vec<(u32, u32)>,
+    pub(super) dirty_clusters: Vec<(usize, usize, u32, u32, i64, i64)>,
+    pub(super) cluster_stack: Vec<(usize, usize, u32, u32, i64, i64)>,
     pub(super) verts: Vec<Vertex>,
     pub(super) locmins: Vec<LocalMinima>,
     pub(super) minima_list: Vec<u32>,
@@ -228,10 +280,19 @@ impl<'a> Clipper64<'a> {
             fillrule: FillRule::EvenOdd,
             fillpos: FillRule::Positive,
             bot_y: 0,
+            curr_y: 0,
+            non_monotone: false,
+            next_gen: 1,
             minima_list_sorted: false,
             using_polytree: false,
             actives: None,
             sel: None,
+            ael_blocks: super::ael_blocks::AelBlocks::default(),
+            cross_heap: super::heap4::MaxHeap4::default(),
+            top_heap: super::heap4::MaxHeap4::default(),
+            dirty_pairs: Vec::new(),
+            dirty_clusters: Vec::new(),
+            cluster_stack: Vec::new(),
             verts: Vec::new(),
             locmins: Vec::new(),
             minima_list: Vec::new(),
@@ -327,6 +388,13 @@ impl<'a> Clipper64<'a> {
         self.actives = None;
         self.ae.clear();
         self.ae_free.clear();
+        self.ael_blocks.clear();
+        self.cross_heap.clear();
+        self.top_heap.clear();
+        self.dirty_pairs.clear();
+        self.dirty_clusters.clear();
+        self.cluster_stack.clear();
+        self.next_gen = 1;
         self.scanline_list.clear();
         self.minima_ys.clear();
         self.intersect_nodes.clear();
@@ -367,6 +435,13 @@ impl<'a> Clipper64<'a> {
         self.current_locmin_iter = 0;
         self.actives = None;
         self.sel = None;
+        self.ael_blocks.clear();
+        self.cross_heap.clear();
+        self.top_heap.clear();
+        self.dirty_pairs.clear();
+        self.dirty_clusters.clear();
+        self.cluster_stack.clear();
+        self.next_gen = 1;
         self.succeeded = true;
     }
 

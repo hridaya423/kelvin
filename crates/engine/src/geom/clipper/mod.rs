@@ -2,9 +2,11 @@
 // Clipper2 is copyright Angus Johnson 2010-2025 and is under the Boost Software License 1.0 (https://www.boost.org/LICENSE_1_0.txt).
 
 mod ael;
+mod ael_blocks;
 mod build;
 pub mod core;
 mod engine;
+mod heap4;
 mod horz_index;
 mod minkowski;
 mod msvc_sort;

@@ -305,9 +305,13 @@ impl BoardScene {
         bs.scene.lod_scale = view_scale(pixels_per_nm) as f32;
         bs.scene.faint_alpha = bs.settings.faint_text_alpha as f32;
         let items = board_items(board);
+        kelvin_engine::trace::mark("scene: items listed");
         let runs = bs.paint_runs(board, inputs, &items);
+        kelvin_engine::trace::mark("scene: painted");
         bs.commit_all(&items, &runs);
+        kelvin_engine::trace::mark("scene: committed");
         bs.restyle();
+        kelvin_engine::trace::mark("scene: restyled");
         bs
     }
 
@@ -497,7 +501,18 @@ impl BoardScene {
                 })
                 .collect::<Vec<Painted>>()
         };
-        let (zones, rest) = rayon::join(|| paint(&zones), || paint(&rest));
+        let (zones, rest) = rayon::join(
+            || {
+                let done = paint(&zones);
+                kelvin_engine::trace::mark("scene: zones painted");
+                done
+            },
+            || {
+                let done = paint(&rest);
+                kelvin_engine::trace::mark("scene: rest painted");
+                done
+            },
+        );
         let (mut zones, mut rest) = (zones.into_iter(), rest.into_iter());
         runs.iter().map(|run| if is_zone(&run[0]) { zones.next() } else { rest.next() }.expect("one painted run for each run")).collect()
     }

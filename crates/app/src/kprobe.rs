@@ -310,8 +310,34 @@ fn report() -> String {
     gpu_text(&mut out);
     stacks_text("S", &rest, &mut out);
     stacks_text("P", &peak_census, &mut out);
+    compact_text(&mut out);
     out
 }
+
+#[cfg(windows)]
+fn compact_text(out: &mut String) {
+    use windows_sys::Win32::System::Memory::{GetProcessHeaps, HEAP_SUMMARY, HeapCompact, HeapSummary};
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let mut heaps = [std::ptr::null_mut(); 64];
+    let count = (unsafe { GetProcessHeaps(heaps.len() as u32, heaps.as_mut_ptr()) } as usize).min(64);
+    let largest: usize = heaps.iter().take(count).map(|&heap| unsafe { HeapCompact(heap, 0) }).max().unwrap_or(0);
+    let mut counters: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
+    counters.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+    if unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), (&mut counters as *mut PROCESS_MEMORY_COUNTERS_EX).cast(), counters.cb) } != 0 {
+        let _ = writeln!(out, "W2\tafter_heap_compact_working_set\t{}\tprivate\t{}\tlargest_free_block\t{largest}", counters.WorkingSetSize, counters.PrivateUsage);
+    }
+    for &heap in heaps.iter().take(count) {
+        let mut summary: HEAP_SUMMARY = unsafe { std::mem::zeroed() };
+        summary.cb = std::mem::size_of::<HEAP_SUMMARY>() as u32;
+        if unsafe { HeapSummary(heap, 0, &mut summary) } != 0 && summary.cbCommitted > 1 << 20 {
+            let _ = writeln!(out, "Y2\tallocated\t{}\tcommitted\t{}", summary.cbAllocated, summary.cbCommitted);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn compact_text(_out: &mut String) {}
 
 fn gpu_text(out: &mut String) {
     let Some(device) = DEVICE.get() else { return };

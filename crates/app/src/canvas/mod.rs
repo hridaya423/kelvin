@@ -58,6 +58,7 @@ impl GpuParts {
     }
 
     pub fn uploaded(&self, mut renderer: Renderer, scene: &mut Scene) -> Prepared {
+        renderer.stager(&self.device, &self.queue).stage_whole(scene);
         renderer.sync(&self.device, &self.queue, scene);
         Prepared { key: self.key, renderer }
     }

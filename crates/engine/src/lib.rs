@@ -50,6 +50,7 @@ pub mod sim;
 pub mod specctra;
 pub mod text_eval;
 pub mod threads;
+pub mod trace;
 pub mod update_check;
 pub mod validators;
 pub mod vcs;

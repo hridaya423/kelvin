@@ -10,6 +10,7 @@ use crate::run::Outcome;
 const RESULT_LIMIT: usize = 24_000;
 pub const REPLY_RESULT_BYTES: usize = 3_000;
 const LONGEST_TEXT: usize = 160;
+const MARKER_ROOM: usize = 32;
 const TOO_LARGE: &str = "the result is too large to show; filter, slice or count it in the script and return less";
 
 struct Measured {
@@ -45,25 +46,98 @@ fn fits(value: &Value, limit: usize) -> bool {
     serde_json::to_writer(Measured { head: Vec::new(), keep: 0, bytes: 0, limit }, value).is_ok()
 }
 
-fn cut(value: &Value, keep: usize) -> Value {
+enum Step {
+    Index(usize),
+    Key(String),
+}
+
+struct Biggest {
+    size: usize,
+    path: Vec<Step>,
+}
+
+fn cuttable(value: &Value) -> bool {
     match value {
-        Value::Array(items) if items.len() <= 4 && items.iter().all(Value::is_number) => value.clone(),
-        Value::Array(items) if items.len() > keep => {
-            let mut kept: Vec<Value> = items[..keep].iter().map(|item| cut(item, keep)).collect();
-            kept.push(json!(format!("+{} more of {}", items.len() - keep, items.len())));
-            Value::Array(kept)
+        Value::Array(items) => items.len() >= 4 && !(items.len() <= 4 && items.iter().all(Value::is_number)),
+        Value::String(text) => text.len() > LONGEST_TEXT + MARKER_ROOM,
+        _ => false,
+    }
+}
+
+fn weigh(value: &Value, path: &mut Vec<Step>, best: &mut Option<Biggest>) -> usize {
+    let size = match value {
+        Value::Array(items) => {
+            let mut sum = 1 + items.len();
+            for (index, item) in items.iter().enumerate() {
+                path.push(Step::Index(index));
+                sum += weigh(item, path, best);
+                path.pop();
+            }
+            sum
         }
-        Value::Array(items) => Value::Array(items.iter().map(|item| cut(item, keep)).collect()),
-        Value::Object(fields) => Value::Object(fields.iter().map(|(key, field)| (key.clone(), cut(field, keep))).collect()),
-        Value::String(text) if text.len() > LONGEST_TEXT => {
-            let mut end = LONGEST_TEXT;
+        Value::Object(fields) => {
+            let mut sum = 1 + fields.len();
+            for (key, field) in fields {
+                path.push(Step::Key(key.clone()));
+                sum += key.len() + 3 + weigh(field, path, best);
+                path.pop();
+            }
+            sum
+        }
+        Value::String(text) => text.len() + 2,
+        other => other.to_string().len(),
+    };
+    if cuttable(value) && best.as_ref().is_none_or(|held| size > held.size) {
+        let path = path.iter().map(|step| match step {
+            Step::Index(index) => Step::Index(*index),
+            Step::Key(key) => Step::Key(key.clone()),
+        });
+        *best = Some(Biggest { size, path: path.collect() });
+    }
+    size
+}
+
+fn shorten(value: &mut Value) {
+    match value {
+        Value::Array(items) => {
+            let earlier = items.last().and_then(Value::as_str).and_then(|text| text.strip_prefix('+')?.split_once(" more of ")).and_then(|(dropped, total)| Some((dropped.parse::<usize>().ok()?, total.parse::<usize>().ok()?))).filter(|&(dropped, total)| dropped.checked_add(items.len() - 1) == Some(total));
+            if earlier.is_some() {
+                items.pop();
+            }
+            let total = earlier.map_or(items.len(), |(_, total)| total);
+            let keep = (items.len() / 2).max(2);
+            items.truncate(keep);
+            items.push(json!(format!("+{} more of {total}", total - keep)));
+        }
+        Value::String(text) => {
+            let mut end = (text.len() / 2).max(LONGEST_TEXT);
             while !text.is_char_boundary(end) {
                 end -= 1;
             }
-            json!(format!("{}... (+{} chars)", &text[..end], text.len() - end))
+            let rest = text.len() - end;
+            text.truncate(end);
+            text.push_str(&format!("... (+{rest} chars)"));
         }
-        other => other.clone(),
+        _ => {}
     }
+}
+
+fn within<'a>(value: &'a mut Value, path: &[Step]) -> &'a mut Value {
+    match path.split_first() {
+        None => value,
+        Some((Step::Index(index), rest)) => within(&mut value.as_array_mut().expect("the path leads through an array")[*index], rest),
+        Some((Step::Key(key), rest)) => within(value.get_mut(key.as_str()).expect("the path leads through an object"), rest),
+    }
+}
+
+fn cut_to(value: &Value, limit: usize) -> Option<Value> {
+    let mut shorter = value.clone();
+    while !fits(&shorter, limit) {
+        let mut best = None;
+        weigh(&shorter, &mut Vec::new(), &mut best);
+        shorten(within(&mut shorter, &best?.path));
+    }
+    Some(shorter)
 }
 
 fn started(value: &Value, out: &mut Map<String, Value>) {
@@ -85,7 +159,7 @@ fn compacted(value: &Value, out: &mut Map<String, Value>) {
         return;
     }
     out.insert("result_bytes".into(), json!(bytes));
-    match [20, 10, 5, 3, 1].into_iter().map(|keep| cut(value, keep)).find(|shorter| fits(shorter, REPLY_RESULT_BYTES)) {
+    match cut_to(value, REPLY_RESULT_BYTES) {
         Some(shorter) => {
             out.insert("result".into(), shorter);
             out.insert("hint".into(), json!("long lists and texts are cut; filter or count in the script for the rest"));
@@ -217,6 +291,40 @@ mod tests {
         let shown = report["result"]["zones"].as_array().unwrap();
         assert!(shown.len() < 200, "{report}");
         assert_eq!(shown[0], json!({ "net": "N0", "box": [0, 1, 2, 3], "at": [0, 0] }));
+    }
+
+    #[test]
+    fn the_budget_is_spent_on_the_biggest_list_and_leaves_a_short_one_whole() {
+        let pads: Vec<_> = (1..=14).map(|n| json!({ "number": n.to_string(), "net": format!("N{n}"), "x": n * 1270, "y": 2540 })).collect();
+        let violations: Vec<_> = (0..300).map(|n| json!({ "rule": "clearance", "text": format!("Clearance violation between track {n} and pad {n}"), "at": [n, n] })).collect();
+        let result = json!({ "u2_pads": pads, "violations": violations, "errors": 300 });
+        let report = reply(&returned(result.clone()));
+        assert_eq!(report["result"]["u2_pads"], result["u2_pads"], "{report}");
+        assert!(report["result"]["violations"].as_array().unwrap().len() < 300);
+        assert!(bytes_of(&report["result"]) <= REPLY_RESULT_BYTES);
+    }
+
+    #[test]
+    fn a_list_of_the_script_that_ends_like_a_cut_marker_is_cut_as_any_other_list() {
+        let mut rows: Vec<Value> = (0..400).map(|n| json!(format!("row {n} of the script's own list"))).collect();
+        rows.push(json!("+5 more of 3"));
+        let report = reply(&returned(json!({ "rows": rows })));
+        let shown = report["result"]["rows"].as_array().unwrap();
+        assert_eq!(shown[0], json!("row 0 of the script's own list"));
+        assert!(shown.last().unwrap().as_str().unwrap().ends_with("more of 401"), "{report}");
+        assert!(bytes_of(&report["result"]) <= REPLY_RESULT_BYTES);
+    }
+
+    #[test]
+    fn a_long_text_is_cut_only_as_far_as_the_budget_needs() {
+        let table = (0..60).map(|n| format!("R{n} {n}.5 {n}.25 0 f")).collect::<Vec<_>>().join("\n");
+        assert!(table.len() > 160 && table.len() < REPLY_RESULT_BYTES);
+        let report = reply(&returned(json!({ "table": table.clone() })));
+        assert_eq!(report["result"]["table"], json!(table));
+        let long = "x".repeat(10_000);
+        let report = reply(&returned(json!({ "table": long })));
+        let shown = report["result"]["table"].as_str().unwrap();
+        assert!(shown.len() > 1_000 && shown.len() <= REPLY_RESULT_BYTES && shown.contains("(+"), "{}", shown.len());
     }
 
     #[test]

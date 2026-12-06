@@ -480,6 +480,9 @@ pub fn digest(rest: &[&str]) -> ExitCode {
         let seconds = started.elapsed().as_secs_f64();
         let written = without_new_uuids(&source, &kelvin_engine::pcb::write_board(&board));
         println!("{:016x} {seconds:9.3} s {shown}", fnv1a(written.as_bytes()));
+        if let Some(((hits, misses), (entries, bytes))) = kelvin_engine::pcb::zone_fill::fill_memo_stats(&path) {
+            println!("  memo: {hits} hits, {misses} misses, {entries} entries, {bytes} bytes");
+        }
     }
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }

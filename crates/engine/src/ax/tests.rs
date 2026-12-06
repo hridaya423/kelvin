@@ -916,3 +916,32 @@ fn every_argument_stored_in_millimetres_takes_nanometres() {
     let doc = engine_docs().into_iter().find(|doc| doc.name == "ds_item.move").unwrap();
     assert!(doc.args.iter().filter(|arg| arg.name.starts_with('d')).all(|arg| arg.kind == "nm" && arg.about.contains("in nanometres")), "{:?}", doc.args);
 }
+
+#[test]
+fn a_pad_asked_by_id_is_that_pad_when_its_name_stands_for_others() {
+    let id = |k: u32| format!("aaaaaaaa-0000-4000-8000-{k:012}");
+    let pad = |k: u32, number: &str, x: i32| format!(r#"(pad "{number}" smd rect (at {x} 0) (size 1 1) (layers "F.Cu") (uuid "{}"))"#, id(k));
+    let footprint = |k: u32, reference: &str, y: u32, pads: String| format!(r#"(footprint "t:pads" (layer "F.Cu") (uuid "{}") (at 250 {y}) (property "Reference" "{reference}" (at 0 0) (layer "F.SilkS") (uuid "{}")) {pads})"#, id(k), id(k + 1));
+    let added = [
+        footprint(10, "TP9", 50, pad(12, "1", -2) + &pad(13, "1", 2)),
+        footprint(20, "TP9", 60, pad(22, "1", -2) + &pad(23, "1", 2)),
+        footprint(30, "TP10", 70, pad(32, "1", -2) + &pad(33, "2", 2)),
+    ]
+    .concat();
+    let engine = Engine::open(&changed(&copied("pic_programmer", "pic_programmer"), "shared-pads", &added, "(version 1)\n")).unwrap();
+    let ax = engine.ax();
+    let asked = |target: &str| {
+        let (found, next) = ax.inspect(target).unwrap();
+        let Inspected::Pad(pad) = found else { panic!("{target} is a pad") };
+        let near = next[0].args.iter().find(|(name, _)| *name == "near").unwrap().1.as_str().unwrap().to_owned();
+        ax.place_box(&Place::Name(near.clone())).unwrap();
+        (pad.pad, pad.x, pad.y, near)
+    };
+    for (k, reference, x, y) in [(12, "TP9", 248.0, 50.0), (13, "TP9", 252.0, 50.0), (22, "TP9", 248.0, 60.0), (23, "TP9", 252.0, 60.0)] {
+        let target = format!("id:{}", id(k));
+        assert_eq!(asked(&target), (format!("{reference}.1"), x, y, target.clone()));
+        assert_eq!(asked(&id(k)), (format!("{reference}.1"), x, y, id(k)));
+    }
+    assert_eq!(asked(&format!("id:{}", id(33))), ("TP10.2".to_owned(), 252.0, 70.0, "TP10.2".to_owned()));
+    assert_eq!(asked("TP10.1"), ("TP10.1".to_owned(), 248.0, 70.0, "TP10.1".to_owned()));
+}

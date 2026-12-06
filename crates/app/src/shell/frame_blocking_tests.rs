@@ -8,7 +8,7 @@ use super::keymap::Action;
 use super::plot_board_tests::board_copy;
 use super::{State, find_bar, history, library_load};
 
-const BUDGET_MS: f64 = 2.0;
+const BUDGET_MS: f64 = 0.1;
 
 struct Clock {
     rows: Vec<(String, f64)>,
@@ -65,9 +65,20 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     clock.on_the_frame("save: Ctrl+S after one move", || s.save());
     finish_save(&mut s, &mut clock, "save: the frame that takes the finished write");
 
-    move_first_footprint(&mut s, 1_270_000);
-    clock.on_the_frame("save: second Ctrl+S", || s.save());
-    finish_save(&mut s, &mut clock, "save: the frame that takes the second write");
+    let (mut starts, mut finishes) = (Vec::new(), Vec::new());
+    for _ in 0..5 {
+        move_first_footprint(&mut s, 1_270_000);
+        let mut one = Clock { rows: Vec::new() };
+        one.on_the_frame("save", || s.save());
+        starts.push(one.rows[0].1);
+        finish_save(&mut s, &mut one, "finish");
+        finishes.push(one.rows[1].1);
+    }
+    let best = |times: &[f64]| times.iter().copied().fold(f64::MAX, f64::min);
+    eprintln!("FRAME-BLOCK save: Ctrl+S, best of five: {:.3} ms (all {starts:.3?})", best(&starts));
+    eprintln!("FRAME-BLOCK save: the frame that takes the write, best of five: {:.3} ms (all {finishes:.3?})", best(&finishes));
+    clock.rows.push(("save: Ctrl+S, best of five".to_owned(), best(&starts)));
+    clock.rows.push(("save: the frame that takes the write, best of five".to_owned(), best(&finishes)));
 
     move_first_footprint(&mut s, 1_270_000);
     clock.on_the_frame("autosave: first frame after an edit", || s.autosave_tick(0.0));

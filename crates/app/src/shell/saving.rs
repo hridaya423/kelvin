@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 
-use kelvin_engine::core::{DocId, Editor, Engine, LaterWrites};
+use kelvin_engine::core::{DocId, Editor, Engine, LaterWrites, TextKind};
 
 use super::{BoardChange, State, View, layers_panel, words};
 
@@ -16,6 +16,7 @@ pub(super) struct Saving {
     files: Vec<PathBuf>,
     later: Vec<PathBuf>,
     documents: Vec<(DocId, PathBuf)>,
+    texts: Vec<(TextKind, PathBuf)>,
     writing: Option<JoinHandle<Written>>,
 }
 
@@ -86,22 +87,18 @@ impl State {
     }
 
     fn save_without_waiting(&mut self, editor: Editor) -> bool {
-        let p0 = std::time::Instant::now();
         self.finish_saving();
-        let p1 = p0.elapsed();
         if super::workspace::shared::holds_back_save(self) {
             return false;
         }
-        let p2 = p0.elapsed();
         let Some(engine) = self.engine.as_mut() else { return false };
         let saved = engine.save_board_later(editor).map_err(|error| error.to_string());
-        let p3 = p0.elapsed();
         let local = layers_panel::local_text(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
-        eprintln!("TEMP-PROFILE save finish {:?} holds {:?} save_board_later {:?} local_text {:?}", p1, p2, p3, p0.elapsed());
         let saved = saved.and_then(|(files, board)| match local {
             Ok(local) => Ok((files, board, local)),
             Err(error) => {
                 board.iter().flat_map(LaterWrites::documents).for_each(|doc| engine.mark_unsaved(doc));
+                board.iter().flat_map(LaterWrites::text_files).for_each(|(kind, _)| engine.mark_text_unsaved(kind));
                 Err(error)
             }
         });
@@ -114,12 +111,16 @@ impl State {
                 self.saved(&files);
                 true
             }
-            Ok((mut files, writes, local)) => {
+            Ok((mut files, mut writes, local)) => {
+                if let (Some(writes), Some((path, _))) = (writes.as_mut(), &local) {
+                    writes.drop_text(path);
+                }
                 files.extend(local.iter().map(|(path, _)| path.clone()));
                 let waker = self.waker.clone();
                 let documents: Vec<(DocId, PathBuf)> = writes.iter().flat_map(|writes| writes.documents().into_iter().zip(writes.files().map(Path::to_path_buf))).collect();
-                let later: Vec<PathBuf> = documents.iter().map(|(_, path)| path.clone()).chain(local.iter().map(|(path, _)| path.clone())).collect();
-                let journal = self.save_journal_job(&files, writes.iter().flat_map(LaterWrites::files).chain(local.iter().map(|(path, _)| path.as_path())));
+                let texts: Vec<(TextKind, PathBuf)> = writes.iter().flat_map(LaterWrites::text_files).collect();
+                let later: Vec<PathBuf> = documents.iter().map(|(_, path)| path.clone()).chain(texts.iter().map(|(_, path)| path.clone())).chain(local.iter().map(|(path, _)| path.clone())).collect();
+                let journal = self.save_journal_job(&files, writes.iter().flat_map(LaterWrites::all_files).chain(local.iter().map(|(path, _)| path.as_path())));
                 let writing = std::thread::Builder::new().name("kelvin-save".into()).spawn(move || {
                     let mut journal = journal.and_then(|job| job.start());
                     let mut noted = Vec::new();
@@ -151,10 +152,10 @@ impl State {
                     Written { files: noted, failure }
                 });
                 match writing {
-                    Ok(writing) => self.saving = Some(Saving { files, later, documents, writing: Some(writing) }),
+                    Ok(writing) => self.saving = Some(Saving { files, later, documents, texts, writing: Some(writing) }),
                     Err(error) => {
                         let sync_files: Vec<PathBuf> = files.iter().filter(|file| !later.contains(file)).cloned().collect();
-                        self.save_failed(&documents, &sync_files, error.to_string())
+                        self.save_failed(&documents, &texts, &sync_files, error.to_string())
                     }
                 }
                 if self.waker.is_some() && self.first_frame {
@@ -186,24 +187,23 @@ impl State {
     }
 
     fn written(&mut self, files: &[PathBuf]) {
-        let t0 = std::time::Instant::now();
         self.doc.dirty = self.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.drc_rules_modified());
-        let t1 = t0.elapsed();
         self.autosave_saved(files);
-        let t2 = t0.elapsed();
         super::workspace::shared::written(self, files);
-        let t3 = t0.elapsed();
         self.vcs_refresh();
-        let t4 = t0.elapsed();
         crate::project_manager::saved(self);
-        eprintln!("TEMP-PROFILE written dirty {:?} autosave_saved {:?} shared {:?} vcs {:?} pm {:?}", t1, t2, t3, t4, t0.elapsed());
     }
 
-    fn save_failed(&mut self, documents: &[(DocId, PathBuf)], written: &[PathBuf], error: String) {
+    fn save_failed(&mut self, documents: &[(DocId, PathBuf)], texts: &[(TextKind, PathBuf)], written: &[PathBuf], error: String) {
         if let Some(engine) = self.engine.as_mut() {
             for (doc, file) in documents {
                 if !written.contains(file) {
                     engine.mark_unsaved(*doc);
+                }
+            }
+            for (kind, file) in texts {
+                if !written.contains(file) {
+                    engine.mark_text_unsaved(*kind);
                 }
             }
         }
@@ -238,7 +238,7 @@ impl State {
             None => self.saved(&saving.files),
             Some(error) => {
                 let kept: Vec<PathBuf> = saving.files.iter().filter(|file| !saving.later.contains(file) || written.files.contains(file)).cloned().collect();
-                self.save_failed(&saving.documents, &kept, error)
+                self.save_failed(&saving.documents, &saving.texts, &kept, error)
             }
         }
     }

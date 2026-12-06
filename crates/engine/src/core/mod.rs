@@ -190,7 +190,7 @@ mod pcb_route_pair;
 mod route_loans;
 mod route_steps;
 mod save;
-pub use save::{Editor, LaterWrites};
+pub use save::{Editor, LaterWrites, TextKind};
 pub mod pcb_transform;
 pub mod project;
 mod project_import;

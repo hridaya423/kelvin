@@ -62,3 +62,7 @@ scoped 6 to 10, diff 9 to 11, carry 8 to 9, whole pass 46 (silk and mask skipped
 ## Status
 
 Work goes on in the order: silk and mask in the whole pass, local pass floors (edge tree and outline, disallow rules per item, copper zones), `scoped()` and the diff, then the full DRC phase (rule machine, courtyards, keepouts, ratsnest), then the guards (`within_limit`, `silk_pending`, renetted ids) and the two requests of lane pf-ax (published touched box of a `Diff`, `zone.fill` modified footprints, `find` angle and side, `check` ids).
+
+## Tried and reverted
+
+- Silk and mask checks in the local pass (sub-board) instead of the whole pass: the property test (`a_chain_of_edits_with_every_check_reporting...`, pic_programmer edit 11, turn a footprint) found a `silk_overlap` marker at a different position (y 74449190 against 75687285, same two items). The position that the silk check reports depends on the traversal order of the R-tree over all items, and a sub-board holds a different tree. The silk pass stays whole-board (with its carry); its cost must come down inside the provider.

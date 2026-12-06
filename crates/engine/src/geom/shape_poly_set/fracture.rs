@@ -194,8 +194,12 @@ impl ShapePolySet {
         if simplify {
             self.simplify();
         }
+        let probe = crate::geom::op_trace::start("fracture_edges", || self.total_vertices() as u64);
         for paths in &mut self.polys {
             fracture_single_cache_friendly(paths);
+        }
+        if let Some(probe) = probe {
+            probe.finish(self.total_vertices() as u64);
         }
     }
 

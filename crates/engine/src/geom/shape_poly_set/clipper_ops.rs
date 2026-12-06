@@ -9,6 +9,7 @@ use crate::geom::clipper::{
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::eda_angle::FULL_CIRCLE;
 use crate::geom::geometry_utils::get_arc_to_segment_count;
+use crate::geom::op_trace;
 use crate::geom::seg::Seg;
 use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_line_chain::{ClipperZValue, ShapeLineChain};
@@ -92,15 +93,36 @@ fn execute_offset(mut c: ClipperOffset<'_>, amount: i32, circle_seg_count: i32, 
     tree
 }
 
+fn clip_type_name(clip_type: ClipType) -> &'static str {
+    match clip_type {
+        ClipType::Union => "union",
+        ClipType::Difference => "difference",
+        ClipType::Intersection => "intersection",
+        _ => "xor",
+    }
+}
+
 impl ShapePolySet {
     fn boolean_op(&mut self, clip_type: ClipType, other_shape: &ShapePolySet) {
+        self.boolean_op_named(clip_type_name(clip_type), clip_type, other_shape);
+    }
+
+    fn boolean_op_named(&mut self, name: &'static str, clip_type: ClipType, other_shape: &ShapePolySet) {
+        let probe = op_trace::start(name, || (self.total_vertices() + other_shape.total_vertices()) as u64);
         let (tree, buffers) = boolean_op_tree(clip_type, self, other_shape);
         self.import_tree(&tree, &buffers);
+        if let Some(probe) = probe {
+            probe.finish(self.total_vertices() as u64);
+        }
     }
 
     fn boolean_op_from(&mut self, clip_type: ClipType, shape: &ShapePolySet, other_shape: &ShapePolySet) {
+        let probe = op_trace::start(clip_type_name(clip_type), || (shape.total_vertices() + other_shape.total_vertices()) as u64);
         let (tree, buffers) = boolean_op_tree(clip_type, shape, other_shape);
         self.import_tree(&tree, &buffers);
+        if let Some(probe) = probe {
+            probe.finish(self.total_vertices() as u64);
+        }
     }
 
     pub fn boolean_add(&mut self, b: &ShapePolySet) {
@@ -142,6 +164,13 @@ impl ShapePolySet {
     }
 
     fn inflate2(&mut self, amount: i32, circle_seg_count: i32, corner_strategy: CornerStrategy, simplify: bool) {
+        let name = match (amount < 0, simplify) {
+            (false, false) => "inflate",
+            (false, true) => "inflate_simplify",
+            (true, false) => "deflate",
+            (true, true) => "deflate_simplify",
+        };
+        let probe = op_trace::start(name, || self.total_vertices() as u64);
         let (join_type, miter_limit) = join_type_and_miter_limit(corner_strategy);
         let mut buffers = ClipperBuffers::new();
         let mut c = ClipperOffset::default();
@@ -151,6 +180,9 @@ impl ShapePolySet {
         }
         let tree = execute_offset(c, amount, circle_seg_count, miter_limit, simplify);
         self.import_tree(&tree, &buffers);
+        if let Some(probe) = probe {
+            probe.finish(self.total_vertices() as u64);
+        }
     }
 
     fn inflate_line2(&mut self, line: &ShapeLineChain, amount: i32, circle_seg_count: i32, corner_strategy: CornerStrategy, simplify: bool) {
@@ -201,9 +233,13 @@ impl ShapePolySet {
     }
 
     pub fn simplify(&mut self) {
+        let probe = op_trace::start("split_collinear", || self.total_vertices() as u64);
         self.split_collinear_outlines();
+        if let Some(probe) = probe {
+            probe.finish(self.total_vertices() as u64);
+        }
         let empty = ShapePolySet::new();
-        self.boolean_op(ClipType::Union, &empty);
+        self.boolean_op_named("simplify_union", ClipType::Union, &empty);
     }
 
     pub fn normalize_area_outlines(&mut self) -> i32 {

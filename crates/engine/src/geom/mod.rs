@@ -21,6 +21,7 @@ pub mod md5_hash;
 pub mod mmh3_hash;
 pub mod nanoflann;
 pub mod nearest;
+pub mod op_trace;
 pub mod oval;
 pub mod point_types;
 pub mod poly_containment_index;

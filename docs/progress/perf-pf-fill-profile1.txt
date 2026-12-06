@@ -1,0 +1,84 @@
+TRACE zone fill: wall 10.014 s, traced op time 27.770 s, 43115 ops
+TRACE     1.947 s    4748 calls     0.268 s longest       539134 in       539134 out  triangulate    
+TRACE     1.878 s     376 calls     0.103 s longest      2293427 in      1417988 out  intersection   
+TRACE     1.087 s       1 calls     1.087 s longest        85083 in        58475 out  inflate_simplify /first_pass/job z105 In2.Cu/inflate
+TRACE     0.958 s    4873 calls     0.073 s longest      1395805 in      1379841 out  simplify_union 
+TRACE     0.886 s       1 calls     0.886 s longest       251032 in        52064 out  simplify_union /first_pass/job z105 In2.Cu/clearances_and_spokes/item_clearances/holes_simplify
+TRACE     0.747 s       1 calls     0.747 s longest        99026 in        75659 out  inflate_simplify /first_pass/job z105 In2.Cu/prune
+TRACE     0.646 s      37 calls     0.161 s longest       190094 in       156514 out  inflate        
+TRACE     0.617 s       1 calls     0.617 s longest        99026 in        75659 out  inflate_simplify /refill/refill_wave0/refill z105 In2.Cu
+TRACE     0.557 s       1 calls     0.557 s longest        63577 in        38977 out  inflate_simplify /first_pass/job z110 In4.Cu/inflate
+TRACE     0.429 s       1 calls     0.429 s longest        76855 in        45378 out  inflate_simplify /first_pass/job z112 In4.Cu/inflate
+TRACE     0.412 s       1 calls     0.412 s longest        86295 in        86295 out  triangulate    /first_pass/job z103 In8.Cu/triangulate
+TRACE     0.405 s       1 calls     0.405 s longest        86224 in        86224 out  triangulate    /first_pass/job z103 In6.Cu/triangulate
+TRACE     0.386 s       1 calls     0.386 s longest        84142 in        84142 out  triangulate    /first_pass/job z105 In2.Cu/triangulate
+TRACE     0.381 s       1 calls     0.381 s longest        86224 in        86224 out  triangulate    /first_pass/job z103 In3.Cu/triangulate
+TRACE     0.365 s       1 calls     0.365 s longest        80870 in        70635 out  inflate_simplify /first_pass/job z103 In6.Cu/inflate
+TRACE     0.362 s       1 calls     0.362 s longest        80870 in        70635 out  inflate_simplify /first_pass/job z103 In3.Cu/inflate
+TRACE     0.361 s       1 calls     0.361 s longest        86343 in        86343 out  triangulate    /first_pass/job z103 In1.Cu/triangulate
+TRACE     0.354 s       1 calls     0.354 s longest        81071 in        70701 out  inflate_simplify /first_pass/job z103 In1.Cu/inflate
+TRACE     0.351 s       1 calls     0.351 s longest        80959 in        70674 out  inflate_simplify /first_pass/job z103 In8.Cu/inflate
+TRACE     0.318 s       1 calls     0.318 s longest        56855 in        43243 out  inflate_simplify /refill/refill_wave1/refill z110 In4.Cu
+TRACE     0.298 s       1 calls     0.298 s longest        56748 in        43105 out  inflate_simplify /first_pass/job z110 In4.Cu/prune
+TRACE     0.296 s       1 calls     0.296 s longest        62326 in        92836 out  deflate        /first_pass/job z105 In2.Cu/prune
+TRACE     0.230 s    4873 calls     0.022 s longest      1395805 in      1395805 out  split_collinear 
+TRACE     0.221 s       1 calls     0.221 s longest        56855 in        43243 out  inflate_simplify /refill/refill_wave0/refill z110 In4.Cu
+TRACE     0.204 s    4873 calls     0.020 s longest      1379841 in      1428410 out  fracture_edges 
+TRACE     0.195 s       2 calls     0.195 s longest        54549 in        54549 out  triangulate    /refill/refill_wave0/refill z110 In4.Cu
+TRACE     0.192 s       1 calls     0.192 s longest       110611 in        62873 out  difference     /first_pass/job z105 In2.Cu/rings_extents_holes
+TRACE     0.191 s       1 calls     0.191 s longest        62322 in        92836 out  deflate        /refill/refill_wave0/refill z105 In2.Cu
+TRACE     0.164 s       1 calls     0.164 s longest        54372 in        54372 out  triangulate    /first_pass/job z110 In4.Cu/triangulate
+TRACE     0.155 s       3 calls     0.107 s longest        59409 in        61061 out  inflate        /first_pass/job z112 In4.Cu/clearances_and_spokes/spokes_and_zone_clearances/zone_clearance
+TRACE     0.153 s     196 calls     0.116 s longest       125474 in       123002 out  simplify_union /first_pass/job z103 In8.Cu/triangulate
+TRACE     0.145 s     196 calls     0.111 s longest       125374 in       122918 out  simplify_union /first_pass/job z103 In6.Cu/triangulate
+TRACE     0.143 s       1 calls     0.143 s longest        52101 in        82483 out  deflate        /first_pass/job z105 In2.Cu/subtract_holes_deflate
+TRACE     0.141 s     196 calls     0.104 s longest       125374 in       122918 out  simplify_union /first_pass/job z103 In3.Cu/triangulate
+TRACE     0.129 s     196 calls     0.104 s longest       125511 in       123019 out  simplify_union /first_pass/job z103 In1.Cu/triangulate
+TRACE     0.121 s       1 calls     0.121 s longest        23201 in        16542 out  inflate_simplify /first_pass/job z107 In4.Cu/prune
+TRACE     0.119 s       1 calls     0.119 s longest       132861 in        71031 out  simplify_union /first_pass/job z110 In4.Cu/clearances_and_spokes/item_clearances/holes_simplify
+TRACE     0.119 s       4 calls     0.082 s longest       230082 in        18014 out  difference     /first_pass/job z112 In4.Cu/apron_and_zone_clearances
+TRACE     0.114 s       6 calls     0.066 s longest        25670 in        26949 out  inflate        /first_pass/job z110 In4.Cu/clearances_and_spokes/spokes_and_zone_clearances/zone_clearance
+TRACE     0.114 s      77 calls     0.088 s longest       124559 in       122245 out  simplify_union /first_pass/job z105 In2.Cu/triangulate
+TRACE     0.110 s      71 calls     0.107 s longest        88783 in        42482 out  intersection   /first_pass/job z105 In2.Cu/triangulate
+TRACE     0.109 s       4 calls     0.068 s longest       115653 in        62326 out  difference     /first_pass/job z105 In2.Cu/apron_and_zone_clearances
+TRACE     0.109 s      35 calls     0.043 s longest       189173 in       188025 out  simplify_union /refill/refill_wave0/refill z110 In4.Cu
+TRACE     0.103 s       6 calls     0.103 s longest        82952 in        82952 out  simplify_union /refill/refill_wave0/refill z103 In1.Cu
+TRACE     0.102 s       6 calls     0.059 s longest       173608 in       173608 out  simplify_union /refill/refill_wave0/refill z105 In2.Cu
+TRACE     0.102 s      32 calls     0.076 s longest       137020 in        81764 out  intersection   /refill/refill_wave0/refill z110 In4.Cu
+TRACE     0.099 s       1 calls     0.099 s longest        36996 in        61202 out  deflate        /first_pass/job z110 In4.Cu/subtract_holes_deflate
+TRACE     0.099 s       1 calls     0.099 s longest        58481 in        58475 out  intersection   /first_pass/job z105 In2.Cu/rings_extents_holes
+TRACE     0.097 s       1 calls     0.097 s longest        23202 in        16548 out  inflate_simplify /refill/refill_wave0/refill z107 In4.Cu
+TRACE     0.096 s       1 calls     0.096 s longest       112446 in        82921 out  difference     /first_pass/job z103 In1.Cu/rings_extents_holes
+TRACE     0.094 s       1 calls     0.094 s longest        21563 in        21563 out  triangulate    /first_pass/job z107 In4.Cu/triangulate
+TRACE     0.093 s       1 calls     0.093 s longest       112379 in        82903 out  difference     /first_pass/job z103 In8.Cu/rings_extents_holes
+TRACE     0.092 s       1 calls     0.092 s longest        81459 in        81459 out  simplify_union /first_pass/job z105 In2.Cu/fracture_connect
+TRACE     0.091 s       1 calls     0.091 s longest       137985 in        80751 out  intersection   /first_pass/job z105 In2.Cu/prune
+TRACE     0.091 s       1 calls     0.091 s longest       112308 in        82857 out  difference     /first_pass/job z103 In3.Cu/rings_extents_holes
+TRACE     0.091 s       1 calls     0.091 s longest        58475 in        58475 out  union          /first_pass/job z105 In2.Cu/rings_extents_holes
+TRACE     0.090 s       1 calls     0.090 s longest       112308 in        82857 out  difference     /first_pass/job z103 In6.Cu/rings_extents_holes
+TRACE     0.088 s       1 calls     0.088 s longest        30736 in        22774 out  inflate_simplify /refill/refill_wave1/refill z112 In4.Cu
+TRACE     0.087 s       1 calls     0.087 s longest        28773 in        20212 out  inflate_simplify /first_pass/job z112 In4.Cu/prune
+TRACE     0.086 s       1 calls     0.086 s longest       137981 in        80751 out  intersection   /refill/refill_wave0/refill z105 In2.Cu
+TRACE     0.085 s       1 calls     0.085 s longest         5923 in         5923 out  triangulate    /first_pass/job z111 In4.Cu/triangulate
+TRACE     0.083 s       1 calls     0.083 s longest        37442 in        53865 out  deflate        /refill/refill_wave1/refill z110 In4.Cu
+TRACE     0.082 s       6 calls     0.037 s longest       122373 in       120470 out  simplify_union /first_pass/job z112 In4.Cu/clearances_and_spokes/spokes_and_zone_clearances/zone_clearance
+TRACE     0.082 s       1 calls     0.082 s longest        18447 in        10874 out  inflate_simplify /first_pass/job z107 In4.Cu/inflate
+TRACE     0.081 s       1 calls     0.081 s longest        30736 in        22774 out  inflate_simplify /refill/refill_wave0/refill z112 In4.Cu
+TRACE     0.078 s       1 calls     0.078 s longest        80300 in        37442 out  difference     /refill/refill_wave1/refill z110 In4.Cu
+TRACE     0.078 s       1 calls     0.078 s longest        52142 in        52101 out  difference     /first_pass/job z105 In2.Cu/subtract_holes_deflate
+TRACE     0.077 s     195 calls     0.075 s longest        91671 in        43337 out  intersection   /first_pass/job z103 In6.Cu/triangulate
+TRACE     0.076 s       1 calls     0.076 s longest        71048 in        36996 out  difference     /first_pass/job z110 In4.Cu/subtract_holes_deflate
+TRACE     0.076 s       1 calls     0.076 s longest        37442 in        53865 out  deflate        /refill/refill_wave0/refill z110 In4.Cu
+TRACE     0.075 s       1 calls     0.075 s longest        60912 in        60912 out  simplify_union /first_pass/job z110 In4.Cu/fracture_connect
+TRACE     0.074 s       1 calls     0.074 s longest       128561 in        19868 out  difference     /refill/refill_wave1/refill z112 In4.Cu
+TRACE     0.074 s       1 calls     0.074 s longest        64151 in        61805 out  simplify_union /first_pass/job z112 In4.Cu/clearances_and_spokes/spokes_and_zone_clearances/zone_clearances_simplify
+TRACE     0.074 s       1 calls     0.074 s longest        37392 in        53764 out  deflate        /first_pass/job z110 In4.Cu/prune
+TRACE     0.073 s       4 calls     0.042 s longest       178268 in        37392 out  difference     /first_pass/job z110 In4.Cu/apron_and_zone_clearances
+TRACE     0.073 s       1 calls     0.073 s longest        41710 in        77569 out  deflate        /first_pass/job z103 In1.Cu/subtract_holes_deflate
+TRACE     0.072 s      77 calls     0.037 s longest       124559 in       124559 out  split_collinear /first_pass/job z105 In2.Cu/triangulate
+TRACE     0.071 s     195 calls     0.070 s longest        91751 in        43366 out  intersection   /first_pass/job z103 In8.Cu/triangulate
+TRACE     0.071 s       1 calls     0.071 s longest        89405 in        62435 out  difference     /first_pass/job z112 In4.Cu/rings_extents_holes
+TRACE     0.071 s     195 calls     0.070 s longest        91671 in        43337 out  intersection   /first_pass/job z103 In3.Cu/triangulate
+TRACE concurrency of traced ops over their span: mean 2.81; share of time at k concurrent ops: 0:14% 1:32% 2:20% 3:8% 4:5% 5:3% 6:5% 7:4% 8:3% 9:1% 10:1% 11:1% 12:1%
+e8309666b62c8fe1    10.055 s demos/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb
+child processes: 0 ended with exit code 0, 0 with another exit code, 0 stopped at the time limit

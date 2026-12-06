@@ -157,6 +157,7 @@ impl ShapePolySet {
         if self.failed_hash_valid && self.failed_hash == self.checksum() {
             return;
         }
+        let probe = crate::geom::op_trace::start("triangulate", || self.total_vertices() as u64);
         self.triangulation_valid = false;
         self.hash_valid = false;
         self.failed_hash_valid = false;
@@ -197,6 +198,9 @@ impl ShapePolySet {
             }
         }
         self.triangulated_polys = triangulated_polys;
+        if let Some(probe) = probe {
+            probe.finish(self.total_vertices() as u64);
+        }
         if self.triangulation_valid {
             self.hash = self.checksum();
             self.hash_valid = true;

@@ -10,6 +10,7 @@ use rayon::prelude::*;
 use crate::geom::box2::Box2I;
 use crate::geom::convert_basic_shapes_to_polygon::transform_circle_to_polygon;
 use crate::geom::corner_strategy::CornerStrategy;
+use crate::geom::op_trace::{self, Stages};
 use crate::geom::shape::{ErrorLoc, ShapeRef};
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
@@ -457,9 +458,12 @@ impl Filler<'_> {
         if include_zone_clearances {
             jobs.extend((0..self.zones.len()).map(Knockout::Zone));
         }
+        let context = op_trace::context();
         let parts: Vec<ShapePolySet> = super::inner_pool().install(|| {
             jobs.par_chunks(16)
                 .map(|chunk| {
+                    let _adopted = op_trace::adopt(&context);
+                    let _scope = op_trace::scope("knockout_chunk");
                     let mut part = ShapePolySet::new();
                     for job in chunk {
                         self.knockout(zone, layer, job, &zone_boundingbox, &mut part);
@@ -471,6 +475,7 @@ impl Filler<'_> {
         for part in &parts {
             holes.append_set(part);
         }
+        let _scope = op_trace::scope("holes_simplify");
         holes.simplify();
     }
 
@@ -565,9 +570,12 @@ impl Filler<'_> {
             }
         }
         let max_error = self.max_error;
+        let context = op_trace::context();
         let polys: Vec<ShapePolySet> = knockouts
             .par_iter()
             .map(|(fill, clearance)| {
+                let _adopted = op_trace::adopt(&context);
+                let _scope = op_trace::scope("zone_clearance");
                 let mut poly = ShapePolySet::new();
                 super::zone_geom::zone_fill_to_polygon(fill, &mut poly, *clearance, ErrorLoc::Outside, max_error);
                 poly
@@ -576,6 +584,7 @@ impl Filler<'_> {
         for poly in &polys {
             holes.append_set(poly);
         }
+        let _scope = op_trace::scope("zone_clearances_simplify");
         holes.simplify();
     }
 
@@ -623,9 +632,12 @@ impl Filler<'_> {
         let max_error = self.max_error;
         let hatch = z.fill_mode == ZoneFillMode::HatchPattern;
 
+        let mut stages = Stages::new();
+        stages.next("thermal_knockout");
         let mut fill = smoothed_outline.clone();
         let mut connections = Connections::default();
         self.knockout_thermal_reliefs(zone, layer, &mut fill, &mut connections);
+        stages.next("hatch_rings");
 
         let mut thermal_rings = ShapePolySet::new();
         if hatch {
@@ -633,9 +645,13 @@ impl Filler<'_> {
         }
 
         let iterative = self.iterative_refill;
+        stages.next("clearances_and_spokes");
+        let context = op_trace::context();
         let (mut clearance_holes, (thermal_spokes, zone_clearances)) = super::inner_pool().install(|| {
             rayon::join(
                 || {
+                    let _adopted = op_trace::adopt(&context);
+                    let _scope = op_trace::scope("item_clearances");
                     let mut clearance_holes = ShapePolySet::new();
                     self.build_copper_item_clearances(zone, layer, &connections.no_connection_pads, &mut clearance_holes, !iterative);
                     if iterative && !z.is_teardrop_area() {
@@ -654,6 +670,8 @@ impl Filler<'_> {
                     clearance_holes
                 },
                 || {
+                    let _adopted = op_trace::adopt(&context);
+                    let _scope = op_trace::scope("spokes_and_zone_clearances");
                     let thermal_spokes = self.build_thermal_spokes(zone, layer, &connections.thermal);
                     let mut zone_clearances = ShapePolySet::new();
                     if iterative {
@@ -663,6 +681,7 @@ impl Filler<'_> {
                 },
             )
         });
+        stages.next("spoke_test");
         if !thermal_spokes.is_empty() {
             let mut test_areas = fill.clone_drop_triangulation();
             test_areas.boolean_subtract(&clearance_holes);
@@ -690,6 +709,7 @@ impl Filler<'_> {
             }
         }
 
+        stages.next("subtract_holes_deflate");
         fill.boolean_subtract(&clearance_holes);
         if half_min_width - epsilon > epsilon {
             fill.deflate(half_min_width - epsilon, fast_corner_strategy, max_error);
@@ -698,6 +718,7 @@ impl Filler<'_> {
             }
         }
         delete_blobs(&mut fill, z.min_thickness);
+        stages.next("fracture_connect");
 
         if hatch && !self.state.prototype_zone_fill {
             let mut rings_to_protect = thermal_rings.clone();
@@ -728,9 +749,11 @@ impl Filler<'_> {
             connect_nearby_polys(&mut fill, z.min_thickness);
         }
 
+        stages.next("inflate");
         if half_min_width - epsilon > epsilon {
             fill.inflate(half_min_width - epsilon, corner_strategy, max_error, true);
         }
+        stages.next("rings_extents_holes");
         fill.boolean_add(&thermal_rings);
 
         let board = self.board();
@@ -742,6 +765,7 @@ impl Filler<'_> {
         fill.boolean_intersection(max_extents);
         fill.boolean_subtract(&clearance_holes);
 
+        stages.next("apron_and_zone_clearances");
         let mut same_net_apron = ShapePolySet::new();
         let mut knockouts_applied = false;
         if iterative {
@@ -756,11 +780,14 @@ impl Filler<'_> {
                 knockouts_applied = true;
             }
         }
+        stages.next("prune");
         if knockouts_applied {
             self.post_knockout_min_width_prune(zone, &mut fill, &same_net_apron);
         }
+        stages.next("higher_priority");
         self.subtract_higher_priority_zones(zone, layer, &mut fill);
         drop_sub_resolution_outlines(&mut fill, max_error);
+        stages.next("final_fracture");
         fill.fracture(true);
         fill
     }

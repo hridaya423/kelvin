@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use rayon::prelude::*;
 
 use crate::geom::box2::Box2I;
+use crate::geom::op_trace::{self, Stages};
 use crate::geom::poly_containment_index::PolyContainmentIndex;
 use crate::geom::shape::ShapeRef;
 use crate::geom::shape_poly_set::{ShapePolySet, Threads};
@@ -73,7 +74,11 @@ pub struct FillReport {
 }
 
 pub fn fill_all_zones(board: &mut Board, rules: &FillRules) -> FillReport {
-    let connectivity = update_teardrops(board, rules);
+    op_trace::reset();
+    let connectivity = {
+        let _scope = op_trace::scope("teardrops");
+        update_teardrops(board, rules)
+    };
     let zones: Vec<u32> = (0..board.zones.len() as u32).collect();
     fill_with_connectivity(board, rules, &zones, connectivity)
 }
@@ -457,17 +462,21 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
     let caches: Vec<Mutex<FillCaches>> = (0..order.len()).map(|_| Mutex::default()).collect();
     let worker = Worker::new(board, rules, connectivity, parts);
     let index = BoardIndex::new(board, &worker);
+    let pass_context = op_trace::context();
     let work = |i: usize| {
         if cancelled(rules) {
             return;
         }
         let (z, layer) = order[i];
+        let _adopted = op_trace::adopt(&pass_context);
+        let _scope = op_trace::scope(&format!("job z{z} {}", layer.name()));
         let filler = Filler::new(&worker, &zones, Some(&index), state_view, Some(&live), rules.iterative_refill);
         let mut item_caches = FillCaches::default();
         let filled = filler.fill_single_zone(z, layer, &mut item_caches);
         *caches[i].lock().expect("no fill panics") = item_caches;
         if let Some(fill) = filled {
             if board.zones.get(z).is_some_and(|zone| zone.is_on_copper_layer()) {
+                let _scope = op_trace::scope("triangulate");
                 cache_fill_triangulation(board, z, layer, &fill);
             }
             let _ = live.slots[i].set(fill);
@@ -489,13 +498,24 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
 }
 
 pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
+    op_trace::reset();
     fill_with_connectivity(board, rules, zones, None)
 }
 
 fn fill_with_connectivity(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity: Option<ConnectivityData>) -> FillReport {
+    let report = fill_traced(board, rules, zones, connectivity);
+    op_trace::report("zone fill");
+    report
+}
+
+fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity: Option<ConnectivityData>) -> FillReport {
+    let mut stages = Stages::new();
+    stages.next("connectivity_build");
     let mut connectivity = connectivity.unwrap_or_else(|| ConnectivityData::build(board));
     let board_cu = Lset::all_cu_mask(board.copper_layer_count);
+    stages.next("conditional_flashing");
     set_conditional_flashing(board, board_cu, rules.design.max_error);
+    stages.next("setup");
 
     let mut to_fill: Vec<FillKey> = Vec::new();
     let mut islands_map: BTreeMap<u32, BTreeMap<PcbLayerId, IsolatedIslands>> = BTreeMap::new();
@@ -518,6 +538,7 @@ fn fill_with_connectivity(board: &mut Board, rules: &FillRules, zones: &[u32], c
         progress.keep_refreshing();
     }
 
+    stages.next("rule_parts");
     let parts = {
         let expr = expr_board(board, rules, &connectivity);
         let engine = DrcEngine::new(&expr, rules.rules_path).0;
@@ -528,6 +549,7 @@ fn fill_with_connectivity(board: &mut Board, rules: &FillRules, zones: &[u32], c
         state.board_outline = outline;
         RuleParts { courtyards: expr.courtyards, component_classes: expr.component_classes }
     };
+    stages.next("first_pass");
     let Some(first) = first_pass(board, rules, &connectivity, &parts, &mut state, &to_fill) else {
         return FillReport { refill_converged: true };
     };
@@ -542,6 +564,7 @@ fn fill_with_connectivity(board: &mut Board, rules: &FillRules, zones: &[u32], c
             state.pre_hatch_solid_fill.insert(key, solid);
         }
     }
+    stages.next("publish");
     publish_fills(board, &state, &to_fill);
     if cancelled(rules) {
         return FillReport { refill_converged: true };
@@ -551,8 +574,11 @@ fn fill_with_connectivity(board: &mut Board, rules: &FillRules, zones: &[u32], c
         progress.keep_refreshing();
     }
 
+    stages.next("island_refresh");
     refresh_zones_in_connectivity(&mut connectivity, board, islands_map.keys().copied());
+    stages.next("island_map");
     connectivity.fill_isolated_islands_map(board, &mut islands_map);
+    stages.next("remove_islands");
     if cancelled(rules) {
         return FillReport { refill_converged: true };
     }
@@ -591,6 +617,7 @@ fn fill_with_connectivity(board: &mut Board, rules: &FillRules, zones: &[u32], c
         }
     }
 
+    stages.next("refill");
     let mut refill = Refill { board, rules, parts: &parts, connectivity: &mut connectivity, zones, state: &mut state };
     let refill_converged = refill.run(&removed_island_layers, &initially_fully_isolated);
     if cancelled(rules) {
@@ -601,8 +628,11 @@ fn fill_with_connectivity(board: &mut Board, rules: &FillRules, zones: &[u32], c
         progress.keep_refreshing();
     }
 
+    stages.next("outside_board");
     remove_islands_outside_board(board, zones, &mut state);
+    stages.next("publish_final");
     publish_fills(board, &state, &to_fill);
+    stages.next("reevaluate_flashing");
     reevaluate_flashing(board, board_cu);
     FillReport { refill_converged }
 }
@@ -912,6 +942,7 @@ impl Refill<'_> {
                     return true;
                 }
             }
+            let _scope = op_trace::scope(&format!("refill_wave{iteration}"));
             let before: Vec<u128> = to_refill.iter().map(|&(z, layer)| hash_of(&self.state.fills[&(z as usize, layer)])).collect();
             self.refill_wave(&to_refill);
             if cancelled(self.rules) {
@@ -1025,9 +1056,12 @@ impl Refill<'_> {
         }
         let iterative = self.rules.iterative_refill;
         let worker = Worker::new(board, self.rules, connectivity, self.parts);
+        let context = op_trace::context();
         let refilled: Vec<Option<Refilled>> = items
             .par_iter()
             .map(|&(z, layer)| {
+                let _adopted = op_trace::adopt(&context);
+                let _scope = op_trace::scope(&format!("refill z{z} {}", layer.name()));
                 let filler = Filler::new(&worker, &zones, None, state, None, iterative);
                 let refilled = filler.refill_zone_from_cache(z as usize, layer, &snapshot);
                 if let Some(refilled) = &refilled {

@@ -98,6 +98,7 @@ pub struct DrcEngine {
     pub rules: Vec<DrcRule<PcbExpr>>,
     constraint_map: Vec<Vec<EngineConstraint>>,
     pub(crate) has_explicit_clearance_rules: bool,
+    pub(crate) explicit_clearance_rules_need_a_zone: bool,
     pub(crate) has_diff_pair_clearance_overrides: bool,
     pub has_geometry_dependent_rules: bool,
     pub(crate) netclass_clearances: HashMap<String, i32>,
@@ -131,6 +132,7 @@ impl DrcEngine {
             rules: Vec::new(),
             constraint_map: (0..CONSTRAINT_TYPE_COUNT).map(|_| Vec::new()).collect(),
             has_explicit_clearance_rules: false,
+            explicit_clearance_rules_need_a_zone: false,
             has_diff_pair_clearance_overrides: false,
             has_geometry_dependent_rules: false,
             netclass_clearances: HashMap::new(),
@@ -274,6 +276,7 @@ impl DrcEngine {
             }
         }
         self.has_explicit_clearance_rules = false;
+        self.explicit_clearance_rules_need_a_zone = true;
         self.has_geometry_dependent_rules = false;
         for (ty, constraints) in self.constraint_map.iter().enumerate() {
             for c in constraints {
@@ -283,6 +286,9 @@ impl DrcEngine {
                 }
                 if ty == DrcConstraintType::Clearance as usize {
                     self.has_explicit_clearance_rules = true;
+                    if !self.condition(c).is_some_and(|condition| requires_a_zone(condition.expression())) {
+                        self.explicit_clearance_rules_need_a_zone = false;
+                    }
                 }
                 if self.condition(c).is_some_and(DrcRuleCondition::has_geometry_dependent_functions) {
                     self.has_geometry_dependent_rules = true;

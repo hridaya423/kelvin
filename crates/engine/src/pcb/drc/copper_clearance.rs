@@ -813,6 +813,7 @@ fn test_track_clearances(run: &mut DrcRun, epsilon: i32) {
         let track = ItemId::Track(index);
         let track_net = track.net(pcb).unwrap_or(0);
         let track_uuid = track.uuid(pcb);
+        let track_bbox = board.bounding_box(track);
         for layer in track.layer_set(pcb).and(copper).seq() {
             let track_shape = board.effective_shape(track, layer);
             let mut filter = |other: ItemId| {
@@ -857,7 +858,7 @@ fn test_track_clearances(run: &mut DrcRun, epsilon: i32) {
                 return;
             }
             let started = std::time::Instant::now();
-            for &zone in &caches.copper_zones {
+            for zone in caches.copper_zones_within(track_bbox) {
                 ZONE_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 test.test_item_against_zone(track, zone, layer);
             }
@@ -890,6 +891,7 @@ fn test_pad_clearances(run: &mut DrcRun, epsilon: i32) {
         for p in 0..pcb.footprints[f].pads.len() as u32 {
             let pad = ItemId::Pad { footprint: f as u32, pad: p };
             let pad_uuid = pad.uuid(pcb);
+            let pad_bbox = board.bounding_box(pad);
             for layer in pad.layer_set(pcb).and(copper).seq() {
                 let pad_shape = board.effective_shape(pad, layer);
                 let mut filter = |other: ItemId| !(other.kicad_type(pcb) == PCB_PAD_T && pad_uuid > other.uuid(pcb));
@@ -898,7 +900,7 @@ fn test_pad_clearances(run: &mut DrcRun, epsilon: i32) {
                     true
                 };
                 tree.query_colliding(board, pad, layer, layer, Some(&mut filter), Some(&mut visitor), max_clearance);
-                for &zone in &caches.copper_zones {
+                for zone in caches.copper_zones_within(pad_bbox) {
                     test.test_item_against_zone(pad, zone, layer);
                 }
             }

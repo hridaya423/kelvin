@@ -51,6 +51,7 @@ pub struct DrcCaches {
     pub max_physical_clearance: i32,
     pub zones: Vec<ItemId>,
     pub copper_zones: Vec<ItemId>,
+    copper_zone_boxes: Vec<(ItemId, Box2I)>,
     zone_bboxes: HashMap<ItemId, Box2I>,
     copper_items: OnceLock<Arc<DrcRtree>>,
     copper_zone_trees: OnceMap<ItemId, Option<Arc<DrcRtree>>>,
@@ -323,6 +324,7 @@ impl DrcCaches {
         let copper = Lset::all_cu_mask(pcb.copper_layer_count);
         let mut zones = Vec::new();
         let mut copper_zones = Vec::new();
+        let mut copper_zone_boxes = Vec::new();
         let mut zone_bboxes = HashMap::new();
         let board_zones = (0..pcb.zones.len() as u32).map(ItemId::Zone);
         let footprint_zones = pcb
@@ -342,6 +344,7 @@ impl DrcCaches {
             zone_bboxes.insert(item, zone_bbox(zone));
             if zone.layers.and(copper).any() {
                 copper_zones.push(item);
+                copper_zone_boxes.push((item, zone_bbox(zone)));
             }
         }
         DrcCaches {
@@ -349,12 +352,19 @@ impl DrcCaches {
             max_physical_clearance: largest_physical,
             zones,
             copper_zones,
+            copper_zone_boxes,
             zone_bboxes,
             copper_items: OnceLock::new(),
             copper_zone_trees: OnceMap::default(),
             copper_slivers: OnceLock::new(),
             run_caches: engine.run_caches(),
         }
+    }
+
+    pub fn copper_zones_within(&self, item_bbox: Box2I) -> impl Iterator<Item = ItemId> + '_ {
+        let mut reach = item_bbox;
+        reach.inflate_by(self.max_clearance);
+        self.copper_zone_boxes.iter().filter(move |(_, bbox)| reach.intersects(bbox)).map(|&(zone, _)| zone)
     }
 
     pub fn zone_bbox(&self, zone: ItemId) -> Box2I {

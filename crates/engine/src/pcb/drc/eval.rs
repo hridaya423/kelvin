@@ -310,6 +310,39 @@ impl<'e> Eval<'e, '_, '_> {
     }
 }
 
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct RuleSide {
+    ty: i32,
+    net: Option<i32>,
+    layer: PcbLayerId,
+    connected: bool,
+    non_copper: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct RuleMemoKey {
+    ty: i32,
+    layer: PcbLayerId,
+    a: Option<RuleSide>,
+    b: Option<RuleSide>,
+}
+
+impl RuleMemoKey {
+    fn of(board: &ExprBoard, ty: DrcConstraintType, a: Option<ItemId>, b: Option<ItemId>, layer: PcbLayerId, a_non_copper: bool, b_non_copper: bool) -> RuleMemoKey {
+        let pcb = board.board;
+        let side = |item: Option<ItemId>, non_copper: bool| {
+            item.map(|item| RuleSide {
+                ty: if item.kicad_type(pcb) == PCB_ZONE_T && is_teardrop_area(pcb, item) { PCB_TRACE_T } else { item.kicad_type(pcb) },
+                net: item.net(pcb),
+                layer: item.layer(pcb),
+                connected: is_connected(pcb, item),
+                non_copper,
+            })
+        };
+        RuleMemoKey { ty: ty as i32, layer, a: side(a, a_non_copper), b: side(b, b_non_copper) }
+    }
+}
+
 impl DrcEngine {
     pub fn eval_rules(
         &self,
@@ -546,7 +579,17 @@ impl DrcEngine {
                 eval.constraint.implicit_min = true;
             }
         } else {
-            eval.process_all();
+            let key = (eval.report.is_none() && hole_proxy.is_none() && self.memoises(ty) && eval.constraint == Constraint::new(ty))
+                .then(|| RuleMemoKey::of(board, ty, a, b, layer, a_is_non_copper, b_is_non_copper));
+            match key.as_ref().and_then(|key| self.rule_memo.get(key)) {
+                Some(constraint) => eval.constraint = constraint,
+                None => {
+                    eval.process_all();
+                    if let Some(key) = key {
+                        self.remember(key, &eval.constraint);
+                    }
+                }
+            }
         }
 
         if eval.has_explicit_parent_rule() {

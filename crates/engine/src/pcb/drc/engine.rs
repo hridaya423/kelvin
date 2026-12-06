@@ -31,6 +31,7 @@ use super::super::zone::Zone;
 use super::code::DrcCode;
 use super::item_props::is_keepout_zone;
 
+const RULE_MEMO_LIMIT: usize = 4_000_000;
 pub const ERROR_LIMIT: i32 = 199;
 pub const EXTENDED_ERROR_LIMIT: i32 = 499;
 
@@ -99,6 +100,9 @@ pub struct DrcEngine {
     constraint_map: Vec<Vec<EngineConstraint>>,
     pub(crate) has_explicit_clearance_rules: bool,
     pub(crate) explicit_clearance_rules_need_a_zone: bool,
+    memoised_types: [bool; 2],
+    pub(crate) rule_memo: super::super::expr::sharded::ShardedMap<super::eval::RuleMemoKey, Constraint>,
+    rule_memo_size: std::sync::atomic::AtomicUsize,
     pub(crate) has_diff_pair_clearance_overrides: bool,
     pub has_geometry_dependent_rules: bool,
     pub(crate) netclass_clearances: HashMap<String, i32>,
@@ -133,6 +137,9 @@ impl DrcEngine {
             constraint_map: (0..CONSTRAINT_TYPE_COUNT).map(|_| Vec::new()).collect(),
             has_explicit_clearance_rules: false,
             explicit_clearance_rules_need_a_zone: false,
+            memoised_types: [false; 2],
+            rule_memo: Default::default(),
+            rule_memo_size: std::sync::atomic::AtomicUsize::new(0),
             has_diff_pair_clearance_overrides: false,
             has_geometry_dependent_rules: false,
             netclass_clearances: HashMap::new(),
@@ -275,6 +282,11 @@ impl DrcEngine {
                 });
             }
         }
+        self.rule_memo.clear();
+        self.rule_memo_size.store(0, std::sync::atomic::Ordering::Relaxed);
+        for (slot, ty) in [DrcConstraintType::Clearance, DrcConstraintType::HoleClearance].into_iter().enumerate() {
+            self.memoised_types[slot] = self.constraint_map[ty as usize].iter().all(|c| self.condition(c).is_none_or(DrcRuleCondition::reads_only_item_classes));
+        }
         self.has_explicit_clearance_rules = false;
         self.explicit_clearance_rules_need_a_zone = true;
         self.has_geometry_dependent_rules = false;
@@ -342,6 +354,26 @@ impl DrcEngine {
             }
         }
         found
+    }
+
+    #[cfg(test)]
+    pub(crate) fn without_memo(mut self) -> DrcEngine {
+        self.memoised_types = [false; 2];
+        self
+    }
+
+    pub(crate) fn memoises(&self, ty: DrcConstraintType) -> bool {
+        match ty {
+            DrcConstraintType::Clearance => self.memoised_types[0],
+            DrcConstraintType::HoleClearance => self.memoised_types[1],
+            _ => false,
+        }
+    }
+
+    pub(crate) fn remember(&self, key: super::eval::RuleMemoKey, constraint: &Constraint) {
+        if self.rule_memo_size.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < RULE_MEMO_LIMIT {
+            self.rule_memo.insert(key, constraint.clone());
+        }
     }
 
     pub fn worst_clearance_between_items(&self, ty: DrcConstraintType) -> i32 {

@@ -21,15 +21,28 @@ use super::{LayerChoices, PcbContext, PcbExpr};
 #[derive(Default)]
 pub struct PcbUcode {
     has_geometry_dependent_functions: bool,
+    reads_beyond_item_classes: bool,
 }
+
+const ITEM_CLASS_FIELDS: [&str; 5] = ["netclass", "netname", "type", "layer", "net"];
+const ITEM_CLASS_FUNCTIONS: [&str; 4] = ["indiffpair", "iscoupleddiffpair", "hasnetclass", "hasexactnetclass"];
 
 impl Resolver<PcbExpr> for PcbUcode {
     fn create_var_ref(&mut self, var: &str, field: &str) -> Option<Box<dyn VarRef<PcbExpr>>> {
+        let is_null = var.eq_ignore_ascii_case("null");
+        let known_var = matches!(var, "A" | "B" | "AB" | "L");
+        let known_field = field.is_empty() || ITEM_CLASS_FIELDS.iter().any(|name| field.eq_ignore_ascii_case(name));
+        if !is_null && !(known_var && known_field) {
+            self.reads_beyond_item_classes = true;
+        }
         create_var_ref(var, field).map(|vref| Box::new(vref) as Box<dyn VarRef<PcbExpr>>)
     }
 
     fn create_func_call(&mut self, name: &str) -> Option<FuncCall<PcbExpr>> {
         let lower = name.to_lowercase();
+        if !ITEM_CLASS_FUNCTIONS.contains(&lower.as_str()) {
+            self.reads_beyond_item_classes = true;
+        }
         if functions::is_geometry_dependent(&lower) {
             self.has_geometry_dependent_functions = true;
         }
@@ -38,6 +51,10 @@ impl Resolver<PcbExpr> for PcbUcode {
 
     fn has_geometry_dependent_functions(&self) -> bool {
         self.has_geometry_dependent_functions
+    }
+
+    fn reads_only_item_classes(&self) -> bool {
+        !self.reads_beyond_item_classes
     }
 }
 

@@ -1273,6 +1273,7 @@ mod tests {
         std::fs::set_permissions(&board, read_only).unwrap();
         assert!(!s.save_now());
         assert!(schematic(&directory).contains("Sheet the save wrote"));
+        s.finish_autosave_for_test();
         std::mem::forget(s);
         std::fs::set_permissions(&board, writable).unwrap();
         let (mut s, _) = asked_on_open(&directory);
@@ -1280,7 +1281,8 @@ mod tests {
         assert_eq!(shown.buttons, ["Restore", "Discard"], "{:?}", shown.extra);
         press_enter(&mut s);
         assert!(schematic(&directory).contains("Sheet the save wrote"));
-        assert!(std::fs::read_to_string(&board).unwrap().contains("Board not yet written"));
+        let restored = std::fs::read_to_string(&board).unwrap();
+        assert!(restored.contains("Board not yet written"), "{:?}", restored.lines().filter(|line| line.contains("title") || line.contains("Board")).collect::<Vec<_>>());
         let _ = std::fs::remove_dir_all(&directory);
     }
 

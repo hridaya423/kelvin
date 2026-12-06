@@ -56,9 +56,13 @@ impl State {
         let mut added: Vec<Kiid> = self.selected.iter().filter(|id| !self.selection_order.contains(id)).copied().collect();
         added.sort();
         self.selection_order.extend(added);
+        let q0 = std::time::Instant::now();
         self.emphasize();
+        let q1 = q0.elapsed();
         self.doc.selection = self.describe_selection();
+        let q2 = q0.elapsed();
         super::net_navigator::follow(self);
+        eprintln!("TEMP-PROFILE set_selection emphasize {:?} describe {:?} follow {:?}", q1, q2 - q1, q0.elapsed() - q2);
     }
 
     pub fn focus_on_items(&mut self, items: Vec<Kiid>) {

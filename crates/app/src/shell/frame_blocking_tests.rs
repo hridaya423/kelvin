@@ -80,7 +80,20 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     s.set_selection(std::collections::HashSet::new());
     clock.on_the_frame("find: open the bar", || find_bar::open(&mut s));
     s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
-    clock.on_the_frame("find: first Find Next", || find_bar::search(&mut s, true));
+    clock.on_the_frame("find: first Find Next (the search starts)", || find_bar::search(&mut s, true));
+    let started = Instant::now();
+    loop {
+        let call = Instant::now();
+        let taken = find_bar::poll(&mut s);
+        if taken {
+            let ms = call.elapsed().as_secs_f64() * 1000.0;
+            eprintln!("FRAME-BLOCK find: the frame that takes the result: {ms:.3} ms");
+            clock.rows.push(("find: the frame that takes the result".to_owned(), ms));
+            break;
+        }
+        assert!(started.elapsed().as_secs() < 60, "the search did not end");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
     clock.on_the_frame("find: second Find Next", || find_bar::search(&mut s, true));
     clock.on_the_frame("find: Find Previous", || find_bar::search(&mut s, false));
 

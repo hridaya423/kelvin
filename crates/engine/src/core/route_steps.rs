@@ -40,6 +40,7 @@ pub(super) struct RouteSession {
     warm: Option<Warm>,
     pub(super) lent_settings: Option<RoutingSettings>,
     pub(super) generation: u64,
+    pub(super) inputs: Option<RouterInputs>,
 }
 
 impl std::fmt::Debug for RouteSession {
@@ -185,6 +186,7 @@ impl RouteSession {
 
     fn home(&mut self, loan: RouteLoan) -> Result<Option<String>, CommandError> {
         self.lent_settings = None;
+        self.inputs = None;
         self.tool = loan.tool;
         if self.tool.is_none() {
             self.generation += 1;
@@ -216,12 +218,50 @@ impl RouteSession {
 
     pub(super) fn drop_tool(&mut self) {
         self.reclaim();
-        if let Some(mut tool) = self.tool.take() {
-            self.size_choice = Some(tool.size_choice());
-            self.layer_pairs = Some(tool.layer_pairs());
-            self.settings = Some(tool.settings());
-            self.generation += 1;
-            let _ = std::thread::Builder::new().name("kelvin-router-drop".into()).spawn(move || drop(tool));
+        if let Some(tool) = self.tool.take() {
+            self.retire(tool);
+        }
+    }
+
+    pub(super) fn retire(&mut self, mut tool: RouterTool) {
+        self.size_choice = Some(tool.size_choice());
+        self.layer_pairs = Some(tool.layer_pairs());
+        self.settings = Some(tool.settings());
+        self.generation += 1;
+        self.inputs = None;
+        let _ = std::thread::Builder::new().name("kelvin-router-drop".into()).spawn(move || drop(tool));
+    }
+
+    pub(super) fn take_for_commit(&mut self) -> Option<RouterTool> {
+        self.reclaim();
+        self.tool.take()
+    }
+
+    pub(super) fn keep(&mut self, tool: RouterTool) {
+        self.tool = Some(tool);
+        self.generation += 1;
+    }
+}
+
+#[derive(PartialEq)]
+pub(super) struct BoardShape {
+    footprints: Vec<usize>,
+    drawings: usize,
+    zones: usize,
+    groups: usize,
+    generators: usize,
+    nets: usize,
+}
+
+impl BoardShape {
+    pub(super) fn of(board: &Board) -> BoardShape {
+        BoardShape {
+            footprints: board.footprints.iter().map(crate::pcb::shared::Shared::addr).collect(),
+            drawings: crate::pcb::shared::Shared::addr(&board.drawings),
+            zones: crate::pcb::shared::Shared::addr(&board.zones),
+            groups: board.groups.len(),
+            generators: board.generators.len(),
+            nets: board.nets.len(),
         }
     }
 }

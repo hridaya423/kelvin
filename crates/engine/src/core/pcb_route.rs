@@ -119,6 +119,28 @@ pub(super) fn router_tool(design: &Design, project: Option<&Project>, size_choic
     RouterInputs::of(design, project, size_choice, layer_pairs).build(design.pcb())
 }
 
+pub(super) const REUSING_COMMANDS: &[&str] = &["board.route", "board.autoroute_selected", "board.autoroute"];
+
+pub(super) fn command_tool(commit: &mut Commit) -> Result<RouterTool, CommandError> {
+    match commit.take_route_tool() {
+        Some(mut tool) => {
+            let project = commit.project();
+            tool.reset_session(default_sizes(project), LayerPairSettings::from_project(project.map(|p| &p.file)), RouterTool::command_settings());
+            Ok(tool)
+        }
+        None => router_tool(commit.design(), commit.project(), None, None),
+    }
+}
+
+pub(super) fn finish_command(commit: &mut Commit, mut tool: RouterTool, changes: Vec<BoardChange>) -> Result<(), CommandError> {
+    let reusable = tool.idle() && tool.committed(&changes);
+    apply(commit, changes)?;
+    if reusable {
+        commit.give_route_tool(tool);
+    }
+    Ok(())
+}
+
 #[derive(Clone, PartialEq)]
 pub(super) struct RouterInputs {
     project_file: Option<ProjectFile>,
@@ -139,6 +161,10 @@ impl RouterInputs {
             size_choice,
             layer_pairs,
         }
+    }
+
+    pub(super) fn same_rules(&self, other: &RouterInputs) -> bool {
+        self.project_file == other.project_file && self.auto_track_width == other.auto_track_width && self.rules == other.rules
     }
 
     pub(super) fn build(&self, board: &Board) -> Result<RouterTool, CommandError> {
@@ -180,7 +206,7 @@ fn route(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let net = net(board, args.opt_text("net"))?;
     let width = size(args, "width")?;
 
-    let mut tool = router_tool(commit.design(), commit.project(), None, None)?;
+    let mut tool = command_tool(commit)?;
     tool.set_mode(mode(args.text("mode")));
     tool.set_active_layer(layer);
     tool.start(from, net).map_err(refusal)?;
@@ -189,8 +215,7 @@ fn route(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     tool.route_to(to).map_err(refusal)?;
     let changes = tool.take_changes();
-    drop(tool);
-    apply(commit, changes)
+    finish_command(commit, tool, changes)
 }
 
 pub(super) fn apply(commit: &mut Commit, changes: Vec<BoardChange>) -> Result<(), CommandError> {

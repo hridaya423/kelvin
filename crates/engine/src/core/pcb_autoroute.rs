@@ -16,7 +16,7 @@ use crate::router::pns_kicad_iface::net_handle;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::pcb_route::{apply, copper_layer, mode, router_tool};
+use super::pcb_route::{command_tool, copper_layer, finish_command, mode};
 use super::queries::QueryDef;
 use super::Engine;
 use super::CommandError;
@@ -95,7 +95,7 @@ fn route_selected_anchors(engine: &Engine, args: &Args) -> Result<Value, Command
     Ok(json!({ "anchors": anchors }))
 }
 
-fn selected_items(board: &Board, ids: &[Kiid]) -> Result<Vec<ItemRef>, CommandError> {
+pub(super) fn selected_items(board: &Board, ids: &[Kiid]) -> Result<Vec<ItemRef>, CommandError> {
     let mut items = Vec::new();
     for &id in ids {
         if let Some((footprint, owner)) = board.footprints.iter().enumerate().find(|(_, footprint)| footprint.uuid == id) {
@@ -124,7 +124,8 @@ fn autoroute_selected(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     let items = selected_items(board, args.ids("items"))?;
     let edges = commit.design().connectivity().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?.unconnected_edges();
 
-    let mut tool = router_tool(commit.design(), commit.project(), None, None)?;
+    let nets = board.nets.clone();
+    let mut tool = command_tool(commit)?;
     tool.set_mode(mode(args.text("mode")));
     let only = args.opt_point("at").map(|[x, y]| V2::new(x as i32, y as i32));
     let mut routed_edges = BTreeSet::new();
@@ -151,15 +152,14 @@ fn autoroute_selected(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
                 }
                 Some(reason) => {
                     tool.cancel();
-                    failed.push(json!({ "net": board.nets[edges[index].net as usize], "at": [at.x, at.y], "reason": reason }));
+                    failed.push(json!({ "net": nets[edges[index].net as usize], "at": [at.x, at.y], "reason": reason }));
                 }
             }
         }
     }
 
     let changes = tool.take_changes();
-    drop(tool);
-    apply(commit, changes)?;
+    finish_command(commit, tool, changes)?;
     commit.output(json!({ "routed": routed, "failed": failed }));
     Ok(())
 }

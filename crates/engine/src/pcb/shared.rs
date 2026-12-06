@@ -9,6 +9,10 @@ impl<T> Shared<T> {
         Shared(Arc::new(value))
     }
 
+    pub fn addr(this: &Shared<T>) -> usize {
+        Arc::as_ptr(&this.0) as *const () as usize
+    }
+
     pub fn downgrade(this: &Shared<T>) -> std::sync::Weak<T> {
         Arc::downgrade(&this.0)
     }

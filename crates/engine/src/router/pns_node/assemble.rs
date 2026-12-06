@@ -10,6 +10,24 @@ use super::{NodeId, World};
 
 const MAX_VERTS: usize = 1024 * 16;
 
+thread_local! {
+    static SCAN: std::cell::Cell<Option<LineScan>> = const { std::cell::Cell::new(None) };
+}
+
+impl LineScan {
+    fn take() -> LineScan {
+        SCAN.with(|slot| slot.take()).unwrap_or_else(|| LineScan {
+            corners: vec![V2::ZERO; MAX_VERTS + 1],
+            segments: vec![None; MAX_VERTS + 1],
+            arc_reversed: vec![false; MAX_VERTS + 1],
+        })
+    }
+
+    fn give_back(self) {
+        SCAN.with(|slot| slot.set(Some(self)));
+    }
+}
+
 struct LineScan {
     corners: Vec<V2>,
     segments: Vec<Option<ItemId>>,
@@ -94,11 +112,7 @@ impl World<'_> {
         follow_locked_segments: bool,
         allow_segment_size_mismatch: bool,
     ) -> Line {
-        let mut scan = LineScan {
-            corners: vec![V2::ZERO; MAX_VERTS + 1],
-            segments: vec![None; MAX_VERTS + 1],
-            arc_reversed: vec![false; MAX_VERTS + 1],
-        };
+        let mut scan = LineScan::take();
         let opts = FollowOptions { stop_at_locked_joints, follow_locked_segments, allow_segment_size_mismatch };
         let mut pl = Line::default();
         let mut guard_hit = false;
@@ -146,6 +160,7 @@ impl World<'_> {
             prev_seg = li;
         }
 
+        scan.give_back();
         pl.line.remove_duplicate_points();
 
         if let Some(o) = origin {

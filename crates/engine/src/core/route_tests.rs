@@ -1033,3 +1033,145 @@ fn stickhubs_usb_pair_is_routed_again_from_the_usb_plug_to_the_esd_diodes_with_a
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+
+fn crossing_board(name: &str) -> Engine {
+    let pads = [
+        footprint(1, (10.0, 10.0), &pair_pad(1, "NA")),
+        footprint(2, (40.0, 30.0), &pair_pad(2, "NA")),
+        footprint(3, (10.0, 30.0), &pair_pad(3, "NB")),
+        footprint(4, (40.0, 10.0), &pair_pad(4, "NB")),
+        footprint(5, (25.0, 5.0), &pair_pad(5, "NC")),
+        footprint(6, (25.0, 35.0), &pair_pad(6, "NC")),
+    ];
+    board(name, &pads.join(" "))
+}
+
+fn track_snapshot(engine: &Engine) -> Vec<(i32, [i32; 4], i32, i32)> {
+    let mut found: Vec<_> = engine
+        .design()
+        .pcb()
+        .tracks
+        .iter()
+        .filter_map(|track| match track {
+            BoardTrack::Track(t) => Some((t.net, [t.start.x, t.start.y, t.end.x, t.end.y], t.width, t.layer.0)),
+            BoardTrack::Via(_) => None,
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+const CROSSING_STARTS: [&str; 3] = ["dddddddd-0000-4000-8000-000000000301", "dddddddd-0000-4000-8000-000000000303", "dddddddd-0000-4000-8000-000000000305"];
+
+fn autoroute_each(engine: &mut Engine, fresh: bool, mode: &str) -> u64 {
+    crate::router::pns_counters::reset();
+    for pad in CROSSING_STARTS {
+        engine.apply_batch(&[call("board.autoroute_selected", json!({ "items": [pad], "mode": mode }))]).unwrap();
+        if fresh {
+            engine.retire_route_tool();
+        }
+    }
+    crate::router::pns_counters::get(crate::router::pns_counters::Counter::WorldBuilds)
+}
+
+#[test]
+fn autoroute_commands_share_one_routing_world_and_route_as_a_fresh_world_does() {
+    for mode in ["walkaround", "shove"] {
+        let mut shared = crossing_board("route-shared");
+        let mut fresh = crossing_board("route-fresh");
+        let builds_shared = autoroute_each(&mut shared, false, mode);
+        let builds_fresh = autoroute_each(&mut fresh, true, mode);
+        assert_eq!((builds_shared, builds_fresh), (1, 3), "{mode}");
+        assert!(!track_snapshot(&shared).is_empty());
+        assert_eq!(track_snapshot(&shared), track_snapshot(&fresh), "{mode}");
+    }
+}
+
+#[test]
+fn board_route_commands_share_one_routing_world_and_route_as_a_fresh_world_does() {
+    let run = |fresh: bool| {
+        let mut engine = crossing_board("route-board-route");
+        crate::router::pns_counters::reset();
+        for (from, to, net) in [((10.0, 10.0), (40.0, 30.0), "NA"), ((10.0, 30.0), (40.0, 10.0), "NB"), ((25.0, 5.0), (25.0, 35.0), "NC")] {
+            let _ = engine.apply_batch(&[call("board.route", json!({ "from": mm(from.0, from.1), "to": mm(to.0, to.1), "net": net }))]);
+            if fresh {
+                engine.retire_route_tool();
+            }
+        }
+        (crate::router::pns_counters::get(crate::router::pns_counters::Counter::WorldBuilds), track_snapshot(&engine))
+    };
+    let (builds_shared, shared) = run(false);
+    let (builds_fresh, fresh) = run(true);
+    assert_eq!((builds_shared, builds_fresh), (1, 3));
+    assert!(!shared.is_empty());
+    assert_eq!(shared, fresh);
+}
+
+#[test]
+fn an_edit_or_an_undo_retires_the_shared_routing_world() {
+    let mut engine = crossing_board("route-retire");
+    let builds = |engine: &mut Engine, pad: &str| {
+        crate::router::pns_counters::reset();
+        engine.apply_batch(&[call("board.autoroute_selected", json!({ "items": [pad] }))]).unwrap();
+        crate::router::pns_counters::get(crate::router::pns_counters::Counter::WorldBuilds)
+    };
+    assert_eq!(builds(&mut engine, CROSSING_STARTS[0]), 1);
+    assert_eq!(builds(&mut engine, CROSSING_STARTS[1]), 0);
+    engine.undo().unwrap();
+    assert_eq!(builds(&mut engine, CROSSING_STARTS[1]), 1, "an undo changes the board under the world");
+    let ids: Vec<String> = engine.design().pcb().tracks.iter().map(|track| track.uuid().to_string()).collect();
+    engine.apply_batch(&[call("item.delete", json!({ "ids": ids }))]).unwrap();
+    assert_eq!(builds(&mut engine, CROSSING_STARTS[2]), 1, "an edit changes the board under the world");
+}
+
+#[test]
+fn interactive_routes_share_one_routing_world_after_a_commit_and_route_as_a_fresh_world_does() {
+    let run = |fresh: bool| {
+        let mut engine = crossing_board("route-interactive");
+        crate::router::pns_counters::reset();
+        for (from, to, net) in [((10.0, 10.0), (40.0, 30.0), "NA"), ((10.0, 30.0), (40.0, 10.0), "NB"), ((25.0, 5.0), (25.0, 35.0), "NC")] {
+            step(&mut engine, "route.start", json!({ "at": mm(from.0, from.1), "net": net }));
+            step(&mut engine, "route.move", json!({ "at": mm(to.0, to.1) }));
+            step(&mut engine, "route.fix", json!({ "at": mm(to.0, to.1) }));
+            if fresh {
+                engine.retire_route_tool();
+            }
+        }
+        (crate::router::pns_counters::get(crate::router::pns_counters::Counter::WorldBuilds), track_snapshot(&engine))
+    };
+    let (builds_shared, shared) = run(false);
+    let (builds_fresh, fresh) = run(true);
+    assert_eq!((builds_shared, builds_fresh), (1, 3));
+    assert!(!shared.is_empty());
+    assert_eq!(shared, fresh);
+}
+
+#[test]
+fn the_autorouter_completes_crossing_connections_with_vias_in_one_undo_step_and_the_same_way_every_time() {
+    let run = || {
+        let mut engine = crossing_board("route-autorouter");
+        let applied = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
+        let output = applied.output[0].clone();
+        (engine, output)
+    };
+    let (mut engine, output) = run();
+    assert_eq!(output["connections"], 3, "{output}");
+    assert_eq!(output["routed"], 3, "{output}");
+    assert!(output["failed"].as_array().unwrap().is_empty(), "{output}");
+    assert!(output["vias"].as_u64().unwrap() >= 2, "{output}");
+    let (segments, vias) = tracks(&engine);
+    assert!(segments >= 3 && vias >= 2, "{segments} segments, {vias} vias");
+    let again = run().0;
+    assert_eq!(track_snapshot(&engine), track_snapshot(&again));
+    engine.undo().unwrap();
+    assert_eq!(tracks(&engine), (0, 0));
+}
+
+#[test]
+fn the_autorouter_keeps_to_the_nets_it_is_given_and_refuses_an_unknown_net() {
+    let mut engine = crossing_board("route-autorouter-nets");
+    let applied = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["NC"] }))]).unwrap();
+    assert_eq!(applied.output[0]["connections"], 1);
+    assert!(track_snapshot(&engine).iter().all(|(net, ..)| engine.design().pcb().nets[*net as usize] == "NC"));
+    assert!(engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["NOPE"] }))]).is_err());
+}

@@ -18,7 +18,7 @@ KiCad's Attempt Finish Selected (Autoroute), as one command; it is not a search.
 
 ## Stage 1: benchmark
 
-`cargo xtask route-bench` (`xtask/src/route_bench.rs`, counters in `crates/engine/src/router/pns_counters.rs`). Sets: `small` (ecc83, pic_programmer), `medium` (multichannel_mixer, CM5_MINIMA_3), `jetson` (jetson-agx-thor-baseboard). `--nets N` picks the N routed nets with the fewest pads (seed 1), strips their tracks and vias into a temp copy, and routes the open connections with today's `board.autoroute_selected` (`--mode walkaround|shove|mark`). The designer's routing is the reference (length, vias). `--steps` is the interactive bench (route start cold and again, cancel, one step). One JSON line per run: completion (connections routed / connections), nets complete, seconds per connection (median, p95, max) and total, load-independent counts per connection and per run (world builds, board clones, node branches, collision pairs, shove iterations, rules builds, tuning items built), allocation bytes and calls, peak live bytes, vias and total length against the designer's, `result_hash` (FNV of the routed items, for fresh-versus-persistent equality) and the DRC of the result (violations added over the stripped board; must be 0).
+`cargo xtask route-bench` (`xtask/src/route_bench.rs`, counters in `crates/engine/src/router/pns_counters.rs`). Sets: `small` (ecc83, pic_programmer), `medium` (multichannel_mixer, CM5_MINIMA_3), `jetson` (jetson-agx-thor-baseboard). `--nets N` picks N routed nets of two to eight pads without a zone (by a seeded hash of the net name, seed 1), strips their tracks and vias into a temp copy, and routes the open connections with today's `board.autoroute_selected` (`--mode walkaround|shove|mark`). The designer's routing is the reference (length, vias). `--steps` is the interactive bench (route start cold and again, cancel, one step). One JSON line per run: completion (connections routed / connections), nets complete, seconds per connection (median, p95, max) and total, load-independent counts per connection and per run (world builds, board clones, node branches, collision pairs, shove iterations, rules builds, tuning items built), allocation bytes and calls, peak live bytes, vias and total length against the designer's, `result_hash` (FNV of the routed items, for fresh-versus-persistent equality) and the DRC of the result (violations added over the stripped board; must be 0).
 
 Baseline (commit e68d4ba1d plus the counters only; perf profile, Windows PC under other lanes' load, so seconds are indicative and the counts are exact):
 
@@ -43,7 +43,7 @@ The cold start allocates 299.6 MB in 1.88 M calls (2 board clones, 1 rules build
 Baseline gates (baseline exe, PC; outputs kept as `gate-base-pns.txt`, `gate-base-kicad7.txt` in `C:/kelvin-build/tmp-pf-router`):
 
 - `xtask pns-regressions`: SUMMARY 10/10 PASSED, STRICT 10/10 commits equal the log.
-- `xtask pns-regressions kicad7`: SUMMARY 2/4 PASSED, STRICT 0/4 (already failing before this lane: via_drag_walkaround1, simple_drag_shove1 and two more). The gate for this lane is that this output stays identical (md5 of the file).
+- `xtask pns-regressions kicad7`: SUMMARY 2/4 PASSED, STRICT 0/4 (already failing before this lane: `simple_drag_shove1` and `via_drag_walkaround1` fail, `simple_shove1` and `backspace1` pass). The gate for this lane is that this output stays identical (md5 of the file).
 - engine `router::` and `core::route*` tests: 176 passed, 0 failed (`baseline-tests.log`).
 
 ## Stage 2: speed

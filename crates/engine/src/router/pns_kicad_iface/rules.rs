@@ -58,6 +58,7 @@ pub struct BoardRules {
     state: RefCell<Option<ExprState>>,
     engine: DrcEngine,
     first_dummy: usize,
+    has_connectivity: bool,
 }
 
 fn dummy_track() -> Track {
@@ -86,10 +87,14 @@ impl BoardRules {
         let _span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsRulesBuild);
         crate::router::pns_counters::bump(crate::router::pns_counters::Counter::BoardClones);
         crate::router::pns_counters::bump(crate::router::pns_counters::Counter::RulesBuilds);
+        let settings_span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsRulesSettings);
         let mut board = board.clone();
         let design = BoardDesignSettings::load(project, &board);
         let net_settings = NetSettings::load(project, &board.legacy);
-        let connectivity = if needs_connectivity(&board) { ConnectivityData::build(&mut board) } else { ConnectivityData::default() };
+        let has_connectivity = needs_connectivity(&board);
+        let connectivity = if has_connectivity { ConnectivityData::build(&mut board) } else { ConnectivityData::default() };
+        drop(settings_span);
+        let dummies_span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsRulesDummies);
         let first_dummy = board.tracks.len();
         for _ in 0..2 {
             board.tracks.push(BoardTrack::Track(dummy_track()));
@@ -103,13 +108,24 @@ impl BoardRules {
         board.tracks.push(BoardTrack::Track(dummy_track()));
         board.tracks.push(BoardTrack::Track(dummy_track()));
         board.tracks.push(BoardTrack::Via(Via::new()));
+        drop(dummies_span);
+        let expr_span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsRulesExpr);
         let mut expr = ExprBoard::new(&board, &design, &net_settings, &connectivity);
         expr.set_transient_tracks_from(first_dummy);
+        let classes_span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsRulesClasses);
         let classes = combined_component_classes(&expr, &ComponentClassSettings::load(project));
+        drop(classes_span);
         expr.set_component_classes(classes);
+        drop(expr_span);
+        let engine_span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsRulesEngine);
         let (engine, _) = DrcEngine::new(&expr, rules_path);
+        drop(engine_span);
         let state = expr.into_state();
-        BoardRules { board: RefCell::new(board), design, net_settings, connectivity, state: RefCell::new(Some(state)), engine, first_dummy }
+        BoardRules { board: RefCell::new(board), design, net_settings, connectivity, state: RefCell::new(Some(state)), engine, first_dummy, has_connectivity }
+    }
+
+    pub fn has_connectivity(&self) -> bool {
+        self.has_connectivity
     }
 
     pub fn engine(&self) -> &DrcEngine {

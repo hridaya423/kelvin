@@ -102,7 +102,7 @@ pub struct KicadIface<'b> {
     resolver: PcbnewRuleResolver<'b>,
     start_layer: Cell<i32>,
     length: LengthDelayCalculation,
-    tuning_items: TuningBoardItems,
+    tuning_items: std::cell::OnceCell<TuningBoardItems>,
     project_net_classes: Vec<ProjectNetClass>,
     time_domain_profiles: Vec<String>,
     net_class_names: Vec<String>,
@@ -111,6 +111,7 @@ pub struct KicadIface<'b> {
     changes: RefCell<BoardChanges>,
     generator: Option<RefCell<GeneratorChanges>>,
     preview: RefCell<Preview>,
+    overlay: RefCell<commit::Overlay>,
 }
 
 impl<'b> KicadIface<'b> {
@@ -121,18 +122,22 @@ impl<'b> KicadIface<'b> {
         use_connected_track_width: bool,
     ) -> Result<KicadIface<'b>, KicadIfaceError> {
         let net_class_names = board.nets.iter().map(|name| rules.net_settings().effective_net_class(name).name()).collect();
-        let max_error = rules.design().max_error;
+        let length_span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsLength);
         let mut length = LengthDelayCalculation::new(length::length_board(board, rules.design()));
         if let Some(project) = project {
             length.synchronize_tuning_profile_properties(&read_tuning_profiles(project));
         }
+        drop(length_span);
+        let resolver_span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsResolver);
+        let resolver = PcbnewRuleResolver::new(rules, board);
+        drop(resolver_span);
         Ok(KicadIface {
             board,
             rules,
-            resolver: PcbnewRuleResolver::new(rules, board),
+            resolver,
             start_layer: Cell::new(-1),
             length,
-            tuning_items: length::tuning_board_items(board, None, max_error),
+            tuning_items: std::cell::OnceCell::new(),
             project_net_classes: project.map(|p| p.net_settings().classes.clone()).unwrap_or_default(),
             time_domain_profiles: project
                 .map(|p| read_tuning_profiles(p).into_iter().filter(|profile| profile.enable_time_domain_tuning).map(|profile| profile.profile_name).collect())
@@ -143,6 +148,7 @@ impl<'b> KicadIface<'b> {
             changes: RefCell::default(),
             generator: None,
             preview: RefCell::default(),
+            overlay: RefCell::default(),
         })
     }
 
@@ -386,7 +392,7 @@ impl RouterIface for KicadIface<'_> {
     }
 
     fn tuning_board_items(&self) -> &TuningBoardItems {
-        &self.tuning_items
+        self.tuning_items()
     }
 
     fn get_board_layer_from_pns_layer(&self, layer: i32) -> i32 {

@@ -197,6 +197,28 @@ impl RouterTool {
         self.iface().take_commits().into_iter().flatten().collect()
     }
 
+    pub fn committed(&mut self, changes: &[BoardChange]) -> bool {
+        self.iface().committed(changes)
+    }
+
+    pub fn idle(&mut self) -> bool {
+        !self.routing_in_progress() && !self.iface().has_commits()
+    }
+
+    pub fn reset_session(&mut self, size_choice: SizeChoice, layer_pairs: LayerPairSettings, settings: super::pns_routing_settings::RoutingSettings) {
+        *self.iface().size_choice() = size_choice;
+        self.state.layer_pairs = layer_pairs;
+        self.change_settings(|current| *current = settings);
+        self.set_diff_pair(false);
+    }
+
+    pub fn command_settings() -> super::pns_routing_settings::RoutingSettings {
+        let mut settings = super::pns_routing_settings::RoutingSettings::default();
+        settings.snap_to_pads = true;
+        settings.snap_to_tracks = true;
+        settings
+    }
+
     pub fn set_active_layer(&mut self, layer: PcbLayerId) {
         self.with(|_, _, state| state.active_layer = layer);
     }
@@ -228,7 +250,7 @@ impl RouterTool {
             };
             let footprints: Vec<&Footprint> = items.iter().filter_map(|uuid| board.footprints.iter().find(|f| f.uuid == *uuid).map(|f| &**f)).collect();
             let first_is_footprint = footprints.first().is_some_and(|footprint| footprint.uuid == *first);
-            if !first_is_footprint && !board.tracks.iter().any(|track| track.uuid() == *first) {
+            if !first_is_footprint && !iface.knows_track(*first) {
                 return Err(RouteFailure::new("Only tracks, vias and footprints can be dragged.", at));
             }
             for id in router.get_world().find_items_by_uuid(super::pns_node::World::ROOT, *first) {
@@ -564,7 +586,7 @@ impl RouterTool {
         Ok(())
     }
 
-    fn abort(&mut self) {
+    pub fn abort(&mut self) {
         self.with(|_, router, state| {
             router.stop_routing();
             state.start_item = None;

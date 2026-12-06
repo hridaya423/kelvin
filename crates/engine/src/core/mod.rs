@@ -183,6 +183,7 @@ mod pcb_zone_damage;
 mod pcb_zone_tools;
 pub use pcb_zone_tools::zone_priority_room;
 mod pcb_autoroute;
+mod pcb_route_auto;
 pub mod pcb_item;
 mod pcb_generators;
 mod pcb_route;
@@ -1013,7 +1014,10 @@ impl Engine {
             let command = tx.calls.first().map_or(String::new(), |call| call.command.clone());
             return Err(BatchError { index: 0, command, error: CommandError::Refused(draft::BUSY.to_string()) });
         }
-        self.end_route();
+        let lend = self.lends_route_tool(&tx.calls);
+        if !lend {
+            self.end_route();
+        }
         let fills_dirty = tx.calls.iter().any(|call| call.command == "zone.fill_dirty");
         if fills_dirty && !self.dirty_zones.is_empty() {
             let dirty: Vec<String> = self.dirty_zones.iter().map(Kiid::to_string).collect();
@@ -1023,7 +1027,7 @@ impl Engine {
                 }
             }
         }
-        let (pickers, output, files) = self.run(&tx.calls, typed)?;
+        let (pickers, output, files) = self.run_with(&tx.calls, typed, lend)?;
         if fills_dirty {
             self.dirty_zones.clear();
         }
@@ -1155,6 +1159,7 @@ impl Engine {
         self.route.reclaim();
         if self.route.tool.is_none() {
             let inputs = self.router_inputs();
+            self.route.inputs = Some(inputs.clone());
             let tool = match self.design.board.as_ref().map(|(_, board)| board.clone()) {
                 Some(board) => self.route.make(&board, inputs).tool(&board)?,
                 None => inputs.build(self.design.pcb())?,
@@ -1333,7 +1338,17 @@ impl Engine {
     }
 
     fn commit_route(&mut self, changes: Vec<crate::router::pns_kicad_iface::BoardChange>) -> Result<Applied, CommandError> {
-        self.drop_route_tool();
+        let mut kept = self.route.take_for_commit();
+        self.clear_route_ratsnest();
+        if let Some(mut tool) = kept.take() {
+            if tool.routing_in_progress() {
+                self.route.retire(tool);
+            } else {
+                kept = Some(tool);
+            }
+        }
+        let shape = route_steps::BoardShape::of(self.design.pcb());
+        let replay = kept.is_some().then(|| changes.clone());
         if !self.design.knows_board_children()
             && let Some(children) = self.board_children.take(self.revision)
         {
@@ -1342,9 +1357,21 @@ impl Engine {
         let mut commit = Commit::new(&mut self.design, self.project.as_ref());
         if let Err(error) = pcb_route::apply(&mut commit, changes).and_then(|()| pcb_teardrops::push_hook(&mut commit)) {
             commit.revert();
+            if let Some(tool) = kept {
+                self.route.retire(tool);
+            }
             return Err(error);
         }
         let Finished { pickers, outputs: output, .. } = commit.finish();
+        let keep = match (kept.as_mut(), replay.as_ref()) {
+            (Some(tool), Some(replay)) => shape == route_steps::BoardShape::of(self.design.pcb()) && tool.committed(replay),
+            _ => false,
+        };
+        match kept {
+            Some(tool) if keep => self.route.keep(tool),
+            Some(tool) => self.route.retire(tool),
+            None => {}
+        }
         let label = "Routing".to_string();
         let diff = self.diff(&pickers);
         self.record(&pickers);
@@ -1359,12 +1386,31 @@ impl Engine {
     }
 
     fn run(&mut self, calls: &[Call], typed: typed_items::Typed) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
+        self.run_with(calls, typed, false)
+    }
+
+    fn lends_route_tool(&mut self, calls: &[Call]) -> bool {
+        if calls.is_empty() || !calls.iter().all(|call| pcb_route::REUSING_COMMANDS.contains(&call.command.as_str())) {
+            return false;
+        }
+        self.route.reclaim();
+        let inputs = self.router_inputs();
+        let known = self.route.inputs.as_ref().is_some_and(|known| known.same_rules(&inputs));
+        known && self.route.tool.as_mut().is_some_and(|tool| tool.idle())
+    }
+
+    fn run_with(&mut self, calls: &[Call], typed: typed_items::Typed, lend: bool) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
         let current_track_width = self.route_sizes().chosen_track_width();
-        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone()).with_current_track_width(current_track_width).with_free_pads(self.free_pads).with_pending_fill(self.pending_fill.take());
+        let reuses = calls.iter().all(|call| pcb_route::REUSING_COMMANDS.contains(&call.command.as_str())) && !calls.is_empty();
+        let mut lent = if lend { self.route.tool.take() } else { None };
+        let saved = lent.as_mut().map(|tool| (tool.size_choice(), tool.layer_pairs(), tool.settings()));
+        let shape = (reuses && self.design.board.is_some()).then(|| route_steps::BoardShape::of(self.design.pcb()));
+        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone()).with_current_track_width(current_track_width).with_free_pads(self.free_pads).with_pending_fill(self.pending_fill.take()).with_route_tool(lent.take());
         match catch_unwind(AssertUnwindSafe(|| run_calls(&mut commit, calls))) {
             Ok(Ok(())) => {}
             Ok(Err(error)) => {
                 commit.revert();
+                self.route.generation += u64::from(saved.is_some());
                 return Err(error);
             }
             Err(panic) => {
@@ -1372,7 +1418,26 @@ impl Engine {
                 resume_unwind(panic)
             }
         }
+        let kept = commit.take_route_tool();
         let Finished { mut pickers, edited, outputs, files } = commit.finish();
+        if saved.is_some() && kept.is_none() {
+            self.route.generation += 1;
+        }
+        if let (Some(mut tool), Some(shape)) = (kept, shape) {
+            if shape == route_steps::BoardShape::of(self.design.pcb()) {
+                let project = self.project.as_ref();
+                let (sizes, pairs, settings) = saved.unwrap_or_else(|| {
+                    let sizes = self.route.size_choice.clone().unwrap_or_else(|| pcb_route::default_sizes(project));
+                    let pairs = self.route.layer_pairs.clone().unwrap_or_else(|| crate::project::layer_pairs::LayerPairSettings::from_project(project.map(|p| &p.file)));
+                    (sizes, pairs, self.route.settings.take().unwrap_or_else(crate::router::router_tool::RouterTool::command_settings))
+                });
+                tool.reset_session(sizes, pairs, settings);
+                self.route.inputs = Some(self.router_inputs());
+                self.route.keep(tool);
+            } else {
+                self.route.retire(tool);
+            }
+        }
         let embedded_changed = pickers.iter().any(|picker| matches!(picker, Picker::BoardEmbeddedFiles { .. } | Picker::SchEmbeddedFiles { .. }));
         if let (Some(file), Some(project)) = (edited, self.project.as_mut()) {
             pickers.push(Picker::Project { other: std::mem::replace(&mut project.file, file) });

@@ -119,10 +119,14 @@ struct Options {
     steps: bool,
     drc: bool,
     router: String,
+    fresh: bool,
+    ripup: i64,
+    vias: bool,
+    shove: bool,
 }
 
 fn parse(args: &[&str]) -> Result<Options, String> {
-    let mut options = Options { set: "small".into(), board: None, nets: 8, seed: 1, mode: "walkaround".into(), out: None, steps: false, drc: true, router: "today".into() };
+    let mut options = Options { set: "small".into(), board: None, nets: 8, seed: 1, mode: "walkaround".into(), out: None, steps: false, drc: true, router: "today".into(), fresh: false, ripup: 2, vias: true, shove: true };
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         let mut value = |name: &str| iter.next().map(|v| v.to_string()).ok_or_else(|| format!("{name} needs a value"));
@@ -136,6 +140,10 @@ fn parse(args: &[&str]) -> Result<Options, String> {
             "--router" => options.router = value("--router")?,
             "--steps" => options.steps = true,
             "--no-drc" => options.drc = false,
+            "--fresh" => options.fresh = true,
+            "--ripup" => options.ripup = value("--ripup")?.parse().map_err(|_| "--ripup is a number".to_string())?,
+            "--no-vias" => options.vias = false,
+            "--no-shove" => options.shove = false,
             other => return Err(format!("unknown option {other}")),
         }
     }
@@ -294,7 +302,27 @@ fn counts_json() -> Value {
     Value::Object(pns_counters::snapshot().into_iter().map(|(name, n)| (name.to_string(), json!(n))).collect())
 }
 
-fn route_today(engine: &mut Engine, nets: &BTreeSet<i32>, mode: &str) -> (Vec<Value>, usize) {
+fn route_auto(engine: &mut Engine, nets: &BTreeSet<i32>, options: &Options) -> (Vec<Value>, usize) {
+    let names: Vec<String> = nets.iter().map(|code| engine.design().pcb().nets[*code as usize].clone()).collect();
+    pns_counters::reset();
+    let mark = alloc_mark();
+    let started = Instant::now();
+    let args = json!({ "nets": names, "vias": options.vias, "ripup": options.ripup, "shove": options.shove });
+    let result = engine.apply_batch(&[Call { command: "board.autoroute".into(), args }]);
+    let seconds = started.elapsed().as_secs_f64();
+    match result {
+        Ok(applied) => {
+            let output = &applied.output[0];
+            let routed = output["routed"].as_u64().unwrap_or(0) as usize;
+            let failed = output["failed"].as_array().map_or(0, Vec::len);
+            let record = json!({ "seconds": seconds, "routed": routed, "failed": failed, "vias_placed": output["vias"], "passes": output["passes"], "failures": output["failed"], "counts": counts_json(), "alloc": alloc_since(mark) });
+            (vec![record], routed)
+        }
+        Err(e) => (vec![json!({ "error": e.error.to_string(), "seconds": seconds })], 0),
+    }
+}
+
+fn route_today(engine: &mut Engine, nets: &BTreeSet<i32>, mode: &str, fresh: bool) -> (Vec<Value>, usize) {
     let mut tried: BTreeSet<(i32, Kiid, Kiid)> = BTreeSet::new();
     let mut records = Vec::new();
     let mut routed_total = 0;
@@ -308,6 +336,9 @@ fn route_today(engine: &mut Engine, nets: &BTreeSet<i32>, mode: &str) -> (Vec<Va
         let started = Instant::now();
         let result = engine.apply_batch(&[Call { command: "board.autoroute_selected".into(), args }]);
         let seconds = started.elapsed().as_secs_f64();
+        if fresh {
+            engine.retire_route_tool();
+        }
         let (routed, failed) = match &result {
             Ok(applied) => (applied.output[0]["routed"].as_u64().unwrap_or(0) as usize, applied.output[0]["failed"].as_array().map_or(0, Vec::len)),
             Err(e) => {
@@ -359,7 +390,8 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
     pns_counters::reset();
     let started = Instant::now();
     let (records, _) = match options.router.as_str() {
-        "today" => route_today(&mut engine, &nets, &options.mode),
+        "today" => route_today(&mut engine, &nets, &options.mode, options.fresh),
+        "auto" => route_auto(&mut engine, &nets, &options),
         other => return Err(format!("unknown router {other}")),
     };
     let seconds_total = started.elapsed().as_secs_f64();
@@ -426,6 +458,7 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
         "nets_total": nets.len(),
         "calls": records.len(),
         "seconds_total": seconds_total,
+        "ms_per_connection": if connections == 0 { 0.0 } else { seconds_total * 1000.0 / connections as f64 },
         "seconds_per_connection": { "mean": mean, "median": percentile(&times, 0.5), "p95": percentile(&times, 0.95), "max": times.last().copied().unwrap_or(0.0) },
         "counts": counts_total,
         "alloc": routing_alloc,
@@ -475,7 +508,18 @@ fn step_record(engine: &mut Engine, edges: &[Edge], mode: &str) -> Result<Value,
     }
     let (cancel, _, _) = timed(engine, "route.cancel", json!({}))?;
     let (warm_start, warm_counts, _) = timed(engine, "route.start", json!({ "at": at(from), "net": net, "layer": "F.Cu", "mode": mode }))?;
-    timed(engine, "route.cancel", json!({}))?;
+    let finished = timed(engine, "route.attempt_finish", json!({})).ok();
+    let _ = timed(engine, "route.cancel", json!({}));
+    let next = engine.design().connectivity().and_then(|c| c.unconnected_edges().into_iter().find(|e| e.source_pos != from && e.net != first.net));
+    let after_commit = match next {
+        Some(next) => {
+            let name = engine.design().pcb().nets[next.net as usize].clone();
+            let started = timed(engine, "route.start", json!({ "at": at(next.source_pos), "net": name, "layer": "F.Cu", "mode": mode })).ok();
+            let _ = timed(engine, "route.cancel", json!({}));
+            started
+        }
+        None => None,
+    };
 
     steps.sort_by(|a, b| a.partial_cmp(b).expect("times are numbers"));
     Ok(json!({
@@ -486,6 +530,10 @@ fn step_record(engine: &mut Engine, edges: &[Edge], mode: &str) -> Result<Value,
         "start_again_ms": warm_start * 1000.0,
         "start_again_counts": warm_counts,
         "cancel_ms": cancel * 1000.0,
+        "finish_ms": finished.as_ref().map(|(seconds, ..)| seconds * 1000.0),
+        "finish_counts": finished.as_ref().map(|(_, counts, _)| counts.clone()),
+        "start_after_commit_ms": after_commit.as_ref().map(|(seconds, ..)| seconds * 1000.0),
+        "start_after_commit_counts": after_commit.as_ref().map(|(_, counts, _)| counts.clone()),
         "step_ms": { "min": steps[0] * 1000.0, "median": percentile(&steps, 0.5) * 1000.0, "p95": percentile(&steps, 0.95) * 1000.0, "max": steps[steps.len() - 1] * 1000.0 },
         "step_counts_one_step": step_counts,
     }))
@@ -495,7 +543,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let options = match parse(args) {
         Ok(options) => options,
         Err(message) => {
-            eprintln!("route-bench: {message}\nusage: route-bench [--set small|medium|jetson|all] [--board SUBSTRING] [--nets N] [--seed S] [--mode walkaround|shove] [--router today] [--steps] [--no-drc] [--out FILE]");
+            eprintln!("route-bench: {message}\nusage: route-bench [--set small|medium|jetson|all] [--board SUBSTRING] [--nets N] [--seed S] [--mode walkaround|shove] [--router today|auto] [--ripup N] [--no-vias] [--no-shove] [--steps] [--fresh] [--no-drc] [--out FILE]");
             return ExitCode::FAILURE;
         }
     };

@@ -145,7 +145,7 @@ impl Walkaround {
         let resolver = world.get_rule_resolver().expect("walkaround needs a rule resolver");
 
         for cl_item in &cluster.items {
-            if start_time.elapsed() > Duration::from_millis(PROCESS_CLUSTER_TIMEOUT_MS) {
+            if super::time_limit::elapsed_over(start_time, Duration::from_millis(PROCESS_CLUSTER_TIMEOUT_MS)) {
                 return false;
             }
 

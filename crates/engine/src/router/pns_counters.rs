@@ -16,9 +16,20 @@ pub enum Counter {
     NsRulesBuild,
     NsIfaceNew,
     NsWorldSync,
+    NsRulesExpr,
+    NsRulesEngine,
+    NsResolver,
+    NsLength,
+    NsSyncPads,
+    NsSyncTracks,
+    NsSyncOther,
+    NsRulesSettings,
+    NsRulesDummies,
+    NsRulesClasses,
+    Timeouts,
 }
 
-const NAMES: [(&str, Counter); 13] = [
+const NAMES: [(&str, Counter); 24] = [
     ("world_builds", Counter::WorldBuilds),
     ("board_clones", Counter::BoardClones),
     ("node_branches", Counter::NodeBranches),
@@ -32,10 +43,21 @@ const NAMES: [(&str, Counter); 13] = [
     ("ns_rules_build", Counter::NsRulesBuild),
     ("ns_iface_new", Counter::NsIfaceNew),
     ("ns_world_sync", Counter::NsWorldSync),
+    ("ns_rules_expr", Counter::NsRulesExpr),
+    ("ns_rules_engine", Counter::NsRulesEngine),
+    ("ns_resolver", Counter::NsResolver),
+    ("ns_length", Counter::NsLength),
+    ("ns_sync_pads", Counter::NsSyncPads),
+    ("ns_sync_tracks", Counter::NsSyncTracks),
+    ("ns_sync_other", Counter::NsSyncOther),
+    ("ns_rules_settings", Counter::NsRulesSettings),
+    ("ns_rules_dummies", Counter::NsRulesDummies),
+    ("ns_rules_classes", Counter::NsRulesClasses),
+    ("timeouts", Counter::Timeouts),
 ];
 
 thread_local! {
-    static COUNTS: [Cell<u64>; 13] = const { [const { Cell::new(0) }; 9] };
+    static COUNTS: [Cell<u64>; 24] = const { [const { Cell::new(0) }; 24] };
 }
 
 pub fn bump(counter: Counter) {

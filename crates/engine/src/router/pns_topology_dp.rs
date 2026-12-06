@@ -159,7 +159,7 @@ impl Topology<'_> {
         }];
 
         while let Some(mut current) = state_stack.pop() {
-            if start_time.elapsed() > Duration::from_millis(FOLLOW_BRANCH_TIMEOUT_MS) {
+            if super::time_limit::elapsed_over(start_time, Duration::from_millis(FOLLOW_BRANCH_TIMEOUT_MS)) {
                 break;
             }
 

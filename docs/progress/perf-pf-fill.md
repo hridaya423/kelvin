@@ -92,6 +92,13 @@ What is left is whole-board work that the engine redoes for every fill because n
 - `zones-digest`: 26 of 26 equal.
 - `zones-incremental jetson`: the fill after the edit equals the whole refill of the edited board (3 of 3), the subset fill with the memo warm equals the one with the memo cold (3 of 3).
 
+## Gates run on the head build (PC)
+
+- `zones-compare` (every corpus board against the KiCad oracle): boards 159 equal, 0 different, 0 without oracle; zones 6769 equal, 0 different, 0 open; our fill 72.7 s in all (jetson 4.9 s, vme-wren 13.5 to 15.9 s).
+- `drc-compare` (with refill): every rule count equal to the oracle column; the differences file is empty (0 bytes).
+- `cargo xtask comments`: 0 forbidden in 0 files.
+- Property test `a_refill_after_random_edits_equals_a_whole_refill` and the other 130 zone tests: ok.
+
 ## After one edit on the other boards (`zones-incremental`, PC under load, single runs)
 
 | board | cold fill | edit, memo warm | whole refill of the edited board | equal |

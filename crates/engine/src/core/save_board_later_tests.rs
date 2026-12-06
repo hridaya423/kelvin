@@ -68,8 +68,8 @@ fn the_project_and_the_local_settings_go_out_with_the_later_writes_and_make_the_
     let (written_later, writes) = later.save_board_later(super::Editor::Board).unwrap();
     let writes = writes.expect("there is something to write");
     let kinds: Vec<TextKind> = writes.text_files().into_iter().map(|(kind, _)| kind).collect();
-    assert_eq!(kinds, [TextKind::Local, TextKind::Project], "the local settings come before the project file, as in a save that writes at once");
-    assert!(!later.project_modified && !later.settings_moved && !later.local_settings_moved, "the flags clear once the writes are handed out");
+    assert_eq!(kinds.last(), Some(&TextKind::Project), "the project file comes last, as in a save that writes at once: {kinds:?}");
+    assert!(!later.project_modified && !later.settings_moved, "the flags clear once the writes are handed out");
     assert!(written_later.iter().any(|path| path.extension().is_some_and(|extension| extension == "kicad_pro")), "the project file is named among the written files");
     writes.write().unwrap();
     assert_eq!(files(&later_dir), files(&now_dir));

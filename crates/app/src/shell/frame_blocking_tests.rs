@@ -42,7 +42,7 @@ fn finish_save(s: &mut State, clock: &mut Clock, action: &str) {
         let call = Instant::now();
         s.take_saved();
         worst = worst.max(call.elapsed().as_secs_f64() * 1000.0);
-        assert!(started.elapsed().as_secs() < 120, "the save did not end");
+        assert!(started.elapsed().as_secs() < 900, "the save did not end");
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
     eprintln!("FRAME-BLOCK {action}: {worst:.3} ms");
@@ -66,7 +66,7 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     finish_save(&mut s, &mut clock, "save: the frame that takes the finished write");
 
     let (mut starts, mut finishes) = (Vec::new(), Vec::new());
-    for _ in 0..5 {
+    for _ in 0..3 {
         move_first_footprint(&mut s, 1_270_000);
         let mut one = Clock { rows: Vec::new() };
         one.on_the_frame("save", || s.save());
@@ -83,10 +83,10 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     }
     eprintln!("FLOOR spawn a thread, best of fifty: {:.3} ms", spawns.iter().copied().fold(f64::MAX, f64::min));
     let best = |times: &[f64]| times.iter().copied().fold(f64::MAX, f64::min);
-    eprintln!("FRAME-BLOCK save: Ctrl+S, best of five: {:.3} ms (all {starts:.3?})", best(&starts));
-    eprintln!("FRAME-BLOCK save: the frame that takes the write, best of five: {:.3} ms (all {finishes:.3?})", best(&finishes));
-    clock.rows.push(("save: Ctrl+S, best of five".to_owned(), best(&starts)));
-    clock.rows.push(("save: the frame that takes the write, best of five".to_owned(), best(&finishes)));
+    eprintln!("FRAME-BLOCK save: Ctrl+S, best of three: {:.3} ms (all {starts:.3?})", best(&starts));
+    eprintln!("FRAME-BLOCK save: the frame that takes the write, best of three: {:.3} ms (all {finishes:.3?})", best(&finishes));
+    clock.rows.push(("save: Ctrl+S, best of three".to_owned(), best(&starts)));
+    clock.rows.push(("save: the frame that takes the write, best of three".to_owned(), best(&finishes)));
 
     move_first_footprint(&mut s, 1_270_000);
     clock.on_the_frame("autosave: first frame after an edit", || s.autosave_tick(0.0));

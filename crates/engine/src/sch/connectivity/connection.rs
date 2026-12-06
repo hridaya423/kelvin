@@ -24,6 +24,23 @@ pub enum DriverKind {
     Pin { local_power: bool },
 }
 
+struct CloneSource {
+    driver: Option<usize>,
+    driver_kind: DriverKind,
+    sheet: usize,
+    kind: ConnectionType,
+    net_code: i32,
+    bus_code: i32,
+    vector_start: i64,
+    vector_end: i64,
+    name: String,
+    local_name: String,
+    prefix: String,
+    suffix: String,
+    vector_prefix: String,
+    members: Vec<ConnId>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Connection {
     pub parent: Option<usize>,
@@ -197,25 +214,44 @@ impl Connections {
     }
 
     pub fn clone_from(&mut self, id: ConnId, other: ConnId) {
-        let o = self.list[other].clone();
+        let take_local = self.list[id].local_name.is_empty();
+        let o = {
+            let o = &self.list[other];
+            CloneSource {
+                driver: o.driver,
+                driver_kind: o.driver_kind,
+                sheet: o.sheet,
+                kind: o.kind,
+                net_code: o.net_code,
+                bus_code: o.bus_code,
+                vector_start: o.vector_start,
+                vector_end: o.vector_end,
+                name: o.name.clone(),
+                local_name: if take_local { o.local_name.clone() } else { String::new() },
+                prefix: o.prefix.clone(),
+                suffix: o.suffix.clone(),
+                vector_prefix: o.vector_prefix.clone(),
+                members: o.members.clone(),
+            }
+        };
         let c = &mut self.list[id];
         c.driver = o.driver;
         c.driver_kind = o.driver_kind;
         c.sheet = o.sheet;
-        c.name = o.name.clone();
+        c.name = o.name;
         let orig_type = c.kind;
         c.kind = o.kind;
-        if c.local_name.is_empty() {
-            c.local_name = o.local_name.clone();
+        if take_local {
+            c.local_name = o.local_name;
             c.local_prefix = o.prefix.clone();
         }
-        c.prefix = o.prefix.clone();
-        c.suffix = o.suffix.clone();
+        c.prefix = o.prefix;
+        c.suffix = o.suffix;
         c.net_code = o.net_code;
         c.bus_code = o.bus_code;
         c.vector_start = o.vector_start;
         c.vector_end = o.vector_end;
-        c.vector_prefix = o.vector_prefix.clone();
+        c.vector_prefix = o.vector_prefix;
         let (parent, sheet) = (c.parent, c.sheet);
         let clone_member = |this: &mut Connections, src: ConnId| {
             let copy = this.create(parent, sheet);

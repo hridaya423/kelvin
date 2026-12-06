@@ -1,5 +1,6 @@
 use std::any::Any;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
+use std::time::Duration;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -30,11 +31,20 @@ pub fn stats() -> (u64, u64) {
     (HITS.load(Ordering::Relaxed), MISSES.load(Ordering::Relaxed))
 }
 
+struct Entry {
+    value: Arc<dyn Any + Send + Sync>,
+    bytes: usize,
+    nanos: u64,
+}
+
 #[derive(Default)]
 struct Store {
-    map: HashMap<Digest, (Arc<dyn Any + Send + Sync>, usize)>,
-    order: VecDeque<Digest>,
+    map: HashMap<Digest, Entry>,
     bytes: usize,
+}
+
+pub fn size() -> (usize, usize) {
+    with_store(|store| (store.map.len(), store.bytes))
 }
 
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
@@ -49,7 +59,7 @@ pub fn clear() {
 }
 
 pub fn get<T: Any + Send + Sync>(key: Digest) -> Option<Arc<T>> {
-    let found = with_store(|store| store.map.get(&key).map(|(value, _)| value.clone())).and_then(|value| value.downcast::<T>().ok());
+    let found = with_store(|store| store.map.get(&key).map(|entry| entry.value.clone())).and_then(|value| value.downcast::<T>().ok());
     if found.is_some() {
         HITS.fetch_add(1, Ordering::Relaxed);
     } else {
@@ -58,18 +68,18 @@ pub fn get<T: Any + Send + Sync>(key: Digest) -> Option<Arc<T>> {
     found
 }
 
-pub fn put<T: Any + Send + Sync>(key: Digest, value: T, bytes: usize) {
+pub fn put<T: Any + Send + Sync>(key: Digest, value: T, bytes: usize, cost: Duration) {
     with_store(|store| {
         if store.map.contains_key(&key) {
             return;
         }
         store.bytes += bytes;
-        store.map.insert(key, (Arc::new(value), bytes));
-        store.order.push_back(key);
+        store.map.insert(key, Entry { value: Arc::new(value), bytes, nanos: cost.as_nanos() as u64 });
         while store.bytes > BUDGET_BYTES {
-            let Some(oldest) = store.order.pop_front() else { break };
-            if let Some((_, size)) = store.map.remove(&oldest) {
-                store.bytes -= size;
+            let cheapest = store.map.iter().min_by(|a, b| (a.1.nanos as u128 * b.1.bytes.max(1) as u128).cmp(&(b.1.nanos as u128 * a.1.bytes.max(1) as u128)).then_with(|| a.0.cmp(b.0))).map(|(key, _)| *key);
+            let Some(cheapest) = cheapest else { break };
+            if let Some(entry) = store.map.remove(&cheapest) {
+                store.bytes -= entry.bytes;
             }
         }
     });

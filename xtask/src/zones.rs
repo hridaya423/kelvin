@@ -10,7 +10,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::zone::{ptr_cmp_zones, Zone};
-use kelvin_engine::pcb::zone_fill::fill_board_zones;
+use kelvin_engine::pcb::zone_fill::{fill_board_zones, fill_board_zones_subset};
 
 const ORACLE_TIMEOUT: Duration = Duration::from_secs(1800);
 
@@ -476,6 +476,14 @@ fn move_track(board: &mut Board, index: usize) -> bool {
     true
 }
 
+fn moved_layer(board: &Board, index: usize) -> PcbLayerId {
+    let tracks: Vec<&kelvin_engine::pcb::track::Track> = board.tracks.iter().filter_map(|track| match track {
+        kelvin_engine::pcb::track::BoardTrack::Track(track) => Some(track),
+        _ => None,
+    }).collect();
+    tracks[tracks.len() * index / 7 % tracks.len().max(1)].layer
+}
+
 pub fn incremental(rest: &[&str]) -> ExitCode {
     let root = ref_root();
     kelvin_engine::pcb::zone_fill::set_fill_memo_enabled(true);
@@ -504,6 +512,35 @@ pub fn incremental(rest: &[&str]) -> ExitCode {
             println!("  edit {edit}: after the edit {incremental_seconds:.3} s, whole refill {whole_seconds:.3} s, {}", if equal { "equal" } else { "DIFFERENT" });
             let mut seed = base.clone();
             fill_board_zones(&mut seed, &path);
+        }
+        let mut filled = base.clone();
+        fill_board_zones(&mut filled, &path);
+        for edit in 0..3 {
+            let mut edited = filled.clone();
+            if !move_track(&mut edited, edit + 1) {
+                break;
+            }
+            let layers = edited.tracks.iter().filter_map(|track| match track {
+                kelvin_engine::pcb::track::BoardTrack::Track(track) => Some(track.layer),
+                _ => None,
+            });
+            let _ = layers;
+            let dirty: Vec<u32> = (0..edited.zones.len() as u32).filter(|&at| !edited.zones[at as usize].is_rule_area && !edited.zones[at as usize].is_teardrop_area() && edited.zones[at as usize].layers.contains(moved_layer(&edited, edit + 1))).collect();
+            let mut seed = base.clone();
+            fill_board_zones(&mut seed, &path);
+            let started = Instant::now();
+            let mut warm = edited.clone();
+            fill_board_zones_subset(&mut warm, &path, &dirty);
+            let warm_seconds = started.elapsed().as_secs_f64();
+            kelvin_engine::pcb::zone_fill::set_fill_memo_enabled(false);
+            kelvin_engine::pcb::zone_fill::set_fill_memo_enabled(true);
+            let started = Instant::now();
+            let mut cold = edited.clone();
+            fill_board_zones_subset(&mut cold, &path, &dirty);
+            let cold_seconds = started.elapsed().as_secs_f64();
+            let equal = kelvin_engine::pcb::write_board(&warm) == kelvin_engine::pcb::write_board(&cold);
+            failed |= !equal;
+            println!("  dirty-zone refill {edit}: {} zones, memo warm {warm_seconds:.3} s, memo cold {cold_seconds:.3} s, {}", dirty.len(), if equal { "equal" } else { "DIFFERENT" });
         }
     }
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }

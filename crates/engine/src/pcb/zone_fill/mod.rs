@@ -97,6 +97,10 @@ pub fn fill_board_zones(board: &mut Board, path: &Path) -> FillReport {
     with_board_rules(board, path, fill_all_zones)
 }
 
+pub fn fill_board_zones_subset(board: &mut Board, path: &Path, zones: &[u32]) -> FillReport {
+    with_board_rules(board, path, |board, rules| fill(board, rules, zones))
+}
+
 pub fn fill_zones_with_project(board: &mut Board, path: &Path, project: &ProjectFile) -> FillReport {
     with_project_rules(board, path, Some(project.clone()), fill_every_zone)
 }
@@ -512,7 +516,8 @@ fn fill_with_connectivity(board: &mut Board, rules: &FillRules, zones: &[u32], c
     op_trace::report("zone fill");
     if op_trace::enabled() {
         let (hits, misses) = memo::stats();
-        eprintln!("TRACE fill memo: enabled {}, {hits} hits, {misses} misses", memo::enabled());
+        let (entries, bytes) = crate::geom::memo::size();
+        eprintln!("TRACE fill memo: enabled {}, {hits} hits, {misses} misses, {entries} entries, {bytes} bytes", memo::enabled());
     }
     report
 }

@@ -293,6 +293,7 @@ impl Filler<'_> {
         let memo_key = (self.zones[zone].zone.fill_mode != ZoneFillMode::HatchPattern)
             .then(|| super::memo::poly_key(5, &[&fill, apron_cache, &diff_net_knockouts, &same_net_knockouts], &[self.zones[zone].zone.min_thickness as i64, self.max_error as i64, knockouts_applied as i64]))
             .flatten();
+        let started = std::time::Instant::now();
         if let Some(done) = memo_key.and_then(super::memo::get_refill) {
             let fill = done.fill.clone_drop_triangulation();
             return Some(Refilled { cache: Some((knockout_hash, fill.clone())), fill });
@@ -325,7 +326,7 @@ impl Filler<'_> {
         drop_sub_resolution_outlines(&mut fill, self.max_error);
         fill.fracture(true);
         if let Some(key) = memo_key {
-            super::memo::put_refill(key, &fill);
+            super::memo::put_refill(key, &fill, started.elapsed());
         }
         Some(Refilled { cache: Some((knockout_hash, fill.clone())), fill })
     }

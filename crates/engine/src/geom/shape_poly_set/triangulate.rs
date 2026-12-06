@@ -166,6 +166,7 @@ impl ShapePolySet {
             self.failed_hash_valid = false;
             return;
         }
+        let started = std::time::Instant::now();
         let probe = crate::geom::op_trace::start("triangulate", || self.total_vertices() as u64);
         self.triangulation_valid = false;
         self.hash_valid = false;
@@ -214,7 +215,7 @@ impl ShapePolySet {
             self.hash = self.checksum();
             self.hash_valid = true;
             if let Some(key) = key {
-                crate::geom::memo::put(key, self.triangulated_polys.clone(), self.total_vertices() as usize * 48);
+                crate::geom::memo::put(key, self.triangulated_polys.clone(), self.total_vertices() as usize * 48, started.elapsed());
             }
         } else {
             self.failed_hash = self.checksum();

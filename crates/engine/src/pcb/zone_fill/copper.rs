@@ -680,6 +680,7 @@ impl Filler<'_> {
             )
         });
         stages.next("memo_lookup");
+        let started = std::time::Instant::now();
         let mut thermal_pad_holes = ShapePolySet::new();
         let board = self.board();
         for &item in &connections.thermal {
@@ -800,7 +801,7 @@ impl Filler<'_> {
         stages.next("final_fracture");
         fill.fracture(true);
         if let Some(key) = memo_key {
-            super::memo::put_job(key, &super::memo::JobResult { fill: fill.clone(), pre_knockout_fill: caches.pre_knockout_fill.clone(), same_net_apron: caches.same_net_apron.clone() });
+            super::memo::put_job(key, &super::memo::JobResult { fill: fill.clone(), pre_knockout_fill: caches.pre_knockout_fill.clone(), same_net_apron: caches.same_net_apron.clone() }, started.elapsed());
         }
         fill
     }

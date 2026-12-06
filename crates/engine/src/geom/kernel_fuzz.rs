@@ -407,9 +407,14 @@ mod tests {
 
     #[test]
     fn the_two_kernels_agree_on_a_fixed_seed_of_every_generator() {
-        let report = fuzz_all(1, 400);
-        assert!(report.different.is_empty(), "{} of {} cases differ, first: {:?}", report.different.len(), report.cases, report.different.first());
-        assert!(report.cases >= 400 * KINDS.len() as u64);
+        let from_env = |name: &str, default: u64| std::env::var(name).ok().and_then(|value| value.parse().ok()).unwrap_or(default);
+        let (per_kind, seeds) = (from_env("KELVIN_KERNEL_FUZZ_CASES", 400) as usize, from_env("KELVIN_KERNEL_FUZZ_SEEDS", 1));
+        let mut total = FuzzReport::default();
+        for seed in 1..=seeds {
+            total.merge(fuzz_all(seed, per_kind));
+        }
+        assert!(total.different.is_empty(), "{} of {} cases differ, first: {:?}", total.different.len(), total.cases, total.different.first());
+        assert!(total.cases >= (per_kind * KINDS.len()) as u64 * seeds);
     }
 
     #[test]

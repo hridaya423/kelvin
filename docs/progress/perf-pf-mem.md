@@ -63,3 +63,15 @@ GPU allocations (wgpu allocator report, 894.4 MB): coverage 491.8, prims 120.2, 
 Reading: the working set is 48 % GPU allocations, 37 % heap, 3 % program and driver images, 12 % not yet split. The coverage array (plan 014, lane p014) is 26 % of the whole. Of the heap, 97 + 32 + 12.6 MB (pick geometry, pick map, footprint owners) are this lane's first cut, 161 MB is the scene copy, 109 MB the model.
 
 `pf-open`'s fact: the pick geometry fill runs after the first frame and is a large part of the 39.8 s of process CPU of one jetson open (here: `kelvin: pick geometry 18,460 ms` wall on a loaded machine). Cutting the fill removes that CPU too.
+
+## Pin of the picks (recorded on the unchanged code, `bc131afe1`, before the first edit of job 2)
+
+`shell::pick_pin_tests` (run with `cargo test --profile perf -p kelvin-app --bin kelvin-app pick_pin -- --nocapture`, about 13 min on the loaded PC): for each board a grid of 40 x 28 points over the footprint boxes, the centre of every footprint, every 1/2-cap-th pad, every 1/3-cap-th track middle, at two accuracies (1,000 and 100,000 nm); `tools::board::point` per point, first with the geometry cold, then after `complete_pick_data` (the old complete fill). The two must be equal, and the FNV-1a digest of every line (the point, the kept candidates with their ids and labels in order, the `more` list) must equal the one recorded here.
+
+| Board | Points x 2 accuracies | Lines with a pick | Digest |
+| --- | ---: | ---: | --- |
+| pic_programmer | 1,800 x 2 | 2,947 | `0xf80f084932fd317d` |
+| video | 2,897 x 2 | 5,253 | `0x278bacdae5ad6075` |
+| jetson | 3,560 x 2 | 6,289 | `0xc4e408dd49b51a5d` |
+
+Time of the test passes on the unchanged code (test build of the loaded PC, indicative): jetson cold 248 s, complete 430 s for 7,120 clicks (35 and 60 ms per click: the pick fill does not make a click faster in this test; the click is dominated by the scene hit test and `decide`).

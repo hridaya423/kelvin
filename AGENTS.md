@@ -11,7 +11,8 @@ Read `docs/plans/2026-11-16-agent-native-eda.md` for the architecture. Read `pro
 | `crates/engine` | S-expression layer, design model, geometry, fonts, project files, commands, checks | no GPU crate, no Rune |
 | `crates/render` | wgpu scene, pipelines, camera, PNG output | `kelvin-engine`, wgpu |
 | `crates/app` | Rune shell, canvas host, panels, theme | everything |
-| `crates/cli` | the `kelvin` binary: subcommands and MCP server | `kelvin-engine`, `kelvin-render` |
+| `crates/ax` | the library behind the `kelvin` commands and the agent tools: AX tool surface, code mode, the job commands (`cli::execute`), exports; shared by the binary, the app, and `xtask` | `kelvin-engine`, `kelvin-render`, `kelvin-plugins`, `kelvin-api` |
+| `crates/cli` | the `kelvin` binary: `main`, MCP server and sessions | `kelvin-ax`, `kelvin-engine`, `kelvin-render` |
 | `xtask` | corpus harness and KiCad oracle | `kelvin-engine` |
 
 ## This machine

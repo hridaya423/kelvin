@@ -262,7 +262,7 @@ fn run_kelvin(format: &str, kind: Kind, input: &Path, out: &Path, work: &Path) {
     let _ = fs::remove_dir_all(out);
     fs::create_dir_all(out).expect("create output directory");
     let argv: Vec<String> = std::iter::once("kelvin".to_string()).chain(cli_args(format, kind, &staged, out)).collect();
-    match std::panic::catch_unwind(|| kelvin_cli::cli::execute(&argv)) {
+    match std::panic::catch_unwind(|| kelvin_ax::cli::execute(&argv)) {
         Ok(outcome) => store_outputs(kind, out, &staged, outcome.code, &outcome.stdout, &outcome.stderr),
         Err(_) => store_outputs(kind, out, &staged, -1, "", "panicked\n"),
     }

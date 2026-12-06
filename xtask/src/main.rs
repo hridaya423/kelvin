@@ -302,7 +302,7 @@ fn corpus(extensions: &[&str]) -> Vec<PathBuf> {
     files
 }
 
-fn execute_in_reference(argv: &[String]) -> thread::Result<kelvin_cli::cli::Outcome> {
+fn execute_in_reference(argv: &[String]) -> thread::Result<kelvin_ax::cli::Outcome> {
     static COPIES: AtomicUsize = AtomicUsize::new(0);
     let scratch = env::temp_dir().join(format!("kelvin-reference-{}-{}", std::process::id(), COPIES.fetch_add(1, Ordering::Relaxed)));
     let mut copied = false;
@@ -322,7 +322,7 @@ fn execute_in_reference(argv: &[String]) -> thread::Result<kelvin_cli::cli::Outc
             }
         })
         .collect();
-    let outcome = std::panic::catch_unwind(|| kelvin_cli::cli::execute(&argv));
+    let outcome = std::panic::catch_unwind(|| kelvin_ax::cli::execute(&argv));
     let _ = fs::remove_dir_all(&scratch);
     outcome
 }

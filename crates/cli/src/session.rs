@@ -2,8 +2,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::Path;
 
-use kelvin_cli::attach::{MAX_LINE_BYTES, TOKEN_VAR, token_file};
-use kelvin_cli::ax::{self, SCRIPTED, Syntax, TOOLS, Views};
+use kelvin_ax::attach::{MAX_LINE_BYTES, TOKEN_VAR, token_file};
+use kelvin_ax::ax::{self, SCRIPTED, Syntax, TOOLS, Views};
 use kelvin_engine::ax::Doc;
 use kelvin_engine::core::{COMMANDS, Call, Engine, PROJECT_OPS, QUERIES, ROUTE_STEPS, VCS_COMMANDS, VCS_QUERIES, args, project_op, vcs_command as run_vcs_command};
 use serde_json::{Value, json};
@@ -16,7 +16,7 @@ pub struct Session {
     pub(crate) engine: Option<Engine>,
     pub(crate) views: Views,
     docs: Vec<Doc>,
-    pub(crate) plugins: kelvin_cli::codemode::Plugins,
+    pub(crate) plugins: kelvin_ax::codemode::Plugins,
 }
 
 pub struct Extension {
@@ -27,7 +27,7 @@ pub const EXTENSIONS: &[Extension] = &[Extension { tools: plugin_tools::tools }]
 
 impl Session {
     fn new(engine: Option<Engine>) -> Session {
-        Session { engine, views: Views::default(), docs: kelvin_cli::codemode::docs(), plugins: Default::default() }
+        Session { engine, views: Views::default(), docs: kelvin_ax::codemode::docs(), plugins: Default::default() }
     }
 }
 

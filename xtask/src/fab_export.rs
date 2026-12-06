@@ -268,7 +268,7 @@ fn oracle_streams(dir: &Path) -> (String, String) {
     (stdout.to_string(), stderr.to_string())
 }
 
-fn compare_refusal(expected: &Path, outcome: &kelvin_cli::cli::Outcome) -> Vec<String> {
+fn compare_refusal(expected: &Path, outcome: &kelvin_ax::cli::Outcome) -> Vec<String> {
     let mut problems = Vec::new();
     let code = oracle_exit_code(expected);
     if code != Some(outcome.code) {
@@ -344,7 +344,7 @@ pub fn compare_all(args: &[&str]) -> ExitCode {
             let mut argv = vec!["kicad-cli".to_string()];
             argv.extend(arguments(case, &actual, &input));
             let started = Instant::now();
-            let outcome = std::panic::catch_unwind(|| kelvin_cli::cli::execute(&argv));
+            let outcome = std::panic::catch_unwind(|| kelvin_ax::cli::execute(&argv));
             let elapsed = started.elapsed().as_secs_f64();
             let problems = match outcome {
                 Err(_) => vec!["kelvin panicked".to_string()],

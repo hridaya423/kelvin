@@ -615,20 +615,20 @@ fn without_title(text: &str) -> String {
     text.lines().filter(|line| !line.starts_with("  title \"")).collect::<Vec<_>>().join("\n")
 }
 
-fn export_in_memory(board: &Path, options: &[&str], out: &Path) -> kelvin_cli::cli::Outcome {
+fn export_in_memory(board: &Path, options: &[&str], out: &Path) -> kelvin_ax::cli::Outcome {
     let engine = match kelvin_engine::core::Engine::open(board) {
         Ok(engine) => engine,
-        Err(error) => return kelvin_cli::cli::Outcome { code: 1, stderr: error.to_string(), ..Default::default() },
+        Err(error) => return kelvin_ax::cli::Outcome { code: 1, stderr: error.to_string(), ..Default::default() },
     };
     match engine.query("board.export_vrml", &memory_query(options, out)) {
         Ok(result) => {
             let text = result["text"].as_str().unwrap_or_default();
             match fs::write(out, text) {
-                Ok(()) => kelvin_cli::cli::Outcome::default(),
-                Err(error) => kelvin_cli::cli::Outcome { code: 1, stderr: error.to_string(), ..Default::default() },
+                Ok(()) => kelvin_ax::cli::Outcome::default(),
+                Err(error) => kelvin_ax::cli::Outcome { code: 1, stderr: error.to_string(), ..Default::default() },
             }
         }
-        Err(error) => kelvin_cli::cli::Outcome { code: 1, stderr: error.to_string(), ..Default::default() },
+        Err(error) => kelvin_ax::cli::Outcome { code: 1, stderr: error.to_string(), ..Default::default() },
     }
 }
 
@@ -698,7 +698,7 @@ pub fn compare(rest: &[&str]) -> ExitCode {
                 .map(|s| s.to_string())
                 .chain([actual_path.to_string_lossy().into_owned(), copy.to_string_lossy().into_owned()])
                 .collect();
-            kelvin_cli::cli::execute(&argv)
+            kelvin_ax::cli::execute(&argv)
         };
         let seconds = started.elapsed().as_secs_f64();
         let (Ok(expected), Ok(actual)) = (fs::read_to_string(&expected_path), fs::read_to_string(&actual_path)) else {

@@ -106,7 +106,7 @@ pub struct Manager {
     pub files: Option<Files>,
     pub prompt: Option<Prompt>,
     jobs: Option<jobs::Run>,
-    pub run_logs: Vec<(PathBuf, kelvin_cli::cli::jobset_run::DestinationRunLog)>,
+    pub run_logs: Vec<(PathBuf, kelvin_ax::cli::jobset_run::DestinationRunLog)>,
     pub editor: Option<Box<jobset::Editor>>,
     pub scene_dir: Option<crate::shell::scene_dir::SceneDir>,
     pub welcome: welcome::Welcome,

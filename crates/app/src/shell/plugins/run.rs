@@ -1,8 +1,8 @@
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use kelvin_cli::ax::Out;
-use kelvin_cli::codemode;
+use kelvin_ax::ax::Out;
+use kelvin_ax::codemode;
 use kelvin_engine::core::Author;
 use kelvin_plugins::{Failure, Invocation, Mode, Outcome, Progress, Session};
 use serde_json::Value;

@@ -4,7 +4,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
-use kelvin_cli::ax::{Out, Reply, Started, Syntax, TOOLS, Views, base64, format_of};
+use kelvin_ax::ax::{Out, Reply, Started, Syntax, TOOLS, Views, base64, format_of};
 use kelvin_engine::ax::{self as facade, AxError, Doc, Fault, batch_error};
 use kelvin_engine::core::{Applied, Author, COMMANDS, Call, DocId, Editor, Engine, QUERIES, describe};
 use kelvin_engine::geom::V2;
@@ -410,9 +410,9 @@ impl State {
 
     fn agent_start(&mut self, tool: &str, args: Value, reply: Sender<Result<Value, String>>) {
         if self.agents.docs.is_empty() {
-            self.agents.docs = kelvin_cli::codemode::docs();
+            self.agents.docs = kelvin_ax::codemode::docs();
         }
-        let job = match kelvin_cli::ax::start(self.engine.as_mut(), &mut self.agents.views, &self.agents.docs, tool, args, Syntax::Mcp) {
+        let job = match kelvin_ax::ax::start(self.engine.as_mut(), &mut self.agents.views, &self.agents.docs, tool, args, Syntax::Mcp) {
             Started::Done(answer) => {
                 let _ = reply.send(answer.map(reply_value));
                 return;
@@ -729,7 +729,7 @@ mod tests {
             let found = text(&ask(&mut s, "search", json!({ "query": wanted })));
             assert!(found.contains(wanted), "{wanted}: {found}");
         }
-        assert_eq!(s.agents.docs, kelvin_cli::codemode::docs());
+        assert_eq!(s.agents.docs, kelvin_ax::codemode::docs());
         assert!(s.agents.pending.is_none());
         std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
     }

@@ -2431,7 +2431,7 @@ dependencies = [
  "getrandom 0.3.4",
  "image",
  "kelvin-api",
- "kelvin-cli",
+ "kelvin-ax",
  "kelvin-engine",
  "kelvin-plugins",
  "kelvin-render",
@@ -2449,7 +2449,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kelvin-cli"
+name = "kelvin-ax"
 version = "0.2.0"
 dependencies = [
  "kelvin-api",
@@ -2457,6 +2457,17 @@ dependencies = [
  "kelvin-plugins",
  "kelvin-render",
  "png 0.18.1",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kelvin-cli"
+version = "0.2.0"
+dependencies = [
+ "kelvin-ax",
+ "kelvin-engine",
+ "kelvin-render",
  "serde",
  "serde_json",
 ]
@@ -6954,7 +6965,7 @@ name = "xtask"
 version = "0.2.0"
 dependencies = [
  "kelvin-api",
- "kelvin-cli",
+ "kelvin-ax",
  "kelvin-engine",
  "miniz_oxide 0.8.9",
  "png 0.18.1",

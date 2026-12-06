@@ -1,7 +1,7 @@
 use std::sync::mpsc::Sender;
 
-use kelvin_cli::ax::{Out, Syntax};
-use kelvin_cli::codemode;
+use kelvin_ax::ax::{Out, Syntax};
+use kelvin_ax::codemode;
 use kelvin_engine::ax::{self as facade, Edited};
 use kelvin_engine::core::{Applied, Author, Call, Diff, Engine, QUERIES, Transaction, describe};
 use kelvin_plugins::Failure;

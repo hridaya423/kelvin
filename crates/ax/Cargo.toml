@@ -1,0 +1,14 @@
+[package]
+name = "kelvin-ax"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kelvin-api.workspace = true
+kelvin-engine.workspace = true
+kelvin-plugins.workspace = true
+kelvin-render.workspace = true
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true

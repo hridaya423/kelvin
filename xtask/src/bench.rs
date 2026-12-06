@@ -330,7 +330,7 @@ fn perf_binaries() -> Result<(PathBuf, PathBuf), String> {
     let perf = target.join("perf");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let build = format!("build them first: CARGO_TARGET_DIR={} cargo build --profile perf -p kelvin-cli -p xtask", target.display());
-    let cli_sources = ["crates/engine", "crates/render", "crates/api", "crates/cli", "vendor", "Cargo.lock", "Cargo.toml"];
+    let cli_sources = ["crates/engine", "crates/render", "crates/api", "crates/ax", "crates/cli", "vendor", "Cargo.lock", "Cargo.toml"];
     let mut found = Vec::new();
     for (name, extra) in [("kelvin", &[][..]), ("xtask", &["xtask/src", "xtask/Cargo.toml"][..])] {
         let path = perf.join(format!("{name}{}", env::consts::EXE_SUFFIX));

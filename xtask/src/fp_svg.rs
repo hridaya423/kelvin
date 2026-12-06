@@ -70,7 +70,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             fs::create_dir_all(&actual).expect("create kelvin output directory");
             let mut argv = vec!["kicad-cli".to_string()];
             argv.extend(arguments(case, &library, &actual));
-            if let Ok(outcome) = std::panic::catch_unwind(|| kelvin_cli::cli::execute(&argv)) {
+            if let Ok(outcome) = std::panic::catch_unwind(|| kelvin_ax::cli::execute(&argv)) {
                 if outcome.code != 0 {
                     println!("DIFF {name} {}: kelvin exit {}", case.name, outcome.code);
                 }

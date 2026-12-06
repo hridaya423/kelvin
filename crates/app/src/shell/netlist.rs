@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use kelvin_cli::cli::execute;
+use kelvin_ax::cli::execute;
 use kelvin_engine::core::{ArgDef, ArgKind, CommandError, DocId, Engine};
 use kelvin_engine::jobs::SchNetlistFormat;
 use kelvin_engine::sch::bom_plugins::{make_command_line, execute as run_command_line};

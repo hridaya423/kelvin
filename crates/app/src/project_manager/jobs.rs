@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use kelvin_cli::cli::{Outcome, execute};
+use kelvin_ax::cli::{Outcome, execute};
 
 use super::Prompt;
 use crate::shell::State;

@@ -110,6 +110,7 @@ fn run_tests_and_exclusions(mut erc: Erc, progress: Option<&ProgressReporter>) -
 impl<'n, 'a> Erc<'n, 'a> {
     pub fn new(netlist: &'n mut Netlist<'a>, settings: &'n ErcSettings) -> Erc<'n, 'a> {
         let mut dangling = netlist.graph.dangling();
+        crate::stage_trace::stage("erc dangling");
         for (screen, areas) in netlist.rule_areas.iter().enumerate() {
             for (index, item) in netlist.design.screen(screen).items.iter().enumerate() {
                 if let SchItem::Label(label) = item
@@ -121,9 +122,14 @@ impl<'n, 'a> Erc<'n, 'a> {
             }
         }
         let item_counts = netlist.loaded.schematic.screens.iter().map(|s| s.screen.items.len()).collect();
-        let screens = Screens::new(netlist.load_trees(), item_counts);
+        crate::stage_trace::stage("erc rule-area directives");
+        let trees = netlist.load_trees();
+        crate::stage_trace::stage("erc load_trees");
+        let screens = Screens::new(trees, item_counts);
+        crate::stage_trace::stage("erc screens");
         let mut erc = Erc { netlist, settings, dangling, screens, show_all_errors: false, ref_map: BTreeMap::new() };
         erc.ref_map = erc.multi_unit_symbols();
+        crate::stage_trace::stage("erc multi_unit_symbols");
         erc
     }
 

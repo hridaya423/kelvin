@@ -155,12 +155,21 @@ impl<'a> ConnectionGraph<'a> {
             item_orders,
             screen_lines,
         };
+        crate::stage_trace::stage("graph init");
         graph.mark_bus_junctions();
+        crate::stage_trace::stage("graph mark_bus_junctions");
         for sheet in 0..design.sheets.len() {
             let entries = graph.sheet_items(sheet);
+            let started = std::time::Instant::now();
             graph.update_item_connectivity(sheet, &entries);
+            crate::stage_trace::add(1, started);
+            let started = std::time::Instant::now();
             graph.test_dangling_ends(sheet);
+            crate::stage_trace::add(2, started);
         }
+        crate::stage_trace::show(1, "graph update_item_connectivity");
+        crate::stage_trace::show(2, "graph test_dangling_ends");
+        crate::stage_trace::stage("graph sheets");
         graph.build_connection_graph();
         graph
     }
@@ -799,12 +808,18 @@ impl<'a> ConnectionGraph<'a> {
 
     fn build_connection_graph(&mut self) {
         self.build_item_subgraphs();
+        crate::stage_trace::stage("graph build_item_subgraphs");
         self.resolve_all_drivers();
+        crate::stage_trace::stage("graph resolve_all_drivers");
         self.collect_all_driver_values();
+        crate::stage_trace::stage("graph collect_all_driver_values");
         self.generate_global_power_pin_subgraphs();
         self.generate_bus_alias_members();
+        crate::stage_trace::stage("graph power+alias");
         self.process_subgraphs();
+        crate::stage_trace::stage("graph process_subgraphs");
         self.finish_connection_graph();
+        crate::stage_trace::stage("graph finish");
     }
 }
 

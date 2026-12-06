@@ -623,6 +623,7 @@ impl SchPlotSession {
             plot_screen_in_order(&mut plotter, &ctx, &orders[i].0, &orders[i].1);
         }
         crate::stage_trace::stage("pdf pages plotted");
+        crate::stage_trace::show(0, "pdf stream compression");
         plotter.end_plot();
         crate::stage_trace::stage("pdf end_plot");
         std::mem::take(&mut plotter.output)

@@ -52,6 +52,8 @@ fn fixture() -> (String, Vec<Kiid>) {
         let uuid = next(&mut items);
         body += &format!("  (gr_text \"T\" (at {x} {y} 0) (layer \"F.SilkS\") (uuid \"{uuid}\") (effects (font (size {size} {size}) (thickness 0.05))))\n");
     }
+    let uuid = next(&mut items);
+    body += &format!("  (gr_text \"M\" (at 110.0 115.0 0) (layer \"F.SilkS\") (uuid \"{uuid}\") (effects (font (size 1 1) (thickness 0.15)) (justify mirror)))\n");
     let text = format!(
         "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n  (general (thickness 1.6))\n  (paper \"A4\")\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (1 \"F.Mask\" user) (25 \"Edge.Cuts\" user))\n  (setup (pad_to_mask_clearance 0))\n  (net 0 \"\")\n  (net 1 \"A\")\n  (net 2 \"B\")\n  (net 3 \"C\")\n{body})\n"
     );
@@ -110,5 +112,5 @@ fn restricted_providers_equal_the_full_run_for_the_examined_items(names: &[&str]
 
 #[test]
 fn the_per_item_providers_examine_only_the_items_they_are_given() {
-    restricted_providers_equal_the_full_run_for_the_examined_items(&["track_width", "track_segment_length", "track_angle", "via_diameter", "hole_size", "annular_width", "text_dims"]);
+    restricted_providers_equal_the_full_run_for_the_examined_items(&["track_width", "track_segment_length", "track_angle", "via_diameter", "hole_size", "annular_width", "text_dims", "text_mirroring"]);
 }

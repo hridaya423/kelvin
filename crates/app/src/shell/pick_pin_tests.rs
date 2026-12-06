@@ -6,9 +6,9 @@ use kelvin_engine::pcb::track::BoardTrack;
 use super::{State, View, open};
 
 const BOARDS: [(&str, &str, usize, u64); 3] = [
-    ("pic_programmer", "pic_programmer/pic_programmer.kicad_pro", 0, 0),
-    ("video", "video/video.kicad_pro", 0, 0),
-    ("jetson", "jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro", 0, 0),
+    ("pic_programmer", "pic_programmer/pic_programmer.kicad_pro", 2947, 0xf80f_0849_32fd_317d),
+    ("video", "video/video.kicad_pro", 5253, 0x278b_acda_e5ad_6075),
+    ("jetson", "jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro", 6289, 0xc4e4_08dd_49b5_1a5d),
 ];
 
 fn opened(project: &str) -> State {

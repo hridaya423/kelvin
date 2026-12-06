@@ -541,7 +541,7 @@ mod tests {
         device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("the stamped frame finishes");
         let mapped = read.slice(..).get_mapped_range().expect("read the stamps");
         let ticks: Vec<u64> = mapped.chunks_exact(8).map(|t| u64::from_le_bytes(t.try_into().expect("eight bytes"))).collect();
-        let (start, end) = stamp_span(&ticks, 0).unwrap_or_else(|| panic!("no pass wrote a pair: {ticks:?}"));
+        let (start, end) = stamp_span(&ticks, 0, u64::MAX, u64::MAX).unwrap_or_else(|| panic!("no pass wrote a pair: {ticks:?}"));
         assert!(end > start, "the passes take time: {ticks:?}");
     }
 

@@ -23,14 +23,14 @@ impl ToolOutput {
     }
 }
 
-pub fn serve<S>(session: &mut S, tools: &[Tool<S>], input: impl BufRead, mut output: impl Write) -> std::io::Result<()> {
+pub fn serve<S>(session: &mut S, tools: &[Tool<S>], instructions: &str, input: impl BufRead, mut output: impl Write) -> std::io::Result<()> {
     for line in input.lines() {
         let line = line?;
         if line.trim().is_empty() {
             continue;
         }
         let response = match serde_json::from_str::<Value>(&line) {
-            Ok(request) => handle(session, tools, &request),
+            Ok(request) => handle(session, tools, instructions, &request),
             Err(error) => Some(error_response(Value::Null, -32700, &error.to_string())),
         };
         if let Some(response) = response {
@@ -41,7 +41,7 @@ pub fn serve<S>(session: &mut S, tools: &[Tool<S>], input: impl BufRead, mut out
     Ok(())
 }
 
-fn handle<S>(session: &mut S, tools: &[Tool<S>], request: &Value) -> Option<Value> {
+fn handle<S>(session: &mut S, tools: &[Tool<S>], instructions: &str, request: &Value) -> Option<Value> {
     let method = request["method"].as_str().unwrap_or_default();
     let params = &request["params"];
     let id = request.get("id").cloned()?;
@@ -49,11 +49,15 @@ fn handle<S>(session: &mut S, tools: &[Tool<S>], request: &Value) -> Option<Valu
         "initialize" => {
             let requested = params["protocolVersion"].as_str().unwrap_or_default();
             let version = PROTOCOL_VERSIONS.iter().find(|v| **v == requested).unwrap_or(&PROTOCOL_VERSIONS[0]);
-            json!({
+            let mut reply = json!({
                 "protocolVersion": version,
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "kelvin", "version": env!("CARGO_PKG_VERSION") },
-            })
+            });
+            if !instructions.is_empty() {
+                reply["instructions"] = json!(instructions);
+            }
+            reply
         }
         "ping" => json!({}),
         "tools/list" => {
@@ -123,11 +127,12 @@ mod tests {
         .join("\n");
         let mut total = 0;
         let mut output = Vec::new();
-        serve(&mut total, &tools, input.as_bytes(), &mut output).unwrap();
+        serve(&mut total, &tools, "Adds numbers.", input.as_bytes(), &mut output).unwrap();
         let replies: Vec<Value> = String::from_utf8(output).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect();
 
         assert_eq!(replies.len(), 6);
         assert_eq!(replies[0]["result"]["protocolVersion"], "2025-03-26");
+        assert_eq!(replies[0]["result"]["instructions"], "Adds numbers.");
         assert_eq!(replies[1]["result"]["tools"][0]["inputSchema"]["required"][0], "by");
         assert_eq!(replies[2]["result"]["content"][0]["text"], "total: 5");
         assert_eq!(replies[2]["result"]["content"][1]["data"], "AQIDBA==");

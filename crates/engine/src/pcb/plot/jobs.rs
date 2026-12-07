@@ -14,7 +14,7 @@ use crate::jobs::{
 use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::{Footprint, LibId};
-use crate::pcb::connectivity::{build_connectivity, ConnectivityData};
+use crate::pcb::connectivity::{build_connectivity, layer_reads_connectivity, ConnectivityData};
 use crate::pcb::export::jobs::{absolute, ensure_path_exists, fill_all_zones, full_output_path, native, output_file_path, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use crate::pcb::export::{BoardFile, DateTime, Reporter, Severity};
 use crate::pcb::layer::*;
@@ -27,9 +27,10 @@ use crate::project::embedded_sheet::embedded_sheet_path;
 use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
 
+use crate::threads::DropLater;
 use super::gerber_jobfile::GerberJobfileWriter;
 use super::gerber_placefile::{place_file_name, PlacefileGerberWriter};
-use super::layers::{plot_board_layers, seq_stackup_for_plotting, ui_order, PlotBoard};
+use super::layers::{plot_board_layers, seq_stackup_for_plotting, ui_order, PlotBoard, PlotConnectivity};
 use super::params::PlotParams;
 use super::pcb_plotter::{plot, plot_job_to_plot_opts, PlotJob, PlotNames};
 use super::pcbplot::{build_plot_file_name, gerber_protel_extension};
@@ -61,11 +62,16 @@ pub struct LoadedBoard {
     pub drawing_sheet: DrawingSheet,
     pub visibility: BoardVisibility,
     pub connectivity: ConnectivityData,
+    connected: bool,
     pub fab_line_width: i32,
     pub hidden_items: Vec<i32>,
 }
 
 impl LoadedBoard {
+    pub fn plot_connectivity(&self) -> PlotConnectivity<'_> {
+        if self.connected { PlotConnectivity::Built(&self.connectivity) } else { PlotConnectivity::Unbuilt }
+    }
+
     pub fn plot_board<'a>(&'a self, variant: &'a str) -> PlotBoard<'a> {
         PlotBoard {
             board: &self.board,
@@ -73,7 +79,7 @@ impl LoadedBoard {
             project: self.project.as_ref(),
             drawing_sheet: &self.drawing_sheet,
             visibility: &self.visibility,
-            connectivity: &self.connectivity,
+            connectivity: self.plot_connectivity(),
             variant,
             fab_line_width: self.fab_line_width,
             hidden_items: &self.hidden_items,
@@ -88,7 +94,24 @@ impl LoadedBoard {
     }
 
     fn fill_all_zones(&mut self, reporter: &mut Reporter) {
+        if !self.connected {
+            build_connectivity(&mut self.board);
+        }
         self.connectivity = fill_all_zones(&mut self.board, &self.file.path, reporter);
+        self.connected = true;
+    }
+
+    fn connect(&mut self) {
+        if !self.connected {
+            self.connectivity = build_connectivity(&mut self.board);
+            self.connected = true;
+        }
+    }
+
+    fn connect_for(&mut self, layers: &[PcbLayerId], common_layers: &[PcbLayerId]) {
+        if layers.iter().chain(common_layers).any(|&layer| layer_reads_connectivity(layer)) {
+            self.connect();
+        }
     }
 
     pub fn load_override_drawing_sheet(&mut self, sheet_path: &str, reporter: &mut Reporter) {
@@ -114,6 +137,14 @@ fn load_drawing_sheet(board_path: &Path, board: &Board, name: &str) -> Option<Dr
 }
 
 pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
+    read_board(path, reporter, true)
+}
+
+fn get_board_deferred(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
+    read_board(path, reporter, false)
+}
+
+fn read_board(path: &str, reporter: &mut Reporter, connect: bool) -> Option<LoadedBoard> {
     let file = Path::new(path);
     let loaded = fs::read(file)
         .map_err(|error| error.to_string())
@@ -124,7 +155,7 @@ pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
             let project = fs::read_to_string(BoardFile::new(&absolute(file)).path.with_extension("kicad_pro"))
                 .ok()
                 .and_then(|text| ProjectFile::parse(&text).ok());
-            Some(loaded_from(board, file, project))
+            Some(loaded_with(board, file, project, connect))
         }
         Err(error) => {
             reporter.report(format!("Failed to load board: {error}\n"), Severity::Error);
@@ -133,14 +164,18 @@ pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
     }
 }
 
-pub fn loaded_from(mut board: Board, file: &Path, project: Option<ProjectFile>) -> LoadedBoard {
+pub fn loaded_from(board: Board, file: &Path, project: Option<ProjectFile>) -> LoadedBoard {
+    loaded_with(board, file, project, true)
+}
+
+fn loaded_with(mut board: Board, file: &Path, project: Option<ProjectFile>, connect: bool) -> LoadedBoard {
     crate::pcb::text_vars::set_project(&mut board, file);
     board.synchronize_properties();
     let board_file = BoardFile::new(&absolute(file));
     if let Some(project) = &project {
         board.design.max_error = project_max_error(project);
     }
-    let connectivity = build_connectivity(&mut board);
+    let connectivity = if connect { build_connectivity(&mut board) } else { ConnectivityData::default() };
     let fab_line_width = project_fab_line_width(project.as_ref());
     let sheet_name = project.as_ref().map(ProjectFile::board_drawing_sheet_file).unwrap_or_default();
     let drawing_sheet = if sheet_name.is_empty() { None } else { load_drawing_sheet(&board_file.path, &board, &sheet_name) };
@@ -149,7 +184,7 @@ pub fn loaded_from(mut board: Board, file: &Path, project: Option<ProjectFile>) 
         .ok()
         .and_then(|text| LocalSettings::parse(&text).ok())
         .map_or_else(BoardVisibility::default, |settings| BoardVisibility::from_local_settings(&settings));
-    LoadedBoard { board, file: board_file, project, drawing_sheet, visibility, connectivity, fab_line_width, hidden_items: Vec::new() }
+    LoadedBoard { board, file: board_file, project, drawing_sheet, visibility, connectivity, connected: connect, fab_line_width, hidden_items: Vec::new() }
 }
 
 fn project_max_error(project: &ProjectFile) -> i32 {
@@ -222,6 +257,7 @@ pub fn resolve_layer_refs(refs: &[LayerRef]) -> Vec<PcbLayerId> {
 
 fn job_export_pos_gerber(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
     let Some(loaded) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let loaded = DropLater::new(loaded);
     let out_path = output_file_path(&job.base, &loaded.file, "gbr");
     if !ensure_path_exists(&out_path, true) {
         reporter.report("Failed to create output directory\n", Severity::Error);
@@ -280,17 +316,18 @@ fn output_directory_failed(reporter: &mut Reporter) -> i32 {
 }
 
 fn job_export_svg(job: &ExportPcbSvg, reporter: &mut Reporter) -> i32 {
-    let Some(loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some(loaded) = get_board_deferred(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let loaded = DropLater::new(loaded);
     plot_svg(job, loaded, reporter)
 }
 
 pub fn export_svg_of(job: &ExportPcbSvg, loaded: LoadedBoard) -> JobOutcome {
     let mut reporter = Reporter::default();
-    let code = plot_svg(job, loaded, &mut reporter);
+    let code = plot_svg(job, DropLater::new(loaded), &mut reporter);
     JobOutcome { code, reporter }
 }
 
-fn plot_svg(job: &ExportPcbSvg, mut loaded: LoadedBoard, reporter: &mut Reporter) -> i32 {
+fn plot_svg(job: &ExportPcbSvg, mut loaded: DropLater<LoadedBoard>, reporter: &mut Reporter) -> i32 {
     loaded.select_variant(&job.plot.variant);
     let single = job.gen_mode == SvgGenMode::Single;
     let out_path = job_plot_output_path(&job.base, &mut loaded, &job.plot.drawing_sheet, single, "svg", reporter);
@@ -307,6 +344,7 @@ fn plot_svg(job: &ExportPcbSvg, mut loaded: LoadedBoard, reporter: &mut Reporter
     let mut plot_opts = PlotParams::default();
     plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Svg(job), &layers, &common_layers, reporter);
     let names = if single { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
+    loaded.connect_for(&layers, &common_layers);
     if !plot(&mut loaded, &job.plot.variant, &mut plot_opts, &out_path, &layers, &common_layers, single, &names, reporter) {
         return ERR_UNKNOWN;
     }
@@ -314,7 +352,8 @@ fn plot_svg(job: &ExportPcbSvg, mut loaded: LoadedBoard, reporter: &mut Reporter
 }
 
 fn job_export_dxf(job: &ExportPcbDxf, text_mode: PlotTextMode, reporter: &mut Reporter) -> i32 {
-    let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some(loaded) = get_board_deferred(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let mut loaded = DropLater::new(loaded);
     loaded.select_variant(&job.plot.variant);
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
     if layers.is_empty() {
@@ -332,6 +371,7 @@ fn job_export_dxf(job: &ExportPcbDxf, text_mode: PlotTextMode, reporter: &mut Re
     plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Dxf(job), &layers, &common_layers, reporter);
     plot_opts.text_mode = text_mode;
     let names = if single { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
+    loaded.connect_for(&layers, &common_layers);
     if !plot(&mut loaded, &job.plot.variant, &mut plot_opts, &out_path, &layers, &common_layers, single, &names, reporter) {
         return ERR_UNKNOWN;
     }
@@ -345,7 +385,8 @@ pub fn run_print_pdf(job: &ExportPcbPdf, hidden_items: &[i32]) -> JobOutcome {
 }
 
 fn job_export_pdf(job: &ExportPcbPdf, hidden_items: &[i32], reporter: &mut Reporter) -> i32 {
-    let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some(loaded) = get_board_deferred(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let mut loaded = DropLater::new(loaded);
     loaded.select_variant(&job.plot.variant);
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
     let plot_all_layers_one_file = job.pdf_gen_mode == PdfGenMode::AllLayersOneFile;
@@ -367,6 +408,7 @@ fn job_export_pdf(job: &ExportPcbPdf, hidden_items: &[i32], reporter: &mut Repor
         loaded.fill_all_zones(reporter);
     }
     let names = if plot_all_layers_one_file { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
+    loaded.connect_for(&layers, &common_layers);
     if !plot(&mut loaded, &job.plot.variant, &mut plot_opts, &out_path, &layers, &common_layers, output_is_single, &names, reporter) {
         return ERR_UNKNOWN;
     }
@@ -374,7 +416,8 @@ fn job_export_pdf(job: &ExportPcbPdf, hidden_items: &[i32], reporter: &mut Repor
 }
 
 fn job_export_ps(job: &ExportPcbPs, reporter: &mut Reporter) -> i32 {
-    let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some(loaded) = get_board_deferred(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let mut loaded = DropLater::new(loaded);
     loaded.select_variant(&job.plot.variant);
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
     if layers.is_empty() {
@@ -391,6 +434,7 @@ fn job_export_ps(job: &ExportPcbPs, reporter: &mut Reporter) -> i32 {
     let mut plot_opts = PlotParams::default();
     plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Ps(job), &layers, &common_layers, reporter);
     let names = if single { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
+    loaded.connect_for(&layers, &common_layers);
     if !plot(&mut loaded, &job.plot.variant, &mut plot_opts, &out_path, &layers, &common_layers, single, &names, reporter) {
         return ERR_UNKNOWN;
     }
@@ -407,7 +451,8 @@ struct GerberLayerPlan {
 }
 
 fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
-    let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some(loaded) = get_board_deferred(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let mut loaded = DropLater::new(loaded);
     loaded.select_variant(&job.plot.variant);
     loaded.load_override_drawing_sheet(&job.plot.drawing_sheet, reporter);
     let out_path = full_output_path(&job.base);
@@ -418,38 +463,50 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
     if job.plot.check_zones_before_plot {
         loaded.fill_all_zones(reporter);
     }
-    let board = &loaded.board;
-    let mut plot_layer_sequence = resolve_layer_refs(&job.plot.plot_layer_sequence);
-    let mut plot_on_all_layers_sequence = resolve_layer_refs(&job.plot.plot_on_all_layers_sequence);
-    let mut has_layer_list_specified = false;
-    if let Some(arg_layers) = &job.plot.arg_layers {
-        if !arg_layers.is_empty() {
-            plot_layer_sequence = convert_layer_arg(arg_layers, board, reporter);
-            has_layer_list_specified = true;
-        } else {
-            plot_layer_sequence = seq_stackup_for_plotting(all_layers_mask());
+    let (plot_layer_sequence, plot_on_all_layers_sequence, verbatim_sequence, layers_to_plot) = {
+        let board = &loaded.board;
+        let mut plot_layer_sequence = resolve_layer_refs(&job.plot.plot_layer_sequence);
+        let mut plot_on_all_layers_sequence = resolve_layer_refs(&job.plot.plot_on_all_layers_sequence);
+        let mut has_layer_list_specified = false;
+        if let Some(arg_layers) = &job.plot.arg_layers {
+            if !arg_layers.is_empty() {
+                plot_layer_sequence = convert_layer_arg(arg_layers, board, reporter);
+                has_layer_list_specified = true;
+            } else {
+                plot_layer_sequence = seq_stackup_for_plotting(all_layers_mask());
+            }
         }
+        if let Some(arg_common) = &job.plot.arg_common_layers {
+            plot_on_all_layers_sequence = convert_layer_arg(arg_common, board, reporter);
+        }
+        let board_plot_options = &board.plot_params;
+        if job.use_board_plot_params {
+            let plot_layers = board_plot_options
+                .layer_selection
+                .without(Lset::all_cu())
+                .or(board.enabled_layers.and(Lset::all_cu()));
+            plot_layer_sequence = seq_stackup_for_plotting(plot_layers);
+            plot_on_all_layers_sequence = board_plot_options.plot_on_all_layers.seq();
+        } else if plot_layer_sequence.is_empty() && !has_layer_list_specified {
+            plot_layer_sequence = seq_stackup_for_plotting(board.enabled_layers);
+        }
+        let verbatim_sequence = job.plot_sequence.as_ref().map(|names| convert_layer_arg(names, board, reporter)).filter(|sequence| !sequence.is_empty());
+        if let Some(sequence) = &verbatim_sequence {
+            plot_layer_sequence = vec![sequence[0]];
+        }
+        let layers_to_plot = if verbatim_sequence.is_some() { Lset::of(&plot_layer_sequence) } else { Lset::of(&plot_layer_sequence).and(board.enabled_layers) };
+        (plot_layer_sequence, plot_on_all_layers_sequence, verbatim_sequence, layers_to_plot)
+    };
+    let verbatim_layers = verbatim_sequence.as_deref().unwrap_or(&[]);
+    let plotted: Vec<PcbLayerId> = layers_to_plot.seq().into_iter().chain(verbatim_layers.iter().copied()).collect();
+    if job.create_jobs_file {
+        loaded.connect();
+    } else {
+        loaded.connect_for(&plotted, &plot_on_all_layers_sequence);
     }
-    if let Some(arg_common) = &job.plot.arg_common_layers {
-        plot_on_all_layers_sequence = convert_layer_arg(arg_common, board, reporter);
-    }
+    let board = &loaded.board;
     let board_plot_options = &board.plot_params;
-    let mut jobfile_writer = GerberJobfileWriter::new(board, &loaded.file, loaded.project.as_ref(), &loaded.connectivity);
-    if job.use_board_plot_params {
-        let plot_layers = board_plot_options
-            .layer_selection
-            .without(Lset::all_cu())
-            .or(board.enabled_layers.and(Lset::all_cu()));
-        plot_layer_sequence = seq_stackup_for_plotting(plot_layers);
-        plot_on_all_layers_sequence = board_plot_options.plot_on_all_layers.seq();
-    } else if plot_layer_sequence.is_empty() && !has_layer_list_specified {
-        plot_layer_sequence = seq_stackup_for_plotting(board.enabled_layers);
-    }
-    let verbatim_sequence = job.plot_sequence.as_ref().map(|names| convert_layer_arg(names, board, reporter)).filter(|sequence| !sequence.is_empty());
-    if let Some(sequence) = &verbatim_sequence {
-        plot_layer_sequence = vec![sequence[0]];
-    }
-    let layers_to_plot = if verbatim_sequence.is_some() { Lset::of(&plot_layer_sequence) } else { Lset::of(&plot_layer_sequence).and(board.enabled_layers) };
+    let mut jobfile_writer = GerberJobfileWriter::new(board, &loaded.file, loaded.project.as_ref(), loaded.plot_connectivity());
     let date = DateTime::now();
     let ctx = loaded.plot_board(&job.plot.variant);
     let sheet_name = job.base.var_overrides.get("SHEETNAME").map(String::as_str).unwrap_or("");
@@ -607,6 +664,7 @@ fn do_fp_export_svg(job: &FpExportSvg, footprint: &Footprint, out_path: &Path, l
         drawing_sheet: DrawingSheet::default_sheet(),
         visibility: BoardVisibility::default(),
         connectivity,
+        connected: true,
         fab_line_width: project_fab_line_width(None),
         hidden_items: Vec::new(),
     };

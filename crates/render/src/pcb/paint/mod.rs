@@ -124,12 +124,16 @@ impl Inputs {
         };
         for (t, track) in board.tracks.iter().enumerate() {
             if let BoardTrack::Via(via) = track {
-                check(ItemRef::Track(t as u32), via.uuid);
+                if flash_reads_connectivity(board, ItemId::Track(t)) {
+                    check(ItemRef::Track(t as u32), via.uuid);
+                }
             }
         }
         for (f, fp) in board.footprints.iter().enumerate() {
             for (p, pad) in fp.pads.iter().enumerate() {
-                check(ItemRef::Pad { footprint: f as u32, pad: p as u32 }, pad.uuid);
+                if flash_reads_connectivity(board, ItemId::FpPad(f, p)) {
+                    check(ItemRef::Pad { footprint: f as u32, pad: p as u32 }, pad.uuid);
+                }
             }
         }
         Inputs { unconnected, ..Inputs::default() }
@@ -293,4 +297,62 @@ pub fn board_items(board: &Board) -> Vec<ItemId> {
     }
     items.push(ItemId::BoardOutline);
     items
+}
+
+#[cfg(test)]
+mod inputs_tests {
+    use super::*;
+    use kelvin_engine::pcb::connectivity::build_connectivity;
+
+    fn old_inputs(board: &Board, connectivity: &ConnectivityData) -> HashSet<(Kiid, PcbLayerId)> {
+        let mut unconnected = HashSet::new();
+        let copper = Lset::all_cu().cu_stack();
+        let mut check = |item: ItemRef, uuid: Kiid| {
+            for &layer in &copper {
+                if !connectivity.flash_layer(board, item, layer) {
+                    unconnected.insert((uuid, layer));
+                }
+            }
+        };
+        for (t, track) in board.tracks.iter().enumerate() {
+            if let BoardTrack::Via(via) = track {
+                check(ItemRef::Track(t as u32), via.uuid);
+            }
+        }
+        for (f, fp) in board.footprints.iter().enumerate() {
+            for (p, pad) in fp.pads.iter().enumerate() {
+                check(ItemRef::Pad { footprint: f as u32, pad: p as u32 }, pad.uuid);
+            }
+        }
+        unconnected
+    }
+
+    #[test]
+    fn the_unconnected_marks_are_the_old_marks_of_the_items_that_read_them() {
+        let Some(root) = std::env::var_os("KELVIN_REF") else { return };
+        let (mut tested, mut marks) = (0, 0);
+        for name in ["kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213", "pic_programmer/pic_programmer", "jetson-agx-thor-baseboard/jetson-agx-thor-baseboard"] {
+            let path = std::path::PathBuf::from(&root).join("kicad/demos").join(format!("{name}.kicad_pcb"));
+            let Ok(text) = std::fs::read(&path) else { continue };
+            let mut board = kelvin_engine::pcb::parse_board(&String::from_utf8_lossy(&text)).unwrap();
+            let connectivity = build_connectivity(&mut board);
+            let reading: HashSet<Kiid> = board
+                .tracks
+                .iter()
+                .enumerate()
+                .filter(|(t, _)| flash_reads_connectivity(&board, ItemId::Track(*t)))
+                .map(|(_, track)| track.uuid())
+                .chain(board.footprints.iter().enumerate().flat_map(|(f, fp)| {
+                    let board = &board;
+                    fp.pads.iter().enumerate().filter(move |(p, _)| flash_reads_connectivity(board, ItemId::FpPad(f, *p))).map(|(_, pad)| pad.uuid)
+                }))
+                .collect();
+            let expected: HashSet<(Kiid, PcbLayerId)> = old_inputs(&board, &connectivity).into_iter().filter(|(uuid, _)| reading.contains(uuid)).collect();
+            assert_eq!(Inputs::from_connectivity(&board, &connectivity).unconnected, expected, "{name}");
+            tested += 1;
+            marks += expected.len();
+        }
+        assert!(tested > 0, "a corpus board is read");
+        println!("{tested} boards, {marks} marks");
+    }
 }

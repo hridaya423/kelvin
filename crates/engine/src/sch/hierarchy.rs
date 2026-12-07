@@ -2,7 +2,7 @@
 // eeschema/sch_sheet_path.cpp (BuildSheetList, SortByPageNumbers, ComparePageNum, GetOrdinalPath).
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
@@ -144,6 +144,10 @@ pub fn load_schematic(root_file: &Path, project_name: &str) -> Result<Schematic,
 }
 
 pub fn load_top_level_sheets(files: &[(PathBuf, Kiid)], project_name: &str) -> Result<Schematic, LoadError> {
+    load_top_level_sheets_with(files, project_name, true)
+}
+
+fn load_top_level_sheets_with(files: &[(PathBuf, Kiid)], project_name: &str, prefetch: bool) -> Result<Schematic, LoadError> {
     let mut schematic = Schematic {
         screens: Vec::new(),
         top_levels: Vec::new(),
@@ -168,7 +172,8 @@ pub fn load_top_level_sheets(files: &[(PathBuf, Kiid)], project_name: &str) -> R
                 fixup_embedded_data(&mut screen, &schematic.embedded_files);
                 let legacy_root = legacy.then_some(screen.uuid);
                 let index = push_screen(&mut schematic, file, screen);
-                load_children(&mut schematic, index, &mut vec![index], legacy_root);
+                let mut prefetched = if prefetch { prefetch_descendants(&schematic, index, legacy_root) } else { Prefetched::new() };
+                load_children_with(&mut schematic, index, &mut vec![index], legacy_root, &mut prefetched);
                 index
             }
         };
@@ -191,10 +196,11 @@ fn move_to_schematic(schematic: &mut Schematic, screen: &mut Screen) {
     }
 }
 
-pub(crate) fn load_children(schematic: &mut Schematic, parent: usize, ancestors: &mut Vec<usize>, legacy_root: Option<Kiid>) {
-    let directory = schematic.screens[parent].file.parent().map(Path::to_path_buf).unwrap_or_default();
-    let files: Vec<PathBuf> = schematic.screens[parent]
-        .screen
+type Prefetched = HashMap<PathBuf, Result<Screen, LoadError>>;
+
+fn sheet_files(screen: &Screen, file: &Path, legacy_root: Option<Kiid>) -> Vec<PathBuf> {
+    let directory = file.parent().map(Path::to_path_buf).unwrap_or_default();
+    screen
         .sheets()
         .map(|sheet| {
             let file_name = PathBuf::from(sheet.file_name());
@@ -204,8 +210,16 @@ pub(crate) fn load_children(schematic: &mut Schematic, parent: usize, ancestors:
             }
             file
         })
-        .collect();
-    let mut read_ahead = read_new_screens(schematic, &files, legacy_root);
+        .collect()
+}
+
+pub(crate) fn load_children(schematic: &mut Schematic, parent: usize, ancestors: &mut Vec<usize>, legacy_root: Option<Kiid>) {
+    let mut prefetched = prefetch_descendants(schematic, parent, legacy_root);
+    load_children_with(schematic, parent, ancestors, legacy_root, &mut prefetched);
+}
+
+fn load_children_with(schematic: &mut Schematic, parent: usize, ancestors: &mut Vec<usize>, legacy_root: Option<Kiid>, prefetched: &mut Prefetched) {
+    let files = sheet_files(&schematic.screens[parent].screen, &schematic.screens[parent].file, legacy_root);
     for file in files {
         if ancestors.iter().any(|&a| schematic.screens[a].file == file) {
             schematic.errors.push(format!(
@@ -224,7 +238,7 @@ pub(crate) fn load_children(schematic: &mut Schematic, parent: usize, ancestors:
             Some(root_uuid) => Reader::Legacy { root_uuid: Some(root_uuid) },
             None => Reader::SExpr { root: false },
         };
-        let read = read_ahead.remove(&file).unwrap_or_else(|| read_screen(&file, reader));
+        let read = prefetched.remove(&file).unwrap_or_else(|| read_screen(&file, reader));
         let screen = match read {
             Ok(mut screen) => {
                 move_to_schematic(schematic, &mut screen);
@@ -239,22 +253,26 @@ pub(crate) fn load_children(schematic: &mut Schematic, parent: usize, ancestors:
         let index = push_screen(schematic, file, screen);
         schematic.sheet_screens[parent].push(index);
         ancestors.push(index);
-        load_children(schematic, index, ancestors, legacy_root);
+        load_children_with(schematic, index, ancestors, legacy_root, prefetched);
         ancestors.pop();
     }
 }
 
-fn read_new_screens(schematic: &Schematic, files: &[PathBuf], legacy_root: Option<Kiid>) -> HashMap<PathBuf, Result<Screen, LoadError>> {
+fn prefetch_descendants(schematic: &Schematic, parent: usize, legacy_root: Option<Kiid>) -> Prefetched {
+    let mut prefetched = Prefetched::new();
     if legacy_root.is_some() {
-        return HashMap::new();
+        return prefetched;
     }
-    let mut new_files: Vec<&PathBuf> = Vec::new();
-    for file in files {
-        if !new_files.contains(&file) && !schematic.screens.iter().any(|loaded| loaded.file == *file) {
-            new_files.push(file);
-        }
+    let mut seen: HashSet<PathBuf> = schematic.screens.iter().map(|loaded| loaded.file.clone()).collect();
+    let mut level = sheet_files(&schematic.screens[parent].screen, &schematic.screens[parent].file, None);
+    while !level.is_empty() {
+        level.retain(|file| seen.insert(file.clone()));
+        let read: Vec<(PathBuf, Result<Screen, LoadError>)> =
+            level.into_par_iter().map(|file| (file.clone(), read_screen(&file, Reader::SExpr { root: false }))).collect();
+        level = read.iter().filter_map(|(file, screen)| screen.as_ref().ok().map(|screen| sheet_files(screen, file, None))).flatten().collect();
+        prefetched.extend(read);
     }
-    new_files.into_par_iter().map(|file| (file.clone(), read_screen(file, Reader::SExpr { root: false }))).collect()
+    prefetched
 }
 
 fn is_legacy_file(file: &Path) -> bool {
@@ -377,5 +395,44 @@ pub fn compare_page_num(a: &str, b: &str) -> Ordering {
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,
         (None, None) => str_num_cmp(a, b),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_prefetched_sub_sheets_load_the_same_schematic_as_reading_them_one_after_another() {
+        let Some(root) = std::env::var_os("KELVIN_REF") else { return };
+        let demos = PathBuf::from(root).join("kicad/demos");
+        let mut compared = 0;
+        for name in ["vme-wren", "jetson-agx-thor-baseboard", "pic_programmer", "complex_hierarchy", "video"] {
+            let file = demos.join(name).join(format!("{name}.kicad_sch"));
+            if !file.is_file() {
+                continue;
+            }
+            let files = [(file, Kiid::NIL)];
+            let fast = load_top_level_sheets_with(&files, name, true).unwrap();
+            let slow = load_top_level_sheets_with(&files, name, false).unwrap();
+            let mask = |text: String| {
+                let mut out = String::with_capacity(text.len());
+                let mut rest = text.as_str();
+                while let Some(at) = rest.find("Kiid(") {
+                    out.push_str(&rest[..at + 5]);
+                    rest = &rest[(at + 5 + 36).min(rest.len())..];
+                }
+                out.push_str(rest);
+                out
+            };
+            let (fast, slow) = (mask(format!("{fast:?}")), mask(format!("{slow:?}")));
+            if let Some(at) = fast.bytes().zip(slow.bytes()).position(|(a, b)| a != b) {
+                let from = at.saturating_sub(120);
+                panic!("{name} differs at {at}:\n fast {}\n slow {}", &fast[from..(at + 120).min(fast.len())], &slow[from..(at + 120).min(slow.len())]);
+            }
+            assert_eq!(fast.len(), slow.len(), "{name}");
+            compared += 1;
+        }
+        assert!(compared > 0);
     }
 }

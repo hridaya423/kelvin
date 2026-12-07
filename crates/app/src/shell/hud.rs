@@ -78,7 +78,7 @@ fn split_button(s: &State, c: &Colors) -> El {
     super::chrome::icon_button(c, "view-split".into(), &icons::SPLIT, space::ROW_H, on)
         .role("switch")
         .label("Split view")
-        .focus_selected(on)
+        .checked(on)
         .help(if on { "Show one editor" } else { "Show the schematic and the board side by side" })
         .help_keys(s.keymap.caps(Action::SplitView))
         .on_press_tx(|s: &mut State, tx| {
@@ -115,18 +115,18 @@ pub fn search_trigger(s: &State) -> El {
     trigger
         .pl(12.0)
         .pr(8.0)
-        .gap(10.0)
+        .gap(crate::theme::step::S2H)
         .child(text("Search or run a command").font(ty::LABEL).color(c.ink_muted))
         .child(el().w(24.0))
         .child(caps(c, &s.keymap.caps(Action::Palette)))
 }
 
 fn field(label: &str, value: String, c: &Colors) -> El {
-    row().gap(6.0).items_center().child(text(label.to_owned()).font(ty::LABEL).color(c.ink_muted)).child(text(value).font(ty::FIGURE).color(c.ink))
+    row().gap(crate::theme::step::S1H).items_center().child(text(label.to_owned()).font(ty::LABEL).color(c.ink_muted)).child(text(value).font(ty::FIGURE).color(c.ink))
 }
 
 fn live(label: &str, sizing: &str, value: &LiveText, c: &Colors) -> El {
-    row().gap(6.0)
+    row().gap(crate::theme::step::S1H)
         .items_center()
         .child(text(label.to_owned()).font(ty::LABEL).color(c.ink_muted))
         .child(text(sizing.to_owned()).live_text(value).font(ty::FIGURE).color(c.ink))
@@ -189,7 +189,7 @@ pub fn status(s: &State) -> El {
         .children(viewer3d::status(s))
         .children((s.keymap.preset != super::keymap::Preset::Kelvin).then(|| {
             row().key("status-keymap")
-                .px(6.0)
+                .px(crate::theme::step::S1H)
                 .h(space::STATUS_H - 4.0)
                 .items_center()
                 .radius(radius::ROW)
@@ -217,6 +217,6 @@ pub fn status(s: &State) -> El {
 
 
 
-fn unsaved(s: &State) -> bool {
-    s.doc.dirty || s.symbol_editor.edited
+pub(super) fn unsaved(s: &State) -> bool {
+    s.doc.dirty || s.symbol_editor.edited || s.unsaved_work()
 }

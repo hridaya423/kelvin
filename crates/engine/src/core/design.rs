@@ -286,12 +286,15 @@ impl LiveConnectivity {
         let data = self.ready.take().expect("connectivity is ready");
         let source = board.clone();
         let computing = std::thread::Builder::new().name("kelvin-ratsnest".into()).spawn(move || {
-            ratsnest_pool().install(|| {
+            crate::trace::mark("ratsnest thread: start");
+            let done = ratsnest_pool().install(|| {
                 std::panic::catch_unwind(AssertUnwindSafe(|| rebuild(data, &source))).unwrap_or_else(|_| {
                     eprintln!("kelvin: the ratsnest rebuild panicked; building the connectivity again from the board");
                     connectivity_from_board(&source)
                 })
-            })
+            });
+            crate::trace::mark("ratsnest thread: done");
+            done
         });
         match computing {
             Ok(computing) => *self.computing.get_mut().unwrap_or_else(PoisonError::into_inner) = Some(computing),
@@ -322,6 +325,7 @@ pub(super) fn board_connectivity(board: &mut Arc<Board>) -> (ConnectivityData, c
     }
     let mut shared = crate::pcb::connectivity::algo::ReadOnly { board: &**board, wrote: false };
     let built = ConnectivityData::build_before_ratsnest(&mut shared);
+    crate::trace::mark("board_connectivity: built read-only");
     match shared.wrote {
         false => built,
         true => ConnectivityData::build_before_ratsnest(Arc::make_mut(board)),

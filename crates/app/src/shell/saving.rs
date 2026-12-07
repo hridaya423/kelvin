@@ -1,16 +1,24 @@
-use std::path::PathBuf;
-use std::thread::JoinHandle;
+use std::path::{Path, PathBuf};
+use kelvin_engine::threads::Job;
 
-use kelvin_engine::core::{DocId, Editor, Engine, LaterWrites};
+use kelvin_engine::core::{DocId, Editor, Engine, LaterWrites, TextKind};
 
 use super::{BoardChange, State, View, layers_panel, words};
 
 pub(super) type Deferred = Box<dyn FnOnce(&mut State)>;
 
+pub(super) struct Written {
+    files: Vec<PathBuf>,
+    failure: Option<String>,
+}
+
 pub(super) struct Saving {
     files: Vec<PathBuf>,
-    documents: Vec<DocId>,
-    writing: Option<JoinHandle<Result<(), String>>>,
+    later: Vec<PathBuf>,
+    documents: Vec<(DocId, PathBuf)>,
+    texts: Vec<(TextKind, PathBuf)>,
+    writing: Option<Job<Written>>,
+    again: Option<Editor>,
 }
 
 impl Drop for Saving {
@@ -19,6 +27,18 @@ impl Drop for Saving {
             let _ = writing.join();
         }
     }
+}
+
+fn failure_message(error: &str, written: &[PathBuf]) -> String {
+    let mut message = words::save_failure(error, false);
+    if !written.is_empty() {
+        message.push_str(&format!(" Saved before it: {}.", names_of(written)));
+    }
+    message
+}
+
+fn names_of(files: &[PathBuf]) -> String {
+    files.iter().filter_map(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned()).collect::<Vec<_>>().join(", ")
 }
 
 impl State {
@@ -64,7 +84,13 @@ impl State {
         }) {
             return true;
         }
-        self.save_without_waiting(super::project_less_save::editor(self))
+        let editor = super::project_less_save::editor(self);
+        if let Some(saving) = self.saving.as_mut().filter(|saving| saving.writing.as_ref().is_some_and(|writing| !writing.is_finished())) {
+            saving.again = Some(editor);
+            self.toast("Saving", "Kelvin saves again as soon as the running save ends.", false);
+            return true;
+        }
+        self.save_without_waiting(editor)
     }
 
     fn save_without_waiting(&mut self, editor: Editor) -> bool {
@@ -74,44 +100,66 @@ impl State {
         }
         let Some(engine) = self.engine.as_mut() else { return false };
         let saved = engine.save_board_later(editor).map_err(|error| error.to_string());
-        let local = layers_panel::save_local(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
+        let local = layers_panel::local_settings(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
         let saved = saved.and_then(|(files, board)| match local {
-            Ok(local) => Ok((files.into_iter().chain(local).collect::<Vec<_>>(), board)),
+            Ok(local) => Ok((files, board, local)),
             Err(error) => {
                 board.iter().flat_map(LaterWrites::documents).for_each(|doc| engine.mark_unsaved(doc));
+                board.iter().flat_map(LaterWrites::text_files).for_each(|(kind, _)| engine.mark_text_unsaved(kind));
                 Err(error)
             }
         });
         match saved {
-            Ok((files, None)) if files.is_empty() => {
+            Ok((files, None, None)) if files.is_empty() => {
                 self.toast("Nothing to save", "No document changed since the last save.", false);
                 true
             }
-            Ok((files, None)) => {
+            Ok((files, None, None)) => {
                 self.saved(&files);
                 true
             }
-            Ok((files, Some(writes))) => {
+            Ok((mut files, mut writes, local)) => {
+                if let (Some(writes), Some((path, _))) = (writes.as_mut(), &local) {
+                    writes.drop_text(path);
+                }
+                files.extend(local.iter().map(|(path, _)| path.clone()));
                 let waker = self.waker.clone();
-                let documents = writes.documents();
-                let mut journal = self.save_journal(&files, writes.files());
-                let writing = std::thread::Builder::new().name("kelvin-save".into()).spawn(move || {
-                    let written = writes
-                        .write_noting(|file, text| {
-                            if let Some(journal) = journal.as_mut() {
-                                journal.note(file, text);
-                            }
-                        })
-                        .map_err(|error| error.to_string());
+                let documents: Vec<(DocId, PathBuf)> = writes.iter().flat_map(|writes| writes.documents().into_iter().zip(writes.files().map(Path::to_path_buf))).collect();
+                let texts: Vec<(TextKind, PathBuf)> = writes.iter().flat_map(LaterWrites::text_files).collect();
+                let later: Vec<PathBuf> = documents.iter().map(|(_, path)| path.clone()).chain(texts.iter().map(|(_, path)| path.clone())).chain(local.iter().map(|(path, _)| path.clone())).collect();
+                let journal = self.save_journal_job(&files, writes.iter().flat_map(LaterWrites::all_files).chain(local.iter().map(|(path, _)| path.as_path())));
+                let writing = self.autosave.writer().queue(move || {
+                    let mut journal = journal.and_then(|job| job.start());
+                    let mut noted = Vec::new();
+                    let mut note = |file: &Path, text: &str| {
+                        noted.push(file.to_path_buf());
+                        if let Some(journal) = journal.as_mut() {
+                            journal.note(file, text);
+                        }
+                    };
+                    let mut failure = None;
+                    if let Some((path, settings)) = &local {
+                        let text = settings.write();
+                        note(path, &text);
+                        if let Err(error) = kelvin_engine::atomic_file::write(path, text.as_bytes()) {
+                            failure = Some(format!("{}: {error}", path.display()));
+                        }
+                    }
+                    if failure.is_none()
+                        && let Some(writes) = &writes
+                        && let Err(error) = writes.write_noting(&mut note)
+                    {
+                        failure = Some(error.to_string());
+                    }
+                    if failure.is_some() {
+                        noted.pop();
+                    }
                     if let Some(waker) = waker {
                         waker();
                     }
-                    written
+                    Written { files: noted, failure }
                 });
-                match writing {
-                    Ok(writing) => self.saving = Some(Saving { files, documents, writing: Some(writing) }),
-                    Err(error) => self.save_failed(&documents, error.to_string()),
-                }
+                self.saving = Some(Saving { files, later, documents, texts, writing: Some(writing), again: None });
                 if self.waker.is_some() && self.first_frame {
                     return true;
                 }
@@ -136,44 +184,89 @@ impl State {
     }
 
     fn saved(&mut self, files: &[PathBuf]) {
-        let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
-        self.toast("Saved", names.join(", "), false);
+        self.toast("Saved", names_of(files), false);
+        self.written(files);
+    }
+
+    fn mark_the_window_unsaved_or_saved(&mut self) {
         self.doc.dirty = self.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.drc_rules_modified());
+    }
+
+    fn written(&mut self, files: &[PathBuf]) {
+        self.mark_the_window_unsaved_or_saved();
         self.autosave_saved(files);
         super::workspace::shared::written(self, files);
         self.vcs_refresh();
         crate::project_manager::saved(self);
     }
 
-    fn save_failed(&mut self, documents: &[DocId], error: String) {
+    fn save_failed(&mut self, documents: &[(DocId, PathBuf)], texts: &[(TextKind, PathBuf)], written: &[PathBuf], error: String) {
         if let Some(engine) = self.engine.as_mut() {
-            for &doc in documents {
-                engine.mark_unsaved(doc);
+            for (doc, file) in documents {
+                if !written.contains(file) {
+                    engine.mark_unsaved(*doc);
+                }
+            }
+            for (kind, file) in texts {
+                if !written.contains(file) {
+                    engine.mark_text_unsaved(*kind);
+                }
             }
         }
-        self.toast_save_failed(&error);
+        if written.is_empty() {
+            self.mark_the_window_unsaved_or_saved();
+        } else {
+            self.written(written);
+        }
+        eprintln!("kelvin: save failed: {error}");
+        super::confirm::display_save_error(self, &failure_message(&error, written));
     }
 
     pub(super) fn take_saved(&mut self) -> bool {
-        let finished = self.saving.as_ref().and_then(|saving| saving.writing.as_ref()).is_some_and(JoinHandle::is_finished);
-        if self.saving.is_none() || !(finished || rune::is_headless()) {
+        let finished = self.saving.as_ref().and_then(|saving| saving.writing.as_ref()).is_some_and(Job::is_finished);
+        if self.saving.is_none() || !(finished || rune::is_headless()) || self.queued_save_needs_the_engine() {
             return false;
         }
-        self.finish_saving();
+        if let Some(editor) = self.collect_saving() {
+            self.save_without_waiting(editor);
+        }
         true
     }
 
+    fn queued_save_needs_the_engine(&self) -> bool {
+        self.away.is_some() && self.saving.as_ref().is_some_and(|saving| saving.again.is_some())
+    }
+
     pub(crate) fn finish_saving(&mut self) {
-        let Some(mut saving) = self.saving.take() else { return };
-        let Some(writing) = saving.writing.take() else { return };
+        if self.queued_save_needs_the_engine() {
+            self.take_engine_back();
+        }
+        while let Some(editor) = self.collect_saving() {
+            self.save_without_waiting(editor);
+        }
+    }
+
+    fn collect_saving(&mut self) -> Option<Editor> {
+        let mut saving = self.saving.take()?;
+        let writing = saving.writing.take()?;
         let started = std::time::Instant::now();
-        let written = writing.join().unwrap_or_else(|_| Err("The save stopped before it finished.".into()));
+        if !writing.is_finished() {
+            kelvin_engine::frame_guard::touch("wait for a thread", || "the save".into());
+        }
+        let written = writing.join().unwrap_or_else(|_| Written { files: Vec::new(), failure: Some("The save stopped before it finished.".into()) });
         if rune::is_headless() {
             eprintln!("kelvin: headless save wait {:.3} ms at {:.3} ms", started.elapsed().as_secs_f64() * 1000.0, self.ui.now * 1000.0);
         }
-        match written {
-            Ok(_) => self.saved(&saving.files),
-            Err(error) => self.save_failed(&saving.documents, error),
+        match written.failure {
+            None => {
+                self.saved(&saving.files);
+                saving.again
+            }
+            Some(error) => {
+                let kept: Vec<PathBuf> = saving.files.iter().filter(|file| !saving.later.contains(file) || written.files.contains(file)).cloned().collect();
+                self.save_failed(&saving.documents, &saving.texts, &kept, error);
+                None
+            }
         }
     }
 
@@ -193,20 +286,31 @@ impl State {
         let copy = engine.design().library(kelvin_engine::core::design::SCHEMATIC_COPY);
         let docs: Vec<DocId> = engine.modified().iter().copied().filter(|doc| Some(*doc) != copy).filter(|doc| if symbols { matches!(doc, DocId::SymbolLib(_)) } else { matches!(doc, DocId::Footprint(_)) }).collect();
         let mut written = Vec::new();
+        let mut failure = None;
         for doc in docs {
             if !symbols && engine.design().library_footprint(doc).board_origin.is_some() {
                 continue;
             }
             match if symbols { engine.save_library(doc) } else { engine.save_footprint(doc) } {
                 Ok(files) => written.extend(files),
-                Err(error) => return self.toast("Not saved", words::save_failure(&error.to_string(), false), false),
+                Err(error) => {
+                    failure = Some(error.to_string());
+                    break;
+                }
             }
+        }
+        if let Some(error) = failure {
+            let message = failure_message(&error, &written);
+            if !written.is_empty() {
+                self.autosave_saved(&written);
+                self.refresh(BoardChange::None);
+            }
+            return self.toast("Not saved", message, false);
         }
         if written.is_empty() {
             return self.toast("Nothing to save", "No library changed since the last save.", false);
         }
-        let names: Vec<String> = written.iter().filter_map(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned()).collect();
-        self.toast("Saved", names.join(", "), false);
+        self.toast("Saved", names_of(&written), false);
         self.autosave_saved(&written);
         self.refresh(BoardChange::None);
     }
@@ -319,6 +423,85 @@ mod tests {
         std::fs::remove_dir(&local).unwrap();
         assert!(s.save_now());
         assert_ne!(std::fs::read(&board).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn the_message_of_a_failed_save_names_the_file_that_failed_and_the_files_before_it() {
+        let message = failure_message("D:/project/b.kicad_sch: Access is denied. (os error 5)", &[PathBuf::from("D:/project/a.kicad_sch"), PathBuf::from("D:/project/c.kicad_prl")]);
+        assert!(message.starts_with("b.kicad_sch was not saved"), "{message}");
+        assert!(message.ends_with("Saved before it: a.kicad_sch, c.kicad_prl."), "{message}");
+        assert!(!failure_message("D:/project/b.kicad_sch: Access is denied.", &[]).contains("Saved before it"));
+    }
+
+    #[test]
+    fn a_save_that_fails_on_the_second_sheet_keeps_only_that_sheet_unsaved() {
+        let directory = copied("partial");
+        let second = directory.join("pic_sockets.kicad_sch");
+        let mut s = State::blank();
+        s.open_for_test(&directory.join("pic_programmer.kicad_pro"));
+        s.engine.as_mut().unwrap().backup_before_first_save().unwrap();
+        retitle(&mut s, "Partly saved");
+        std::fs::remove_file(&second).unwrap();
+        std::fs::create_dir(&second).unwrap();
+
+        s.save_without_waiting(Editor::Board);
+        assert!(std::fs::read_to_string(directory.join(SCHEMATIC)).unwrap().contains("Partly saved"), "the first sheet was written");
+        let unsaved = s.engine.as_ref().unwrap().modified().iter().filter(|doc| matches!(doc, DocId::Screen(_))).count();
+        assert_eq!(unsaved, 1, "only the sheet that failed is still unsaved");
+        assert!(s.confirm.is_open(), "the user is told");
+
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_second_ctrl_s_during_a_save_returns_at_once_and_saves_again_when_the_first_ends() {
+        let directory = copied("again");
+        let mut s = State::blank();
+        s.open_for_test(&directory.join("pic_programmer.kicad_pro"));
+        s.waker = Some(Arc::new(|| {}));
+        s.first_frame = true;
+        s.engine.as_mut().unwrap().backup_before_first_save().unwrap();
+        s.autosave.writer().queue(|| std::thread::sleep(Duration::from_millis(1500)));
+        let retitle = |s: &mut State, title: &str| {
+            let call = kelvin_engine::core::Call { command: "schematic.set_page_settings".into(), args: serde_json::json!({ "title": title }) };
+            s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+        };
+        retitle(&mut s, "first of two");
+        s.save();
+        retitle(&mut s, "second of two");
+        let started = Instant::now();
+        assert!(s.save());
+        assert!(started.elapsed() < Duration::from_millis(200), "the key returns at once: {:?}", started.elapsed());
+        while s.saving.is_some() {
+            s.take_saved();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(std::fs::read_to_string(directory.join(SCHEMATIC)).unwrap().contains("second of two"), "the second save wrote the later edit");
+        assert!(s.engine.as_ref().unwrap().modified().is_empty());
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_queued_second_save_is_not_lost_when_an_edit_holds_the_engine_as_the_first_ends() {
+        let directory = copied("again-away");
+        let mut s = State::blank();
+        s.open_for_test(&directory.join("pic_programmer.kicad_pro"));
+        s.waker = Some(Arc::new(|| {}));
+        s.first_frame = true;
+        s.engine.as_mut().unwrap().backup_before_first_save().unwrap();
+        s.autosave.writer().queue(|| std::thread::sleep(Duration::from_millis(500)));
+        let retitle = |s: &mut State, title: &str| {
+            let call = kelvin_engine::core::Call { command: "schematic.set_page_settings".into(), args: serde_json::json!({ "title": title }) };
+            s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+        };
+        retitle(&mut s, "first of two");
+        s.save();
+        retitle(&mut s, "kept while away");
+        s.save();
+        s.send_away(crate::shell::engine_away::Preview::None, None, |_| crate::shell::engine_away::Returned::Scrubbed(None));
+        s.finish_saving();
+        assert!(std::fs::read_to_string(directory.join(SCHEMATIC)).unwrap().contains("kept while away"), "the second save ran");
         let _ = std::fs::remove_dir_all(&directory);
     }
 }

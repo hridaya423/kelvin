@@ -226,9 +226,7 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
         boxes: None,
         guides: Guides::default(), preview: None,
     }));
-    if let Some(Active::Move(m)) = &s.tools.active {
-        super::courtyard::init(s, &m.ids);
-    }
+    super::courtyard::warm(s);
     if s.ui.view == View::Board
         && let Some(engine) = &s.engine
     {
@@ -625,7 +623,7 @@ fn drop_target(s: &State, ctrl: bool) -> Option<(Kiid, [V2; 2])> {
     Some((sheet, [V2::new(left, top), V2::new(right, bottom)]))
 }
 
-fn refresh_shades(s: &mut State) {
+pub(super) fn refresh_shades(s: &mut State) {
     let Some(Active::Move(m)) = &s.tools.active else { return };
     let shades = super::courtyard::shades(s, &m.ids, offset(s, m), true);
     let (ids, shown) = (m.ids.clone(), editor(s).mirror(s, m.shown));

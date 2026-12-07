@@ -448,6 +448,10 @@ fn out_of_memory(request: &JsRequest) -> Failure {
     )
 }
 
+fn chains_a_promise(line: &str) -> bool {
+    [".then(", ".catch(", ".finally("].iter().any(|chain| line.contains(chain))
+}
+
 fn describe<'js>(ctx: &Ctx<'js>, error: CaughtError<'js>, request: &JsRequest, clock: &Clock) -> Failure {
     if clock.must_stop() {
         return timed_out(clock, &request.file);
@@ -484,7 +488,8 @@ fn describe<'js>(ctx: &Ctx<'js>, error: CaughtError<'js>, request: &JsRequest, c
         Some((line, column)) => format!("{}:{line}:{column}", request.file),
         None => request.file.clone(),
     };
-    let line = at.and_then(|(line, _)| excerpt(&request.source, line)).map(|text| format!("\n  at line: {text}")).unwrap_or_default();
+    let source_line = at.and_then(|(line, _)| excerpt(&request.source, line));
+    let line = source_line.as_deref().map(|text| format!("\n  at line: {text}")).unwrap_or_default();
     if name == "KelvinError"
         && let Some(object) = object
     {
@@ -497,8 +502,10 @@ fn describe<'js>(ctx: &Ctx<'js>, error: CaughtError<'js>, request: &JsRequest, c
     }
     let hint = match name.as_str() {
         "SyntaxError" if request.source.contains("import ") => "scripts have no imports: kelvin and params are globals",
-        "SyntaxError" => "the script is the body of an async function; return the result",
+        "SyntaxError" => "the script is the body of a function; return the result",
         "ReferenceError" => "only kelvin, params, mm, mil, toMm, toMil, console and standard JavaScript exist",
+        "TypeError" if source_line.as_deref().is_some_and(chains_a_promise) => "kelvin calls are synchronous and return plain data, not promises: drop .then, .catch and .finally, and use try/catch to handle a failure",
+        "TypeError" if message.contains("not a function") => "a kelvin.find result is an object {matches, parts | pads | tracks | ...: [rows]}: take the list with .parts, then .map or .filter it; kelvin.help(name) describes a command",
         "TypeError" => "kelvin.help(name) and kelvin.commands(words) describe the API and its results",
         _ => "",
     };

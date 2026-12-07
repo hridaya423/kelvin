@@ -134,7 +134,7 @@ pub fn open(mut args: Value, syntax: Syntax) -> Result<(Engine, Reply), String> 
     let ax = engine.ax();
     ax.prepare_check();
     let summary = ax.summary();
-    let text = out.text(&summary, &summary.next);
+    let text = out.text(&summary, &[]);
     Ok((engine, Reply::text(text)))
 }
 
@@ -246,7 +246,7 @@ fn edit(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     }
     let author = Author::Agent { name: std::env::var("KELVIN_AGENT_NAME").unwrap_or_else(|_| "Agent".to_owned()) };
     let edited = facade::edit(engine, &args.calls, args.preview, author)?;
-    Ok(Reply::text(out.text(&edited, &edited.next)))
+    Ok(Reply::text(out.text(&briefly(&edited), &edited.next)))
 }
 
 #[derive(Deserialize)]
@@ -344,7 +344,14 @@ struct Detailed {
     results: Vec<Explained>,
 }
 
+pub const KEYWORDS: &str = " Also found by:";
+
+fn shown(about: &str) -> &str {
+    about.split(KEYWORDS).next().unwrap_or(about)
+}
+
 fn first_sentence(text: &str) -> &str {
+    let text = shown(text);
     text.find(". ").map_or(text, |end| &text[..=end])
 }
 
@@ -387,7 +394,7 @@ fn explained(doc: &Doc) -> Explained {
             format!("{}{optional}: {}. {}{default}", arg.name, arg.kind, gist(&arg.about))
         })
         .collect();
-    let about = if doc.args.is_empty() { doc.about.clone() } else { first_sentence(&doc.about).to_owned() };
+    let about = if doc.args.is_empty() { shown(&doc.about).to_owned() } else { first_sentence(&doc.about).to_owned() };
     Explained { name: doc.name.clone(), via: doc.via, about, args }
 }
 
@@ -408,13 +415,35 @@ fn within_detail_budget(docs: &[&Doc], needs: usize) -> Vec<Explained> {
     kept.into_iter().map(|(one, _)| one).collect()
 }
 
+const EDITOR_GROUPS: [&str; 17] = [
+    "footprint.", "footprint_item.", "footprint_library.", "lib_symbol.", "lib_pin.", "lib_item.", "lib_shape.", "lib_field.", "symbol_library.", "library.", "ds_item.", "ds_settings.", "design_block.", "vcs.", "pcm.", "sim.",
+    "viewports_",
+];
+const EDITOR_WORDS: [&str; 15] = ["editor", "lib_", "symbol library", "footprint library", "library table", "libraries", "design block", "worksheet", "drawing sheet", " git", "vcs", "pcm", "simulat", "spice", "viewport"];
+
+fn searched<'d>(docs: &'d [Doc], query: &str, limit: usize) -> (usize, Vec<&'d Doc>) {
+    let wanted = query.to_lowercase();
+    let editors = EDITOR_WORDS.iter().any(|word| wanted.contains(word)) || docs.iter().any(|doc| doc.name == query.trim());
+    if !editors {
+        let board: Vec<&Doc> = docs.iter().filter(|doc| !EDITOR_GROUPS.iter().any(|group| doc.name.starts_with(group))).collect();
+        let owned: Vec<Doc> = board.into_iter().cloned().collect();
+        let (matches, found) = facade::search(&owned, query, limit);
+        if matches > 0 {
+            let names: Vec<&str> = found.iter().map(|doc| doc.name.as_str()).collect();
+            let kept: Vec<&Doc> = names.iter().filter_map(|name| docs.iter().find(|doc| doc.name == *name)).collect();
+            return (matches, kept);
+        }
+    }
+    facade::search(docs, query, limit)
+}
+
 fn search(docs: &[Doc], args: Value, out: Out) -> Result<Reply, AxError> {
     let args: SearchArgs = parse("search", args)?;
     if args.limit == Some(0) {
         return Err(AxError::argument("limit", "the limit is 1 or more", format!("leave it out for {DEFAULT_SEARCH_LIMIT}")));
     }
     let limit = args.limit.unwrap_or(DEFAULT_SEARCH_LIMIT);
-    let (matches, results) = facade::search(docs, &args.query, limit);
+    let (matches, results) = searched(docs, &args.query, limit);
     if matches == 0 {
         return Err(AxError::new(Fault::NotFound, Some(&args.query), format!("no command or query of {} matches these words", docs.len()), "try other words, such as the object (track, zone, symbol) and the action (move, set, add)"));
     }
@@ -428,10 +457,8 @@ fn search(docs: &[Doc], args: Value, out: Out) -> Result<Reply, AxError> {
         return Ok(Reply::text(out.text(&Detailed { matches, showing, results }, &[])));
     }
     let showing = (matches > results.len()).then(|| format!("{} of {matches}", results.len()));
-    let first = results[0].name.clone();
     let lines = results.iter().map(|doc| format!("{} [{}] {}", signature(doc), doc.via, gist(&doc.about))).collect();
-    let next = vec![Hint::new("search", "the arguments of one of them").arg("query", first)];
-    Ok(Reply::text(out.text(&Searched { matches, showing, results: lines }, &next)))
+    Ok(Reply::text(out.text(&Searched { matches, showing, results: lines }, &[])))
 }
 
 #[derive(Serialize)]
@@ -477,5 +504,28 @@ struct UndoArgs {
 fn undo(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     let args: UndoArgs = parse("undo", args)?;
     let (edited, _) = facade::undo(engine, args.redo, None)?;
-    Ok(Reply::text(out.text(&edited, &edited.next)))
+    Ok(Reply::text(out.text(&briefly(&edited), &edited.next)))
+}
+
+const WARNINGS_SHOWN: usize = 3;
+const CHANGES_SHOWN: usize = 8;
+
+fn briefly<T: Serialize>(reply: &T) -> Value {
+    let mut value = serde_json::to_value(reply).expect("replies serialize");
+    let Some(fields) = value.as_object_mut() else { return value };
+    if let Some(Value::Array(warnings)) = fields.get_mut("warnings")
+        && warnings.len() > WARNINGS_SHOWN + 1
+    {
+        let total = warnings.len();
+        warnings.truncate(WARNINGS_SHOWN);
+        warnings.push(json!(format!("+{} more of {total}", total - WARNINGS_SHOWN)));
+    }
+    if let Some(Value::Array(items)) = fields.get_mut("items")
+        && items.len() > CHANGES_SHOWN + 1
+    {
+        let more = items.len() - CHANGES_SHOWN;
+        items.truncate(CHANGES_SHOWN);
+        fields.insert("items_more".to_owned(), json!(more));
+    }
+    value
 }

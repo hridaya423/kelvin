@@ -15,6 +15,8 @@ mod util;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 
+use rayon::prelude::*;
+
 use crate::jobs::OdbUnits;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
@@ -98,6 +100,7 @@ struct Odb<'a> {
     track_subnets: HashMap<usize, SubnetRef>,
     eda: EdaData,
     variant: String,
+    net_order: Vec<i32>,
 }
 
 impl Odb<'_> {
@@ -143,6 +146,12 @@ impl OdbTree {
     }
 }
 
+fn sorted_net_codes(board: &Board) -> Vec<i32> {
+    let mut nets: Vec<(&str, i32)> = board.nets.iter().enumerate().map(|(code, name)| (name.as_str(), code as i32)).collect();
+    nets.sort();
+    nets.into_iter().map(|(_, code)| code).collect()
+}
+
 pub fn write_odb(
     board: &Board,
     connectivity: &ConnectivityData,
@@ -169,12 +178,20 @@ pub fn write_odb(
         track_subnets: HashMap::new(),
         eda: EdaData::new(),
         variant: variant.to_string(),
+        net_order: sorted_net_codes(board),
     };
     let matrix = odb.init_matrix_layer_data();
     let mut layers: BTreeMap<String, LayerEntity> = odb.make_layer_entity();
     odb.init_eda_data(&mut layers);
+    {
+        let odb = &odb;
+        let mut work: Vec<(&String, &mut LayerEntity)> = layers.iter_mut().collect();
+        work.par_iter_mut().for_each(|(name, layer)| odb.init_layer_entity(name, layer));
+    }
     for (name, layer) in layers.iter_mut() {
-        odb.init_layer_entity(name, layer);
+        for (subnet, kind, feature_id) in std::mem::take(&mut layer.feature_ids) {
+            odb.eda.add_feature_id(subnet, kind, name, feature_id);
+        }
     }
     let mut tree = OdbTree::default();
     tree.directory("fonts");
@@ -183,7 +200,7 @@ pub fn write_odb(
     tree.directory("matrix");
     tree.file("matrix/matrix".into(), matrix.generate_file());
     tree.directory("steps/pcb");
-    odb.generate_step_files(&mut tree, &layers, now);
+    odb.generate_step_files(&mut tree, &mut layers, now);
     tree.directory("misc");
     let mut info = String::new();
     let mut writer = TextWriter::new(&mut info);

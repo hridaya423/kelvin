@@ -14,6 +14,15 @@ mod courtyard;
 pub use courtyard::scene as courtyard_scene;
 #[cfg(test)]
 pub use courtyard::conflicting_pair;
+
+pub fn take_courtyards(s: &mut State) -> bool {
+    if !courtyard::landed(s) {
+        return false;
+    }
+    edit::refresh_shades(s);
+    route::reshade(s);
+    true
+}
 mod draw;
 mod drill_origin;
 mod zoom_area;
@@ -164,6 +173,7 @@ pub enum Active {
 #[derive(Default)]
 pub struct Tools {
     pub active: Option<Active>,
+    courtyards: courtyard::Build,
     pub(super) snapped: snap_cache::SnapCache,
     zone_net: Option<i32>,
     sizes: Option<size_card::SizeCard>,
@@ -650,10 +660,15 @@ pub fn pattern_preview_shown(s: &State) -> bool {
 
 #[cfg(test)]
 pub fn courtyard_shades(s: &State) -> usize {
+    courtyard_outlines(s).len()
+}
+
+#[cfg(test)]
+pub fn courtyard_outlines(s: &State) -> &[Vec<V2>] {
     match &s.tools.active {
-        Some(Active::Move(m)) => m.shades.len(),
-        Some(Active::Route(r)) => r.shades.len(),
-        _ => 0,
+        Some(Active::Move(m)) => &m.shades,
+        Some(Active::Route(r)) => &r.shades,
+        _ => &[],
     }
 }
 

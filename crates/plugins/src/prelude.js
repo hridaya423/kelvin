@@ -95,6 +95,16 @@
     return { ok: true, value };
   };
 
+  const kinds = { footprint: "part", footprints: "part", parts: "part", symbols: "symbol", pads: "pad", nets: "net", tracks: "track", vias: "via", zones: "zone" };
+  const columns = { rotation: "rot", angle: "rot", orientation: "rot", reference: "ref" };
+  const find = (filter) => {
+    const given = filter ?? {};
+    const own = (map, key) => typeof key === "string" && Object.prototype.hasOwnProperty.call(map, key);
+    const kind = own(kinds, given.kind) ? kinds[given.kind] : given.kind;
+    const part = kind === undefined || kind === "part";
+    const fields = part && Array.isArray(given.fields) ? given.fields.map((name) => (own(columns, name) ? columns[name] : name)) : given.fields;
+    return call("find", { ...given, kind, fields });
+  };
   const documents = () => query("summary").documents;
   const items = (filter) => call("items", filter ?? {});
   const parts = (kind) => (refs) => call("parts", { kind, refs: refs ?? null });
@@ -115,7 +125,7 @@
     apply,
     attempt,
     summary: (of) => call("summary", of === undefined ? {} : { of }),
-    find: (query) => call("find", query ?? {}),
+    find,
     near: (place, options) => call("near", { ...(options ?? {}), place }),
     documents,
     items,

@@ -175,11 +175,14 @@ impl<'a> Parser<'a> {
     }
 
     pub fn parse_board_units(&mut self, what: &str) -> Result<i32> {
-        let value = self.parse_double(what)? * IU_PER_MM;
-        Ok(ki_round(value.clamp(-INT_LIMIT, INT_LIMIT)))
+        self.lx.need_number(what)?;
+        self.parse_board_units_cur()
     }
 
     pub fn parse_board_units_cur(&mut self) -> Result<i32> {
+        if let Some(units) = self.lx.parse_nm_cur() {
+            return Ok(units);
+        }
         let value = self.lx.parse_double_cur()? * IU_PER_MM;
         Ok(ki_round(value.clamp(-INT_LIMIT, INT_LIMIT)))
     }

@@ -162,11 +162,11 @@ impl Filler<'_> {
 
     pub(super) fn transform_zone_to_polygon(&self, zone: usize, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, error_loc: ErrorLoc) {
         let Some(fill) = self.live_fill(zone, layer) else { return };
-        zone_fill_to_polygon(&fill, buffer, clearance, error_loc, self.max_error);
+        zone_fill_to_polygon(&fill, buffer, clearance, error_loc, self.max_error, self.memo);
     }
 }
 
-pub(super) fn zone_fill_to_polygon(fill: &ShapePolySet, buffer: &mut ShapePolySet, mut clearance: i32, error_loc: ErrorLoc, max_error: i32) {
+pub(super) fn zone_fill_to_polygon(fill: &ShapePolySet, buffer: &mut ShapePolySet, mut clearance: i32, error_loc: ErrorLoc, max_error: i32, memo: Option<&crate::geom::memo::Memo>) {
     if clearance == 0 {
         buffer.append_set(fill);
         return;
@@ -176,7 +176,7 @@ pub(super) fn zone_fill_to_polygon(fill: &ShapePolySet, buffer: &mut ShapePolySe
         if error_loc == ErrorLoc::Outside {
             clearance += max_error;
         }
-        temp.inflate_with_linked_holes(clearance, CornerStrategy::RoundAllCorners, max_error);
+        super::memo::inflate_with_linked_holes(memo, &mut temp, clearance, max_error);
     }
     buffer.append_set(&temp);
 }

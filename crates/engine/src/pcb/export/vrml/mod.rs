@@ -25,7 +25,10 @@ use super::{ExportError, Reporter, Severity};
 use exporter_vrml::{BoardScene, ExporterPcbVrml, ModelOptions, VrmlOptions};
 
 pub fn loaded_board(board: &Board, project: Option<&ProjectFile>) -> (Board, ConnectivityData) {
-    let mut board = board.clone();
+    loaded_board_owned(board.clone(), project)
+}
+
+pub fn loaded_board_owned(mut board: Board, project: Option<&ProjectFile>) -> (Board, ConnectivityData) {
     board.design.max_error = BoardDesignSettings::load(project, &board).max_error;
     let connectivity = ConnectivityData::build(&mut board);
     (board, connectivity)

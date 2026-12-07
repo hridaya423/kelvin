@@ -76,6 +76,15 @@ pub fn groups() -> Value {
     })
 }
 
+pub fn usage(name: &str) -> Option<String> {
+    policy::operation(name).map(|op| signature(op.name, op.args))
+}
+
+pub fn sdk(name: &str) -> Option<Doc> {
+    let wanted = name.strip_prefix("kelvin.").unwrap_or(name);
+    docs().into_iter().find(|doc| doc.name.strip_prefix("kelvin.").is_some_and(|own| own.eq_ignore_ascii_case(wanted)))
+}
+
 pub fn docs() -> Vec<Doc> {
     let mut docs = Vec::new();
     let mut scopes: Vec<Scope> = Vec::new();

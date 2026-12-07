@@ -13,6 +13,10 @@ impl<T> Shared<T> {
         Arc::as_ptr(&this.0) as *const () as usize
     }
 
+    pub fn ptr_eq(a: &Shared<T>, b: &Shared<T>) -> bool {
+        Arc::ptr_eq(&a.0, &b.0)
+    }
+
     pub fn downgrade(this: &Shared<T>) -> std::sync::Weak<T> {
         Arc::downgrade(&this.0)
     }

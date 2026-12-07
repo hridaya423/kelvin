@@ -661,3 +661,56 @@ fn a_free_pad_keeps_the_findings_of_net_conditioned_hole_rules_while_the_tracks_
     }
     assert!(seen.iter().any(|counts| counts.iter().any(|&count| count > 0)), "the rules raise no finding, so the test proves nothing: {seen:?}");
 }
+
+const CROSS_SOURCE: &str = "99999999-0000-4000-8000-000000000001";
+
+fn text_reading_board(text: &str, footprint_text: &str) -> String {
+    format!(
+        "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n  (general (thickness 1.6))\n  (paper \"A4\")\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (1 \"F.Mask\" user) (25 \"Edge.Cuts\" user))\n  (setup (pad_to_mask_clearance 0))\n  (net 0 \"\")\n  (net 1 \"A\")\n  (footprint \"X\" (layer \"F.Cu\") (uuid \"{CROSS_SOURCE}\") (at 200 200)\n    (property \"Reference\" \"R2\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"99999999-0000-4000-8000-000000000002\") (effects (font (size 1 1) (thickness 0.15))))\n    (property \"Value\" \"MMMMMMMMMM\" (at 0 2 0) (layer \"F.SilkS\") (uuid \"99999999-0000-4000-8000-000000000003\") (effects (font (size 1 1) (thickness 0.15))))\n{footprint_text}  )\n{text}  (segment (start 103 98) (end 103 102) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"99999999-0000-4000-8000-000000000004\"))\n)\n"
+    )
+}
+
+fn set_value(value: &str) -> Value {
+    json!({ "command": "item.set", "args": { "id": "id:99999999-0000-4000-8000-000000000003", "property": "Text", "value": value } })
+}
+
+fn counts_while_the_value_changes(name: &str, board: &str, rules: &str, codes: &[DrcCode]) -> Vec<usize> {
+    let path = reporting(ruled(name, board, rules), codes);
+    let mut engine = Engine::open(&path).unwrap();
+    let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    let wanted: Vec<&str> = codes.iter().map(|code| code.settings_key()).collect();
+    let count = |scene: &Scene| scene.global.iter().chain(&scene.local).filter(|found| wanted.contains(&found.code)).count();
+    let mut counts = vec![count(&base)];
+    for (step, value) in [" ", "MMMMMMMMMM", " "].into_iter().enumerate() {
+        apply_edit(&mut engine, set_value(value)).unwrap_or_else(|error| panic!("{name}, edit {step}: {error}"));
+        let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+        let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+        assert_eq!(compared(&updated), compared(&full), "{name}, edit {step}: value {value:?}");
+        counts.push(count(&full));
+        base = updated;
+    }
+    counts
+}
+
+const OUTLINE_THICKNESS: &str = "(version 1)\n(rule thick (constraint text_thickness (min 1mm)))\n";
+
+#[test]
+fn a_text_dims_finding_of_an_outline_font_text_follows_the_value_of_its_own_footprint() {
+    let own = "    (fp_text user \"${VALUE}\" (at 0 5 0) (layer \"F.SilkS\") (uuid \"99999999-0000-4000-8000-000000000005\") (effects (font (face \"Arial\") (size 1 1) (thickness 0.15))))\n";
+    let counts = counts_while_the_value_changes("text-dims-own", &text_reading_board("", own), OUTLINE_THICKNESS, &[DrcCode::TextThickness]);
+    assert!(counts.windows(2).all(|pair| pair[0] != pair[1]), "the value does not change the finding, so the test proves nothing: {counts:?}");
+}
+
+#[test]
+fn a_text_dims_finding_of_an_outline_font_text_follows_the_value_of_another_footprint_that_it_names() {
+    let other = "  (gr_text \"${R2:VALUE}\" (at 100 100 0) (layer \"F.SilkS\") (uuid \"99999999-0000-4000-8000-000000000006\") (effects (font (face \"Arial\") (size 1 1) (thickness 0.15))))\n";
+    let counts = counts_while_the_value_changes("text-dims-other", &text_reading_board(other, ""), OUTLINE_THICKNESS, &[DrcCode::TextThickness]);
+    assert!(counts.windows(2).all(|pair| pair[0] != pair[1]), "the value does not change the finding, so the test proves nothing: {counts:?}");
+}
+
+#[test]
+fn a_copper_text_that_names_another_footprint_gives_the_findings_of_a_full_run() {
+    let copper = "  (gr_text \"${R2:VALUE}\" (at 100 100 0) (layer \"F.Cu\") (uuid \"99999999-0000-4000-8000-000000000007\") (effects (font (size 1 1) (thickness 0.15))))\n";
+    let counts = counts_while_the_value_changes("cross-copper", &text_reading_board(copper, ""), "(version 1)\n", &[DrcCode::Clearance]);
+    assert!(counts.windows(2).all(|pair| pair[0] != pair[1]), "the value does not change the finding, so the test proves nothing: {counts:?}");
+}

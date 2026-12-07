@@ -163,7 +163,7 @@ Each fix is a commit on `t3/drc-candidate` with the critic's attack as a suite t
 | Finding | Cause | Fix | Test |
 | --- | --- | --- | --- |
 | B1, B2 | `track_angle` reports the pair `[X, Y]`, reads the other track through connectivity and reads pads by position; the restricted run carried it by the first item only | `track_angle` leaves the restricted set (`MAINTAINED` has seven providers); its hook is gone; it runs in the local pass and is carried by the dirty boxes | `a_track_angle_pair_keeps_both_findings...`, `a_track_angle_finding_follows_a_pad...`, `a_track_angle_rule_walk...`, the restricted walks |
-| B5 | `b5ec9a24b` let a board with only zone-only clearance rules use the netclass fast path, which sets no `parent_rule`: the message and rule line changed (`Local override` for `netclass 'Default'`). `drc-compare` did not see it because the corpus has no board whose only explicit clearance rules need a zone and violate on a netclass pair | reverted: the fast path serves only a board with no explicit clearance rule (as in `v02`); the memo serves the rule machine | `a_zone_only_clearance_rule_leaves_the_text_of_a_netclass_clearance_violation_to_the_rule_machine` (message and rule name equal to the machine path) |
+| B5 | `b5ec9a24b` let a board with only zone-only clearance rules use the netclass fast path, which sets no `parent_rule`: the message and rule line changed (`Local override` for `netclass 'Default'`). `drc-compare` compares the message text (and ran on `ce6746e77`, which held `b5ec9a24b`). Checked on 2026-12-07: of the 54 corpus rule files, 14 have a clearance rule; only jetson's has none but zone-only ones, and KiCad's stored report of jetson has 0 clearance markers that name a netclass, so no corpus marker could change | reverted: the fast path serves only a board with no explicit clearance rule (as in `v02`); the memo serves the rule machine | `a_zone_only_clearance_rule_leaves_the_text_of_a_netclass_clearance_violation_to_the_rule_machine` (message and rule name equal to the machine path) |
 | B3 | lead: `renetted()` covers tracks and drawings, not pads | refuted by test: propagation never changes a pad's net (`renetted_items` stays empty for the free pad) and a rule reads the pad's own net name (`unconnected-(J1-Pad1)`) in either track order, so no finding of a restricted provider on a pad depends on a track. No code change (a pad branch in `renetted()` would be dead code) | `a_free_pad_keeps_the_findings_of_net_conditioned_hole_rules_while_the_tracks_that_it_takes_its_net_from_change_in_either_order` (the rules fire; asserts the pad is never renetted) |
 | I1 | `RuleReach::of` took the name before each `(` by hand; `intersectsCourtyard ('U1')` was missed | the condition texts come from the rule file lexer (`condition_texts`) and the function names from the expression lexer (`Compiler::called_functions`): the lexers that compile the rules | `a_space_before_the_parenthesis_of_a_rule_function_reads_the_same_as_none` |
 | I2 | dead engine API | removed `examine_region`, `examined_region`, `examines_region_item`, `skip_providers`, `skipped_providers`, `runs_provider`, `Examining.region`, `Members::uuids` (a `HashSet` of every member uuid was built per update) | compiler: no new warning from the lane's code |
@@ -179,7 +179,7 @@ A finding of a restricted provider is carried when none of its uuids is in `exam
 | `via_diameter` | the via | its own size and layers | the via itself |
 | `hole_size` | the pad or via | its own drill; its own net name when a rule reads it (propagation changes track nets, never a pad's) | the item; vias are tracks and are in `renetted` |
 | `annular_width` | the pad or via | the pads of the same footprint with the same number (`same_num_pads`); its own net name | a footprint change holds the ids of all its children; vias are in `renetted` |
-| `text_dims` (height, thickness) | the text | its parent footprint for outline fonts and shown text (reference, value); board text variables | the footprint change holds the children; text variables are project properties, so a full run |
+| `text_dims` (height, thickness) | the text | for outline fonts the shown text: fields of its own footprint, board and project variables, and the fields of **any footprint that the text names** (`${R2:VALUE}`) | own footprint: a footprint change holds all its children; variables: frame or project change, full run; another footprint: a board with such a reference anywhere is not updated, it is run in full (`has_cross_references`). The first version of this table missed the last case |
 | `text_mirroring` | the text | its own layer and mirror flag | the text itself |
 | `track_angle` | the track pair | the connected tracks, pads by position | not covered: left the restricted set |
 
@@ -227,3 +227,18 @@ The scene never mutates a structure that it did not build, never stores a refere
 - An edit invalidates: the entries of the changed items (tracks and drawings by uuid; a footprint and all its children), plus the zone layer sets when the set of hidden zones changes (`hide_zones`: a hidden zone has an empty layer set), plus the positions of every later item when an item is added or removed. A track whose net propagation changes keeps its box and layers (only the net differs).
 - Duplicate uuids exist in corpus files (tested: `a_board_with_one_uuid_on_two_tracks...`); the index must return all items of a uuid or say that the board is not unique (`Scene.unique`: then I do a full run).
 - Memory: entries are `Copy` boxes and `Lset`s except the per-footprint `Arc<FootprintLayers>`; the structure is released with the rest of the scene.
+
+## State on 2026-12-07 06:00: both machines at their disk floor (PC C 18,578 MB of 20,000; Mac 11,989 MB of 12,000)
+
+Branches: `t3/drc-candidate` (the merge candidate with the critic fixes; keep it checked out for PC runs) and `t3/drc-maintained` (maintained-state work, has the candidate fixes merged and the pf-mem interface contract).
+
+Gates on the candidate:
+- PC `pcb::drc:: ax::` (perf): 310 passed, 0 failed, 3 ignored.
+- jetson profile: 379 markers, full scene 18,888 ms (one thread, loaded).
+- `cargo xtask drc-compare`: not run on this head (3,400 s timeout while compiling the perf xtask). Last green: 301 equal on `ce6746e77`.
+
+Left before the candidate goes to the second critic:
+1. `bash scripts/pf-drc-message-compare.sh C:/kelvin-build/perf-bin/kelvin.exe $CARGO_TARGET_DIR/perf/kelvin.exe <fresh scratch> C:/kelvin-build/perf-boards pic_programmer stickhub video kit-dev-coldfire-xilinx_5213 cm5_minima complex_hierarchy royalblue54L_feather openair-max multichannel tiny_tapeout vme-wren`, then the same with `RULESETS="existing zoneonly"` for `jetson-agx-thor-baseboard`. One instance per scratch folder. A `kill` of the `pc-sh` wrapper leaves the script running: stop it with `taskkill //F //T //PID`.
+2. `cargo xtask drc-compare` with a timeout above one hour.
+
+Seen so far in the comparison (unmasked script): jetson report and JSON identical (8 of 8), its 2 `ax check` outputs differ; the three crafted boards' report texts identical (6 of 6), their JSON and `ax check` outputs differ. Inspected differences: `took_ms`, the outline marker's random uuid, the `ids` field of `20e7eed7a`. The masked rerun has not run.

@@ -87,16 +87,84 @@ Not done in stage 2, with the reason: the R-tree is KiCad's (query order decides
 
 ## Stage 3: autorouter quality
 
-(to fill)
+`board.autoroute` (`core/pcb_route_auto.rs`, `core/pcb_route_pairs.rs`) is Kelvin's own layer over KiCad's router. One call routes the open connections of the board, of the given nets, or of the given items; the output is `{routed, connections, vias, failed[{net, at, reason}], passes[...]}`; the batch is one undo step; the same input gives the same output (wall-clock limits of the port are switched off by `time_limit::deterministic()`; the work limits count collision pairs).
+
+Ingredients, in the order of the call:
+
+1. Order: shortest connection first (ties by net and coordinates).
+2. Variants per connection: each copper layer that both ends share; then a through via at the start (any layer of the target); then two vias with a waypoint 1.8 mm before the end. The first variant that the router completes is kept. A variant that fixed a segment and then failed is rolled back (see "Finding: failed attempts leaked").
+3. Rip-up and reroute (`ripup`, default 2 rounds): for a connection that failed, up to 3 earlier routes that run within 1.5 mm of its straight line are removed from a scratch board, the failed connection is routed first and the removed ones after it; accepted only if all of them route.
+4. Shove pass (`shove`): the connections that still fail are retried in shove mode, which may move tracks.
+5. Pairs (`pairs`, opt-in): see below.
+
+Numbers (PC, perf profile, `route-bench`, nets as in stage 1; time is indicative, counts are exact). "Today" is `board.autoroute_selected` (KiCad's Attempt Finish Selected) with the shared world of stage 2; "auto" is `board.autoroute`:
+
+| board | completion today -> auto | vias auto (designer) | length / designer | DRC added | total s today -> auto | collision pairs today -> auto |
+|---|---|---|---|---|---|---|
+| ecc83 | 92.9 % -> 100 % | 0 (0) | 0.97 -> 0.76 | 0 -> 0 | 0.15 -> 0.01 | 27 k -> 11 k |
+| pic_programmer | 90.9 % -> 100 % | 0 (3) | 0.82 -> 0.93 | 0 -> 0 | 3.6 -> 0.22 | 434 k -> 258 k |
+| multichannel | 95.2 % -> 100 % | 0 (0) | 1.02 -> 1.03 | 0 -> 0 | 0.14 -> 0.12 | 49 k -> 45 k |
+| CM5_MINIMA | 52 % -> 68 % | 4 (16) | 1.06 -> 1.05 | 0 -> 0 | 3.7 -> 16.2 | 4.0 M -> 25.3 M |
+| jetson | 37.5 % -> 37.5 % | 0 (10) | 0.95 -> 0.95 | 0 -> 0 | 2.95 -> 10.4 | 4.2 M -> 16.1 M |
+| StickHub USB pair (`--set pairs`) | 50 % -> 75 % | 2 (4) | 1.22 | 0 -> 0 | -> 3.1 | -> 0.94 M |
+
+Reading: completion rises on four of five boards and nothing adds a DRC violation, but the connections that fail cost more than before (CM5 and jetson: the variants, the rip-up trials and the shove pass search again, 25 M and 16 M collision pairs; the target of 1 ms per connection is not met by a factor of 10^3 to 10^4 on the failing connections). The designer routes CM5 with 16 vias and jetson with 10; the autorouter completes fewer connections, so its via and length numbers are for the routed part only. The "every connection routed, fewer vias and less length than the designer" target is **not met** on CM5, jetson and StickHub.
+
+Shared world equal to a fresh world per call: `result_hash` equal on small, medium and jetson (`--fresh`).
+
+### Finding: failed attempts leaked (confirmed, fixed, 6b9dfc2f2)
+
+A variant or pair attempt that fixed a waypoint (`DiffPairPlacer::fix_route`, `LinePlacer::fix_route` commit into the root of the world each time, as in KiCad) and then failed kept those segments in the routing world and in the pending changes of the tool. The next attempt collided with its own leftovers, and `take_changes` returned them as tracks that end nowhere. Evidence: `route-bench` before: DRC added `DanglingTrack` 9 (StickHub), 2 (jetson); after: 0 on the five sets. The fix is `Worlds` (`pcb_route_auto.rs`): after a failed attempt `abort`, and if the tool still holds commits, rebuild the world from the board plus the changes that were kept (`Worlds::clean`). A tool that was rebuilt is not handed back to the session. Cost: a rebuild per failed attempt that fixed something (10 to 14 per run on CM5 and StickHub).
+
+### Differential pairs: the StickHub USB pair (not solved)
+
+What works: `J1:3/J1:2 -> D23:2/D22:2` routes as a pair inside `board.autoroute` (pairs on) with one via pair and a skew of 0.020 mm (gate search below), also on the synthetic pair board (test `the_autorouter_routes_a_differential_pair_as_a_pair_when_asked_and_keeps_it_matched`).
+
+What does not: `D23/D22 -> U1:30/U1:29`. Measured facts (the debug probes of this session, `zz_probe_pair`, not kept):
+
+- `board.route_diff_pair` from `U1:30` to `D23:2` on B.Cu is "blocked by item" `D23:1` (a GND pad, 0.9 mm north of `D23:2`); the pair cannot reach the diode pads from the north. From the south the J1 leg already arrives. With a waypoint it is blocked by `C13:1` near U1.
+- U1 is a QFN turned 135 degrees with pads 1.48 x 0.30 mm at 0.5 mm along a diagonal; the room around `U1:29/30` on B.Cu is taken by nets 4, 5 and 18; a via pair fits only on a strip along the 45 degree exit (a 0.4 mm grid of via waypoints finds three cells).
+- The designer's route (read from the board file) leaves `U1:30` for 0.9 mm on B.Cu, drops a via at (146.95, 102.65), runs on F.Cu west of the diodes (x 145.2 to 146.5) and comes back with a via at (146.49, 108.26) south-west of `D23:2`; the F.Cu corridor has a 17.9 um free band (the investigator's measure, `router.md` Finding 4).
+- 105 chained plans (gates at the pads, corners between them) all fail at the second waypoint, also with a 400 M collision-pair budget (954 s in a debug build).
+- A lattice A* over the routing world as collision oracle (0.25 mm grid, fat track of the pair width) finds no corridor on F.Cu or B.Cu and cost 105 M collision pairs, 34 GB of allocation and 227 s on this board. Removed (commit 69a82b89b). The single-net variant of it (3D with vias) added DRC violations (EdgeClearance, HoleClearance) and was removed with it.
+
+Result: with `pairs` on, StickHub completes 25 to 50 % of its connections in 66 to 92 s and adds 1 to 4 DRC violations; with `pairs` off (the default now) it completes 75 % in 3.1 s with 0 violations. The pair pass is therefore **opt-in** (`pairs: true`, `route-bench --pairs`), and the agent task t06 (StickHub USB pair in one call) is **not solved by this lane**. What would solve it, by the investigator's design and my probes: a centerline router with continuous legalization inside the 17.9 um band and a staggered via-pair finder for the QFN exit (`router.md` Finding 4); a grid cannot, a coarse grid with the PNS as oracle costs 10^8 collision pairs.
+
+## Verdicts on the investigator's design (`neon2/router.md`)
+
+| finding | verdict | my number |
+|---|---|---|
+| 1 persistent world | changed | the world now outlives the router's own commits and the commands `board.route`, `board.autoroute_selected`, `board.autoroute` (stage 2: 22 -> 1 builds on CM5, 8 -> 3 on jetson, hash equal to a fresh world). Undo, redo, footprint moves and edits still rebuild; per-edit incremental update of the world, the flashed-mask cache and the digest property test are not built. The 0.15 to 0.45 ms start on jetson is what a start costs once a world exists (0.6 ms measured after a commit). |
+| 2 clearance bounds, lazy A* | not built; A* over the world as oracle refuted for speed | 105 M collision pairs on StickHub, 227 s (see above); the occupancy-bitmap variant was not tried |
+| 3 autorouter quality above the designer | not reproduced | completion 100 % on three of five boards, 68 % and 37.5 % on CM5 and jetson, not above the designer |
+| 4 pairs | partly confirmed | the leg to the QFN is limited by pad pitch, a GND pad and a 17.9 um neck; my failures were "does not reach its end point", not the diagonal-continuation refusal, so `buildDpContinuation` (`heads_along_x_equals_y`) was not the cause of my failures |
+| 5 agent verbs | not built | `REF.PIN` for the pair verb is lane pf-ax's parser change |
+
+For the orchestrator (a deviation, not built): the missing `(delta.x + delta.y).abs() < EPSILON` branch of `DpGateways::build_dp_continuation` makes KiCad refuse pair headings down-right and up-left; `pcb_route_pair.rs` reports it. A fix belongs to Layer 2 only (a flag), never to the interactive port.
 
 ## Gates
 
-(to fill)
+Run on the PC at commit 9c208fe3e (perf profile for the programs):
+
+- Engine tests `router::` and `core::route`: 183 passed, 0 failed (182 at the end of stage 2, one new: the synthetic pair test; the StickHub test was removed with the lattice).
+- `xtask pns-regressions` and `xtask pns-regressions kicad7`: output byte-identical to the baseline files recorded before the first edit (`cmp`; the baseline state of kicad7 is unchanged: `simple_drag_shove1` and `via_drag_walkaround1` fail as before, `simple_shove1` and `backspace1` pass).
+- `route-bench`: DRC added 0 on small, medium, jetson and pairs for `--router auto` (the dangling-track violations of the first stage-3 runs are gone); shared world equals fresh world (`result_hash`) on small, medium, jetson.
+- `xtask comments`: 0 forbidden (it listed 0 files from the PC checkout, so this gate is weak there); `xtask kicad-cli-check`: 0 places.
+- Not run: `route-oracle` (needs kicad-cli and the corpus; the interactive router is unchanged apart from speed), `roundtrip`, `drc-compare` (no file writer touched).
+- Not run: the app tests that reference `autoroute_selected`. The app still calls `board.autoroute_selected` once per item and anchor (it gets the shared world); the one-call `board.autoroute` conversion of `crates/app/src/shell/tools/route/autoroute.rs` is not done: it changes the app's behaviour (order, rip-up, shove, hand-over of the failures) and needs an app build and its tests, which this lane did not have the disk for.
+
+`unsafe` proof note (`xtask/src/route_bench.rs`, `Counting`): a `GlobalAlloc` wrapper that forwards every call to `System` with the same `layout` and pointer, and only adds relaxed atomic counters. Its obligations are those of `GlobalAlloc` and they hold because nothing but the counters is added: `alloc`/`alloc_zeroed` return `System`'s pointer unchanged; `dealloc` and `realloc` receive the pointer and layout that `System` produced; the counters never allocate (no recursion). A failure would show as wrong `alloc` numbers or a crash at the first allocation, and every `route-bench` run exercises it (the bench reads the counters and the live bytes return to near zero after each run). It is in `xtask`, not in the engine or the app.
 
 ## For another lane
 
-(none yet)
+- Lane pf-ax: `board.route_diff_pair` takes `U1:30` and not `U1.30`; the pair verb parser should accept `REF.PIN` (parser only). The command that an agent needs in one call for StickHub's USB pair does not exist yet: `board.autoroute { nets, pairs: true }` routes the J1 leg as a pair and fails the U1 leg (see Stage 3).
+- Any lane that edits the world (footprint moves, padstack changes): the shared routing world (`RouteSession`) is dropped when `committed()` is false or the `BoardShape` changed; an in-place update per edit would remove the remaining builds (jetson 3 of 8, undo, redo, footprint edits).
+- Whoever works on the interactive router: `Worlds::clean` rebuilds after every failed autorouter attempt that fixed something; an undo of the root of the world (remove the items of a failed attempt) would make that free.
 
 ## What a reviewer should attack first
 
-(to fill)
+1. The validity rule of the persistent world: "tool exists implies board = what the tool saw plus its own commits" (`KicadIface::committed`, the overlay, `BoardShape`, `RouterInputs::same_rules`). Anything that changes a board without ending the session breaks it. The equality tests compare hashes of routed items on five boards; they do not cover a footprint moved between two routes.
+2. `Worlds::clean` decides by `tool.idle()`; a failed attempt that left a commit in the overlay but not in `has_commits` would stay in the world.
+3. Determinism: the autorouter uses counts of collision pairs as work limits and `time_limit::deterministic()`; the shove limits of the port are wall-clock in the interactive router and are only off inside `board.autoroute`.
+4. The rip-up acceptance (`all` removed routes must route again) and `blockers` (non-pair entries within 1.5 mm): they accepted 0 rip-ups on every board of `route-bench`, so that code is unproven beyond its unit test.
+5. The pair pass: `match_pairs` pairs nets by name suffix and end distance (8 mm); the plans are generated, not searched.

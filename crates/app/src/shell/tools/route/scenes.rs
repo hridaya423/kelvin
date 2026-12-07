@@ -79,7 +79,7 @@ fn scene_autoroute_running(s: &mut State) {
     for _ in 0..5 {
         job.step();
     }
-    s.tools.autoroute_job = Some(job);
+    s.tools.autoroute_run = Some(super::AutorouteRun::shown(job));
 }
 
 fn scene_selected(s: &mut State) {

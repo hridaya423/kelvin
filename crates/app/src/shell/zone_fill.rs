@@ -53,6 +53,7 @@ impl State {
     }
 
     pub(in crate::shell) fn forget_work_beside_the_frame(&mut self) {
+        super::tools::forget_autoroute(self);
         if let Some(run) = self.checks.fill.take() {
             run.progress.cancel();
             self.background_jobs.remove(&run.job);

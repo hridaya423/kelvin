@@ -184,7 +184,7 @@ pub struct Commit<'a> {
     current_track_width: Option<i32>,
     free_pads: bool,
     pending_fill: Option<crate::pcb::board::Board>,
-    job: Option<std::sync::Arc<super::job::Job>>,
+    pending_autoroute: Option<super::pcb_route_auto::Routed>,
     route_tool: Option<crate::router::router_tool::RouterTool>,
 }
 
@@ -198,7 +198,7 @@ pub(super) struct Finished {
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
         let skip_teardrops = design.keep_nets_on_commit;
-        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, track_links: Default::default(), skip_teardrops, records_changes_only: false, autoplace_hooks: Default::default(), current_track_width: None, free_pads: false, pending_fill: None, job: None, route_tool: None }
+        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, track_links: Default::default(), skip_teardrops, records_changes_only: false, autoplace_hooks: Default::default(), current_track_width: None, free_pads: false, pending_fill: None, pending_autoroute: None, route_tool: None }
     }
 
     pub(super) fn with_autoplace_hooks(mut self, hooks: super::ar_autoplacer::AutoplaceHooks) -> Commit<'a> {
@@ -234,13 +234,13 @@ impl<'a> Commit<'a> {
         self
     }
 
-    pub(super) fn with_job(mut self, job: Option<std::sync::Arc<super::job::Job>>) -> Commit<'a> {
-        self.job = job;
+    pub(super) fn with_pending_autoroute(mut self, routed: Option<super::pcb_route_auto::Routed>) -> Commit<'a> {
+        self.pending_autoroute = routed;
         self
     }
 
-    pub(super) fn job(&self) -> Option<std::sync::Arc<super::job::Job>> {
-        self.job.clone()
+    pub(super) fn take_pending_autoroute(&mut self) -> Option<super::pcb_route_auto::Routed> {
+        self.pending_autoroute.take()
     }
 
     pub(super) fn take_pending_fill(&mut self) -> Option<crate::pcb::board::Board> {

@@ -2932,9 +2932,6 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.ui.now = now;
     if s.engine_running() {
         s.hand_shown_board_over();
-        if tools::autoroute_running(s) {
-            tx.animated();
-        }
         return false;
     }
     let queued = s.next_step.is_some();
@@ -2957,7 +2954,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
-    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.poll_stand_in_note() | workspace::poll(s, now);
+    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | tools::take_autoroute(s) | s.poll_stand_in_note() | workspace::poll(s, now);
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
@@ -2988,7 +2985,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     {
         tx.focus_when_shown(inspector::cell_key(&first), true);
     }
-    if toasts_expired || toasts_before != (s.ui.toasts.len(), s.ui.next_toast) {
+    if toasts_expired || toasts_before != (s.ui.toasts.len(), s.ui.next_toast) || tools::autoroute_running(s) {
         tx.animated();
     }
     finished || opened || connected || copied || checked || versioned || asked || built || called || ticked || detailed || tooled || flashed || gerbers || toasts_expired || inspected

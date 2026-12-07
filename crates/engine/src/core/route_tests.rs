@@ -1167,22 +1167,39 @@ fn the_autorouter_completes_connections_in_one_undo_step_and_the_same_way_every_
 }
 
 #[test]
-fn an_autoroute_reports_its_progress_and_a_cancelled_one_tries_no_connection() {
-    let mut engine = crossing_board("route-autorouter-cancel");
-    let job = std::sync::Arc::new(crate::core::job::Job::default());
-    engine.set_job(Some(job.clone()));
-    let applied = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
-    assert_eq!(job.progress(), (3, 3));
-    assert_eq!(applied.output[0]["cancelled"], false);
+fn an_autoroute_beside_the_engine_ends_like_the_command_and_is_one_undo_step() {
+    let mut by_command = crossing_board("route-autorouter-command");
+    let applied = by_command.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
 
-    let mut engine = crossing_board("route-autorouter-cancel-early");
+    let mut engine = crossing_board("route-autorouter-beside");
+    let job = crate::core::job::Job::default();
+    let done = engine.autoroute_input(&json!({})).unwrap().run(&job).unwrap();
+    assert_eq!(job.progress(), (3, 3));
+    assert_eq!(tracks(&engine), (0, 0), "the run does not touch the engine");
+    assert!(engine.hand_over_autorouted(done));
+    let merged = engine.apply_batch(&[call("board.merge_autorouted", json!({}))]).unwrap();
+    assert_eq!(merged.output[0], applied.output[0]);
+    assert_eq!(track_snapshot(&engine), track_snapshot(&by_command));
+    engine.undo().unwrap();
+    assert_eq!(tracks(&engine), (0, 0));
+}
+
+#[test]
+fn a_cancelled_autoroute_tries_no_connection_and_a_result_for_an_edited_board_is_not_kept() {
+    let mut engine = crossing_board("route-autorouter-cancel");
+    let job = crate::core::job::Job::default();
     job.cancel();
-    engine.set_job(Some(job));
-    let applied = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
+    let done = engine.autoroute_input(&json!({})).unwrap().run(&job).unwrap();
+    assert!(engine.hand_over_autorouted(done));
+    let applied = engine.apply_batch(&[call("board.merge_autorouted", json!({}))]).unwrap();
     let output = &applied.output[0];
     assert_eq!((output["cancelled"].clone(), output["routed"].clone(), output["connections"].clone()), (json!(true), json!(0), json!(3)), "{output}");
-    assert!(output["failed"].as_array().unwrap().is_empty(), "{output}");
     assert_eq!(tracks(&engine), (0, 0));
+
+    let done = engine.autoroute_input(&json!({})).unwrap().run(&crate::core::job::Job::default()).unwrap();
+    engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["NC"] }))]).unwrap();
+    assert!(!engine.hand_over_autorouted(done), "the board changed since the run began");
+    assert!(engine.apply_batch(&[call("board.merge_autorouted", json!({}))]).is_err(), "and there is nothing to merge");
 }
 
 #[test]

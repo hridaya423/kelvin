@@ -30,9 +30,12 @@ pub enum Counter {
     PairsInWalkaround,
     PairsInShove,
     PairsInOptimizer,
+    NsWalkaround,
+    NsShove,
+    NsOptimizer,
 }
 
-const NAMES: [(&str, Counter); 27] = [
+const NAMES: [(&str, Counter); 30] = [
     ("world_builds", Counter::WorldBuilds),
     ("board_clones", Counter::BoardClones),
     ("node_branches", Counter::NodeBranches),
@@ -60,10 +63,13 @@ const NAMES: [(&str, Counter); 27] = [
     ("pairs_in_walkaround", Counter::PairsInWalkaround),
     ("pairs_in_shove", Counter::PairsInShove),
     ("pairs_in_optimizer", Counter::PairsInOptimizer),
+    ("ns_walkaround", Counter::NsWalkaround),
+    ("ns_shove", Counter::NsShove),
+    ("ns_optimizer", Counter::NsOptimizer),
 ];
 
 thread_local! {
-    static COUNTS: [Cell<u64>; 27] = const { [const { Cell::new(0) }; 27] };
+    static COUNTS: [Cell<u64>; 30] = const { [const { Cell::new(0) }; 30] };
 }
 
 pub fn bump(counter: Counter) {
@@ -101,10 +107,10 @@ impl Drop for Span {
     }
 }
 
-pub struct Phase(Counter, u64);
+pub struct Phase(Counter, u64, Span);
 
-pub fn phase(counter: Counter) -> Phase {
-    Phase(counter, get(Counter::CollisionPairs))
+pub fn phase(pairs: Counter, time: Counter) -> Phase {
+    Phase(pairs, get(Counter::CollisionPairs), span(time))
 }
 
 impl Drop for Phase {

@@ -319,7 +319,7 @@ impl Optimizer {
     }
 
     pub fn optimize(&mut self, world: &World<'_>, line: &Line, result: Option<&mut Line>, root: Option<&Line>) -> bool {
-        let _phase = super::pns_counters::phase(super::pns_counters::Counter::PairsInOptimizer);
+        let _phase = super::pns_counters::phase(super::pns_counters::Counter::PairsInOptimizer, super::pns_counters::Counter::NsOptimizer);
         let Some(result) = result else { return false };
 
         *result = line.clone();

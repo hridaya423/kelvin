@@ -13,6 +13,7 @@ const REPORTS_NO_OP: [&str; 9] = [
     "schematic.update_from_board",
     "zone.fill",
     "zone.merge_filled",
+    "board.merge_autorouted",
     "board.cleanup_tracks_and_vias",
     "board.cleanup_graphics",
     "footprint.cleanup_graphics",

@@ -274,7 +274,7 @@ impl Walkaround {
     }
 
     pub fn route(&mut self, world: &World<'_>, settings: &RoutingSettings, initial_path: &Line) -> WalkaroundResult {
-        let _phase = super::pns_counters::phase(super::pns_counters::Counter::PairsInWalkaround);
+        let _phase = super::pns_counters::phase(super::pns_counters::Counter::PairsInWalkaround, super::pns_counters::Counter::NsWalkaround);
         let corner_mode = settings.get_corner_mode();
         self.start(initial_path);
         self.processed_items.clear();

@@ -54,7 +54,7 @@ fn label(failure: &Failure) -> String {
 }
 
 pub fn running(s: &State) -> bool {
-    s.tools.autoroute_job.is_some()
+    s.tools.autoroute_run.is_some()
 }
 
 fn progress_view(s: &State, done: usize, total: usize) -> El {
@@ -81,8 +81,8 @@ fn progress_view(s: &State, done: usize, total: usize) -> El {
 }
 
 pub fn view(s: &State) -> Option<El> {
-    if let Some(job) = s.tools.autoroute_job.as_ref().filter(|_| s.ui.view == View::Board) {
-        let (done, total) = job.progress();
+    if let Some(run) = s.tools.autoroute_run.as_ref().filter(|_| s.ui.view == View::Board) {
+        let (done, total) = run.job.progress();
         return Some(progress_view(s, done, total));
     }
     let card = s.tools.autoroute_card.as_ref()?;

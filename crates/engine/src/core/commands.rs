@@ -543,6 +543,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_zone_manager::AUTO_ASSIGN_PRIORITIES,
     super::pcb_autoroute::AUTOROUTE_SELECTED,
     super::pcb_route_auto::AUTOROUTE,
+    super::pcb_route_auto_job::MERGE_AUTOROUTED,
     super::pcb_zone_tools::MERGE,
     super::pcb_zone_tools::DUPLICATE,
     super::pcb_zone_tools::MOVE_PRIORITY,

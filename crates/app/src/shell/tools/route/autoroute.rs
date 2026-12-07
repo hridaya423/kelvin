@@ -1,7 +1,8 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use kelvin_engine::core::Call;
+use kelvin_engine::core::{Autorouted, Call};
 use kelvin_engine::core::job::Job;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
@@ -10,11 +11,25 @@ use serde_json::{Value, json};
 use super::super::Active;
 use super::super::autoroute_card;
 use super::super::super::State;
-use super::super::super::engine_away::Preview;
 use super::{Route, advance};
 
+const ROUTER_STACK: usize = 8 << 20;
+
+pub struct AutorouteRun {
+    pub(in crate::shell::tools) job: Arc<Job>,
+    result: Receiver<Result<Autorouted, String>>,
+}
+
+impl AutorouteRun {
+    pub(super) fn shown(job: Arc<Job>) -> AutorouteRun {
+        let (send, result) = channel();
+        std::mem::forget(send);
+        AutorouteRun { job, result }
+    }
+}
+
 pub fn autoroute_selected(s: &mut State) {
-    if !matches!(s.ui.view, crate::shell::View::Board) || s.engine.is_none() || s.tools.active.is_some() || s.tools.autoroute_job.is_some() {
+    if !matches!(s.ui.view, crate::shell::View::Board) || s.engine.is_none() || s.tools.active.is_some() || s.tools.autoroute_run.is_some() {
         return;
     }
     let items: Vec<String> = s.shown_selection().iter().map(Kiid::to_string).collect();
@@ -22,26 +37,70 @@ pub fn autoroute_selected(s: &mut State) {
         return;
     }
     autoroute_card::close(s);
-    let job = Arc::new(Job::default());
-    if let Some(engine) = s.engine.as_mut() {
-        engine.set_job(Some(job.clone()));
-    }
-    s.tools.autoroute_job = Some(job);
     s.last_output = Value::Null;
-    s.engine_send(Call { command: "board.autoroute".into(), args: json!({ "items": items }) }, Preview::None, finished);
+    let args = json!({ "items": items });
+    if s.waker.is_none() {
+        return apply(s, Call { command: "board.autoroute".into(), args });
+    }
+    let input = match s.engine.as_ref().map(|engine| engine.autoroute_input(&args)) {
+        Some(Ok(input)) => input,
+        Some(Err(error)) => return s.toast("Not done", error.to_string(), false),
+        None => return,
+    };
+    let job = Arc::new(Job::default());
+    let (send, result) = channel();
+    let (running, waker) = (job.clone(), s.waker.clone());
+    let started = std::thread::Builder::new().name("kelvin-autoroute".into()).stack_size(ROUTER_STACK).spawn(move || {
+        let _ = send.send(input.run(&running).map_err(|error| error.to_string()));
+        if let Some(waker) = waker {
+            waker();
+        }
+    });
+    match started {
+        Ok(_) => s.tools.autoroute_run = Some(AutorouteRun { job, result }),
+        Err(error) => s.toast("Not done", error.to_string(), false),
+    }
 }
 
 pub fn stop(s: &mut State) -> bool {
-    let Some(job) = s.tools.autoroute_job.as_ref() else { return false };
-    job.cancel();
+    let Some(run) = s.tools.autoroute_run.as_ref() else { return false };
+    run.job.cancel();
     true
 }
 
-fn finished(s: &mut State) {
-    s.tools.autoroute_job = None;
-    if let Some(engine) = s.engine.as_mut() {
-        engine.set_job(None);
+pub fn forget(s: &mut State) {
+    if let Some(run) = s.tools.autoroute_run.take() {
+        run.job.cancel();
     }
+}
+
+pub fn take(s: &mut State) -> bool {
+    if s.away.is_some() || s.tools.active.is_some() || s.engine.as_ref().is_none_or(|engine| engine.drafting()) {
+        return false;
+    }
+    let Some(run) = &s.tools.autoroute_run else { return false };
+    let done = match run.result.try_recv() {
+        Ok(done) => done,
+        Err(TryRecvError::Empty) => return false,
+        Err(TryRecvError::Disconnected) => Err("The autoroute stopped before it finished.".to_string()),
+    };
+    s.tools.autoroute_run = None;
+    match done {
+        Ok(done) if s.engine.as_mut().is_some_and(|engine| engine.hand_over_autorouted(done)) => apply(s, Call { command: "board.merge_autorouted".into(), args: json!({}) }),
+        Ok(_) => s.toast("Autoroute", "The board changed while it routed, so the routes were not kept. Run it again.", false),
+        Err(error) => s.toast("Not done", error, false),
+    }
+    true
+}
+
+fn apply(s: &mut State, call: Call) {
+    match s.engine_apply(call) {
+        Ok(_) => finished(s),
+        Err(error) => s.toast("Not done", error, false),
+    }
+}
+
+fn finished(s: &mut State) {
     let output = std::mem::take(&mut s.last_output);
     let routed = output["routed"].as_u64().unwrap_or(0);
     let failed: Vec<Value> = output["failed"].as_array().cloned().unwrap_or_default();
@@ -137,8 +196,51 @@ mod tests {
         let mut s = State::blank();
         assert!(!stop(&mut s));
         let job = Arc::new(Job::default());
-        s.tools.autoroute_job = Some(job.clone());
+        s.tools.autoroute_run = Some(AutorouteRun::shown(job.clone()));
         assert!(stop(&mut s));
         assert!(job.cancelled());
+    }
+
+    #[test]
+    fn frames_run_under_16_ms_and_esc_stops_while_an_autoroute_routes_beside_them() {
+        let (mut rt, _) = crate::shell::right_drag_tests::board();
+        let mut tracks = 0;
+        rt.update(|s: &mut State, _| {
+            s.first_frame = true;
+            let ids: Vec<String> = s.engine.as_ref().unwrap().design().pcb().tracks.iter().map(|track| track.uuid().to_string()).collect();
+            s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": ids }) }).unwrap();
+            let footprints = s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.uuid).collect();
+            s.set_selection(footprints);
+        });
+        for _ in 0..120 {
+            rt.frame(1.0 / 120.0);
+        }
+        rt.update(|s: &mut State, _| {
+            tracks = s.engine.as_ref().unwrap().design().pcb().tracks.len();
+            autoroute_selected(s);
+        });
+        let job = rt.state.tools.autoroute_run.as_ref().expect("the run started").job.clone();
+        let mut times = Vec::new();
+        for _ in 0..40 {
+            let began = std::time::Instant::now();
+            rt.frame(1.0 / 120.0);
+            times.push(began.elapsed());
+        }
+        assert!(rt.state.tools.autoroute_run.is_some(), "the run lasts longer than the frames measured");
+        assert!(rt.state.away.is_none() && rt.state.engine.is_some(), "the engine stays with the frame");
+        times.sort();
+        assert!(times[times.len() - 2] < std::time::Duration::from_millis(16), "{times:?}");
+        rt.key(crate::shell::edit_tail_tests::key_of(&rt.state, "common.Interactive.cancel"));
+        rt.frame(1.0 / 120.0);
+        assert!(job.cancelled(), "Esc reaches the app while it routes");
+        let began = std::time::Instant::now();
+        while rt.state.tools.autoroute_run.is_some() {
+            assert!(began.elapsed() < std::time::Duration::from_secs(60), "the cancelled run ends");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            rt.frame(1.0 / 120.0);
+        }
+        let (done, total) = job.progress();
+        assert!(done < total, "stopped early: {done} of {total}");
+        assert!(rt.state.engine.as_ref().unwrap().design().pcb().tracks.len() >= tracks);
     }
 }

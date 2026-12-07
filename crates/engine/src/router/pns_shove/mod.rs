@@ -526,7 +526,7 @@ impl Shove {
     }
 
     pub fn run(&mut self, ctx: &mut AlgoCtx<'_, '_>) -> ShoveStatus {
-        let _phase = crate::router::pns_counters::phase(crate::router::pns_counters::Counter::PairsInShove);
+        let _phase = crate::router::pns_counters::phase(crate::router::pns_counters::Counter::PairsInShove, crate::router::pns_counters::Counter::NsShove);
         let mut st = ShoveStatus::Ok;
 
         self.heads_modified = false;

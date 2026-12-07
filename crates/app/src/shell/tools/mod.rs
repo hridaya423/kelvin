@@ -183,7 +183,7 @@ pub struct Tools {
     via_card: Option<&'static str>,
     via_nets: Option<via_net_card::ViaNets>,
     autoroute_card: Option<autoroute_card::AutorouteCard>,
-    autoroute_job: Option<std::sync::Arc<kelvin_engine::core::job::Job>>,
+    autoroute_run: Option<route::AutorouteRun>,
     pub select: select::Select,
     router_mode: route::Mode,
     tuning: Option<Box<serde_json::Value>>,
@@ -462,7 +462,7 @@ fn on_cancel(s: &mut State) {
         Some(Active::PointEdit(_)) => point_edit::cancel(s),
         Some(Active::Probe) => probe::cancel(s),
         Some(_) => s.tools.active = None,
-        None if s.tools.autoroute_job.is_some() => {
+        None if s.tools.autoroute_run.is_some() => {
             route::stop_autoroute(s);
         }
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
@@ -1149,7 +1149,7 @@ pub use autoroute_card::running as autoroute_running;
 pub use autoroute_card::{reach as reach_failed_connection, report as autoroute_card_report, summary as autoroute_summary};
 
 #[cfg(test)]
-pub use route::autoroute_selected;
+pub use route::{autoroute_selected, forget_autoroute, take_autoroute};
 
 #[cfg(test)]
 pub fn finish_failed_autoroute(s: &mut State) {

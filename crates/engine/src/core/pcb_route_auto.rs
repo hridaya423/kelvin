@@ -18,6 +18,8 @@ use crate::router::time_limit;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
+use super::design::Design;
+use super::job::Job;
 use super::pcb_autoroute::selected_items;
 use super::pcb_route_pairs::{match_pairs, route_leg, skew_of};
 use super::pcb_route::{apply, command_tool, RouterInputs};
@@ -301,44 +303,78 @@ fn vias_in(log: &[Entry]) -> usize {
     log.iter().flat_map(|entry| &entry.changes).filter(|change| matches!(change, BoardChange::Add { item: BoardTrack::Via(_), .. })).count()
 }
 
-fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let _deterministic = time_limit::deterministic();
-    let board = commit.design().pcb();
-    let nets = match args.opt_texts("nets") {
-        Some(names) => {
-            let mut codes = BTreeSet::new();
-            for name in names {
-                let code = board.find_net_by_name(name).ok_or_else(|| CommandError::argument("nets", format!("the board has no net {name:?}")))?;
-                codes.insert(code);
-            }
-            Some(codes)
-        }
-        None => None,
-    };
-    let items = selected_items(board, args.opt_ids("items").unwrap_or(&[]))?;
-    let edges = commit.design().connectivity().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?.unconnected_edges();
-    let board = commit.design().pcb();
-    let connections = connections(&edges, &nets, &items);
-    let net_names = board.nets.clone();
-    let vias = args.bool("vias");
-    let shove = args.bool("shove");
-    let middle = signal_layers(board);
-    let layers_for: Vec<Layers> = connections.iter().map(|connection| Layers { source: layers_of(board, connection.source), target: layers_of(board, connection.target), middle: middle.clone() }).collect();
-    let base = board.clone();
-    let base_board = &base;
-    let job = commit.job();
-    if let Some(job) = &job {
-        job.begin(connections.len());
-    }
-    let cancelled = || job.as_ref().is_some_and(|job| job.cancelled());
-    let step = || {
-        if let Some(job) = &job {
-            job.step();
-        }
-    };
+pub(super) struct Plan {
+    connections: Vec<Connection>,
+    layers_for: Vec<Layers>,
+    net_names: Vec<String>,
+    vias: bool,
+    pairs: bool,
+    shove: bool,
+    explain: bool,
+}
 
+impl Plan {
+    pub(super) fn len(&self) -> usize {
+        self.connections.len()
+    }
+
+    pub(super) fn read(design: &Design, args: &Args) -> Result<Plan, CommandError> {
+        let no_board = || CommandError::Refused("the design has no board".to_string());
+        let board = design.board.as_ref().map(|(_, board)| &**board).ok_or_else(no_board)?;
+        let nets = match args.opt_texts("nets") {
+            Some(names) => {
+                let mut codes = BTreeSet::new();
+                for name in names {
+                    let code = board.find_net_by_name(name).ok_or_else(|| CommandError::argument("nets", format!("the board has no net {name:?}")))?;
+                    codes.insert(code);
+                }
+                Some(codes)
+            }
+            None => None,
+        };
+        let items = selected_items(board, args.opt_ids("items").unwrap_or(&[]))?;
+        let edges = design.connectivity().ok_or_else(no_board)?.unconnected_edges();
+        let connections = connections(&edges, &nets, &items);
+        let middle = signal_layers(board);
+        let layers_for = connections.iter().map(|connection| Layers { source: layers_of(board, connection.source), target: layers_of(board, connection.target), middle: middle.clone() }).collect();
+        Ok(Plan { connections, layers_for, net_names: board.nets.clone(), vias: args.bool("vias"), pairs: args.bool("pairs"), shove: args.bool("shove"), explain: args.bool("explain") })
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Routed {
+    changes: Vec<BoardChange>,
+    output: Value,
+}
+
+fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let plan = Plan::read(commit.design(), args)?;
     let inputs = RouterInputs::of(commit.design(), commit.project(), None, None);
-    let mut main = Worlds::new(command_tool(commit)?, &inputs, base.clone());
+    let base = commit.design().pcb().clone();
+    let tool = command_tool(commit)?;
+    let (routed, tool) = route(&plan, &base, &inputs, tool, &Job::default())?;
+    keep(commit, routed)?;
+    if let Some(tool) = tool {
+        commit.give_route_tool(tool);
+    }
+    Ok(())
+}
+
+pub(super) fn keep(commit: &mut Commit, routed: Routed) -> Result<(), CommandError> {
+    apply(commit, routed.changes)?;
+    commit.output(routed.output);
+    Ok(())
+}
+
+pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool: RouterTool, job: &Job) -> Result<(Routed, Option<RouterTool>), CommandError> {
+    let _deterministic = time_limit::deterministic();
+    let Plan { connections, layers_for, net_names, vias, pairs, shove, explain: explains } = plan;
+    let (vias, shove) = (*vias, *shove);
+    job.begin(connections.len());
+    let cancelled = || job.cancelled();
+    let step = || job.step();
+
+    let mut main = Worlds::new(tool, inputs, base_board.clone());
     let mut log: Vec<Entry> = Vec::new();
     let mut failed: BTreeMap<usize, String> = BTreeMap::new();
     let mut passes = Vec::new();
@@ -347,9 +383,9 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
     let mut done: BTreeSet<usize> = BTreeSet::new();
     let mut pair_notes = Vec::new();
-    if args.bool("pairs") {
-        for leg in match_pairs(&connections, &net_names) {
-            match route_leg(&mut main, base_board, &connections, &leg, PnsMode::Walkaround) {
+    if *pairs {
+        for leg in match_pairs(connections, net_names) {
+            match route_leg(&mut main, base_board, connections, &leg, PnsMode::Walkaround) {
                 Ok(changes) if !lands(&changes, &connections[leg.p], &connections[leg.n], &leg) => {
                     main.forget(&changes).map_err(CommandError::Refused)?;
                     pair_notes.push(json!({ "pair": [net_names[connections[leg.p].net as usize], net_names[connections[leg.n].net as usize]], "reason": "the pair ended on pads other than the open connections" }));
@@ -411,22 +447,18 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     };
 
     let vias_placed = vias_in(&log);
-    let log_for_explain: Vec<BoardChange> = if args.bool("explain") && !failed.is_empty() { log.iter().flat_map(|entry| entry.changes.clone()).collect() } else { Vec::new() };
+    let log_for_explain: Vec<BoardChange> = if *explains && !failed.is_empty() { log.iter().flat_map(|entry| entry.changes.clone()).collect() } else { Vec::new() };
     let routed = attempted - failed.len();
     let changes: Vec<BoardChange> = log.into_iter().flat_map(|entry| entry.changes).collect();
-    let reusable = final_tool.as_mut().is_some_and(RouterTool::idle);
-    apply(commit, changes)?;
-    if let Some(tool) = final_tool.filter(|_| reusable) {
-        commit.give_route_tool(tool);
-    }
-    let explained = if args.bool("explain") && !failed.is_empty() { explain(&inputs, &base, &log_for_explain, &connections, &failed) } else { BTreeMap::new() };
+    let tool = final_tool.and_then(|mut tool| tool.idle().then_some(tool));
+    let explained = if *explains && !failed.is_empty() { explain(inputs, base_board, &log_for_explain, connections, &failed) } else { BTreeMap::new() };
     let failures: Vec<Value> = failed
         .iter()
         .map(|(&index, reason)| {
             let connection = &connections[index];
             let work = spent.get(&index).copied().unwrap_or_default();
             let mut entry = json!({ "net": net_names[connection.net as usize], "at": [connection.from.x, connection.from.y], "to": [connection.to.x, connection.to.y], "reason": reason });
-            if args.bool("explain") {
+            if *explains {
                 entry["stages"] = json!(stages.get(&index).cloned().unwrap_or_default());
                 entry["collision_pairs"] = json!({ "walkaround": work[0], "shove": work[1] });
                 entry["escape"] = explained.get(&index).cloned().unwrap_or(Value::Null);
@@ -434,8 +466,8 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             entry
         })
         .collect();
-    commit.output(json!({ "routed": routed, "connections": connections.len(), "vias": vias_placed, "failed": failures, "passes": passes, "cancelled": cancelled() }));
-    Ok(())
+    let output = json!({ "routed": routed, "connections": connections.len(), "vias": vias_placed, "failed": failures, "passes": passes, "cancelled": cancelled() });
+    Ok((Routed { changes, output }, tool))
 }
 
 fn lands(changes: &[BoardChange], p: &Connection, n: &Connection, leg: &super::pcb_route_pairs::PairLeg) -> bool {

@@ -9,7 +9,7 @@ cargo build --profile perf -p kelvin-app --bin kelvin-app
 cp $CARGO_TARGET_DIR/perf/kelvin-app.exe $work/app-v02.exe
 git checkout -q -- crates/render/src/pcb/mod.rs
 for board in jetson-agx-thor-baseboard pic_programmer video; do
-  cp -r D:/kelvin/ref/kicad/demos/$board $work/$board
+  cp -r /d/kelvin/ref/kicad/demos/$board $work/$board
   for which in new v02; do
     for scale in 1 2; do
       $work/app-$which.exe $work/$board/$board.kicad_pro --snap $work/$board-$which-$scale.png --scale $scale --size 1440x900 > $work/$board-$which-$scale.log 2>&1 || echo "snap failed: $board $which $scale"

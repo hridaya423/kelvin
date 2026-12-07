@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{Builder, JoinHandle};
 
 pub fn spawn_or_give_back<T, F>(name: &str, work: F) -> Result<JoinHandle<T>, F>
@@ -52,7 +52,7 @@ impl<T: Send + 'static> std::ops::DerefMut for DropLater<T> {
 impl<T: Send + 'static> Drop for DropLater<T> {
     fn drop(&mut self) {
         if let Some(value) = self.0.take() {
-            run_on_thread_or_here("kelvin-drop", move || drop(value));
+            drop_later(value);
         }
     }
 }
@@ -83,9 +83,24 @@ impl<T> Pending<T> {
     }
 }
 
-pub fn run_on_thread_or_here(name: &str, work: impl FnOnce() + Send + 'static) {
-    if let Err(work) = spawn_or_give_back(name, work) {
-        work();
+pub fn drop_later<T: Send + 'static>(value: T) {
+    static WORKER: OnceLock<Option<std::sync::mpsc::Sender<Box<dyn Send>>>> = OnceLock::new();
+    let worker = WORKER.get_or_init(|| {
+        let (send, receive) = std::sync::mpsc::channel::<Box<dyn Send>>();
+        let started = Builder::new().name("kelvin-drop".into()).spawn(move || {
+            for value in receive {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(value)));
+            }
+        });
+        started.ok().map(|_| send)
+    });
+    match worker {
+        Some(send) => {
+            if let Err(std::sync::mpsc::SendError(value)) = send.send(Box::new(value)) {
+                drop(value);
+            }
+        }
+        None => drop(value),
     }
 }
 
@@ -117,6 +132,56 @@ mod tests {
         let kept = DropLater::new(vec![1, 2, 3]);
         assert_eq!(kept.len(), 3);
         assert_eq!(kept.into_inner(), vec![1, 2, 3]);
+    }
+
+    struct Counted {
+        dropped: Arc<std::sync::atomic::AtomicUsize>,
+        on: Arc<Mutex<std::collections::HashSet<(std::thread::ThreadId, Option<String>)>>>,
+    }
+
+    impl Drop for Counted {
+        fn drop(&mut self) {
+            let thread = std::thread::current();
+            self.on.lock().unwrap().insert((thread.id(), thread.name().map(str::to_owned)));
+            self.dropped.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    fn wait_for(counter: &std::sync::atomic::AtomicUsize, count: usize) {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while counter.load(std::sync::atomic::Ordering::SeqCst) < count && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_hundred_values_dropped_later_are_all_dropped_by_one_worker_thread() {
+        let dropped = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let on = Arc::new(Mutex::new(std::collections::HashSet::new()));
+        for _ in 0..100 {
+            drop_later(Counted { dropped: dropped.clone(), on: on.clone() });
+        }
+        wait_for(&dropped, 100);
+        assert_eq!(dropped.load(std::sync::atomic::Ordering::SeqCst), 100);
+        let on = on.lock().unwrap();
+        assert_eq!(on.len(), 1, "every drop ran on the same thread: {on:?}");
+        assert_eq!(on.iter().next().unwrap().1.as_deref(), Some("kelvin-drop"));
+    }
+
+    #[test]
+    fn a_value_whose_drop_panics_does_not_stop_the_worker_or_the_caller() {
+        struct Panics;
+        impl Drop for Panics {
+            fn drop(&mut self) {
+                panic!("a drop that panics");
+            }
+        }
+        drop(DropLater::new(Panics));
+        drop_later(Panics);
+        let dropped = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        drop(DropLater::new(Counted { dropped: dropped.clone(), on: Arc::default() }));
+        wait_for(&dropped, 1);
+        assert_eq!(dropped.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]

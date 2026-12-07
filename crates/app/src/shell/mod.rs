@@ -283,6 +283,8 @@ mod board_display_tests;
 #[cfg(test)]
 mod board_rebuild_tests;
 #[cfg(test)]
+mod pick_pin_tests;
+#[cfg(test)]
 mod shown_board_tests;
 #[cfg(test)]
 mod edit_tail_tests;
@@ -2708,6 +2710,8 @@ pub fn frame_drawn(s: &mut State) {
     }
     s.first_frame = true;
     kelvin_engine::cache::release_writes();
+    #[cfg(feature = "mem-probe")]
+    crate::kprobe::first_full_frame();
     if let Some(started) = STARTED.get() {
         eprintln!("kelvin: first full frame {:.0} ms after start, board upload {:.1} ms", started.elapsed().as_secs_f64() * 1000.0, s.canvases[BOARD].timing.upload_cpu_ms);
         kelvin_engine::trace::mark("first full frame");

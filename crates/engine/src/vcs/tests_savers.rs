@@ -357,3 +357,97 @@ fn an_interrupted_swap_that_lost_the_history_folder_is_restored_from_the_old_one
     assert!(hist.is_dir() && !old.exists());
     assert_eq!(commit_count(&dir), 3);
 }
+
+#[test]
+fn a_file_is_stored_as_the_blob_that_its_bytes_make() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    let history = LocalHistory::with_config(&dir, HistoryConfig::default());
+    assert!(history.init());
+    let bytes: Vec<u8> = (0..300_000u32).map(|n| (n * 31 % 251) as u8).collect();
+    let file = temp.path().join("copy.bin");
+    std::fs::write(&file, &bytes).unwrap();
+    let by_bytes = history.store_blob(&bytes).expect("the bytes are stored");
+    assert_eq!(history.store_file(&file), Some(by_bytes));
+    assert_eq!(history.store_file(&temp.path().join("missing.bin")), None);
+}
+
+fn history_with_a_file(temp: &Temp, bytes: &[u8]) -> (LocalHistory, PathBuf) {
+    let dir = project(temp);
+    let history = LocalHistory::with_config(&dir, HistoryConfig::default());
+    assert!(history.init());
+    let file = temp.path().join("as-opened.kicad_pcb");
+    std::fs::write(&file, bytes).unwrap();
+    (history, file)
+}
+
+#[test]
+fn a_baseline_that_could_not_be_copied_is_read_and_stored_as_the_same_blob() {
+    let temp = Temp::new();
+    let bytes: Vec<u8> = (0..70_000u32).map(|n| (n * 17 % 253) as u8).collect();
+    let (history, file) = history_with_a_file(&temp, &bytes);
+    let expected = history.store_blob(&bytes).unwrap();
+    std::fs::write(super::baseline_copy::copies_directory(&history), b"in the way").unwrap();
+    let baseline = history.baseline_of(&file).expect("a baseline is kept");
+    assert!(matches!(baseline, Baseline::Read(_)));
+    assert_eq!(history.store_baseline(baseline), Some(expected));
+}
+
+#[test]
+fn a_copied_baseline_is_stored_as_the_blob_of_its_bytes_and_the_copy_goes_on_every_path() {
+    let temp = Temp::new();
+    let bytes: Vec<u8> = (0..70_000u32).map(|n| (n * 19 % 241) as u8).collect();
+    let (history, file) = history_with_a_file(&temp, &bytes);
+    let expected = history.store_blob(&bytes).unwrap();
+    let copies = super::baseline_copy::copies_directory(&history);
+    let leftovers = || std::fs::read_dir(&copies).map(|entries| entries.count()).unwrap_or(0);
+
+    let baseline = history.baseline_of(&file).unwrap();
+    assert!(matches!(baseline, Baseline::Copied(_)));
+    assert_eq!(leftovers(), 1);
+    assert_eq!(history.store_baseline(baseline), Some(expected));
+    assert_eq!(leftovers(), 0);
+
+    drop(history.baseline_of(&file).unwrap());
+    assert_eq!(leftovers(), 0);
+
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _held = history.baseline_of(&file).unwrap();
+        panic!("a writer failed while the copy was alive");
+    }));
+    assert!(panicked.is_err());
+    assert_eq!(leftovers(), 0);
+
+    assert!(history.baseline_of(&temp.path().join("missing.kicad_pcb")).is_none());
+    assert_eq!(leftovers(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_planted_link_at_the_destination_of_a_copy_is_not_followed() {
+    let temp = Temp::new();
+    let (history, file) = history_with_a_file(&temp, b"the document");
+    let copies = super::baseline_copy::copies_directory(&history);
+    std::fs::create_dir_all(&copies).unwrap();
+    let victim = temp.path().join("victim");
+    std::fs::write(&victim, b"the user's other file").unwrap();
+    std::os::unix::fs::symlink(&victim, copies.join("planted")).unwrap();
+    assert!(super::baseline_copy::copy_named(&copies, "planted", &file).is_none());
+    assert_eq!(std::fs::read(&victim).unwrap(), b"the user's other file");
+}
+
+#[test]
+fn copies_of_a_dead_process_are_swept_at_open_and_a_fresh_one_stays() {
+    let temp = Temp::new();
+    let (history, _) = history_with_a_file(&temp, b"x");
+    let copies = super::baseline_copy::copies_directory(&history);
+    std::fs::create_dir_all(&copies).unwrap();
+    let (stale, fresh) = (copies.join("4242-stale"), copies.join("4243-fresh"));
+    std::fs::write(&stale, b"left by a killed process").unwrap();
+    std::fs::write(&fresh, b"held by a live one").unwrap();
+    let old = std::time::SystemTime::now() - Duration::from_secs(2 * 3600);
+    std::fs::File::options().write(true).open(&stale).unwrap().set_modified(old).unwrap();
+    history.sweep_baseline_copies();
+    assert!(!stale.exists());
+    assert!(fresh.exists());
+}

@@ -25,6 +25,8 @@ pub mod import_gfx;
 pub mod jobs;
 pub mod json_schema;
 pub mod kiid;
+#[cfg(feature = "mem-probe")]
+pub mod kprobe;
 pub mod lemon;
 pub mod libeval;
 pub mod library;

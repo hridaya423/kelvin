@@ -24,6 +24,14 @@ pub fn shades(s: &State, ids: &[Kiid], offset: (i64, i64), highlight_moved: bool
     conflicts.into_iter().flat_map(|conflict| conflict.outlines).collect()
 }
 
+pub fn warm(s: &State) {
+    if s.ui.view == View::Board && s.ui.pcbnew.editing_show_courtyard_collisions
+        && let Some(engine) = s.engine.as_ref()
+    {
+        engine.warm_courtyards();
+    }
+}
+
 pub fn init(s: &State, ids: &[Kiid]) {
     shades(s, ids, (0, 0), true);
 }

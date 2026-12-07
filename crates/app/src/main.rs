@@ -1,3 +1,5 @@
+#[cfg(feature = "mem-probe")]
+mod kprobe;
 mod autosave;
 mod navlib;
 mod report_dialog;
@@ -56,6 +58,10 @@ use rune::compose::{Compositor, Frame};
 
 use shell::{State, Viewer3dGpu};
 
+#[cfg(feature = "mem-probe")]
+#[global_allocator]
+static ALLOCATOR: kprobe::Counting = kprobe::Counting;
+
 struct ShellCompositor {
     canvas: CanvasCompositor<State>,
     viewer3d: Viewer3dGpu,
@@ -90,12 +96,16 @@ impl Compositor<State> for ShellCompositor {
             }
         }
         shell::frame_drawn(&mut f.rt.state);
+        #[cfg(feature = "mem-probe")]
+        kprobe::frame(f.device);
         #[cfg(windows)]
         remote_panel::host::frame(f.rt);
     }
 }
 
 fn main() {
+    #[cfg(feature = "mem-probe")]
+    kprobe::start();
     let _ = shell::STARTED.set(Instant::now());
     kelvin_engine::cache::hold_writes();
     kelvin_engine::trace::mark("main");

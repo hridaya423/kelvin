@@ -34,7 +34,6 @@ use super::layers_panel::colors::Theme;
 use super::model::{LayerRow, Severity};
 use super::ratsnest::{self, Edge, Local, NetColorMode, Rules};
 use super::sheets::{box_of, join};
-use super::tools::board::footprint_owners;
 use super::tools::engine_item;
 
 mod jobs;
@@ -700,10 +699,6 @@ impl Pcb {
 
     pub fn holds(&self, geometry: &Arc<PickGeometry>) -> bool {
         Arc::ptr_eq(&self.tables.get().geometry, geometry)
-    }
-
-    pub fn footprint_owners(&self, build: impl FnOnce() -> HashMap<Kiid, usize>) -> &HashMap<Kiid, usize> {
-        self.tables.get().owners.get_or_init(build)
     }
 
     pub fn step_layer_alpha(&mut self, scene: &mut Scene, layer: i32, up: bool) -> bool {

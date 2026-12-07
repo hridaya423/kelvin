@@ -83,6 +83,8 @@ mod pcb_autoplace_tests;
 #[cfg(test)]
 mod pcb_autoroute_tests;
 mod pcb_courtyard_conflicts;
+#[cfg(test)]
+mod board_items_tests;
 pub use pcb_courtyard_conflicts::Conflict;
 #[cfg(test)]
 mod edit_speed_tests;
@@ -608,6 +610,7 @@ const EMPTY_DRAWING_SHEET_FILE: &str = "empty.kicad_wks";
 #[derive(Debug)]
 pub struct Engine {
     design: Design,
+    fill_memo_owner: Option<crate::pcb::zone_fill::FillMemoOwner>,
     pub project: Option<Project>,
     route: route_steps::RouteSession,
     undo: Vec<Entry>,
@@ -684,6 +687,7 @@ impl Engine {
             app_requests: Vec::new(),
             first_save: Default::default(),
             ax_cache: Default::default(),
+            fill_memo_owner: None,
         }
     }
 
@@ -813,6 +817,7 @@ impl Engine {
                 .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
             design.refdes_tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
         }
+        let fill_memo_owner = design.board.as_ref().map(|(file, _)| crate::pcb::zone_fill::FillMemoOwner::new(file.clone()));
         let engine = Engine {
             design,
             project,
@@ -842,6 +847,7 @@ impl Engine {
             app_requests: Vec::new(),
             first_save: Default::default(),
             ax_cache: Default::default(),
+            fill_memo_owner,
         };
         crate::trace::mark("engine open: done");
         Ok((engine, early))
@@ -915,13 +921,28 @@ impl Engine {
         }
     }
 
+    pub fn warm_courtyards(&self) {
+        if self.courtyard_cache.current(self.revision) {
+            return;
+        }
+        let Some(board) = self.design.board_snapshot() else { return };
+        let request = pcb_courtyard_conflicts::Request {
+            revision: self.revision,
+            board,
+            file: self.project.as_ref().map(|project| project.file.clone()),
+            rules_path: self.design.file(DocId::Board).with_extension("kicad_dru"),
+        };
+        pcb_courtyard_conflicts::warm(&self.courtyard_cache, request);
+    }
+
     pub fn prepare_board_lookups_later(&self) {
+        if self.courtyard_cache.recently_used() {
+            self.warm_courtyards();
+        }
         let Some(board) = self.design.board_snapshot() else { return };
         let revision = self.revision;
-        let (items, snap, courtyard) = (self.board_items.clone(), self.snap_index.clone(), self.courtyard_cache.clone());
+        let (items, snap) = (self.board_items.clone(), self.snap_index.clone());
         let children = (!self.design.knows_board_children()).then(|| self.board_children.clone());
-        let file = self.project.as_ref().map(|project| project.file.clone());
-        let rules_path = self.design.file(DocId::Board).with_extension("kicad_dru");
         std::thread::Builder::new()
             .name("kelvin-board-lookups".into())
             .spawn(move || {
@@ -930,7 +951,6 @@ impl Engine {
                 }
                 items.prepare(revision, || board_item_map(&board));
                 snap.prepare(revision, || pcb_snap::SnapIndex::build(&board));
-                pcb_courtyard_conflicts::prepare(&courtyard, revision, &board, file.as_ref(), &rules_path);
             })
             .expect("the board lookup thread starts");
     }
@@ -1528,6 +1548,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
             app_requests: Vec::new(),
             first_save: Default::default(),
             ax_cache: Default::default(),
+            fill_memo_owner: None,
     }
 }
 
@@ -1541,17 +1562,18 @@ fn load_fixed(root: &Path) -> Result<sch::Schematic, LoadError> {
 
 #[derive(Debug, Default)]
 pub struct BoardItems {
-    first: std::collections::HashMap<Kiid, crate::pcb::expr::item::ItemId>,
-    shared: std::collections::HashMap<Kiid, Vec<crate::pcb::expr::item::ItemId>>,
+    keys: Vec<Kiid>,
+    items: Vec<crate::pcb::expr::item::ItemId>,
+    shared: std::collections::BTreeMap<Kiid, Vec<crate::pcb::expr::item::ItemId>>,
 }
 
 impl BoardItems {
     pub fn get(&self, uuid: &Kiid) -> Option<&crate::pcb::expr::item::ItemId> {
-        self.first.get(uuid)
+        self.keys.binary_search(uuid).ok().map(|at| &self.items[at])
     }
 
     pub fn contains_key(&self, uuid: &Kiid) -> bool {
-        self.first.contains_key(uuid)
+        self.keys.binary_search(uuid).is_ok()
     }
 
     pub fn sharing(&self, uuid: &Kiid) -> &[crate::pcb::expr::item::ItemId] {
@@ -1560,17 +1582,21 @@ impl BoardItems {
 }
 
 fn board_item_map(board: &Board) -> BoardItems {
-    use std::collections::hash_map::Entry;
-    let mut items = BoardItems::default();
-    for item in crate::pcb::expr::item::all_items(board) {
-        match items.first.entry(item.uuid(board)) {
-            Entry::Vacant(slot) => {
-                slot.insert(item);
-            }
-            Entry::Occupied(slot) => items.shared.entry(*slot.key()).or_insert_with(|| vec![*slot.get()]).push(item),
+    let all = crate::pcb::expr::item::all_items(board);
+    let mut pairs: Vec<(Kiid, crate::pcb::expr::item::ItemId)> = all.iter().map(|&item| (item.uuid(board), item)).collect();
+    drop(all);
+    pairs.sort_by_key(|&(uuid, _)| uuid);
+    let mut found = BoardItems { keys: Vec::with_capacity(pairs.len()), items: Vec::with_capacity(pairs.len()), shared: Default::default() };
+    for &(uuid, item) in &pairs {
+        if found.keys.last() == Some(&uuid) {
+            let first = found.items[found.items.len() - 1];
+            found.shared.entry(uuid).or_insert_with(|| vec![first]).push(item);
+        } else {
+            found.keys.push(uuid);
+            found.items.push(item);
         }
     }
-    items
+    found
 }
 
 fn load_board(path: PathBuf, prefetched: Option<(PathBuf, Vec<u8>)>) -> Result<(PathBuf, Board), OpenError> {

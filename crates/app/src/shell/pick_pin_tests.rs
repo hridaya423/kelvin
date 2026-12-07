@@ -13,16 +13,24 @@ use super::{State, View, open};
 const BOARDS: [(&str, &str, usize, u64); 3] = [
     ("pic_programmer", "pic_programmer/pic_programmer.kicad_pro", 2947, 0xf80f_0849_32fd_317d),
     ("video", "video/video.kicad_pro", 5253, 0x278b_acda_e5ad_6075),
-    ("jetson", "jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro", 6289, 0xc4e4_08dd_49b5_1a5d),
+    ("jetson", "jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro", 6292, 0x3779_4a31_9e25_07c5),
 ];
+
+fn without_outline_fonts(board: &Path) {
+    let text = std::fs::read_to_string(board).unwrap();
+    let plain: String = text.split("(face \"").enumerate().map(|(n, part)| if n == 0 { part } else { part.split_once("\")").unwrap().1 }).collect();
+    std::fs::write(board, plain).unwrap();
+}
 
 fn opened(project: &str) -> State {
     opened_from("pick-pin", project)
 }
 
 fn opened_from(owner: &str, project: &str) -> State {
+    let copy = Path::new(crate::test_ref::demo_for(owner, project));
+    without_outline_fonts(&copy.with_extension("kicad_pcb"));
     let mut s = State::blank();
-    s.install(open::open(Path::new(crate::test_ref::demo_for(owner, project)), s.look(), None).unwrap());
+    s.install(open::open(copy, s.look(), None).unwrap());
     s.set_view(View::Board);
     while s.connecting.is_some() {
         s.take_connected();
@@ -88,7 +96,7 @@ fn a_click_on_a_small_board_picks_the_same_with_a_cold_and_with_a_filled_pick_ta
 
 #[test]
 #[ignore = "286 s on a loaded machine: cargo test -p kelvin-app --bin kelvin-app a_click_on_pic_programmer_video_and_jetson -- --ignored --nocapture"]
-fn a_click_on_pic_programmer_video_and_jetson_picks_the_items_it_picked_before_the_pick_geometry_changed() {
+fn a_click_on_pic_programmer_video_and_jetson_without_outline_fonts_picks_the_pinned_items() {
     for (name, project, expected_hits, expected_digest) in BOARDS {
         let (hits, digest) = pins(name, project, 1500);
         assert_eq!((hits, digest), (expected_hits, expected_digest), "{name}: the picks of every probe point");

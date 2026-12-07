@@ -57,3 +57,16 @@ fn refilled_zones_are_kept_when_ids_repeat_in_the_board_or_in_the_teardrops_and_
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[test]
+fn the_merge_of_a_background_fill_marks_no_zone_for_a_refill() {
+    let (dir, mut engine) = copy_of("pcbnew/issue18142.kicad_pcb");
+    engine.apply_batch(&[call("zone.unfill", json!({}))]).unwrap();
+    let input = engine.zone_fill_input().unwrap();
+    let of = input.stamp().clone();
+    let filled = input.run(&ProgressReporter::new(0)).unwrap();
+    assert!(engine.hand_over_filled_board(filled, &of));
+    engine.apply_batch(&[call("zone.merge_filled", json!({}))]).unwrap();
+    assert!(engine.dirty_zones().is_empty(), "the zones were just filled: {:?}", engine.dirty_zones());
+    let _ = std::fs::remove_dir_all(&dir);
+}

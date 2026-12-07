@@ -1734,7 +1734,7 @@ impl State {
             append_undo,
             free_pads: self.ui.pcbnew.editing_allow_free_pads,
             autoplace: (self.ui.eeschema.autoplace_fields_allow_rejustify, self.ui.eeschema.autoplace_fields_align_to_grid),
-            fills: auto_fill && !calls.iter().any(|call| call.command.starts_with("zone.fill") || call.command == "zone.unfill"),
+            fills: auto_fill && !calls.iter().any(|call| call.command.starts_with("zone.fill") || call.command == "zone.unfill" || call.command == "zone.merge_filled"),
         })
     }
 

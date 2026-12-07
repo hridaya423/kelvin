@@ -51,6 +51,10 @@ fn the_zones_are_filled_beside_the_frame_with_the_fills_of_the_blocking_command_
     settle(&mut s);
     assert!(s.background_jobs.jobs().is_empty(), "the job ends with the fill");
     assert_eq!(zones(&s), wanted, "zone for zone, the fills equal those of the blocking command");
+    assert!(s.engine.as_ref().unwrap().dirty_zones().is_empty(), "no filled zone waits for a refill");
+    s.fill_all_zones();
+    settle(&mut s);
+    assert!(said(&s, super::words::NOTHING_CHANGED), "a fill that changes nothing says so, as the blocking command does");
     let _ = std::fs::remove_dir_all(&directory);
     let _ = std::fs::remove_dir_all(&blocking_dir);
 }

@@ -331,7 +331,7 @@ pub fn pcb3d(input: &Input, options: &Options, reporter: &mut Reporter) -> Resul
     summary.pads = pads.len();
     entries.extend(pads.into_iter().map(|(name, text)| (name, text.into_bytes())));
     let borrowed: Vec<(&str, &[u8])> = entries.iter().map(|(name, data)| (name.as_str(), data.as_slice())).collect();
-    let bytes = zip(&borrowed, &DateTime::now());
+    let bytes = zip(&borrowed, &DateTime::now()).map_err(|error| ExportError::Files(error.to_string()))?;
     summary.bytes = bytes.len();
     Ok((bytes, summary))
 }

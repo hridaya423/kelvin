@@ -1,0 +1,46 @@
+3 jobs jobs/bom_model.rs jobs/sch_bom.rs jobs/upgrade.rs project/create.rs project/project_file/defaults.rs pcb/drc/job.rs pcb/drc/matched_length.rs pcb/drc/inspection_diff.rs pcb/drc/library_parity.rs
+0 base kiid.rs sexpr/** atomic_file.rs richio.rs fs_retry.rs offline.rs csv.rs json_schema/** progress_reporter.rs threads.rs clipboard/** background_jobs.rs update_check/** lemon.rs lemon/** libeval/** text_eval/** zint/** rc_tree.rs rc_tree/** sch/wx_image/** sch/netlist/xnode.rs properties/units.rs import/eagle/xml.rs test_ref.rs
+0 geom geom/** pcb/polyline.rs pcb/shape.rs pcb/out.rs pcb/shared.rs pcb/overbar.rs pcb/units.rs pcb/sort.rs
+0 font font/**
+0 calc calc/** core/setup/tuning.rs
+1 project pcb/layer.rs http_lib/transport.rs import/common/embedded_files.rs jobs/params.rs jobs/pcb.rs jobs/other.rs jobs/layers.rs jobs/jobset.rs jobs/output_path.rs jobs/descriptions.rs jobs/destinations.rs jobs/project_files.rs jobs/mod.rs
+3 vcs vcs/** project/first_save.rs
+1 project settings/** project/** drawing_sheet/** design_block/** i18n.rs i18n/**
+1 plot plot/**
+2 pcb-model pcb/drc/code.rs pcb/plot/params.rs pcb/plot/brditems_text.rs pcb/plot/brditems_textbox.rs pcb/plot/stroke.rs core/pcb_item.rs core/pcb_transform.rs core/pcb_edit.rs
+2 sch-model core/sch_item.rs
+3 properties sch/symbol_editor/** sch/symbol_editor.rs properties/**
+3 pcb-connectivity pcb/connectivity/**
+3 sch-erc sch/erc/** sch/connectivity/erc_checks.rs sch/connectivity/text_vars.rs sch/connectivity/xref.rs core/setup/pin_map.rs
+3 sch-connectivity sch/connectivity/** sch/annotate.rs sch/refdes_tracker.rs
+3 pcb-zone-fill pcb/zone_fill/**
+3 pcb-expr pcb/expr/** pcb/component_class.rs
+3 pcb-length pcb/length_delay/**
+3 pcb-drc pcb/drc/** pcb/teardrop/**
+3 router router/** action/**
+3 pcb-plot pcb/plot/** gerber/** bitmap2component.rs bitmap2component/** print/** print.rs
+3 pcb-3d pcb/model3d/** pcb/export/step/** pcb/export/step.rs pcb/export/vrml/** pcb/export/vrml.rs pcb/export/idf.rs pcb/export/idf/** pcb/export/glb.rs pcb/export/glb/** pcb/export/idf_common.rs
+3 pcb-export pcb/export/** fab/** specctra/**
+3 sim sim/** sch/netlist/** sch/operating_point.rs sch/eeschema_helpers.rs
+3 sch-plot sch/plot/** sch/bbox.rs
+3 import-gfx import_gfx/**
+3 import-common import/common/**
+3 import-altium import/altium/**
+3 import-cadstar-pads import/cadstar/** import/pads/**
+3 import-eagle-easyeda import/eagle/** import/easyeda/** import/easyedapro/**
+3 import-other import/**
+3 database database/**
+3 library library/** http_lib/** oauth/** remote_provider/** sch/cvpcb/**
+3 parts parts/**
+2 pcb-model pcb/**
+2 sch-model sch/**
+4 core-types core/args.rs core/effects.rs core/design.rs core/commit.rs core/typed_items.rs core/draft.rs core/write_targets.rs core/revision_cache.rs core/pcb_commit.rs core/listing.rs
+5 engine lib.rs core/mod.rs core/commands.rs core/queries.rs
+4 cmd-pcb-fp core/footprint_edit/** core/footprint_edit.rs core/footprint_wizard/** core/footprint_wizard.rs core/pcb_footprint_* core/pcb_pad_* core/pcb_unused_pad_layers.rs
+4 cmd-pcb-route core/route* core/ar_* core/pcb_auto* core/pcb_via* core/stitch_vias* core/pcb_track* core/pcb_unroute* core/pcb_fillet* core/pcb_cleanup_tracks* core/pcb_corner* core/pcb_zone* core/pcb_teardrop* core/pcb_specctra* core/impedance_targets* core/stackup_preset* core/drc_rules*
+4 cmd-pcb-edit core/pcb_* core/board_* core/zone_*
+4 cmd-sch-sym core/symbol_edit/** core/symbol_edit.rs core/sch_symbol_editor* core/sch_symbol.rs core/sch_symbol/** core/sch_pin_helper*
+4 cmd-sch-edit core/sch_* core/bus_* core/embedded_sheets* core/circuit*
+4 cmd-setup core/setup/** core/setup.rs core/checks* core/sync* core/variants*
+4 cmd-project core/** core/sim*
+4 ax-core ax/**

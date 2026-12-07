@@ -19,3 +19,6 @@ serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 wgpu-hal = { version = "30.0.1", features = ["dx12"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { workspace = true, features = ["vulkan"] }

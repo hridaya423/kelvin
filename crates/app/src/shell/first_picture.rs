@@ -131,3 +131,33 @@ impl Lookup {
         }))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::key;
+
+    #[test]
+    fn the_picture_key_moves_with_the_board_every_side_file_and_the_looks_and_with_nothing_else() {
+        let dir = std::env::temp_dir().join(format!("kelvin-first-picture-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("the folder is made");
+        let project = dir.join("p.kicad_pro");
+        let files = ["p.kicad_pcb", "p.kicad_pro", "p.kicad_prl", "p.kicad_dru", "sheet.kicad_wks"];
+        for name in files {
+            std::fs::write(dir.join(name), "{}").expect("the file is written");
+        }
+        let base = key(&project, "light").expect("a key");
+        assert_eq!(key(&project, "light"), Some(base));
+        assert_ne!(key(&project, "dark"), Some(base), "looks");
+        for name in files {
+            std::fs::write(dir.join(name), "{ }").expect("the file is changed");
+            assert_ne!(key(&project, "light"), Some(base), "{name}");
+            std::fs::write(dir.join(name), "{}").expect("the file is restored");
+        }
+        std::fs::write(dir.join("notes.txt"), "x").expect("an unread file");
+        assert_eq!(key(&project, "light"), Some(base));
+        std::fs::remove_file(dir.join("p.kicad_pcb")).expect("the board goes");
+        assert_eq!(key(&project, "light"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

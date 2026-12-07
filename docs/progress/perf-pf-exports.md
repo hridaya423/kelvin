@@ -102,7 +102,7 @@ Kelvin's archives are smaller than KiCad's on each of the five pairs that exist,
 
 ## A1: one parsed board for the jobs of `kelvin jobset run` (host.md Finding 4)
 
-What it is: `pcb/board_cache.rs` holds the parsed `Board` per file while a jobset runs; each job gets its own clone, so a job cannot change what the next one reads. Dropped after `special_execute`, `special_copyfiles`, upgrades, imports and a DRC job that saves the board. The last job that reads the board, and every job that refills zones, takes the cached board instead of cloning it. Connectivity, zone triangulation and the schematic are NOT shared.
+What it is: a `BoardCache` (`pcb/board_cache.rs`) holds the parsed `Board` per file while a jobset runs. The jobset runner owns it and hands it to each job in `JobBase`; outside a jobset the field is empty and a command reads as before. each job gets its own clone, so a job cannot change what the next one reads. Dropped after `special_execute`, `special_copyfiles`, upgrades, imports and a DRC job that saves the board. The last job that reads the board, and every job that refills zones, takes the cached board instead of cloning it. Connectivity, zone triangulation and the schematic are NOT shared.
 
 Exactness: four jetson jobsets (PC, 2026-12-07) give the same files with and without the cache (`cmp_dirs.py`, dates masked): `light` 44, `release` 44, `drcfirst` 44, `verify` 48 files. `verify` renames one reference through a `special_execute` that keeps the file's size and time; both runs show `Z288`.
 
@@ -118,6 +118,14 @@ Numbers (loaded PC, wall times noisy, CPU seconds are the steadier figure; witho
 The claim of 2.7 to 3.5 s for six jobs is not met: only the parse is shared. The rest of the claim is `build_connectivity` and zone triangulation per job, which need `Clone` on the connectivity data and a board whose nets are already propagated.
 
 Gate (PC, perf profile, the committed head, 2026-12-07): `comments` 0 forbidden; `cli-jobs-compare jobset` 80 cases, 71 equal, 2 equal apart from the violation order, 7 different. The 7 are the known gencad `PART` order. To show that the cache causes none of them, the gate ran twice with one binary, cache off and cache on (a temporary switch, not committed): the same counts, and the 257 Kelvin output files of the 7 cases are equal after masking dates, the scratch path and render times.
+
+## What the command-line client would need from an engine host (host.md Finding 1, not ordered)
+
+- Request: the command words, the working directory, the absolute input and output paths, and every environment variable that changes output (`KICAD*` paths, text variables, `KELVIN_OFFLINE`).
+- Response: the exit code, stdout and stderr in their order, and the list of written files. The same command without a host must give the same bytes.
+- Freshness: the host cannot see why a file changed, so size and modification time are not enough (the `verify` jobset changes a board and keeps both). It needs a content hash per input, including the schematic sheets, project file and library tables.
+- A build id in the handshake, so a client never uses a host of another build.
+- Commands that start programs (simulator, git, plugins, `special_execute`) stay in the client.
 
 ## Gates
 

@@ -102,6 +102,8 @@ fn stored(taken: Option<JoinHandle<Stored>>) -> Option<Stored> {
 pub struct Autosave {
     due: Option<f64>,
     done_at_revision: Option<u64>,
+    ticks: u64,
+    ticks_at_save: u64,
     writing: Option<Job<bool>>,
     writer: Option<Worker>,
     history: Option<Worker>,
@@ -467,6 +469,7 @@ impl State {
             Some(due) if now >= due => {
                 self.autosave.due = None;
                 self.autosave.done_at_revision = Some(revision);
+                self.autosave.ticks += 1;
                 let snapshot = snapshot(engine);
                 let baseline = self.autosave.unmarked.take_if(|_| !snapshot.files.is_empty());
                 let files_at_open = self.autosave.files_at_open.clone();
@@ -484,6 +487,7 @@ impl State {
         let engine = self.engine.as_ref()?;
         let later: Vec<&Path> = later.collect();
         let written: Vec<PathBuf> = files.iter().filter(|file| !later.contains(&file.as_path())).cloned().collect();
+        self.autosave.ticks_at_save = self.autosave.ticks;
         Some(JournalJob { dir: engine.design().dir.clone(), config, written, running: self.autosave.take_running() })
     }
 
@@ -501,6 +505,11 @@ impl State {
         if !engine.modified().is_empty() {
             self.autosave.done_at_revision = None;
         }
+        let newer: Vec<PathBuf> = if self.autosave.ticks == self.autosave.ticks_at_save {
+            Vec::new()
+        } else {
+            engine.modified().iter().filter(|doc| matches!(doc, DocId::Screen(_) | DocId::Board)).map(|&doc| engine.design().file(doc).to_path_buf()).collect()
+        };
         let commits = config.enabled && !saved.is_empty();
         if saved.is_empty() {
             self.autosave.writing = previous;
@@ -514,7 +523,7 @@ impl State {
             if let Some(previous) = previous {
                 let _ = previous.join();
             }
-            let forget: Vec<PathBuf> = saved.iter().filter(|file| sources.contains(file)).cloned().collect();
+            let forget: Vec<PathBuf> = saved.iter().filter(|file| sources.contains(file) && !newer.contains(file)).cloned().collect();
             if !forget.is_empty() {
                 HistoryManager::new(LocalHistory::with_config(&dir, config.clone())).remove_autosave_files_of(&forget);
             }
@@ -1510,5 +1519,34 @@ mod tests {
         failing(&mut s, false);
         assert_eq!(told(&s), 2, "a failure after a success says so again");
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    fn newer_autosave_after_the_save(enabled: bool) -> (bool, bool) {
+        let directory = copied_pic(if enabled { "late-on" } else { "late-off" });
+        let mut s = opened(&directory);
+        s.waker = Some(Arc::new(|| {}));
+        s.engine.as_mut().unwrap().backup_before_first_save().unwrap();
+        let mut config = HistoryConfig::load();
+        config.enabled = enabled;
+        s.autosave.settings = Some(Loaded { config: config.clone(), interval: 1 });
+        retitle(&mut s, "saved state");
+        s.autosave.writer().queue(|| std::thread::sleep(std::time::Duration::from_millis(1500)));
+        assert!(s.save_in_background_for_test());
+        retitle(&mut s, "newer than the save");
+        s.autosave_tick(0.0);
+        s.autosave_tick(5.0);
+        s.finish_autosave_for_test();
+        s.finish_saving();
+        s.finish_autosave_for_test();
+        let file = std::fs::read_dir(&directory).unwrap().filter_map(Result::ok).any(|e| e.file_name().to_string_lossy().starts_with("_autosave-pic_programmer.kicad_sch"));
+        let offer = LocalHistory::with_config(&directory, config).recovery_offer().is_some();
+        let _ = std::fs::remove_dir_all(&directory);
+        (file, offer)
+    }
+
+    #[test]
+    fn the_autosave_of_edits_made_after_ctrl_s_survives_the_save_that_ends_after_it() {
+        assert!(newer_autosave_after_the_save(false).0, "with the history off the autosave file stays");
+        assert!(newer_autosave_after_the_save(true).1, "with the history on the newer edit is offered for recovery");
     }
 }

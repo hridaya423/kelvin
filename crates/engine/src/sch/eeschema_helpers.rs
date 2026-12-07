@@ -28,30 +28,54 @@ pub struct LoadedSchematic {
     pub parsed_symbols: Option<BTreeMap<(usize, usize), Symbol>>,
 }
 
+pub struct SymbolsBefore(Vec<Vec<Option<Symbol>>>);
+
+impl SymbolsBefore {
+    pub fn of(schematic: &Schematic) -> SymbolsBefore {
+        SymbolsBefore(
+            schematic
+                .screens
+                .iter()
+                .map(|loaded| {
+                    loaded
+                        .screen
+                        .items
+                        .iter()
+                        .map(|item| match item {
+                            SchItem::Symbol(symbol) => Some(symbol.clone()),
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .collect(),
+        )
+    }
+}
+
 pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
-    let mut parsed = None;
+    let mut before = None;
     let mut loaded = load_schematic_with(file, |files, project_name| {
         let schematic = load_top_level_sheets(files, project_name)?;
         crate::trace::mark("load: sheets parsed");
-        parsed = Some(schematic.clone());
-        crate::trace::mark("load: schematic cloned");
+        before = Some(SymbolsBefore::of(&schematic));
+        crate::trace::mark("load: symbols kept");
         Ok(schematic)
     })?;
     crate::trace::mark("load: fixups done");
-    loaded.parsed_symbols = parsed.map(|parsed| changed_symbols(&parsed, &loaded.schematic));
+    loaded.parsed_symbols = before.map(|before| changed_symbols(before, &loaded.schematic));
     crate::trace::mark("load: changed symbols");
     Ok(loaded)
 }
 
-pub fn changed_symbols(parsed: &Schematic, loaded: &Schematic) -> BTreeMap<(usize, usize), Symbol> {
+pub fn changed_symbols(before: SymbolsBefore, loaded: &Schematic) -> BTreeMap<(usize, usize), Symbol> {
     let mut symbols = BTreeMap::new();
-    for (screen, (before, after)) in parsed.screens.iter().zip(&loaded.screens).enumerate() {
-        for (index, (before, after)) in before.screen.items.iter().zip(&after.screen.items).enumerate() {
-            if let (SchItem::Symbol(before), SchItem::Symbol(after)) = (before, after)
+    for (screen, (before, after)) in before.0.into_iter().zip(&loaded.screens).enumerate() {
+        for (index, (before, after)) in before.into_iter().zip(&after.screen.items).enumerate() {
+            if let (Some(before), SchItem::Symbol(after)) = (before, after)
                 && before.uuid == after.uuid
                 && (before.fields != after.fields || before.prefix != after.prefix)
             {
-                symbols.insert((screen, index), before.clone());
+                symbols.insert((screen, index), before);
             }
         }
     }

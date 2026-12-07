@@ -219,6 +219,23 @@ Pairs: before (`set-baseline`, the exe of 2026-12-06 13:28 before the first edit
 - While the jobs card is open, show the fill text and bar once, not in the card and the status bar.
 - The quit notice takes "Close the open dialog first, then quit" as its title.
 
+## Second round (2026-12-07)
+
+Jetson, PC perf profile, `what_the_frame_thread_waits_for_on_the_jetson_board`; before at 41ed01c13, after with both fixes. Loaded machine.
+
+| Action | Before | After | What |
+| --- | --- | --- | --- |
+| click one footprint, best of five | 0.855 ms | 0.564 ms | the hidden sheet is highlighted when it is shown (a8aa1c278) |
+| Find Next again, best of five | 0.989 ms | 0.562 ms | same |
+| the input of a check or its report, best of five | 0.371 ms (1.5 cold) | 0.065 ms | the input shares the board, the check thread copies it (47dd2fbf4) |
+| Run DRC, the frame of the key | 0.421 ms | 0.117 ms | same |
+| select every footprint, best of three | 466.5 ms | 436.8 ms | open: the next item |
+| clear every footprint | 238.5 ms | 246.1 ms | open |
+| the frame that takes a DRC result | 25.9 ms | 31.4 ms | one sample; not touched |
+| frames while the engine merges fills / the frame that applies them | 16.0 / 13.1 ms | 19.0 / 14.5 ms | one sample; not touched |
+
+The layer section rows ship option D (the owner's pick, relayed by the orchestrator): count in its own column, full muted colour, its right edge on the right edge of the opacity column and the chevron under the eyes. The row is shared with the net list, the 3D and the Gerber panels, which get the same. In the checks panel, which pads the row itself, the chevron sits 6 pt further in.
+
 ## For the owner
 
 First minute with a project (audit item, nothing built): the audit measured 34 to 52 s of steps against 5 to 8 s that the machine needs. Proposal: open on the board with the checks collapsed, no dialog before the first view, and the one next step (for example "Update board from schematic") named where the work is, not in a menu. This is a product call; it adds or moves always-visible surface.

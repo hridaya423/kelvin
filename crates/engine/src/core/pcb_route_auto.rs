@@ -83,6 +83,7 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
         ArgDef::new("vias", ArgKind::Bool, "Try a through via at the start of a connection.").default("true"),
         ArgDef::new("ripup", ArgKind::Integer, "Rounds of rip-up and reroute for connections that failed.").default("2"),
         ArgDef::new("pairs", ArgKind::Bool, "Experimental. Route the two nets of a differential pair (names ending in +/-, P/N or _P/_N) together with KiCad's differential pair router, through generated waypoints and vias. A pair leg that cannot be placed costs seconds of search before its nets fall back to single routes.").default("false"),
+        ArgDef::new("explain", ArgKind::Bool, "For each connection that failed, add the stage that gave up, the work spent, and whether the pad can be left on any layer and a via placed near either end.").default("false"),
         ArgDef::new("shove", ArgKind::Bool, "Retry the connections that still fail in shove mode.").default("true"),
     ],
     kicad_actions: &["pcbnew.InteractiveRouter.Autoroute"],
@@ -293,6 +294,8 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut failed: BTreeMap<usize, String> = BTreeMap::new();
     let mut passes = Vec::new();
     let mut diverged = false;
+    let mut spent: BTreeMap<usize, [u64; 3]> = BTreeMap::new();
+    let mut stages: BTreeMap<usize, Vec<String>> = BTreeMap::new();
 
     let mut done: BTreeSet<usize> = BTreeSet::new();
     let mut pair_notes = Vec::new();
@@ -310,9 +313,13 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     for index in (0..connections.len()).filter(|index| !done.contains(index)) {
-        match try_connection(&mut main, &connections[index], &variants_of[index], PnsMode::Walkaround) {
+        let before = pns_counters::get(Counter::CollisionPairs);
+        let routed = try_connection(&mut main, &connections[index], &variants_of[index], PnsMode::Walkaround);
+        spent.entry(index).or_default()[0] += pns_counters::get(Counter::CollisionPairs) - before;
+        match routed {
             Ok(changes) => log.push(Entry { connection: index, changes, pair: false }),
             Err(reason) => {
+                stages.entry(index).or_default().push(format!("walkaround: {reason}"));
                 failed.insert(index, reason);
             }
         }
@@ -339,7 +346,10 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             let mut trial = Worlds::new(inputs.build(&scratch).map_err(|error| CommandError::Refused(error.to_string()))?, &inputs, scratch);
             trial.tool.use_command_settings();
             diverged = true;
-            let Ok(first) = try_connection(&mut trial, &connections[index], &variants_of[index], PnsMode::Walkaround) else { continue };
+            let before = pns_counters::get(Counter::CollisionPairs);
+            let tried = try_connection(&mut trial, &connections[index], &variants_of[index], PnsMode::Walkaround);
+            spent.entry(index).or_default()[1] += pns_counters::get(Counter::CollisionPairs) - before;
+            let Ok(first) = tried else { continue };
             let mut entries = vec![Entry { connection: index, changes: first, pair: false }];
             let mut order = chosen.clone();
             order.sort_by_key(|&connection| (connections[connection].length, connection));
@@ -380,10 +390,16 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let waiting: Vec<usize> = failed.keys().copied().collect();
         let mut routed = 0;
         for index in waiting {
-            if let Ok(changes) = try_connection(&mut shoving, &connections[index], &variants_of[index], PnsMode::Shove) {
-                log.push(Entry { connection: index, changes, pair: false });
-                failed.remove(&index);
-                routed += 1;
+            let before = pns_counters::get(Counter::CollisionPairs);
+            let tried = try_connection(&mut shoving, &connections[index], &variants_of[index], PnsMode::Shove);
+            spent.entry(index).or_default()[2] += pns_counters::get(Counter::CollisionPairs) - before;
+            match tried {
+                Ok(changes) => {
+                    log.push(Entry { connection: index, changes, pair: false });
+                    failed.remove(&index);
+                    routed += 1;
+                }
+                Err(reason) => stages.entry(index).or_default().push(format!("shove: {reason}")),
             }
         }
         passes.push(json!({ "pass": "shove", "routed": routed }));
@@ -393,19 +409,85 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
 
     let vias_placed = vias_in(&log);
+    let log_for_explain: Vec<BoardChange> = if args.bool("explain") && !failed.is_empty() { log.iter().flat_map(|entry| entry.changes.clone()).collect() } else { Vec::new() };
     let routed = connections.len() - failed.len();
     let changes: Vec<BoardChange> = log.into_iter().flat_map(|entry| entry.changes).collect();
     match final_tool {
         Some(tool) => finish_command(commit, tool, changes)?,
         None => apply(commit, changes)?,
     }
+    let explained = if args.bool("explain") && !failed.is_empty() { explain(&inputs, &base, &log_for_explain, &connections, &failed) } else { BTreeMap::new() };
     let failures: Vec<Value> = failed
         .iter()
         .map(|(&index, reason)| {
             let connection = &connections[index];
-            json!({ "net": net_names[connection.net as usize], "at": [connection.from.x, connection.from.y], "reason": reason })
+            let work = spent.get(&index).copied().unwrap_or_default();
+            let mut entry = json!({ "net": net_names[connection.net as usize], "at": [connection.from.x, connection.from.y], "to": [connection.to.x, connection.to.y], "reason": reason });
+            if args.bool("explain") {
+                entry["stages"] = json!(stages.get(&index).cloned().unwrap_or_default());
+                entry["collision_pairs"] = json!({ "walkaround": work[0], "ripup": work[1], "shove": work[2] });
+                entry["escape"] = explained.get(&index).cloned().unwrap_or(Value::Null);
+            }
+            entry
         })
         .collect();
     commit.output(json!({ "routed": routed, "connections": connections.len(), "vias": vias_placed, "failed": failures, "passes": passes }));
     Ok(())
+}
+
+const ESCAPE_REACH: f64 = 800_000.0;
+const VIA_REACH: i32 = 1_500_000;
+const VIA_GRID: i32 = 250_000;
+
+fn explain(inputs: &RouterInputs, base: &Board, kept: &[BoardChange], connections: &[Connection], failed: &BTreeMap<usize, String>) -> BTreeMap<usize, Value> {
+    let mut board = base.clone();
+    apply_to_board(&mut board, kept);
+    let Ok(mut tool) = inputs.build(&board) else { return BTreeMap::new() };
+    tool.use_command_settings();
+    let copper = board.enabled_layers.cu_stack();
+    let mut found = BTreeMap::new();
+    for &index in failed.keys() {
+        let connection = &connections[index];
+        let net = net_handle(connection.net);
+        let layers = layers_of(&board, connection.source);
+        tool.reset_sizes();
+        tool.set_active_layer(layers.first().copied().unwrap_or(copper[0]));
+        let started = tool.start(connection.from, net).is_ok();
+        let (width, diameter, drill) = tool.route_sizes();
+        tool.abort();
+        if !started {
+            found.insert(index, json!({ "pad_start": false }));
+            continue;
+        }
+        let mut ends = Vec::new();
+        for (at, item) in [(connection.from, connection.source), (connection.to, connection.target)] {
+            let pad_layers = layers_of(&board, item);
+            let mut free_layers = Vec::new();
+            for &layer in &pad_layers {
+                let open = (0..8).any(|k| {
+                    let angle = f64::from(k) * std::f64::consts::FRAC_PI_4;
+                    let to = V2::new((f64::from(at.x) + ESCAPE_REACH * angle.cos()).round() as i32, (f64::from(at.y) + ESCAPE_REACH * angle.sin()).round() as i32);
+                    tool.segment_free(at, to, layer, net, width)
+                });
+                if open {
+                    free_layers.push(layer.0);
+                }
+            }
+            let mut via_sites = 0;
+            let mut dx = -VIA_REACH;
+            while dx <= VIA_REACH {
+                let mut dy = -VIA_REACH;
+                while dy <= VIA_REACH {
+                    if tool.via_free(V2::new(at.x + dx, at.y + dy), net, diameter, drill) {
+                        via_sites += 1;
+                    }
+                    dy += VIA_GRID;
+                }
+                dx += VIA_GRID;
+            }
+            ends.push(json!({ "escape_layers": free_layers, "pad_layers": pad_layers.iter().map(|layer| layer.0).collect::<Vec<_>>(), "via_sites": via_sites }));
+        }
+        found.insert(index, json!({ "start": ends[0], "end": ends[1] }));
+    }
+    found
 }

@@ -311,7 +311,7 @@ fn route_auto(engine: &mut Engine, nets: &BTreeSet<i32>, options: &Options) -> (
     pns_counters::reset();
     let mark = alloc_mark();
     let started = Instant::now();
-    let args = json!({ "nets": names, "vias": options.vias, "ripup": options.ripup, "shove": options.shove, "pairs": options.pairs });
+    let args = json!({ "nets": names, "vias": options.vias, "ripup": options.ripup, "shove": options.shove, "pairs": options.pairs, "explain": true });
     let result = engine.apply_batch(&[Call { command: "board.autoroute".into(), args }]);
     let seconds = started.elapsed().as_secs_f64();
     match result {

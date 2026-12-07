@@ -41,7 +41,11 @@ Why this is complete: inside one phase the list changes only through these steps
 
 So if the scan finds the list ordered at the start of the phase, it is ordered at each insertion of the phase until a skip sets the flag, and the flag then keeps the reference walk for the rest of the phase. The scan costs one pass over the active edges for each scanline that has a local minimum; the first design saved that pass by assuming that nothing between two phases breaks the order, which would need the same argument for the intersection, horizontal and maxima steps, and which the 25 differences already showed to be risky.
 
-The guard has three tests: the lattice fuzz (the witness `(-5,6) (8,-2) (7,-6)`, `(5,-3) (-4,6) (-4,-7)`, `(-10,12) (-13,15) (3,-2)` is in the generators' range), the corpus `kernel-diff`, and the unit test of the 10 stack overflow inputs, which also run through the insertion code.
+The test of the guard is the triangles `(-5,6) (8,-2) (7,-6)`, `(5,-3) (-4,6) (-4,-7)`, `(-10,12) (-13,15) (3,-2)` against the reference over every clip type, fill rule and subject or clip assignment (`geom::clipper::tests`). With the guard disabled it fails; the 400 case fuzz of the unit test does not, so it must not be removed in favour of the fuzz.
+
+## The block list
+
+Blocks hold 64 edges. In tests and with the feature `kernel-oracle`, the lowered mode of `kernel-fuzz` holds 4, so that small inputs split and empty blocks. A model test compares the list with a `Vec` through random inserts, removals and swaps at both sizes.
 
 ## Claims that the intersection scheduling relies on
 
@@ -52,4 +56,4 @@ The guard has three tests: the lattice fuzz (the witness `(-5,6) (8,-2) (7,-6)`,
 - if the exact difference `g` of the two lines is below `-eps` at both ends of the shared range, it stays below, with `eps = 1e-6 + 1e-11 * scale`, which bounds the rounding error of `dx * dy` in f64 by a factor of 10^5 or more;
 - parallel edges, and identical edges, never change order.
 
-A wrong claim shows as a difference in the corpus run or in the fuzz; none has shown so far in 3.7 million lattice cases, 75,000 operations on windows of real data and the zone fill of three QA boards. The corpus run is `unverified: ` until `xtask kernel-diff` has run on the PC over all 159 zone boards.
+A wrong claim shows as a difference in the corpus run or in the fuzz; none has shown in 4,132,000 fuzz cases at each of the two modes or in `kernel-diff` over the 159 zone boards (353,211 boolean and 57,678 offset calls) with the memo off and on (2026-12-07).

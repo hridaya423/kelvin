@@ -303,3 +303,33 @@ On the head with `v02` `12cf575c4` merged (`02f451e0f`), PC:
 - `zones-compare`: 159 boards, 6,769 zones equal, memo off and on.
 - No file under `D:/kelvin/ref/kicad` was written by these runs or since 2026-12-06 20:00.
 - Not repeated on the merged head: `kernel-diff`, `zones-attack`, `drc-compare`, the other digests and `roundtrip`. The merge brought no change under `geom/` or `pcb/zone_fill/`.
+
+## Kernel step C: kinetic active edge list (branch `t3/pf-fill-stepc2`)
+
+PC, drive D, builds of `930c3e0f5` on `v02`:
+
+- `kernel-diff` memo off: 159 boards, 353,211 boolean and 57,678 offset calls, 0 different, 0 guard hits. Memo on (min 1): 346,163 and 55,384 calls, 0 different, 0 guard hits.
+- `kernel-fuzz 10000 40`: lowered 4,132,000 cases, 0 different, 473 reference would overflow, 643,223 stripe builds, 50,101,898 block splits. Shipped: 4,132,000, 0 different, 473, 6,405 stripe builds, 133,381 block splits.
+- `zones-attack gate`: 349 steps, 54,111 hits, 0 mismatches, 0 undo without hit.
+- Zones, triangulation and connectivity digests equal to base with the memo off, on and warm. `zones-compare` 159 boards and 6,769 zones equal in all three. `drc-compare` 301 equal, 0 different, 6 without oracle, memo off and on.
+- `roundtrip`: the 3 failures of the base. `comments`: 0. `cargo check --workspace --all-targets`: exit 0.
+
+Cold fill, memo off, 9 alternating runs each, 3 to 4 foreign rustc (indicative only). "Step A" is the `xtask` of `02f451e0f`, so the difference also holds what `v02` gained since then outside the fill:
+
+| board | step A median | step C median | peak working set A, C |
+| --- | --- | --- | --- |
+| jetson | 6.79 s | 3.52 s | 599 to 606 MB, 610 to 614 MB |
+| vme-wren | 19.39 s | 12.82 s | 844 to 858 MB, 852 to 861 MB |
+| video | 1.21 s | 0.95 s | 148 to 151 MB, 148 to 151 MB |
+| CM5 | 0.69 s | 0.76 s | not measured |
+
+The step A runs on jetson and vme-wren have outliers of 36.9 s and 39.1 s, so the ratios (1.9, 1.5, 1.3, none) are rough.
+
+## Stalls outside the traced fill (first critic, item 7)
+
+`zones-attack repeat 40` on CM5. Two trace lines now time the project file read before the traced fill and the memo pass after it.
+
+- Not the project file read (0.098 s at most), not the memo pass (0.001 s at most), not the harness rewriting the project files: with the rewrite off, one plain fill took 13.9 s, of which 0.57 s were traced.
+- With the trace off: 240 fills, none over 0.81 s. Trace discarded: 240 fills, longest 1.19 s. Trace written to drive D (hard disk, about 150 KB per fill): longest 3.1 s in that series, 13.9 s in the series before it. In traced runs the lost time is the trace writing its own report.
+- Open: the critic also saw stalls with the trace off (up to 5.6 s). They did not reproduce here at 4 to 5 foreign rustc, so their cause is not known.
+

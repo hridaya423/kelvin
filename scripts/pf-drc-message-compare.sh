@@ -1,7 +1,10 @@
 #!/bin/bash
 # Usage: pf-drc-message-compare.sh <reference kelvin> <candidate kelvin> <scratch> <boards dir> <board>...
 # Runs `kelvin pcb drc` (json and report, with and without --all-track-errors) and `kelvin ax check --json`
-# of both programs on a copy of each board under every rule set below and compares the bytes.
+# of both programs on a copy of each board under every rule set below and compares the bytes. The normaliser
+# removes dates and run times, masks uuids that the board file does not hold (the outline marker draws one),
+# and drops the `ids` field that `ax check` rows carry since commit 20e7eed7a.
+# Run one instance per scratch folder.
 set -u
 ref=$1; cand=$2; scratch=$3; boards=$4; shift 4
 here=$(cd "$(dirname "$0")" && pwd)
@@ -23,7 +26,7 @@ RULES[restricted]='(version 1)
 (rule height (constraint text_height (min 0.8mm)))
 (rule thickness (constraint text_thickness (min 0.1mm)))'
 same=0; differ=0; failed=0
-normalise() { sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9:+.-]+(Z)?//g; /^\*\*/d; s/"date": *"[^"]*"//; s/"generated_at": *"[^"]*"//' "$1"; }
+normalise() { python "$here/pf-drc-message-normalise.py" "$1" "$2"; }
 run_one() {
   local label=$1 dir=$2 stem=$3
   local out=$scratch/out; rm -rf "$out"; mkdir -p "$out"
@@ -36,10 +39,10 @@ run_one() {
       local format=${variant%%:*} flags=${variant#*:}
       local name=$format$(echo "$flags" | tr -d ' -')
       timeout 900 "$bin" pcb drc --format "$format" $flags --output "$out/$which-$name.txt" "$pcb" > "$out/$which-$name.log" 2>&1
-      normalise "$out/$which-$name.txt" > "$out/$which-$name.cut" 2>/dev/null
+      normalise "$out/$which-$name.txt" "$pcb" > "$out/$which-$name.cut" 2>/dev/null
     done
     ( cd "$d" && timeout 900 "$bin" ax check --json --project "$pcb" > "$out/$which-check.txt" 2> "$out/$which-check.log" )
-    normalise "$out/$which-check.txt" > "$out/$which-check.cut" 2>/dev/null
+    normalise "$out/$which-check.txt" "$pcb" > "$out/$which-check.cut" 2>/dev/null
   done
   for f in "$out"/ref-*.cut; do
     n=$(basename "$f" | sed 's/^ref-//')

@@ -94,14 +94,9 @@ impl Odb<'_> {
 
     pub(super) fn init_eda_data(&mut self, layers: &mut BTreeMap<String, LayerEntity>) {
         let board = self.board;
-        let units = self.units;
-        for fp in &board.footprints {
-            self.eda.add_package(board, fp, &units);
-        }
-        let mut nets: Vec<(&str, i32)> = board.nets.iter().enumerate().map(|(code, name)| (name.as_str(), code as i32)).collect();
-        nets.sort();
-        for (name, code) in nets {
-            self.eda.add_net(code, name);
+        self.eda.add_packages(board);
+        for &code in &self.net_order {
+            self.eda.add_net(code, &board.nets[code as usize]);
         }
         for (fi, fp) in board.footprints.iter().enumerate() {
             let comp_name = gen_legal_entity_name(if fp.is_flipped() { "COMP_+_BOT" } else { "COMP_+_TOP" });
@@ -111,7 +106,7 @@ impl Odb<'_> {
             }
             let package = self.eda.package_of(fi);
             let components = entity.components.get_or_insert_with(ComponentsManager::default);
-            let comp = components.add_component(board, fp, package, &self.variant, &units);
+            let comp = components.add_component(board, fp, package, &self.variant);
             for (pi, pad) in fp.pads.iter().enumerate() {
                 let code = pad.net.max(0);
                 let kind = SubnetKind::Toeprint { bottom: fp.is_flipped(), comp_num: comp.index, toep_num: comp.toeprints.len() };
@@ -120,8 +115,8 @@ impl Odb<'_> {
                 let pin = &self.eda.package_of(fi).pins[pi];
                 comp.toeprints.push(Toeprint {
                     pin_num: pin.index,
-                    center: units.add_xy(pad.pos),
-                    rot: units.double2string((ANGLE_360 - pad.padstack.orientation).normalized().degrees()),
+                    center: pad.pos,
+                    rot: (ANGLE_360 - pad.padstack.orientation).normalized().degrees(),
                     mirror: if fp.is_flipped() { "M" } else { "N" },
                     net_num: self.eda.net_index(code),
                     subnet_num: self.eda.subnet_index(subnet),
@@ -145,13 +140,13 @@ impl Odb<'_> {
         }
     }
 
-    pub(super) fn generate_step_files(&mut self, tree: &mut OdbTree, layers: &BTreeMap<String, LayerEntity>, now: &DateTime) {
+    pub(super) fn generate_step_files(&mut self, tree: &mut OdbTree, layers: &mut BTreeMap<String, LayerEntity>, now: &DateTime) {
         tree.directory("steps/pcb/layers");
-        for (name, entity) in layers {
+        for (name, entity) in layers.iter_mut() {
             let dir = format!("steps/pcb/layers/{name}");
             tree.directory(&dir);
             tree.file(format!("{dir}/attrlist"), self.gen_attr_list(name, entity));
-            tree.file(format!("{dir}/features"), entity.features.generate_feature_file());
+            tree.file(format!("{dir}/features"), std::mem::take(&mut entity.features_text));
             if let Some(components) = &entity.components {
                 tree.file(format!("{dir}/components"), components.write(&self.units));
             }

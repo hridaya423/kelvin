@@ -12,6 +12,7 @@ use crate::sch::std_sort;
 
 use super::connection::{ConnId, ConnectionType, Connections, DriverKind};
 use super::design::Design;
+use super::grid::SegmentGrid;
 use super::items::{GraphItem, ItemId, ItemTable, ItemType, default_net_name, is_point_on_segment, symbol_pins, test_segment_hit};
 
 pub type SgId = usize;
@@ -109,6 +110,7 @@ pub struct ConnectionGraph<'a> {
     last_subgraph_code: i64,
     pub item_orders: Vec<Vec<usize>>,
     screen_lines: Vec<Vec<ItemId>>,
+    line_grids: Vec<SegmentGrid>,
 }
 
 fn net_name_code_hash(key: &(String, i32)) -> u64 {
@@ -130,6 +132,15 @@ impl<'a> ConnectionGraph<'a> {
                 screen_lines[item.screen].push(id);
             }
         }
+        let line_grids = screen_lines
+            .iter()
+            .map(|lines| {
+                SegmentGrid::new(lines.iter().map(|&id| {
+                    let item = &table.items[id];
+                    (item.start, item.end, item.pen_width / 2 + 1)
+                }))
+            })
+            .collect();
         let mut graph = ConnectionGraph {
             design,
             table,
@@ -154,6 +165,7 @@ impl<'a> ConnectionGraph<'a> {
             last_subgraph_code: 1,
             item_orders,
             screen_lines,
+            line_grids,
         };
         graph.mark_bus_junctions();
         for sheet in 0..design.sheets.len() {
@@ -258,19 +270,20 @@ impl<'a> ConnectionGraph<'a> {
         self.connected.get(&(item, sheet)).cloned().unwrap_or_default()
     }
 
-    fn screen_line_ids(&self, screen: usize) -> impl Iterator<Item = ItemId> + '_ {
-        self.screen_lines[screen].iter().copied()
+    fn lines_near(&self, screen: usize, point: V2) -> impl Iterator<Item = ItemId> + '_ {
+        let lines = &self.screen_lines[screen];
+        self.line_grids[screen].near(point).map(move |index| lines[index as usize])
     }
 
     pub(super) fn get_bus(&self, screen: usize, point: V2) -> Option<ItemId> {
-        self.screen_line_ids(screen).find(|&id| {
+        self.lines_near(screen, point).find(|&id| {
             let item = &self.table.items[id];
             item.ty == ItemType::Bus && item.line_hit_test(point, 1)
         })
     }
 
     fn buses_and_wires_through(&self, screen: usize, point: V2) -> Vec<ItemId> {
-        self.screen_line_ids(screen)
+        self.lines_near(screen, point)
             .filter(|&id| {
                 let item = &self.table.items[id];
                 matches!(item.ty, ItemType::Wire | ItemType::Bus)
@@ -318,7 +331,7 @@ impl<'a> ConnectionGraph<'a> {
                     if item.is_label() {
                         let point = item.start;
                         let overlapping: Vec<ItemId> = self
-                            .screen_line_ids(screen_index)
+                            .lines_near(screen_index, point)
                             .filter(|&other| {
                                 let o = &self.table.items[other];
                                 matches!(o.ty, ItemType::Wire | ItemType::Bus | ItemType::Notes) && o.line_hit_test(point, -1)
@@ -414,6 +427,14 @@ impl<'a> ConnectionGraph<'a> {
         let mut by_pos = ends.clone();
         std_sort::sort_by(&mut by_pos, |a, b| if a.2.y != b.2.y { a.2.y < b.2.y } else { a.2.x < b.2.x });
         ends.sort_by_key(|&(ty, _, _)| ty);
+        let line_pairs: Vec<(Vec<&[(EndType, Option<ItemId>, V2)]>, SegmentGrid)> = [EndType::Bus, EndType::Wire]
+            .into_iter()
+            .map(|wanted| {
+                let pairs: Vec<&[(EndType, Option<ItemId>, V2)]> = ends.chunks(2).filter(|pair| pair[0].0 == wanted).collect();
+                let grid = SegmentGrid::new(pairs.iter().map(|pair| (pair[0].2, pair[1].2, 1)));
+                (pairs, grid)
+            })
+            .collect();
         for label in labels {
             let position = self.table.items[label].start;
             let mut pin_or_no_connect = false;
@@ -437,10 +458,10 @@ impl<'a> ConnectionGraph<'a> {
             if pin_or_no_connect {
                 continue;
             }
-            for wanted in [EndType::Bus, EndType::Wire] {
-                let segment = ends
-                    .chunks(2)
-                    .filter(|pair| pair[0].0 == wanted)
+            for (pairs, grid) in &line_pairs {
+                let segment = grid
+                    .near(position)
+                    .map(|index| pairs[index as usize])
                     .find(|pair| test_segment_hit(position, pair[0].2, pair[1].2, 1))
                     .and_then(|pair| pair[0].1);
                 if let Some(line) = segment {

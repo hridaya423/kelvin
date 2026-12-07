@@ -76,7 +76,6 @@ mod contrast_tests;
 #[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
-mod drop_later_tests;
 #[cfg(test)]
 mod page_settings_tests;
 #[cfg(all(test, windows))]
@@ -382,6 +381,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
 use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::threads::drop_later;
 use kelvin_engine::settings::common_settings::{CommonSettings, new_common_settings};
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
 use kelvin_engine::settings::footprint_editor_settings::{FootprintEditorSettings, new_footprint_editor_settings};
@@ -2912,27 +2912,6 @@ fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::A
             (None, carry)
         }
         (None, None) => (None, None),
-    }
-}
-
-fn drop_later<T: Send + 'static>(value: T) {
-    static WORKER: OnceLock<Option<std::sync::mpsc::Sender<Box<dyn Send>>>> = OnceLock::new();
-    let worker = WORKER.get_or_init(|| {
-        let (send, receive) = std::sync::mpsc::channel::<Box<dyn Send>>();
-        let started = std::thread::Builder::new().name("kelvin-drop".into()).spawn(move || {
-            for value in receive {
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(value)));
-            }
-        });
-        started.ok().map(|_| send)
-    });
-    match worker {
-        Some(send) => {
-            if let Err(std::sync::mpsc::SendError(value)) = send.send(Box::new(value)) {
-                drop(value);
-            }
-        }
-        None => drop(value),
     }
 }
 

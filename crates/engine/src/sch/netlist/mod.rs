@@ -30,6 +30,7 @@ use crate::geom::V2;
 use base::SymbolRef;
 
 use xml::{GNL_ALL, GNL_OPT_BOM, GNL_OPT_KICAD, XmlExporter};
+use xnode::Syntax;
 
 pub const EESCHEMA_TOOL: &str = "Eeschema 10.0.8";
 
@@ -73,7 +74,7 @@ pub fn export_python_bom(file: &Path) -> Result<String, String> {
 }
 
 pub fn python_bom(netlist: &mut Netlist) -> Result<String, String> {
-    Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_BOM).to_xml())
+    Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_BOM, Syntax::Xml).to_xml())
 }
 
 pub fn export_loaded(loaded: &LoadedSchematic, format: SchNetlistFormat) -> Result<String, String> {
@@ -147,8 +148,8 @@ impl<'a> Netlist<'a> {
 
     pub fn write(&self, format: SchNetlistFormat) -> Result<String, String> {
         match format {
-            SchNetlistFormat::KicadSexpr => Ok(XmlExporter::new(self).make_root(GNL_ALL | GNL_OPT_KICAD).to_sexpr()),
-            SchNetlistFormat::KicadXml => Ok(XmlExporter::new(self).make_root(GNL_ALL).to_xml()),
+            SchNetlistFormat::KicadSexpr => Ok(XmlExporter::new(self).make_root(GNL_ALL | GNL_OPT_KICAD, Syntax::Sexpr).to_sexpr()),
+            SchNetlistFormat::KicadXml => Ok(XmlExporter::new(self).make_root(GNL_ALL, Syntax::Xml).to_xml()),
             SchNetlistFormat::OrcadPcb2 => Ok(self.write_orcadpcb2()),
             SchNetlistFormat::Cadstar => Ok(self.write_cadstar()),
             SchNetlistFormat::Pads => Ok(self.write_pads()),

@@ -20,6 +20,7 @@ use crate::sch::eeschema_helpers::{loaded_from, same_file, LoadedSchematic};
 use crate::sch::hierarchy::{load_schematic, load_top_level_sheets, project_top_level_sheets, LoadError};
 use crate::sch::netlist::with_loaded;
 use crate::sch::netlist::xml::{XmlExporter, GNL_ALL, GNL_OPT_KICAD};
+use crate::sch::netlist::xnode::Syntax;
 use crate::sch::SchError;
 use crate::sexpr::{ParseError, ParseErrorKind};
 
@@ -294,7 +295,7 @@ pub fn refill_warning(max_iterations: usize) -> String {
 
 pub fn schematic_netlist(schematic: &Path) -> Result<Netlist, String> {
     let loaded = read_schematic_from_file(schematic).map_err(|error| error.to_string())?;
-    with_loaded(&loaded, |netlist| read_netlist(&XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD)).map_err(|error| error.0))
+    with_loaded(&loaded, |netlist| read_netlist(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD, Syntax::Sexpr)).map_err(|error| error.0))
 }
 
 fn read_schematic_from_file(file: &Path) -> Result<LoadedSchematic, LoadError> {

@@ -82,9 +82,10 @@ impl Engine {
         self.save_allowed()?;
         let mut later = LaterWrites::default();
         match self.write_modified(board_now, editor, &mut later) {
-            Ok(written) => Ok((written, (!later.writes.is_empty()).then_some(later))),
+            Ok(written) => Ok((written, (!later.is_empty()).then_some(later))),
             Err(error) => {
                 later.documents().into_iter().for_each(|doc| self.mark_unsaved(doc));
+                later.text_files().into_iter().for_each(|(kind, _)| self.mark_text_unsaved(kind));
                 Err(error)
             }
         }
@@ -127,7 +128,7 @@ impl Engine {
             written.extend(self.write_document(doc)?);
         }
         if board_saved {
-            written.extend(self.save_board_project()?);
+            written.extend(self.save_board_project_into(later_if(board_now, &mut *later))?);
         }
         if sheet_saved {
             written.extend(self.save_legacy_schematic_project()?);
@@ -142,8 +143,15 @@ impl Engine {
             self.drc_rules_modified = false;
             written.push(path);
         }
-        written.extend(self.save_project()?);
+        written.extend(self.save_project_into(later_if(board_now, later))?);
         Ok(written)
+    }
+
+    pub fn mark_text_unsaved(&mut self, kind: TextKind) {
+        match kind {
+            TextKind::Project => self.project_modified = true,
+            TextKind::Local => self.local_settings_moved = true,
+        }
     }
 
     pub fn use_empty_drawing_sheet(&mut self) {
@@ -175,6 +183,10 @@ impl Engine {
     }
 
     pub fn save_project(&mut self) -> Result<Option<PathBuf>, SaveError> {
+        self.save_project_into(None).map(|written| written.into_iter().next())
+    }
+
+    fn save_project_into(&mut self, mut later: Option<&mut LaterWrites>) -> Result<Vec<PathBuf>, SaveError> {
         self.save_allowed()?;
         if self.project_modified || self.empty_drawing_sheet_pending {
             self.backup_before_first_save()?;
@@ -198,13 +210,21 @@ impl Engine {
                 project.file.set("schematic.variants", schematic.variants.descriptions_json());
             }
             project.file.apply_defaults(self.design.board.is_some(), self.design.schematic.is_some());
-            crate::atomic_file::write(&project.path, project.file.write().as_bytes()).map_err(|error| SaveError { path: project.path.clone(), error })?;
+            let text = project.file.write();
+            match later.as_deref_mut() {
+                Some(later) => later.texts.push((TextKind::Project, project.path.clone(), text)),
+                None => crate::atomic_file::write(&project.path, text.as_bytes()).map_err(|error| SaveError { path: project.path.clone(), error })?,
+            }
             written = Some(project.path.clone());
             self.settings_moved = false;
         }
         self.project_modified = false;
-        Ok(written)
+        Ok(written.into_iter().collect())
     }
+}
+
+fn later_if(board_now: bool, later: &mut LaterWrites) -> Option<&mut LaterWrites> {
+    (!board_now).then_some(later)
 }
 
 enum LaterWrite {
@@ -212,9 +232,16 @@ enum LaterWrite {
     Screen(crate::pcb::shared::Shared<sch::screen::Screen>, sch::SaveContext),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextKind {
+    Project,
+    Local,
+}
+
 #[derive(Default)]
 pub struct LaterWrites {
     writes: Vec<(DocId, PathBuf, LaterWrite)>,
+    texts: Vec<(TextKind, PathBuf, String)>,
 }
 
 impl LaterWrites {
@@ -224,6 +251,26 @@ impl LaterWrites {
 
     pub fn files(&self) -> impl Iterator<Item = &std::path::Path> {
         self.writes.iter().map(|(_, path, _)| path.as_path())
+    }
+
+    pub fn text_files(&self) -> Vec<(TextKind, PathBuf)> {
+        self.texts.iter().map(|(kind, path, _)| (*kind, path.clone())).collect()
+    }
+
+    pub fn all_files(&self) -> impl Iterator<Item = &std::path::Path> {
+        self.files().chain(self.texts.iter().map(|(_, path, _)| path.as_path()))
+    }
+
+    pub fn drop_text(&mut self, path: &std::path::Path) {
+        self.texts.retain(|(_, kept, _)| kept != path);
+    }
+
+    pub(super) fn push_text(&mut self, kind: TextKind, path: PathBuf, text: String) {
+        self.texts.push((kind, path, text));
+    }
+
+    fn is_empty(&self) -> bool {
+        self.writes.is_empty() && self.texts.is_empty()
     }
 
     pub fn write(&self) -> Result<(), SaveError> {
@@ -238,6 +285,10 @@ impl LaterWrites {
             };
             note(path, &text);
             crate::atomic_file::write_text(path, &text).map_err(|error| SaveError { path: path.clone(), error })?;
+        }
+        for (_, path, text) in &self.texts {
+            note(path, text);
+            crate::atomic_file::write(path, text.as_bytes()).map_err(|error| SaveError { path: path.clone(), error })?;
         }
         Ok(())
     }

@@ -348,16 +348,16 @@ pub fn file_row(form: &Form, index: usize, t: &crate::theme::Theme) -> Option<El
     };
     let files = recent(form);
     let recents = (!files.is_empty()).then(|| {
-        row().gap(6.0).items_center().flex_wrap().child(text("Recent").font(ty::LABEL).color(c.ink_muted)).children(files.iter().enumerate().map(|(at, file)| recent_chip(at, file, c)))
+        row().gap(crate::theme::step::S1H).items_center().flex_wrap().child(text("Recent").font(ty::LABEL).color(c.ink_muted)).children(files.iter().enumerate().map(|(at, file)| recent_chip(at, file, c)))
     });
-    let body = col().gap(6.0).grow(1.0).min_w(0.0).child(input).children(status).children(recents).children(draft.browse.as_ref().map(|dir| browse_panel(form, dir, c)));
+    let body = col().gap(crate::theme::step::S1H).grow(1.0).min_w(0.0).child(input).children(status).children(recents).children(draft.browse.as_ref().map(|dir| browse_panel(form, dir, c)));
     if form.dialog.is_none() {
         let head = row()
-            .gap(6.0)
+            .gap(crate::theme::step::S1H)
             .items_center()
             .child(text(field.label.clone()).font(ty::LABEL_STRONG).color(c.ink))
             .children(field.def.required.then(|| text("required").font(ty::LABEL).color(c.ink_muted)));
-        return Some(col().key("field-file").gap(6.0).w_full().child(head).child(body));
+        return Some(col().key("field-file").gap(crate::theme::step::S1H).w_full().child(head).child(body));
     }
     let label = row().w(DIALOG_LABEL_W).h(FIELD_H).items_center().help(field.def.description).child(text(field.label.clone()).font(ty::LABEL).color(c.ink).w_full().wrap());
     Some(col().key("field-file").w_full().child(row().gap(12.0).items_start().child(label).child(body)))

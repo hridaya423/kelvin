@@ -15,7 +15,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use kelvin_engine::core::{VcsProject, vcs_call};
-use kelvin_engine::vcs::{ConnType, GitPreferences, Repository, repositories, repository_problem, save_repositories, conn_type, flags, git_enabled, git_preferences, integration_disabled, is_private_key_encrypted, set_git_preferences, set_integration_disabled};
+use kelvin_engine::vcs::{ConnType, GitPreferences, Repository, repositories, repository_problem, save_repositories, address_conn_type, flags, git_enabled, git_preferences, integration_disabled, is_private_key_encrypted, set_git_preferences, set_integration_disabled};
 use rune::TextEdit;
 use serde_json::{Value, json};
 
@@ -244,7 +244,7 @@ impl Vcs {
     }
 
     pub fn remote_connection(&self) -> usize {
-        self.remote_kind.unwrap_or_else(|| match conn_type(self.remote_url.text.trim()) {
+        self.remote_kind.unwrap_or_else(|| match address_conn_type(self.remote_url.text.trim()) {
             ConnType::Https => 0,
             ConnType::Ssh => 1,
             ConnType::Local => 2,
@@ -880,6 +880,7 @@ mod tests {
         v.remote_kind = Some(2);
         assert_eq!(v.remote_connection(), 2);
         assert_eq!(form("https://example.com/a", "", "").remote_connection(), 0);
+        assert_eq!(form("/home/ada/board.git", "", "").remote_connection(), 2);
         assert_eq!(form("D:/remotes/board", "", "").remote_connection(), 2);
     }
 

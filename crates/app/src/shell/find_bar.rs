@@ -1,8 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_find.cpp (DIALOG_FIND::search: Find Next and Find Previous over the hit list of the command `board.find`, the wrap, the status text and the selection of the hit) and of the Find part of eeschema/dialogs/dialog_sch_find.cpp as a bar over the canvas, so that the hit stays in view.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
-use kelvin_engine::core::Call;
+use kelvin_engine::core::{Call, Stamp};
 use kelvin_engine::kiid::Kiid;
 use rune::{Cursor, El, Key, TextEdit, edit_access, el, icon, row, text, text_input};
 use rune_kit::glyphs;
@@ -58,9 +59,29 @@ pub struct FindBar {
     pub replace: TextEdit,
     pub replacing: bool,
     pub recall: [Option<usize>; 2],
+    hits: Option<KeptHits>,
+    pending: Option<Pending>,
+}
+
+struct Pending {
+    signature: String,
+    board: (Stamp, usize, usize),
+    forward: bool,
+    results: std::sync::mpsc::Receiver<Vec<Value>>,
+}
+
+struct KeptHits {
+    signature: String,
+    board: (Stamp, usize, usize),
+    list: Rc<Vec<Value>>,
 }
 
 impl FindBar {
+    pub(in crate::shell) fn forget_results(&mut self) {
+        self.hits = None;
+        self.pending = None;
+    }
+
     pub fn text(&self) -> &str {
         &self.edit.text
     }
@@ -120,7 +141,7 @@ pub fn open(s: &mut State) {
     } else {
         preload(s).filter(|text| !text.is_empty()).unwrap_or_else(|| s.find.pcb.text.clone())
     };
-    s.find_bar = Some(Box::new(FindBar { edit: TextEdit::new(&text), options, more: false, status: Status::Idle, replace: TextEdit::new(&s.ui.eeschema.base.params.find_replace_replace_string), replacing: false, recall: [None; 2] }));
+    s.find_bar = Some(Box::new(FindBar { edit: TextEdit::new(&text), options, more: false, status: Status::Idle, replace: TextEdit::new(&s.ui.eeschema.base.params.find_replace_replace_string), replacing: false, recall: [None; 2], hits: None, pending: None }));
 }
 
 pub fn open_replacing(s: &mut State) {
@@ -189,11 +210,77 @@ pub fn search(s: &mut State, forward: bool) {
     let (args, wrap, find) = (bar.args(), bar.options.wrap, bar.text().to_owned());
     remember(&mut s.find.pcb.history, &find);
     let signature = args.to_string();
-    if let Err(error) = s.engine_apply(Call { command: "board.find".into(), args }) {
-        s.toast("Find", error, false);
-        return;
+    let hits = match kept_hits(s, &signature) {
+        Some(hits) => hits,
+        None if beside_the_frame(s) => return start_beside_the_frame(s, signature, args, forward),
+        None => {
+            if let Err(error) = s.engine_apply(Call { command: "board.find".into(), args }) {
+                s.toast("Find", error, false);
+                return;
+            }
+            let hits = Rc::new(s.last_output["hits"].as_array().cloned().unwrap_or_default());
+            keep(s, &signature, &hits);
+            hits
+        }
+    };
+    walk(s, &hits, signature, find, wrap, forward);
+}
+
+fn keep(s: &mut State, signature: &str, hits: &Rc<Vec<Value>>) {
+    if let (Some(board), Some(bar)) = (board_state(s), s.find_bar.as_mut()) {
+        bar.hits = Some(KeptHits { signature: signature.to_owned(), board, list: hits.clone() });
     }
-    let hits: Vec<Value> = s.last_output["hits"].as_array().cloned().unwrap_or_default();
+}
+
+fn beside_the_frame(s: &State) -> bool {
+    s.waker.is_some() && !rune::is_headless() && s.engine.is_some()
+}
+
+fn start_beside_the_frame(s: &mut State, signature: String, args: Value, forward: bool) {
+    let (Some(board), Some(engine)) = (board_state(s), s.engine.as_ref()) else { return };
+    let mut aside = engine.aside();
+    let (send, results) = std::sync::mpsc::channel();
+    let waker = s.waker.clone();
+    kelvin_engine::threads::run_on_thread_or_here("kelvin-find", move || {
+        let hits = aside.apply_batch(&[Call { command: "board.find".into(), args }]).ok().and_then(|applied| applied.output.first().and_then(|output| output["hits"].as_array().cloned())).unwrap_or_default();
+        let _ = send.send(hits);
+        if let Some(waker) = waker {
+            waker();
+        }
+    });
+    if let Some(bar) = s.find_bar.as_mut() {
+        bar.pending = Some(Pending { signature, board, forward, results });
+    }
+}
+
+pub fn poll(s: &mut State) -> bool {
+    if s.engine.is_none() {
+        return false;
+    }
+    let Some(pending) = s.find_bar.as_mut().and_then(|bar| bar.pending.as_ref()) else { return false };
+    let hits = match pending.results.try_recv() {
+        Ok(hits) => hits,
+        Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+            if let Some(bar) = s.find_bar.as_mut() {
+                bar.pending = None;
+            }
+            return false;
+        }
+    };
+    let Some(Pending { signature, board, forward, .. }) = s.find_bar.as_mut().and_then(|bar| bar.pending.take()) else { return false };
+    let Some(bar) = s.find_bar.as_ref() else { return false };
+    if bar.args().to_string() != signature || board_state(s) != Some(board) {
+        return false;
+    }
+    let (wrap, find) = (bar.options.wrap, bar.text().to_owned());
+    let hits = Rc::new(hits);
+    keep(s, &signature, &hits);
+    walk(s, &hits, signature, find, wrap, forward);
+    true
+}
+
+fn walk(s: &mut State, hits: &Rc<Vec<Value>>, signature: String, find: String, wrap: bool, forward: bool) {
     let remembered = s.find.pcb.hit.take().filter(|(kept, _)| *kept == signature).map(|(_, id)| id);
     let current = remembered.and_then(|id| hits.iter().position(|hit| hit["id"].as_str() == Some(id.as_str())));
     let target = match (forward, current) {
@@ -219,6 +306,17 @@ pub fn search(s: &mut State, forward: bool) {
     if let Some(bar) = s.find_bar.as_mut() {
         bar.status = status;
     }
+}
+
+fn board_state(s: &State) -> Option<(Stamp, usize, usize)> {
+    let engine = s.engine.as_ref()?;
+    let (_, board) = engine.design().board.as_ref()?;
+    Some((engine.stamp(), std::sync::Arc::as_ptr(board) as usize, board.markers.len()))
+}
+
+fn kept_hits(s: &State, signature: &str) -> Option<Rc<Vec<Value>>> {
+    let kept = s.find_bar.as_ref()?.hits.as_ref()?;
+    (kept.signature == signature && Some(&kept.board) == board_state(s).as_ref()).then(|| kept.list.clone())
 }
 
 fn remember(history: &mut Vec<String>, find: &str) {
@@ -383,8 +481,8 @@ pub fn view(s: &State) -> Option<El> {
     let failed = matches!(bar.status, Status::NotFound | Status::End);
     let head = row()
         .h(44.0)
-        .px(10.0)
-        .gap(6.0)
+        .px(crate::theme::step::S2H)
+        .gap(crate::theme::step::S1H)
         .items_center()
         .child(icon(&glyphs::SEARCH, 16.0).color(c.ink_muted))
         .child(input)
@@ -447,9 +545,9 @@ pub fn view(s: &State) -> Option<El> {
             chip("find-replace-references", "Replace in references", o.references, c, |o| o.references = !o.references),
         ];
         row().key("find-options")
-            .px(10.0)
-            .pb(10.0)
-            .gap(6.0)
+            .px(crate::theme::step::S2H)
+            .pb(crate::theme::step::S2H)
+            .gap(crate::theme::step::S1H)
             .flex_wrap()
             .items_center()
             .children(if sheet { Vec::new() } else { board.into() })
@@ -506,7 +604,7 @@ pub fn view(s: &State) -> Option<El> {
             .child(el().grow(1.0))
             .child(
                 row().key("find-key-hint")
-                    .gap(6.0)
+                    .gap(crate::theme::step::S1H)
                     .items_center()
                     .child(caps(c, &["Enter".into()]))
                     .child(text("next").font(ty::LABEL).color(c.ink_muted))
@@ -547,12 +645,12 @@ pub fn view(s: &State) -> Option<El> {
                 _ => false,
             });
         let button = |key: &'static str, label: &'static str| {
-            row().key(key).h(24.0).px(10.0).items_center().radius(radius::ROW).border(0.5, c.rule).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).focusable(true).role("button").label(label).child(text(label).font(ty::LABEL).color(c.ink))
+            row().key(key).h(24.0).px(crate::theme::step::S2H).items_center().radius(radius::ROW).border(0.5, c.rule).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).focusable(true).role("button").label(label).child(text(label).font(ty::LABEL).color(c.ink))
         };
         row().key("find-replace-row")
-            .px(10.0)
-            .pb(10.0)
-            .gap(6.0)
+            .px(crate::theme::step::S2H)
+            .pb(crate::theme::step::S2H)
+            .gap(crate::theme::step::S1H)
             .items_center()
             .child(icon(&glyphs::ARROW_RIGHT, 16.0).color(c.ink_muted))
             .child(input)

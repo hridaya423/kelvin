@@ -403,6 +403,7 @@ fn header(s: &State, pane: &SearchPane) -> El {
         .child(spacer())
         .child(
             icon_button(c, "search-pane-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+                .label("Hide Search")
                 .help("Hide Search")
                 .help_keys(s.keymap.caps(Action::ToggleSearch))
                 .on_press(|s: &mut State| s.run(Action::ToggleSearch)),

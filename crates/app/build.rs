@@ -2,6 +2,9 @@ use std::path::Path;
 use std::process::Command;
 
 fn main() {
+    drop_the_pdb_of_debug_builds();
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed=KELVIN_BUILD_GUARD");
     // Forced by Windows: the linker gives the main thread 1 MB of stack unless told otherwise,
     // and a debug build of the shell needs more; Linux and macOS give 8 MB.
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
@@ -18,5 +21,13 @@ fn refuse_under_the_disk_floor() {
     let run = Command::new("python").arg(&guard).arg("floor").output().expect("the build guard needs python on the path");
     if !run.status.success() {
         panic!("{}", String::from_utf8_lossy(&run.stdout));
+    }
+}
+
+fn drop_the_pdb_of_debug_builds() {
+    println!("cargo:rerun-if-env-changed=KELVIN_PDB");
+    let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    if msvc && std::env::var("PROFILE").as_deref() == Ok("debug") && std::env::var_os("KELVIN_PDB").is_none() {
+        println!("cargo:rustc-link-arg=/DEBUG:NONE");
     }
 }

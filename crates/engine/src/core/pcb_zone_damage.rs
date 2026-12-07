@@ -20,7 +20,7 @@ struct Damage {
     layers: Lset,
 }
 
-pub(super) const FILL_COMMANDS: &[&str] = &["zone.fill", "zone.fill_selected", "zone.fill_dirty", "zone.unfill"];
+pub(super) const FILL_COMMANDS: &[&str] = &["zone.fill", "zone.fill_selected", "zone.fill_dirty", "zone.unfill", "zone.merge_filled"];
 
 fn copper_reach(layers: Lset) -> Lset {
     if layers.contains(EDGE_CUTS) || layers.contains(MARGIN) { Lset::all_cu() } else { layers.copper_only() }

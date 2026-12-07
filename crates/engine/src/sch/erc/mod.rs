@@ -52,7 +52,9 @@ pub fn json_report_file(file: &Path, severities: i32, units: Units) -> Result<St
 }
 
 pub fn report_file(file: &Path, severities: i32, units: Units, json: bool, overrides: &BTreeMap<String, String>) -> Result<(String, usize), String> {
+    crate::trace::mark("erc: start");
     let mut loaded = crate::threads::DropLater::new(load_schematic(file).map_err(|error| error.to_string())?);
+    crate::trace::mark("erc: loaded");
     if let Some(project) = loaded.project.as_mut().filter(|_| !overrides.is_empty()) {
         let mut variables = project.text_variables();
         variables.extend(overrides.iter().map(|(name, value)| (name.clone(), value.clone())));
@@ -61,6 +63,7 @@ pub fn report_file(file: &Path, severities: i32, units: Units, json: bool, overr
     with_loaded(&loaded, |netlist| {
         let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
         let markers = run(netlist, &settings);
+        crate::trace::mark("erc: run");
         let (shown, _) = report::provider(netlist, &settings, &markers, severities);
         let text = if json {
             report::json_report(netlist, &settings, &markers, severities, units)
@@ -72,7 +75,9 @@ pub fn report_file(file: &Path, severities: i32, units: Units, json: bool, overr
 }
 
 pub fn run(netlist: &mut Netlist, settings: &ErcSettings) -> Vec<Marker> {
-    run_tests_and_exclusions(Erc::new(netlist, settings), None)
+    let erc = Erc::new(netlist, settings);
+    crate::trace::mark("erc: new");
+    run_tests_and_exclusions(erc, None)
 }
 
 pub fn run_dialog(netlist: &mut Netlist, settings: &ErcSettings, progress: Option<&ProgressReporter>, show_all_errors: bool) -> Vec<Marker> {
@@ -161,7 +166,10 @@ impl Erc<'_, '_> {
     }
 
     fn run_tests(&mut self, phase: &dyn Fn(&str) -> bool) -> Option<()> {
-        let advance = |message: &str| phase(message).then_some(());
+        let advance = |message: &str| {
+            crate::trace::mark(message);
+            phase(message).then_some(())
+        };
         let starts = |erc: &Self, codes: &[ErcCode], message: &str| -> Option<bool> {
             if !codes.iter().any(|&code| erc.enabled(code)) {
                 return Some(false);

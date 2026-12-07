@@ -103,6 +103,7 @@ pub struct Route {
     corner_mode: String,
     drag_footprints: Vec<Kiid>,
     drag_origin: V2,
+    shaded_at: V2,
     dynamic_ratsnest: super::inline_drag::Lines,
     pub(super) shades: Vec<Vec<V2>>,
     pending: Option<Value>,
@@ -803,7 +804,14 @@ fn refresh_shades(s: &mut State, cursor: V2) {
     let ratsnest = super::inline_drag::lines(s);
     let Some(Active::Route(r)) = &mut s.tools.active else { return };
     r.shades = shades;
+    r.shaded_at = cursor;
     r.dynamic_ratsnest = ratsnest;
+}
+
+pub(super) fn reshade(s: &mut State) {
+    let Some(Active::Route(r)) = &s.tools.active else { return };
+    let cursor = r.shaded_at;
+    refresh_shades(s, cursor);
 }
 
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {

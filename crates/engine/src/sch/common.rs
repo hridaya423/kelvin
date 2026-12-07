@@ -209,6 +209,9 @@ pub fn escape_no_space(text: &str) -> String {
 }
 
 pub fn unescape_string(source: &str) -> String {
+    if !source.contains('{') {
+        return source.to_string();
+    }
     let chars: Vec<char> = source.chars().collect();
     if chars.len() <= 2 {
         return source.to_string();
@@ -298,7 +301,13 @@ impl KiidPath {
     }
 
     pub fn as_string(&self) -> String {
-        self.0.iter().map(|step| format!("/{step}")).collect()
+        use std::fmt::Write;
+        let mut out = String::with_capacity(self.0.len() * 37);
+        for step in &self.0 {
+            out.push('/');
+            let _ = write!(out, "{step}");
+        }
+        out
     }
 
     pub fn make_relative_to(&self, base: &KiidPath) -> KiidPath {

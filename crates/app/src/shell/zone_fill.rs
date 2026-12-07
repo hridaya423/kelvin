@@ -78,6 +78,7 @@ impl State {
     pub(in crate::shell) fn keep_filled_zones(&mut self, filled: Board, revision: u64, seconds: f64) {
         let handed = self.engine.as_mut().is_some_and(|engine| engine.hand_over_filled_board(filled, revision));
         if handed {
+            self.defer_refresh = true;
             self.engine_call(Call { command: "zone.merge_filled".into(), args: json!({}) });
         } else {
             self.toast("Fill all zones", format!("The board changed during the {seconds:.1} s of the fill, so the new fills were not kept. Fill again."), false);

@@ -122,12 +122,6 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     clock.on_the_frame("schematic hover: the first move after an edit (every move before)", || sheets.dangling(schematic, revision + 1_000_000));
     clock.on_the_frame("schematic hover: every later move", || sheets.dangling(schematic, revision + 1_000_000));
 
-    clock.on_the_frame("history: entries of the bar for one frame", || history::view(&s).is_some());
-    clock.on_the_frame("history: scrub back one entry", || s.scrub_to(0));
-
-    clock.on_the_frame("libraries: start loading the footprint libraries", || library_load::start(&mut s, library_load::Then::Chooser));
-    s.finish_library_load();
-
     clock.on_the_frame("zone fill: the key B (the fill runs beside the frame)", || s.fill_all_zones());
     let filling = Instant::now();
     loop {
@@ -142,7 +136,31 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
         assert!(filling.elapsed().as_secs() < 1800, "the fill did not end");
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
+    let mut worst = 0.0_f64;
+    let merging = Instant::now();
+    while s.engine.is_none() {
+        let call = Instant::now();
+        s.hand_shown_board_over();
+        worst = worst.max(call.elapsed().as_secs_f64() * 1000.0);
+        if s.engine_running() {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            continue;
+        }
+        let call = Instant::now();
+        s.take_engine_back();
+        worst = worst.max(call.elapsed().as_secs_f64() * 1000.0);
+        assert!(merging.elapsed().as_secs() < 900, "the fills were not applied");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    eprintln!("FRAME-BLOCK zone fill: the frames while the engine merges the fills (worst): {worst:.3} ms (the merge took {:.1} s)", merging.elapsed().as_secs_f64());
+    clock.rows.push(("zone fill: the frames while the engine merges the fills".to_owned(), worst));
     clock.on_the_frame("zone fill: the frame that applies the fills", || s.finish_edit());
+
+    clock.on_the_frame("history: entries of the bar for one frame", || history::view(&s).is_some());
+    clock.on_the_frame("history: scrub back one entry", || s.scrub_to(0));
+
+    clock.on_the_frame("libraries: start loading the footprint libraries", || library_load::start(&mut s, library_load::Then::Chooser));
+    s.finish_library_load();
 
     let over = clock.over_budget();
     assert!(over.is_empty(), "frames held for more than {BUDGET_MS} ms:\n{}", over.join("\n"));

@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rayon::prelude::*;
@@ -138,11 +139,31 @@ pub fn decode(payload: &[u8], ring_counts: &[usize]) -> Result<Vec<Option<Vec<Tr
     blocks.par_iter().zip(ring_counts).map(|(block, &rings)| if block.is_empty() { Ok(None) } else { decode_fill(block, rings).map(Some) }).collect()
 }
 
+static HITS: AtomicUsize = AtomicUsize::new(0);
+static MISSES: AtomicUsize = AtomicUsize::new(0);
+static WRITES: AtomicUsize = AtomicUsize::new(0);
+
+pub fn counters() -> (usize, usize, usize) {
+    (HITS.load(Ordering::Relaxed), MISSES.load(Ordering::Relaxed), WRITES.load(Ordering::Relaxed))
+}
+
 pub fn load(cache: &Cache, key: &Key, ring_counts: &[usize]) -> Result<Vec<Option<Vec<TriangulatedPolygon>>>, CacheError> {
-    let entry = cache.get(Kind::ZoneTriangulation, key)?;
-    decode(entry.payload(), ring_counts).inspect_err(|_| {
-        cache.remove(Kind::ZoneTriangulation, key);
-    })
+    let loaded = cache.get(Kind::ZoneTriangulation, key).and_then(|entry| {
+        decode(entry.payload(), ring_counts).inspect_err(|_| {
+            cache.remove(Kind::ZoneTriangulation, key);
+        })
+    });
+    match &loaded {
+        Ok(_) => HITS.fetch_add(1, Ordering::Relaxed),
+        Err(_) => MISSES.fetch_add(1, Ordering::Relaxed),
+    };
+    loaded
+}
+
+fn write(pending: Pending) {
+    pending.cache.put(Kind::ZoneTriangulation, &pending.key, &encode(&pending.fills));
+    WRITES.fetch_add(1, Ordering::Relaxed);
+    pending.cache.sweep(super::BOUND_BYTES);
 }
 
 struct Pending {
@@ -154,15 +175,17 @@ struct Pending {
 static PENDING: Mutex<Vec<Pending>> = Mutex::new(Vec::new());
 
 pub fn defer(cache: Cache, key: Key, fills: Vec<Option<Arc<ShapePolySet>>>) {
-    PENDING.lock().expect("no thread panics while it holds the pending writes").push(Pending { cache, key, fills });
+    let pending = Pending { cache, key, fills };
+    if std::env::var_os("KELVIN_CACHE_WRITE_NOW").is_some_and(|value| value == "1") {
+        write(pending);
+    } else {
+        PENDING.lock().expect("no thread panics while it holds the pending writes").push(pending);
+    }
 }
 
 pub fn write_pending() {
     let pending = std::mem::take(&mut *PENDING.lock().expect("no thread panics while it holds the pending writes"));
-    for write in pending {
-        write.cache.put(Kind::ZoneTriangulation, &write.key, &encode(&write.fills));
-        write.cache.sweep(super::BOUND_BYTES);
-    }
+    pending.into_iter().for_each(write);
 }
 
 #[cfg(test)]

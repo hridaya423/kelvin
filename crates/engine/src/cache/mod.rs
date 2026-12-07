@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::SystemTime;
 
-pub use ktri::write_pending;
+pub use ktri::{counters, write_pending};
 pub use sweep::BOUND_BYTES;
 
 const MAGIC: &[u8; 8] = b"KLVNCCH1";

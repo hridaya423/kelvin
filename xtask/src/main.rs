@@ -132,6 +132,10 @@ fn main() -> ExitCode {
     keep_kicad_cli_out_of_the_user_settings();
     let code = run();
     eprintln!("{}", oracle_run::child_process_line());
+    let (hits, misses, writes) = kelvin_engine::cache::counters();
+    if hits + misses + writes > 0 {
+        eprintln!("cache: {hits} hits, {misses} misses, {writes} writes");
+    }
     for path in PRIVATE_WORK.lock().expect("the work list is not poisoned").drain(..) {
         let _ = fs::remove_dir_all(path);
     }

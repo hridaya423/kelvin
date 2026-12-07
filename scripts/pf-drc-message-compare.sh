@@ -9,6 +9,7 @@ set -u
 ref=$1; cand=$2; scratch=$3; boards=$4; shift 4
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$scratch"
+rm -f "$scratch/manifest.txt"
 export KELVIN_REF=${KELVIN_REF:-D:/kelvin/ref} KELVIN_OFFLINE=1
 declare -A RULES
 RULES[none]=""
@@ -47,6 +48,13 @@ run_one() {
   for f in "$out"/ref-*.cut; do
     n=$(basename "$f" | sed 's/^ref-//')
     if [ ! -s "$f" ] && [ ! -s "$out/cand-$n" ]; then echo "FAILED  $label $n (both empty)"; failed=$((failed+1)); continue; fi
+    case $n in
+      check.cut) wanted='"check":"drc"' ;;
+      json*) wanted='"violations"' ;;
+      *) wanted='Found [0-9]* DRC violations' ;;
+    esac
+    if ! grep -q "$wanted" "$f"; then echo "FAILED  $label $n (not a DRC result): $(head -c 200 "$f")"; failed=$((failed+1)); continue; fi
+    echo "$label $n $(wc -c < "$f") $(cksum < "$f" | cut -d' ' -f1)" >> "$scratch/manifest.txt"
     if cmp -s "$f" "$out/cand-$n"; then same=$((same+1)); else differ=$((differ+1)); mkdir -p "$scratch/diffs"; cp "$f" "$scratch/diffs/${label//\//_}-$n.ref"; cp "$out/cand-$n" "$scratch/diffs/${label//\//_}-$n.cand"; echo "DIFFERS $label $n ($(wc -c < "$f") vs $(wc -c < "$out/cand-$n") bytes)"; diff "$f" "$out/cand-$n" | head -6; fi
   done
 }

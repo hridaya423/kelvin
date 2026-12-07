@@ -214,7 +214,7 @@ impl Runner<'_> {
                 fill_input_file(other, &self.project);
                 let rewrites_boards = match other {
                     Job::PcbDrc(drc) => drc.save_board,
-                    other => matches!(other, Job::PcbUpgrade(_) | Job::PcbImport(_) | Job::FpUpgrade(_) | Job::SymUpgrade(_) | Job::SchUpgrade(_)),
+                    _ => matches!(other, Job::PcbUpgrade(_) | Job::PcbImport(_) | Job::FpUpgrade(_) | Job::SymUpgrade(_) | Job::SchUpgrade(_)),
                 };
                 if rewrites_boards {
                     self.board_cache.forget_all();

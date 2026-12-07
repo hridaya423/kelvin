@@ -17,9 +17,9 @@ impl Default for RefDesTracker {
     }
 }
 
-pub fn units_available(target: &Reference, users: &[&Reference], required: &[i32]) -> bool {
+pub fn units_available(target: &Reference, users: &[usize], list: &[Reference], required: &[i32]) -> bool {
     !required.iter().any(|&unit| {
-        users.iter().any(|reference| reference.compare_lib_name(target) != 0 || reference.compare_value(target) != 0 || reference.unit == unit)
+        users.iter().map(|&user| &list[user]).any(|reference| reference.compare_lib_name(target) != 0 || reference.compare_value(target) != 0 || reference.unit == unit)
     })
 }
 
@@ -120,7 +120,7 @@ impl RefDesTracker {
         self.all_ref_des.clear();
     }
 
-    pub fn next_ref_des_for_units(&mut self, target: &Reference, by_number: &BTreeMap<i32, Vec<&Reference>>, required_units: &[i32], min_value: i32) -> i32 {
+    pub fn next_ref_des_for_units(&mut self, target: &Reference, by_number: &BTreeMap<i32, Vec<usize>>, list: &[Reference], required_units: &[i32], min_value: i32) -> i32 {
         let required: Vec<i32> = required_units.iter().copied().filter(|&unit| unit >= 0).collect();
         let mut candidate = min_value;
         loop {
@@ -133,7 +133,7 @@ impl RefDesTracker {
                         return candidate;
                     }
                 }
-                Some(users) if !required.is_empty() && units_available(target, users, &required) => return candidate,
+                Some(users) if !required.is_empty() && units_available(target, users, list, &required) => return candidate,
                 Some(_) => {}
             }
             candidate += 1;

@@ -53,7 +53,10 @@ pub fn run_boards(work: &Path) -> ExitCode {
             argv.extend(["-o".to_owned(), target, input.to_string_lossy().into_owned()]);
             let outcome = kelvin_ax::cli::execute(&argv);
             kelvin_engine::cache::finish_writes();
-            fs::write(out.join(format!("{}.exit", command.last().expect("a command"))), format!("{}\n", outcome.code)).expect("write the exit code");
+            if outcome.code != 0 {
+                eprintln!("cache-compare: {argv:?} ended with code {}", outcome.code);
+                return ExitCode::FAILURE;
+            }
         }
         let text = fs::read_to_string(&input).expect("read the board");
         let parsed = kelvin_engine::pcb::parse_board(&text).expect("the board parses");

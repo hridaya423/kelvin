@@ -63,6 +63,8 @@ Gate counts on the starting commit (`gates-base`, PC): `roundtrip` 768 byte-iden
 | `canonical_name` allocation per field in the undefined netclass check | refuted: no gain (15.8 ms before, 17.3 ms after) | reverted | |
 | connection clone copies every string through a temporary (the "bus member clone cascade" of the finish stage) | confirmed, partly | finish vme-wren 43.9 to 35.5 ms, graph 104.8 to 97.4 ms; jetson finish 21.4 to 18.5 ms; netlist and ERC equal to base in all 386 corpus cases | this commit |
 | every connection object owns copies of its net's strings (138,177 connections and 557,736 strings on vme-wren, about 70 MB of a 198 MB footprint) | confirmed: the nine strings are shared `Arc<str>` | peak footprint vme-wren erc 184.3 to 162.7 MB, netlist 273.9 to 245.3 MB (best of 3, Mac); finish stage 43.5/46.8 to 35.2/34.3 ms, graph 125/131 to 117/112 ms; jetson and video footprint unchanged within noise; outputs equal to base on 193 corpus roots | this commit |
+| sim migration skip test builds every field's display name twelve times per symbol | confirmed (the first version of the skip was itself the cost) | load fix-up vme-wren 22.5 to 2.6 ms, jetson 9.1 to 1.2 ms (Mac) | `6fcb5a11d` |
+| ERC checks in parallel | refuted by reading: every marker is inserted into the screen's R-tree, which later checks walk, so a check's item order depends on all markers before it (KiCad does the same) | no code | |
 | `LibSymbol` sharing between screens (wave 2) | too small | one extra copy of every screen's `lib_symbols` costs 13 MB of a 260 MB peak on vme-wren, 1 MB on video; sharing duplicates saves about 7 MB (3 %), against a type change at 222 use sites. Not done. | |
 
 ## Determinism of saved net names (orchestrator order, 2026-12-07)
@@ -155,7 +157,35 @@ Pixels (Mac, `sch_snap --nets --intersheet-refs`, 1200x850, base `40bf0f290` aga
 
 Netlist (`kicadxml`) and ERC (JSON), 193 corpus roots, head `d35040d02` against base: 386 of 386 equal (generated uuids renamed).
 
-PC gates of `1d422b989` against `gates-base`: see below when the run ends.
+PC gates (2026-12-07). `d8b3a1471` is the merged head with `v02`; `6fcb5a11d` is the last code commit. Corpus note: between 17:12 and 17:50 the old untracked entries `demos/interf_u/probe/` and `demos/pic_programmer/Blocks.kicad_blocks/` left the PC reference, so one schematic fewer is counted after that (the base binary gives 767/349/3 and 689/0/0/2 on the same day, proven by `gates-base-today`).
+
+| gate | base `40bf0f290` | `1d422b989` | `d8b3a1471` | `6fcb5a11d` |
+| --- | --- | --- | --- | --- |
+| roundtrip (identical / legacy / failed) | 768/349/3 | 768/349/3 | 767/349/3 | |
+| sch-roundtrip (identical / different / error / newer) | 690/0/0/2 | 690/0/0/2 | 689/0/0/2 | 689/0/0/2 |
+| erc-compare (equal / pointer order / different / known) | 361/61/0/1 | 361/61/0/1 | 361/61/0/1 | 360/61/0/1 |
+| oracle erc (stored / refused / failed) | 423/2/0 | 423/2/0 | | |
+| netlist-compare, kicadsexpr (equal / different) | 240/0 | 240/0 | 240/0 | 239/0 |
+| netlist-compare, spice | 236/0 | 236/0 | 236/0 | 235/0 |
+| plot-compare svg | 433 equal | 433 equal | 433 equal | |
+| cli-jobs-compare "sch erc" (equal / order only / different, of 78) | 61/2/15 | 76/2/0 | 76/2/0 | |
+| cli-jobs-compare "sch export" (equal / different, of 351) | 291/60 | 351/0 | 351/0 | |
+| comments | 0 forbidden | 0 forbidden | 0 forbidden | 0 forbidden |
+
+The 15 and 60 differences of the base run in the CLI job gates are not explained by this lane's code (the base ran while other lanes shared the folder); later runs have 0.
+
+Mac: `cargo test -p kelvin-engine --lib -- sim:: sch::` 263 passed, 0 failed. `cargo check -p kelvin-app` passed on the PC at `1d422b989`.
+
+PC A/B, base against `6fcb5a11d`, 9 alternating rounds, 2 to 4 rustc processes on the machine (best wall seconds / peak MB):
+
+| board | erc | netlist | bom | pdf | svg |
+| --- | --- | --- | --- | --- | --- |
+| vme-wren | 0.630 / 198 to 0.432 / 179 | 0.632 / 276 to 0.536 / 262 | 0.740 / 199 to 0.636 / 180 | 0.904 / 198 to 0.776 / 180 | 0.786 to 0.714 (re-run; 1.122 to 0.975) |
+| jetson | 0.295 to 0.262 | 0.295 to 0.266 | 0.305 to 0.276 | 0.721 to 0.668 | 0.613 to 0.564 |
+| video | 0.105 to 0.099 | 0.101 to 0.098 | 0.077 to 0.073 | 0.146 to 0.134 | 0.140 to 0.141 |
+| complex_hierarchy | 0.035 to 0.034 | 0.034 to 0.031 | 0.073 to 0.071 | 0.061 to 0.059 | 0.056 to 0.055 |
+
+Outputs of the five jobs on five projects, base against `6fcb5a11d`: 121 files equal, 0 different.
 
 ## For another lane
 

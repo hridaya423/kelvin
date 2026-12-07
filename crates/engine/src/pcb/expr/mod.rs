@@ -78,7 +78,7 @@ pub struct ExprBoard<'a> {
     pub net_classes: Vec<Arc<NetClass>>,
     pub component_classes: Vec<Arc<ComponentClass>>,
     pub layer_choices: Arc<LayerChoices>,
-    pub courtyards: Vec<Courtyard>,
+    pub courtyards: Vec<Arc<Courtyard>>,
     pub(crate) pad_shapes: Vec<Vec<OnceLock<PadShapes>>>,
     pub(crate) zone_outlines: sharded::OnceMap<ItemId, Arc<ShapePolySet>>,
     pub(crate) deflated_outlines: sharded::OnceMap<ItemId, Arc<ShapePolySet>>,
@@ -113,7 +113,7 @@ pub struct ExprState {
     net_classes: Vec<Arc<NetClass>>,
     component_classes: Vec<Arc<ComponentClass>>,
     layer_choices: Arc<LayerChoices>,
-    courtyards: Vec<Courtyard>,
+    courtyards: Vec<Arc<Courtyard>>,
     pad_shapes: Vec<Vec<OnceLock<PadShapes>>>,
     zone_outlines: sharded::OnceMap<ItemId, Arc<ShapePolySet>>,
     deflated_outlines: sharded::OnceMap<ItemId, Arc<ShapePolySet>>,
@@ -134,7 +134,12 @@ impl<'a> ExprBoard<'a> {
         net_settings: &'a NetSettings,
         connectivity: &'a ConnectivityData,
     ) -> ExprBoard<'a> {
-        let courtyards = board.footprints.par_iter().map(|fp| Courtyard::build(fp, design.max_error)).collect();
+        let courtyards = board.footprints.par_iter().map(|fp| Arc::new(Courtyard::build(fp, design.max_error))).collect();
+        ExprBoard::with_courtyards(board, design, net_settings, connectivity, courtyards)
+    }
+
+    pub fn carrying_courtyards(board: &'a Board, design: &'a BoardDesignSettings, net_settings: &'a NetSettings, connectivity: &'a ConnectivityData, carried: &[Option<Arc<Courtyard>>]) -> ExprBoard<'a> {
+        let courtyards = board.footprints.par_iter().enumerate().map(|(index, fp)| carried.get(index).cloned().flatten().unwrap_or_else(|| Arc::new(Courtyard::build(fp, design.max_error)))).collect();
         ExprBoard::with_courtyards(board, design, net_settings, connectivity, courtyards)
     }
 
@@ -143,7 +148,7 @@ impl<'a> ExprBoard<'a> {
         design: &'a BoardDesignSettings,
         net_settings: &'a NetSettings,
         connectivity: &'a ConnectivityData,
-        courtyards: Vec<Courtyard>,
+        courtyards: Vec<Arc<Courtyard>>,
     ) -> ExprBoard<'a> {
         let net_classes = net_settings.synchronize(&board.nets).into_iter().map(Arc::new).collect();
         ExprBoard {
@@ -239,7 +244,7 @@ impl<'a> ExprBoard<'a> {
 
     pub fn footprint_changed(&mut self, index: usize, courtyard: Courtyard) {
         let in_footprint = |item: &ItemId| item.parent_footprint() == Some(index);
-        self.courtyards[index] = courtyard;
+        self.courtyards[index] = Arc::new(courtyard);
         self.pad_shapes[index] = self.board.footprints[index].pads.iter().map(|_| OnceLock::new()).collect();
         self.net_ties[index] = OnceLock::new();
         self.courtyard_index = OnceLock::new();

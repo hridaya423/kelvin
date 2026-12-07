@@ -393,7 +393,7 @@ pub(crate) fn expr_board<'a>(board: &'a Board, rules: &'a FillRules, connectivit
 }
 
 struct RuleParts {
-    courtyards: Vec<Courtyard>,
+    courtyards: Vec<Arc<Courtyard>>,
     component_classes: Vec<Arc<ComponentClass>>,
 }
 

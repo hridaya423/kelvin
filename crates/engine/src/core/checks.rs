@@ -17,6 +17,7 @@ use crate::pcb::board::Board;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::cache::{MaxClearances, RunCaches};
+use crate::pcb::drc::geometry::Courtyard;
 use crate::pcb::expr::ExprBoard;
 use crate::pcb::drc::code::DrcCode;
 use crate::kiid::Kiid;
@@ -354,7 +355,16 @@ pub struct Narrowing {
     pub tracks: Option<Arc<HashSet<Kiid>>>,
     pub nets: Option<Arc<HashSet<i32>>>,
     pub items: Option<Arc<HashSet<Kiid>>>,
+    pub courtyards: Vec<Option<Arc<Courtyard>>>,
     pub hidden_zones: Vec<bool>,
+}
+
+pub struct Ran<T> {
+    pub result: T,
+    pub board: Board,
+    pub connectivity: ConnectivityData,
+    pub silk: Option<Arc<SilkHits>>,
+    pub courtyards: Vec<Arc<Courtyard>>,
 }
 
 #[derive(Default)]
@@ -422,7 +432,7 @@ impl ScopedDrc {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], carried: Option<ConnectivityData>, silk: Option<SilkCarry>, board_max_clearances: Option<MaxClearances>, narrow: impl FnOnce(&Board, &BoardDesignSettings) -> Narrowing, examine: impl FnOnce(&ExprBoard, &DrcEngine) -> Examining, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board, ConnectivityData, Option<Arc<SilkHits>>) {
+    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], carried: Option<ConnectivityData>, silk: Option<SilkCarry>, board_max_clearances: Option<MaxClearances>, narrow: impl FnOnce(&Board, &BoardDesignSettings) -> Narrowing, examine: impl FnOnce(&ExprBoard, &DrcEngine) -> Examining, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> Ran<T> {
         let loading = phase("run: load and connectivity");
         let mut drc = DrcBoard::with_loaded_settings(&self.path, board, self.project.clone(), self.settings.clone(), !whole, carried);
         drop(loading);
@@ -441,7 +451,7 @@ impl ScopedDrc {
         }
         let result = {
             let building = phase("run: expr board and rules");
-            let mut expr = drc.expr_board();
+            let mut expr = drc.expr_board_carrying(&narrowing.courtyards);
             expr.hide_zones(narrowing.hidden_zones);
             let ruling = phase("run: rules");
             let (mut checker, _) = DrcEngine::with_rules_text(&expr, self.rules.as_deref(), &self.rules_file);
@@ -477,9 +487,9 @@ impl ScopedDrc {
             context.prime(&violations);
             drop(reporting);
             let _collecting = phase("run: collect");
-            (use_run(&context, &checker, &violations), checker.take_silk_hits())
+            (use_run(&context, &checker, &violations), checker.take_silk_hits(), expr.courtyards.clone())
         };
-        (result.0, drc.board, drc.connectivity, result.1)
+        Ran { result: result.0, board: drc.board, connectivity: drc.connectivity, silk: result.1, courtyards: result.2 }
     }
 }
 

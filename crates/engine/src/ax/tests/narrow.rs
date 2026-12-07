@@ -175,6 +175,7 @@ struct Tally {
     tracks_narrowed: usize,
     zones_hidden: usize,
     maintained: usize,
+    courtyards_shared: usize,
     kinds: BTreeMap<&'static str, usize>,
 }
 
@@ -241,6 +242,8 @@ fn walk(path: PathBuf, edits: usize, seed: u64, tally: &mut Tally) {
         let (got, wanted) = (compared(&updated), compared(&full));
         let only_updated: Vec<_> = got.iter().filter(|marker| !wanted.contains(marker)).collect();
         let only_full: Vec<_> = wanted.iter().filter(|marker| !got.contains(marker)).collect();
+        assert!(updated.courtyards_drawn() == full.courtyards_drawn(), "{about}, seed {seed}, edit {applied} ({kind}): the courtyards of the update differ from a fresh build");
+        tally.courtyards_shared += updated.courtyards_shared_with(&base);
         assert!(got == wanted, "{about}, seed {seed}, edit {applied} ({kind}): only in the update {only_updated:#?}; only in the full run {only_full:#?}; {} and {} markers", got.len(), wanted.len());
         match updated.dirty() {
             Some(0) => {}
@@ -277,7 +280,7 @@ fn a_chain_of_edits_gives_the_scene_that_a_full_run_gives() {
 fn a_chain_of_edits_with_every_check_reporting_gives_the_scene_that_a_full_run_gives() {
     let mut tally = Tally::default();
     walk(reporting(copied("pic_programmer", "pic_programmer"), &DrcCode::ALL), 40, 0x2545_f491_4f6c_dd1d, &mut tally);
-    assert!(tally.maintained > 0, "{tally:?}");
+    assert!(tally.maintained > 0 && tally.courtyards_shared > 0, "{tally:?}");
 }
 
 const WALK_RULES: &str = "(version 1)\n\

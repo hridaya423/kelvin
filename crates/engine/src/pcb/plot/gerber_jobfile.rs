@@ -11,7 +11,7 @@ use crate::plot::gerber_metadata::gbr_make_project_guid_from_string;
 use crate::pcb::export::{BoardFile, DateTime, BUILD_VERSION};
 use crate::pcb::layer::*;
 use crate::pcb::component_class::{combined_component_classes, ComponentClassSettings};
-use crate::pcb::connectivity::ConnectivityData;
+use super::layers::PlotConnectivity;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::engine::DrcEngine;
 use crate::pcb::expr::item::ItemId;
@@ -32,13 +32,13 @@ pub struct GerberJobfileWriter<'a> {
     board: &'a Board,
     file: &'a BoardFile,
     project: Option<&'a ProjectFile>,
-    connectivity: &'a ConnectivityData,
+    connectivity: PlotConnectivity<'a>,
     gerber_file_list: Vec<String>,
     layer_id: Vec<PcbLayerId>,
 }
 
 impl<'a> GerberJobfileWriter<'a> {
-    pub fn new(board: &'a Board, file: &'a BoardFile, project: Option<&'a ProjectFile>, connectivity: &'a ConnectivityData) -> GerberJobfileWriter<'a> {
+    pub fn new(board: &'a Board, file: &'a BoardFile, project: Option<&'a ProjectFile>, connectivity: PlotConnectivity<'a>) -> GerberJobfileWriter<'a> {
         GerberJobfileWriter { board, file, project, connectivity, gerber_file_list: Vec::new(), layer_id: Vec::new() }
     }
 
@@ -185,7 +185,7 @@ impl<'a> GerberJobfileWriter<'a> {
         let (default_clearance, class_clearances) = class_clearances(self.project);
         let design = BoardDesignSettings::load(self.project, board);
         let net_settings = NetSettings::load(self.project, &board.legacy);
-        let mut expr = ExprBoard::new(board, &design, &net_settings, self.connectivity);
+        let mut expr = ExprBoard::new(board, &design, &net_settings, self.connectivity.built());
         let component_classes = combined_component_classes(&expr, &ComponentClassSettings::load(self.project));
         expr.set_component_classes(component_classes);
         let rules_file = self.file.path.with_extension("kicad_dru");

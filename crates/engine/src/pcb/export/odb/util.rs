@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/odbpp/odb_util.cpp.
 
 use crate::geom::V2;
+use crate::plot::fmt::write_fixed;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Units {
@@ -28,9 +29,25 @@ impl Units {
         self.double2string(self.scale * value)
     }
 
-    pub fn add_xy(&self, point: V2) -> (String, String) {
-        (self.double2string(self.scale * point.x as f64), self.double2string(-self.scale * point.y as f64))
+    pub fn write_double(&self, out: &mut String, value: f64) {
+        let value = if value == 0.0 { 0.0 } else { value };
+        let start = out.len();
+        write_fixed(out, value, self.sigfig);
+        while out[start..].ends_with("00") {
+            out.pop();
+        }
     }
+
+    pub fn write_data(&self, out: &mut String, value: f64) {
+        self.write_double(out, self.scale * value);
+    }
+
+    pub fn write_xy(&self, out: &mut String, point: V2) {
+        self.write_double(out, self.scale * point.x as f64);
+        out.push(' ');
+        self.write_double(out, -self.scale * point.y as f64);
+    }
+
 }
 
 pub fn gen_legal_net_name(text: &str) -> String {

@@ -172,6 +172,8 @@ impl Autosave {
         self.files_at_open = as_opened.files.into();
         self.settings = as_opened.settings;
         self.reading = None;
+        self.done_at_revision = None;
+        self.due = None;
     }
 
     pub fn writer(&mut self) -> &mut Worker {
@@ -516,7 +518,7 @@ impl State {
             return;
         }
         let baseline = commits.then(|| self.autosave.unmarked.take()).flatten();
-        let unsaved = (commits && !engine.modified().is_empty() && !engine.drafting()).then(|| snapshot(engine));
+        let unsaved = ((commits || !newer.is_empty()) && !engine.modified().is_empty() && !engine.drafting()).then(|| snapshot(engine));
         let files_at_open = self.autosave.files_at_open.clone();
         let saved = saved.to_vec();
         let work = move || {
@@ -528,7 +530,7 @@ impl State {
                 HistoryManager::new(LocalHistory::with_config(&dir, config.clone())).remove_autosave_files_of(&forget);
             }
             if !commits {
-                return true;
+                return unsaved.is_none_or(|unsaved| write(unsaved, &config, None, &files_at_open));
             }
             let not_written: Vec<PathBuf> = sources.iter().filter(|source| !saved.contains(source)).cloned().collect();
             let mut history_files = sources;
@@ -1538,7 +1540,8 @@ mod tests {
         s.finish_autosave_for_test();
         s.finish_saving();
         s.finish_autosave_for_test();
-        let file = std::fs::read_dir(&directory).unwrap().filter_map(Result::ok).any(|e| e.file_name().to_string_lossy().starts_with("_autosave-pic_programmer.kicad_sch"));
+        let saved = std::fs::metadata(directory.join(SCHEMATIC)).unwrap().modified().unwrap();
+        let file = std::fs::read_dir(&directory).unwrap().filter_map(Result::ok).any(|e| e.file_name().to_string_lossy().starts_with("_autosave-pic_programmer.kicad_sch") && e.metadata().unwrap().modified().unwrap() > saved);
         let offer = LocalHistory::with_config(&directory, config).recovery_offer().is_some();
         let _ = std::fs::remove_dir_all(&directory);
         (file, offer)
@@ -1546,7 +1549,26 @@ mod tests {
 
     #[test]
     fn the_autosave_of_edits_made_after_ctrl_s_survives_the_save_that_ends_after_it() {
-        assert!(newer_autosave_after_the_save(false).0, "with the history off the autosave file stays");
+        assert!(newer_autosave_after_the_save(false).0, "with the history off the autosave file stays and is newer than the saved file, so recovery sees it");
         assert!(newer_autosave_after_the_save(true).1, "with the history on the newer edit is offered for recovery");
+    }
+
+    #[test]
+    fn an_edit_that_reaches_the_revision_of_the_last_autosave_is_autosaved_after_a_reload() {
+        let directory = copied_pic("reload-revision");
+        let mut s = opened(&directory);
+        let tick = |s: &mut State, now: f64| {
+            s.autosave.settings = Some(Loaded { config: HistoryConfig::load(), interval: 1 });
+            retitle(s, "an edit");
+            s.autosave_tick(now);
+            s.autosave_tick(now + 5.0);
+            let wrote = s.autosave.writing.is_some();
+            s.finish_autosave_for_test();
+            wrote
+        };
+        assert!(tick(&mut s, 0.0));
+        s.open_for_test(&directory.join("pic_programmer.kicad_pro"));
+        assert!(tick(&mut s, 10.0), "the same revision number of the reloaded project is not taken as done");
+        let _ = std::fs::remove_dir_all(&directory);
     }
 }

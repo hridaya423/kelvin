@@ -281,8 +281,13 @@ fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
     let written = if job.compress {
         let entry = out_path.with_extension("xml");
         let entry_name = entry.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let bytes = archive::zip_stream(&entry_name, &now, |sink| xml.save_chunks(sink));
-        fs::write(&out_path, bytes).is_ok()
+        match archive::zip_stream(&entry_name, &now, |sink| xml.save_chunks(sink)) {
+            Ok(bytes) => fs::write(&out_path, bytes).is_ok(),
+            Err(error) => {
+                reporter.report(format!("{error}\n"), Severity::Error);
+                false
+            }
+        }
     } else {
         write_chunks(&out_path, |sink| xml.save_chunks(sink)).is_ok()
     };
@@ -331,7 +336,13 @@ fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
         }),
         OdbCompression::Zip => {
             let list: Vec<(&str, &[u8])> = entries.iter().map(|(path, data)| (path.as_str(), data.unwrap_or_default())).collect();
-            fs::write(&out_path, archive::zip(&list, &now)).is_ok()
+            match archive::zip(&list, &now) {
+                Ok(bytes) => fs::write(&out_path, bytes).is_ok(),
+                Err(error) => {
+                    reporter.report(format!("{error}\n"), Severity::Error);
+                    false
+                }
+            }
         }
         OdbCompression::Tgz => {
             let names: Vec<String> = entries.iter().map(|(path, _)| format!("odb/{path}")).collect();

@@ -603,3 +603,5 @@ Heap sites of a sampled census, scaled to the exact live heap (617.0 MB; the mod
 | uuid item map (`board_items`) | 18 |
 | triangulations | 10 |
 | other | 23 |
+
+Reverted on the orchestrator's word ("revert `2fba98246`, agreed"): the code of that commit is gone from the branch; the numbers above stay.

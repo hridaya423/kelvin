@@ -271,12 +271,6 @@ impl Ax<'_> {
         }
     }
 
-    pub fn refresh_check(&self) {
-        if self.engine.ax_cache.0.scenes.wanted() {
-            self.prepare_check();
-        }
-    }
-
     pub fn drc(&self, scope: &Scope, per_rule: usize) -> Result<Report, AxError> {
         let args = match scope {
             Scope::Board => CheckArgs::default(),

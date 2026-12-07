@@ -131,7 +131,9 @@ pub fn open(mut args: Value, syntax: Syntax) -> Result<(Engine, Reply), String> 
     let args: OpenArgs = parse("open", args).map_err(|error| out.error(&error))?;
     let engine = Engine::open(Path::new(&args.path))
         .map_err(|error| out.error(&AxError::new(Fault::Refused, Some(&args.path), error.to_string(), "pass the path of a .kicad_pro, .kicad_sch or .kicad_pcb file")))?;
-    let summary = engine.ax().summary();
+    let ax = engine.ax();
+    ax.prepare_check();
+    let summary = ax.summary();
     let text = out.text(&summary, &[]);
     Ok((engine, Reply::text(text)))
 }

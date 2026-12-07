@@ -21,6 +21,7 @@ const MARKER: &str = "KELVIN-CACHE-FOLDER";
 const HEADER_BYTES: usize = 64;
 const TRAILER_BYTES: usize = 32;
 const MAX_FILE_BYTES: u64 = 64 << 20;
+const PARALLEL_CHECK_BYTES: usize = 16 << 20;
 
 static OFF: AtomicBool = AtomicBool::new(false);
 
@@ -222,7 +223,11 @@ impl Cache {
         }
         let body = bytes.len() - TRAILER_BYTES;
         let mut hasher = blake3::Hasher::new();
-        hasher.update_rayon(&bytes[..body]);
+        if body > PARALLEL_CHECK_BYTES {
+            hasher.update_rayon(&bytes[..body]);
+        } else {
+            hasher.update(&bytes[..body]);
+        }
         if hasher.finalize().as_bytes() != &bytes[body..] {
             return Err(CacheError::Damaged("checksum"));
         }

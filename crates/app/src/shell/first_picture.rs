@@ -70,6 +70,7 @@ fn font_inputs(board: &[u8]) -> Vec<(String, Vec<u8>)> {
 
 fn key(project: &Path, looks: &str) -> Option<Key> {
     let board = std::fs::read(project.with_extension("kicad_pcb")).ok()?;
+    kelvin_engine::trace::mark("first picture: board read");
     let mut inputs: Vec<(String, Vec<u8>)> = std::fs::read_dir(project.parent()?)
         .ok()?
         .flatten()
@@ -81,6 +82,7 @@ fn key(project: &Path, looks: &str) -> Option<Key> {
         inputs.push((format!("sheet {}", sheet.display()), std::fs::read(&sheet).unwrap_or_default()));
     }
     inputs.extend(font_inputs(&board));
+    kelvin_engine::trace::mark("first picture: inputs");
     inputs.push(("looks".into(), looks.as_bytes().to_vec()));
     inputs.push(("board".into(), board));
     let borrowed: Vec<(&str, &[u8])> = inputs.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())).collect();

@@ -134,3 +134,143 @@ Filled in per step as each is measured; nothing is marked confirmed before a rep
 - Changed cause: not `old != new` in `merge_filled`. `Pad::new` stores an explicit `None` for every copper layer in `zone_layer_overrides`; the fill code emptied the map (`zone_fill/mod.rs`, `clear()`) before it extended it. KiCad's `PAD::ClearZoneLayerOverrides` (`pcbnew/pad.cpp:285`) sets every copper layer to `ZLO_NONE`, so the empty map was a deviation, not KiCad's behaviour. Fix is the port-faithful one: reset the existing entries to `None`, then extend. `merge_filled` is unchanged.
 - After: `changed: 2` (the two zones), 800 B of replies. Engine fill tests: 107 passed (0 failed). t04 replay through `docs/ax/bench-replay.sh 4`: checker `task 4: pass`, 3 calls, 191 B of requests, 1,207 B of replies (before: 1,210 B). The stitching reply itself does not change; the gain is for every call that fills and then reads `changed`/`touched` (t03, t06, any `zone.fill`).
 - Saved files stay byte-identical (the overrides are not written).
+
+#### Finding 2 (step 2): handles for items without a name — **confirmed**, with a changed cost
+
+- Design claim: `#prefix` handles in `names.rs`/`check.rs`, keeping `Found.uuids`. Built in `crates/engine/src/ax/handles.rs`: `#` plus the first 6 hex of the id after the leading zeros (the whole key when it has 8 digits or fewer); a handle resolves by a prefix scan of every board and schematic id and is refused with the longer candidates when two items share it. `named_ids`, `board_items_named`, `find::target` and `inspect` take a handle wherever they take a name; `check` rows carry `ids` (handles, only when an item has no name), `Found.uuids` is kept.
+- Measured (replay t02, pic_programmer, 5 errors): 4 calls (`open`, `check`, one `execute` that moves R12, R13, U2 and the track by their handles, `save`), 1,022 B of requests, 2,560 B of replies, 895 tokens (bytes/4). Run10 t02: 23 calls, 8,633 K tokens. The handles cost about 100 B per `check` call (`ids` column, 6 characters each) and removed every `item.properties` read.
+- Engine tests: `a_handle_is_the_first_digits_of_the_id_after_its_zeros`, `the_handles_of_a_check_name_the_items_that_the_violation_holds`, `a_handle_reaches_a_track_that_has_no_name`. The refusal of an ambiguous handle is written in `handles.rs` and has no test of its own.
+
+#### Finding 3 (step 3): compact digest and no `next` hints on success — **confirmed**
+
+- `open` now returns `pours[…]`, `classes[…]` and `refs:` (reference ranges per prefix). The reply grows from 495 B to 678 to 682 B on multichannel_mixer (limit asserted: 900 B), +47 tokens on the first turn; whether it replaces the `summary` and `find` calls of run10 is for the live run to show.
+- Success replies of `summary`, `inspect`, `check`, `edit` and `undo` carry no `next` hints (`Out::hints` filtered in `crates/ax/src/ax/mod.rs`); errors keep theirs.
+- Unknown command or query names now say the nearest one: ``the nearest command is `zone.fill`; search shows its arguments`` (test `an_unknown_command_names_the_nearest_one`: `zone.fill_all` → `zone.fill`, `board.stitch_via` → `board.stitch_vias`).
+
+#### Finding 4 (step 4): top and bottom copper pictures, `export.render3d` — **confirmed, one cost remains**
+
+- `kelvin.export.fab` now writes a top and a bottom board PNG next to the preflight picture (`Shot.bottom` in `crates/render/src/export/picture.rs`); `kelvin.export.render3d({side, file, width})` writes a studio view of one side from the board model (`crates/plugins/src/export/render3d.rs`, listed in the policy like `export.fab`: file write, board read).
+- The time limit of 30 s per script is a real cost on a loaded machine: the replay of t07 (fab, three pictures) stopped at the limit once while four other lanes built on the PC (the files were written; the run is reported as failed). Alone, 15.5 s in the debug build. Not a design fault; a release build or the app's cached scene shortens it.
+
+#### Finding 5 (step 5): `board.repeat_sheet` — **confirmed (3 uses), one narrower than the design**
+
+- `board.repeat_sheet {from_sheet, to_sheet, offset}`: each footprint of `to_sheet` takes the position (plus offset), rotation, side, text and pad settings of the footprint of the same symbol on `from_sheet`; sheets of sheets come with it; footprints without a counterpart are listed and stay. Tracks and zones are not copied (that stays `board.repeat_layout`, which needs a rule area). Uses besides the benchmark: channel copy of a multi-channel board, re-placing a sheet after its schematic changed, applying a placement template to a new sheet. Reuses `apply_plan` and `placed_footprint` of the multichannel port; no rule area is needed.
+
+#### Finding 6 (step 6): `design.audit` — **confirmed (2 checks), not 3**
+
+- `design.audit {check}`: `rail_mismatch {net}` lists pins whose schematic net and board net differ, `missing_3d` lists footprints without a model (with the reason). It is a query (reads both documents; policy class `Both`). Two checks serve the benchmark (t05, t12). A third and fourth real job (a floating-input list, a decoupling-capacitor list) are not written: the verb stays as a family with two checks and is not claimed to serve three jobs beyond the benchmark.
+- `find` additions: `rule_area` and `keepout` now name the zone kind (alias; test `a_rule_area_or_a_keepout_is_a_zone_kind`). Not done: `sheet_path`, `models` and `courtyard` columns, and the `at` alias.
+
+#### Wave 2: the surface `open`, `do`, `render`, `search` — **built; gate unchanged**
+
+- `crates/cli/src/surface.rs`. Default tool list of `kelvin mcp` and of the attached session: `open` (path; digest, with `focus` and `check`), `do`, `render`, `search`. `KELVIN_MCP_TOOLS=legacy` brings the ten tools back (tested).
+- `do` takes one of `code` (an `execute` body), `plan` (engine commands in order, run as one script with `kelvin.apply`), `plugin`, `undo`/`redo`; `preview`, `verify` (`drc`, `erc`, `both`, `none`), `save`. It runs a DRC before and after the change and returns only the rules that got worse or better, with the ids of new violations, and writes the files only when no new error appeared. Every inner call is the existing tool (`check`, `execute`, `edit`, `plugin`, `undo`, `save`) through the same table (local) or the same `forward` to the app (attached), so `propose()`, review and the refusal while unaccepted mutations exist are the app's, unchanged.
+- Tests (`surface::tests`): `do` sends the inner calls the tools would receive one by one (same `code`, `save` with `{format: json}` only); the refusal of the gate comes back unchanged and no `save` follows; a new error stops the save and names rule and handle; a preview runs no check and no save; wrong arguments say what `do` takes. Replay: `do {plan: [board.stitch_vias], save: true}` is 2 calls in all (`open`, `do`), 337 tokens, with DRC before and after (12 errors → 12) and the files saved; the same job through `edit` and `save` was 3 calls, 366 tokens, without any DRC delta.
+- Sizes (`tools/list`): 2,951 B local, 2,798 B attached against 5,712 B for the ten tools. Instructions grew with the new verbs; the sum is asserted at 5,200 B or less (`the_default_surface_and_its_instructions_are_sized`).
+- First-guess aliases (`zone.fill_all` → `zone.fill`): **refuted as aliases, kept as a hint.** An alias resolved before the gate would make the gate see a name it did not classify; the nearest-name hint costs one more call and keeps `policy.rs` as the only list. Not done: `at` → x,y, `symbol.set_fields` Reference delegation, `board.add_via` net tolerance.
+
+#### Design Finding 6 (the bench checkers), read in `xtask/src/bench_ax`; no rule changed
+
+| Claim | Verdict | What the code does |
+| --- | --- | --- |
+| t04 does not check via copper overlap on both layers | **refuted** (by reading) | `check_stitching` ends in `drc_verdicts`, KiCad's DRC on the saved board; clearance and shorting cover every layer. Its own spacing test only compares the new vias with each other |
+| t06 accepts a coupled share of 0.50 | **confirmed** | `COUPLED_SHARE = 0.5`, the smaller of the two directions, within 2 pitches |
+| t08 treats the arms differently | **confirmed** | a Kelvin plugin runs through `kelvin plugin run`, a KiCad one through the bench's own `fixtures/bench_ax/run_plugin.py` |
+| t11 runs no DRC | **confirmed** | `check_channel` compares positions, side and rotation only |
+| t07 wants two or more board pictures | **confirmed** | `fab_check.rs`: "layer pictures", `boards >= 2` |
+
+#### Pad notation `REF.PIN` and `REF:PIN` (pf-router's request)
+
+- In commit `649c2568b` (it also holds handles, the digest and `render3d`; the notation part is `Names::dotted` in `names.rs` and its callers in `edit.rs`, `find.rs`, `mod.rs`). Tests: engine `a_pad_is_named_with_a_dot_or_a_colon_on_every_surface_that_takes_one`, MCP `a_pad_is_named_with_a_dot_or_a_colon_in_every_tool` (`summary`, `find` through `execute`, `check`, `edit`).
+- Where it is ambiguous: every parser splits at the **last** dot. `R1.A.2` is pad 2 of `R1.A`, which is right. `U1.2` where one footprint is named `U1.2` and another `U1` is read as pad 2 of `U1`. `REF:PIN` has no such case, except that anchors read the colon first.
+
+### Gates (round 2), what ran and what did not
+
+- Ran green at `78110af0b`: `cargo test -p kelvin-engine -p kelvin-ax -p kelvin-plugins -p kelvin-cli -- nearest replay session surface policy`: kelvin-cli 25 passed, kelvin-engine 88 passed by that filter, 0 failed in any binary.
+- Checker verdicts (`docs/ax/bench-replay.sh`): task 2 **pass** (4 calls), task 4 **pass** (3 calls).
+- **Not verified**: task 5 (first run: the script stopped at the 5 s limit "outside engine calls" on a loaded PC; the second run waited two hours on cargo's package-cache lock and the local wait was stopped), tasks 7, 11 and 12 (never reached). Their replay tests return early without `KELVIN_BENCH_RUN`, so "ok" in a plain test run proves nothing for them.
+- **Not run**: the commit `81e6d3b41` (`rule_area`/`keepout` alias and its test) was never compiled; `cargo xtask comments` (a local grep of the added lines finds no comment); `cargo check --workspace --all-targets` (no changed struct has a user in `crates/app` or `xtask` by grep); the corpus gates.
+- A run of this lane is still alive on the PC (bash pid 86891, `bench-replay.sh 5`, log `D:/kelvin/build/tmp-v02-pf-ax/bench5.out`) and holds the lane's `pc-sh` lock until it ends.
+
+### For the orchestrator: the live benchmark run
+
+**Do not start it before** (1) tasks 5, 7, 11, 12 pass `sh docs/ax/bench-replay.sh 5 7 11 12`, and (2) the gates above ran.
+
+One harness fact first: the Kelvin arm's prompt (`Arm::tools_note`, `xtask/src/bench_ax/agent.rs`) says "`open` the project first; `save` writes it". The default surface has no `save` tool; it is `do {save: true}`. I did not change the harness. Either change that sentence, or run with `KELVIN_MCP_TOOLS=legacy` to measure the ten old tools with the new verbs.
+
+Command, from this head on the PC, one task at a time (release `kelvin` built first):
+
+```
+cargo build --release -p kelvin-cli
+for t in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  cargo xtask bench-ax run $t kelvin --root D:/kelvin/bench/round2 --kelvin <target>/release/kelvin.exe
+  cargo xtask bench-ax check $t D:/kelvin/bench/round2/kelvin/t$(printf %02d $t)
+  cargo xtask bench-ax run $t kicad --root D:/kelvin/bench/round2
+  cargo xtask bench-ax check $t D:/kelvin/bench/round2/kicad/t$(printf %02d $t)
+done
+cargo xtask bench-ax report --out D:/kelvin/bench/round2/report.md round2=D:/kelvin/bench/round2
+```
+
+Model: `claude-sonnet-5-5` (fixed in the harness), budget cap 15 USD per run. Expected cost from the last numbers: Kelvin about 2.6 USD (run10), KiCad about 2.3 USD (run1: 1.15 M cost-weighted tokens at 2 USD per million), about 5 USD for both.
+
+Predictions (guesses to be tested, not measurements; tokens are the bench's total including cache reads):
+
+| Task | run10 calls | run10 tokens | Predicted calls | Predicted tokens |
+| --- | ---: | ---: | ---: | ---: |
+| t01 | 17 | 227 k | 6 | 90 k |
+| t02 | 23 | 347 k | 5 | 80 k |
+| t03 | 16 | 170 k | 5 | 80 k |
+| t04 | 37 | 899 k | 3 | 55 k |
+| t05 | 7 | 102 k | 4 | 65 k |
+| t06 without pf-router's fix | 41 | 1,269 k | 35 | 1,000 k |
+| t06 with it | | | 6 | 100 k |
+| t07 | 15 | 267 k | 5 | 90 k |
+| t08 | 24 | 191 k | 14 | 140 k |
+| t09 | 17 | 202 k | 9 | 130 k |
+| t10 | 16 | 227 k | 9 | 140 k |
+| t11 | 16 | 241 k | 5 | 80 k |
+| t12 | 11 | 127 k | 4 | 65 k |
+| all, without the fix | 240 | 4,269 k | 104 | 2,015 k |
+| all, with it | | | 75 | 1,115 k |
+
+**The target of 24 calls is not predicted.** 24 is two calls per task (`open`, one `do`), which needs every script to be right the first time. Replays reach 2 to 4 calls for the tasks that have one; no replay exists for t08, t09, t10, and t06 depends on pf-router. The target of 5,000 tokens counts tool traffic only (bytes/4): the replays measure 265 to 895 per task, so the traffic is near that range, while the bench's own total is dominated by turns and cache reads.
+
+### Not done in round 2
+
+- Wave 3: `board.reflow_silk`, `board.resolve_collisions`.
+- `find` columns `sheet_path`, `models`, `courtyard`; aliases `at`, `symbol.set_fields` Reference, `board.add_via` net.
+- Per-step commits: steps 2 to 6 and wave 2 are in `wip:` commits (`649c2568b` .. `81e6d3b41`); squash on merge.
+- No policy-equality test through the app's `propose()` itself: the `do` tests use a recording stand-in for the tool table. The attached path forwards the same tool names, but no test drives a real app.
+
+### For another lane
+
+- pf-router: merge `649c2568b` for the pad notation (see above).
+- Whoever owns `xtask/src/bench_ax`: the `save` sentence in the Kelvin prompt.
+
+### What a reviewer should attack first (round 2)
+
+1. `surface.rs::run_do`: `save` runs when no rule of severity error got a higher count. An error that replaces another of the same rule passes.
+2. `do` runs DRC before and after every change; on a large board that is seconds twice per call.
+3. `surface.rs::script_of` runs a `plan` as separate `kelvin.apply` calls in one script: check that a failure at step N leaves nothing applied, as the `execute` transaction promises. No test does.
+4. `export.render3d` and the two new fab pictures against the 30 s script limit.
+5. `handles.rs`: a 6-digit prefix on a board with many ids; the ambiguous case has no test.
+
+### Where the calls go, and what takes each task to its floor (default surface; t06 aside)
+
+The floor is two tool calls (`open`, one `do`), plus one for a file the agent must write itself (scripts have no file system) or a picture it must look at. "Expected" is the prediction above, a guess. Nothing here was run with a model.
+
+| Task | Expected | Where the calls go | Floor now | What takes it to the floor |
+| --- | ---: | --- | ---: | --- |
+| t01 part, route | 6 | `open`; read U2 pin 14 to choose a spot; `do` place, route, fill; a silk error comes back; a second `do` moves the text; a look | 2, if the first spot is good | `board.place_footprint {near: "U2.14", within: 4mm, side}` that picks a free spot, and `board.reflow_silk {parts}` as the last step of the same plan |
+| t02 DRC cluster | 5 | `open {check}`; `do` sets the track width and moves texts to computed places; a second try for a text that still collides; a look | 2, if the computed places are clean | `board.reflow_silk {parts: [R12, R13, U2]}`: the agent stops computing text positions |
+| t03 swap footprint | 5 | `open`; `do` exchange and fill; courtyard and silk collisions come back; one or two `do` to nudge | 2 only by luck | `board.resolve_collisions {around: "C6"}` (nudges the neighbours the larger courtyard hits, keeps locked parts), then `reflow_silk` |
+| t04 stitching | 3 | `open`, `do` stitch with `save`, a look | **2** (replayed: `do {plan, save}`) | nothing |
+| t05 rail audit | 4 | `open`, `do` `design.audit`, `Write audit.json`, a look at the schematic | 3 | `open {audit}` returning the rows saves nothing; 2 needs a query that writes its report, which is a new file effect for the policy |
+| t07 fab | 5 | `open`, `do` `export.fab`, two `Read` of the PNGs, one extra check | 3 | `do` attaching the preflight picture the export wrote (pictures from a script are not passed through today): 2 |
+| t08 plugin | 14 | scaffold, `Write`, test, fix, test, run, compare, save | 5 | `do {plugin: {action: "create_test_run", id, source}}`, one call for the source and its test: 2 |
+| t09 re-annotate | 9 | `open`, look up `schematic.annotate` arguments, annotate, update the board, verify both, a retry | 2 | if `schematic.annotate` takes a reference filter and the x-then-y order: to be read, not yet checked |
+| t10 ERC wires | 9 | `open {check, erc}`, find the pins at the dangling ends, add and delete wires, re-check twice | 2 | nothing new; the handles name the stray wire. A "dangling ends with the nearest open pin" row in `check` would remove the reads |
+| t11 channel | 5 | `open`, `do` `board.repeat_sheet` with `save`, a look | **2** | nothing |
+| t12 3D models | 4 | `open`, `do` audit and `render3d`, `Write` the list, a look at the picture | 3 | as t05 |
+
+Floors add to 31 today (2+2+2+2+3+3+5+2+2+2+3 = 28 without t06, plus 3 for t06 with a working pair command). With `reflow_silk`, `resolve_collisions`, placement by "near", `create_test_run` and the picture passed through, the sum without t06 is 24, plus 2 for t06: **26**. The target of 24 for all twelve is below the floor of this surface as long as t05 and t12 must write a file with a second tool: 24 exactly needs those two to be written by the query itself.

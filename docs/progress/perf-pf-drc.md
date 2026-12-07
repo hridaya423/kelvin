@@ -188,3 +188,18 @@ Rules whose conditions read other items (`intersectsCourtyard`, `insideArea`, ..
 ## Tried and reverted
 
 - Silk and mask checks in the local pass (sub-board) instead of the whole pass: the property test (`a_chain_of_edits_with_every_check_reporting...`, pic_programmer edit 11, turn a footprint) found a `silk_overlap` marker at a different position (y 74449190 against 75687285, same two items). The position that the silk check reports depends on the traversal order of the R-tree over all items, and a sub-board holds a different tree. The silk pass stays whole-board (with its carry); its cost must come down inside the provider.
+
+## State on 2026-12-07 06:00: both machines at their disk floor (PC C 18,578 MB of 20,000; Mac 11,989 MB of 12,000)
+
+Branches: `t3/drc-candidate` (the merge candidate with the critic fixes; keep it checked out for PC runs) and `t3/drc-maintained` (maintained-state work, has the candidate fixes merged and the pf-mem interface contract).
+
+Gates on the candidate:
+- PC `pcb::drc:: ax::` (perf): 310 passed, 0 failed, 3 ignored.
+- jetson profile: 379 markers, full scene 18,888 ms (one thread, loaded).
+- `cargo xtask drc-compare`: not run on this head (3,400 s timeout while compiling the perf xtask). Last green: 301 equal on `ce6746e77`.
+
+Left before the candidate goes to the second critic:
+1. `bash scripts/pf-drc-message-compare.sh C:/kelvin-build/perf-bin/kelvin.exe $CARGO_TARGET_DIR/perf/kelvin.exe <fresh scratch> C:/kelvin-build/perf-boards pic_programmer stickhub video kit-dev-coldfire-xilinx_5213 cm5_minima complex_hierarchy royalblue54L_feather openair-max multichannel tiny_tapeout vme-wren`, then the same with `RULESETS="existing zoneonly"` for `jetson-agx-thor-baseboard`. One instance per scratch folder. A `kill` of the `pc-sh` wrapper leaves the script running: stop it with `taskkill //F //T //PID`.
+2. `cargo xtask drc-compare` with a timeout above one hour.
+
+Seen so far in the comparison (unmasked script): jetson report and JSON identical (8 of 8), its 2 `ax check` outputs differ; the three crafted boards' report texts identical (6 of 6), their JSON and `ax check` outputs differ. Inspected differences: `took_ms`, the outline marker's random uuid, the `ids` field of `20e7eed7a`. The masked rerun has not run.

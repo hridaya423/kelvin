@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::{Duration, Instant};
 
 use crate::core::{BoardItems, carry_connectivity};
 use crate::core::checks::{DrcInput, Narrowing, ScopedDrc};
@@ -78,7 +79,13 @@ pub(super) struct State {
     pending: Option<Input>,
     working: bool,
     stores: u64,
+    used: Option<Instant>,
+    released: bool,
+    watching: bool,
 }
+
+const IDLE: Duration = if cfg!(test) { Duration::from_millis(400) } else { Duration::from_secs(30) };
+const TICK: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(5) };
 
 impl State {
     fn has(&self, revision: u64) -> bool {
@@ -88,6 +95,32 @@ impl State {
     pub(super) fn store(&mut self, revision: u64, scene: Arc<Scene>) {
         self.built = Some((revision, scene));
         self.stores += 1;
+        self.touch();
+    }
+
+    fn touch(&mut self) {
+        self.used = Some(Instant::now());
+        self.released = false;
+    }
+
+    fn idle_wait(&mut self) -> Option<Duration> {
+        if self.working || self.building.is_some() {
+            return Some(TICK);
+        }
+        let Some(used) = self.used.filter(|_| self.built.is_some() && !self.released) else {
+            self.watching = false;
+            return None;
+        };
+        let remaining = IDLE.saturating_sub(used.elapsed());
+        if !remaining.is_zero() {
+            return Some(remaining);
+        }
+        if let Some((_, scene)) = &self.built {
+            scene.scoped.run_caches().clear();
+        }
+        self.released = true;
+        self.watching = false;
+        None
     }
 
     pub(super) fn store_unless_stored_since(&mut self, stores: u64, revision: u64, scene: Arc<Scene>) {
@@ -114,12 +147,30 @@ impl Scenes {
     pub fn has(&self, revision: u64) -> bool {
         self.state().has(revision)
     }
+
+    #[cfg(test)]
+    pub(super) fn watching(&self) -> bool {
+        self.state().watching
+    }
+
+    #[cfg(test)]
+    pub(super) fn built(&self) -> Option<Arc<Scene>> {
+        self.state().built.as_ref().map(|(_, scene)| scene.clone())
+    }
 }
 
 pub fn request(slots: &Arc<Slots>, input: Input) {
     let mut state = slots.scenes.state();
     if state.has(input.revision) {
         return;
+    }
+    state.touch();
+    if !state.watching {
+        state.watching = true;
+        let weak = Arc::downgrade(slots);
+        if crate::threads::spawn_or_give_back("kelvin-drc-scene-idle", move || release_when_idle(weak)).is_err() {
+            state.watching = false;
+        }
     }
     state.pending = Some(input);
     if !state.working {
@@ -128,6 +179,20 @@ pub fn request(slots: &Arc<Slots>, input: Input) {
         if let Err(work) = crate::threads::spawn_or_give_back("kelvin-drc-scene", move || work(&owned)) {
             drop(state);
             work();
+        }
+    }
+}
+
+fn release_when_idle(slots: Weak<Slots>) {
+    loop {
+        let Some(live) = slots.upgrade() else {
+            return;
+        };
+        let wait = live.scenes.state().idle_wait();
+        drop(live);
+        match wait {
+            Some(wait) => std::thread::sleep(wait),
+            None => return,
         }
     }
 }
@@ -163,7 +228,9 @@ pub fn scene(slots: &Slots, input: Input) -> Arc<Scene> {
         if let Some((built, scene)) = &state.built
             && *built == revision
         {
-            return scene.clone();
+            let scene = scene.clone();
+            state.touch();
+            return scene;
         }
         if !state.has(revision) {
             break;
@@ -267,6 +334,11 @@ impl Scene {
 
     fn take_connectivity(&self) -> Option<ConnectivityData> {
         self.connectivity.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+
+    #[cfg(test)]
+    pub fn cached_entries(&self) -> usize {
+        self.scoped.run_caches().entries()
     }
 
     #[cfg(test)]

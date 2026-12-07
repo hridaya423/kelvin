@@ -7,6 +7,7 @@ publish = false
 
 [features]
 kernel-diff = ["kelvin-engine/kernel-oracle"]
+alloc-count = []
 
 [dependencies]
 kelvin-api.workspace = true

@@ -88,6 +88,17 @@ fn private_bytes() -> usize {
     if cfg!(windows) { value } else { value * 1024 }
 }
 
+fn live_bytes() -> usize {
+    #[cfg(feature = "alloc-count")]
+    {
+        crate::alloc_count::live_bytes()
+    }
+    #[cfg(not(feature = "alloc-count"))]
+    {
+        0
+    }
+}
+
 fn mb(bytes: usize) -> f64 {
     bytes as f64 / 1048576.0
 }
@@ -649,16 +660,23 @@ fn repeat(count: usize, shown: &str) -> ExitCode {
 fn mem(on: bool, shown: &str) -> ExitCode {
     let Some((work, state)) = make_work(shown, "mem") else { return ExitCode::FAILURE };
     let before = private_bytes();
+    let live_before = live_bytes();
     let (_, seconds) = fill_state(&work, &state, !on);
     let after = private_bytes();
+    let live_after = live_bytes();
     let (entries, counted) = fill_memo_stats(&work.pcb).map_or((0, 0), |(_, size)| size);
+    release_all_fill_memos();
+    let live_released = live_bytes();
     println!(
-        "memo {} fill {seconds:.2} s: private {:.0} -> {:.0} MB (+{:.0}), memo counted {entries} entries {:.1} MB",
+        "memo {} fill {seconds:.2} s: private {:.0} -> {:.0} MB (+{:.0}), live {:.0} MB (+{:.0}), memo counted {entries} entries {:.1} MB, live after release {:+.0} MB",
         if on { "on" } else { "off" },
         mb(before),
         mb(after),
         mb(after.saturating_sub(before)),
-        mb(counted)
+        mb(live_after),
+        mb(live_after.saturating_sub(live_before)),
+        mb(counted),
+        live_released as f64 / 1048576.0 - live_before as f64 / 1048576.0
     );
     let _ = fs::remove_dir_all(&work.dir);
     ExitCode::SUCCESS

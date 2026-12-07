@@ -243,13 +243,13 @@ fn zone_layer_items(board: &Board, zone: usize, layer: PcbLayerId) -> Vec<Arc<Zo
     if *built_for_teardrop == teardrop { built.clone() } else { build() }
 }
 
-pub fn cache_zone_fill_triangulation(board: &Board, zone: usize, layer: PcbLayerId, outlines: Vec<LineChain>) {
+pub fn cache_zone_fill_triangulation(board: &Board, zone: usize, layer: PcbLayerId, outlines: Vec<LineChain>, memo: Option<&crate::geom::memo::Memo>) {
     let cache = &board.zone_triangulations.0;
     if cache.read().expect("no thread panics while it holds the zone triangulations").get(&(zone, layer)).is_some_and(|(source, _, _)| same_outlines(source, &outlines)) {
         return;
     }
     let mut poly = crate::pcb::board_connected_item::fill_outlines_poly_set(&outlines);
-    poly.cache_triangulation(true, false);
+    poly.cache_triangulation_memo(true, false, Threads::Pool, memo);
     cache.write().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(&outlines), Arc::new(poly), ZoneLayers::default()));
 }
 

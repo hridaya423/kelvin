@@ -85,6 +85,7 @@ impl Engine {
             Ok(written) => Ok((written, (!later.is_empty()).then_some(later))),
             Err(error) => {
                 later.documents().into_iter().for_each(|doc| self.mark_unsaved(doc));
+                later.text_files().into_iter().for_each(|(kind, _)| self.mark_text_unsaved(kind));
                 Err(error)
             }
         }

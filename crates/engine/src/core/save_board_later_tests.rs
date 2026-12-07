@@ -79,3 +79,19 @@ fn the_project_and_the_local_settings_go_out_with_the_later_writes_and_make_the_
     let _ = fs::remove_dir_all(&now_dir);
     let _ = fs::remove_dir_all(&later_dir);
 }
+
+#[test]
+fn a_save_that_fails_on_the_rules_file_keeps_the_local_settings_to_be_written_by_the_next_save() {
+    let (mut engine, dir) = opened("rules-fail");
+    engine.project.as_mut().unwrap().local_settings = Some(crate::project::local_settings::LocalSettings::new_default("pic_programmer.kicad_prl"));
+    engine.local_settings_moved = true;
+    engine.apply_batch(&[Call { command: "drc_rules.set".into(), args: json!({ "text": "(version 1)\n" }) }]).unwrap();
+    engine.backup_before_first_save().unwrap();
+    fs::create_dir(dir.join("pic_programmer.kicad_dru")).unwrap();
+    assert!(engine.save_board_later(Editor::Board).is_err());
+    fs::remove_dir(dir.join("pic_programmer.kicad_dru")).unwrap();
+    let (_, later) = engine.save_board_later(Editor::Board).unwrap();
+    let kinds: Vec<TextKind> = later.iter().flat_map(|later| later.text_files()).map(|(kind, _)| kind).collect();
+    assert!(kinds.contains(&TextKind::Local), "the .kicad_prl is queued again: {kinds:?}");
+    let _ = fs::remove_dir_all(&dir);
+}

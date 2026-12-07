@@ -91,7 +91,7 @@ fn board_load_error(error: &PcbError, source: &str, text: &str) -> String {
 
 fn read_board(path: &Path) -> Result<Board, String> {
     let bytes = fs::read(path).map_err(|_| format!("Unable to open {} for reading.", path.display()))?;
-    let text = String::from_utf8_lossy(&bytes);
+    let text = crate::richio::utf8_text(&bytes);
     super::super::parse_board(&text).map_err(|error| board_load_error(&error, &path.to_string_lossy(), &text))
 }
 

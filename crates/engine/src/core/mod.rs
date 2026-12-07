@@ -1606,7 +1606,7 @@ fn load_board(path: PathBuf, prefetched: Option<(PathBuf, Vec<u8>)>) -> Result<(
         _ => std::fs::read(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?,
     };
     crate::trace::mark("load_board: read");
-    let parsed = crate::pcb::parse_board(&String::from_utf8_lossy(&bytes));
+    let parsed = crate::pcb::parse_board(&crate::richio::utf8_text(&bytes));
     crate::trace::mark("load_board: parsed");
     match parsed {
         Ok(board) => Ok((path, board)),

@@ -1,28 +1,38 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use super::Cache;
+use super::{Cache, Kind};
 
 pub const BOUND_BYTES: u64 = 1 << 30;
 pub(super) const TEMPORARY_PREFIX: &str = "tmp-";
 const TEMPORARY_LIFE: Duration = Duration::from_secs(600);
 
+fn is_hex(text: &str, length: usize) -> bool {
+    text.len() == length && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn children(folder: &Path) -> impl Iterator<Item = (String, std::fs::Metadata, PathBuf)> {
+    std::fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|child| Some((child.file_name().into_string().ok()?, child.metadata().ok()?, child.path())))
+}
+
 impl Cache {
     pub fn sweep(&self, bound: u64) {
         let now = SystemTime::now();
         let mut entries: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
-        for kind in std::fs::read_dir(&self.dir).into_iter().flatten().flatten() {
-            for shard in std::fs::read_dir(kind.path()).into_iter().flatten().flatten() {
-                for file in std::fs::read_dir(shard.path()).into_iter().flatten().flatten() {
-                    let Ok(meta) = file.metadata() else { continue };
+        for kind in Kind::ALL {
+            let folder = self.dir.join(kind.extension());
+            if !std::fs::symlink_metadata(&folder).is_ok_and(|meta| meta.is_dir()) {
+                continue;
+            }
+            for (_, _, shard) in children(&folder).filter(|(name, meta, _)| meta.is_dir() && is_hex(name, 2)) {
+                for (name, meta, path) in children(&shard).filter(|(_, meta, _)| meta.is_file()) {
                     let Ok(modified) = meta.modified() else { continue };
-                    let is_temporary = file.file_name().to_string_lossy().starts_with(TEMPORARY_PREFIX);
-                    if is_temporary {
+                    if name.strip_prefix(TEMPORARY_PREFIX).is_some_and(|random| is_hex(random, 16)) {
                         if now.duration_since(modified).is_ok_and(|age| age > TEMPORARY_LIFE) {
-                            let _ = std::fs::remove_file(file.path());
+                            let _ = std::fs::remove_file(path);
                         }
-                    } else if meta.is_file() {
-                        entries.push((modified, meta.len(), file.path()));
+                    } else if name.split_once('.').is_some_and(|(key, extension)| is_hex(key, 64) && extension == kind.extension()) {
+                        entries.push((modified, meta.len(), path));
                     }
                 }
             }

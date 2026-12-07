@@ -1,5 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::collections::VecDeque;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use rayon::prelude::*;
 
@@ -10,7 +11,7 @@ use crate::geom::V2;
 pub struct FillInput<'a> {
     pub zone: usize,
     pub layer: i32,
-    pub rings: Vec<&'a [V2]>,
+    pub rings: Vec<(&'a [V2], bool)>,
 }
 
 pub fn key(fills: &[FillInput]) -> Key {
@@ -22,14 +23,15 @@ pub fn key(fills: &[FillInput]) -> Key {
             hasher.update(&fill.layer.to_le_bytes());
             hasher.update(&(fill.rings.len() as u64).to_le_bytes());
             let mut buffer = Vec::new();
-            for ring in &fill.rings {
+            for &(ring, closed) in &fill.rings {
                 buffer.clear();
                 buffer.reserve(ring.len() * 8);
-                for point in *ring {
+                for point in ring {
                     buffer.extend_from_slice(&point.x.to_le_bytes());
                     buffer.extend_from_slice(&point.y.to_le_bytes());
                 }
                 hasher.update(&(ring.len() as u64).to_le_bytes());
+                hasher.update(&[u8::from(closed)]);
                 hasher.update(&buffer);
             }
             *hasher.finalize().as_bytes()
@@ -65,7 +67,7 @@ fn encode_fill(polygons: &ShapePolySet) -> Vec<u8> {
 }
 
 pub fn encode(fills: &[Option<Arc<ShapePolySet>>]) -> Vec<u8> {
-    let blocks: Vec<Vec<u8>> = fills.par_iter().map(|fill| fill.as_ref().map_or_else(Vec::new, |polygons| encode_fill(polygons))).collect();
+    let blocks: Vec<Vec<u8>> = fills.iter().map(|fill| fill.as_ref().map_or_else(Vec::new, |polygons| encode_fill(polygons))).collect();
     let mut payload = Vec::with_capacity(8 + blocks.len() * 8 + blocks.iter().map(Vec::len).sum::<usize>());
     payload.extend_from_slice(&(blocks.len() as u32).to_le_bytes());
     payload.extend_from_slice(&0u32.to_le_bytes());
@@ -153,11 +155,21 @@ pub fn load(cache: &Cache, key: &Key, ring_counts: &[usize]) -> Result<Vec<Optio
             cache.remove(Kind::ZoneTriangulation, key);
         })
     });
+    #[cfg(test)]
+    LOADS.set(LOADS.get() + usize::from(loaded.is_ok()));
     match &loaded {
         Ok(_) => HITS.fetch_add(1, Ordering::Relaxed),
         Err(_) => MISSES.fetch_add(1, Ordering::Relaxed),
     };
     loaded
+}
+
+#[cfg(test)]
+thread_local!(static LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
+#[cfg(test)]
+pub fn loads_on_this_thread() -> usize {
+    LOADS.get()
 }
 
 fn write(pending: Pending) {
@@ -172,23 +184,93 @@ struct Pending {
     fills: Vec<Option<Arc<ShapePolySet>>>,
 }
 
-static PENDING: Mutex<Vec<Pending>> = Mutex::new(Vec::new());
+struct State {
+    held: bool,
+    running: bool,
+    waiting: VecDeque<Pending>,
+}
 
-pub fn defer(cache: Cache, key: Key, fills: Vec<Option<Arc<ShapePolySet>>>) {
-    let pending = Pending { cache, key, fills };
-    if std::env::var_os("KELVIN_CACHE_WRITE_NOW").is_some_and(|value| value == "1") {
-        write(pending);
-    } else {
-        PENDING.lock().expect("no thread panics while it holds the pending writes").push(pending);
+pub(super) struct Writer {
+    state: Mutex<State>,
+    idle: Condvar,
+}
+
+impl Writer {
+    pub(super) const fn new() -> Writer {
+        Writer { state: Mutex::new(State { held: false, running: false, waiting: VecDeque::new() }), idle: Condvar::new() }
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn store(&'static self, cache: Cache, key: Key, fills: Vec<Option<Arc<ShapePolySet>>>) {
+        let mut state = self.state();
+        state.waiting.push_back(Pending { cache, key, fills });
+        self.start(&mut state);
+    }
+
+    pub(super) fn hold(&self) {
+        self.state().held = true;
+    }
+
+    pub(super) fn release(&'static self) {
+        let mut state = self.state();
+        state.held = false;
+        self.start(&mut state);
+    }
+
+    pub(super) fn finish(&'static self) {
+        self.release();
+        let mut state = self.state();
+        while state.running {
+            state = self.idle.wait(state).unwrap_or_else(PoisonError::into_inner);
+        }
+        let left = std::mem::take(&mut state.waiting);
+        drop(state);
+        left.into_iter().for_each(write);
+    }
+
+    #[cfg(test)]
+    pub(super) fn waiting(&self) -> usize {
+        self.state().waiting.len()
+    }
+
+    fn start(&'static self, state: &mut State) {
+        if !state.held && !state.running && !state.waiting.is_empty() {
+            state.running = std::thread::Builder::new().name("cache write".into()).spawn(|| self.drain()).is_ok();
+        }
+    }
+
+    fn drain(&self) {
+        loop {
+            let mut state = self.state();
+            let held = state.held;
+            let Some(pending) = state.waiting.pop_front_if(|_| !held) else {
+                state.running = false;
+                self.idle.notify_all();
+                return;
+            };
+            drop(state);
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| write(pending)));
+        }
     }
 }
 
-pub fn write_pending() {
-    let pending = std::mem::take(&mut *PENDING.lock().expect("no thread panics while it holds the pending writes"));
-    pending.into_iter().for_each(write);
+static WRITER: Writer = Writer::new();
+
+pub fn store(cache: Cache, key: Key, fills: Vec<Option<Arc<ShapePolySet>>>) {
+    WRITER.store(cache, key, fills);
 }
 
-#[cfg(test)]
-pub fn pending_count() -> usize {
-    PENDING.lock().expect("no thread panics while it holds the pending writes").len()
+pub fn hold_writes() {
+    WRITER.hold();
+}
+
+pub fn release_writes() {
+    WRITER.release();
+}
+
+pub fn finish_writes() {
+    WRITER.finish();
 }

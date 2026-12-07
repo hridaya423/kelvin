@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::SystemTime;
 
-pub use ktri::{counters, write_pending};
+pub use ktri::{counters, finish_writes, hold_writes, release_writes};
 pub use sweep::BOUND_BYTES;
 
 const MAGIC: &[u8; 8] = b"KLVNCCH1";
@@ -23,6 +23,8 @@ pub enum Kind {
 }
 
 impl Kind {
+    const ALL: [Kind; 1] = [Kind::ZoneTriangulation];
+
     fn code(self) -> u32 {
         match self {
             Kind::ZoneTriangulation => 1,
@@ -148,13 +150,17 @@ impl Cache {
 
     pub fn get(&self, kind: Kind, key: &Key) -> Result<Entry, CacheError> {
         let path = self.path(kind, key);
-        let mut file = File::open(&path).map_err(|error| if error.kind() == std::io::ErrorKind::NotFound { CacheError::Absent } else { CacheError::Unreadable })?;
+        let missing = |error: std::io::Error| if error.kind() == std::io::ErrorKind::NotFound { CacheError::Absent } else { CacheError::Unreadable };
+        if !std::fs::symlink_metadata(&path).map_err(missing)?.is_file() {
+            return Err(CacheError::Unreadable);
+        }
+        let file = File::open(&path).map_err(missing)?;
         let length = file.metadata().map_err(|_| CacheError::Unreadable)?.len();
         if length > MAX_FILE_BYTES {
             return Err(CacheError::Damaged("larger than any entry"));
         }
         let mut bytes = Vec::with_capacity(length as usize);
-        std::io::Read::read_to_end(&mut file, &mut bytes).map_err(|_| CacheError::Unreadable)?;
+        std::io::Read::read_to_end(&mut std::io::Read::take(&file, MAX_FILE_BYTES), &mut bytes).map_err(|_| CacheError::Unreadable)?;
         let entry = Self::check(bytes, kind, key).inspect_err(|_| {
             let _ = std::fs::remove_file(&path);
         })?;
@@ -217,7 +223,7 @@ impl Cache {
         header[48..56].copy_from_slice(&(payload.len() as u64).to_le_bytes());
         let mut hasher = blake3::Hasher::new();
         hasher.update(&header);
-        hasher.update_rayon(payload);
+        hasher.update(payload);
         let trailer = *hasher.finalize().as_bytes();
         let mut random = [0u8; 8];
         getrandom::fill(&mut random).map_err(|_| std::io::Error::other("no random bytes"))?;

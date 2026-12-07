@@ -132,6 +132,7 @@ fn main() -> ExitCode {
     keep_kicad_cli_out_of_the_user_settings();
     let code = run();
     eprintln!("{}", oracle_run::child_process_line());
+    kelvin_engine::cache::finish_writes();
     let (hits, misses, writes) = kelvin_engine::cache::counters();
     if hits + misses + writes > 0 {
         eprintln!("cache: {hits} hits, {misses} misses, {writes} writes");

@@ -131,19 +131,20 @@ fn the_triangles_of_a_fill_come_back_equal() {
 #[test]
 fn the_key_moves_with_every_vertex_zone_layer_and_ring_boundary() {
     let ring = square(1000, 0);
-    let base = ktri::key(&[FillInput { zone: 0, layer: 0, rings: vec![&ring] }]);
-    assert_eq!(base, ktri::key(&[FillInput { zone: 0, layer: 0, rings: vec![&ring] }]));
+    let base = ktri::key(&[FillInput { zone: 0, layer: 0, rings: vec![(&ring, true)] }]);
+    assert_eq!(base, ktri::key(&[FillInput { zone: 0, layer: 0, rings: vec![(&ring, true)] }]));
     for k in 0..ring.len() {
         for axis in 0..2 {
             let mut moved = ring.clone();
             if axis == 0 { moved[k].x += 1 } else { moved[k].y += 1 }
-            assert_ne!(base, ktri::key(&[FillInput { zone: 0, layer: 0, rings: vec![&moved] }]), "vertex {k} axis {axis}");
+            assert_ne!(base, ktri::key(&[FillInput { zone: 0, layer: 0, rings: vec![(&moved, true)] }]), "vertex {k} axis {axis}");
         }
     }
-    assert_ne!(base, ktri::key(&[FillInput { zone: 1, layer: 0, rings: vec![&ring] }]));
-    assert_ne!(base, ktri::key(&[FillInput { zone: 0, layer: 1, rings: vec![&ring] }]));
+    assert_ne!(base, ktri::key(&[FillInput { zone: 1, layer: 0, rings: vec![(&ring, true)] }]));
+    assert_ne!(base, ktri::key(&[FillInput { zone: 0, layer: 1, rings: vec![(&ring, true)] }]));
     let (left, right) = ring.split_at(2);
-    assert_ne!(base, ktri::key(&[FillInput { zone: 0, layer: 0, rings: vec![left, right] }]));
+    assert_ne!(base, ktri::key(&[FillInput { zone: 0, layer: 0, rings: vec![(left, true), (right, true)] }]));
+    assert_ne!(base, ktri::key(&[FillInput { zone: 0, layer: 0, rings: vec![(&ring, false)] }]), "the closed flag");
     assert_ne!(base, Key::builder(Kind::ZoneTriangulation).finish());
 }
 
@@ -316,7 +317,7 @@ fn board_digest(board: &crate::pcb::board::Board) -> Vec<String> {
 #[test]
 fn a_warm_open_installs_the_same_triangulations_as_a_cold_open_on_every_corpus_board_with_zones() {
     let (cache, _scratch) = scratch("corpus");
-    let mut with_zones = 0;
+    let (mut with_zones, mut hits) = (0, 0);
     for path in corpus_boards() {
         let text = String::from_utf8_lossy(&std::fs::read(&path).expect("the board is read")).into_owned();
         let Ok(cold) = crate::pcb::parse_board(&text) else { continue };
@@ -326,14 +327,15 @@ fn a_warm_open_installs_the_same_triangulations_as_a_cold_open_on_every_corpus_b
             continue;
         }
         with_zones += 1;
-        assert!(ktri::pending_count() <= 1, "{}", path.display());
-        ktri::write_pending();
+        ktri::finish_writes();
         let warm = crate::pcb::parse_board(&text).expect("the board parses again");
+        let before = ktri::loads_on_this_thread();
         cache_zone_triangulations_with(&warm, Some(cache.clone()));
-        assert_eq!(ktri::pending_count(), 0, "{} was computed again", path.display());
+        hits += ktri::loads_on_this_thread() - before;
         assert_eq!(cold_digest, board_digest(&warm), "{}", path.display());
     }
-    assert!(with_zones >= 10, "{with_zones} boards with zones");
+    println!("cache corpus: {with_zones} boards with zones, {hits} warm loads");
+    assert!(with_zones >= 10 && hits >= 10, "{with_zones} boards with zones, {hits} warm loads");
 }
 
 #[test]
@@ -346,7 +348,120 @@ fn a_cache_folder_that_cannot_be_written_changes_nothing() {
     cache.put(Kind::ZoneTriangulation, &key, b"payload");
     cache.sweep(0);
     assert!(cache.get(Kind::ZoneTriangulation, &key).is_err());
-    ktri::defer(cache.clone(), key, vec![Some(triangulated(&[square(1000, 0)]))]);
-    ktri::write_pending();
+    ktri::store(cache.clone(), key, vec![Some(triangulated(&[square(1000, 0)]))]);
+    ktri::finish_writes();
     assert_eq!(std::fs::read(&file).expect("the blocking file is still there"), b"x");
+}
+
+fn appears(file: &std::path::Path) -> bool {
+    (0..500).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        file.exists()
+    })
+}
+
+#[test]
+fn held_writes_wait_for_the_release_and_later_ones_are_written_at_once() {
+    static WRITER: ktri::Writer = ktri::Writer::new();
+    let (cache, _scratch) = scratch("held-writes");
+    let fills = || vec![Some(triangulated(&[square(1000, 0)]))];
+    let (first, second) = (key_of(20), key_of(21));
+    WRITER.hold();
+    WRITER.store(cache.clone(), first, fills());
+    assert_eq!(WRITER.waiting(), 1);
+    assert!(!entry_file(&cache, &first).exists());
+    WRITER.release();
+    assert!(appears(&entry_file(&cache, &first)));
+    WRITER.store(cache.clone(), second, fills());
+    assert!(appears(&entry_file(&cache, &second)), "no call drains the queue after the release");
+    assert_eq!(WRITER.waiting(), 0);
+}
+
+#[test]
+fn finishing_writes_everything_that_still_waits() {
+    static WRITER: ktri::Writer = ktri::Writer::new();
+    let (cache, _scratch) = scratch("finish");
+    WRITER.hold();
+    let keys: Vec<Key> = (30..50).map(key_of).collect();
+    for &key in &keys {
+        WRITER.store(cache.clone(), key, vec![Some(triangulated(&[square(1000, 0)]))]);
+    }
+    WRITER.finish();
+    assert_eq!(WRITER.waiting(), 0);
+    assert!(keys.iter().all(|key| entry_file(&cache, key).exists()));
+}
+
+#[test]
+fn the_sweep_touches_only_files_that_it_named_itself() {
+    let (home, _scratch) = scratch("not-a-cache");
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+    let hex = "a".repeat(64);
+    let kept = [
+        "Documents/work/tmp-design-notes.txt".to_owned(),
+        "Documents/work/motor.kicad_pcb".to_owned(),
+        "ktri/work/tmp-0000000000000001".to_owned(),
+        "ktri/ab/notes.txt".to_owned(),
+        "ktri/ab/tmp-design-notes.txt".to_owned(),
+        format!("ktri/ab/{hex}.kicad_pcb"),
+        format!("other/ab/{hex}.ktri"),
+    ];
+    for name in &kept {
+        let path = home.dir().join(name);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("the folder is made");
+        let file = std::fs::File::create(&path).expect("the file is made");
+        file.set_len(1 << 20).expect("the length is set");
+        file.set_modified(old).expect("the time is set");
+    }
+    home.sweep(0);
+    for name in &kept {
+        assert!(home.dir().join(name).exists(), "{name} was removed");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_sweep_does_not_leave_the_cache_through_a_link() {
+    let (root, _scratch) = scratch("links");
+    let outside = root.dir().join("outside");
+    std::fs::create_dir_all(outside.join("ab")).expect("the folder is made");
+    let name = format!("{}.ktri", "b".repeat(64));
+    for folder in [outside.clone(), outside.join("ab")] {
+        std::fs::write(folder.join(&name), b"precious").expect("the file is written");
+    }
+    std::fs::create_dir_all(root.dir().join("first/ktri")).expect("the folder is made");
+    std::os::unix::fs::symlink(&outside, root.dir().join("first/ktri/cd")).expect("the shard link is made");
+    std::fs::create_dir_all(root.dir().join("second")).expect("the folder is made");
+    std::os::unix::fs::symlink(&outside, root.dir().join("second/ktri")).expect("the kind link is made");
+    Cache::at(root.dir().join("first")).sweep(0);
+    Cache::at(root.dir().join("second")).sweep(0);
+    assert!(outside.join(&name).exists() && outside.join("ab").join(&name).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_where_an_entry_should_be_is_refused_without_waiting_for_a_writer() {
+    let (cache, _scratch) = scratch("pipe");
+    let key = key_of(60);
+    let path = entry_file(&cache, &key);
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("the folder is made");
+    assert!(std::process::Command::new("mkfifo").arg(&path).status().expect("mkfifo runs").success());
+    let (send, receive) = std::sync::mpsc::channel();
+    let reader = cache.clone();
+    std::thread::spawn(move || send.send(reader.get(Kind::ZoneTriangulation, &key).err()));
+    assert_eq!(receive.recv_timeout(std::time::Duration::from_secs(5)), Ok(Some(CacheError::Unreadable)));
+}
+
+#[test]
+fn load_refuses_a_checksummed_entry_whose_triangle_lies_past_its_vertices_and_removes_it() {
+    let (cache, _scratch) = scratch("indices");
+    let key = key_of(61);
+    let mut polygon = TriangulatedPolygon::new(0);
+    polygon.set_vertices(&square(10, 0));
+    polygon.set_triangles(&[Tri { a: 0, b: 1, c: 4 }]);
+    let mut poly = ShapePolySet::new();
+    poly.install_triangulation(vec![polygon]);
+    cache.put(Kind::ZoneTriangulation, &key, &ktri::encode(&[Some(Arc::new(poly))]));
+    assert!(cache.get(Kind::ZoneTriangulation, &key).is_ok(), "the envelope is sound");
+    assert_eq!(ktri::load(&cache, &key, &[1]).err(), Some(CacheError::Damaged("triangle outside its vertices")));
+    assert!(!entry_file(&cache, &key).exists());
 }

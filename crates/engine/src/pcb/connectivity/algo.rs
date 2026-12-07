@@ -317,7 +317,7 @@ fn with_stored_triangulations<T>(board: &Board, jobs: &[(usize, PcbLayerId)], ca
         let map = board.zone_triangulations.0.read().expect("no thread panics while it holds the zone triangulations");
         let fills: Vec<Option<Arc<ShapePolySet>>> = jobs.iter().map(|job| map.get(job).map(|entry| entry.1.clone()).filter(|poly| poly.is_triangulation_up_to_date())).collect();
         if fills.iter().any(Option::is_some) {
-            crate::cache::ktri::defer(cache, key, fills);
+            crate::cache::ktri::store(cache, key, fills);
         }
     }
     result
@@ -337,7 +337,7 @@ fn stored_triangulations(board: &Board, jobs: &[(usize, PcbLayerId)], cache: cra
         .map(|&(zone, layer)| crate::cache::ktri::FillInput {
             zone,
             layer: layer.0,
-            rings: board.zones[zone].fills.get(&layer).map_or_else(Vec::new, |fill| fill.outlines.iter().map(|outline| &outline.points[..]).collect()),
+            rings: board.zones[zone].fills.get(&layer).map_or_else(Vec::new, |fill| fill.outlines.iter().map(|outline| (&outline.points[..], outline.closed)).collect()),
         })
         .collect();
     let key = crate::cache::ktri::key(&inputs);

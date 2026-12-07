@@ -97,6 +97,7 @@ impl Compositor<State> for ShellCompositor {
 
 fn main() {
     let _ = shell::STARTED.set(Instant::now());
+    kelvin_engine::cache::hold_writes();
     kelvin_engine::trace::mark("main");
     #[cfg(windows)]
     if let Some(base) = kelvin_engine::project::pcm::user_cache_base() {

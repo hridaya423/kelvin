@@ -217,13 +217,24 @@ What the via variants did before this census: a toggled via at the start of a ro
 
 Reference corpus: no command of this lane opens a file under `D:/kelvin/ref` for writing or through `Engine::open` in place. `route-bench` (`copy_project`) and `route-oracle` copy the project first, the StickHub engine test copies the folder to the temporary directory, and the app snapshots open a copy of `pic_programmer` in the lane's scratch folder.
 
-## Step 4, per-edit world update: not built
+## Step 4, per-edit world update: open
 
-Done: the autorouter builds one world per call (the rebuild after a failed attempt and the rip-up trial worlds are gone), and the router's own commits keep the world. Not done: footprint moves, undo, redo and deletes still drop the world, and the next route builds it again (jetson: about 0.3 s, of which rules 0.12 s and item sync 0.17 s, measured in stage 2).
+**Cost today (measured):** one routing world on jetson takes about 0.47 s: rules 227 ms (176 ms of it the board settings), item sync 189 ms (pads 73, tracks 90), interface 57 ms, board clone 0.5 ms. Mean of 8 builds, `route-bench --fresh`, perf profile, loaded PC, head d96514f41. Far over 1 ms, so the step stays open.
 
-What stands in the way, read from the code:
+**Done:** the autorouter builds one world per call (no rebuild after a failed attempt, no rip-up trial worlds), and the router's own commits keep the world. Footprint moves, undo, redo and deletes drop it.
 
-- The tool borrows its own copy of the board for its whole life (`ToolBase::new`, a `self_cell`). An update must either replace that board, which rebuilds the borrow chain, or record every change in the interface's overlay (`pns_kicad_iface/commit.rs`), which today holds tracks and vias only; a moved footprint changes pads, their rules inputs and the connectivity.
-- The R-tree's query order decides shove results, and it follows insertion order. A world updated in place inserts the changed items last, while a fresh world inserts them at their place in the board. The digest test (`World::digest`, sorted) cannot see that difference; only routing results can. So equality with a fresh world needs an order-independent query order first, which is a change inside the port.
+**What KiCad has in memory after an edit** (read in KiCad 10.0.8): a fresh sync, not an in-place update.
 
-A cheaper step that keeps equality: keep the built rules (`BoardRules`) across edits that do not touch rules and net classes, and rebuild only the item sync. Not built either.
+- `TOOL_MANAGER::runTool` calls `Reset( RUN )` before an inactive tool runs (`common/tool/tool_manager.cpp`), and `TOOL_BASE::Reset` deletes the router, makes a new one and calls `SyncWorld()` (`pns_tool_base.cpp`). So every start of the routing tool is a new world.
+- While the tool runs, `TA_UNDO_REDO_PRE` calls `ClearWorld()`, and `TA_UNDO_REDO_POST` and `TA_MODEL_CHANGE` call `SyncWorld()` (`router_tool.cpp`).
+- `InlineDrag` calls `SyncWorld()` first, with the comment that the world may be stale after a move.
+
+`PNS::NODE` changes in place only for the router's own work (branches and commits). So Kelvin's fresh world is the one that equals KiCad's after an edit. A world updated in place for an external edit would insert the changed items last, query them in another order, and could shove differently from KiCad; the sorted `World::digest` cannot see that.
+
+**Options that keep equality:**
+
+1. Keep the built rules across edits that touch neither rules nor net classes, and run only the item sync: about 0.47 s to about 0.25 s.
+2. Build the next world on a worker right after the edit. The app already does this while the routing tool is active (`tools/route/loan.rs` `keep_warm`, `Engine::warm_route_tool`), so a user who clicks more than about 0.5 s after an edit does not wait. A command that routes (`board.route`, `board.autoroute`) still pays the build.
+3. An in-place update needs the tool's `self_cell` borrow of its board replaced and an order-independent query order, which is a change inside the port.
+
+Option 1 is the next step for this item.

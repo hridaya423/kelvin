@@ -16,11 +16,11 @@ pub fn kind_at(s: &State, point: [f32; 2], id: Kiid) -> Option<(Kind, kelvin_eng
     if s.ui.view != View::Schematic || !s.ui.eeschema.drawing_auto_start_wires {
         return None;
     }
-    let design = s.engine.as_ref()?.design();
-    let schematic = design.schematic.as_ref()?;
+    let engine = s.engine.as_ref()?;
+    let schematic = engine.design().schematic.as_ref()?;
     let sheets = s.sheets.as_ref()?;
     let (pos, _) = sheet_draw::snap(s, Kind::Wire, point, Mods::default());
-    let dangling = sheets.dangling(schematic, s.engine.as_ref()?.revision());
+    let dangling = sheets.dangling_at(engine.revision(), schematic);
     let screen = sheets.screen(schematic);
     let labelled = |text: &str| if is_bus_label(text) { Kind::Bus } else { Kind::Wire };
     let kind = screen.items.iter().find_map(|item| match item {
@@ -112,8 +112,8 @@ pub fn start(s: &mut State, point: [f32; 2], id: Kiid) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kelvin_engine::geom::V2;
     use kelvin_render::sch::{Dangling, SheetContext};
+    use kelvin_engine::geom::V2;
     use crate::shell::SHEET;
     use crate::shell::tools::{Active, select, screen};
 
@@ -143,9 +143,9 @@ mod tests {
         let revision = s.engine.as_ref().unwrap().revision();
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
         let sheets = s.sheets.as_ref().unwrap();
-        let first = sheets.dangling(schematic, revision);
-        assert!(std::sync::Arc::ptr_eq(&first, &sheets.dangling(schematic, revision)), "the second hover reuses the first pass");
-        assert!(!std::sync::Arc::ptr_eq(&first, &sheets.dangling(schematic, revision + 1)), "an edit asks again");
+        let first = sheets.dangling_at(revision, schematic);
+        assert!(std::sync::Arc::ptr_eq(&first, &sheets.dangling_at(revision, schematic)), "the second hover reuses the first pass");
+        assert!(!std::sync::Arc::ptr_eq(&first, &sheets.dangling_at(revision + 1, schematic)), "an edit asks again");
     }
 
     #[test]

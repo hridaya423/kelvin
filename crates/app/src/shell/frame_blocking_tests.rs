@@ -135,8 +135,8 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     let (engine, sheets) = (s.engine.as_ref().unwrap(), s.sheets.as_ref().unwrap());
     let schematic = engine.design().schematic.as_ref().unwrap();
     let mut next = revision + 1_000_000;
-    clock.best_of(&mut next, 5, "schematic hover: the first move after an edit (every move before)", |next| drop(sheets.dangling(schematic, *next)), |next| *next += 1);
-    clock.on_the_frame("schematic hover: every later move", || sheets.dangling(schematic, next - 1));
+    clock.best_of(&mut next, 5, "schematic hover: the first move after an edit (every move before)", |next| drop(sheets.dangling_at(*next, schematic)), |next| *next += 1);
+    clock.on_the_frame("schematic hover: every later move", || sheets.dangling_at(next - 1, schematic));
 
     clock.on_the_frame("zone fill: the key B (the fill runs beside the frame)", || s.fill_all_zones());
     let filling = Instant::now();

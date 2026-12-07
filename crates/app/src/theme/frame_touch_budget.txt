@@ -196,6 +196,7 @@ shell/sch_highlight.rs	whole design	2
 shell/search_pane.rs	whole design	1
 shell/sheet_pin.rs	whole design	1
 shell/sheet_sync.rs	whole design	1
+shell/sheets.rs	wait	1
 shell/stage.rs	whole design	1
 shell/sync_selection.rs	whole design	1
 shell/toolbar_config.rs	file	1

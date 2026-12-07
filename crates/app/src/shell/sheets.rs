@@ -92,7 +92,7 @@ pub struct Sheets {
     pub zoom: f64,
     pub zoom_seen: f64,
     pub zoom_moved_at: f64,
-    dangling: std::cell::RefCell<Option<((usize, u64, usize), std::sync::Arc<Dangling>)>>,
+    hover_dangling: std::sync::Mutex<Option<(u64, usize, std::sync::Arc<Dangling>)>>,
 }
 
 impl Sheets {
@@ -144,18 +144,20 @@ impl Sheets {
             zoom: 0.0,
             zoom_seen: 0.0,
             zoom_moved_at: 0.0,
-            dangling: Default::default(),
+            hover_dangling: std::sync::Mutex::default(),
         }
     }
 
-    pub fn dangling(&self, schematic: &Schematic, revision: u64) -> std::sync::Arc<Dangling> {
-        let key = (self.current, revision, self.settings.text_vars.len());
-        let mut kept = self.dangling.borrow_mut();
-        if let Some((_, dangling)) = kept.as_ref().filter(|(known, _)| *known == key) {
+    pub fn dangling_at(&self, revision: u64, schematic: &Schematic) -> std::sync::Arc<Dangling> {
+        let mut cached = self.hover_dangling.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((built_at, sheet, dangling)) = cached.as_ref()
+            && *built_at == revision
+            && *sheet == self.current
+        {
             return dangling.clone();
         }
         let dangling = std::sync::Arc::new(Dangling::compute(&SheetContext::new(schematic, self.current, &self.settings.text_vars)));
-        *kept = Some((key, dangling.clone()));
+        *cached = Some((revision, self.current, dangling.clone()));
         dangling
     }
 
@@ -210,7 +212,7 @@ impl Sheets {
             zoom: self.zoom,
             zoom_seen: 0.0,
             zoom_moved_at: 0.0,
-            dangling: Default::default(),
+            hover_dangling: std::sync::Mutex::default(),
         }
     }
 
@@ -461,10 +463,14 @@ fn sub_items(screen: &Screen, parts: Vec<PartHandles>) -> Vec<SubItem> {
         SchItem::Symbol(symbol) => Some(symbol.pins.iter().enumerate().map(move |(index, pin)| (at, index, pin))),
         _ => None,
     });
+    let mut part_handles: HashMap<(usize, usize), &Vec<Handle>> = HashMap::new();
+    for part in &parts {
+        part_handles.entry((part.item, part.part as usize)).or_insert(&part.handles);
+    }
     let pins: Vec<SubItem> = pins
         .flatten()
         .map(|(at, index, pin)| {
-            let handles = parts.iter().find(|part| part.item == at && part.part as usize == index).map(|part| part.handles.clone()).unwrap_or_default();
+            let handles = part_handles.get(&(at, index)).map(|&handles| handles.clone()).unwrap_or_default();
             SubItem { id: pin.uuid, kind: "symbol pin", label: format!("Pin {}", pin.number), handles, cell: None, owner: at }
         })
         .collect();

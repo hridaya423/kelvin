@@ -16,9 +16,9 @@ const MOVES: [(&str, &str, Move); 4] = [("zone-move-top", "Top", Move::Top), ("z
 
 pub(super) fn toolbar(t: &crate::theme::Theme) -> El {
     let c = &t.c;
-    col().gap(6.0).w_full()
+    col().gap(crate::theme::step::S1H).w_full()
         .child(text("Where zones overlap on a layer, the zone higher in the list wins: it is filled first and the zones below fill around it.").font(ty::LABEL).color(c.ink_muted).wrap().w_full())
-        .child(row().gap(6.0).children(MOVES.iter().map(|(key, label, movement)| {
+        .child(row().gap(crate::theme::step::S1H).children(MOVES.iter().map(|(key, label, movement)| {
             let movement = *movement;
             button(key, label, false, &t.kit).on_press(move |s: &mut State| zone_manager::move_selected(s, movement))
         })))
@@ -44,9 +44,9 @@ pub(super) fn zone_row(s: &State, form: &Form, index: usize, c: &Colors) -> El {
     };
     let title = if name.is_empty() { text("(unnamed)").font(ty::LABEL).color(c.ink_muted) } else { text(name).font(ty::LABEL_STRONG).color(c.ink) };
     let swatches = row().gap(4.0).items_center().children(layers.iter().map(|(layer, color)| row().gap(4.0).items_center().child(el().size(10.0, 10.0).radius(radius::MARK).fill(*color).border(0.5, c.rule)).child(text(layer.clone()).font(ty::LABEL).color(c.ink))));
-    let facts_col = col().gap(2.0).grow(1.0).min_w(0.0)
+    let facts_col = col().gap(crate::theme::step::HALF).grow(1.0).min_w(0.0)
         .child(row().gap(8.0).items_center().child(title).child(text(net).font(ty::LABEL).color(c.ink)))
-        .child(row().gap(10.0).items_center().child(swatches).child(text(place).font(ty::LABEL).color(c.ink_muted)));
+        .child(row().gap(crate::theme::step::S2H).items_center().child(swatches).child(text(place).font(ty::LABEL).color(c.ink_muted)));
     let number = match &field.input {
         Input::Text(edit) => text_field(field, index, edit, form.units, c).w(64.0),
         _ => el(),
@@ -56,7 +56,7 @@ pub(super) fn zone_row(s: &State, form: &Form, index: usize, c: &Colors) -> El {
         .items_center()
         .w_full()
         .px(8.0)
-        .py(6.0)
+        .py(crate::theme::step::S1H)
         .radius(radius::ROW)
         .fill(if selected { c.active } else { rune::Color::TRANSPARENT })
         .hover(c.hover).press(c.pressed)

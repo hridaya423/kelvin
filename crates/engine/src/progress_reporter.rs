@@ -1,11 +1,23 @@
 // Port of KiCad 10.0.8 common/widgets/progress_reporter_base.cpp (PROGRESS_REPORTER_BASE): the phase, the progress
 // within it, the message and the cancel flag that a check on its own thread shares with the window.
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::{Arc, Mutex};
+
+use crate::background_jobs::BackgroundJob;
+
+#[derive(Default)]
+struct Mirror(Option<Arc<BackgroundJob>>);
+
+impl std::fmt::Debug for Mirror {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Mirror")
+    }
+}
 
 #[derive(Debug, Default)]
 pub struct ProgressReporter {
+    mirror: Mirror,
     phase: AtomicI32,
     num_phases: AtomicI32,
     progress: AtomicI32,
@@ -19,14 +31,27 @@ impl ProgressReporter {
         ProgressReporter { num_phases: AtomicI32::new(num_phases), max_progress: AtomicI32::new(1000), ..ProgressReporter::default() }
     }
 
+    pub fn mirrored_to(num_phases: i32, job: Arc<BackgroundJob>) -> ProgressReporter {
+        ProgressReporter { mirror: Mirror(Some(job)), ..ProgressReporter::new(num_phases) }
+    }
+
+    fn mirrored(&self) {
+        if let Some(job) = &self.mirror.0 {
+            job.report(&self.message());
+            job.set_current_progress(self.fraction().unwrap_or(0.0));
+        }
+    }
+
     pub fn advance_phase(&self, message: &str) {
         self.phase.fetch_add(1, Ordering::Relaxed);
         self.progress.store(0, Ordering::Relaxed);
         *self.message.lock().expect("the message lock is not poisoned") = message.to_string();
+        self.mirrored();
     }
 
     pub fn report(&self, message: &str) {
         *self.message.lock().expect("the message lock is not poisoned") = message.to_string();
+        self.mirrored();
     }
 
     pub fn set_max_progress(&self, max_progress: i32) {
@@ -35,11 +60,13 @@ impl ProgressReporter {
 
     pub fn advance_progress(&self) {
         self.progress.fetch_add(1, Ordering::Relaxed);
+        self.mirrored();
     }
 
     pub fn set_current_progress(&self, progress: f64) {
         self.max_progress.store(1000, Ordering::Relaxed);
         self.progress.store((progress * 1000.0) as i32, Ordering::Relaxed);
+        self.mirrored();
     }
 
     pub fn fraction(&self) -> Option<f64> {

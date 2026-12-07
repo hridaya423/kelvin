@@ -40,6 +40,9 @@ pub fn unsaved(s: &State) -> Vec<PathBuf> {
 }
 
 pub fn written(s: &mut State, files: &[PathBuf]) {
+    if s.workspace.tabs.len() < 2 {
+        return;
+    }
     let dir = s.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();
     s.workspace.written.extend(files.iter().map(|file| canonical(&dir, file)));
 }
@@ -95,6 +98,9 @@ pub fn holds_back_save(s: &mut State) -> bool {
     spread(s);
     let active = s.workspace.active;
     let Some(tab) = s.workspace.tabs.get(active) else { return false };
+    if tab.changed.is_empty() {
+        return false;
+    }
     let mine = unsaved(s);
     if !tab.changed.iter().any(|changed| mine.contains(&changed.file)) {
         return false;

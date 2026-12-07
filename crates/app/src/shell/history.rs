@@ -1,7 +1,12 @@
-use rune::{Cursor, Drag, El, Tx, el, row, text};
-use serde_json::json;
+use std::cell::RefCell;
+use std::rc::Rc;
 
-use super::{BoardChange, State};
+use rune::{Cursor, Drag, El, Tx, el, row, text};
+
+use kelvin_engine::core::{Applied, Author, Engine, Stamp};
+
+use super::engine_away::{Preview, Returned};
+use super::State;
 use super::chrome::{caps, pill};
 use super::keymap::Action;
 use crate::theme::{motion, radius, text as ty};
@@ -14,42 +19,86 @@ struct Entry {
     author: String,
 }
 
-fn entries(s: &State) -> Option<(Vec<Entry>, usize)> {
-    let history = s.engine.as_ref()?.query("history", &json!({})).ok()?;
-    let entries: Vec<Entry> = history["entries"]
-        .as_array()?
-        .iter()
-        .map(|e| Entry {
-            label: e["label"].as_str().unwrap_or_default().to_owned(),
-            author: e["author"]["name"].as_str().unwrap_or("You").to_owned(),
-        })
-        .collect();
-    let applied = history["applied"].as_u64().unwrap_or(0) as usize;
-    (!entries.is_empty()).then_some((entries, applied))
+type Kept = Rc<(Vec<Entry>, usize)>;
+
+thread_local! {
+    static KEPT: RefCell<Option<((Stamp, usize), Kept)>> = const { RefCell::new(None) };
+    static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn built() -> usize {
+    BUILT.with(std::cell::Cell::get)
+}
+
+fn entries(s: &State) -> Option<Kept> {
+    let engine = s.engine.as_ref()?;
+    let key = (engine.stamp(), engine.undo_depth());
+    let kept = KEPT.with(|kept| kept.borrow().as_ref().filter(|(at, _)| *at == key).map(|(_, entries)| entries.clone()));
+    let kept = match kept {
+        Some(kept) => kept,
+        None => {
+            BUILT.with(|built| built.set(built.get() + 1));
+            let entries: Vec<Entry> = engine
+                .history_entries()
+                .map(|(label, author)| Entry { label: label.to_owned(), author: match author { Author::Agent { name } => name.clone(), Author::Human => "You".to_owned() } })
+                .collect();
+            let applied = engine.undo_depth();
+            let kept: Kept = Rc::new((entries, applied));
+            KEPT.with(|slot| *slot.borrow_mut() = Some((key, kept.clone())));
+            kept
+        }
+    };
+    (!kept.0.is_empty()).then_some(kept)
+}
+
+#[cfg(test)]
+pub(super) fn labels(s: &State) -> Vec<String> {
+    entries(s).map(|kept| kept.0.iter().map(|entry| entry.label.clone()).collect()).unwrap_or_default()
 }
 
 impl State {
-    fn scrub_to(&mut self, applied: usize) {
+    pub(super) fn scrub_to(&mut self, applied: usize) {
         if self.plugin_locks_board() {
             return;
         }
-        let Some(engine) = self.engine.as_mut() else { return };
-        let mut diffs = Vec::new();
-        loop {
-            let now = engine.query("history", &json!({})).ok().and_then(|h| h["applied"].as_u64()).unwrap_or(0) as usize;
-            let step = match now.cmp(&applied) {
-                std::cmp::Ordering::Greater => engine.undo(),
-                std::cmp::Ordering::Less => engine.redo(),
-                std::cmp::Ordering::Equal => break,
-            };
-            let Some(step) = step else { break };
-            diffs.push(step.diff);
+        let Some(depth) = self.engine.as_ref().map(Engine::undo_depth) else { return };
+        if depth == applied {
+            return;
         }
-        if !diffs.is_empty() {
-            let board = diffs.iter().fold(BoardChange::None, |change, diff| change.and(self.board_change(diff)));
+        if self.may_go_away() && self.history_ready().is_ok() {
+            self.send_away(Preview::None, None, move |engine| Returned::Scrubbed(walk_to(engine, applied)));
+            return;
+        }
+        let Some(engine) = self.engine.as_mut() else { return };
+        if let Some(step) = walk_to(engine, applied) {
+            let board = self.board_change(&step.diff);
             self.refresh(board);
         }
     }
+}
+
+fn walk_to(engine: &mut Engine, applied: usize) -> Option<Applied> {
+    let mut all: Option<Applied> = None;
+    loop {
+        let step = match engine.undo_depth().cmp(&applied) {
+            std::cmp::Ordering::Greater => engine.undo(),
+            std::cmp::Ordering::Less => engine.redo(),
+            std::cmp::Ordering::Equal => break,
+        };
+        let Some(step) = step else { break };
+        match all.as_mut() {
+            Some(all) => {
+                all.revision = step.revision;
+                all.description = step.description;
+                all.diff.added.extend(step.diff.added);
+                all.diff.removed.extend(step.diff.removed);
+                all.diff.modified.extend(step.diff.modified);
+            }
+            None => all = Some(step),
+        }
+    }
+    all
 }
 
 fn scrub(n: usize, step: f32) -> impl Fn(&mut State, &mut Drag, &mut Tx) {
@@ -60,7 +109,8 @@ fn scrub(n: usize, step: f32) -> impl Fn(&mut State, &mut Drag, &mut Tx) {
 }
 
 pub fn view(s: &State) -> Option<El> {
-    let (entries, applied) = entries(s)?;
+    let kept = entries(s)?;
+    let (entries, applied) = (&kept.0, kept.1);
     let c = &s.theme.c;
     let n = entries.len();
     let step = (MAX_TRACK / n as f32).min(STEP);
@@ -85,7 +135,7 @@ pub fn view(s: &State) -> Option<El> {
     Some(
         pill(c)
             .key("history")
-            .pl(14.0)
+            .pl(crate::theme::step::S3H)
             .pr(8.0)
             .gap(12.0)
             .transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT))

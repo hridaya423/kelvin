@@ -37,6 +37,7 @@ pub fn holds(s: &State) -> bool {
 pub fn asked(s: &mut State, _: &mut Tx) {
     if a_dialog_is_open(s) {
         bell::ring();
+        s.toast("Kelvin is still open", "Close the open dialog first, then quit.", false);
         return;
     }
     s.manager.shown = false;
@@ -60,7 +61,11 @@ pub fn left(s: &mut State, _: &mut Tx) {
 }
 
 fn library_unsaved(engine: &Engine) -> bool {
-    engine.modified().iter().any(|&doc| matches!(doc, DocId::SymbolLib(_)) && !engine.design().file(doc).as_os_str().is_empty())
+    engine.modified().iter().any(|&doc| match doc {
+        DocId::SymbolLib(_) => !engine.design().file(doc).as_os_str().is_empty(),
+        DocId::Footprint(_) => engine.design().library_footprint(doc).board_origin.is_none(),
+        _ => false,
+    })
 }
 
 impl State {
@@ -82,6 +87,7 @@ impl State {
             return self.can_close_symbol_from_schematic(move |s| s.before_dropping_the_project(doing, save, then));
         }
         let leave = move |s: &mut State| {
+            s.forget_work_beside_the_frame();
             s.close_autosave(false);
             then(s);
         };

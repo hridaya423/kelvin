@@ -107,7 +107,7 @@ pub(in crate::shell) fn button(key: &str, label: &str, primary: bool, k: &rune_k
 pub(super) fn chip(key: &str, label: &str, on: bool, c: &Colors) -> El {
     el().key(key.to_owned())
         .h(28.0)
-        .px(10.0)
+        .px(crate::theme::step::S2H)
         .center()
         .radius(radius::ROW)
         .fill(if on { c.active } else { Color::TRANSPARENT })
@@ -169,7 +169,7 @@ fn filter(e: &Editor, c: &Colors) -> El {
         });
     row().h(32.0)
         .mx(space::DIALOG_PAD)
-        .px(10.0)
+        .px(crate::theme::step::S2H)
         .items_center()
         .fill(c.well)
         .radius(radius::ROW)
@@ -274,7 +274,7 @@ fn row_actions(e: &Editor, t: &crate::theme::Theme) -> El {
             }
         })
     };
-    row().gap(6.0)
+    row().gap(crate::theme::step::S1H)
         .w_full()
         .items_center()
         .flex_wrap()
@@ -407,7 +407,7 @@ pub fn page(e: &Editor, t: &crate::theme::Theme) -> El {
         (None, None) => row_actions(e, t),
     };
     let notice = e.notice.clone().map(|n| text(n).font(ty::LABEL).color(c.warning).max_lines(2).grow(1.0).min_w(0.0));
-    let buttons = row().gap(6.0).items_center().flex_wrap()
+    let buttons = row().gap(crate::theme::step::S1H).items_center().flex_wrap()
         .child(button("hk-undo-all", "Undo All Changes", false, &t.kit).on_press(|s: &mut State| {
             if let Some(e) = editor(s) {
                 e.reset_all(false);
@@ -423,7 +423,7 @@ pub fn page(e: &Editor, t: &crate::theme::Theme) -> El {
         .children(notice);
     col().key("hotkeys-page")
         .w_full()
-        .gap(6.0)
+        .gap(crate::theme::step::S1H)
         .on_key(escape)
         .child(filter(e, c))
         .child(columns_head(c))
@@ -450,7 +450,7 @@ pub fn view(s: &State, e: &Editor, window_h: f32) -> El {
         .child(header(s, c))
         .child(el().px(space::DIALOG_PAD).pb(8.0).child(text(preset_note).font(ty::LABEL).color(c.ink_muted)))
         .child(filter(e, c))
-        .child(columns_head(c).mt(6.0))
+        .child(columns_head(c).mt(crate::theme::step::S1H))
         .child(list(e, room))
         .child(el().px(space::DIALOG_PAD).py(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(middle))
         .child(footer(e, &s.theme))

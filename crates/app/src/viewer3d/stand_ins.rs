@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use kelvin_engine::core::Stamp;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::footprint::{Footprint, Model3d};
 use kelvin_engine::pcb::model3d::cache::ModelCache;
@@ -87,17 +88,62 @@ impl State {
         Some(ModelCache::new(engine.project.as_ref(), board_dir).with_installed_libraries())
     }
 
-    pub(crate) fn stand_in_note(&self, id: Kiid) -> Option<StandInNote> {
-        let engine = self.engine.as_ref()?;
-        let (path, board) = engine.design().board.as_ref()?;
-        let footprint = board.footprints.iter().find(|footprint| footprint.uuid == id)?;
-        let cache = self.model_resolution(path.parent().unwrap_or(Path::new("")))?;
-        let part = synth::unresolved(board, footprint, &cache)?;
-        let in_view = self.viewer3d.shown_parts().synthesized();
-        let base_path = cache.footprint_library_path(footprint);
-        let tried = footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).find_map(|model| cache.not_found(&model.filename, &base_path));
-        Some(StandInNote { package: part.package.label(), height_estimated: part.height_estimated, in_view, tried })
+    pub(crate) fn start_stand_in_note(&self, id: Kiid) {
+        let found = self.engine.as_ref().and_then(|engine| {
+            let (path, board) = engine.design().board.as_ref()?;
+            Some((engine.stamp(), path.parent().unwrap_or(Path::new("")).to_path_buf(), board.clone(), engine.project.clone()))
+        });
+        let Some((of, directory, board, project)) = found else { return };
+        let (send, result) = std::sync::mpsc::channel();
+        let waker = self.waker.clone();
+        kelvin_engine::threads::run_on_thread_or_here("kelvin-stand-in", move || {
+            let _ = send.send(stand_in_found(&board, &directory, project.as_ref(), id));
+            if let Some(waker) = waker {
+                waker();
+            }
+        });
+        NOTE.with(|pending| *pending.borrow_mut() = Some((of, id, result)));
     }
+
+    pub(crate) fn poll_stand_in_note(&mut self) -> bool {
+        let Some(now) = self.engine.as_ref().map(|engine| engine.stamp()) else { return false };
+        let received = NOTE.with(|pending| {
+            let mut pending = pending.borrow_mut();
+            let (of, id, result) = pending.as_ref()?;
+            match result.try_recv() {
+                Ok(found) => {
+                    let asked_here = *of == now;
+                    let id = *id;
+                    *pending = None;
+                    asked_here.then_some((id, found))
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    *pending = None;
+                    None
+                }
+            }
+        });
+        let Some((id, found)) = received else { return false };
+        let in_view = self.viewer3d.shown_parts().synthesized();
+        let current = self.shown_selection();
+        let Some(selection) = self.doc.selection.as_mut().filter(|_| current == [id]) else { return false };
+        selection.stand_in = found.map(|(package, height_estimated, tried)| StandInNote { package, height_estimated, in_view, tried });
+        selection.stand_in.is_some()
+    }
+}
+
+thread_local! {
+    static NOTE: std::cell::RefCell<Option<(Stamp, Kiid, std::sync::mpsc::Receiver<Option<(&'static str, bool, Option<String>)>>)>> = const { std::cell::RefCell::new(None) };
+}
+
+fn stand_in_found(board: &kelvin_engine::pcb::board::Board, directory: &Path, project: Option<&kelvin_engine::project::Project>, id: Kiid) -> Option<(&'static str, bool, Option<String>)> {
+    let footprint = board.footprints.iter().find(|footprint| footprint.uuid == id)?;
+    let cache = ModelCache::new(project, directory).with_installed_libraries();
+    let part = synth::unresolved(board, footprint, &cache)?;
+    let base_path = cache.footprint_library_path(footprint);
+    let tried = footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).find_map(|model| cache.not_found(&model.filename, &base_path));
+    Some((part.package.label(), part.height_estimated, tried))
 }
 
 #[cfg(test)]

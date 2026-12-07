@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use super::preferences::repository_ssh_key;
-use super::remote::{ConnType, conn_type};
+use super::remote::{ConnType, address_conn_type};
 use super::secrets::{delete_secret, get_secret, store_secret};
 
 pub const KEY_PASSWORD_ACCOUNT: &str = "ssh-key-password";
@@ -50,7 +50,7 @@ pub fn ssh_command(key: &str, with_password: bool) -> String {
 }
 
 pub(super) fn ssh_environment(url: &str) -> Option<Vec<(String, String)>> {
-    if conn_type(url) != ConnType::Ssh {
+    if address_conn_type(url) != ConnType::Ssh {
         return None;
     }
     let key = repository_ssh_key(url)?;

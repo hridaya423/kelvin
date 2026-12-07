@@ -144,7 +144,7 @@ impl<'a> ConnectionGraph<'a> {
         let mut graph = ConnectionGraph {
             design,
             table,
-            conns: Connections { list: Vec::new(), sheet_paths, aliases },
+            conns: Connections { list: Vec::new(), sheet_paths, aliases, scratch: String::new() },
             subgraphs: Vec::new(),
             driver_subgraphs: Vec::new(),
             item_conns: vec![Vec::new(); item_count],
@@ -167,6 +167,7 @@ impl<'a> ConnectionGraph<'a> {
             screen_lines,
             line_grids,
         };
+        crate::trace::mark("graph: start");
         graph.mark_bus_junctions();
         for sheet in 0..design.sheets.len() {
             let entries = graph.sheet_items(sheet);
@@ -819,13 +820,20 @@ impl<'a> ConnectionGraph<'a> {
     }
 
     fn build_connection_graph(&mut self) {
+        crate::trace::mark("graph: item connectivity");
         self.build_item_subgraphs();
+        crate::trace::mark("graph: item subgraphs");
         self.resolve_all_drivers();
+        crate::trace::mark("graph: resolve drivers");
         self.collect_all_driver_values();
+        crate::trace::mark("graph: collect driver values");
         self.generate_global_power_pin_subgraphs();
         self.generate_bus_alias_members();
+        crate::trace::mark("graph: power pins, bus aliases");
         self.process_subgraphs();
+        crate::trace::mark("graph: process subgraphs");
         self.finish_connection_graph();
+        crate::trace::mark("graph: finish");
     }
 }
 

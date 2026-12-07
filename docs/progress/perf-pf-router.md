@@ -168,3 +168,23 @@ Run on the PC at commit 9c208fe3e (perf profile for the programs):
 3. Determinism: the autorouter uses counts of collision pairs as work limits and `time_limit::deterministic()`; the shove limits of the port are wall-clock in the interactive router and are only off inside `board.autoroute`.
 4. The rip-up acceptance (`all` removed routes must route again) and `blockers` (non-pair entries within 1.5 mm): they accepted 0 rip-ups on every board of `route-bench`, so that code is unproven beyond its unit test.
 5. The pair pass: `match_pairs` pairs nets by name suffix and end distance (8 mm); the plans are generated, not searched.
+
+## Critic round (`~/kelvin-build/critic/pf-router.md`): fixes and answers
+
+Head after the fixes: see the last commit of this file. `core::route_attack_tests` (the critic's tests, kept as they are, extended) is part of the suite: 8 tests, the property test runs 40 seeds × 14 steps by default and 150 × 20 with `ATTACK_SEEDS`, `ATTACK_STEPS`, `ATTACK_UNDOCHECK=1`.
+
+| Finding | Fix | Evidence |
+| --- | --- | --- |
+| B1 previewed route stays in the kept world | The invariant is in `RouteSession`: a tool is kept only with the address of the board's `tracks` that it was built for (`keep`, `stamp`, `expire`), `put_back` drops the tool, `run_with` drops it when it does not lend it. A preview, a revert or an undo restores another `tracks`, so the tool expires. No call-site flag. | `attack_a_previewed_route_*` (2 tests) and the property test |
+| B2 cancelled drag leaves a locked track unlocked | `start_drag` marks the tool `dirty`; a dirty tool is not kept (`idle()`), is dropped by `route_tool()` when no route runs, and a failed attempt does not reclaim it. Same class: any route that ends by `abort` or `cancel` leaves `dirty` or `committed` false, so no state of the tool survives into the kept world. | `attack_a_cancelled_drag_of_a_locked_track_*` |
+| I1 failed route drops the user's sizes, layer pair and settings | `run_with` saves them before a lend and restores them on error, on panic and when no tool is kept (`RouteSession::restore`). | 3 `attack_the_users_route_sizes_*` tests |
+| I2 pair pass counts the N leg without checking where it landed | `lands(changes, p, n, leg)` requires both nets' tracks to end at the connection's ends, else the leg is rolled back (`forget`) and counted failed. | `the_autorouter_routes_a_differential_pair_*` |
+| M0 / M0b | Accepted: the bench's DRC baseline is the designer's board; the critic measured the stripped baseline too (0 added on ecc83, pic_programmer, multichannel, CM5_MINIMA). Result order: the property test compares the track list in order and passes. | critic file |
+| M1 work limit only between variants | Accepted and open: one variant is bounded by the router's own iteration limits (jetson: 3.8 M collision pairs for one connection). It is the cost of a failing connection; step 3 of the order (cheap failure) addresses it. | step 3 |
+| M2 `route_tests.rs` is 1,236 lines | Open, mechanical (split along `route_world_*` and the autorouter tests); done when step 4 changes the file again. | |
+| M3 `pcb_route_pairs.rs` is opt-in code without a working corpus case | Kept: the synthetic pair test and the J1 leg of StickHub use it; removed when the U1 leg design (step 7) shows another way. Pairs stay off by default. | |
+| M4 `SCAN` keeps 400 KB per thread | Accepted: one buffer per router thread, bounded; the worker thread of an engine lives as long as the session. | |
+
+The property test now has previews, cancelled and fixed drags, flips, moves, deletes, undo, zones (copper on F.Cu or B.Cu), rule areas and a custom rules file (`drc_rules.set`) in its operation set. A guard asserts that each of the zone, rule area and rules-file edits succeeded at least once in the run, so the test does not pass by failing the new operations. A net-class change cannot be tested this way: the test boards have no `.kicad_pro`, so `net_classes.set` is refused; `RouterInputs::same_rules` compares the project file and is covered by `a_start_on_a_warmed_or_lent_tool...`.
+
+`v02` at `0c935d397` test-merged with `git merge-tree --write-tree`: clean (no conflicts).

@@ -154,7 +154,25 @@ fn op_raw(rng: &mut Rng, engine: &Engine, pads: &[(u32, &'static str)]) -> (Stri
     let &(index, net) = &pads[rng.below(pads.len() as u64) as usize];
     let others: Vec<&(u32, &str)> = pads.iter().filter(|(i, n)| *n == net && *i != index).collect();
     let mode = ["walkaround", "shove", "shove", "mark_obstacles"][rng.below(4) as usize];
-    match rng.below(20) {
+    match rng.below(25) {
+        20 | 21 => {
+            let (x, y) = (6 + rng.below(30) as i64, 6 + rng.below(24) as i64);
+            let (w, h) = (4 + rng.below(12) as i64, 4 + rng.below(10) as i64);
+            let points: Vec<[i64; 2]> = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].iter().map(|&(a, b)| [a * 1_000_000, b * 1_000_000]).collect();
+            let layer = ["F.Cu", "B.Cu"][rng.below(2) as usize];
+            (format!("zone {net} {layer}"), vec![call("board.add_zone", json!({ "layer": layer, "points": points, "net": net }))], false)
+        }
+        22 => {
+            let (x, y) = (6 + rng.below(30) as i64, 6 + rng.below(24) as i64);
+            let (w, h) = (2 + rng.below(6) as i64, 2 + rng.below(6) as i64);
+            let points: Vec<[i64; 2]> = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].iter().map(|&(a, b)| [a * 1_000_000, b * 1_000_000]).collect();
+            ("rule area".into(), vec![call("board.add_rule_area", json!({ "layer": "F.Cu", "points": points }))], false)
+        }
+        23 | 24 => {
+            let min = 0.15 + 0.05 * rng.below(8) as f64;
+            let text = format!("(version 1)\n(rule \"attack\" (constraint clearance (min {min:.2}mm)))\n");
+            ("rules file".into(), vec![call("drc_rules.set", json!({ "text": text }))], false)
+        }
         16..=19 => {
             let tracks = engine.design().pcb().tracks.len();
             let fix = rng.below(2) == 0;
@@ -213,6 +231,8 @@ fn op_raw(rng: &mut Rng, engine: &Engine, pads: &[(u32, &'static str)]) -> (Stri
     }
 }
 
+static EDITS_THAT_LANDED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
 fn run_sequence(seed: u64, steps: usize) -> Result<(), String> {
     let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let (mut shared, pads) = random_board(&mut rng, "attack-prop-shared");
@@ -257,6 +277,9 @@ fn run_sequence(seed: u64, steps: usize) -> Result<(), String> {
                 }
             }
         }
+        if a.is_ok() && ["zone", "rule area", "rules file"].iter().any(|kind| label.starts_with(kind)) {
+            EDITS_THAT_LANDED.lock().unwrap().push(label.split(' ').take(2).collect::<Vec<_>>().join(" "));
+        }
         if a.is_ok() != b.is_ok() {
             return Err(format!("seed {seed} step {step}: result differs: shared {a:?} fresh {b:?}\nlog: {log:#?}"));
         }
@@ -278,6 +301,10 @@ fn attack_property_shared_world_equals_fresh_world_over_random_edit_and_route_se
         if let Err(message) = run_sequence(seed, steps) {
             failures.push(message);
         }
+    }
+    let landed = EDITS_THAT_LANDED.lock().unwrap();
+    for kind in ["zone", "rule area", "rules file"] {
+        assert!(landed.iter().any(|label| label.starts_with(kind)), "no {kind} edit ever succeeded: the property test does not reach it");
     }
     let heads: Vec<String> = failures.iter().map(|f| f.lines().next().unwrap_or("").to_string()).collect();
     let first = failures.first().cloned().unwrap_or_default();

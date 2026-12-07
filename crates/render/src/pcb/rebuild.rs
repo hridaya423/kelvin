@@ -457,7 +457,7 @@ mod tests {
         let zoom = 2e-5;
         let content = |scene: &BoardScene| {
             let digest = scene.drawn_digest();
-            [digest[0], digest[1], digest[2], digest[4]]
+            [digest[0], digest[1], digest[2], digest[3], digest[5]]
         };
         for flipped in [false, true] {
             let start = ViewOptions { flipped, ..ViewOptions::default() };
@@ -490,7 +490,7 @@ mod tests {
         let view = |visibility: Visibility| ViewOptions { visibility, ..ViewOptions::default() };
         let content = |scene: &BoardScene| {
             let digest = scene.drawn_digest();
-            [digest[0], digest[1], digest[2], digest[4]]
+            [digest[0], digest[1], digest[2], digest[3], digest[5]]
         };
         let layers = board.enabled_layers.seq();
         let mut scene = BoardScene::build(&board, &plain, ViewOptions::default(), zoom);
@@ -531,6 +531,9 @@ mod tests {
                 scene.set_selected_footprints(&board, &plain, set.clone());
                 let whole = BoardScene::build(&board, &plain, ViewOptions { selected_footprints: Arc::new(set.clone()), ..start.clone() }, zoom);
                 assert_eq!(scene.drawn_digest(), whole.drawn_digest(), "{name}, set {k}");
+                let mut built_selected = BoardScene::build(&board, &plain, ViewOptions { selected_footprints: Arc::new(set.clone()), ..start.clone() }, zoom);
+                built_selected.set_selected_footprints(&board, &plain, HashSet::new());
+                assert_eq!(built_selected.drawn_digest(), BoardScene::build(&board, &plain, start.clone(), zoom).drawn_digest(), "{name}, set {k} built selected, then deselected");
             }
         }
     }

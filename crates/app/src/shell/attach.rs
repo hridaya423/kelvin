@@ -16,6 +16,8 @@ use super::model::{AgentSession, Proposal};
 use super::plugins::Change;
 use super::{BoardChange, State, View};
 
+#[cfg(test)]
+mod do_tests;
 mod outside;
 mod sheet_ghost;
 mod wire;

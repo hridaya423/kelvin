@@ -60,10 +60,6 @@ impl Memo {
         self.with_store(|store| (store.map.len(), store.bytes))
     }
 
-    pub fn clear(&self) {
-        self.with_store(|store| *store = Store::default());
-    }
-
     pub fn get<T: Any + Send + Sync>(&self, key: Digest) -> Option<Arc<T>> {
         let found = self.with_store(|store| store.map.get(&key).map(|entry| entry.value.clone())).and_then(|value| value.downcast::<T>().ok());
         if found.is_some() {

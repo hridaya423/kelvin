@@ -51,6 +51,17 @@ fn connection_types_and_remote_addresses_follow_kicad() {
     assert_eq!(conn_type("git@example.com:a/b"), ConnType::Ssh);
     assert_eq!(conn_type("example.com:a/b.git"), ConnType::Ssh);
     assert_eq!(conn_type("D:/remotes/board"), ConnType::Local);
+    for (address, kind) in [
+        ("/home/ada/remote.git", ConnType::Local),
+        ("../remote.git", ConnType::Local),
+        ("D:/remotes/board", ConnType::Ssh),
+        ("git@example.com:a/b.git", ConnType::Ssh),
+        ("example.com:a/b.git", ConnType::Ssh),
+        ("ssh://example.com/a/b", ConnType::Ssh),
+        ("https://example.com/a/b.git", ConnType::Https),
+    ] {
+        assert_eq!(address_conn_type(address), kind, "{address}");
+    }
     assert_eq!(remote_url("https://example.com/a/b", "ada", ConnType::Https), "https://ada@example.com/a/b");
     assert_eq!(remote_url("example.com/a/b", "", ConnType::Https), "http://example.com/a/b");
     assert_eq!(remote_url("example.com/a/b", "ada", ConnType::Ssh), "ssh://ada@example.com/a/b");

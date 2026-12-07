@@ -569,7 +569,7 @@ fn undo_secrets(written: &[WrittenSecret]) {
 
 fn store_credentials(args: &Args, written: &mut Vec<WrittenSecret>, keep_password: bool) -> Result<(String, Option<(String, String)>), CommandError> {
     let typed = args.text("url");
-    let conn_type = args.opt_text("type").and_then(vcs::ConnType::from_name).unwrap_or_else(|| vcs::conn_type(typed));
+    let conn_type = args.opt_text("type").and_then(vcs::ConnType::from_name).unwrap_or_else(|| vcs::address_conn_type(typed));
     let (url, username) = match (conn_type, args.opt_text("username").unwrap_or_default()) {
         (vcs::ConnType::Https, "") => (vcs::address_without_user(typed), vcs::remote_user(typed)),
         (vcs::ConnType::Https, username) => (vcs::address_without_user(typed), username.to_string()),

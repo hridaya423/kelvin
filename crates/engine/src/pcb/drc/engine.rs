@@ -99,7 +99,6 @@ pub struct DrcEngine {
     pub rules: Vec<DrcRule<PcbExpr>>,
     constraint_map: Vec<Vec<EngineConstraint>>,
     pub(crate) has_explicit_clearance_rules: bool,
-    pub(crate) explicit_clearance_rules_need_a_zone: bool,
     memoised_types: [bool; 2],
     pub(crate) rule_memo: super::super::expr::sharded::ShardedMap<super::eval::RuleMemoKey, Constraint>,
     rule_memo_size: std::sync::atomic::AtomicUsize,
@@ -139,7 +138,6 @@ impl DrcEngine {
             rules: Vec::new(),
             constraint_map: (0..CONSTRAINT_TYPE_COUNT).map(|_| Vec::new()).collect(),
             has_explicit_clearance_rules: false,
-            explicit_clearance_rules_need_a_zone: false,
             memoised_types: [false; 2],
             rule_memo: Default::default(),
             rule_memo_size: std::sync::atomic::AtomicUsize::new(0),
@@ -294,7 +292,6 @@ impl DrcEngine {
             self.memoised_types[slot] = self.constraint_map[ty as usize].iter().all(|c| self.condition(c).is_none_or(DrcRuleCondition::reads_only_item_classes));
         }
         self.has_explicit_clearance_rules = false;
-        self.explicit_clearance_rules_need_a_zone = true;
         self.has_geometry_dependent_rules = false;
         for (ty, constraints) in self.constraint_map.iter().enumerate() {
             for c in constraints {
@@ -304,9 +301,6 @@ impl DrcEngine {
                 }
                 if ty == DrcConstraintType::Clearance as usize {
                     self.has_explicit_clearance_rules = true;
-                    if !self.condition(c).is_some_and(|condition| requires_a_zone(condition.expression())) {
-                        self.explicit_clearance_rules_need_a_zone = false;
-                    }
                 }
                 if self.condition(c).is_some_and(DrcRuleCondition::has_geometry_dependent_functions) {
                     self.has_geometry_dependent_rules = true;

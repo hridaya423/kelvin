@@ -559,9 +559,8 @@ impl DrcEngine {
             report,
         };
 
-        let is_zone = |item: Option<ItemId>| item.is_some_and(|item| item.kicad_type(bb) == PCB_ZONE_T);
         if ty == Clearance
-            && (!self.has_explicit_clearance_rules || (self.explicit_clearance_rules_need_a_zone && !is_zone(a) && !is_zone(b)))
+            && !self.has_explicit_clearance_rules
             && !self.has_diff_pair_clearance_overrides
             && eval.report.is_none()
             && !a_is_non_copper

@@ -4,8 +4,10 @@
 Usage: first_drag.py <kelvin-app> <project folder> <scratch folder>
 
 Needs the same environment as any run of the app (KICAD_CLI, stock data, KELVIN_OFFLINE=1).
-Three moves of the footprint with the most pads: one right after the open, one with the move key
-after an edit with the pointer at rest (no hover warm-up), one after the pointer moved first.
+Five moves of the footprint with the most pads: right after the open; with the move key 20 ms
+after a placement; with the move key 3 s after
+a placement; with the move key 15 s after one (the courtyard session is dropped after 10 s idle),
+both with the pointer at rest; and 12 s after one, the pointer moved first (hover warm-up).
 """
 import json
 import os
@@ -15,12 +17,13 @@ import sys
 
 WINDOWS = [
     ("drag after open", 0.99, 2.4),
+    ("move key 3 s after a placement, pointer at rest", 5.49, 6.9),
+    ("move key 20 ms after a placement", 7.09, 7.9),
+    ("move key 15 s after a placement, pointer at rest", 21.99, 23.4),
+    ("move key 12 s after a placement, pointer moved first", 35.99, 37.4),
     ("first placement", 2.49, 3.5),
-    ("first drag after an edit, pointer at rest", 14.99, 16.4),
-    ("second placement", 16.49, 17.5),
-    ("first drag after an edit, pointer moved first", 28.99, 30.4),
-    ("third placement", 30.49, 31.5),
-    ("idle", 10.0, 14.0),
+    ("last placement", 37.49, 38.5),
+    ("idle", 12.0, 16.0),
 ]
 
 
@@ -32,8 +35,10 @@ def script():
     key = lambda t: {"t": t, "type": "type", "text": "m"}
     click = lambda t, x, y: {"t": t, "type": "click", "x": x, "y": y}
     events = drag(1.0, 700, 450, 760, 480) + [click(2.5, 760, 480)]
-    events += [key(15.0)] + drag(15.1, 760, 480, 700, 450) + [click(16.5, 700, 450)]
-    events += drag(28.0, 700, 450, 702, 452, 6) + [key(29.0)] + drag(29.1, 702, 452, 760, 480) + [click(30.5, 760, 480)]
+    events += [key(5.5)] + drag(5.6, 760, 480, 700, 450) + [click(7.0, 700, 450)]
+    events += [key(7.1)] + drag(7.117, 700, 450, 730, 465, 30) + [click(8.0, 730, 465)]
+    events += [key(22.0)] + drag(22.1, 700, 450, 760, 480) + [click(23.5, 760, 480)]
+    events += drag(35.0, 760, 480, 762, 482, 6) + [key(36.0)] + drag(36.1, 762, 482, 700, 450) + [click(37.5, 700, 450)]
     return events
 
 
@@ -59,7 +64,7 @@ def main(app, project_folder, scratch):
     with open(script_file, "w") as out:
         json.dump(script(), out)
     with open(log, "w") as out:
-        subprocess.run([app, project, "--scene", "bench-drag", "--script", script_file, "--trace", trace, "--size", "1440x900", "--scale", "2", "--fps", "60", "--realtime", "--duration", "33"], stdout=out, stderr=out, check=True)
+        subprocess.run([app, project, "--scene", "bench-drag", "--script", script_file, "--trace", trace, "--size", "1440x900", "--scale", "2", "--fps", "60", "--realtime", "--duration", "40"], stdout=out, stderr=out, check=True)
     frames = []
     with open(trace) as lines:
         for line in lines:
@@ -67,6 +72,10 @@ def main(app, project_folder, scratch):
             ms = cpu_ms(record)
             if ms is not None and "t" in record:
                 frames.append((record["t"] / 1000.0, ms))
+    with open(log) as lines:
+        for line in lines:
+            if "board lookups" in line or "first full frame" in line:
+                print(line.rstrip())
     for name, start, end in WINDOWS:
         inside = [ms for t, ms in frames if start <= t < end]
         ordered = sorted(inside)

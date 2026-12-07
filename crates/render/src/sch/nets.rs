@@ -131,10 +131,15 @@ fn graph_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings: &S
     let classes = NetClasses::new(&net_settings, label_assignments(graph, &rule_areas));
     let mut styles: HashMap<String, NetStyle> = HashMap::new();
     let mut out = vec![SheetNets::default(); design.sheets.len()];
+    let mut ids_of_screen: Vec<Vec<usize>> = vec![Vec::new(); schematic.screens.len()];
+    for (id, item) in graph.table.items.iter().enumerate() {
+        ids_of_screen[item.screen].push(id);
+    }
     for (sheet, nets) in out.iter_mut().enumerate() {
         let screen_index = design.sheets[sheet].screen;
         let screen = &schematic.screens[screen_index].screen;
-        for (id, item) in graph.table.items.iter().enumerate().filter(|(_, item)| item.screen == screen_index) {
+        for &id in &ids_of_screen[screen_index] {
+            let item = &graph.table.items[id];
             let uuid = match (item.ty, &screen.items[item.index]) {
                 (ItemType::Pin | ItemType::Notes, _) => continue,
                 (ItemType::SheetPin, SchItem::Sheet(s)) => s.pins[item.sub].uuid,

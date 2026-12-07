@@ -6,6 +6,7 @@ license.workspace = true
 
 [features]
 kernel-oracle = []
+mem-probe = []
 
 [dependencies]
 serde.workspace = true
@@ -31,9 +32,6 @@ libz-sys = { version = "1", default-features = false, features = ["static"] }
 rayon = "1"
 pdf-extract = "0.12.1"
 rustc-hash = "2"
-
-[features]
-mem-probe = []
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

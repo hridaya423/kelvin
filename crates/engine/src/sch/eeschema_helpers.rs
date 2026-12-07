@@ -32,10 +32,14 @@ pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
     let mut parsed = None;
     let mut loaded = load_schematic_with(file, |files, project_name| {
         let schematic = load_top_level_sheets(files, project_name)?;
+        crate::trace::mark("load: sheets parsed");
         parsed = Some(schematic.clone());
+        crate::trace::mark("load: schematic cloned");
         Ok(schematic)
     })?;
+    crate::trace::mark("load: fixups done");
     loaded.parsed_symbols = parsed.map(|parsed| changed_symbols(&parsed, &loaded.schematic));
+    crate::trace::mark("load: changed symbols");
     Ok(loaded)
 }
 

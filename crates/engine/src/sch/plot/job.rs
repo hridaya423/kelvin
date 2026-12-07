@@ -161,8 +161,10 @@ pub fn screen_load_trees(
         Some(parsed_symbols) => parsed_symbols.clone(),
         None => load_top_level_sheets(&files, project_name).map_or_else(|_| BTreeMap::new(), |parsed| changed_symbols(&parsed, schematic)),
     };
+    crate::trace::mark("trees: parsed symbols");
     let mut session = session_for(&job, root_file, project, schematic.clone(), top_level_names);
     session.parsed_symbols = parsed_symbols;
+    crate::trace::mark("trees: session");
     (0..schematic.screens.len())
         .into_par_iter()
         .map(|screen| {

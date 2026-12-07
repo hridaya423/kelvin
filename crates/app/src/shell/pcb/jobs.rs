@@ -167,6 +167,7 @@ impl Shown {
     pub(super) fn patched(self, board: &Board, view: ViewOptions, zoom: f64, in_place: bool) -> Option<(BoardScene, Inputs, ViewLayers)> {
         let Shown { mut builder, inputs, board: old, changed, ratsnest, marker_layers, colored, drawn } = self;
         drawn.into_iter().for_each(|h| builder.scene.remove(h));
+        builder.scene.clear_emphasis();
         if in_place && builder.caught_up(board, &inputs, &view, zoom, &changed) {
             return Some((builder, inputs, (ratsnest, marker_layers, colored)));
         }

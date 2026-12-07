@@ -218,6 +218,9 @@ impl BoardScene {
         if !same_painting(&self.built.view, view) || self.built.pixels_per_nm != pixels_per_nm {
             return false;
         }
+        self.view = view.clone();
+        self.settings = BoardScene::settings_for(&self.view);
+        self.scene.faint_alpha = self.settings.faint_text_alpha as f32;
         let wanted: FxHashSet<Kiid> = changed.iter().copied().collect();
         let mut items: Vec<ItemId> = self.repainted.drain().collect();
         items.push(ItemId::BoardOutline);
@@ -232,7 +235,15 @@ impl BoardScene {
         self.update_items(board, inputs, &items);
         self.repainted.clear();
         self.refresh_bounds();
+        self.board_page = BoardPage::of(board, self.view.drawing_sheet.clone(), &self.view.file_name);
+        self.built.view = self.view.clone();
+        self.restyle();
+        self.catch_ups += 1;
         true
+    }
+
+    pub fn catch_ups(&self) -> u32 {
+        self.catch_ups
     }
 
     fn refresh_bounds(&mut self) {

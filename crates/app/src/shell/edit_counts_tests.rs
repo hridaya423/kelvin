@@ -467,29 +467,46 @@ fn lit(s: &mut State, code: i32) -> (usize, Vec<u64>, Option<(V2, V2)>) {
 #[ignore = "builds the jetson scene twice: a net changed in place against a scene built whole"]
 fn a_net_changed_in_place_keeps_the_net_tables_and_the_highlight_of_a_whole_build() {
     let (mut edited, mut whole) = (jetson(), jetson());
-    let (track, track_net, pad, pad_net, other_net, other_code) = {
+    let (far, pad, pad_net, via_net, via_code, other_net, other_code) = {
         let board = edited.engine.as_ref().unwrap().design().pcb();
-        let (track, track_net) = board.tracks.iter().skip(board.tracks.len() / 3).find_map(|track| match track {
-            kelvin_engine::pcb::track::BoardTrack::Track(t) if t.net > 1 => Some((t.uuid.to_string(), t.net)),
-            _ => None,
-        }).unwrap();
+        let far = board.footprints.iter().flat_map(|f| &f.pads).map(|p| p.pos).fold(V2::ZERO, |a, b| V2::new(a.x.max(b.x), a.y.max(b.y)));
         let pad = board.footprints.iter().flat_map(|f| &f.pads).find(|p| p.net > 1).unwrap();
-        let (code, name) = board.nets.iter().enumerate().find(|&(code, name)| code as i32 != pad.net && code as i32 != track_net && code > 1 && !name.is_empty()).map(|(code, name)| (code as i32, name.clone())).unwrap();
-        (track, track_net, pad.uuid.to_string(), pad.net, name, code)
+        let mut named = board.nets.iter().enumerate().map(|(code, name)| (code as i32, name.clone())).filter(|(code, name)| *code > 1 && *code != pad.net && !name.is_empty());
+        let (via_code, via_net) = named.next().unwrap();
+        let (other_code, other_net) = named.next().unwrap();
+        (far, pad.uuid.to_string(), pad.net, via_net, via_code, other_net, other_code)
     };
-    let steps: Vec<(&str, Step)> = vec![
-        ("track-net", Step::Apply(call("item.set", json!({ "id": track, "property": "Net", "value": other_net })))),
-        ("undo-track-net", Step::Undo),
-        ("redo-track-net", Step::Redo),
-        ("pad-net", Step::Apply(call("item.set", json!({ "id": pad, "property": "Net", "value": other_net })))),
-        ("undo-pad-net", Step::Undo),
-        ("redo-pad-net", Step::Redo),
+    let add = Step::Apply(call("board.add_via", json!({ "at": [far.x + 20_000_000, far.y + 20_000_000], "net": via_net, "allow_drc_violations": true })));
+    for s in [&mut edited, &mut whole] {
+        run(s, &add);
+        settle(s);
+    }
+    let via_of = |s: &State| s.engine.as_ref().unwrap().design().pcb().tracks.iter().find_map(|track| match track {
+        kelvin_engine::pcb::track::BoardTrack::Via(v) if v.pos.x == far.x + 20_000_000 && v.pos.y == far.y + 20_000_000 => Some((v.uuid.to_string(), v.net)),
+        _ => None,
+    }).expect("the added via");
+    let net_of = |s: &State, id: &str| s.engine.as_ref().unwrap().design().pcb().tracks.iter().find_map(|track| match track {
+        kelvin_engine::pcb::track::BoardTrack::Via(v) if v.uuid.to_string() == id => Some(v.net),
+        _ => None,
+    });
+    let (via, added_with) = via_of(&edited);
+    let (whole_via, _) = via_of(&whole);
+    assert_eq!(added_with, via_code);
+    let set = |id: &str, name: &str| Step::Apply(call("item.set", json!({ "id": id, "property": "Net", "value": name })));
+    let steps: Vec<(&str, Step, Step, i32)> = vec![
+        ("via-net", set(&via, &other_net), set(&whole_via, &other_net), other_code),
+        ("undo-via-net", Step::Undo, Step::Undo, via_code),
+        ("redo-via-net", Step::Redo, Step::Redo, other_code),
+        ("pad-net", set(&pad, &other_net), set(&pad, &other_net), other_code),
+        ("undo-pad-net", Step::Undo, Step::Undo, other_code),
+        ("redo-pad-net", Step::Redo, Step::Redo, other_code),
     ];
     let mut bad = Vec::new();
-    for (name, step) in &steps {
+    for (name, step, same, via_now) in &steps {
         run(&mut edited, step);
         settle(&mut edited);
-        run(&mut whole, step);
+        assert_eq!(net_of(&edited, &via), Some(*via_now), "{name}: the net of the via");
+        run(&mut whole, same);
         settle(&mut whole);
         whole.rebuild_board(super::BoardChange::Whole);
         settle(&mut whole);
@@ -498,7 +515,7 @@ fn a_net_changed_in_place_keeps_the_net_tables_and_the_highlight_of_a_whole_buil
         if ratsnest(&edited) != ratsnest(&whole) {
             bad.push(format!("{name}: the ratsnest differs"));
         }
-        for code in [track_net, pad_net, other_code] {
+        for code in [via_code, pad_net, other_code] {
             let (a, b) = (lit(&mut edited, code), lit(&mut whole, code));
             if a != b {
                 bad.push(format!("{name} net {code}: {} lit against {}, bounds equal {}", a.0, b.0, a.2 == b.2));
@@ -507,6 +524,49 @@ fn a_net_changed_in_place_keeps_the_net_tables_and_the_highlight_of_a_whole_buil
         eprintln!("kcount nets checked after {name}");
     }
     assert!(bad.is_empty(), "stale net tables: {bad:?}");
+}
+
+#[test]
+fn a_selection_dropped_before_the_deferred_refresh_leaves_nothing_lit() {
+    let project = crate::test_ref::demo_for("pf-edit-lit", "pic_programmer/pic_programmer.kicad_pro");
+    let mut s = State::blank();
+    s.install(open::open(Path::new(project), s.look(), None).unwrap());
+    s.set_view(View::Board);
+    connect(&mut s);
+    s.waker = Some(Arc::new(|| {}));
+    s.first_frame = true;
+    settle(&mut s);
+    let board = s.pcb.as_ref().unwrap().board().clone();
+    let footprint = (0..board.footprints.len()).max_by_key(|&f| board.footprints[f].pads.len()).unwrap();
+    let tracks: Vec<usize> = (0..board.tracks.len()).filter(|&t| matches!(board.tracks[t], kelvin_engine::pcb::track::BoardTrack::Track(_))).collect();
+    let (track, warm_up) = (tracks[0], board.tracks[tracks[tracks.len() - 1]].uuid());
+    for dx in [127_000, -127_000] {
+        s.engine_apply(call("item.move", json!({ "ids": [warm_up.to_string()], "dx": dx, "dy": 0 }))).unwrap();
+        settle(&mut s);
+    }
+    let cases = [
+        (board.footprints[footprint].uuid, kelvin_render::pcb::footprint_items(&board, footprint).collect::<Vec<_>>(), "board_item.rotate", json!({})),
+        (board.tracks[track].uuid(), vec![kelvin_render::pcb::ItemId::Track(track)], "item.move", json!({ "dx": 254_000, "dy": 0 })),
+    ];
+    for (id, items, command, mut args) in cases {
+        let lit = |s: &State| {
+            let pcb = s.pcb.as_ref().unwrap();
+            items.iter().flat_map(|&item| pcb.handles(item).to_vec()).filter(|&h| s.canvases[BOARD].scene.emphasis(h) != kelvin_render::Emphasis::Normal).count()
+        };
+        s.set_selection(HashSet::from([id]));
+        assert!(lit(&s) > 0, "{command}: the selected item is lit");
+        let caught_up = s.pcb.as_ref().unwrap().catch_ups();
+        args["ids"] = json!([id.to_string()]);
+        s.defer_refresh = true;
+        assert!(s.send_call_away(&call(command, args)), "{command} goes to the engine thread");
+        s.hand_shown_board_over();
+        s.take_engine_back();
+        s.set_selection(HashSet::new());
+        s.finish_edit();
+        settle(&mut s);
+        assert!(s.pcb.as_ref().unwrap().catch_ups() > caught_up, "{command}: the rebuild took the in-place path");
+        assert_eq!(lit(&s), 0, "{command}: nothing stays lit");
+    }
 }
 
 #[test]

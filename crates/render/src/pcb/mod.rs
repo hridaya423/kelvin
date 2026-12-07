@@ -200,6 +200,7 @@ pub struct BoardScene {
     page: Page,
     built: rebuild::Built,
     repainted: HashSet<ItemId>,
+    catch_ups: u32,
     #[cfg(test)]
     unjoined: bool,
 }
@@ -326,6 +327,7 @@ impl BoardScene {
             page: Page::default(),
             built,
             repainted: HashSet::new(),
+            catch_ups: 0,
             #[cfg(test)]
             unjoined: !_joined,
         };

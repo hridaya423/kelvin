@@ -182,3 +182,17 @@ fn every_lit_emphasis_word_is_cleared_after_any_sequence_of_edits() {
         }
     }
 }
+
+#[test]
+fn a_scene_caught_up_in_place_shows_the_view_that_it_is_given() {
+    let (_, board, zoom) = boards().remove(0);
+    let mut other = ViewOptions::default();
+    other.opacity.track = 0.3;
+    other.opacity.pad = 0.4;
+    let mut caught = build(&board, zoom, true);
+    let before = caught.drawn_digest();
+    assert!(caught.caught_up(&board, &Inputs::default(), &other, zoom, &[]));
+    let whole = BoardScene::build(&board, &Inputs::default(), other, zoom);
+    assert_ne!(before, whole.drawn_digest(), "the two views draw differently");
+    assert_eq!(caught.drawn_digest(), whole.drawn_digest());
+}

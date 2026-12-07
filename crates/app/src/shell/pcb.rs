@@ -583,6 +583,11 @@ impl Pcb {
     }
 
     #[cfg(test)]
+    #[cfg(test)]
+    pub fn catch_ups(&self) -> u32 {
+        self.builder.catch_ups()
+    }
+
     pub fn builder_zoom(&self) -> f64 {
         self.builder.pixels_per_nm()
     }

@@ -184,9 +184,7 @@ impl Runner<'_> {
         }
         if reads_board(&job) {
             self.board_reads = self.board_reads.saturating_sub(1);
-            if self.board_reads == 0 {
-                self.board_cache.no_later_reader();
-            }
+            self.board_cache.keep_a_copy(self.board_reads > 0 && !refills_zones(&job));
         }
         match &mut job {
             Job::SpecialExecute(special) => {
@@ -297,6 +295,19 @@ impl Runner<'_> {
             return ERR_UNKNOWN;
         }
         EXIT_OK
+    }
+}
+
+fn refills_zones(job: &Job) -> bool {
+    match job {
+        Job::PcbDrc(drc) => drc.refill_zones,
+        Job::ExportPcbGerbers(job) => job.plot.check_zones_before_plot,
+        Job::ExportPcbDxf(job) => job.plot.check_zones_before_plot,
+        Job::ExportPcbPdf(job) => job.plot.check_zones_before_plot,
+        Job::ExportPcbPs(job) => job.plot.check_zones_before_plot,
+        Job::ExportPcbSvg(job) => job.plot.check_zones_before_plot,
+        Job::ExportPcbOdb(job) => job.check_zones_before_export,
+        _ => false,
     }
 }
 

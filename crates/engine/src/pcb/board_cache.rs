@@ -14,7 +14,7 @@ struct Entry {
 #[derive(Default)]
 struct Cache {
     entries: HashMap<PathBuf, Entry>,
-    no_later_reader: bool,
+    take: bool,
 }
 
 static PARSED: Mutex<Option<Cache>> = Mutex::new(None);
@@ -37,9 +37,9 @@ impl BoardCacheScope {
         }
     }
 
-    pub fn no_later_reader(&self) {
+    pub fn keep_a_copy(&self, keep: bool) {
         if let Some(cache) = parsed().as_mut() {
-            cache.no_later_reader = true;
+            cache.take = !keep;
         }
     }
 }
@@ -59,7 +59,7 @@ pub fn parse_cached<E>(path: &Path, parse: impl FnOnce() -> Result<(Board, bool)
     if let Some(cache) = parsed().as_mut() {
         let unchanged = cache.entries.get(&absolute).is_some_and(|entry| entry.length == length && entry.modified == modified);
         if unchanged {
-            if cache.no_later_reader {
+            if cache.take {
                 return Ok(cache.entries.remove(&absolute).expect("the entry that was just found").board);
             }
             return Ok(cache.entries[&absolute].board.clone());
@@ -68,7 +68,7 @@ pub fn parse_cached<E>(path: &Path, parse: impl FnOnce() -> Result<(Board, bool)
     }
     let (board, same_for_every_reader) = parse()?;
     if let Some(cache) = parsed().as_mut() {
-        if same_for_every_reader && !cache.no_later_reader {
+        if same_for_every_reader && !cache.take {
             cache.entries.insert(absolute, Entry { length, modified, board: board.clone() });
         }
     }
@@ -115,7 +115,7 @@ mod tests {
         std::fs::write(&path, format!("{}\n", write_board(&Board::default()))).unwrap();
         parse_file(&path, &calls).unwrap();
         assert_eq!(calls.get(), 3);
-        scope.no_later_reader();
+        scope.keep_a_copy(false);
         parse_file(&path, &calls).unwrap();
         assert_eq!(calls.get(), 3);
         parse_file(&path, &calls).unwrap();

@@ -55,6 +55,10 @@ The user's order: "set delusional targets 1000x better so atleast you can reach 
 
 How to think about a target like this: tuning does not reach it. Ask what the least work is that the result needs (which bytes change, which items can be affected), keep state between runs so that work is paid once, make the cost follow the change and never the board, share one structure in place of copies, move work to where it is free (the GPU, another thread, the time before the user asks), and delete a stage whose output nobody reads. Where an output must equal KiCad's, find the proof that a cheaper computation gives the same bytes, and write the property test that would catch it if the proof is wrong.
 
+## When to stop (the user's word of 2026-12-07 22:40)
+
+The thousand-times targets were a stretch, not a finish line: "1000x was just for fun, obv its not all reachable ... if they are like really really fast, and the only difference they can make is like by doing a HUGE change and that saves maybe like 5% more perhaps that can be put for later since like yk we want to focus on getting it out." A measure is done when the next gain needs a large structural change (a rewrite of a shared structure, a crate split, a change in many other lanes' files) for a small user-visible gain (about 5 % of what the user feels, or a time already under what a person can notice: under 16 ms for an interaction, under 100 ms for an open or a command). Write it under "Later" in your progress file with the measured gain and the size of the change, and move to the next item that a user feels. Correctness work (exact KiCad output, a review blocker) is never "Later".
+
 ## Hard invariants
 
 - Kelvin is an exact port of KiCad 10.0.8. Every file Kelvin writes and every number and order in an output stays byte-identical. A faster algorithm is welcome only when its result is the same, including rounding, tie order and iteration order. The gates: `cargo xtask roundtrip`, `cargo xtask oracle <kind>`, `cargo xtask drc-compare`, the fill equality tests, the fab comparisons. Run the gate that covers what you touched before your first edit (record its numbers) and after every step.

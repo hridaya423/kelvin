@@ -292,7 +292,15 @@ impl Connections {
 
     fn recache_name(&mut self, id: ConnId) {
         let c = &self.list[id];
-        let cached = if c.name.is_empty() { "<NO NET>".to_string() } else { format!("{}{}{}", c.prefix, c.name, c.suffix) };
+        let cached = if c.name.is_empty() {
+            "<NO NET>".to_string()
+        } else {
+            let mut joined = String::with_capacity(c.prefix.len() + c.name.len() + c.suffix.len());
+            joined.push_str(&c.prefix);
+            joined.push_str(&c.name);
+            joined.push_str(&c.suffix);
+            joined
+        };
         let mut prepend_path = c.parent.is_some() && c.kind != ConnectionType::None;
         if c.driver.is_some() {
             match c.driver_kind {
@@ -301,7 +309,15 @@ impl Connections {
                 DriverKind::Other => {}
             }
         }
-        let with_path = if prepend_path { format!("{}{cached}", self.sheet_paths[c.sheet]) } else { cached.clone() };
+        let with_path = if prepend_path {
+            let path = &self.sheet_paths[c.sheet];
+            let mut joined = String::with_capacity(path.len() + cached.len());
+            joined.push_str(path);
+            joined.push_str(&cached);
+            joined
+        } else {
+            cached.clone()
+        };
         let c = &mut self.list[id];
         c.cached_name = cached;
         c.cached_name_with_path = with_path;

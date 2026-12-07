@@ -298,7 +298,13 @@ impl KiidPath {
     }
 
     pub fn as_string(&self) -> String {
-        self.0.iter().map(|step| format!("/{step}")).collect()
+        use std::fmt::Write;
+        let mut out = String::with_capacity(self.0.len() * 37);
+        for step in &self.0 {
+            out.push('/');
+            let _ = write!(out, "{step}");
+        }
+        out
     }
 
     pub fn make_relative_to(&self, base: &KiidPath) -> KiidPath {

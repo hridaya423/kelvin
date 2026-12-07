@@ -44,6 +44,9 @@ fn has_variable(text: &str) -> bool {
 
 impl Erc<'_, '_> {
     fn test_assertion(&mut self, item: Option<ItemRef>, sheet: usize, text: &str, position: V2) -> bool {
+        if !text.contains("${ERC_") {
+            return false;
+        }
         let mut found = false;
         for (token, code) in [("ERC_WARNING", ErcCode::GenericWarning), ("ERC_ERROR", ErcCode::GenericError)] {
             let mut remaining = text;

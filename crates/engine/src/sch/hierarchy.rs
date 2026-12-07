@@ -144,6 +144,10 @@ pub fn load_schematic(root_file: &Path, project_name: &str) -> Result<Schematic,
 }
 
 pub fn load_top_level_sheets(files: &[(PathBuf, Kiid)], project_name: &str) -> Result<Schematic, LoadError> {
+    load_top_level_sheets_with(files, project_name, true)
+}
+
+fn load_top_level_sheets_with(files: &[(PathBuf, Kiid)], project_name: &str, prefetch: bool) -> Result<Schematic, LoadError> {
     let mut schematic = Schematic {
         screens: Vec::new(),
         top_levels: Vec::new(),
@@ -168,7 +172,8 @@ pub fn load_top_level_sheets(files: &[(PathBuf, Kiid)], project_name: &str) -> R
                 fixup_embedded_data(&mut screen, &schematic.embedded_files);
                 let legacy_root = legacy.then_some(screen.uuid);
                 let index = push_screen(&mut schematic, file, screen);
-                load_children(&mut schematic, index, &mut vec![index], legacy_root);
+                let mut prefetched = if prefetch { prefetch_descendants(&schematic, index, legacy_root) } else { Prefetched::new() };
+                load_children_with(&mut schematic, index, &mut vec![index], legacy_root, &mut prefetched);
                 index
             }
         };
@@ -390,5 +395,44 @@ pub fn compare_page_num(a: &str, b: &str) -> Ordering {
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,
         (None, None) => str_num_cmp(a, b),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_prefetched_sub_sheets_load_the_same_schematic_as_reading_them_one_after_another() {
+        let Some(root) = std::env::var_os("KELVIN_REF") else { return };
+        let demos = PathBuf::from(root).join("kicad/demos");
+        let mut compared = 0;
+        for name in ["vme-wren", "jetson-agx-thor-baseboard", "pic_programmer", "complex_hierarchy", "video"] {
+            let file = demos.join(name).join(format!("{name}.kicad_sch"));
+            if !file.is_file() {
+                continue;
+            }
+            let files = [(file, Kiid::NIL)];
+            let fast = load_top_level_sheets_with(&files, name, true).unwrap();
+            let slow = load_top_level_sheets_with(&files, name, false).unwrap();
+            let mask = |text: String| {
+                let mut out = String::with_capacity(text.len());
+                let mut rest = text.as_str();
+                while let Some(at) = rest.find("Kiid(") {
+                    out.push_str(&rest[..at + 5]);
+                    rest = &rest[(at + 5 + 36).min(rest.len())..];
+                }
+                out.push_str(rest);
+                out
+            };
+            let (fast, slow) = (mask(format!("{fast:?}")), mask(format!("{slow:?}")));
+            if let Some(at) = fast.bytes().zip(slow.bytes()).position(|(a, b)| a != b) {
+                let from = at.saturating_sub(120);
+                panic!("{name} differs at {at}:\n fast {}\n slow {}", &fast[from..(at + 120).min(fast.len())], &slow[from..(at + 120).min(slow.len())]);
+            }
+            assert_eq!(fast.len(), slow.len(), "{name}");
+            compared += 1;
+        }
+        assert!(compared > 0);
     }
 }

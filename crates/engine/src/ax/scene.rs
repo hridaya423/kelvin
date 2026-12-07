@@ -104,13 +104,13 @@ impl State {
     }
 
     fn idle_wait(&mut self) -> Option<Duration> {
+        if self.working || self.building.is_some() {
+            return Some(TICK);
+        }
         let Some(used) = self.used.filter(|_| self.built.is_some() && !self.released) else {
             self.watching = false;
             return None;
         };
-        if self.working || self.building.is_some() {
-            return Some(TICK);
-        }
         let remaining = IDLE.saturating_sub(used.elapsed());
         if !remaining.is_zero() {
             return Some(remaining);

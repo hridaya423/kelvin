@@ -29,7 +29,7 @@ run_one() {
   local out=$scratch/out; rm -rf "$out"; mkdir -p "$out"
   for which in ref cand; do
     local bin=$ref; [ $which = cand ] && bin=$cand
-    local d=$scratch/work-$which; rm -rf "$d"; mkdir -p "$d"; cp -r "$dir"/. "$d"/
+    local d=$scratch/work; rm -rf "$d"; mkdir -p "$d"; cp -r "$dir"/. "$d"/
     [ -n "${RULESET:-}" ] && [ "${RULESET}" != existing ] && { if [ "${RULES[$RULESET]}" = "" ]; then rm -f "$d/$stem.kicad_dru"; else printf '%s\n' "${RULES[$RULESET]}" > "$d/$stem.kicad_dru"; fi; }
     local pcb=$d/$stem.kicad_pcb
     for variant in "report:" "report:--all-track-errors" "json:" "json:--all-track-errors --severity-all"; do
@@ -38,7 +38,7 @@ run_one() {
       timeout 900 "$bin" pcb drc --format "$format" $flags --output "$out/$which-$name.txt" "$pcb" > "$out/$which-$name.log" 2>&1
       normalise "$out/$which-$name.txt" > "$out/$which-$name.cut" 2>/dev/null
     done
-    ( cd "$d" && timeout 900 "$bin" ax check --json --project "$d" > "$out/$which-check.txt" 2> "$out/$which-check.log" )
+    ( cd "$d" && timeout 900 "$bin" ax check --json --project "$pcb" > "$out/$which-check.txt" 2> "$out/$which-check.log" )
     normalise "$out/$which-check.txt" > "$out/$which-check.cut" 2>/dev/null
   done
   for f in "$out"/ref-*.cut; do
@@ -49,7 +49,7 @@ run_one() {
 }
 for board in "$@"; do
   for RULESET in ${RULESETS:-existing none zoneonly nonzone restricted}; do
-    if [ -d "$boards/$board" ]; then dir=$boards/$board; stem=$board; else continue; fi
+    if [ -d "$boards/$board" ]; then dir=$boards/$board; stem=$(basename "$(ls "$dir"/*.kicad_pro | head -1)" .kicad_pro); else continue; fi
     [ $RULESET = existing ] && ! ls "$dir"/*.kicad_dru > /dev/null 2>&1 && continue
     run_one "$board/$RULESET" "$dir" "$stem"
   done

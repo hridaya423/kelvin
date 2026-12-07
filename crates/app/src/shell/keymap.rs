@@ -728,7 +728,7 @@ const ROWS: &[Row] = &[
     Row(Action::Properties, "pcbnew.InteractiveEdit.properties", "", "Edit", Scope::Board, "e"),
     Row(Action::ToggleChecks, "kelvin.Shell.checks", "Hide or show Checks", "View", Scope::Everywhere, "alt+c"),
     Row(Action::RunErc, "eeschema.InspectionTool.runERC", "", "Inspect", Scope::Everywhere, ""),
-    Row(Action::CancelCheck, "kelvin.Checks.cancel", "Cancel the running check", "Inspect", Scope::Everywhere, ""),
+    Row(Action::CancelCheck, "kelvin.Checks.cancel", "Cancel the running check or zone fill", "Inspect", Scope::Everywhere, ""),
     Row(Action::CancelAutoplace, "kelvin.Autoplace.cancel", "Cancel the running autoplacer", "Place", Scope::Everywhere, ""),
     Row(Action::PrevMarker, "common.Checker.prevMarker", "", "Inspect", Scope::Everywhere, "shift+f8"),
     Row(Action::NextMarker, "common.Checker.nextMarker", "", "Inspect", Scope::Everywhere, "f8"),

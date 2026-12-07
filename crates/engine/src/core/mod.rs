@@ -1,6 +1,8 @@
 pub mod args;
 pub mod calc;
 pub mod checks;
+mod zone_fill_job;
+pub use zone_fill_job::ZoneFillInput;
 mod circuit;
 mod circuit_routing;
 mod inspection;

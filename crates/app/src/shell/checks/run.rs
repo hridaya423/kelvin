@@ -175,6 +175,7 @@ pub struct Running {
 pub struct Checks {
     pub shown: Checker,
     pub running: Option<Running>,
+    pub(in crate::shell) fill: Option<super::super::zone_fill::Run>,
     pub drc: Option<Finished<DrcMarkers>>,
     pub erc: Option<Finished<ErcMarkers>>,
     severities: [i32; 2],
@@ -198,6 +199,7 @@ impl Default for Checks {
         Checks {
             shown: Checker::Electrical,
             running: None,
+            fill: None,
             drc: None,
             erc: None,
             severities: [RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING; 2],
@@ -449,15 +451,6 @@ impl State {
         self.show_markers();
     }
 
-    fn keep_refilled_zones(&mut self, filled: Board, revision: u64) {
-        let handed = self.engine.as_mut().is_some_and(|engine| engine.hand_over_filled_board(filled, revision));
-        if handed {
-            self.engine_call(Call { command: "zone.merge_filled".into(), args: json!({}) });
-        } else {
-            self.toast("Fill all zones", "The board changed while the check ran, so the new fills were not kept.", false);
-        }
-    }
-
     pub(in crate::shell) fn toggle_show_all_errors(&mut self) {
         self.ui.eeschema.erc_show_all_errors ^= true;
         save_app_settings(new_eeschema_settings, &self.ui.eeschema);
@@ -482,6 +475,7 @@ impl State {
         if let Some(running) = &self.checks.running {
             running.progress.cancel();
         }
+        self.cancel_zone_fill();
     }
 
     pub(in crate::shell) fn take_check(&mut self, tx: &mut Tx) -> bool {
@@ -532,9 +526,10 @@ impl State {
         let (cancelled, badges) = match result {
             Ok(Outcome::Design(finished, filled, revision)) => {
                 let cancelled = finished.cancelled;
+                let finished_seconds = finished.seconds;
                 self.checks.drc = Some(finished);
                 if let Some(filled) = filled {
-                    self.keep_refilled_zones(filled, revision);
+                    self.keep_filled_zones(filled, revision, finished_seconds);
                 }
                 (cancelled, self.checks.badges())
             }

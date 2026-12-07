@@ -2,10 +2,11 @@
 
 use kelvin_engine::background_jobs::JobProgress;
 use rune::{Align, Cursor, El, Side, col, el, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use super::State;
 use super::chrome::surface;
-use crate::theme::{Colors, radius, text as ty};
+use crate::theme::{Colors, kit, radius, text as ty};
 
 const ITEM_KEY: &str = "background-jobs";
 const GAUGE_WIDTH: f32 = 96.0;
@@ -36,7 +37,18 @@ fn job_panel(c: &Colors, index: usize, job: &JobProgress) -> El {
         .px(8.0).py(8.0)
         .radius(radius::ROW)
         .fill(c.ink.alpha(0.04))
-        .child(text(job.name.clone()).font(ty::LABEL_STRONG).color(c.ink))
+        .child(
+            row().items_center()
+                .child(text(job.name.clone()).font(ty::LABEL_STRONG).color(c.ink).grow(1.0))
+                .children(job.cancellable.then(|| {
+                    Button::new("Cancel")
+                        .variant(ButtonVariant::Ghost)
+                        .control_size(ControlSize::Regular)
+                        .on_press(move |s: &mut State| s.background_jobs.cancel(index))
+                        .build(&kit(c))
+                        .key(format!("background-job-cancel-{index}"))
+                }))
+        )
         .child(text(job.status.clone()).font(ty::LABEL).color(c.ink_muted).truncate())
         .child(gauge(c, format!("background-job-fill-{index}"), LIST_WIDTH - 32.0, job.fraction()))
 }

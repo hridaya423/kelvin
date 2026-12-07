@@ -128,6 +128,22 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     clock.on_the_frame("libraries: start loading the footprint libraries", || library_load::start(&mut s, library_load::Then::Chooser));
     s.finish_library_load();
 
+    clock.on_the_frame("zone fill: the key B (the fill runs beside the frame)", || s.fill_all_zones());
+    let filling = Instant::now();
+    loop {
+        let call = Instant::now();
+        let taken = s.take_zone_fill();
+        if taken {
+            let ms = call.elapsed().as_secs_f64() * 1000.0;
+            eprintln!("FRAME-BLOCK zone fill: the frame that takes the fills: {ms:.3} ms (the fill took {:.1} s)", filling.elapsed().as_secs_f64());
+            clock.rows.push(("zone fill: the frame that takes the fills".to_owned(), ms));
+            break;
+        }
+        assert!(filling.elapsed().as_secs() < 1800, "the fill did not end");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    clock.on_the_frame("zone fill: the frame that applies the fills", || s.finish_edit());
+
     let over = clock.over_budget();
     assert!(over.is_empty(), "frames held for more than {BUDGET_MS} ms:\n{}", over.join("\n"));
 }

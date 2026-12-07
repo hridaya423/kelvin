@@ -34,3 +34,13 @@ fn the_palette_lists_the_nets_from_the_schematic_before_the_board_is_drawn_and_a
     assert_eq!(s.sheets.as_ref().unwrap().highlighted, net.name, "the net is highlighted on the sheet");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn quitting_with_a_dialog_open_says_why_the_window_stays() {
+    let (directory, mut s) = board_copy("pf-ux-quit");
+    s.run(super::keymap::Action::BoardSetup);
+    assert!(super::leaving::holds(&s), "the open dialog holds the window");
+    super::leaving::asked(&mut s, &mut rune::Tx::default());
+    assert!(s.ui.toasts.iter().any(|toast| toast.title.contains("still open") && toast.detail.contains("Close the open dialog")), "the toast names the dialog as the reason");
+    let _ = std::fs::remove_dir_all(&directory);
+}

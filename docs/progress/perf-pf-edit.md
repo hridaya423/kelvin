@@ -78,6 +78,55 @@ Version number: none yet. I will add one `u32` constant next to the image type w
 | `spawn_rebuild` duplicates the connectivity build | confirmed | read from the live structure on the engine thread in `ff2a58b94`; the counting test needs `KELVIN_AWAY=1` to take that path; run blocked by the disk floor, see "What remains" |
 | Coalescing shape ids (2.32 M slots to 420 k) and building netname text when visible | not started | pf-open measured 39 % (jetson), 68 % (video), 75 % (vme-wren) of shapes hidden at fit |
 
+## Scene design (`neon2/scene.md`), step 1 and the verdicts so far
+
+### Step 1: coalesced handles
+
+Done in `pcb/mod.rs` (`paint_into`, `runs_on`), `scene.rs` (`Encoded::extend_runs`, `Scene::hit_test_by_prim`, `lit_words`) and the app's select and hover paths. `draw_glyphs` is unchanged: joining consecutive one-primitive shapes of one item with one layer, paint, level of detail and fade covers glyph strokes and every other run (pad copper, drill, outline segments), so the polyline form of the design is not needed. Polygons, polylines and images are never joined.
+
+| Measure (jetson, perf profile, PC) | Before | After |
+| --- | ---: | ---: |
+| slots (handles) of the board scene | 2,318,669 | 460,956 |
+| resident CPU bytes of one built scene, without the hit index | 241.9 MB | 196.2 MB |
+| resident with the hit index | 266.8 MB | 213.1 MB (minus 53.7 MB) |
+| `HitIndex::build` (second build, warm) | 179 ms | 46 ms |
+| `BoardScene::build` | 1,467 to 1,819 ms | 1,568 to 1,778 ms (no change; noise) |
+| gate: pixels of the 39 snapshot scenes (13 scenes x 3 boards) | base | 39 identical, 0 different |
+| gate: `pick_pin_tests` digests (pic_programmer, video, jetson) | `0xf80f084932fd317d`, `0x278bacdae5ad6075`, `0xc4e408dd49b51a5d` | the same three |
+| gate: render tests | 131 | 133 passed (two added this lane) |
+| gate: `an_edited_jetson_scene_equals_a_scene_built_from_scratch` | 12 steps equal | 12 steps equal, inline and with `KELVIN_AWAY=1` |
+
+Verdict on the design's falsifier: slots under 500,000: confirmed (460,956). CPU saving: 53.7 MB measured on the CPU scene; the GPU side (slot-indexed tables `look_of`, `emphasis`, `slots`, `owners`) is 1.86 M fewer slots of about 9 to 13 bytes, about 17 to 24 MB, not measured on a GPU here. The design's falsifier of 60 MB across CPU and GPU is met by the estimate (71 to 78 MB) and not by a measurement of the GPU half; I did not measure the GPU half. The design's own "76 MB" and "`HitIndex::build` 190 to 35 ms": confirmed for the index (179 to 46 ms).
+
+What changed from the design's text (all three exactness points):
+- **Pick and hover.** `Scene::hit_test` still returns one entry per slot. A coalesced slot would have changed two answers of the app: the union box of the hit shapes that `gather_under` uses for `Hit.bounds`, and the area that `hover.rs` uses to break ties between two items at the same pixel distance (one stroke's box against the whole text's box). `Scene::hit_test_by_prim` answers per primitive for a slot that is a run (several primitives, no triangles, no polygon edge): the distance and box of the primitive, as the old one-primitive handle did. `board::under` returns the box; `Hit.scene_box` joins them; `hover.rs` ranks by the box it is given. The three pick digests and 666 app tests of the pick, hover, select, tools, pcb and board groups pass.
+- **Candidate menu.** The handles of a `Candidate` (the lit shapes of a clarification menu) are now the coalesced slots, so a text lights as a whole where it lit only the strokes under the pointer. Cosmetic, in a menu; not covered by a snapshot.
+- **`Scene::clear_emphasis`** visits `lit_words` (the words that turned non-zero since the last clear) in place of every word: O(lit), as the design says. `lit_words` is a superset of the non-zero words by construction (`write_emphasis` and `set_moving` record a word when it leaves zero); `Scene::clone` copies it.
+- Two tests needed a change: `a_board_scene_patched_on_a_thread_...` hid handles 0..400 and 400..800 by number; with 461 k slots on the preview board the numbers are out of range, so it hides the first and the second half of the slots (`Scene::slot_count`).
+
+Also fixed on the way (not in the design): `BoardScene::caught_up` left the scene bounds at the union of the old and new boxes after a move (two app tests that compare the drawn digest of an edit that waits beside a rebuild failed on it); it now recomputes the bounds from the items, as `patched` does. A track whose net changes is carried in place (`Pcb::carry` refused it before; the repaint reads the net at paint time): the track and big-footprint steps no longer fall back to `BoardScene::patched`. Measured on the engine-thread path (`KELVIN_AWAY=1`, jetson): the background window of a track move 0.95 to 1.36 GB before, 0.60 GB after; undo of it 0.46 GB; the small-footprint move 0.48 GB; the big footprint 6.8 GB (before 8.3 to 10.9 GB); 12 of 12 steps equal to a scene built from scratch.
+
+### Verdicts on the findings of `scene.md`
+
+| Finding | Verdict | Reason |
+| --- | --- | --- |
+| 4, step 1 (coalesce handles) | confirmed, with the changes above | 2,318,669 to 460,956 slots; pick digests and snapshots unchanged |
+| 4, step 3 (`VisPred`, paged slab, layout.rs) | not started | waits for p014's renderer; `renderer/upload.rs` and `staged.rs` are mine from `405290ceb` |
+| 2 (a layer toggle without repaint) | changed: 495 ms to 27 ms is measured and the remaining 27 ms are the items that read the toggled layer; the mask in `Look` is the way to 0.05 ms | see the table of the first design |
+| 1 (one paged slab for the GPU buffers, the cache file and picking) | not tested | no code yet; step 3 |
+
+### Interface for pf-mem's `FootprintFacts` and `ItemIndex` (what the engine-side lookups of this lane need)
+
+`prepare_board_lookups_later` (engine, `core/mod.rs:918`) builds four things on a thread per revision: `board_child_counts`, `board_item_map`, `SnapIndex::build`, and the courtyard session. After pf-mem's change:
+- `board_item_map` and `each_child_id` become reads of `ItemIndex`. They need: `lookup(uuid) -> ItemId`, `children(uuid) -> impl Iterator<ItemId>` (the footprint's pads, drawings, zones, points, groups; today `board_child_counts`), and the "shared" list of duplicated ids, each against the board revision they were built for. The same-length edits carry the `Arc`.
+- `SnapIndex::build` keeps three tables, all of one board: `keys` (`view_keys`: one positional key per item), `ids: HashMap<Kiid, u32>` (uuid to index in `keys`; this is a second copy of `ItemIndex` and goes away when the rank of `ItemIndex` is the index), `boxed: BoxIndex` (an R-tree over one box per item), `unboxed`. What it needs from the pointer diff: the list of changed footprint indices, the changed track, drawing and zone indices (the diff the engine computes where it installs the board). With that list the snap index removes and re-inserts the boxes of the changed items (a track move: one entry; a footprint move: the footprint, its pads, its drawings), keeps `keys` while the collection lengths are equal, and rebuilds only when a length changed (`ItemIndex` says so). `BoxIndex::new` builds a packed tree today; it needs an `update(index, old_box, new_box)` or a rebuild of the packed tree from the carried `boxed` vector with the changed entries replaced (the second is a sort of 366,000 boxes, about 40 ms; the first is O(change)).
+- Scene step 6c (`PickGeometry::carried`) already takes `old` and `new` boards and uses `kept_places` (uuid map of the whole list) to decide which footprints are kept: with the diff and `ItemIndex` it takes the changed indices directly and the O(footprints) hash maps of `kept_places` go away.
+- Not asked, but a reader of the diff in my lane: `Pcb::carry` (app) compares `same_lists`, `same_footprint_parts` and the track uuid per id. With the diff it needs no comparison of its own.
+
+### Select-all frame (pf-mem: 72 ms in `Pcb::on_board` and `picked()`): not done
+
+`shown_selection()` (`shell/stage.rs:188`) calls `Pcb::on_board(&self.selected)` every frame, which does one `picks` lookup per selected id, then sorts. A cache needs a version of `State.selected`, which is a plain `HashSet<Kiid>` with 326 writes in the app; a hash of the set costs as much as the lookups. The cheap, correct fix is a `Selection` type with a counter bumped by its mutators; I did not start it because of the 326 sites. Cheaper first step if pf-mem wants it now: `on_board` returns early when `self.selected.len()` equals the cached length and the cache was built with the same `tables` revision and `selected` is unchanged since, which needs the same version. So: not done, with the reason.
+
 ## What remains
 
 - Not verified on the PC: the effect of `ff2a58b94` on an edit through the engine thread (`Carried.connected`, `caught_up` in the engine-thread path). The equality test passes with `caught_up` on the inline path (12 steps equal, `bu8fu27q4`); the run of `KELVIN_AWAY=1` was refused at the disk floor of drive D (14.8 GB of 15 GB). Commands to run: `KELVIN_AWAY=1 cargo test --profile perf -p kelvin-app --bin kelvin-app -- --ignored --exact shell::edit_counts_tests::an_edited_jetson_scene_equals_a_scene_built_from_scratch --nocapture` and the same with `what_an_edit_and_a_frame_copy_on_jetson`.

@@ -20,6 +20,7 @@ struct Counting;
 
 static ALLOCS: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
+static LIVE: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 static NEXT_THREAD: AtomicU64 = AtomicU64::new(2);
 static BIG_AT: AtomicUsize = AtomicUsize::new(0);
 static BIG_LOG: [AtomicU64; LOG] = [const { AtomicU64::new(0) }; LOG];
@@ -71,20 +72,24 @@ fn note(size: u64) {
 
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        LIVE.fetch_add(layout.size() as i64, Relaxed);
         note(layout.size() as u64);
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        LIVE.fetch_add(layout.size() as i64, Relaxed);
         note(layout.size() as u64);
         unsafe { System.alloc_zeroed(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        LIVE.fetch_sub(layout.size() as i64, Relaxed);
         unsafe { System.dealloc(ptr, layout) }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        LIVE.fetch_add(new_size as i64 - layout.size() as i64, Relaxed);
         note(new_size as u64);
         unsafe { System.realloc(ptr, layout, new_size) }
     }
@@ -420,5 +425,23 @@ fn an_edited_jetson_scene_equals_a_scene_built_from_scratch() {
         settle(&mut whole);
         assert_eq!(drawn(&mut edited), drawn(&mut whole), "{name}: the edited scene draws what a scene built from scratch draws");
         eprintln!("kcount equal after {name}");
+    }
+}
+
+#[test]
+#[ignore = "counts the slots, the time and the resident bytes of the jetson scene"]
+fn what_the_jetson_scene_holds() {
+    let s = jetson();
+    let board = s.pcb.as_ref().unwrap().board().clone();
+    for round in 0..2 {
+        let (live, started) = (LIVE.load(Relaxed), Instant::now());
+        let built = kelvin_render::pcb::BoardScene::build(&board, &kelvin_render::pcb::Inputs::default(), kelvin_render::pcb::ViewOptions::default(), 2e-5);
+        let build_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let scene_mb = megabytes((LIVE.load(Relaxed) - live).max(0) as u64);
+        let started = Instant::now();
+        built.scene.build_hit_index();
+        let index_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let with_index_mb = megabytes((LIVE.load(Relaxed) - live).max(0) as u64);
+        eprintln!("kcount scene round {round}: slots {}, prims+tris {}, build {build_ms:.0} ms, resident {scene_mb:.1} MB, hit index {index_ms:.0} ms, resident with index {with_index_mb:.1} MB", built.scene.slot_count(), built.scene.primitive_count());
     }
 }

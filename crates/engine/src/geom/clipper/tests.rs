@@ -92,3 +92,40 @@ fn the_reference_kernel_would_overflow_on_every_cycle_input_and_the_guard_fires_
         assert!(reference_overflows, "the reference kernel did not overflow: {case}");
     }
 }
+
+#[test]
+fn the_kinetic_list_equals_the_reference_on_the_triangles_that_leave_a_joined_edge_out_of_x_order() {
+    use crate::geom::clipper_oracle as oracle;
+    let triangles: [&str; 3] = ["-5,6 8,-2 7,-6", "5,-3 -4,6 -4,-7", "-10,12 -13,15 3,-2"];
+    let clip_types = [(ClipType::Union, oracle::ClipType::Union), (ClipType::Difference, oracle::ClipType::Difference), (ClipType::Intersection, oracle::ClipType::Intersection), (ClipType::Xor, oracle::ClipType::Xor)];
+    let fill_rules = [(FillRule::NonZero, oracle::FillRule::NonZero), (FillRule::EvenOdd, oracle::FillRule::EvenOdd), (FillRule::Positive, oracle::FillRule::Positive), (FillRule::Negative, oracle::FillRule::Negative)];
+    for sides in 0..8u8 {
+        let (mut subject, mut clip) = (Paths64::new(), Paths64::new());
+        for (i, triangle) in triangles.iter().enumerate() {
+            if sides >> i & 1 == 0 { subject.extend(rings(triangle)) } else { clip.extend(rings(triangle)) }
+        }
+        let to_oracle = |paths: &Paths64| -> oracle::Paths64 { paths.iter().map(|path| path.iter().map(|p| oracle::Point64::new(p.x, p.y)).collect()).collect() };
+        for (clip_type, oracle_clip_type) in clip_types {
+            for (fill_rule, oracle_fill_rule) in fill_rules {
+                for preserve_collinear in [false, true] {
+                    let mut clipper = Clipper64::new();
+                    clipper.set_preserve_collinear(preserve_collinear);
+                    clipper.add_subject(&subject);
+                    clipper.add_clip(&clip);
+                    let mut closed = Paths64::new();
+                    clipper.execute(clip_type, fill_rule, &mut closed, &mut Paths64::new());
+                    let mut reference = oracle::Clipper64::new();
+                    reference.set_preserve_collinear(preserve_collinear);
+                    reference.add_subject(&to_oracle(&subject));
+                    reference.add_clip(&to_oracle(&clip));
+                    let mut expected = oracle::Paths64::new();
+                    reference.execute(oracle_clip_type, oracle_fill_rule, &mut expected, &mut oracle::Paths64::new());
+                    let points = |paths: &Paths64| -> Vec<Vec<(i64, i64)>> { paths.iter().map(|path| path.iter().map(|p| (p.x, p.y)).collect()).collect() };
+                    let expected_points: Vec<Vec<(i64, i64)>> = expected.iter().map(|path| path.iter().map(|p| (p.x, p.y)).collect()).collect();
+                    assert_eq!(points(&closed), expected_points, "sides {sides} {clip_type:?} {fill_rule:?} preserve {preserve_collinear}");
+                }
+            }
+        }
+    }
+}
+

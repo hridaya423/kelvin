@@ -2,7 +2,27 @@
 // Clipper2 is copyright Angus Johnson 2010-2026 and is under the Boost Software License 1.0 (https://www.boost.org/LICENSE_1_0.txt).
 
 const BLK_CAP: usize = 64;
-const HALF_CAP: usize = BLK_CAP / 2;
+#[cfg(any(test, feature = "kernel-oracle"))]
+const LOWERED_BLK_CAP: usize = 4;
+
+#[inline]
+fn block_cap() -> usize {
+    #[cfg(any(test, feature = "kernel-oracle"))]
+    if super::horz_index::thresholds_are_lowered() {
+        return LOWERED_BLK_CAP;
+    }
+    BLK_CAP
+}
+
+#[cfg(any(test, feature = "kernel-oracle"))]
+thread_local! {
+    static SPLITS_ON_THIS_THREAD: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(any(test, feature = "kernel-oracle"))]
+pub fn take_ael_block_splits_on_this_thread() -> u64 {
+    SPLITS_ON_THIS_THREAD.with(|cell| cell.replace(0))
+}
 
 #[derive(Clone, Copy)]
 struct AelBlock {
@@ -20,9 +40,9 @@ impl Default for AelBlock {
 #[derive(Default)]
 pub(super) struct AelBlocks {
     blocks: Vec<AelBlock>,
-    free_blocks: Vec<u16>,
-    block_order: Vec<u16>,
-    edge_loc: Vec<(u16, u8)>,
+    free_blocks: Vec<u32>,
+    block_order: Vec<u32>,
+    edge_loc: Vec<(u32, u8)>,
 }
 
 impl AelBlocks {
@@ -37,16 +57,16 @@ impl AelBlocks {
     fn ensure_loc(&mut self, e: u32) {
         let idx = e as usize;
         if idx >= self.edge_loc.len() {
-            self.edge_loc.resize(idx + 1, (u16::MAX, 0));
+            self.edge_loc.resize(idx + 1, (u32::MAX, 0));
         }
     }
 
-    fn alloc_block(&mut self) -> u16 {
+    fn alloc_block(&mut self) -> u32 {
         if let Some(id) = self.free_blocks.pop() {
             self.blocks[id as usize].len = 0;
             id
         } else {
-            let id = self.blocks.len() as u16;
+            let id = self.blocks.len() as u32;
             self.blocks.push(AelBlock::default());
             id
         }
@@ -64,13 +84,16 @@ impl AelBlocks {
         let bid = self.block_order[order_idx];
         let new_bid = self.alloc_block();
         let len = self.blocks[bid as usize].len as usize;
-        let move_cnt = len - HALF_CAP;
+        let half = block_cap() / 2;
+        let move_cnt = len - half;
+        #[cfg(any(test, feature = "kernel-oracle"))]
+        SPLITS_ON_THIS_THREAD.with(|cell| cell.set(cell.get() + 1));
         for i in 0..move_cnt {
-            let edge = self.blocks[bid as usize].edges[HALF_CAP + i];
+            let edge = self.blocks[bid as usize].edges[half + i];
             self.blocks[new_bid as usize].edges[i] = edge;
             self.edge_loc[edge as usize] = (new_bid, i as u8);
         }
-        self.blocks[bid as usize].len = HALF_CAP as u8;
+        self.blocks[bid as usize].len = half as u8;
         self.blocks[new_bid as usize].len = move_cnt as u8;
         let lo_key = self.blocks[bid as usize].order_key;
         let hi_key = if order_idx + 1 < self.block_order.len() {
@@ -86,7 +109,7 @@ impl AelBlocks {
         }
     }
 
-    fn find_order_idx(&self, bid: u16) -> usize {
+    fn find_order_idx(&self, bid: u32) -> usize {
         let key = self.blocks[bid as usize].order_key;
         let mut lo = 0usize;
         let mut hi = self.block_order.len();
@@ -114,7 +137,7 @@ impl AelBlocks {
             return;
         }
         let bid = self.block_order[0];
-        if self.blocks[bid as usize].len as usize + 2 > BLK_CAP {
+        if self.blocks[bid as usize].len as usize + 2 > block_cap() {
             self.split_block(0);
         }
         let bid = self.block_order[0];
@@ -133,7 +156,7 @@ impl AelBlocks {
         self.ensure_loc(e1);
         self.ensure_loc(e2);
         let (mut bid, mut pos) = self.edge_loc[prev_e as usize];
-        if self.blocks[bid as usize].len as usize + 2 > BLK_CAP {
+        if self.blocks[bid as usize].len as usize + 2 > block_cap() {
             let oi = self.find_order_idx(bid);
             self.split_block(oi);
             let loc = self.edge_loc[prev_e as usize];
@@ -164,7 +187,7 @@ impl AelBlocks {
             return;
         }
         let bid = self.block_order[0];
-        if self.blocks[bid as usize].len as usize == BLK_CAP {
+        if self.blocks[bid as usize].len as usize == block_cap() {
             self.split_block(0);
         }
         let bid = self.block_order[0];
@@ -182,7 +205,7 @@ impl AelBlocks {
     pub(super) fn insert_after(&mut self, prev_e: u32, e: u32) {
         self.ensure_loc(e);
         let (mut bid, mut pos) = self.edge_loc[prev_e as usize];
-        if self.blocks[bid as usize].len as usize == BLK_CAP {
+        if self.blocks[bid as usize].len as usize == block_cap() {
             let oi = self.find_order_idx(bid);
             self.split_block(oi);
             let loc = self.edge_loc[prev_e as usize];
@@ -203,7 +226,7 @@ impl AelBlocks {
 
     pub(super) fn remove(&mut self, e: u32) {
         let (bid, pos) = self.edge_loc[e as usize];
-        self.edge_loc[e as usize] = (u16::MAX, 0);
+        self.edge_loc[e as usize] = (u32::MAX, 0);
         let blk = &mut self.blocks[bid as usize];
         let len = blk.len as usize;
         let p = pos as usize;
@@ -285,5 +308,96 @@ impl AelBlocks {
             }
         }
         Some(blk.edges[blo - 1])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::clipper::lower_stripe_thresholds_on_this_thread;
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn below(&mut self, bound: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 % bound.max(1) as u64) as usize
+        }
+    }
+
+    fn check(blocks: &AelBlocks, model: &[u32], rng: &mut Rng) {
+        let keys: Vec<u32> = model.iter().map(|&e| blocks.order_key(e)).collect();
+        assert!(keys.windows(2).all(|pair| pair[0] < pair[1]), "order keys do not follow the list");
+        if model.is_empty() {
+            assert_eq!(blocks.find_last_lt(0, |_| 0), None);
+            return;
+        }
+        let at = rng.below(model.len());
+        assert_eq!(blocks.rank(model[at]), at);
+        let position: std::collections::HashMap<u32, i64> = model.iter().enumerate().map(|(i, &e)| (e, (i / 3) as i64)).collect();
+        let target = rng.below(model.len() / 3 + 3) as i64 - 1;
+        let expected = model.iter().rev().find(|&&e| position[&e] < target).copied();
+        assert_eq!(blocks.find_last_lt(target, |e| position[&e]), expected);
+    }
+
+    fn follow_a_vec(lowered: bool, steps: usize, grow: usize) -> u64 {
+        lower_stripe_thresholds_on_this_thread(lowered);
+        take_ael_block_splits_on_this_thread();
+        let mut rng = Rng(0x1234_5678_9ABC_DEF1);
+        let (mut blocks, mut model, mut next) = (AelBlocks::default(), Vec::<u32>::new(), 0u32);
+        for step in 0..steps {
+            let op = if (step / grow) % 2 == 0 { rng.below(8) } else { 4 + rng.below(4) };
+            match op {
+                0 | 4 if !model.is_empty() => {
+                    let at = rng.below(model.len());
+                    blocks.insert_after(model[at], next);
+                    model.insert(at + 1, next);
+                    next += 1;
+                }
+                1 if !model.is_empty() => {
+                    let at = rng.below(model.len());
+                    blocks.insert_pair_after(model[at], next, next + 1);
+                    model.splice(at + 1..at + 1, [next, next + 1]);
+                    next += 2;
+                }
+                2 => {
+                    blocks.insert_front(next);
+                    model.insert(0, next);
+                    next += 1;
+                }
+                3 => {
+                    blocks.insert_pair_front(next, next + 1);
+                    model.splice(0..0, [next, next + 1]);
+                    next += 2;
+                }
+                5 | 6 if !model.is_empty() => {
+                    let at = rng.below(model.len());
+                    blocks.remove(model.remove(at));
+                }
+                7 if model.len() > 1 => {
+                    let (a, b) = (rng.below(model.len()), rng.below(model.len()));
+                    if a != b {
+                        blocks.swap(model[a], model[b]);
+                        model.swap(a, b);
+                    }
+                }
+                _ => {}
+            }
+            check(&blocks, &model, &mut rng);
+        }
+        lower_stripe_thresholds_on_this_thread(false);
+        take_ael_block_splits_on_this_thread()
+    }
+
+    #[test]
+    fn the_block_list_follows_a_vec_with_blocks_of_four() {
+        assert!(follow_a_vec(true, 20_000, 1500) > 500);
+    }
+
+    #[test]
+    fn the_block_list_follows_a_vec_with_the_shipped_block_size() {
+        assert!(follow_a_vec(false, 12_000, 3000) > 10);
     }
 }

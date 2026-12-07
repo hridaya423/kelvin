@@ -351,7 +351,7 @@ fn a_warm_open_installs_the_same_triangulations_as_a_cold_open_on_every_corpus_b
             continue;
         }
         with_zones += 1;
-        ktri::finish_writes();
+        super::finish_writes();
         let warm = crate::pcb::parse_board(&text).expect("the board parses again");
         let before = ktri::loads_and_stores_on_this_thread().0;
         cache_zone_triangulations_with(&warm, Some(cache.clone()));
@@ -554,7 +554,7 @@ fn forged_entry_is_refused_and_overwritten(name: &str, forged: impl Fn() -> Vec<
     let honest = unconnected(&text, None);
     let board = crate::pcb::parse_board(&text).expect("the demo parses");
     cache_zone_triangulations_with(&board, Some(cache.clone()));
-    ktri::finish_writes();
+    super::finish_writes();
     let shard = std::fs::read_dir(cache.dir().join("ktri")).expect("an entry was written").flatten().next().expect("a shard").path();
     let entry = std::fs::read_dir(shard).expect("the shard is read").flatten().next().expect("an entry").path();
     let hex = entry.file_stem().expect("a name").to_str().expect("hex").to_owned();
@@ -572,7 +572,7 @@ fn forged_entry_is_refused_and_overwritten(name: &str, forged: impl Fn() -> Vec<
     assert!(cache.put(Kind::ZoneTriangulation, &key, &ktri::encode(&fills)));
     assert_eq!(ktri::load(&cache, &key, &rings).err(), Some(CacheError::Damaged(reason)));
     assert_eq!(unconnected(&text, Some(cache.clone())), honest);
-    ktri::finish_writes();
+    super::finish_writes();
     assert_eq!(std::fs::read(&entry).expect("the entry is read"), honest_bytes);
 }
 

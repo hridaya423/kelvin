@@ -18,7 +18,7 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 use appearance::Tab;
 use objects::{OBJECT_SETTINGS, SPACER_H, object_row};
 
-pub use appearance::{Appearance, save_local, sync_visible_items};
+pub use appearance::{Appearance, local_settings, local_text, save_local, sync_visible_items};
 
 pub const WIDTH: f32 = 240.0;
 const SECTION_W: f32 = 24.0;
@@ -272,6 +272,7 @@ fn header(s: &State) -> El {
         .child(spacer())
         .child(
             icon_button(c, "layers-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+                .label("Hide Layers")
                 .help("Hide Layers")
                 .help_keys(s.keymap.caps(Action::ToggleLayers))
                 .on_press(|s: &mut State| s.run(Action::ToggleLayers)),

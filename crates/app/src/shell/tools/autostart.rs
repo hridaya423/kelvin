@@ -136,6 +136,19 @@ mod tests {
     }
 
     #[test]
+    fn the_dangling_ends_of_a_sheet_are_computed_once_per_revision_and_sheet() {
+        let path = std::path::Path::new(pic_path());
+        let mut s = State::blank();
+        s.open_for_test(path);
+        let revision = s.engine.as_ref().unwrap().revision();
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let sheets = s.sheets.as_ref().unwrap();
+        let first = sheets.dangling_at(revision, schematic);
+        assert!(std::sync::Arc::ptr_eq(&first, &sheets.dangling_at(revision, schematic)), "the second hover reuses the first pass");
+        assert!(!std::sync::Arc::ptr_eq(&first, &sheets.dangling_at(revision + 1, schematic)), "an edit asks again");
+    }
+
+    #[test]
     fn a_click_on_a_dangling_wire_end_starts_the_wire_tool_for_one_wire_unless_the_option_is_off() {
         let path = std::path::Path::new(pic_path());
         let mut s = State::blank();

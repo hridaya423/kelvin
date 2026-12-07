@@ -1,6 +1,12 @@
 pub mod args;
 pub mod calc;
 pub mod checks;
+mod zone_fill_job;
+pub use zone_fill_job::ZoneFillInput;
+mod stamp;
+pub use stamp::Stamp;
+#[cfg(test)]
+mod stamp_tests;
 mod circuit;
 mod circuit_routing;
 mod inspection;
@@ -198,7 +204,7 @@ mod pcb_route_pair;
 mod route_loans;
 mod route_steps;
 mod save;
-pub use save::{Editor, LaterWrites};
+pub use save::{Editor, LaterWrites, TextKind};
 pub mod pcb_transform;
 pub mod project;
 mod project_import;
@@ -647,6 +653,7 @@ pub struct Engine {
     app_requests: Vec<AppRequest>,
     first_save: crate::project::first_save::FirstSave,
     pub(crate) ax_cache: crate::ax::Cache,
+    identity: Arc<()>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -668,6 +675,7 @@ impl Engine {
 
     pub fn empty() -> Engine {
         Engine {
+            identity: Arc::default(),
             design: Design::new(PathBuf::new(), None, None, no_libraries()),
             project: None,
             route: route_steps::RouteSession::default(),
@@ -829,6 +837,7 @@ impl Engine {
         }
         let fill_memo_owner = design.board.as_ref().map(|(file, _)| crate::pcb::zone_fill::FillMemoOwner::new(file.clone()));
         let engine = Engine {
+            identity: Arc::default(),
             design,
             project,
             route: route_steps::RouteSession::default(),
@@ -872,8 +881,8 @@ impl Engine {
         self.design.autoplace_options = crate::sch::autoplace_fields::AutoplaceOptions { allow_rejustify, align_to_grid };
     }
 
-    pub fn hand_over_filled_board(&mut self, filled: Board, revision: u64) -> bool {
-        let current = revision == self.revision;
+    pub fn hand_over_filled_board(&mut self, filled: Board, of: &Stamp) -> bool {
+        let current = *of == self.stamp();
         if current {
             self.pending_fill = Some(filled);
         }
@@ -1032,6 +1041,10 @@ impl Engine {
         self.undo.len()
     }
 
+    pub fn history_entries(&self) -> impl Iterator<Item = (&str, &Author)> {
+        self.undo.iter().chain(self.redo.iter().rev()).map(|entry| (entry.label.as_str(), &entry.author))
+    }
+
     pub fn history_top(&self, redo: bool) -> Option<(&str, &Author)> {
         let entry = if redo { self.redo.last() } else { self.undo.last() }?;
         Some((&entry.label, &entry.author))
@@ -1065,6 +1078,7 @@ impl Engine {
     }
 
     pub fn apply_batch(&mut self, calls: &[Call]) -> Result<Applied, BatchError> {
+        crate::frame_guard::touch("edit", || describe(calls));
         self.apply(Transaction { label: describe(calls), author: Author::Human, calls: calls.to_vec() })
     }
 
@@ -1437,6 +1451,7 @@ impl Engine {
     }
 
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, CommandError> {
+        crate::frame_guard::touch("query", || name.to_owned());
         let def = find_query(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
         (def.run)(self, &Args::parse(def.args, args)?)
     }
@@ -1565,6 +1580,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
     let mut design = Design::new(dir, None, None, no_libraries());
     design.drawing_sheet_doc = Some(design::DsDocument { path, state: design::DsState::new(sheet) });
     Engine {
+        identity: Arc::default(),
         design,
         project: None,
         route: route_steps::RouteSession::default(),

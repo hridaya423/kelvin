@@ -267,6 +267,18 @@ impl LiveConnectivity {
         })
     }
 
+    fn within(&self, budget: std::time::Duration) -> Option<&ConnectivityData> {
+        let until = std::time::Instant::now() + budget;
+        let running = || self.computing.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|computing| !computing.is_finished());
+        while self.ready.get().is_none() && running() {
+            if std::time::Instant::now() >= until {
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_micros(200));
+        }
+        Some(self.get())
+    }
+
     fn get_mut(&mut self) -> &mut ConnectivityData {
         self.get();
         self.ready.get_mut().expect("connectivity is ready")
@@ -1110,6 +1122,10 @@ impl Design {
 
     pub fn connectivity(&self) -> Option<&ConnectivityData> {
         self.connectivity.as_ref().map(LiveConnectivity::get)
+    }
+
+    pub fn connectivity_within(&self, budget: std::time::Duration) -> Option<&ConnectivityData> {
+        self.connectivity.as_ref().and_then(|connectivity| connectivity.within(budget))
     }
 
     pub(super) fn board_and_connectivity_mut(&mut self) -> Option<(&mut Board, &mut ConnectivityData)> {

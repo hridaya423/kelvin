@@ -358,8 +358,15 @@ impl Pcb {
             board_item_iter(board).filter(|&item| flashed(board, item).is_some_and(|uuid| stripped.contains(&uuid)) && flash_reads_connectivity(board, item)).collect()
         };
         self.with(scene, |b, inputs| b.update_items(board, inputs, &items));
-        self.edges = connected
-            .edges
+        self.set_edges(scene, board, &connected.edges);
+    }
+
+    pub fn follow_ratsnest(&mut self, scene: &mut Scene, connected: &Connected) {
+        self.set_edges(scene, &connected.board, &connected.edges);
+    }
+
+    fn set_edges(&mut self, scene: &mut Scene, board: &Board, edges: &[UnconnectedEdge]) {
+        self.edges = edges
             .iter()
             .map(|edge| Edge::new(edge, board.item_uuid(edge.source), board.item_uuid(edge.target), board.item_layer_set(edge.source), board.item_layer_set(edge.target)))
             .collect();

@@ -508,3 +508,40 @@ fn a_net_changed_in_place_keeps_the_net_tables_and_the_highlight_of_a_whole_buil
     }
     assert!(bad.is_empty(), "stale net tables: {bad:?}");
 }
+
+#[test]
+#[ignore = "run with KELVIN_AWAY=1: the ratsnest of the frame that shows an edit, on the jetson board"]
+fn the_frame_of_an_edit_shows_the_ratsnest_that_the_rebuild_will_show() {
+    assert!(std::env::var_os("KELVIN_AWAY").is_some(), "the edit goes through the engine thread: set KELVIN_AWAY=1");
+    let mut s = jetson();
+    let (small, track) = {
+        let board = s.engine.as_ref().unwrap().design().pcb();
+        let small = board.footprints.iter().find(|f| (8..=16).contains(&f.pads.len())).unwrap_or(&board.footprints[0]).uuid.to_string();
+        let track = board.tracks[board.tracks.len() / 2].uuid().to_string();
+        (small, track)
+    };
+    let steps: Vec<(&str, Step)> = vec![
+        ("delete-track", Step::Apply(call("item.delete", json!({ "ids": [track] })))),
+        ("undo-delete-track", Step::Undo),
+        ("move-small-footprint", Step::Apply(call("item.move", json!({ "ids": [small], "dx": 2_540_000, "dy": -1_270_000 })))),
+        ("move-small-footprint-again", Step::Apply(call("item.move", json!({ "ids": [small], "dx": 2_540_000, "dy": 0 })))),
+        ("undo-move", Step::Undo),
+    ];
+    let boxes = |s: &State| s.pcb.as_ref().map(|pcb| pcb.ratsnest_boxes(&s.canvases[BOARD].scene));
+    let mut bad = Vec::new();
+    for (name, step) in &steps {
+        let before = boxes(&s);
+        let started = Instant::now();
+        run(&mut s, step);
+        let frame_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let in_the_frame = boxes(&s);
+        settle(&mut s);
+        let settled_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let after = boxes(&s);
+        eprintln!("kcount ratsnest {name}: frame at {frame_ms:.0} ms, rebuild in at {settled_ms:.0} ms; lines before {:?}, in the frame {:?}, after {:?}; changed {}", before.as_ref().map(Vec::len), in_the_frame.as_ref().map(Vec::len), after.as_ref().map(Vec::len), before != after);
+        if in_the_frame.is_some() && in_the_frame != after {
+            bad.push(*name);
+        }
+    }
+    assert!(bad.is_empty(), "the frame of the edit shows an old ratsnest after {bad:?}");
+}

@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use kelvin_engine::geom::trigo::test_segment_hit;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::sch::connectivity::grid::SegmentGrid;
 use kelvin_engine::sch::items::LineLayer;
 use kelvin_engine::sch::lib_symbol::LibItem;
 use kelvin_engine::sch::screen::SchItem;
@@ -95,6 +96,15 @@ impl Dangling {
             by_position.entry(end.position).or_default().push(k);
         }
         let at = |p: V2| by_position.get(&p).into_iter().flatten().map(|&k| &ends[k]);
+        let segments: Vec<(V2, V2)> = items
+            .iter()
+            .filter_map(|item| match item {
+                SchItem::Line(line) if line.layer != LineLayer::Notes => Some((line.start, line.end)),
+                _ => None,
+            })
+            .collect();
+        let grid = SegmentGrid::new(segments.iter().map(|&(start, end)| (start, end, 1)));
+        let on_line = |pos: V2| grid.near(pos).any(|k| test_segment_hit(pos, segments[k as usize].0, segments[k as usize].1, 1));
         let mut out = Dangling::default();
         for (k, item) in items.iter().enumerate() {
             match item {
@@ -113,13 +123,13 @@ impl Dangling {
                     out.lines.insert(line.uuid, (start, end));
                 }
                 SchItem::Label(label) => {
-                    if label_dangling(items, at(label.text.pos), (k, 0), label.text.pos) {
+                    if label_dangling(&on_line, at(label.text.pos), (k, 0), label.text.pos) {
                         out.labels.insert(label.uuid);
                     }
                 }
                 SchItem::Sheet(s) => {
                     for (j, pin) in s.pins.iter().enumerate() {
-                        if label_dangling(items, at(pin.text.pos), (k, j + 1), pin.text.pos) {
+                        if label_dangling(&on_line, at(pin.text.pos), (k, j + 1), pin.text.pos) {
                             out.labels.insert(pin.uuid);
                         }
                     }
@@ -163,9 +173,9 @@ impl Dangling {
     }
 }
 
-fn label_dangling<'e>(items: &[SchItem], mut here: impl Iterator<Item = &'e End>, me: (usize, usize), pos: V2) -> bool {
+fn label_dangling<'e>(on_line: &impl Fn(V2) -> bool, mut here: impl Iterator<Item = &'e End>, me: (usize, usize), pos: V2) -> bool {
     if here.any(|end| end.item != me && matches!(end.kind, EndType::Pin | EndType::NoConnect | EndType::Label | EndType::SheetLabel)) {
         return false;
     }
-    !items.iter().any(|item| matches!(item, SchItem::Line(line) if line.layer != LineLayer::Notes && test_segment_hit(pos, line.start, line.end, 1)))
+    !on_line(pos)
 }

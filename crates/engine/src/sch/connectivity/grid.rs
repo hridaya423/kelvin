@@ -5,13 +5,13 @@ use crate::geom::V2;
 const CELL: i64 = 254_000;
 const MAX_CELLS: i64 = 4096;
 
-pub(super) struct SegmentGrid {
+pub struct SegmentGrid {
     cells: HashMap<(i64, i64), Vec<u32>>,
     long: Vec<u32>,
 }
 
 impl SegmentGrid {
-    pub(super) fn new(segments: impl IntoIterator<Item = (V2, V2, i32)>) -> SegmentGrid {
+    pub fn new(segments: impl IntoIterator<Item = (V2, V2, i32)>) -> SegmentGrid {
         let mut cells: HashMap<(i64, i64), Vec<u32>> = HashMap::new();
         let mut long = Vec::new();
         for (index, (a, b, margin)) in segments.into_iter().enumerate() {
@@ -31,7 +31,7 @@ impl SegmentGrid {
         SegmentGrid { cells, long }
     }
 
-    pub(super) fn near(&self, point: V2) -> impl Iterator<Item = u32> + '_ {
+    pub fn near(&self, point: V2) -> impl Iterator<Item = u32> + '_ {
         let cell = self.cells.get(&(i64::from(point.x).div_euclid(CELL), i64::from(point.y).div_euclid(CELL))).map_or(&[][..], Vec::as_slice);
         Merge { a: cell, b: &self.long }
     }

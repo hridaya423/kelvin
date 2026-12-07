@@ -171,6 +171,27 @@ fn the_courtyard_shades_of_a_drag_on_jetson_equal_those_of_a_fresh_cache() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+#[ignore = "times the first drag position on the jetson board after a warm-up, which takes minutes"]
+fn the_first_drag_position_after_a_warm_up_costs_what_the_later_ones_cost() {
+    let (engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "courtyard-warm");
+    let pcb = engine.design().pcb();
+    let moving = [pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid];
+    let warm = Instant::now();
+    engine.warm_courtyards();
+    while !engine.courtyard_cache.0.lock().unwrap().as_ref().is_some_and(|cached| cached.revision == engine.revision()) {
+        assert!(warm.elapsed().as_secs() < 120, "the session is built");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    eprintln!("kwarm built in the background in {:.1} ms", warm.elapsed().as_secs_f64() * 1000.0);
+    for step in 0..6 {
+        let start = Instant::now();
+        engine.courtyard_conflicts(&moving, V2::new(step * 250_000, (step % 7) * -180_000), true).unwrap();
+        eprintln!("kdrag-warm {:.3}", start.elapsed().as_secs_f64() * 1000.0);
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn sequential_clusters(algo: &crate::pcb::connectivity::algo::ConnectivityAlgo, board: &crate::pcb::board::Board, within_any_net: bool, exclude_zones: bool, single_net: i32) -> Vec<(u64, Vec<usize>, i32, bool, bool)> {
     use crate::pcb::connectivity::items::CnCluster;
     use crate::pcb::item::PCB_ZONE_T;

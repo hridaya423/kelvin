@@ -296,15 +296,15 @@ impl Parser<'_> {
             if self.lx.cur_tok() != Tok::Left {
                 return Err(self.lx.expecting("("));
             }
-            let (open, open_line) = (self.lx.cur_start(), self.lx.line());
+            let (open, at_open) = (self.lx.cur_start(), (piece_tries > 0).then(|| self.lx.clone()));
             self.next()?;
             let key = if self.is("page") && self.required_version <= 20200119 { Keyword::new("paper") } else { self.keyword() };
             if self.lx.cur_tok() != Tok::Symbol {
                 return Err(self.lx.error(format!("Unknown token '{key}'")));
             }
-            if piece_tries > 0 && is_piece_item(&key) {
+            if let Some(at_open) = at_open.filter(|_| is_piece_item(&key)) {
                 piece_tries -= 1;
-                match self.parse_pieces(&before, open, open_line, piece_bytes) {
+                match self.parse_pieces(&before, &at_open, open, piece_bytes) {
                     Some(resume) => {
                         self.lx = resume.lexer;
                         if !resume.retry {

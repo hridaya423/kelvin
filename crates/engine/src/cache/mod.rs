@@ -51,7 +51,7 @@ impl Key {
         hasher.update(b"kelvin cache key");
         hasher.update(&kind.code().to_le_bytes());
         hasher.update(&kind.format().to_le_bytes());
-        hasher.update(&build_id().to_le_bytes());
+        hasher.update(&build_id());
         hasher.update(&(std::mem::size_of::<usize>() as u32).to_le_bytes());
         KeyBuilder { hasher }
     }
@@ -82,12 +82,18 @@ impl KeyBuilder {
     }
 }
 
-pub fn build_id() -> u64 {
-    static ID: OnceLock<u64> = OnceLock::new();
+pub fn build_id() -> [u8; 32] {
+    static ID: OnceLock<[u8; 32]> = OnceLock::new();
     *ID.get_or_init(|| {
-        let Some(meta) = std::env::current_exe().ok().and_then(|exe| std::fs::metadata(exe).ok()) else { return 0 };
-        let modified = meta.modified().ok().and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |since| since.as_nanos() as u64);
-        meta.len().rotate_left(32) ^ modified
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(env!("CARGO_PKG_VERSION").as_bytes());
+        hasher.update(env!("KELVIN_ENGINE_SOURCE_HASH").as_bytes());
+        if let Some(meta) = std::env::current_exe().ok().and_then(|exe| std::fs::metadata(exe).ok()) {
+            let modified = meta.modified().ok().and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |since| since.as_nanos() as u64);
+            hasher.update(&meta.len().to_le_bytes());
+            hasher.update(&modified.to_le_bytes());
+        }
+        *hasher.finalize().as_bytes()
     })
 }
 

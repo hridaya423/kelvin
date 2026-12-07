@@ -335,3 +335,18 @@ fn a_warm_open_installs_the_same_triangulations_as_a_cold_open_on_every_corpus_b
     }
     assert!(with_zones >= 10, "{with_zones} boards with zones");
 }
+
+#[test]
+fn a_cache_folder_that_cannot_be_written_changes_nothing() {
+    let (blocked, _scratch) = scratch("blocked");
+    let file = blocked.dir().join("a file where the folder should be");
+    std::fs::write(&file, b"x").expect("the blocking file is written");
+    let cache = Cache::at(&file);
+    let key = key_of(8);
+    cache.put(Kind::ZoneTriangulation, &key, b"payload");
+    cache.sweep(0);
+    assert!(cache.get(Kind::ZoneTriangulation, &key).is_err());
+    ktri::defer(cache.clone(), key, vec![Some(triangulated(&[square(1000, 0)]))]);
+    ktri::write_pending();
+    assert_eq!(std::fs::read(&file).expect("the blocking file is still there"), b"x");
+}

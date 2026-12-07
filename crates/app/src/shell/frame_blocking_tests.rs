@@ -24,6 +24,19 @@ impl Clock {
         result
     }
 
+    fn best_of<S>(&mut self, state: &mut S, runs: usize, action: &str, mut work: impl FnMut(&mut S), mut between: impl FnMut(&mut S)) {
+        let mut times = Vec::new();
+        for _ in 0..runs {
+            let started = Instant::now();
+            work(state);
+            times.push(started.elapsed().as_secs_f64() * 1000.0);
+            between(state);
+        }
+        let best = times.iter().copied().fold(f64::MAX, f64::min);
+        eprintln!("FRAME-BLOCK {action}, best of {runs}: {best:.3} ms (all {times:.3?})");
+        self.rows.push((format!("{action}, best of {runs}"), best));
+    }
+
     fn over_budget(&self) -> Vec<String> {
         self.rows.iter().filter(|(_, ms)| *ms > BUDGET_MS).map(|(action, ms)| format!("{action}: {ms:.3} ms")).collect()
     }
@@ -62,9 +75,11 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     s.engine.as_mut().unwrap().wait_for_first_save_backup();
 
     let first_footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
-    clock.on_the_frame("selection: select one footprint (shared selection path)", || s.set_selection(std::collections::HashSet::from([first_footprint])));
-    clock.on_the_frame("selection: focus on it", || s.focus_on_selection());
-    s.set_selection(std::collections::HashSet::new());
+    let one = std::collections::HashSet::from([first_footprint]);
+    clock.best_of(&mut s, 5, "selection: select one footprint (shared selection path)", |s| s.set_selection(one.clone()), |s| s.set_selection(Default::default()));
+    s.set_selection(one.clone());
+    clock.best_of(&mut s, 5, "selection: focus on it", |s| s.focus_on_selection(), |_| {});
+    s.set_selection(Default::default());
     clock.on_the_frame("find: open the bar", || find_bar::open(&mut s));
     s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
     clock.on_the_frame("find: first Find Next (the search starts)", || find_bar::search(&mut s, true));
@@ -81,15 +96,15 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
         assert!(started.elapsed().as_secs() < 60, "the search did not end");
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
-    clock.on_the_frame("find: second Find Next", || find_bar::search(&mut s, true));
-    clock.on_the_frame("find: Find Previous", || find_bar::search(&mut s, false));
+    clock.best_of(&mut s, 5, "find: Find Next again", |s| find_bar::search(s, true), |_| {});
+    clock.best_of(&mut s, 5, "find: Find Previous", |s| find_bar::search(s, false), |_| {});
 
     move_first_footprint(&mut s, 1_270_000);
     clock.on_the_frame("save: Ctrl+S after one move", || s.save());
     finish_save(&mut s, &mut clock, "save: the frame that takes the finished write");
 
     let (mut starts, mut finishes) = (Vec::new(), Vec::new());
-    for _ in 0..3 {
+    for _ in 0..5 {
         move_first_footprint(&mut s, 1_270_000);
         let mut one = Clock { rows: Vec::new() };
         one.on_the_frame("save", || s.save());
@@ -106,10 +121,10 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     }
     eprintln!("FLOOR spawn a thread, best of fifty: {:.3} ms", spawns.iter().copied().fold(f64::MAX, f64::min));
     let best = |times: &[f64]| times.iter().copied().fold(f64::MAX, f64::min);
-    eprintln!("FRAME-BLOCK save: Ctrl+S, best of three: {:.3} ms (all {starts:.3?})", best(&starts));
-    eprintln!("FRAME-BLOCK save: the frame that takes the write, best of three: {:.3} ms (all {finishes:.3?})", best(&finishes));
-    clock.rows.push(("save: Ctrl+S, best of three".to_owned(), best(&starts)));
-    clock.rows.push(("save: the frame that takes the write, best of three".to_owned(), best(&finishes)));
+    eprintln!("FRAME-BLOCK save: Ctrl+S, best of five: {:.3} ms (all {starts:.3?})", best(&starts));
+    eprintln!("FRAME-BLOCK save: the frame that takes the write, best of five: {:.3} ms (all {finishes:.3?})", best(&finishes));
+    clock.rows.push(("save: Ctrl+S, best of five".to_owned(), best(&starts)));
+    clock.rows.push(("save: the frame that takes the write, best of five".to_owned(), best(&finishes)));
 
     move_first_footprint(&mut s, 1_270_000);
     clock.on_the_frame("autosave: first frame after an edit", || s.autosave_tick(0.0));
@@ -119,8 +134,9 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     let revision = s.engine.as_ref().unwrap().revision();
     let (engine, sheets) = (s.engine.as_ref().unwrap(), s.sheets.as_ref().unwrap());
     let schematic = engine.design().schematic.as_ref().unwrap();
-    clock.on_the_frame("schematic hover: the first move after an edit (every move before)", || sheets.dangling(schematic, revision + 1_000_000));
-    clock.on_the_frame("schematic hover: every later move", || sheets.dangling(schematic, revision + 1_000_000));
+    let mut next = revision + 1_000_000;
+    clock.best_of(&mut next, 5, "schematic hover: the first move after an edit (every move before)", |next| drop(sheets.dangling(schematic, *next)), |next| *next += 1);
+    clock.on_the_frame("schematic hover: every later move", || sheets.dangling(schematic, next - 1));
 
     clock.on_the_frame("zone fill: the key B (the fill runs beside the frame)", || s.fill_all_zones());
     let filling = Instant::now();

@@ -245,7 +245,7 @@ symbol_editor/edit.rs	whole design	1
 symbol_editor/import.rs	whole design	1
 symbol_editor/mod.rs	file	1
 symbol_editor/mod.rs	whole design	3
-test_ref.rs	file	7
+test_ref.rs	file	9
 test_ref.rs	wait	1
 update_notice.rs	file	3
 vcs/compare/load.rs	wait	1

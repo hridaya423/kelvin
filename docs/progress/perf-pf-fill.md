@@ -251,3 +251,37 @@ State at the first disk stop (nothing committed yet, nothing of part B built or 
 3. The arc check in `Hasher::chain` is reached by a chain with a real arc (unit test `geom::memo::tests::a_set_with_an_arc_is_never_keyed`); the critic's runs never reached it because zone outlines carry no arcs into the hashed stages. It stays as the guard of that key: it costs one field read.
 4. Digest width: 128 bits (`Digest = u128`, two 64-bit lanes with a per-`Memo` random seed in both). A hit returns the stored value on digest equality alone. For `n` entries the chance of any collision is below `n^2 / 2^129`: 1.5e-29 for 100,000 entries and 6.5e-27 at the most that the 192 MB budget can hold (2.1 million entries of 96 bytes of bookkeeping each). The mixer is not a cryptographic hash, so a project file cannot be assumed harmless against a chosen collision, but the seed is drawn per `Memo` from the process's random state and never leaves it, so a file written in advance cannot steer it.
 5. Memory ownership: `Engine::open` holds a `FillMemoOwner` for its board file; dropping the engine (project closed or replaced) releases the memo of that board, and a fill of another board replaces it.
+
+## Fixes after the second critic (branch `t3/pf-fill-final`, from `e6ead1ac3`)
+
+Report: `~/kelvin-build/critic/pf-fill2.md` (0 blockers, 1 important, 7 minor).
+
+1. `DynamicStripeIndex::point_in_ring` returned `IsOn` on a ring whose every vertex lies on the query line; the ring test returns `IsOutside`. Fixed. Unit tests compare the two on random and flat rings at both threshold sets and fail without the fix. No end-to-end run showed it: the stripe branch runs only for an output ring of more than 64 points, and such a ring would have to lie wholly on one scan line. The critic found no such case in 4.6 million kernel cases and 353,211 corpus calls, and I could not build one through the sweep, so the proof is the direct test.
+2. The stripe thresholds are a `StripeThresholds` value; the lowered set exists only under `cfg(test)` or the `kernel-oracle` feature (a thread-local switch). The fuzz has `flat_rings` and three large generators (`big_rects`, `big_orthogonal`, `big_frame`) that build the stripe index at the shipped thresholds; a test requires that they do.
+3. The reference kernel holds no guard. It counts the depth of `check_split_owner` and unwinds with `ReferenceWouldOverflow` at 4,000. A case is `reference would overflow` only when the reference unwinds and the shipped guard fired; either one alone is a difference. In the fuzz 473 of 4,132,000 cases are of this kind: the recursion that does not end is not a ten-input curiosity.
+4. `kernel-diff` compares the accepted flag.
+5. A fuzz seed mixes a hash of the whole generator name.
+6. Flashing and island passes are in `zone_fill/flashing.rs`; `zone_fill/mod.rs` has 930 lines.
+7. `Memo::clear` is removed.
+8. Memo memory, below.
+
+Step A numbers on `e6ead1ac3`: `kernel-diff` 159 boards, 353,211 boolean and 57,678 offset calls, 0 different, 0 guard hits (memo off and on); `kernel-fuzz` 3,720,000 cases, 0 different. The critic added the same with the thresholds lowered (fuzz 3,720,000 cases, corpus 0 different) and 920 large cases.
+
+### Memo memory
+
+Policy: an entry unused for three fills is dropped; the budget is twice what stays, from 16 to 192 MB; each open board has its own memo and all of them together hold at most 192 MB (the least recently used board is released); a memo with no fill for 60 s is released by a thread that wakes every 5 s.
+
+PC, `zones-attack profile` (first fill, then ten random edits with a refill each):
+
+| board | held after the first fill | held after 10 edits | a flat 192 MB budget would hold | hit rate | refill median | freed by the release / counted |
+| --- | --- | --- | --- | --- | --- | --- |
+| jetson | 134.0 MB (122 entries) | 189.8 MB | 192.0 MB | 80.9 % (1,132 of 1,399) | 2.08 s | 189.9 / 189.8 MB |
+| video | 12.7 MB (8) | 17.9 MB | 41.5 MB | 79.5 % (62 of 78) | 0.29 s | 17.9 / 17.9 MB |
+| CM5 | 12.9 MB (34) | 20.2 MB | 68.9 MB | 64.4 % (282 of 438) | 0.78 s | 20.2 / 20.2 MB |
+
+- The counted bytes equal the live heap bytes (counting allocator, feature `alloc-count`): ratio 1.00. Process private bytes are higher: on jetson they grow 250 to 275 MB with the memo and 44 to 62 MB without it, for 134 MB held. The rest is memory that the Windows heap keeps committed. Private bytes after a release are not measured.
+- Jetson gains little: an edit that changes every key (custom rule, board outline) keeps the old and the new entries for three fills, up to the cap.
+- The first refill after a release is a cold refill. Nine runs each, fresh process, 34 to 38 foreign rustc, median with an empty memo against no memo: jetson 5.00 against 5.39 s, video 0.85 against 0.93 s, CM5 0.60 against 0.62 s.
+- 60 s: a release costs one cold refill instead of a warm one (jetson about 5 s instead of 2 s, the small boards under 1 s) and returns up to 190 MB. The time is a judgment on those numbers; I have no record of the pauses between real edits.
+- Not done: release when the app goes to the background. Rune's `AppSpec` (rev `eb5ae6c`) gives the app no focus or occlusion callback; the idle release covers that case after 60 s.
+- Aging costs hits in the edit gate: 54,110 against 56,402 before, and every undo still hits.

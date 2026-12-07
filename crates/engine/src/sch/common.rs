@@ -209,6 +209,9 @@ pub fn escape_no_space(text: &str) -> String {
 }
 
 pub fn unescape_string(source: &str) -> String {
+    if !source.contains('{') {
+        return source.to_string();
+    }
     let chars: Vec<char> = source.chars().collect();
     if chars.len() <= 2 {
         return source.to_string();

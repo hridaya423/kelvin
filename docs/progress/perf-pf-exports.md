@@ -100,6 +100,25 @@ A zip with a member over 2 MiB is member-identical to the v02 and the KiCad writ
 
 Kelvin's archives are smaller than KiCad's on each of the five pairs that exist, so the chunking costs nothing against the reference. `zip` and `zip_stream` now return `ZipLimit` for a member over 4 GiB, a name over 65,535 bytes or 65,535 members (F2), and `threads::drop_later` is the one drop-later worker of the engine and the app (F3).
 
+## A1: one parsed board for the jobs of `kelvin jobset run` (host.md Finding 4)
+
+What it is: `pcb/board_cache.rs` holds the parsed `Board` per file while a jobset runs; each job gets its own clone, so a job cannot change what the next one reads. Dropped after `special_execute`, `special_copyfiles`, upgrades, imports and a DRC job that saves the board. The last job that reads the board, and every job that refills zones, takes the cached board instead of cloning it. Connectivity, zone triangulation and the schematic are NOT shared.
+
+Exactness: four jetson jobsets (PC, 2026-12-07) give the same files with and without the cache (`cmp_dirs.py`, dates masked): `light` 44, `release` 44, `drcfirst` 44, `verify` 48 files. `verify` renames one reference through a `special_execute` that keeps the file's size and time; both runs show `Z288`.
+
+Numbers (loaded PC, wall times noisy, CPU seconds are the steadier figure; without -> with the cache, runs interleaved):
+
+| jobset | wall best / median s | cpu median s | peak MB |
+| --- | --- | --- | --- |
+| light: gerbers, drill, pos, stats, svg, ipcd356 (7 runs) | 1.86 / 2.10 -> 1.27 / 1.63 | 11.72 -> 8.08 | 366-377 -> 346-362 |
+| release: gerbers, drill, pos, odb, ipc2581, drc (4 runs) | 5.12 / 6.16 -> 4.34 / 9.84 | 35.98 -> 31.41 | 663-763 -> 664-704 |
+| drcfirst: drc first, then the exports (7 runs, before the refill rule) | 18.51 / 30.00 -> 7.59 / 11.70 | 46.78 -> 37.20 | 637-757 -> 639-730 |
+| verify: refills, special_execute, 11 jobs (4 runs) | 19.85 / 25.11 -> 19.39 / 24.18 | 101.00 -> 101.04 | 706-726 -> 655-746 |
+
+The claim of 2.7 to 3.5 s for six jobs is not met: only the parse is shared. The rest of the claim is `build_connectivity` and zone triangulation per job, which need `Clone` on the connectivity data and a board whose nets are already propagated.
+
+Gate (PC, perf profile, the committed head, 2026-12-07): `comments` 0 forbidden; `cli-jobs-compare jobset` 80 cases, 71 equal, 2 equal apart from the violation order, 7 different. The 7 are the known gencad `PART` order. To show that the cache causes none of them, the gate ran twice with one binary, cache off and cache on (a temporary switch, not committed): the same counts, and the 257 Kelvin output files of the 7 cases are equal after masking dates, the scratch path and render times.
+
 ## Gates
 
 On the tree of `88be49491` (v02 `91e9a0793` merged; PC, perf profile, 2026-12-07; `C:/kelvin-build/tmp-perf-pf-exports/gates-head2/summary.txt`):

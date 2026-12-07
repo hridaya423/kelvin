@@ -47,7 +47,7 @@ run_one() {
   for f in "$out"/ref-*.cut; do
     n=$(basename "$f" | sed 's/^ref-//')
     if [ ! -s "$f" ] && [ ! -s "$out/cand-$n" ]; then echo "FAILED  $label $n (both empty)"; failed=$((failed+1)); continue; fi
-    if cmp -s "$f" "$out/cand-$n"; then same=$((same+1)); else differ=$((differ+1)); echo "DIFFERS $label $n ($(wc -c < "$f") vs $(wc -c < "$out/cand-$n") bytes)"; diff "$f" "$out/cand-$n" | head -6; fi
+    if cmp -s "$f" "$out/cand-$n"; then same=$((same+1)); else differ=$((differ+1)); mkdir -p "$scratch/diffs"; cp "$f" "$scratch/diffs/${label//\//_}-$n.ref"; cp "$out/cand-$n" "$scratch/diffs/${label//\//_}-$n.cand"; echo "DIFFERS $label $n ($(wc -c < "$f") vs $(wc -c < "$out/cand-$n") bytes)"; diff "$f" "$out/cand-$n" | head -6; fi
   done
 }
 for board in "$@"; do

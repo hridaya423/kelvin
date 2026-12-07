@@ -13,6 +13,7 @@ use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::board_bbox::zone_bbox;
 use crate::pcb::drc::code::DrcCode;
+use crate::pcb::text_vars::has_cross_references;
 use crate::pcb::drc::phase::phase;
 use crate::pcb::drc::silk_clearance::{SilkCarry, SilkHits};
 use crate::pcb::footprint::Footprint;
@@ -207,7 +208,7 @@ impl Scene {
             scoped.share_run_caches(base.scoped.run_caches());
         }
         let diffing = phase("build: diff");
-        let diff = base.filter(|base| reach.local && base.scoped.same_source(&scoped)).and_then(|base| Some((base, changes(&base.source, &prepared, base.unique)?)));
+        let diff = base.filter(|base| reach.local && base.scoped.same_source(&scoped) && !has_cross_references(&prepared)).and_then(|base| Some((base, changes(&base.source, &prepared, base.unique)?)));
         drop(diffing);
         match diff.filter(|(_, diff)| !forces_full(&diff.changes, &reach)) {
             Some((base, diff)) if diff.changes.is_empty() => {

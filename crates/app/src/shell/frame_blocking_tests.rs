@@ -283,3 +283,17 @@ fn a_search_runs_beside_the_frame_and_an_outdated_result_is_dropped() {
     assert!(s.selected.is_empty(), "the result of a search that the edit outdated is dropped");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn a_click_on_the_board_leaves_the_sheet_highlight_for_when_the_sheet_is_shown() {
+    let (directory, mut s) = board_copy("pf-ux-emphasis");
+    s.set_view(super::View::Board);
+    let footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
+    s.set_selection(std::collections::HashSet::from([footprint]));
+    assert!(s.sheets.as_ref().unwrap().emphasis_stale, "the hidden sheet was not repainted");
+    assert!(!s.catch_up_sheet_emphasis(), "nor is it while the board stays");
+    s.set_view(super::View::Schematic);
+    s.catch_up_sheet_emphasis();
+    assert!(!s.sheets.as_ref().unwrap().emphasis_stale, "showing the sheet repaints it");
+    let _ = std::fs::remove_dir_all(&directory);
+}

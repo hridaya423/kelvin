@@ -92,6 +92,7 @@ pub struct Sheets {
     pub zoom: f64,
     pub zoom_seen: f64,
     pub zoom_moved_at: f64,
+    pub emphasis_stale: bool,
     hover_dangling: std::sync::Mutex<Option<(u64, usize, std::sync::Arc<Dangling>)>>,
 }
 
@@ -144,6 +145,7 @@ impl Sheets {
             zoom: 0.0,
             zoom_seen: 0.0,
             zoom_moved_at: 0.0,
+            emphasis_stale: false,
             hover_dangling: std::sync::Mutex::default(),
         }
     }
@@ -212,6 +214,7 @@ impl Sheets {
             zoom: self.zoom,
             zoom_seen: 0.0,
             zoom_moved_at: 0.0,
+            emphasis_stale: false,
             hover_dangling: std::sync::Mutex::default(),
         }
     }

@@ -64,6 +64,15 @@ impl State {
         super::net_navigator::follow(self);
     }
 
+    pub(super) fn catch_up_sheet_emphasis(&mut self) -> bool {
+        let stale = self.sheets.as_ref().is_some_and(|sheets| sheets.emphasis_stale);
+        if stale && super::workspace::split::shows(self, View::Schematic) {
+            self.emphasize();
+            return true;
+        }
+        false
+    }
+
     pub fn focus_on_items(&mut self, items: Vec<Kiid>) {
         self.focus_items = items;
         self.emphasize();
@@ -72,8 +81,12 @@ impl State {
     pub fn emphasize(&mut self) {
         self.tools.select.hover = None;
         let ghost = self.sheet_ghost_shown();
-        if let Some(sheets) = self.sheets.as_ref().filter(|_| !ghost) {
-            sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected, &self.focus_items);
+        let sheet_shown = super::workspace::split::shows(self, View::Schematic);
+        if let Some(sheets) = self.sheets.as_mut().filter(|_| !ghost) {
+            if sheet_shown {
+                sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected, &self.focus_items);
+            }
+            sheets.emphasis_stale = !sheet_shown;
         }
         let emphasis = self.board_emphasis();
         if let Some(pcb) = self.pcb.as_mut() {

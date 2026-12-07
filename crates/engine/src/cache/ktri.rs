@@ -33,7 +33,8 @@ impl Ring {
             let next = points[(k + 1) % points.len()];
             doubled_area += i128::from(i64::from(point.x) * i64::from(next.y)) - i128::from(i64::from(next.x) * i64::from(point.y));
         }
-        Ring { low, high, has_area: doubled_area != 0 }
+        let longest_side = (i64::from(high.x) - i64::from(low.x)).max(i64::from(high.y) - i64::from(low.y)).max(0);
+        Ring { low, high, has_area: doubled_area.unsigned_abs() > 2 * longest_side as u128 }
     }
 
     fn holds(&self, point: V2) -> bool {

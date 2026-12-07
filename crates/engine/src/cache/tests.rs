@@ -313,19 +313,19 @@ fn the_sweep_removes_the_oldest_entries_down_to_four_fifths_of_the_bound_and_old
 }
 
 fn corpus_boards() -> Vec<PathBuf> {
-    let mut paths = Vec::new();
-    for folder in std::fs::read_dir(crate::test_ref::reference("kicad/demos")).expect("the demos are read").flatten() {
-        for file in std::fs::read_dir(folder.path()).into_iter().flatten().flatten() {
-            if file.path().extension().is_some_and(|extension| extension == "kicad_pcb") {
-                paths.push(file.path());
+    fn walk(folder: &std::path::Path, found: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(folder).expect("the corpus is read").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, found);
+            } else if path.extension().is_some_and(|extension| extension == "kicad_pcb") {
+                found.push(path);
             }
         }
     }
-    for file in std::fs::read_dir(crate::test_ref::reference("kicad/qa/data/pcbnew")).expect("the qa boards are read").flatten() {
-        if file.path().extension().is_some_and(|extension| extension == "kicad_pcb") {
-            paths.push(file.path());
-        }
-    }
+    let mut paths = Vec::new();
+    walk(&crate::test_ref::reference("kicad/demos"), &mut paths);
+    walk(&crate::test_ref::reference("kicad/qa/data"), &mut paths);
     paths.sort();
     paths
 }
@@ -360,7 +360,7 @@ fn a_warm_open_installs_the_same_triangulations_as_a_cold_open_on_every_corpus_b
         assert_eq!(cold_digest, board_digest(&warm), "{}", path.display());
     }
     println!("cache corpus: {with_zones} boards with zones, {hits} warm loads");
-    assert!(with_zones >= 10 && hits >= 10, "{with_zones} boards with zones, {hits} warm loads");
+    assert!(with_zones >= 100 && hits >= 100, "{with_zones} boards with zones, {hits} warm loads");
 }
 
 #[test]
@@ -583,4 +583,15 @@ fn a_forged_entry_with_extreme_coordinates_is_refused_without_a_panic() {
         vec![TriangulatedPolygon::from_parts(0, vec![Tri { a: 0, b: 1, c: 2 }], vertices)]
     };
     forged_entry_is_refused_and_overwritten("forged-extreme", forged, "vertex outside its outline");
+}
+
+#[test]
+fn a_sliver_thinner_than_a_nanometre_may_have_no_triangles_and_a_wider_outline_may_not() {
+    let sliver = vec![V2 { x: 112_600_530, y: 159_759_734 }, V2 { x: 112_597_177, y: 159_759_883 }, V2 { x: 112_597_144, y: 159_759_884 }];
+    let strip = vec![V2 { x: 0, y: 0 }, V2 { x: 1_000_000, y: 0 }, V2 { x: 1_000_000, y: 3 }, V2 { x: 0, y: 3 }];
+    let mut poly = ShapePolySet::new();
+    poly.install_triangulation(vec![TriangulatedPolygon::new(0)]);
+    let payload = ktri::encode(&[Some(Arc::new(poly))]);
+    assert!(ktri::decode(&payload, &rings_of(&[&[sliver]])).is_ok());
+    assert_eq!(ktri::decode(&payload, &rings_of(&[&[strip]])).err(), Some(CacheError::Damaged("no triangles for an outline with an area")));
 }

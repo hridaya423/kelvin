@@ -18,6 +18,7 @@ pub(super) struct Saving {
     documents: Vec<(DocId, PathBuf)>,
     texts: Vec<(TextKind, PathBuf)>,
     writing: Option<Job<Written>>,
+    again: Option<Editor>,
 }
 
 impl Drop for Saving {
@@ -83,7 +84,13 @@ impl State {
         }) {
             return true;
         }
-        self.save_without_waiting(super::project_less_save::editor(self))
+        let editor = super::project_less_save::editor(self);
+        if let Some(saving) = self.saving.as_mut().filter(|saving| saving.writing.as_ref().is_some_and(|writing| !writing.is_finished())) {
+            saving.again = Some(editor);
+            self.toast("Saving", "Kelvin saves again as soon as the running save ends.", false);
+            return true;
+        }
+        self.save_without_waiting(editor)
     }
 
     fn save_without_waiting(&mut self, editor: Editor) -> bool {
@@ -152,7 +159,7 @@ impl State {
                     }
                     Written { files: noted, failure }
                 });
-                self.saving = Some(Saving { files, later, documents, texts, writing: Some(writing) });
+                self.saving = Some(Saving { files, later, documents, texts, writing: Some(writing), again: None });
                 if self.waker.is_some() && self.first_frame {
                     return true;
                 }
@@ -214,13 +221,21 @@ impl State {
         if self.saving.is_none() || !(finished || rune::is_headless()) {
             return false;
         }
-        self.finish_saving();
+        if let Some(editor) = self.collect_saving() {
+            self.save_without_waiting(editor);
+        }
         true
     }
 
     pub(crate) fn finish_saving(&mut self) {
-        let Some(mut saving) = self.saving.take() else { return };
-        let Some(writing) = saving.writing.take() else { return };
+        while let Some(editor) = self.collect_saving() {
+            self.save_without_waiting(editor);
+        }
+    }
+
+    fn collect_saving(&mut self) -> Option<Editor> {
+        let mut saving = self.saving.take()?;
+        let writing = saving.writing.take()?;
         let started = std::time::Instant::now();
         if !writing.is_finished() {
             kelvin_engine::frame_guard::touch("wait for a thread", || "the save".into());
@@ -230,10 +245,14 @@ impl State {
             eprintln!("kelvin: headless save wait {:.3} ms at {:.3} ms", started.elapsed().as_secs_f64() * 1000.0, self.ui.now * 1000.0);
         }
         match written.failure {
-            None => self.saved(&saving.files),
+            None => {
+                self.saved(&saving.files);
+                saving.again
+            }
             Some(error) => {
                 let kept: Vec<PathBuf> = saving.files.iter().filter(|file| !saving.later.contains(file) || written.files.contains(file)).cloned().collect();
-                self.save_failed(&saving.documents, &saving.texts, &kept, error)
+                self.save_failed(&saving.documents, &saving.texts, &kept, error);
+                None
             }
         }
     }
@@ -419,6 +438,34 @@ mod tests {
         assert_eq!(unsaved, 1, "only the sheet that failed is still unsaved");
         assert!(s.confirm.is_open(), "the user is told");
 
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_second_ctrl_s_during_a_save_returns_at_once_and_saves_again_when_the_first_ends() {
+        let directory = copied("again");
+        let mut s = State::blank();
+        s.open_for_test(&directory.join("pic_programmer.kicad_pro"));
+        s.waker = Some(Arc::new(|| {}));
+        s.first_frame = true;
+        s.engine.as_mut().unwrap().backup_before_first_save().unwrap();
+        s.autosave.writer().queue(|| std::thread::sleep(Duration::from_millis(1500)));
+        let retitle = |s: &mut State, title: &str| {
+            let call = kelvin_engine::core::Call { command: "schematic.set_page_settings".into(), args: serde_json::json!({ "title": title }) };
+            s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+        };
+        retitle(&mut s, "first of two");
+        s.save();
+        retitle(&mut s, "second of two");
+        let started = Instant::now();
+        assert!(s.save());
+        assert!(started.elapsed() < Duration::from_millis(200), "the key returns at once: {:?}", started.elapsed());
+        while s.saving.is_some() {
+            s.take_saved();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(std::fs::read_to_string(directory.join(SCHEMATIC)).unwrap().contains("second of two"), "the second save wrote the later edit");
+        assert!(s.engine.as_ref().unwrap().modified().is_empty());
         let _ = std::fs::remove_dir_all(&directory);
     }
 }

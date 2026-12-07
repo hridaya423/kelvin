@@ -95,8 +95,13 @@ unsafe impl GlobalAlloc for Counting {
     }
 }
 
+#[cfg(feature = "count-allocs")]
 #[global_allocator]
 static COUNTING: Counting = Counting;
+
+fn counting() {
+    assert!(cfg!(feature = "count-allocs"), "run with --features count-allocs: without it the counting allocator is not installed");
+}
 
 #[derive(Clone, Copy, Default)]
 struct Mark {
@@ -296,6 +301,7 @@ fn frames(name: &str, rounds: usize, mut frame: impl FnMut(usize)) {
 #[test]
 #[ignore = "counts what an edit and an interactive frame copy on the jetson board"]
 fn what_an_edit_and_a_frame_copy_on_jetson() {
+    counting();
     THREAD.with(|id| id.set(1));
     let mut s = jetson();
     let (footprint, small, track, some_track, pad, other_net, via_at, hover) = {
@@ -431,6 +437,7 @@ fn an_edited_jetson_scene_equals_a_scene_built_from_scratch() {
 #[test]
 #[ignore = "counts the slots, the time and the resident bytes of the jetson scene"]
 fn what_the_jetson_scene_holds() {
+    counting();
     let s = jetson();
     let board = s.pcb.as_ref().unwrap().board().clone();
     for round in 0..2 {
@@ -444,4 +451,60 @@ fn what_the_jetson_scene_holds() {
         let with_index_mb = megabytes((LIVE.load(Relaxed) - live).max(0) as u64);
         eprintln!("kcount scene round {round}: slots {}, prims+tris {}, build {build_ms:.0} ms, resident {scene_mb:.1} MB, hit index {index_ms:.0} ms, resident with index {with_index_mb:.1} MB", built.scene.slot_count(), built.scene.primitive_count());
     }
+}
+
+fn lit(s: &mut State, code: i32) -> (usize, Vec<u64>, Option<(V2, V2)>) {
+    let pcb = s.pcb.as_mut().unwrap();
+    pcb.emphasize(&mut s.canvases[BOARD].scene, &HashSet::new(), &[code]);
+    let count = pcb.highlighted_count();
+    let bounds = pcb.net_bounds(&s.canvases[BOARD].scene, code);
+    let digest = drawn(s).0;
+    s.pcb.as_mut().unwrap().emphasize(&mut s.canvases[BOARD].scene, &HashSet::new(), &[]);
+    (count, digest, bounds)
+}
+
+#[test]
+#[ignore = "builds the jetson scene twice: a net changed in place against a scene built whole"]
+fn a_net_changed_in_place_keeps_the_net_tables_and_the_highlight_of_a_whole_build() {
+    let (mut edited, mut whole) = (jetson(), jetson());
+    let (track, track_net, pad, pad_net, other_net, other_code) = {
+        let board = edited.engine.as_ref().unwrap().design().pcb();
+        let (track, track_net) = board.tracks.iter().skip(board.tracks.len() / 3).find_map(|track| match track {
+            kelvin_engine::pcb::track::BoardTrack::Track(t) if t.net > 1 => Some((t.uuid.to_string(), t.net)),
+            _ => None,
+        }).unwrap();
+        let pad = board.footprints.iter().flat_map(|f| &f.pads).find(|p| p.net > 1).unwrap();
+        let (code, name) = board.nets.iter().enumerate().find(|&(code, name)| code as i32 != pad.net && code as i32 != track_net && code > 1 && !name.is_empty()).map(|(code, name)| (code as i32, name.clone())).unwrap();
+        (track, track_net, pad.uuid.to_string(), pad.net, name, code)
+    };
+    let steps: Vec<(&str, Step)> = vec![
+        ("track-net", Step::Apply(call("item.set", json!({ "id": track, "property": "Net", "value": other_net })))),
+        ("undo-track-net", Step::Undo),
+        ("redo-track-net", Step::Redo),
+        ("pad-net", Step::Apply(call("item.set", json!({ "id": pad, "property": "Net", "value": other_net })))),
+        ("undo-pad-net", Step::Undo),
+        ("redo-pad-net", Step::Redo),
+    ];
+    let mut bad = Vec::new();
+    for (name, step) in &steps {
+        run(&mut edited, step);
+        settle(&mut edited);
+        run(&mut whole, step);
+        settle(&mut whole);
+        whole.rebuild_board(super::BoardChange::Whole);
+        settle(&mut whole);
+        assert_eq!(drawn(&mut edited), drawn(&mut whole), "{name}: the edited scene draws what a scene built from scratch draws");
+        let ratsnest = |s: &State| s.pcb.as_ref().unwrap().ratsnest_boxes(&s.canvases[BOARD].scene);
+        if ratsnest(&edited) != ratsnest(&whole) {
+            bad.push(format!("{name}: the ratsnest differs"));
+        }
+        for code in [track_net, pad_net, other_code] {
+            let (a, b) = (lit(&mut edited, code), lit(&mut whole, code));
+            if a != b {
+                bad.push(format!("{name} net {code}: {} lit against {}, bounds equal {}", a.0, b.0, a.2 == b.2));
+            }
+        }
+        eprintln!("kcount nets checked after {name}");
+    }
+    assert!(bad.is_empty(), "stale net tables: {bad:?}");
 }

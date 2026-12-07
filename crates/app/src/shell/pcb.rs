@@ -100,9 +100,27 @@ impl Pcb {
                 return None;
             }
         }
+        let renetted: Vec<(ItemId, Option<i32>, Option<i32>)> =
+            ids.iter().flat_map(|id| self.painted(id)).map(|&item| (item, net_of(old, item), net_of(board, item))).filter(|(_, was, now)| was != now).collect();
         self.repaint(scene, board, ids);
         let shown_board = self.board().clone();
         let tables = self.tables.get_mut();
+        if !renetted.is_empty() {
+            let nets = Arc::make_mut(&mut tables.nets);
+            for (item, was, now) in renetted {
+                if let Some(code) = was
+                    && let Some(listed) = nets.get_mut(&code)
+                {
+                    listed.retain(|&other| other != item);
+                    if listed.is_empty() {
+                        nets.remove(&code);
+                    }
+                }
+                if let Some(code) = now {
+                    nets.entry(code).or_default().push(item);
+                }
+            }
+        }
         for f in footprints {
             tables.footprint_boxes[f] = (footprint_bbox(board, &board.footprints[f], false), footprint_bbox(board, &board.footprints[f], true));
         }
@@ -780,6 +798,13 @@ impl Pcb {
         let digest = self.builder.drawn_digest();
         std::mem::swap(&mut board, &mut self.builder.scene);
         (digest, self.ratsnest_shapes.len(), self.marker_shapes.len())
+    }
+
+    #[cfg(test)]
+    pub fn ratsnest_boxes(&self, scene: &Scene) -> Vec<(V2, V2)> {
+        let mut boxes: Vec<(V2, V2)> = self.ratsnest_shapes.iter().filter_map(|&(h, _)| scene.bounds(h)).collect();
+        boxes.sort();
+        boxes
     }
 
     pub fn painted(&self, id: &Kiid) -> &[ItemId] {

@@ -440,7 +440,9 @@ impl BoardScene {
             value(&mut h);
             h.finish()
         };
-        vec![hash(&|h| layers.hash(h)), hash(&|h| order.hash(h)), hash(&|h| items.hash(h)), hash(&|h| self.bounds.hash(h)), self.scene.look()]
+        let mut reads: Vec<_> = self.items.iter().map(|(item, e)| (item.id(), e.layers.0, e.anys[0].0, e.anys[1].0)).collect();
+        reads.sort_unstable();
+        vec![hash(&|h| layers.hash(h)), hash(&|h| order.hash(h)), hash(&|h| items.hash(h)), hash(&|h| reads.hash(h)), hash(&|h| self.bounds.hash(h)), self.scene.look()]
     }
 
     pub fn set_emphasis(&mut self, item: ItemId, emphasis: Emphasis) {

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use kelvin_engine::core::Call;
 use kelvin_engine::core::checks::{DrcInput, erc_input, run_erc};
+use kelvin_engine::core::Stamp;
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
@@ -160,7 +161,7 @@ pub struct Finished<T> {
 }
 
 enum Outcome {
-    Design(Finished<DrcMarkers>, Option<Board>, u64),
+    Design(Finished<DrcMarkers>, Option<Board>, Stamp),
     Electrical(Finished<ErcMarkers>, Vec<Option<ScreenMarker>>),
 }
 
@@ -175,6 +176,7 @@ pub struct Running {
 pub struct Checks {
     pub shown: Checker,
     pub running: Option<Running>,
+    pub(in crate::shell) fill: Option<super::super::zone_fill::Run>,
     pub drc: Option<Finished<DrcMarkers>>,
     pub erc: Option<Finished<ErcMarkers>>,
     severities: [i32; 2],
@@ -198,6 +200,7 @@ impl Default for Checks {
         Checks {
             shown: Checker::Electrical,
             running: None,
+            fill: None,
             drc: None,
             erc: None,
             severities: [RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING; 2],
@@ -406,8 +409,7 @@ impl State {
             return;
         }
         let refill = self.checks.refill_zones;
-        let revision = self.engine.as_ref().map_or(0, |engine| engine.revision());
-        let Some(Ok(mut input)) = self.engine.as_ref().map(DrcInput::new) else {
+        let Some((of, Ok(mut input))) = self.engine.as_ref().map(|engine| (engine.stamp(), DrcInput::new(engine))) else {
             self.toast("No board", "The design rules check needs a board.", false);
             return;
         };
@@ -423,7 +425,7 @@ impl State {
             let filled = if refill { input.refill_zones(&reporter) } else { None };
             let markers = input.run(options, Some(&reporter), |context, engine, violations, parity| DrcMarkers::new(context, engine, violations, parity));
             let seconds = started.elapsed().as_secs_f64();
-            Ok(Outcome::Design(Finished { markers, seconds, cancelled: reporter.is_cancelled() }, filled, revision))
+            Ok(Outcome::Design(Finished { markers, seconds, cancelled: reporter.is_cancelled() }, filled, of))
         });
         self.start_check(Checker::Design, progress, result);
     }
@@ -447,15 +449,6 @@ impl State {
         }
         self.sync_checks();
         self.show_markers();
-    }
-
-    fn keep_refilled_zones(&mut self, filled: Board, revision: u64) {
-        let handed = self.engine.as_mut().is_some_and(|engine| engine.hand_over_filled_board(filled, revision));
-        if handed {
-            self.engine_call(Call { command: "zone.merge_filled".into(), args: json!({}) });
-        } else {
-            self.toast("Fill all zones", "The board changed while the check ran, so the new fills were not kept.", false);
-        }
     }
 
     pub(in crate::shell) fn toggle_show_all_errors(&mut self) {
@@ -482,6 +475,7 @@ impl State {
         if let Some(running) = &self.checks.running {
             running.progress.cancel();
         }
+        self.cancel_zone_fill();
     }
 
     pub(in crate::shell) fn take_check(&mut self, tx: &mut Tx) -> bool {
@@ -490,7 +484,12 @@ impl State {
         }
         self.ask_report(tx);
         self.take_saved_reports(tx);
+        let engine_busy = self.away.is_some() || self.engine.as_ref().is_some_and(|engine| engine.drafting());
         let Some(running) = &mut self.checks.running else { return false };
+        if engine_busy {
+            tx.wake_after(PROGRESS_REPAINT);
+            return true;
+        }
         if !running.busy {
             if self.ui.now < running.started + motion::BUSY_AFTER {
                 tx.wake_at(running.started + motion::BUSY_AFTER);
@@ -530,11 +529,12 @@ impl State {
         let Some(running) = self.checks.running.take() else { return };
         let checker = running.checker;
         let (cancelled, badges) = match result {
-            Ok(Outcome::Design(finished, filled, revision)) => {
+            Ok(Outcome::Design(finished, filled, of)) => {
                 let cancelled = finished.cancelled;
+                let finished_seconds = finished.seconds;
                 self.checks.drc = Some(finished);
                 if let Some(filled) = filled {
-                    self.keep_refilled_zones(filled, revision);
+                    self.keep_filled_zones(filled, &of, finished_seconds);
                 }
                 (cancelled, self.checks.badges())
             }

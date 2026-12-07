@@ -136,6 +136,12 @@ pub struct RTree<D, E: RTreeElem, const N: usize = 2> {
     root: usize,
 }
 
+impl<D, E: RTreeElem, const N: usize> RTree<D, E, N> {
+    pub fn heap_bytes(&self) -> usize {
+        self.nodes.capacity() * std::mem::size_of::<Node<E, D, N>>()
+    }
+}
+
 fn combine_rect<E: RTreeElem, const N: usize>(a: &Rect<E, N>, b: &Rect<E, N>) -> Rect<E, N> {
     Rect { min: std::array::from_fn(|i| a.min[i].min(b.min[i])), max: std::array::from_fn(|i| a.max[i].max(b.max[i])) }
 }

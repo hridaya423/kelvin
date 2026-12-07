@@ -192,6 +192,42 @@ fn the_first_drag_position_after_a_warm_up_costs_what_the_later_ones_cost() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+#[ignore = "times the courtyard facts on the jetson board"]
+fn the_courtyard_facts_of_jetson_cost_a_build_once_and_a_pointer_diff_after_an_edit() {
+    let (mut engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "facts");
+    let footprint = engine.design().pcb().footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
+    let track = engine.design().pcb().tracks[0].uuid().to_string();
+    let timed = |engine: &Engine, what: &str| {
+        let start = Instant::now();
+        let facts = engine.courtyard_facts();
+        eprintln!("kfacts {what}: {:.3} ms, {} of {} rebuilt", start.elapsed().as_secs_f64() * 1000.0, facts.rebuilt, facts.courtyards().len());
+    };
+    timed(&engine, "build");
+    engine.apply_batch(&[call("item.move", json!({ "ids": [footprint], "dx": 1_000_000, "dy": 0 }))]).unwrap();
+    timed(&engine, "after a footprint move");
+    engine.apply_batch(&[call("item.move", json!({ "ids": [track], "dx": 200_000, "dy": 0 }))]).unwrap();
+    timed(&engine, "after a track move");
+    engine.undo().unwrap();
+    timed(&engine, "after undo of the track move");
+    engine.undo().unwrap();
+    timed(&engine, "after undo of the footprint move");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "times the rebuild of the item table on the jetson board"]
+fn the_rebuild_of_the_item_table_after_an_appended_track_on_jetson() {
+    let (engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "items");
+    let board = engine.design().pcb();
+    for round in 0..5 {
+        let start = Instant::now();
+        let table = super::board_item_map(board);
+        eprintln!("kitems rebuild {round}: {:.1} ms for {} keys", start.elapsed().as_secs_f64() * 1000.0, table.keys.len());
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn sequential_clusters(algo: &crate::pcb::connectivity::algo::ConnectivityAlgo, board: &crate::pcb::board::Board, within_any_net: bool, exclude_zones: bool, single_net: i32) -> Vec<(u64, Vec<usize>, i32, bool, bool)> {
     use crate::pcb::connectivity::items::CnCluster;
     use crate::pcb::item::PCB_ZONE_T;

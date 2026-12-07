@@ -33,6 +33,7 @@ mod auto_repeat;
 mod console;
 mod console_syntax;
 mod find_bar;
+mod zone_fill;
 pub mod ghost_diff;
 pub mod agentbar;
 mod number_step;
@@ -63,9 +64,18 @@ pub(crate) mod classified;
 pub mod leaving;
 pub(crate) mod layers_panel;
 #[cfg(test)]
+mod frame_blocking_tests;
+#[cfg(test)]
+mod surface_tests;
+#[cfg(test)]
+mod surprise_tests;
+#[cfg(test)]
+mod frame_guard_tests;
+#[cfg(test)]
+mod contrast_tests;
+#[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
-mod drop_later_tests;
 #[cfg(test)]
 mod page_settings_tests;
 #[cfg(all(test, windows))]
@@ -340,6 +350,10 @@ mod sheet_pin;
 mod sheet_sync;
 #[cfg(test)]
 mod sheet_sync_tests;
+#[cfg(test)]
+mod zone_fill_tests;
+#[cfg(test)]
+mod save_beside_tests;
 mod sheet_strip;
 pub(crate) mod view_strip;
 pub(crate) mod confirm;
@@ -367,6 +381,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
 use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::threads::drop_later;
 use kelvin_engine::settings::common_settings::{CommonSettings, new_common_settings};
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
 use kelvin_engine::settings::footprint_editor_settings::{FootprintEditorSettings, new_footprint_editor_settings};
@@ -990,6 +1005,7 @@ impl State {
         kelvin_engine::trace::mark("install: start");
         self.agents_forget_project();
         self.finish_saving();
+        self.forget_work_beside_the_frame();
         self.rebuilding = None;
         self.board_waiting = None;
         self.board_view_replay = false;
@@ -1723,7 +1739,7 @@ impl State {
             append_undo,
             free_pads: self.ui.pcbnew.editing_allow_free_pads,
             autoplace: (self.ui.eeschema.autoplace_fields_allow_rejustify, self.ui.eeschema.autoplace_fields_align_to_grid),
-            fills: auto_fill && !calls.iter().any(|call| call.command.starts_with("zone.fill") || call.command == "zone.unfill"),
+            fills: auto_fill && !calls.iter().any(|call| call.command.starts_with("zone.fill") || call.command == "zone.unfill" || call.command == "zone.merge_filled"),
         })
     }
 
@@ -2902,27 +2918,6 @@ fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::A
     }
 }
 
-fn drop_later<T: Send + 'static>(value: T) {
-    static WORKER: OnceLock<Option<std::sync::mpsc::Sender<Box<dyn Send>>>> = OnceLock::new();
-    let worker = WORKER.get_or_init(|| {
-        let (send, receive) = std::sync::mpsc::channel::<Box<dyn Send>>();
-        let started = std::thread::Builder::new().name("kelvin-drop".into()).spawn(move || {
-            for value in receive {
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(value)));
-            }
-        });
-        started.ok().map(|_| send)
-    });
-    match worker {
-        Some(send) => {
-            if let Err(std::sync::mpsc::SendError(value)) = send.send(Box::new(value)) {
-                drop(value);
-            }
-        }
-        None => drop(value),
-    }
-}
-
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let compared = s.compare_tick(now, tx);
     poll_shell(s, now, tx) || compared
@@ -2952,7 +2947,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | s.take_part() | tools::select::take_pick(s, tx);
+    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | s.take_part() | tools::select::take_pick(s, tx) | tools::take_courtyards(s);
     s.take_preferences_reveal(tx);
     if let Some(point) = s.pointer_warp.take() {
         tx.warp_pointer(point);
@@ -2962,7 +2957,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
-    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | workspace::poll(s, now);
+    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.poll_stand_in_note() | workspace::poll(s, now);
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
@@ -3026,6 +3021,7 @@ fn collapsed(s: &State, key: &str, glyph: &'static Icon, label: String, action: 
         .px(12.0)
         .cursor(Cursor::Pointer)
         .hover(c.hover).press(c.pressed)
+        .label(label.clone())
         .help(s.action_name(action))
         .help_keys(s.keymap.caps(action))
         .on_press(move |s: &mut State| s.run(action))
@@ -3603,6 +3599,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.show_appearance_of_app(crate::theme::Appearance::Cold);
     }),
     ("background-jobs", background_jobs::scene),
+    ("zone-fill-jobs", background_jobs::fill_scene),
+    ("pf-ux-notices", background_jobs::notices_scene),
     ("nets", |s| {
         s.set_view(View::Board);
         s.appearance.tab = layers_panel::appearance::Tab::Nets;

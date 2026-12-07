@@ -1,0 +1,268 @@
+autosave.rs	file	10
+autosave.rs	settings	3
+autosave.rs	wait	6
+board_statistics/mod.rs	whole design	1
+bom_dialog/mod.rs	file	1
+bom_dialog/mod.rs	whole design	1
+bom_dialog/scenes.rs	whole design	1
+calculator/form.rs	whole design	1
+calculator/mod.rs	settings	1
+calculator/regulator_book.rs	file	1
+database_settings/mod.rs	settings	1
+database_settings/scenes.rs	file	2
+dialogs/mod.rs	settings	4
+dialogs/pcb/cleanup_graphics.rs	whole design	1
+dialogs/pcb/cleanup_tracks.rs	whole design	1
+dialogs/pcb/design_block_properties.rs	whole design	1
+dialogs/pcb/filter_selection.rs	whole design	1
+dialogs/pcb/footprint_wizard.rs	wait	1
+dialogs/pcb/get_footprint.rs	whole design	1
+dialogs/pcb/import_netlist.rs	whole design	1
+dialogs/pcb/migrate_3d_models.rs	whole design	2
+dialogs/pcb/multichannel.rs	whole design	2
+dialogs/pcb/multichannel_generate.rs	whole design	1
+dialogs/pcb/reannotate.rs	whole design	1
+dialogs/pcb/update_pcb.rs	whole design	1
+dialogs/pcb/zone_manager.rs	whole design	2
+dialogs/sch/assign_netclass.rs	whole design	5
+dialogs/sch/bus_migration.rs	file	3
+dialogs/sch/bus_migration.rs	whole design	1
+dialogs/sch/change_symbols.rs	whole design	1
+dialogs/sch/find.rs	whole design	4
+dialogs/sch/pin_alternates.rs	file	3
+dialogs/sch/rescue.rs	whole design	1
+dialogs/sch/update_from_pcb.rs	whole design	1
+drawing_sheet_editor/mod.rs	whole design	1
+drawing_sheet_editor/panel.rs	whole design	3
+drawing_sheet_editor/tree.rs	whole design	1
+embedded_files/mod.rs	file	1
+embedded_files/scenes.rs	file	4
+fields_table/export.rs	file	2
+fields_table/export.rs	whole design	5
+fields_table/fields.rs	whole design	3
+fields_table/mod.rs	whole design	2
+fields_table/presets.rs	whole design	3
+fields_table/scenes.rs	whole design	1
+fields_table/variants.rs	whole design	4
+footprint_assignment/mod.rs	wait	1
+footprint_assignment/mod.rs	whole design	2
+footprint_editor/libraries.rs	whole design	1
+footprint_editor/mod.rs	file	3
+footprint_editor/mod.rs	whole design	2
+fp_fields/mod.rs	whole design	3
+generators_dialog/mod.rs	whole design	1
+gerbview/display.rs	process	1
+gerbview/export.rs	file	1
+gerbview/load.rs	file	3
+gerbview/own_files.rs	file	3
+gerbview/print.rs	file	1
+image_converter/mod.rs	file	2
+interactive_bench.rs	file	5
+interactive_bench.rs	process	1
+job_settings/mod.rs	file	1
+lib_fields/mod.rs	whole design	1
+lib_links/mod.rs	whole design	2
+library_tables/mod.rs	file	2
+library_tables/scenes.rs	file	1
+navlib/session.rs	wait	4
+navlib/spnav.rs	wait	3
+pad_table/mod.rs	whole design	2
+pcm_dialog/scenes.rs	file	6
+pcm_dialog/work.rs	file	2
+pin_table/mod.rs	whole design	1
+pin_table/transfer.rs	file	1
+pin_table/transfer.rs	whole design	2
+preferences/adapter.rs	file	3
+preferences/appearance.rs	file	3
+preferences/mod.rs	file	1
+preferences/mod.rs	settings	1
+preferences/plugin_status.rs	process	1
+preferences/plugin_status.rs	wait	1
+preferences/scenes.rs	file	1
+preferences/wires.rs	file	2
+project_manager/files.rs	file	1
+project_manager/files.rs	process	2
+project_manager/jobset.rs	file	6
+project_manager/mod.rs	file	2
+project_manager/mod.rs	settings	4
+project_manager/plate.rs	file	1
+project_manager/repository.rs	file	2
+project_manager/tree_ops.rs	file	2
+project_manager/tree_ops.rs	process	4
+project_manager/tree_ops.rs	settings	2
+project_manager/welcome.rs	file	2
+remote_panel/host.rs	file	1
+remote_panel/interactive.rs	file	6
+remote_panel/interactive.rs	wait	2
+remote_panel/mod.rs	wait	2
+setup/import.rs	file	2
+setup/mod.rs	whole design	3
+setup/profiles.rs	whole design	1
+setup/rule_editor/mod.rs	whole design	2
+setup/rules.rs	whole design	1
+setup/stackup.rs	whole design	1
+shell/agentbar/agents.rs	file	2
+shell/agentbar/run.rs	file	3
+shell/agentbar/run.rs	process	1
+shell/agentbar/run.rs	wait	2
+shell/agentbar/store.rs	file	6
+shell/api_host.rs	wait	1
+shell/append_board.rs	whole design	1
+shell/attach.rs	wait	6
+shell/attach.rs	whole design	1
+shell/attach/sheet_ghost.rs	wait	1
+shell/attach/wire.rs	file	7
+shell/attach/wire.rs	wait	3
+shell/autoplace.rs	wait	4
+shell/autoplace.rs	whole design	1
+shell/board_display.rs	whole design	1
+shell/board_outputs.rs	file	2
+shell/bom.rs	whole design	2
+shell/checks/edit.rs	wait	2
+shell/checks/edit.rs	whole design	1
+shell/checks/inspect.rs	whole design	1
+shell/checks/run.rs	wait	2
+shell/chooser.rs	whole design	3
+shell/chooser_columns.rs	settings	2
+shell/chooser_online.rs	wait	1
+shell/clipboard.rs	whole design	2
+shell/console.rs	process	1
+shell/datasheet.rs	file	2
+shell/datasheet.rs	process	1
+shell/design_blocks.rs	whole design	2
+shell/engine_away.rs	wait	4
+shell/engine_away.rs	whole design	1
+shell/export_3d.rs	file	4
+shell/export_3d.rs	whole design	2
+shell/export_studio.rs	file	1
+shell/find_bar.rs	whole design	2
+shell/gap_list.rs	file	1
+shell/import.rs	file	2
+shell/import_board.rs	whole design	1
+shell/import_sheet.rs	file	2
+shell/import_sheet.rs	whole design	1
+shell/inspector/gate.rs	whole design	1
+shell/job_run.rs	file	1
+shell/kicad_action.rs	whole design	2
+shell/kicad_menu_source.rs	file	1
+shell/kicad_source.rs	file	1
+shell/kiway.rs	whole design	5
+shell/language.rs	settings	1
+shell/layers_panel/appearance.rs	file	1
+shell/layers_panel/appearance.rs	whole design	1
+shell/layers_panel/colors.rs	file	3
+shell/layers_panel/nets.rs	whole design	2
+shell/layers_panel/presets.rs	whole design	1
+shell/layers_panel/viewports.rs	whole design	1
+shell/library_load.rs	wait	1
+shell/library_open.rs	process	2
+shell/mod.rs	file	6
+shell/mod.rs	wait	5
+shell/mod.rs	whole design	4
+shell/model.rs	whole design	1
+shell/net_inspector.rs	whole design	1
+shell/net_navigator.rs	whole design	2
+shell/netlist.rs	file	3
+shell/netlist.rs	whole design	1
+shell/open.rs	file	1
+shell/open.rs	wait	7
+shell/palette/form.rs	file	1
+shell/palette/form.rs	whole design	2
+shell/palette/form_export.rs	file	1
+shell/palette/form_export.rs	whole design	2
+shell/palette/form_import.rs	file	1
+shell/palette/hotkeys.rs	file	1
+shell/pcb/jobs.rs	wait	1
+shell/pcb/tables.rs	wait	4
+shell/plot.rs	file	4
+shell/plot.rs	settings	1
+shell/plot_board.rs	whole design	2
+shell/plugin_directory.rs	file	1
+shell/plugin_runner.rs	file	1
+shell/plugin_runner.rs	process	1
+shell/plugins/assembly.rs	file	2
+shell/plugins/preview.rs	wait	1
+shell/plugins/watch.rs	wait	2
+shell/print_board.rs	file	2
+shell/print_board.rs	process	2
+shell/print_board.rs	settings	1
+shell/project_less_save.rs	whole design	1
+shell/repair_board.rs	whole design	2
+shell/repeat.rs	whole design	1
+shell/saving.rs	file	1
+shell/saving.rs	wait	2
+shell/scene_dir.rs	file	3
+shell/sch_highlight.rs	whole design	2
+shell/search_pane.rs	whole design	1
+shell/sheet_pin.rs	whole design	1
+shell/sheet_sync.rs	whole design	1
+shell/sheets.rs	wait	1
+shell/stage.rs	whole design	1
+shell/sync_selection.rs	whole design	1
+shell/toolbar_config.rs	file	1
+shell/tools/block.rs	whole design	1
+shell/tools/bounding_boxes.rs	whole design	1
+shell/tools/break_card.rs	whole design	1
+shell/tools/draw_import.rs	file	1
+shell/tools/draw_import.rs	whole design	1
+shell/tools/edit.rs	whole design	3
+shell/tools/edit_keys.rs	whole design	1
+shell/tools/grid.rs	whole design	2
+shell/tools/meander.rs	whole design	1
+shell/tools/mod.rs	file	1
+shell/tools/pick.rs	whole design	1
+shell/tools/point_edit.rs	file	2
+shell/tools/point_edit.rs	whole design	15
+shell/tools/point_edit/polygon.rs	whole design	2
+shell/tools/probe.rs	whole design	1
+shell/tools/route.rs	whole design	1
+shell/tools/route/autoroute.rs	whole design	1
+shell/tools/route/scenes.rs	whole design	3
+shell/tools/select.rs	wait	1
+shell/tools/select.rs	whole design	3
+shell/tools/sheet_draw.rs	file	1
+shell/tools/sheet_draw.rs	whole design	3
+shell/tools/unconnected.rs	whole design	1
+shell/vertex_pane.rs	whole design	2
+shell/workspace/bom.rs	file	2
+shell/workspace/bom.rs	whole design	1
+shell/workspace/circuit.rs	whole design	2
+shell/workspace/memory.rs	file	1
+shell/workspace/scenes.rs	file	4
+shell/workspace/sync.rs	wait	1
+sim_model_dialog/mod.rs	whole design	5
+sim_model_dialog/scenes.rs	file	6
+simulator/analysis.rs	whole design	2
+simulator/export.rs	file	2
+simulator/job.rs	wait	1
+simulator/mod.rs	file	2
+simulator/mod.rs	whole design	2
+simulator/tabs.rs	file	1
+simulator/tabs.rs	whole design	2
+start_wizard/mod.rs	settings	1
+start_wizard/scenes.rs	file	2
+symbol_checker/mod.rs	whole design	1
+symbol_editor/edit.rs	whole design	1
+symbol_editor/import.rs	whole design	1
+symbol_editor/mod.rs	file	1
+symbol_editor/mod.rs	whole design	3
+test_ref.rs	file	9
+test_ref.rs	wait	1
+update_notice.rs	file	3
+vcs/compare/load.rs	wait	1
+vcs/compare/mod.rs	file	2
+vcs/mod.rs	file	1
+vcs/scenes.rs	file	5
+vcs/tests_dialogs.rs	file	12
+viewer3d/appearance.rs	settings	2
+viewer3d/export.rs	file	1
+viewer3d/mod.rs	wait	4
+viewer3d/parts.rs	file	3
+viewer3d/preview.rs	wait	1
+viewer3d/raytrace.rs	wait	1
+viewer3d/select_model.rs	file	1
+viewer3d/stock_models.rs	wait	1
+viewer3d/studio.rs	file	8
+viewer3d/studio.rs	process	1
+viewer3d/studio.rs	wait	1
+viewer3d/viewports.rs	whole design	1

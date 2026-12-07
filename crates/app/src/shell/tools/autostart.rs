@@ -6,7 +6,7 @@ use kelvin_engine::sch::connectivity::connection::is_bus_label;
 use kelvin_engine::sch::items::LineLayer;
 use kelvin_engine::sch::label::LabelKind;
 use kelvin_engine::sch::screen::SchItem;
-use kelvin_render::sch::{Dangling, SheetContext, symbol_pins, transform_coordinate};
+use kelvin_render::sch::{symbol_pins, transform_coordinate};
 use rune::{Cursor, CursorImage, Mods};
 
 use super::sheet_draw::{self, Kind};
@@ -20,7 +20,7 @@ pub fn kind_at(s: &State, point: [f32; 2], id: Kiid) -> Option<(Kind, kelvin_eng
     let schematic = design.schematic.as_ref()?;
     let sheets = s.sheets.as_ref()?;
     let (pos, _) = sheet_draw::snap(s, Kind::Wire, point, Mods::default());
-    let dangling = Dangling::compute(&SheetContext::new(schematic, sheets.current, &sheets.settings.text_vars));
+    let dangling = sheets.dangling(schematic, s.engine.as_ref()?.revision());
     let screen = sheets.screen(schematic);
     let labelled = |text: &str| if is_bus_label(text) { Kind::Bus } else { Kind::Wire };
     let kind = screen.items.iter().find_map(|item| match item {
@@ -113,6 +113,7 @@ pub fn start(s: &mut State, point: [f32; 2], id: Kiid) -> bool {
 mod tests {
     use super::*;
     use kelvin_engine::geom::V2;
+    use kelvin_render::sch::{Dangling, SheetContext};
     use crate::shell::SHEET;
     use crate::shell::tools::{Active, select, screen};
 
@@ -132,6 +133,19 @@ mod tests {
             }
             _ => None,
         })
+    }
+
+    #[test]
+    fn the_dangling_ends_of_a_sheet_are_computed_once_per_revision_and_sheet() {
+        let path = std::path::Path::new(pic_path());
+        let mut s = State::blank();
+        s.open_for_test(path);
+        let revision = s.engine.as_ref().unwrap().revision();
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let sheets = s.sheets.as_ref().unwrap();
+        let first = sheets.dangling(schematic, revision);
+        assert!(std::sync::Arc::ptr_eq(&first, &sheets.dangling(schematic, revision)), "the second hover reuses the first pass");
+        assert!(!std::sync::Arc::ptr_eq(&first, &sheets.dangling(schematic, revision + 1)), "an edit asks again");
     }
 
     #[test]

@@ -92,6 +92,7 @@ pub struct Sheets {
     pub zoom: f64,
     pub zoom_seen: f64,
     pub zoom_moved_at: f64,
+    dangling: std::cell::RefCell<Option<((usize, u64, usize), std::sync::Arc<Dangling>)>>,
 }
 
 impl Sheets {
@@ -143,7 +144,19 @@ impl Sheets {
             zoom: 0.0,
             zoom_seen: 0.0,
             zoom_moved_at: 0.0,
+            dangling: Default::default(),
         }
+    }
+
+    pub fn dangling(&self, schematic: &Schematic, revision: u64) -> std::sync::Arc<Dangling> {
+        let key = (self.current, revision, self.settings.text_vars.len());
+        let mut kept = self.dangling.borrow_mut();
+        if let Some((_, dangling)) = kept.as_ref().filter(|(known, _)| *known == key) {
+            return dangling.clone();
+        }
+        let dangling = std::sync::Arc::new(Dangling::compute(&SheetContext::new(schematic, self.current, &self.settings.text_vars)));
+        *kept = Some((key, dangling.clone()));
+        dangling
     }
 
     pub fn zoom_dependent(&self, schematic: &Schematic) -> bool {
@@ -197,6 +210,7 @@ impl Sheets {
             zoom: self.zoom,
             zoom_seen: 0.0,
             zoom_moved_at: 0.0,
+            dangling: Default::default(),
         }
     }
 

@@ -116,6 +116,12 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     clock.on_the_frame("autosave: frame when it falls due", || s.autosave_tick(1.0e9));
     s.finish_autosave_for_test();
 
+    let revision = s.engine.as_ref().unwrap().revision();
+    let (engine, sheets) = (s.engine.as_ref().unwrap(), s.sheets.as_ref().unwrap());
+    let schematic = engine.design().schematic.as_ref().unwrap();
+    clock.on_the_frame("schematic hover: the first move after an edit (every move before)", || sheets.dangling(schematic, revision + 1_000_000));
+    clock.on_the_frame("schematic hover: every later move", || sheets.dangling(schematic, revision + 1_000_000));
+
     clock.on_the_frame("history: entries of the bar for one frame", || history::view(&s).is_some());
     clock.on_the_frame("history: scrub back one entry", || s.scrub_to(0));
 

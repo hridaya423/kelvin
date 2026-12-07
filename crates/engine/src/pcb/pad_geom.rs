@@ -365,7 +365,7 @@ impl Pad {
                         let pos = V2::new(c(2).x.min(c(0).x), c(2).y.min(c(0).y));
                         compound.add_shape(GeomShape::Rect(ShapeRect::from_pos_size(pos, width, height)));
                     } else {
-                        compound.add_shape(GeomShape::Simple(ShapeSimple::from_line_chain(&corners)));
+                        compound.add_shape(GeomShape::Simple(Box::new(ShapeSimple::from_line_chain(&corners))));
                     }
                     if r != 0 {
                         for i in 0..4 {
@@ -388,7 +388,7 @@ impl Pad {
                     max_error,
                     ErrorLoc::Inside,
                 );
-                compound.add_shape(GeomShape::Simple(ShapeSimple::from_line_chain(outline.coutline(0))));
+                compound.add_shape(GeomShape::Simple(Box::new(ShapeSimple::from_line_chain(outline.coutline(0)))));
             }
             PadShape::Custom => {}
         }

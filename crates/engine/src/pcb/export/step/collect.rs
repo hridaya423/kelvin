@@ -497,7 +497,7 @@ impl Collector<'_> {
         } else {
             let eda = &shape.base;
             let geometry = if eda.shape == ShapeType::Bezier {
-                vec![GeomShape::LineChain(ShapeLineChain::from_points(&eda.bezier_points(max_error), false))]
+                vec![GeomShape::LineChain(Box::new(ShapeLineChain::from_points(&eda.bezier_points(max_error), false)))]
             } else {
                 eda.make_effective_shapes(true, false, max_error)
             };

@@ -62,7 +62,7 @@ impl Track {
         if let Some(mid) = self.mid {
             let arc = ShapeArc::new(self.start, mid, self.end, width);
             if !arc.is_effective_line() {
-                return GeomShape::Arc(arc);
+                return GeomShape::Arc(Box::new(arc));
             }
         }
         GeomShape::Segment(ShapeSegment::new(self.start, self.end, width))

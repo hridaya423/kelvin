@@ -838,14 +838,14 @@ fn hit_test_distance(scope: &Scope, guide: &Guide, candidate: Candidate, positio
                 } else if zone_hit_for_edge(zone, position, max_distance) {
                     max_distance / 2
                 } else if zone.is_rule_area {
-                    collide(&Shape::PolySet(zone_outline_poly_set(zone)), position, max_distance)
+                    collide(&Shape::PolySet(Box::new(zone_outline_poly_set(zone))), position, max_distance)
                 } else {
                     i32::MAX
                 }
             }
             BoardRef::Footprint(footprint) => {
                 let bbox = footprint_bbox(board, footprint, false)?;
-                let distance = collide(&Shape::PolySet(guide.geometry.hull_of(board, footprint)?), position, max_distance);
+                let distance = collide(&Shape::PolySet(Box::new(guide.geometry.hull_of(board, footprint)?)), position, max_distance);
                 match guide.viewport {
                     Some(viewport) if bbox.height() > viewport.height() || bbox.width() > viewport.width() => i32::MAX / 2,
                     _ => distance,

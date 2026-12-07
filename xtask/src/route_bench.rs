@@ -125,10 +125,11 @@ struct Options {
     vias: bool,
     shove: bool,
     pairs: bool,
+    explain: bool,
 }
 
 fn parse(args: &[&str]) -> Result<Options, String> {
-    let mut options = Options { set: "small".into(), board: None, nets: 8, seed: 1, mode: "walkaround".into(), out: None, steps: false, drc: true, router: "today".into(), fresh: false, vias: true, shove: true, pairs: false };
+    let mut options = Options { set: "small".into(), board: None, nets: 8, seed: 1, mode: "walkaround".into(), out: None, steps: false, drc: true, router: "today".into(), fresh: false, vias: true, shove: true, pairs: false, explain: false };
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         let mut value = |name: &str| iter.next().map(|v| v.to_string()).ok_or_else(|| format!("{name} needs a value"));
@@ -146,6 +147,7 @@ fn parse(args: &[&str]) -> Result<Options, String> {
             "--no-vias" => options.vias = false,
             "--no-shove" => options.shove = false,
             "--pairs" => options.pairs = true,
+            "--explain" => options.explain = true,
             other => return Err(format!("unknown option {other}")),
         }
     }
@@ -309,7 +311,7 @@ fn route_auto(engine: &mut Engine, nets: &BTreeSet<i32>, options: &Options) -> (
     pns_counters::reset();
     let mark = alloc_mark();
     let started = Instant::now();
-    let args = json!({ "nets": names, "vias": options.vias, "shove": options.shove, "pairs": options.pairs, "explain": true });
+    let args = json!({ "nets": names, "vias": options.vias, "shove": options.shove, "pairs": options.pairs, "explain": options.explain });
     let result = engine.apply_batch(&[Call { command: "board.autoroute".into(), args }]);
     let seconds = started.elapsed().as_secs_f64();
     match result {
@@ -559,7 +561,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let options = match parse(args) {
         Ok(options) => options,
         Err(message) => {
-            eprintln!("route-bench: {message}\nusage: route-bench [--set small|medium|jetson|all] [--board SUBSTRING] [--nets N] [--seed S] [--mode walkaround|shove] [--router today|auto] [--no-vias] [--no-shove] [--pairs] [--steps] [--fresh] [--no-drc] [--out FILE]");
+            eprintln!("route-bench: {message}\nusage: route-bench [--set small|medium|jetson|all] [--board SUBSTRING] [--nets N] [--seed S] [--mode walkaround|shove] [--router today|auto] [--no-vias] [--no-shove] [--pairs] [--explain] [--steps] [--fresh] [--no-drc] [--out FILE]");
             return ExitCode::FAILURE;
         }
     };

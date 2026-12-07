@@ -55,6 +55,7 @@ impl Renderer {
             new_targets = true;
         }
         let (toward, amount) = if scene.light_ground() { (0.0, HIGHLIGHT_SINK) } else { (1.0, HIGHLIGHT_LIFT) };
+        let tinted: Vec<bool> = self.layers.iter().map(|l| l.tinted).collect();
         let tone = |channel: usize, i: usize, last: bool, slot: i32| {
             let channel = channel as u32;
             let style = scene.layers[i].style;
@@ -68,7 +69,7 @@ impl Renderer {
                 run: [0; 4],
                 color: [r, g, b, style.opacity.clamp(0.0, 1.0)],
                 bright: [lift(r), lift(g), lift(b), 1.0],
-                paint: [paint, i32::from(self.layers[i].tinted), i32::from(last), i32::from(scene.layers[i].diff)],
+                paint: [paint, i32::from(tinted[i]), i32::from(last), i32::from(scene.layers[i].diff)],
             }
         };
         let mut key = bytemuck::bytes_of(&view).to_vec();
@@ -97,18 +98,20 @@ impl Renderer {
         let channels = match &self.pending {
             Some(pending) => pending.channels.clone(),
             None => {
-                let reached: Vec<usize> = visible
-                    .iter()
-                    .map(|&(i, _)| i)
-                    .filter(|&i| {
-                        let layer = &self.layers[i];
-                        scene.layers[i].knockout.is_some() || painted(i) || self.keeps_every_channel() || layer.chunks.reaches([layer.prim_count as usize, layer.tri_count as usize], &view, self.moved_by)
-                    })
-                    .collect();
-                match !exact && same_scale && reached.iter().all(|i| self.channels.contains(i)) {
-                    true => self.channels.clone(),
-                    false => reached,
-                }
+                let reach = chunks::Reach::new(camera, size, &view, self.moved_by);
+                let forced: Vec<bool> = visible.iter().map(|&(i, _)| scene.layers[i].knockout.is_some() || painted(i) || self.keeps_every_channel()).collect();
+                let held = std::mem::take(&mut self.channels);
+                let mut reaches = |k: usize, i: usize| {
+                    let (shown, layer) = (&scene.layers[i], &mut self.layers[i]);
+                    forced[k] || layer.chunks.reaches(&shown.prims.items, &shown.tris.items, &reach)
+                };
+                let keep = !exact && same_scale && visible.iter().enumerate().all(|(k, &(i, _))| held.contains(&i) || !reaches(k, i));
+                let channels = match keep {
+                    true => held.clone(),
+                    false => visible.iter().enumerate().filter(|&(k, &(i, _))| reaches(k, i)).map(|(_, &(i, _))| i).collect(),
+                };
+                self.channels = held;
+                channels
             }
         };
         let all_slices = (visible.len() as u32).div_ceil(4).max(1);
@@ -122,8 +125,8 @@ impl Renderer {
         let held = self.coverage.as_ref().filter(|c| c.size == capacity).map(|c| c.slices.len() as u32);
         let remake = match held {
             None => Some(slices),
-            Some(held) if held < slices => Some((slices + 1).min(all_slices)),
-            Some(held) => (held >= slices + SPARE_SLICES && self.pending.is_none() && (!same_scale || exact)).then_some(slices),
+            Some(held) if held < slices => Some(all_slices),
+            Some(held) => (exact && held >= slices + SPARE_SLICES).then_some(slices),
         };
         if let Some(count) = remake {
             self.coverage = Some(Coverage::new(device, capacity, count, COVERAGE_FORMAT, "kelvin coverage"));
@@ -339,7 +342,7 @@ impl Renderer {
                 board.camera = pending.camera;
                 board.used = size;
             }
-            self.exact_due = pending.camera != *camera;
+            self.exact_due = pending.camera != *camera || self.holds_spare_slices(slices);
             self.slices_key = Some(pending.key);
             if !pending.damage.is_empty() {
                 self.damage = Some(pending.damage);
@@ -389,7 +392,7 @@ impl Renderer {
         }
         self.lit_whole &= reuse.is_some();
         self.share = if reuse.is_some() { 0.0 } else { 1.0 };
-        self.exact_due = reuse.is_some();
+        self.exact_due = reuse.is_some() || self.holds_spare_slices(slices);
         self.slices_key = reuse.is_none().then(|| self.key.clone());
         if reuse.is_none() {
             self.keep_overview(device, queue, encoder, camera, size, extent, rest);
@@ -398,6 +401,10 @@ impl Renderer {
 }
 
 impl Renderer {
+    fn holds_spare_slices(&self, slices: u32) -> bool {
+        self.coverage.as_ref().is_some_and(|c| c.slices.len() as u32 >= slices + SPARE_SLICES)
+    }
+
     #[cfg(not(test))]
     fn keeps_every_channel(&self) -> bool {
         false

@@ -33,13 +33,50 @@ Target since 2026-12-06 14:55: no action of the list holds the UI thread for mor
 
 Measured on jetson (25,386 tracks), after the changes of this lane, best of the runs of the harness:
 
-HARNESS_TABLE
+| Action (jetson, 25,386 tracks, settled board) | Before | After | Note |
+| --- | --- | --- | --- |
+| Ctrl+S, the frame of the key | 9,268 ms first, 120 ms later | 0.12 ms best of three (3.0 ms the very first, cold) | PC under load: 0.17 to 0.47 ms |
+| the frame that takes the finished write | 4 ms | 0.06 ms (0.35 to 1.6 ms the first time) | |
+| autosave tick when it falls due | 0.8 ms (settings read, schematic text) | 0.03 ms | |
+| history scrub of one entry | 1,560 to 2,466 ms | 0.05 to 0.10 ms | engine step runs in the engine job |
+| history bar, first build | 0.8 to 0.95 ms | 0.65 ms | one pass over the undo stack, kept per state |
+| Find Next, the key | 125 to 137 ms | 0.93 ms | the search runs on an `aside()` snapshot |
+| Find Next, the frame that takes the result | 125 ms + 65 ms selection | 6.6 ms | selection path below |
+| select one footprint (`set_selection`) | 65.9 ms | 7.0 ms | stand-in note off the frame (35 ms), symbol set (1.0 ms) |
+| schematic pointer move over an item | 1.0 to 1.7 ms every move | 0.001 ms (first move after an edit 1.0 to 1.7 ms) | `Dangling` kept per sheet and revision |
+| Fill all zones, the key `B` | 3,100 to 4,200 ms release (22 to 28 s debug) frozen window | 0.05 to 0.09 ms | job beside the frame, progress and cancel in the jobs list |
+| Fill all zones, the frame that takes the fills | | 0.13 to 0.17 ms | |
+| Fill all zones, frames while the engine merges | | 1.0 ms worst | merge itself 8.9 s debug, engine away as for any command |
+| Fill all zones, the frame that applies the merge | | 9.4 ms | zone refresh of the diff, not mine |
+
+Mac debug build, best of runs; the harness (`--ignored`, by name) fails on every row over 0.1 ms, so it still fails: selection 7.0 ms, focus 0.58 ms, find result frames 6.6 to 7.2 ms, the first Ctrl+S 3.0 ms (cold), history bar 0.65 ms, zone merge frames. The PC numbers are 2 to 5 times higher under load.
 
 ### What sets the floor, and what is not mine
 
-- The selection of one item, which every Find Next ends with, holds the frame 41 to 55 ms on jetson: `set_selection` in `shell/stage.rs` runs `emphasize` (3 to 4.4 ms, a scene update) and `describe_selection` (23 to 49 ms: `props::painted_board_items` and the set of every symbol id of the design are built for each selection, a walk of the whole board). That path serves every click and is not in my files. Moving `describe_selection` to a job beside the frame and making `painted_board_items` look the ids up in the index that `pcb` already holds (`pcb.indexes_board`) is the work; it belongs to the lane that owns `stage.rs` and `pcb`. Until it lands, Find Next on jetson cannot go under 41 ms, and no test in this lane can say otherwise.
+- The selection of one item (every click, every Find Next result) now costs 7.0 ms on jetson (was 65.9 ms). Timers found: `stand_in_note` built a `ModelCache` per selection (installed-library directories and the stock manifest read from disk, 35 ms cold, 6.7 ms warm): now a thread, patched into the inspector when it answers. The 25 ms of `picked` was the fallback `props::board_items` that runs while `pcb` is stale after an edit (`indexes_board` false); on a settled board `painted_board_items` takes 1.5 ms. What is left on the frame: `emphasize` 3.0 to 3.5 ms (`Sheets::emphasize` 1.9 ms touching 227 items even in the board view, `select_footprints` 0.5 ms, `pcb.emphasize` 1.0 ms: scene updates that must run on the frame thread), `props::groups` 0.7 to 1.0 ms (the property rows), `Surroundings::of_board` 0.46 ms (clones the net list). To go under 0.1 ms the scene update has to become a patch built beside the frame, and the property rows have to be built beside the frame; that is the floor of this lane.
 - Hit lists on jetson take 65 ms in the engine (`board.find` over every footprint field and text). It runs in a thread now; making it incremental is an engine task.
 - `LaterWrites::write_noting` serialises and writes the board in the save job. The save job waits for the previous history job (a `git commit` that takes seconds on jetson) before it starts the save journal: a second Ctrl+S 5 s after the first does not reach the disk until the first commit ends. This order is older than the lane (the journal needs the history lock); a journal that does not need the lock would remove the wait.
+
+### Findings of the audit `perf/neon2/ux.md` (read in the code, then built in its order)
+
+| # | Audit item | Verdict | What was done |
+| --- | --- | --- | --- |
+| 10 | B1 selection 41 to 55 ms | changed | The O(board) walk exists, but only while `pcb` is stale after an edit. The frame cost on a settled board came from `stand_in_note` (disk reads of the 3D model resolution, 35 ms) and the symbol-id set; both removed, 65.9 -> 7.0 ms. `tools::description` is not O(board) (0.04 ms). |
+| 11 | B2 autostart hover recomputes `Dangling` on every move | confirmed | `Sheets::dangling` keeps it per (sheet, revision, text-vars count). 1.0 to 1.7 ms -> 0.001 ms. Test `the_dangling_ends_of_a_sheet_are_computed_once_per_revision_and_sheet`. |
+| 12 | B5 Fill all zones freezes 3.1 to 4.2 s | confirmed | Job beside the frame (`shell/zone_fill.rs`, `Engine::zone_fill_input`), progress and cancel in the jobs list, equal to the blocking fill zone for zone (test), stale result dropped with a toast. Key 0.05 to 0.09 ms. |
+| 13 | B3 autoroute loop on the frame | confirmed by reading `tools/route/autoroute.rs:38-68` (`engine.query` and `engine_apply_with` per anchor) | Not built: file of the route lane. See "For pf-route". |
+| 14 | B4 sync exports on the frame, T1 export handle dropped with the form | confirmed by reading `palette/form_export.rs:279-349` (`Runner::Now`, `std::fs::write`; the receiver lives in `form.export.running`, closing the form drops it, so the result toast is lost) | Not built: file of pf-exports. See "For pf-exports". |
+| 15 | B6 `on_key` joins | changed | `key_beside_rebuild` already lets undo, layer and contrast keys through; every other key still joins the rebuild (`finish_board_rebuild` blocks on `done.recv()`). Not changed: the join is what keeps a mutating key from acting on a stale hit index. |
+| 16 | B7 BOM refresh reads part files on the frame | confirmed by reading `workspace/bom.rs:78-100, 135-141` | Not built (workspace lane). |
+| 17 | B8 circuit paste, B9 wired preview, B10 route commit | not verified | Numbers are other lanes' measurements; I did not read or time these paths. |
+| 18 | B11 `update_notice::poll` writes a file, jobset load and save | confirmed by reading (`update_notice.rs:93` `remember`; `project_manager/jobset.rs:93, 628, 661`) | Not built. |
+| 19 | T2 quit with a dialog open only rings the bell | confirmed | Toast "Kelvin is still open: Close the open dialog first, then quit". Test `quitting_with_a_dialog_open_says_why_the_window_stays`. |
+| 20 | T3 `F8`, T4 `Alt+3`, T5 `N` collisions | confirmed as collisions, changed as a defect: the rows are KiCad's own hotkey table (`common.Checker.nextMarker` and `updatePcbFromSchematic` both on F8; `SelectNode` and `show3DViewer` both on Alt+3) and the porting rule forbids inventing behaviour | Not changed. For the owner: a Kelvin preset with different keys. |
+| 21 | T6 modeless dialogs behind a scrim | not verified | |
+| 22 | T7 hide buttons without names | confirmed and done earlier (finding 18 to 22 of Part 3) | |
+| 23 | Steps overhaul (25 jobs), long-action matrix, first minute | not built | Items 4 and 5 of the order need the orchestrator's review and the owner. The zone-fill part of job 20 (the 4 s wait) is gone with finding 12; the draw-first zone (no modal at the first corner) is not built. |
+
+Added by this lane: `BackgroundJob::set_cancel` and a Cancel button in the jobs list (`background_jobs.rs`), `ProgressReporter::mirrored_to`, the action `CancelCheck` now also cancels a zone fill, the merge of filled zones of a DRC refill goes to the engine job.
 
 ## Part 2: nothing fails in silence, nothing surprises
 
@@ -100,6 +137,7 @@ JUDGED
 ## Edits outside the scope
 
 - `crates/engine`: `frame_guard.rs` (new), a `touch` call in `atomic_file.rs`, `vcs/mod.rs`, `settings/json_settings.rs`, `core/mod.rs` (`query`, `apply_batch`); `threads.rs` (`Worker`, `Job`); `core/save.rs` and `core/board_project.rs` (the project file and the local settings join the later writes of a save; `TextKind`, `mark_text_unsaved`); `core/mod.rs` (`history_entries`). One test each.
+- `shell/stage.rs`, `shell/sheets.rs`, `shell/tools/autostart.rs`, `shell/tools/edit_keys.rs`, `shell/checks/run.rs`, `shell/palette/enable.rs`, `shell/background_jobs.rs`, `shell/leaving.rs`, `viewer3d/stand_ins.rs`, new `shell/zone_fill.rs` (items 1 to 3 of the audit). Engine: `core/zone_fill_job.rs`, `pcb/zone_fill/mod.rs` (a progress variant), `background_jobs.rs`, `progress_reporter.rs`.
 - `shell/engine_away.rs`: a `Scrubbed` variant of `Returned` (4 lines).
 - `shell/mod.rs`: `collapsed` pills get a label; `find_bar::poll` in the frame hook.
 - `shell/workspace/shared.rs`: no file call without a second tab.
@@ -107,6 +145,10 @@ JUDGED
 - `shell/hierarchy.rs`, `shell/layers_panel.rs` (one colour each).
 
 ## For another lane
+
+- For pf-route: `tools/route/autoroute.rs` `autoroute_continue` runs `engine.query("board.route_selected_anchors")` and `engine_apply_with` per anchor on the frame (1.1 s per connection). Same shape as `zone_fill.rs`: snapshot job, `ProgressReporter::mirrored_to(job)`, revision check on hand-over.
+- For pf-exports: `palette/form_export.rs`: `Runner::Now` and `spec.job == None` run on the frame; the `Running { done }` receiver dies with the form, so a closed dialog loses the success or failure toast. Keep the receiver on the palette state and register the export in `background_jobs` with `set_cancel`.
+- For the engine lane: `zone.merge_filled` takes 8.9 s in a debug build on jetson (comparison of every zone and the commit); the engine is away for that time. `DrcInput::new` deep-clones the board on the frame when a check starts.
 
 - Selection path (`shell/stage.rs` `set_selection`: `describe_selection` 23 to 49 ms and `emphasize` 3 to 4.4 ms on jetson): see "What sets the floor". Proof of the split: the jetson harness rows "selection: select one footprint".
 - The panel hide buttons listed under Part 3.

@@ -83,6 +83,12 @@ impl<T> Pending<T> {
     }
 }
 
+pub fn run_on_thread_or_here(name: &str, work: impl FnOnce() + Send + 'static) {
+    if let Err(work) = spawn_or_give_back(name, work) {
+        work();
+    }
+}
+
 pub fn drop_later<T: Send + 'static>(value: T) {
     static WORKER: OnceLock<Option<std::sync::mpsc::Sender<Box<dyn Send>>>> = OnceLock::new();
     let worker = WORKER.get_or_init(|| {

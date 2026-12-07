@@ -61,7 +61,7 @@ mod tests;
 #[cfg(test)]
 mod tests_clearance;
 #[cfg(test)]
-mod tests_maintained;
+pub(crate) mod tests_maintained;
 #[cfg(test)]
 mod tests_misc;
 #[cfg(test)]

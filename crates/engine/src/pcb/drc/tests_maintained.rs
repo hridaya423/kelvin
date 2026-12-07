@@ -15,7 +15,7 @@ fn id(number: usize) -> Kiid {
     Kiid::parse(&format!("dddddddd-0000-4000-8000-{number:012}")).expect("a uuid")
 }
 
-fn fixture() -> (String, Vec<Kiid>) {
+pub(crate) fn fixture() -> (String, Vec<Kiid>) {
     let mut items = Vec::new();
     let mut next = |items: &mut Vec<Kiid>| {
         let uuid = id(items.len() + 1);
@@ -60,7 +60,7 @@ fn fixture() -> (String, Vec<Kiid>) {
     (text, items)
 }
 
-const RULES: &str = "(version 1)\n\
+pub(crate) const RULES: &str = "(version 1)\n\
     (rule width (constraint track_width (min 0.2mm)))\n\
     (rule length (constraint track_segment_length (min 0.5mm)))\n\
     (rule angle (constraint track_angle (min 120)))\n\
@@ -112,7 +112,7 @@ fn restricted_providers_equal_the_full_run_for_the_examined_items(names: &[&str]
 
 #[test]
 fn the_per_item_providers_examine_only_the_items_they_are_given() {
-    restricted_providers_equal_the_full_run_for_the_examined_items(&["track_width", "track_segment_length", "track_angle", "via_diameter", "hole_size", "annular_width", "text_dims", "text_mirroring"]);
+    restricted_providers_equal_the_full_run_for_the_examined_items(&["track_width", "track_segment_length", "via_diameter", "hole_size", "annular_width", "text_dims", "text_mirroring"]);
 }
 
 fn clearance_text(rules: Option<&str>) -> Vec<(String, Option<String>)> {

@@ -156,6 +156,35 @@ whole pass 564 ms (expr board 53, rules 8, the rest of "expr board and rules" 42
 4. Close the seven blind spots of the walk tests before replacing the scoped run.
 5. The cold floor (Neon: 35 to 80 ms on 32 threads: connectivity, connection width over 523,351 fill vertices, silk and mask polygons) and what a saved snapshot must hold, under "For another lane".
 
+## Critic round on the candidate (c-drc, `~/kelvin-build/critic/pf-drc.md`): fixes
+
+Each fix is a commit on `t3/drc-candidate` with the critic's attack as a suite test.
+
+| Finding | Cause | Fix | Test |
+| --- | --- | --- | --- |
+| B1, B2 | `track_angle` reports the pair `[X, Y]`, reads the other track through connectivity and reads pads by position; the restricted run carried it by the first item only | `track_angle` leaves the restricted set (`MAINTAINED` has seven providers); its hook is gone; it runs in the local pass and is carried by the dirty boxes | `a_track_angle_pair_keeps_both_findings...`, `a_track_angle_finding_follows_a_pad...`, `a_track_angle_rule_walk...`, the restricted walks |
+| B5 | `b5ec9a24b` let a board with only zone-only clearance rules use the netclass fast path, which sets no `parent_rule`: the message and rule line changed (`Local override` for `netclass 'Default'`). `drc-compare` did not see it because the corpus has no board whose only explicit clearance rules need a zone and violate on a netclass pair | reverted: the fast path serves only a board with no explicit clearance rule (as in `v02`); the memo serves the rule machine | `a_zone_only_clearance_rule_leaves_the_text_of_a_netclass_clearance_violation_to_the_rule_machine` (message and rule name equal to the machine path) |
+| B3 | lead: `renetted()` covers tracks and drawings, not pads | refuted by test: propagation never changes a pad's net (`renetted_items` stays empty for the free pad) and a rule reads the pad's own net name (`unconnected-(J1-Pad1)`) in either track order, so no finding of a restricted provider on a pad depends on a track. No code change (a pad branch in `renetted()` would be dead code) | `a_free_pad_keeps_the_findings_of_net_conditioned_hole_rules_while_the_tracks_that_it_takes_its_net_from_change_in_either_order` (the rules fire; asserts the pad is never renetted) |
+| I1 | `RuleReach::of` took the name before each `(` by hand; `intersectsCourtyard ('U1')` was missed | the condition texts come from the rule file lexer (`condition_texts`) and the function names from the expression lexer (`Compiler::called_functions`): the lexers that compile the rules | `a_space_before_the_parenthesis_of_a_rule_function_reads_the_same_as_none` |
+| I2 | dead engine API | removed `examine_region`, `examined_region`, `examines_region_item`, `skip_providers`, `skipped_providers`, `runs_provider`, `Examining.region`, `Members::uuids` (a `HashSet` of every member uuid was built per update) | compiler: no new warning from the lane's code |
+
+### What each restricted provider reads besides the items its finding names
+
+A finding of a restricted provider is carried when none of its uuids is in `examined` (changed items and renetted items). A provider stays restricted only if everything it reads is either in the finding or is covered by the changed-set of the edit.
+
+| Provider | Finding names | Also reads | Covered by |
+| --- | --- | --- | --- |
+| `track_width` | the track | its own width and net class (through the rule condition) | the track itself; net class and rule changes are not an item edit (`same_source` forces a full run) |
+| `track_segment_length` | the track | its own geometry | the track itself |
+| `via_diameter` | the via | its own size and layers | the via itself |
+| `hole_size` | the pad or via | its own drill; its own net name when a rule reads it (propagation changes track nets, never a pad's) | the item; vias are tracks and are in `renetted` |
+| `annular_width` | the pad or via | the pads of the same footprint with the same number (`same_num_pads`); its own net name | a footprint change holds the ids of all its children; vias are in `renetted` |
+| `text_dims` (height, thickness) | the text | its parent footprint for outline fonts and shown text (reference, value); board text variables | the footprint change holds the children; text variables are project properties, so a full run |
+| `text_mirroring` | the text | its own layer and mirror flag | the text itself |
+| `track_angle` | the track pair | the connected tracks, pads by position | not covered: left the restricted set |
+
+Rules whose conditions read other items (`intersectsCourtyard`, `insideArea`, ...) make `reads_places()` true, which forces a full run when a footprint or zone moves (`forces_full`); `RuleReach::local` is false for any function the walks cannot place.
+
 ## Tried and reverted
 
 - Silk and mask checks in the local pass (sub-board) instead of the whole pass: the property test (`a_chain_of_edits_with_every_check_reporting...`, pic_programmer edit 11, turn a footprint) found a `silk_overlap` marker at a different position (y 74449190 against 75687285, same two items). The position that the silk check reports depends on the traversal order of the R-tree over all items, and a sub-board holds a different tree. The silk pass stays whole-board (with its carry); its cost must come down inside the provider.

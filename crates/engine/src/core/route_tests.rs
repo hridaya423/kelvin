@@ -1201,6 +1201,8 @@ fn the_autorouter_changes_layers_with_a_via_when_the_ends_share_no_layer() {
     assert_eq!(applied.output[0]["routed"], 1, "{}", applied.output[0]);
     assert!(applied.output[0]["vias"].as_u64().unwrap() >= 1);
     assert!(tracks(&engine).1 >= 1);
+    let in_a_pad = |at: V2| [(10_000_000, 10_000_000), (30_000_000, 20_000_000)].iter().any(|&(x, y): &(i32, i32)| (at.x - x).abs() < 500_000 && (at.y - y).abs() < 500_000);
+    assert!(engine.design().pcb().tracks.iter().all(|track| !matches!(track, BoardTrack::Via(via) if in_a_pad(via.pos))), "no via in a surface pad");
 }
 
 #[test]
@@ -1220,6 +1222,25 @@ fn the_autorouter_goes_under_a_wall_on_the_other_layer_and_comes_back() {
     let applied = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
     assert_eq!(applied.output[0]["routed"], 1, "{}", applied.output[0]);
     assert_eq!(applied.output[0]["vias"], 2, "{}", applied.output[0]);
+}
+
+#[test]
+fn the_autorouter_takes_an_inner_layer_when_both_outer_layers_are_walled_off() {
+    let wall = "(zone (net 0) (net_name \"\") (layers \"F.Cu\" \"B.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000004\") (name \"W\") (hatch edge 0.5) (connect_pads (clearance 0)) (min_thickness 0.25) (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour allowed) (footprints allowed)) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 19 -300) (xy 21 -300) (xy 21 300) (xy 19 300))))";
+    let mut empty = crate::pcb::board::Board::default();
+    empty.set_copper_layer_count(4);
+    let dir = std::env::temp_dir().join(format!("kelvin-route-inner-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("b.kicad_pcb");
+    std::fs::write(&file, crate::pcb::write_board(&empty)).unwrap();
+    let mut engine = Engine::open(&file).unwrap();
+    let far = SMD_FRONT.replace("000000000201", "000000000204");
+    let text = format!("{} {} {wall}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 10.0), &far));
+    engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": text }))]).unwrap();
+    let applied = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(applied.output[0]["routed"], 1, "{}", applied.output[0]);
+    assert!(engine.design().pcb().tracks.iter().any(|track| matches!(track, BoardTrack::Track(track) if track.layer != crate::pcb::layer::F_CU && track.layer != B_CU)));
 }
 
 #[test]

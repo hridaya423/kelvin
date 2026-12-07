@@ -4,10 +4,10 @@ use serde_json::{json, Value};
 
 use crate::geom::V2;
 use crate::pcb::board::Board;
-use crate::pcb::board_connected_item::ItemRef;
+use crate::pcb::board_connected_item::{Item, ItemRef};
+use crate::pcb::pad::Pad;
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::track::BoardTrack;
-use crate::project::layer_pairs::LayerPair;
 use crate::router::pns_counters::{self, Counter};
 use crate::router::pns_kicad_iface::{net_handle, BoardChange};
 use crate::router::pns_routing_settings::PnsMode;
@@ -65,6 +65,8 @@ impl<'a> Worlds<'a> {
 }
 
 const WORK_PER_CONNECTION: u64 = 1_500_000;
+const LONG_CONNECTION: i64 = 20_000_000;
+const PAD_ERROR: i32 = 5_000;
 const SITE_GRID: i32 = 250_000;
 const SITE_STEPS: i32 = 8;
 const SITE_SPACING: i32 = 750_000;
@@ -76,8 +78,8 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
     title: "Autoroute",
     description: "Routes the unrouted connections of the board, of the given nets, or of the given items, with KiCad's \
                   push-and-shove router, and keeps the board's design rules. Connections go shortest first. Each one is \
-                  tried on every copper layer that both of its ends share, then with a through via at its far end, then \
-                  with vias at free sites near its ends (to the other layer, or over a signal layer and back); a \
+                  tried on every copper layer that both of its ends share, then with vias at free sites near its ends, \
+                  outside the pads (one to the other layer, or two over a signal layer); a \
                   connection that fails is retried last in shove mode, which may move tracks that the run laid and \
                   tracks that were already there. The result does not depend on the machine or its load. All kept tracks are one undo step. \
                   The output gives the number routed, the vias placed, and for each connection that failed the net, the \
@@ -113,7 +115,6 @@ struct Hop {
 #[derive(Clone, Copy)]
 struct Variant {
     layer: PcbLayerId,
-    land: Option<PcbLayerId>,
     hops: [Option<Hop>; 2],
 }
 
@@ -160,24 +161,15 @@ fn signal_layers(board: &Board) -> Vec<PcbLayerId> {
         .map(|layer| (board.tracks.iter().filter(|track| matches!(track, BoardTrack::Track(track) if track.layer == layer)).count(), layer))
         .filter(|&(tracks, layer)| tracks > 0 || !board.zones.iter().any(|zone| !zone.is_rule_area && zone.layers.contains(layer)))
         .collect();
-    found.sort_by_key(|&(tracks, layer)| (std::cmp::Reverse(tracks), layer.0));
+    found.sort_by_key(|&(tracks, layer)| (tracks, layer.0));
     found.into_iter().map(|(_, layer)| layer).collect()
 }
 
-fn variants(connection_layers: &Layers, vias: bool) -> Vec<Variant> {
-    let Layers { source, target, .. } = connection_layers;
-    let mut found: Vec<Variant> = source.iter().filter(|layer| target.contains(layer)).map(|&layer| Variant { layer, land: None, hops: [None, None] }).collect();
-    if vias {
-        for &layer in source {
-            for &other in target.iter().filter(|&&other| other != layer) {
-                found.push(Variant { layer, land: Some(other), hops: [None, None] });
-            }
-        }
-    }
-    found
+fn direct_variants(layers: &Layers) -> impl Iterator<Item = Variant> + '_ {
+    layers.source.iter().filter(|layer| layers.target.contains(layer)).map(|&layer| Variant { layer, hops: [None, None] })
 }
 
-fn free_sites(tool: &mut RouterTool, near: V2, toward: V2, net: i32, diameter: i32, drill: i32) -> Vec<V2> {
+fn free_sites(tool: &mut RouterTool, near: V2, toward: V2, net: i32, diameter: i32, drill: i32, ends: &[&Pad]) -> Vec<V2> {
     let mut sites = Vec::new();
     for dx in -SITE_STEPS..=SITE_STEPS {
         for dy in -SITE_STEPS..=SITE_STEPS {
@@ -190,7 +182,8 @@ fn free_sites(tool: &mut RouterTool, near: V2, toward: V2, net: i32, diameter: i
     let mut taken: Vec<V2> = Vec::new();
     for (_, x, y) in sites {
         let at = V2::new(x, y);
-        if taken.iter().any(|before| (before.x - at.x).abs().max((before.y - at.y).abs()) < SITE_SPACING) || !tool.via_free(at, net_handle(net), diameter, drill) {
+        let in_a_pad = ends.iter().any(|pad| pad.hit_test(at, diameter / 2, PAD_ERROR));
+        if in_a_pad || taken.iter().any(|before| (before.x - at.x).abs().max((before.y - at.y).abs()) < SITE_SPACING) || !tool.via_free(at, net_handle(net), diameter, drill) {
             continue;
         }
         taken.push(at);
@@ -201,7 +194,7 @@ fn free_sites(tool: &mut RouterTool, near: V2, toward: V2, net: i32, diameter: i
     taken
 }
 
-fn hop_variants(tool: &mut RouterTool, connection: &Connection, layers: &Layers) -> Vec<Variant> {
+fn hop_variants(tool: &mut RouterTool, board: &Board, connection: &Connection, layers: &Layers) -> Vec<Variant> {
     let (Some(&from_layer), Some(&to_layer)) = (layers.source.first(), layers.target.first()) else { return Vec::new() };
     tool.reset_sizes();
     tool.set_active_layer(from_layer);
@@ -211,54 +204,57 @@ fn hop_variants(tool: &mut RouterTool, connection: &Connection, layers: &Layers)
     }
     let (_, diameter, drill) = tool.route_sizes();
     tool.abort();
-    let near_end = free_sites(tool, connection.to, connection.from, connection.net, diameter, drill);
-    let near_start = free_sites(tool, connection.from, connection.to, connection.net, diameter, drill);
+    let ends: Vec<&Pad> = [connection.source, connection.target]
+        .into_iter()
+        .filter_map(|item| match board.item(item) {
+            Item::Pad(pad) => Some(pad),
+            _ => None,
+        })
+        .collect();
+    let near_end = free_sites(tool, connection.to, connection.from, connection.net, diameter, drill, &ends);
+    let near_start = free_sites(tool, connection.from, connection.to, connection.net, diameter, drill, &ends);
     let mut found = Vec::new();
-    if !layers.source.iter().any(|layer| layers.target.contains(layer)) {
-        found.extend(near_end.iter().chain(&near_start).map(|&at| Variant { layer: from_layer, land: None, hops: [Some(Hop { at, to: to_layer }), None] }));
+    if direct_variants(layers).next().is_none() {
+        found.extend(near_end.iter().chain(&near_start).map(|&at| Variant { layer: from_layer, hops: [Some(Hop { at, to: to_layer }), None] }));
     }
     for (first, second) in [(0, 0), (1, 1), (0, 1), (1, 0)] {
         let (Some(&a), Some(&b)) = (near_start.get(first), near_end.get(second)) else { continue };
-        found.extend(layers.middle.iter().filter(|&&middle| middle != from_layer && middle != to_layer).map(|&middle| Variant { layer: from_layer, land: None, hops: [Some(Hop { at: a, to: middle }), Some(Hop { at: b, to: to_layer })] }));
+        found.extend(layers.middle.iter().filter(|&&middle| middle != from_layer && middle != to_layer).map(|&middle| Variant { layer: from_layer, hops: [Some(Hop { at: a, to: middle }), Some(Hop { at: b, to: to_layer })] }));
+    }
+    if connection.length > LONG_CONNECTION {
+        found.sort_by_key(|variant| variant.hops[1].is_none());
     }
     found
 }
 
 fn start_variant(tool: &mut RouterTool, connection: &Connection, variant: &Variant) -> Result<(), String> {
     tool.set_active_layer(variant.layer);
-    if let Some(other) = variant.land {
-        tool.set_layer_pair(LayerPair::new(variant.layer, other));
-        tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: None }).map_err(|failure| failure.reason)?;
-    }
     tool.start(connection.from, net_handle(connection.net)).map_err(|failure| failure.reason)
 }
 
 fn finish_variant(tool: &mut RouterTool, connection: &Connection, variant: &Variant) -> Result<(), String> {
-    let mut layer = variant.layer;
     for hop in variant.hops.iter().flatten() {
-        tool.set_layer_pair(LayerPair::new(layer, hop.to));
         tool.move_to(hop.at);
         if let Some(failure) = tool.head_failure() {
             return Err(failure.reason);
         }
-        tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: None }).map_err(|failure| failure.reason)?;
+        tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: Some(hop.to) }).map_err(|failure| failure.reason)?;
         tool.fix(hop.at);
-        layer = hop.to;
     }
     tool.route_to(connection.to).map_err(|failure| failure.reason)
 }
 
-fn try_connection(worlds: &mut Worlds, connection: &Connection, layers: &Layers, vias: bool, mode: PnsMode) -> Result<Vec<BoardChange>, String> {
+fn try_connection(worlds: &mut Worlds, board: &Board, connection: &Connection, layers: &Layers, vias: bool, mode: PnsMode) -> Result<Vec<BoardChange>, String> {
     let work_start = pns_counters::get(Counter::CollisionPairs);
     let mut reason = "the connection has no layer to route on".to_string();
-    let mut queue: VecDeque<Variant> = variants(layers, vias).into();
+    let mut queue: VecDeque<Variant> = direct_variants(layers).collect();
     let mut hops_left = vias;
     loop {
         let Some(variant) = queue.pop_front() else {
             if !std::mem::take(&mut hops_left) {
                 break;
             }
-            queue.extend(hop_variants(&mut worlds.tool, connection, layers));
+            queue.extend(hop_variants(&mut worlds.tool, board, connection, layers));
             worlds.clean()?;
             continue;
         };
@@ -372,7 +368,7 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
         attempted += 1;
         let before = pns_counters::get(Counter::CollisionPairs);
-        let routed = try_connection(&mut main, &connections[index], &layers_for[index], vias, PnsMode::Walkaround);
+        let routed = try_connection(&mut main, base_board, &connections[index], &layers_for[index], vias, PnsMode::Walkaround);
         spent.entry(index).or_default()[0] += pns_counters::get(Counter::CollisionPairs) - before;
         match routed {
             Ok(changes) => log.push(Entry { connection: index, changes, pair: false }),
@@ -395,7 +391,7 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                 break;
             }
             let before = pns_counters::get(Counter::CollisionPairs);
-            let tried = try_connection(&mut shoving, &connections[index], &layers_for[index], vias, PnsMode::Shove);
+            let tried = try_connection(&mut shoving, base_board, &connections[index], &layers_for[index], vias, PnsMode::Shove);
             spent.entry(index).or_default()[1] += pns_counters::get(Counter::CollisionPairs) - before;
             match tried {
                 Ok(changes) => {

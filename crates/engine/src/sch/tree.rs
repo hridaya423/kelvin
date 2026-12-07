@@ -36,15 +36,30 @@ fn rect(item: &SchItem, bbox: &Box2I) -> ([i32; 3], [i32; 3]) {
 }
 
 fn with_state(symbol: &Symbol, state: &SymbolState, instances: bool) -> Symbol {
-    let mut symbol = symbol.clone();
-    symbol.unit = state.unit;
-    if let Some(field) = symbol.fields.iter_mut().find(|field| field.id == FieldId::Reference) {
+    let mut fields = symbol.fields.clone();
+    if let Some(field) = fields.iter_mut().find(|field| field.id == FieldId::Reference) {
         field.text.text = state.reference.clone();
     }
-    if !instances {
-        symbol.instances.clear();
+    Symbol {
+        lib_id: symbol.lib_id.clone(),
+        lib_name: symbol.lib_name.clone(),
+        position: symbol.position,
+        transform: symbol.transform,
+        unit: state.unit,
+        body_style: symbol.body_style,
+        excluded_from_sim: symbol.excluded_from_sim,
+        excluded_from_bom: symbol.excluded_from_bom,
+        excluded_from_board: symbol.excluded_from_board,
+        excluded_from_pos_files: symbol.excluded_from_pos_files,
+        dnp: symbol.dnp,
+        fields_autoplaced: symbol.fields_autoplaced,
+        uuid: symbol.uuid,
+        fields,
+        pins: symbol.pins.clone(),
+        instances: if instances { symbol.instances.clone() } else { Vec::new() },
+        prefix: symbol.prefix.clone(),
+        pin_name_offset: symbol.pin_name_offset,
     }
-    symbol
 }
 
 fn texts_mut(item: &mut SchItem) -> Vec<&mut EdaText> {
@@ -62,7 +77,22 @@ fn texts_mut(item: &mut SchItem) -> Vec<&mut EdaText> {
     }
 }
 
+fn names_font(item: &SchItem) -> bool {
+    match item {
+        SchItem::Text(text) => !text.text.font.is_empty(),
+        SchItem::TextBox(text_box) => !text_box.text.font.is_empty(),
+        SchItem::Label(label) => !label.text.font.is_empty() || label.fields.iter().any(|field| !field.text.font.is_empty()),
+        SchItem::Symbol(symbol) => symbol.fields.iter().any(|field| !field.text.font.is_empty()),
+        SchItem::Sheet(sheet) => sheet.fields.iter().any(|field| !field.text.font.is_empty()) || sheet.pins.iter().any(|pin| !pin.text.font.is_empty()),
+        SchItem::Table(table) => table.cells.iter().any(|cell| !cell.text.font.is_empty()),
+        _ => false,
+    }
+}
+
 fn as_parsed(item: &SchItem) -> Option<SchItem> {
+    if !names_font(item) {
+        return None;
+    }
     let mut parsed = item.clone();
     let mut names_font = false;
     for text in texts_mut(&mut parsed) {

@@ -118,8 +118,16 @@ pub(super) fn with_graph<R>(schematic: &Schematic, settings: &SchematicSettings,
 }
 
 pub fn sheet_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings: &SchematicSettings) -> Vec<SheetNets> {
-    let mut out = with_graph(schematic, settings, |graph| graph_nets(schematic, project, settings, graph));
+    kelvin_engine::trace::mark("sheet nets: start");
+    let mut out = with_graph(schematic, settings, |graph| {
+        kelvin_engine::trace::mark("sheet nets: graph");
+        let out = graph_nets(schematic, project, settings, graph);
+        kelvin_engine::trace::mark("sheet nets: per item");
+        out
+    });
+    kelvin_engine::trace::mark("sheet nets: styles");
     intersheet_refs(schematic, settings, &IntersheetFormat::from_project(project), &mut out);
+    kelvin_engine::trace::mark("sheet nets: intersheet refs");
     out
 }
 
@@ -129,12 +137,18 @@ fn graph_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings: &S
     let design = graph.design;
     let rule_areas: Vec<_> = schematic.screens.iter().map(|s| screen_rule_areas(&s.screen.items)).collect();
     let classes = NetClasses::new(&net_settings, label_assignments(graph, &rule_areas));
-    let mut styles: HashMap<String, NetStyle> = HashMap::new();
+    kelvin_engine::trace::mark("sheet nets: classes");
+    let mut by_net: HashMap<&str, (String, NetStyle)> = HashMap::new();
     let mut out = vec![SheetNets::default(); design.sheets.len()];
+    let mut ids_of_screen: Vec<Vec<usize>> = vec![Vec::new(); schematic.screens.len()];
+    for (id, item) in graph.table.items.iter().enumerate() {
+        ids_of_screen[item.screen].push(id);
+    }
     for (sheet, nets) in out.iter_mut().enumerate() {
         let screen_index = design.sheets[sheet].screen;
         let screen = &schematic.screens[screen_index].screen;
-        for (id, item) in graph.table.items.iter().enumerate().filter(|(_, item)| item.screen == screen_index) {
+        for &id in &ids_of_screen[screen_index] {
+            let item = &graph.table.items[id];
             let uuid = match (item.ty, &screen.items[item.index]) {
                 (ItemType::Pin | ItemType::Notes, _) => continue,
                 (ItemType::SheetPin, SchItem::Sheet(s)) => s.pins[item.sub].uuid,
@@ -147,12 +161,16 @@ fn graph_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings: &S
             if matches!(item.ty, ItemType::Label(_) | ItemType::SheetPin) && graph.conns.is_bus(conn) {
                 nets.on_bus.insert(uuid);
             }
-            let class = classes.effective_name(graph.conns.name(conn, false));
+            let name = graph.conns.name(conn, false);
+            let (class, style) = by_net.entry(name).or_insert_with(|| {
+                let class = classes.effective_name(name);
+                let style = effective_style(&class, &net_settings, &default);
+                (class, style)
+            });
             if let ItemType::Label(_) = item.ty {
-                let net = LabelNet { name: graph.conns.name(conn, false).to_owned(), short_name: graph.conns.get(conn).local_name.clone(), class: class.clone() };
+                let net = LabelNet { name: name.to_owned(), short_name: graph.conns.get(conn).local_name.to_string(), class: class.clone() };
                 nets.label_nets.insert(uuid, net);
             }
-            let style = styles.entry(class).or_insert_with_key(|names| effective_style(names, &net_settings, &default));
             nets.styles.insert(uuid, style.clone());
         }
     }

@@ -42,8 +42,15 @@ fn has_variable(text: &str) -> bool {
     text.find("${").is_some_and(|at| text[at + 2..].contains('}'))
 }
 
+fn has_variable_after_expansion(environment: &Environment, text: &str) -> bool {
+    text.contains(['$', '%']) && has_variable(&environment.expand(text, true))
+}
+
 impl Erc<'_, '_> {
     fn test_assertion(&mut self, item: Option<ItemRef>, sheet: usize, text: &str, position: V2) -> bool {
+        if !text.contains("${ERC_") {
+            return false;
+        }
         let mut found = false;
         for (token, code) in [("ERC_WARNING", ErcCode::GenericWarning), ("ERC_ERROR", ErcCode::GenericError)] {
             let mut remaining = text;
@@ -67,7 +74,7 @@ impl Erc<'_, '_> {
 
     fn test_field_vars(&mut self, screen: usize, index: usize, field_index: usize, field: &Field, shown: String, sheet: usize, environment: &Environment) {
         let field_ref = ItemRef { screen, index, part: Part::Field(field_index) };
-        if !self.test_assertion(Some(field_ref), sheet, &field.text.text, field.text.pos) && has_variable(&environment.expand(&shown, true)) {
+        if !self.test_assertion(Some(field_ref), sheet, &field.text.text, field.text.pos) && has_variable_after_expansion(environment, &shown) {
             self.unresolved_marker(ItemRef::whole(screen, index), sheet, field.text.pos);
         }
     }
@@ -85,7 +92,7 @@ impl Erc<'_, '_> {
             if self.test_assertion(Some(whole), sheet, text, position) {
                 continue;
             }
-            if has_variable(&environment.expand(&design.lib_text_shown(lib, text, sheet), true)) {
+            if has_variable_after_expansion(environment, &design.lib_text_shown(lib, text, sheet)) {
                 let centre = transform_box(&symbol.transform, bbox).centre() + symbol.position;
                 self.unresolved_marker(whole, sheet, centre);
             }

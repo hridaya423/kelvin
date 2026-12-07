@@ -260,3 +260,17 @@ fn the_zone_refill_of_a_drc_run_reports_its_phases_and_a_cancelled_refill_leaves
     assert_eq!(reporter.message(), "Refilling overlapping zones...");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_check_input_shares_the_board_and_keeps_it_as_it_was() {
+    let (mut engine, dir) = open("input-shares-the-board");
+    let shown = |engine: &Engine| engine.design().board.as_ref().unwrap().1.clone();
+    let input = crate::core::checks::DrcInput::new(&engine).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&input.board, &shown(&engine)), "taking the input copies no board");
+    let footprint = input.board.footprints[0].uuid.to_string();
+    let before = input.board.footprints[0].pos;
+    engine.apply_batch(&[Call { command: "item.move".into(), args: serde_json::json!({ "ids": [footprint], "dx": 1_270_000 }) }]).unwrap();
+    assert_eq!(input.board.footprints[0].pos, before);
+    assert_ne!(shown(&engine).footprints[0].pos, before);
+    let _ = std::fs::remove_dir_all(dir);
+}

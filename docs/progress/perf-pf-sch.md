@@ -57,6 +57,8 @@ Gate counts on the starting commit (`gates-base`, PC): `roundtrip` 768 byte-iden
 | `unescape_string` and variable expansion run on every field | confirmed, small | vme-wren erc 353.6 to 343.1 ms (best of 9, Mac) | `ff6b8e125` |
 | candidate subgraphs of a sheet scanned for every connection (1,145,771 pairs on vme-wren) | confirmed ("hash-indexed propagation") | process stage vme-wren 21.1 to 12.7 ms, video 6.9 to 3.1 ms; whole erc 351 to 341 ms; debug assertion index equal to scan on 424 corpus schematics, 0 mismatches | `32f39cc5e` |
 | `child_sheet`/`parent_sheet` linear scans, hash index | too small | not visible in the sample profile on vme-wren (73 instances) | |
+| per-edit net rebuild in the app (`sheet_nets` for every instance after each schematic edit) | confirmed, the target of wave 3 | vme-wren 164 ms on the Mac (graph 110, classes 4, per item 45, drop 10), jetson 88 ms, video 35 ms | |
+| sheet switch (`build_sheet_scene`) | measured for wave 2 | per sheet median / max: vme-wren 1.9 / 10.8 ms, jetson 9.2 / 19.0 ms, video 5.0 / 8.6 ms; `Dangling::compute` median 0.06 to 0.21 ms | |
 | `LibSymbol` sharing between screens (wave 2) | too small | one extra copy of every screen's `lib_symbols` costs 13 MB of a 260 MB peak on vme-wren, 1 MB on video; sharing duplicates saves about 7 MB (3 %), against a type change at 222 use sites. Not done. | |
 
 ## Determinism of saved net names (orchestrator order, 2026-12-07)
@@ -94,7 +96,9 @@ Other sites of the lint, outside this lane's files, for the owners: `core/design
 
 The wave 1 item "hash-indexed propagation" will use `Vec` indexes by `SgId`/`usize` or `BTreeMap`, and iterate only in index order.
 
-Script: `~/kelvin-build/tmp-pf-sch/determinism.py <kelvin> <runs> <dirs...>` (netlist and ERC, hash per case, masks dates and uuids).
+Script: `~/kelvin-build/tmp-pf-sch/determinism.py <kelvin> <runs> <scratch> <dirs...>`. It copies the schematic files into the scratch folder and runs only there. The first version ran `kelvin` on `~/kelvin-ref` in place and left 193 `.kicad_prl` files there (the orchestrator removed them): never run `kelvin` on a project inside a reference.
+
+The 15 ERC cases that differ from run to run, by name: `eeschema/netlists/{bus_junctions, complex_hierarchy, group_bus_matching, issue24330, noconnects, prefix_bus_alias, test_global_promotion, test_global_promotion_2, test_hier_renaming, video, weak_vector_bus_disambiguation}`, `libraries/test_project`, `pcbnew/{custom_fields, issue19325/issue19325, tracks_arcs_vias}`. Cause, the same for all: the files carry no uuid for the root sheet (the empty and 2021 files: only `uuid_path` moves) or none for some items (the 2020 files: `uuid` and `uuid_path` move); the load makes a random one, as KiCad's does. Every moving uuid is absent from every source file. With only those generated uuids renamed by order of first appearance, 10 of 10 runs are equal in all 386 cases, so there is no order difference. The base binary gives the same 15 and the same 0. Base and head outputs are equal in all 386 cases (netlist `kicadxml` and ERC JSON, 193 roots, head `32f39cc5e`).
 
 ## Wave 3 design note: maintained connection graph and ERC (written before the code)
 

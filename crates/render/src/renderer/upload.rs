@@ -139,7 +139,7 @@ impl Renderer {
             layer.tinted = !palette.is_empty();
         }
         if grew_prims || grew_tris || grew_palette {
-            layer.bind = layer_bind(device, &self.layer_layout, [&layer.prims, &layer.tris, &layer.palette]);
+            layer.bind = layer_bind(device, &self.layer_layout, [&layer.prims, &layer.tris, &layer.palette, &layer.pages]);
         }
         layer.prim_count = prims.len().min(prim_room) as u32;
         layer.tri_count = tris.len().min(tri_room) as u32;
@@ -158,10 +158,11 @@ impl Renderer {
             let prims = Grown::empty(&self.empty, "kelvin prims", 64 * std::mem::size_of::<GpuPrim>() as u64, self.max_binding);
             let tris = Grown::empty(&self.empty, "kelvin tris", 64 * std::mem::size_of::<GpuTri>() as u64, self.max_binding);
             let palette = Grown::empty(&self.empty, "kelvin palette", 16 * std::mem::size_of::<[f32; 4]>() as u64, self.max_binding);
+            let pages = Grown::empty(&self.empty, "kelvin pages", 16, self.max_binding);
             let chunks = Chunks::default();
-            let bind = layer_bind(device, &self.layer_layout, [&prims, &tris, &palette]);
+            let bind = layer_bind(device, &self.layer_layout, [&prims, &tris, &palette, &pages]);
             let lean = Lists::new(device, &self.list_layout, self.max_binding, &self.empty);
-            self.layers.push(LayerBuffers { prims, tris, palette, chunks, tinted: false, bind, prim_count: 0, tri_count: 0, images: Vec::new(), lod_floor: f32::INFINITY, extent: Extent::EMPTY, scanned: false, lean });
+            self.layers.push(LayerBuffers { prims, tris, palette, pages, chunks, tinted: false, bind, prim_count: 0, tri_count: 0, images: Vec::new(), lod_floor: f32::INFINITY, extent: Extent::EMPTY, scanned: false, lean });
         }
     }
 

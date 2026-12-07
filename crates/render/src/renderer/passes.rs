@@ -205,8 +205,11 @@ impl Renderer {
 
     pub(super) fn cull(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, layers: &[usize], offset: u32, views: &[View]) {
         let counts: Vec<[u32; 2]> = self.layers.iter().map(|l| [l.prim_count, l.tri_count]).collect();
-        if self.culls.as_ref().is_none_or(|c| c.counts != counts) {
-            let rooms: Vec<[u64; 2]> = counts.iter().map(|c| c.map(|n| u64::from(n.max(1).div_ceil(CULL_GROUP) * CULL_GROUP) * 4)).collect();
+        let grown = self.culls.as_ref().is_none_or(|c| c.caps.len() != counts.len() || counts.iter().zip(&c.caps).any(|(n, cap)| n[0] > cap[0] || n[1] > cap[1]));
+        if grown {
+            self.cull_allocations += 1;
+            let caps: Vec<[u32; 2]> = counts.iter().map(|c| c.map(|n| (n + n / 8).next_multiple_of(CULL_GROUP * 16).max(CULL_GROUP * 16))).collect();
+            let rooms: Vec<[u64; 2]> = caps.iter().map(|c| c.map(|n| u64::from(n) * 4)).collect();
             let list = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("kelvin cull list"),
                 size: rooms.iter().flatten().sum::<u64>().max(4),
@@ -231,12 +234,12 @@ impl Renderer {
                     start_words[at + 4] = n;
                 }
             }
-            let start = device.create_buffer(&wgpu::BufferDescriptor { label: Some("kelvin cull start"), size: draws_size, usage: wgpu::BufferUsages::COPY_SRC, mapped_at_creation: true });
+            let start = device.create_buffer(&wgpu::BufferDescriptor { label: Some("kelvin cull start"), size: draws_size, usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST, mapped_at_creation: true });
             start.slice(..).get_mapped_range_mut().expect("the cull start buffer is mapped at creation").copy_from_slice(bytemuck::cast_slice(&start_words));
             start.unmap();
             let align = u64::from(device.limits().min_storage_buffer_offset_alignment);
             let mut slot_bytes = 0;
-            let windows: Vec<[u64; 2]> = counts
+            let windows: Vec<[u64; 2]> = caps
                 .iter()
                 .map(|c| {
                     c.map(|n| {
@@ -260,7 +263,7 @@ impl Renderer {
                     [0, 1].map(|kind| {
                         let region = wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &list, offset: at, size: wgpu::BufferSize::new(room[kind]) });
                         let draw = wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &draws, offset: draw_slot(i, kind), size: wgpu::BufferSize::new(32) });
-                        let window = wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &near, offset: 0, size: wgpu::BufferSize::new((u64::from(counts[i][kind].div_ceil(CULL_GROUP)) * 4).max(4)) });
+                        let window = wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &near, offset: 0, size: wgpu::BufferSize::new((u64::from(caps[i][kind].div_ceil(CULL_GROUP)) * 4).max(4)) });
                         at += room[kind];
                         let cull = device.create_bind_group(&wgpu::BindGroupDescriptor {
                             label: Some("kelvin cull"),
@@ -272,7 +275,17 @@ impl Renderer {
                     })
                 })
                 .collect();
-            self.culls = Some(Culls { counts, start, draws, copied, near, windows, slot_bytes: slot_bytes.max(align), binds });
+            self.culls = Some(Culls { counts: counts.clone(), caps, start, draws, copied, near, windows, slot_bytes: slot_bytes.max(align), binds });
+        }
+        if let Some(culls) = self.culls.as_mut().filter(|c| c.counts != counts) {
+            for (i, now) in counts.iter().enumerate() {
+                for kind in 0..2 {
+                    if culls.counts[i][kind] != now[kind] {
+                        queue.write_buffer(&culls.start, draw_slot(i, kind) + 16, bytemuck::bytes_of(&now[kind]));
+                    }
+                }
+            }
+            culls.counts = counts;
         }
         let culls = self.culls.as_ref().expect("cull buffers made above");
         let moving = self.moved_by != [0, 0];

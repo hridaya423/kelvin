@@ -26,6 +26,18 @@ pub use memory::Memory;
 pub use staged::{Staged, Stager};
 pub use stamps::{PassStamps, stamp_span};
 
+pub const VIS_PRED_LIMIT: usize = 256;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Pod, Zeroable)]
+pub struct VisPred {
+    pub layers: [u32; 4],
+    pub any_a: [u32; 4],
+    pub any_b: [u32; 4],
+    pub elements: u32,
+    pub pad: [u32; 3],
+}
+
 const COVERAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const PAINT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const PLACEMENT_STRIDE: u64 = 256;
@@ -109,6 +121,10 @@ pub struct Renderer {
     tones: Grown,
     placements: wgpu::Buffer,
     placement_cursor: u32,
+    cull_allocations: u32,
+    vis_preds: wgpu::Buffer,
+    visible_layers: [u32; 4],
+    visible_elements: u32,
     coverage: Option<Coverage>,
     lit: Option<Coverage>,
     lit_slots: Vec<Option<usize>>,
@@ -183,6 +199,7 @@ struct LayerBuffers {
     prims: Grown,
     tris: Grown,
     palette: Grown,
+    pages: Grown,
     chunks: Chunks,
     tinted: bool,
     bind: wgpu::BindGroup,
@@ -212,6 +229,7 @@ struct Quad {
 
 struct Culls {
     counts: Vec<[u32; 2]>,
+    caps: Vec<[u32; 2]>,
     start: wgpu::Buffer,
     draws: wgpu::Buffer,
     copied: Option<wgpu::Buffer>,
@@ -283,7 +301,7 @@ impl Renderer {
         let storage = |binding| layout_entry(binding, buffer_type(wgpu::BufferBindingType::Storage { read_only: true }, false));
         let shared_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("kelvin shared"),
-            entries: &[layout_entry(0, buffer_type(wgpu::BufferBindingType::Uniform, true)), storage(1), storage(2), storage(3), layout_entry(4, buffer_type(wgpu::BufferBindingType::Uniform, false))],
+            entries: &[layout_entry(0, buffer_type(wgpu::BufferBindingType::Uniform, true)), storage(1), storage(2), storage(3), layout_entry(4, buffer_type(wgpu::BufferBindingType::Uniform, false)), layout_entry(5, buffer_type(wgpu::BufferBindingType::Uniform, false))],
         });
         let layer_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("kelvin layer"),
@@ -291,6 +309,7 @@ impl Renderer {
                 storage(0),
                 storage(1),
                 wgpu::BindGroupLayoutEntry { visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT, ..storage(2) },
+                wgpu::BindGroupLayoutEntry { visibility: wgpu::ShaderStages::VERTEX, ..storage(3) },
             ],
         });
         let composite_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -542,6 +561,10 @@ impl Renderer {
             layers: Vec::new(),
             placements,
             placement_cursor: 0,
+            cull_allocations: 0,
+            vis_preds: device.create_buffer(&wgpu::BufferDescriptor { label: Some("kelvin visibility predicates"), size: (VIS_PRED_LIMIT * std::mem::size_of::<VisPred>()) as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
+            visible_layers: [u32::MAX; 4],
+            visible_elements: u32::MAX,
             coverage: None,
             lit: None,
             lit_slots: Vec::new(),
@@ -593,6 +616,32 @@ impl Renderer {
     fn part_budget_ms(&self) -> f32 {
         let ui = self.ui_ms.iter().copied().fold(0.0, f32::max);
         (self.frame_ms - ui).clamp(MIN_PART_MS, PART_BUDGET_MS)
+    }
+
+    pub fn set_vis_preds(&mut self, queue: &wgpu::Queue, preds: &[VisPred]) {
+        assert!(preds.len() <= VIS_PRED_LIMIT, "at most {VIS_PRED_LIMIT} visibility predicates");
+        if !preds.is_empty() {
+            queue.write_buffer(&self.vis_preds, 0, bytemuck::cast_slice(preds));
+        }
+        self.changed = true;
+    }
+
+    pub fn set_visible_sets(&mut self, layers: [u32; 4], elements: u32) {
+        if (self.visible_layers, self.visible_elements) != (layers, elements) {
+            self.visible_layers = layers;
+            self.visible_elements = elements;
+            self.changed = true;
+        }
+    }
+
+    pub fn set_page_table(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layer: usize, table: &[u32]) {
+        self.grow_layers(device, layer + 1);
+        let words: Vec<u32> = std::iter::once(table.len() as u32).chain(table.iter().copied()).collect();
+        let target = &mut self.layers[layer];
+        if target.pages.write(device, queue, &words, None) {
+            target.bind = layer_bind(device, &self.layer_layout, [&target.prims, &target.tris, &target.palette, &target.pages]);
+        }
+        self.changed = true;
     }
 
     pub fn set_full_draw_ms(&mut self, ms: f32) {

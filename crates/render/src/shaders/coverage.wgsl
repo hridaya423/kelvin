@@ -10,6 +10,21 @@ struct View {
     dim: f32,
     clip: vec4<f32>,
     also: vec4<f32>,
+    visible_layers: vec4<u32>,
+    elements: u32,
+    pad0: u32,
+    pad1: u32,
+    pad2: u32,
+};
+
+struct VisPred {
+    layers: vec4<u32>,
+    any_a: vec4<u32>,
+    any_b: vec4<u32>,
+    elements: u32,
+    pad0: u32,
+    pad1: u32,
+    pad2: u32,
 };
 
 struct Prim {
@@ -25,7 +40,7 @@ struct Prim {
 struct Look {
     lod: vec2<f32>,
     tint: u32,
-    spare: u32,
+    pred: u32,
 };
 
 struct Tri {
@@ -41,9 +56,11 @@ struct Tri {
 @group(0) @binding(2) var<storage, read> looks: array<Look>;
 @group(0) @binding(3) var<storage, read> look_of: array<u32>;
 @group(0) @binding(4) var<uniform> moved: vec4<i32>;
+@group(0) @binding(5) var<uniform> vis_preds: array<VisPred, 256>;
 @group(1) @binding(0) var<storage, read> prims: array<Prim>;
 @group(1) @binding(1) var<storage, read> tris: array<Tri>;
 @group(1) @binding(2) var<storage, read> palette: array<vec4<f32>>;
+@group(1) @binding(3) var<storage, read> page_table: array<u32>;
 @group(2) @binding(0) var<storage, read> listed: array<u32>;
 @group(2) @binding(1) var<storage, read_write> kept: array<u32>;
 @group(2) @binding(2) var<storage, read_write> draw: Draw;
@@ -74,6 +91,9 @@ const EXACT_PX: f32 = 131072.0;
 const EDGE_INNER_PX: f32 = 0.0625;
 const CULLED: vec4<f32> = vec4<f32>(-4.0, -4.0, 0.0, 1.0);
 const MOVING: u32 = 128u;
+const FORCE_VISIBLE: u32 = 64u;
+const PAGE_SHIFT: u32 = 8u;
+const PAGE_MASK: u32 = 255u;
 
 fn emphasis_of(shape: u32) -> u32 {
     return (emphasis[shape >> 2u] >> ((shape & 3u) * 8u)) & 255u;
@@ -187,8 +207,37 @@ fn clip_of(q: vec2<f32>) -> vec4<f32> {
     return vec4<f32>(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
 }
 
+fn pred_visible(p: VisPred) -> bool {
+    let seen = view.visible_layers;
+    if any((seen & p.layers) != p.layers) {
+        return false;
+    }
+    if any(p.any_a != vec4<u32>(0u)) && all((seen & p.any_a) == vec4<u32>(0u)) {
+        return false;
+    }
+    if any(p.any_b != vec4<u32>(0u)) && all((seen & p.any_b) == vec4<u32>(0u)) {
+        return false;
+    }
+    return (view.elements & p.elements) == p.elements;
+}
+
+fn shown(shape: u32) -> bool {
+    let id = looks[look_of[shape]].pred;
+    if id == 0u || (emphasis_of(shape) & FORCE_VISIBLE) != 0u {
+        return true;
+    }
+    return pred_visible(vis_preds[id - 1u]);
+}
+
+fn physical(index: u32) -> u32 {
+    if page_table[0] == 0u {
+        return index;
+    }
+    return (page_table[1u + (index >> PAGE_SHIFT)] << PAGE_SHIFT) | (index & PAGE_MASK);
+}
+
 fn zoomed_out(shape: u32) -> bool {
-    return view.lod_scale <= looks[look_of[shape]].lod.x;
+    return view.lod_scale <= looks[look_of[shape]].lod.x || !shown(shape);
 }
 
 fn tone(shape: u32) -> vec2<f32> {
@@ -198,7 +247,7 @@ fn tone(shape: u32) -> vec2<f32> {
 }
 
 fn base_tone(shape: u32) -> vec2<f32> {
-    let e = emphasis_of(shape) & ~MOVING;
+    let e = emphasis_of(shape) & ~(MOVING | FORCE_VISIBLE);
     if e == 1u {
         return vec2<f32>(1.0, 1.0);
     }
@@ -500,7 +549,7 @@ fn keep_listed(keep: bool, index: u32, local: u32) {
 
 @vertex
 fn prim_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PrimOut {
-    return prim_out(vi, ii);
+    return prim_out(vi, physical(ii));
 }
 
 @vertex
@@ -510,7 +559,7 @@ fn prim_listed_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) i
 
 @vertex
 fn prim_lit_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PrimOut {
-    return prim_lit_out(vi, ii);
+    return prim_lit_out(vi, physical(ii));
 }
 
 @vertex
@@ -737,7 +786,7 @@ fn edge_line(a: vec2<i32>, b: vec2<i32>, far: bool, sign: f32) -> vec4<f32> {
 
 @vertex
 fn tri_vertex(@builtin(vertex_index) vi: u32) -> TriOut {
-    return tri_out(vi % 3u, vi / 3u);
+    return tri_out(vi % 3u, physical(vi / 3u));
 }
 
 @vertex
@@ -747,7 +796,7 @@ fn tri_listed_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii
 
 @vertex
 fn tri_lit_vertex(@builtin(vertex_index) vi: u32) -> TriOut {
-    return tri_lit_out(vi % 3u, vi / 3u);
+    return tri_lit_out(vi % 3u, physical(vi / 3u));
 }
 
 @vertex

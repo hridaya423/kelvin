@@ -11,7 +11,7 @@ impl Renderer {
         size: (u32, u32),
     ) {
         let size = (size.0.max(1), size.1.max(1));
-        let normal = camera.view(size, scene);
+        let normal = View { visible_layers: self.visible_layers, elements: self.visible_elements, ..camera.view(size, scene) };
         let still = self.camera == Some(*camera) && self.used == size;
         self.still_frames = if still { self.still_frames + 1 } else { 0 };
         let exact = self.exact_due && (self.still_frames >= REST_FRAMES || (still && self.base.is_none()));
@@ -174,6 +174,7 @@ impl Renderer {
                     wgpu::BindGroupEntry { binding: 2, resource: self.looks.buffer.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 3, resource: self.look_of.buffer.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 4, resource: self.moved.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 5, resource: self.vis_preds.as_entire_binding() },
                 ],
             }));
         }

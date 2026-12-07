@@ -82,7 +82,7 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
         ArgDef::new("items", ArgKind::Ids, "Pads, footprints, tracks and vias: only connections that touch them are routed."),
         ArgDef::new("vias", ArgKind::Bool, "Try a through via at the start of a connection.").default("true"),
         ArgDef::new("ripup", ArgKind::Integer, "Rounds of rip-up and reroute for connections that failed.").default("2"),
-        ArgDef::new("pairs", ArgKind::Bool, "Route the two nets of a differential pair (names ending in +/-, P/N or _P/_N) together, as KiCad's differential pair router does.").default("true"),
+        ArgDef::new("pairs", ArgKind::Bool, "Experimental. Route the two nets of a differential pair (names ending in +/-, P/N or _P/_N) together with KiCad's differential pair router, through generated waypoints and vias. A pair leg that cannot be placed costs seconds of search before its nets fall back to single routes.").default("false"),
         ArgDef::new("shove", ArgKind::Bool, "Retry the connections that still fail in shove mode.").default("true"),
     ],
     kicad_actions: &["pcbnew.InteractiveRouter.Autoroute"],

@@ -11,11 +11,32 @@ fn opened(name: &str) -> (Engine, PathBuf) {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     for entry in fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
-        fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+        fs::write(dir.join(entry.file_name()), fs::read(entry.path()).unwrap()).unwrap();
     }
     let mut engine = Engine::open(&dir.join("pic_programmer.kicad_pro")).unwrap();
     let footprint = engine.design().pcb().footprints[0].uuid.to_string();
     engine.apply_batch(&[Call { command: "item.move".into(), args: json!({ "ids": [footprint], "dx": 1_270_000, "dy": 635_000 }) }]).unwrap();
+    (engine, dir)
+}
+
+fn hierarchy(name: &str) -> (Engine, PathBuf) {
+    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/complex_hierarchy");
+    let dir = std::env::temp_dir().join(format!("kelvin-save-later-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    for entry in fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
+        fs::write(dir.join(entry.file_name()), fs::read(entry.path()).unwrap()).unwrap();
+    }
+    let mut engine = Engine::open(&dir.join("complex_hierarchy.kicad_pro")).unwrap();
+    let sheets = engine.design().schematic().screens.len();
+    assert!(sheets >= 2, "the project has several sheets");
+    for index in 0..sheets.min(2) {
+        let symbol = engine.design().screen(DocId::Screen(index)).items.iter().find_map(|item| if let crate::sch::screen::SchItem::Symbol(symbol) = item { Some(symbol.uuid.to_string()) } else { None }).expect("the sheet has a symbol");
+        engine.apply_batch(&[Call { command: "item.move".into(), args: json!({ "ids": [symbol], "dx": 25_400 * (index as i64 + 1), "dy": 0 }) }]).unwrap();
+    }
+    let footprint = engine.design().pcb().footprints[0].uuid.to_string();
+    engine.apply_batch(&[Call { command: "item.move".into(), args: json!({ "ids": [footprint], "dx": 1_270_000, "dy": 0 }) }]).unwrap();
+    engine.settings_moved = true;
     (engine, dir)
 }
 
@@ -95,3 +116,24 @@ fn a_save_that_fails_on_the_rules_file_keeps_the_local_settings_to_be_written_by
     assert!(kinds.contains(&TextKind::Local), "the .kicad_prl is queued again: {kinds:?}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_multi_sheet_project_saved_through_the_later_writes_has_the_bytes_of_the_save_that_writes_at_once_but_for_the_board() {
+    let (mut now, now_dir) = hierarchy("sheets-now");
+    let (mut later, later_dir) = hierarchy("sheets-later");
+    now.save().unwrap();
+    let (written_later, writes) = later.save_board_later(super::Editor::Board).unwrap();
+    let writes = writes.expect("the edits leave documents to write");
+    assert!(writes.documents().iter().filter(|doc| matches!(doc, DocId::Screen(_))).count() >= 2, "both edited sheets go out with the later writes");
+    writes.write().unwrap();
+    assert!(!written_later.is_empty());
+    let without_board = |dir: &Path| files(dir).into_iter().filter(|(name, _)| !name.ends_with(".kicad_pcb")).collect::<Vec<_>>();
+    let (a, b) = (without_board(&later_dir), without_board(&now_dir));
+    let names = |files: &[(String, Vec<u8>)]| files.iter().map(|(name, bytes)| (name.clone(), bytes.len())).collect::<Vec<_>>();
+    assert_eq!(names(&a), names(&b), "the same files with the same sizes");
+    let differing: Vec<&str> = a.iter().zip(&b).filter(|(x, y)| x.1 != y.1).map(|(x, _)| x.0.as_str()).collect();
+    assert!(differing.is_empty(), "files that differ: {differing:?}");
+    let _ = fs::remove_dir_all(&now_dir);
+    let _ = fs::remove_dir_all(&later_dir);
+}
+

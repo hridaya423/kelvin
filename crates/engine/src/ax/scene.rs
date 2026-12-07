@@ -92,15 +92,19 @@ impl State {
         self.built.as_ref().is_some_and(|(built, _)| *built == revision) || self.building == Some(revision) || self.pending.as_ref().is_some_and(|input| input.revision == revision)
     }
 
-    pub(super) fn store(&mut self, revision: u64, scene: Arc<Scene>) {
+    pub(super) fn store(&mut self, slots: &Arc<Slots>, revision: u64, scene: Arc<Scene>) {
         self.built = Some((revision, scene));
         self.stores += 1;
-        self.touch();
+        self.touch(slots);
     }
 
-    fn touch(&mut self) {
+    fn touch(&mut self, slots: &Arc<Slots>) {
         self.used = Some(Instant::now());
         self.released = false;
+        if !self.watching {
+            let weak = Arc::downgrade(slots);
+            self.watching = crate::threads::spawn_or_give_back("kelvin-drc-scene-idle", move || release_when_idle(weak)).is_ok();
+        }
     }
 
     fn idle_wait(&mut self) -> Option<Duration> {
@@ -123,9 +127,9 @@ impl State {
         None
     }
 
-    pub(super) fn store_unless_stored_since(&mut self, stores: u64, revision: u64, scene: Arc<Scene>) {
+    pub(super) fn store_unless_stored_since(&mut self, slots: &Arc<Slots>, stores: u64, revision: u64, scene: Arc<Scene>) {
         if self.stores == stores {
-            self.store(revision, scene);
+            self.store(slots, revision, scene);
         }
     }
 
@@ -164,14 +168,7 @@ pub fn request(slots: &Arc<Slots>, input: Input) {
     if state.has(input.revision) {
         return;
     }
-    state.touch();
-    if !state.watching {
-        state.watching = true;
-        let weak = Arc::downgrade(slots);
-        if crate::threads::spawn_or_give_back("kelvin-drc-scene-idle", move || release_when_idle(weak)).is_err() {
-            state.watching = false;
-        }
-    }
+    state.touch(slots);
     state.pending = Some(input);
     if !state.working {
         state.working = true;
@@ -197,7 +194,7 @@ fn release_when_idle(slots: Weak<Slots>) {
     }
 }
 
-fn work(slots: &Slots) {
+fn work(slots: &Arc<Slots>) {
     let scenes = &slots.scenes;
     loop {
         let (input, base, stores) = {
@@ -214,13 +211,13 @@ fn work(slots: &Slots) {
         let mut state = scenes.state();
         state.building = None;
         if let Ok(scene) = built {
-            state.store_unless_stored_since(stores, revision, Arc::new(scene));
+            state.store_unless_stored_since(slots, stores, revision, Arc::new(scene));
         }
         scenes.done.notify_all();
     }
 }
 
-pub fn scene(slots: &Slots, input: Input) -> Arc<Scene> {
+pub fn scene(slots: &Arc<Slots>, input: Input) -> Arc<Scene> {
     let scenes = &slots.scenes;
     let revision = input.revision;
     let mut state = scenes.state();
@@ -229,7 +226,7 @@ pub fn scene(slots: &Slots, input: Input) -> Arc<Scene> {
             && *built == revision
         {
             let scene = scene.clone();
-            state.touch();
+            state.touch(slots);
             return scene;
         }
         if !state.has(revision) {
@@ -240,7 +237,7 @@ pub fn scene(slots: &Slots, input: Input) -> Arc<Scene> {
     let base = state.built.as_ref().map(|(_, scene)| scene.clone());
     drop(state);
     let scene = Arc::new(Scene::of(input, base.as_deref()));
-    scenes.state().store(revision, scene.clone());
+    scenes.state().store(slots, revision, scene.clone());
     scene
 }
 

@@ -331,6 +331,21 @@ impl World<'_> {
         }
     }
 
+    pub fn digest(&self, node: NodeId) -> u64 {
+        let mut lines: Vec<String> = self
+            .node(node)
+            .index
+            .iter()
+            .map(|id| {
+                let item = self.item(id);
+                let shape = item.shape(item.layers().start()).map(|shape| format!("{:?}", shape.bbox(0))).unwrap_or_default();
+                format!("{}|{}|{:?}|{:?}|{shape}", item.kind(), item.net().0, item.layers(), item.parent().map(|parent| parent.uuid))
+            })
+            .collect();
+        lines.sort();
+        lines.iter().flat_map(|line| line.bytes().chain(std::iter::once(b'\n'))).fold(0xcbf29ce484222325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3))
+    }
+
     pub fn find_item_by_parent(&self, node: NodeId, parent: &BoardItemRef) -> Option<ItemId> {
         let net = parent.net?;
         let list = self.node(node).index.get_items_for_net(net)?;

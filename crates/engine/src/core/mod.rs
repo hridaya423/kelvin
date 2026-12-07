@@ -1174,6 +1174,13 @@ impl Engine {
         Ok(tool)
     }
 
+    #[cfg(test)]
+    pub(super) fn route_world_digests(&mut self) -> Option<(u64, u64)> {
+        self.route.tool.as_ref()?;
+        let fresh = self.router_inputs().build(self.design.pcb()).ok()?.world_digest();
+        Some((self.route.tool.as_mut()?.world_digest(), fresh))
+    }
+
     pub fn route_allows_drc_violations(&mut self) -> bool {
         if let Some(pending) = self.route.settings.as_ref().or(self.route.lent_settings.as_ref()) {
             return pending.allow_drc_violations();

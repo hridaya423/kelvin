@@ -43,7 +43,7 @@ impl<'a> Worlds<'a> {
 
     pub(super) fn clean(&mut self) -> Result<(), String> {
         self.tool.abort();
-        if self.tool.idle() {
+        if self.tool.idle() || self.tool.discard_commits() {
             return Ok(());
         }
         self.rebuild()

@@ -197,6 +197,33 @@ impl RouterTool {
         self.iface().take_commits().into_iter().flatten().collect()
     }
 
+    pub fn world_digest(&mut self) -> u64 {
+        self.with(|_, router, _| router.get_world().digest(super::pns_node::World::ROOT))
+    }
+
+    pub fn discard_commits(&mut self) -> bool {
+        let changes = self.take_changes();
+        let mut added = Vec::new();
+        for change in &changes {
+            match change {
+                BoardChange::Add { item, .. } => added.push(match item {
+                    crate::pcb::track::BoardTrack::Track(track) => track.uuid,
+                    crate::pcb::track::BoardTrack::Via(via) => via.uuid,
+                }),
+                _ => return false,
+            }
+        }
+        self.with(|_, router, _| {
+            let world = router.get_world_mut();
+            for uuid in added {
+                for id in world.find_items_by_uuid(super::pns_node::World::ROOT, uuid) {
+                    world.remove(super::pns_node::World::ROOT, id);
+                }
+            }
+        });
+        true
+    }
+
     pub fn committed(&mut self, changes: &[BoardChange]) -> bool {
         self.iface().committed(changes)
     }

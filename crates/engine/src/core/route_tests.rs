@@ -1197,3 +1197,40 @@ fn the_autorouter_routes_a_differential_pair_as_a_pair_when_asked_and_keeps_it_m
     assert!(on_p > 0.0 && (on_p - on_n).abs() < 250_000.0, "{on_p} {on_n} {output}");
     assert!(output["passes"][0]["pairs"].as_array().unwrap().iter().all(|note| note.get("skew_nm").is_some()), "{output}");
 }
+
+#[test]
+fn the_routing_world_equals_a_fresh_world_after_routes_rollbacks_edits_undo_and_redo() {
+    let mut engine = crossing_board("route-world-digest");
+    let agree = |engine: &mut Engine, what: &str| {
+        if let Some((session, fresh)) = engine.route_world_digests() {
+            assert_eq!(session, fresh, "{what}");
+        }
+    };
+    engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["NA"] }))]).unwrap();
+    assert!(engine.route_world_digests().is_some(), "the world outlives the autoroute");
+    agree(&mut engine, "after the first autoroute");
+    engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["NB", "NC"] }))]).unwrap();
+    agree(&mut engine, "after the second autoroute");
+    let blank = pair_board("route-world-digest-rollback");
+    let mut tool = blank.router_inputs().build(blank.design().pcb()).unwrap();
+    let fresh = tool.world_digest();
+    tool.set_diff_pair(true);
+    tool.start(V2::new(10_000_000, 10_000_000), crate::router::pns_item::NetHandle::NULL).unwrap();
+    tool.move_to(V2::new(20_000_000, 10_400_000));
+    assert!(tool.pair_head_fixable());
+    tool.fix(V2::new(20_000_000, 10_400_000));
+    tool.abort();
+    assert!(!tool.idle(), "the fix left a commit");
+    assert_ne!(tool.world_digest(), fresh, "and a segment in the world");
+    assert!(tool.discard_commits());
+    assert_eq!(tool.world_digest(), fresh, "rolling back a fixed segment in place restores the world");
+    engine.undo().unwrap();
+    agree(&mut engine, "after the undo");
+    engine.redo().unwrap();
+    agree(&mut engine, "after the redo");
+    let ids: Vec<String> = engine.design().pcb().footprints.iter().take(1).map(|f| f.uuid.to_string()).collect();
+    engine.apply_batch(&[call("item.move", json!({ "ids": ids, "dx": 1_000_000, "dy": 0 }))]).unwrap();
+    agree(&mut engine, "after a footprint moved");
+    engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
+    agree(&mut engine, "after an autoroute that follows the move");
+}

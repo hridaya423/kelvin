@@ -4,6 +4,87 @@ Brief: `docs/briefs/perf-lanes.md`. Task: `~/kelvin-build/perf/tasks/memory.md`.
 
 The user: "memory cant be this shit. Make memory AS EFFICIENT as possible." Target: under 600 MB at rest with jetson open. Baseline (indicative, loaded PC): 1,857 MB working set on the PC (Intel UHD 770 default adapter, `--size 1440x900 --scale 2`), 2,411 MB on the Mac (1,031 MB graphics). KiCad 10: 595 MB (PC, no view), 539 MB (Mac, no view), 1,638 MB with its board window (Mac).
 
+## For the investigator (2026-12-07, the lane is paused)
+
+Subject: the memory of an agent session (`kelvin mcp`) on jetson, and one blocked change of the app window. Order of the orchestrator for the next cuts: bytes per item down, not shorter lifetimes, each with its KiCad-order invariant pinned (`cargo xtask drc-compare`, `connectivity-compare`, `connectivity-digest`, the engine's `ax::tests` and `pcb::drc` tests).
+
+### Census at rest: one `open`, one scoped `check`, 45 s rest
+
+How measured: Mac, `kelvin` built with `--profile perf --features mem-probe`, `tools/mem/open_check.py`, one run. Exact counters: live heap 617.0 MB at rest, 695.5 MB just after the check, peak 898.8 MB; this run was on `2fba98246` (since reverted), where the model alone after `open` was 215.1 MB. The same run before that commit: 585.8 at rest, 664.3 after, peak 851.2. The rows below are a sampled census (one stack per 131,072 bytes) grouped by function name with `tools/mem/scene_account.py`. Its estimate was 409 MB against 617 MB live, and every row is scaled by 1.508, so a row is approximate.
+
+| Structure | MB at rest | Part of the DRC scene |
+| --- | ---: | --- |
+| board and schematic model | 203 | no |
+| silk text shapes | 145 | yes |
+| DRC R-trees and their entry lists | 117 | yes |
+| connectivity and ratsnest | 100 | yes |
+| uuid item map (`board_items`) | 18 | yes |
+| triangulations | 10 | yes |
+| other | 23 | mostly |
+
+The 8 and 16 MB blocks and the stacks under rayon lose their callers: the R-tree rows are attributed by function (`RTree`, `DrcRtree`), not by owner. That they are the silk layer trees of `SilkHits` is an inference (the zone trees are cleared by the idle release); no counter confirms it.
+
+### Bytes per item
+
+Measured on the PC (`size_of`, a temporary test): `Shape` 120 B, `ShapeSegment` 24 B, `ShapeLineChain` 112 B, `ShapePolySet` 88 B, `ShapeArc` 80 B, `ShapeCompound` 24 B (the `Vec` header). One stroke of a silk text is one `Shape::Segment` in a `Vec<Shape>`: 120 B for 24 B of data, plus the slack of a `Vec` grown by `push`. The enum is as large as its `LineChain` variant.
+
+From the type definitions, not measured: an `RTree<u32, i32>` node has 8 branches of 24 B (rect 16 B, link 8 B), about 200 B; `PendingRect` is 20 B, and `LayerTrees` keeps one per entry beside the tree that holds the same rect and id. Number of entries, node fill and `Vec` slack: not measured. Connectivity bytes per item: not measured.
+
+### Attempts so far
+
+| Attempt | Result |
+| --- | --- |
+| Idle release of `RunCaches` after 30 s (in `v02`) | Frees zone trees, zone segments and narrow spots. Does not free the silk text shapes: `SilkHits::texts` holds a second `Arc`. An edit and scoped check after 30 s idle: 3.3 to 3.9 s against 1.2 to 2.0 s (Mac, loaded, three rounds). |
+| Deferred scene build (`2fba98246`) | Reverted (`96fa626d2`). Later on open plus first check (PC best of 5: 1.05 to 1.12 s), 31 MB more after the check, 48 MB higher peak. |
+| `SilkHits::texts` as `Weak<Shape>` (uncommitted) | Test red on the old code (223 text shapes still held after the release, pic_programmer), green on the new (0); `ax::tests` 55 passed, 2 ignored (PC, debug; the count includes the temporary size test). Not measured: MB on jetson, and the time of a check after idle, which the orchestrator requires before it counts. Argument, not measurement: it should add no rebuild, because after an idle release `RunCaches` is empty and the next update already builds every text shape anew; the old copies are only compared by address. |
+| Rune: release the kept regions and kept instances at rest (`0543422c4`) | 63,444,688 bytes on jetson. Blocked: 4 pixels off by 1/255 in the two sampled frames after a rest. Narrowing below. |
+| `keep_opaque_regions(false)` | Rejected: 10 to 12 ms more GPU per frame on the PC UHD 770. |
+| Small-block heap (PC churn census) | No change made. |
+| `bigalloc`, mimalloc | Removed by ruling; refuted for memory. |
+
+### The 4 pixels (`0543422c4`)
+
+Mac (Apple GPU, the app draws with wgpu there), jetson, `--scene board-page-fit --size 1440x900 --scale 2`, the steady frame at 3 s, each configuration against a draw without the replay cache:
+
+| Configuration | Pixels that differ |
+| --- | ---: |
+| kept regions only (no replay) | 0 (also 0 against a draw with neither cache) |
+| replay as shipped | 4 |
+| replay without constant quads / without `uncover` / without shadows / without rects | 4 each |
+| replay without segments (`KIND_SEGMENT` left out of `kept_kind`) | 0 |
+
+The pixels are (1335 or 2101, 1559 or 1659). Small round segments (about 4 x 4 px, alpha 0.28) are held there. The difference is in a steady window without any release: it is a property of the replay cache that the release only exposes for the frames until the cache is full again. Why a replayed segment rounds differently is not known. The PC was not tested. Next step, not done: drop `KIND_SEGMENT` from `kept_kind` (`vendor/rune/src/render/replay.rs`), run `tools/mem/rest_surfaces.py`, expect 0 differing frames after the rest, and check the bytes that replay still holds and the cost of the segments in the uber shader.
+
+### Code paths (under `crates/engine/src`, line numbers of this branch)
+
+| Structure | Where |
+| --- | --- |
+| Scene and its idle release | `ax/scene.rs:32` `Scene`, `:110` `idle_wait` |
+| silk text shapes | `pcb/text_polygons.rs:117` `effective_shown_text_shape`; `geom/shape.rs:66` `Shape`; `geom/shape_compound.rs:11`; `pcb/drc/cache.rs:123` `RunCaches`, `:187` `clear`, `:208` `text_shape`; `pcb/drc/silk_clearance.rs:191` `cached_entry_shape`, `:316` `SilkHits`, `:415` `text_shapes`, `:452` `candidates_from` |
+| R-trees | `pcb/drc/rtree.rs:48` `ItemWithShape`, `:96` `DrcRtree`, `:101` `PendingRect`, `:108` `LayerTrees`, `:249` `insert_shapes` (reuses base trees), `:292` `into_layer_trees`; `geom/rtree.rs:6` `MAXNODES`, `:92` `Node`, `:173` `compacted`; `pcb/drc/silk_clearance.rs:239` |
+| connectivity | `pcb/connectivity/mod.rs:54` `ConnectivityData`; `pcb/connectivity/items.rs:26` `CnAnchor`, `:196` `CnItem`, `:407` `CnList`; `pcb/connectivity/ratsnest.rs:77` `RnNet`; `ax/scene.rs:332` `take_connectivity`, `carry_connectivity` |
+| uuid item map | `core/mod.rs:1646` `board_item_map` |
+
+pf-drc (`t3/drc-maintained`) changes `ax/scene.rs`, `ax/check.rs` and `pcb/drc/cache.rs`; it does not touch `silk_clearance.rs` or `pcb/drc/rtree.rs`. The orchestrator merges pf-drc first; this lane merges `v02` after it.
+
+Found on the way, for the check lane: the first `save` of a session writes `.kicad_pro`, and the scoped check after the next edit rebuilds the scene in full (17.7 s against 1.4 s, Mac, loaded).
+
+### Probe commands
+
+Environment for every run on the Mac: `KELVIN_OFFLINE=1 KELVIN_REF=$HOME/kelvin-ref KICAD_CLI=$HOME/kelvin-build/kicad-install/bin/kicad-cli KICAD_STOCK_DATA_HOME=$HOME/kelvin-build/stock/share/kicad`. Copy a project out of `~/kelvin-ref` and `chmod -R u+w` the copy first.
+
+- Probe build: `~/kelvin-build/lane-cargo pf-mem build --profile perf -p kelvin-cli --features mem-probe --bin kelvin`
+- Census: `python3 tools/mem/open_check.py <kelvin> <copy>/jetson-agx-thor-baseboard.kicad_pro <prefix>`, then `tools/mem/scene_account.py <prefix>.rest-sites.report`. The report is about 370 MB: delete it after.
+- Report format: `H` live, blocks, peak; `C` size classes; `S` sampled stacks of live blocks; `P` of the peak. `tools/mem/ledger.py <report>` for an app report.
+- Time of open plus first check, before and after, PC, best of 5: `~/kelvin-build/pc-sh pf-mem 'bash tools/mem/open_check_pc.sh <before commit> > $TMP/open-check.log 2>&1; grep run $TMP/open-check.log'` (builds `kelvin` twice; it swaps `crates/ax/src`, `crates/cli/src`, `crates/engine/src` for the before build). Jetson there: `C:/kelvin-build/perf-boards/`.
+- A whole session (open, checks, edits, save, idle): `tools/mem/mcp_session.py <kelvin> <copy .kicad_pro> <prefix>`. It saves the board.
+- The window at rest: `tools/mem/rest_surfaces.py <kelvin-app> <project folder> <scratch>` (about 600 MB of frames: delete after).
+
+### Uncommitted in the worktree
+
+- `crates/engine/src/pcb/drc/silk_clearance.rs`: `SilkHits::texts` holds `Weak<Shape>`, compared by address; a test-only `live_texts`.
+- `crates/engine/src/ax/scene.rs`: one test-only line, `Scene::cached_entries` counts those live texts, so the existing idle-release test covers it.
+
 ## State
 
 First ledger reading taken (below). Job 2 edits written, not yet built or measured. Job 3 not written.

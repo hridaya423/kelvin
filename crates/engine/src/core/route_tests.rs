@@ -1213,6 +1213,16 @@ fn the_autorouter_places_the_via_along_the_route_when_no_via_fits_at_its_far_end
 }
 
 #[test]
+fn the_autorouter_goes_under_a_wall_on_the_other_layer_and_comes_back() {
+    let wall = "(zone (net 0) (net_name \"\") (layers \"F.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000003\") (name \"W\") (hatch edge 0.5) (connect_pads (clearance 0)) (min_thickness 0.25) (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour allowed) (footprints allowed)) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 19 -300) (xy 21 -300) (xy 21 300) (xy 19 300))))";
+    let far = SMD_FRONT.replace("000000000201", "000000000204");
+    let mut engine = board("route-autorouter-wall", &format!("{} {} {wall}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 10.0), &far)));
+    let applied = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
+    assert_eq!(applied.output[0]["routed"], 1, "{}", applied.output[0]);
+    assert_eq!(applied.output[0]["vias"], 2, "{}", applied.output[0]);
+}
+
+#[test]
 fn the_autorouter_routes_a_differential_pair_as_a_pair_when_asked_and_keeps_it_matched() {
     let mut engine = pair_board("route-pair-auto");
     let p = engine.design().pcb().find_net_by_name("CLK_P").unwrap();

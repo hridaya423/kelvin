@@ -65,7 +65,6 @@ impl<'a> Worlds<'a> {
 }
 
 const WORK_PER_CONNECTION: u64 = 1_500_000;
-const WAYPOINT_BACKOFF: i64 = 1_800_000;
 const SITE_GRID: i32 = 250_000;
 const SITE_STEPS: i32 = 8;
 const SITE_SPACING: i32 = 750_000;
@@ -77,8 +76,8 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
     title: "Autoroute",
     description: "Routes the unrouted connections of the board, of the given nets, or of the given items, with KiCad's \
                   push-and-shove router, and keeps the board's design rules. Connections go shortest first. Each one is \
-                  tried on every copper layer that both of its ends share, then with a through via (at its far end, and \
-                  for ends on different layers at a free site near either end), then with two vias; a \
+                  tried on every copper layer that both of its ends share, then with a through via at its far end, then \
+                  with vias at free sites near its ends (to the other layer, or over a signal layer and back); a \
                   connection that fails is retried last in shove mode, which may move tracks that the run laid and \
                   tracks that were already there. The result does not depend on the machine or its load. All kept tracks are one undo step. \
                   The output gives the number routed, the vias placed, and for each connection that failed the net, the \
@@ -106,11 +105,23 @@ pub(super) struct Connection {
 }
 
 #[derive(Clone, Copy)]
+struct Hop {
+    at: V2,
+    to: PcbLayerId,
+}
+
+#[derive(Clone, Copy)]
 struct Variant {
     layer: PcbLayerId,
-    via_to: Option<PcbLayerId>,
-    via_toggled: bool,
-    via_at: Option<V2>,
+    land: Option<PcbLayerId>,
+    hops: [Option<Hop>; 2],
+}
+
+#[derive(Clone)]
+struct Layers {
+    source: Vec<PcbLayerId>,
+    target: Vec<PcbLayerId>,
+    middle: Vec<PcbLayerId>,
 }
 
 struct Entry {
@@ -141,113 +152,114 @@ pub(super) fn layers_of(board: &Board, item: ItemRef) -> Vec<PcbLayerId> {
     board.enabled_layers.cu_stack().into_iter().filter(|layer| set.contains(*layer)).collect()
 }
 
-fn variants(board: &Board, connection: &Connection, vias: bool) -> Vec<Variant> {
-    let source = layers_of(board, connection.source);
-    let target = layers_of(board, connection.target);
-    let mut found: Vec<Variant> = source.iter().filter(|layer| target.contains(layer)).map(|&layer| Variant { layer, via_to: None, via_toggled: false, via_at: None }).collect();
+fn signal_layers(board: &Board) -> Vec<PcbLayerId> {
+    let mut found: Vec<(usize, PcbLayerId)> = board
+        .enabled_layers
+        .cu_stack()
+        .into_iter()
+        .map(|layer| (board.tracks.iter().filter(|track| matches!(track, BoardTrack::Track(track) if track.layer == layer)).count(), layer))
+        .filter(|&(tracks, layer)| tracks > 0 || !board.zones.iter().any(|zone| !zone.is_rule_area && zone.layers.contains(layer)))
+        .collect();
+    found.sort_by_key(|&(tracks, layer)| (std::cmp::Reverse(tracks), layer.0));
+    found.into_iter().map(|(_, layer)| layer).collect()
+}
+
+fn variants(connection_layers: &Layers, vias: bool) -> Vec<Variant> {
+    let Layers { source, target, .. } = connection_layers;
+    let mut found: Vec<Variant> = source.iter().filter(|layer| target.contains(layer)).map(|&layer| Variant { layer, land: None, hops: [None, None] }).collect();
     if vias {
-        for &layer in &source {
+        for &layer in source {
             for &other in target.iter().filter(|&&other| other != layer) {
-                found.push(Variant { layer, via_to: Some(other), via_toggled: true, via_at: None });
-            }
-        }
-        if let Some(point) = waypoint(connection) {
-            let copper = board.enabled_layers.cu_stack();
-            for &layer in &source {
-                for &other in copper.iter().filter(|&&other| other != layer) {
-                    found.push(Variant { layer, via_to: Some(other), via_toggled: true, via_at: Some(point) });
-                }
+                found.push(Variant { layer, land: Some(other), hops: [None, None] });
             }
         }
     }
     found
 }
 
-fn via_sites(tool: &mut RouterTool, connection: &Connection, layers: (PcbLayerId, PcbLayerId)) -> Vec<Variant> {
-    let net = net_handle(connection.net);
+fn free_sites(tool: &mut RouterTool, near: V2, toward: V2, net: i32, diameter: i32, drill: i32) -> Vec<V2> {
+    let mut sites = Vec::new();
+    for dx in -SITE_STEPS..=SITE_STEPS {
+        for dy in -SITE_STEPS..=SITE_STEPS {
+            let at = V2::new(near.x + dx * SITE_GRID, near.y + dy * SITE_GRID);
+            let cost = f64::from(at.x - toward.x).hypot(f64::from(at.y - toward.y)) + f64::from(dx * SITE_GRID).hypot(f64::from(dy * SITE_GRID));
+            sites.push((cost.round() as i64, at.x, at.y));
+        }
+    }
+    sites.sort_unstable();
+    let mut taken: Vec<V2> = Vec::new();
+    for (_, x, y) in sites {
+        let at = V2::new(x, y);
+        if taken.iter().any(|before| (before.x - at.x).abs().max((before.y - at.y).abs()) < SITE_SPACING) || !tool.via_free(at, net_handle(net), diameter, drill) {
+            continue;
+        }
+        taken.push(at);
+        if taken.len() == SITES_PER_END {
+            break;
+        }
+    }
+    taken
+}
+
+fn hop_variants(tool: &mut RouterTool, connection: &Connection, layers: &Layers) -> Vec<Variant> {
+    let (Some(&from_layer), Some(&to_layer)) = (layers.source.first(), layers.target.first()) else { return Vec::new() };
     tool.reset_sizes();
-    tool.set_active_layer(layers.0);
-    if tool.start(connection.from, net).is_err() {
+    tool.set_active_layer(from_layer);
+    if tool.start(connection.from, net_handle(connection.net)).is_err() {
         tool.abort();
         return Vec::new();
     }
     let (_, diameter, drill) = tool.route_sizes();
     tool.abort();
+    let near_end = free_sites(tool, connection.to, connection.from, connection.net, diameter, drill);
+    let near_start = free_sites(tool, connection.from, connection.to, connection.net, diameter, drill);
     let mut found = Vec::new();
-    for (near, other) in [(connection.to, connection.from), (connection.from, connection.to)] {
-        let mut sites = Vec::new();
-        for dx in -SITE_STEPS..=SITE_STEPS {
-            for dy in -SITE_STEPS..=SITE_STEPS {
-                let at = V2::new(near.x + dx * SITE_GRID, near.y + dy * SITE_GRID);
-                let toward = f64::from(at.x - other.x).hypot(f64::from(at.y - other.y)) + f64::from(dx * SITE_GRID).hypot(f64::from(dy * SITE_GRID));
-                sites.push((toward.round() as i64, at.x, at.y));
-            }
-        }
-        sites.sort_unstable();
-        let mut taken: Vec<V2> = Vec::new();
-        for (_, x, y) in sites {
-            let at = V2::new(x, y);
-            if taken.iter().any(|before| (before.x - at.x).abs().max((before.y - at.y).abs()) < SITE_SPACING) || !tool.via_free(at, net, diameter, drill) {
-                continue;
-            }
-            taken.push(at);
-            if taken.len() == SITES_PER_END {
-                break;
-            }
-        }
-        found.extend(taken.into_iter().map(|at| Variant { layer: layers.0, via_to: Some(layers.1), via_toggled: false, via_at: Some(at) }));
+    if !layers.source.iter().any(|layer| layers.target.contains(layer)) {
+        found.extend(near_end.iter().chain(&near_start).map(|&at| Variant { layer: from_layer, land: None, hops: [Some(Hop { at, to: to_layer }), None] }));
+    }
+    for (first, second) in [(0, 0), (1, 1), (0, 1), (1, 0)] {
+        let (Some(&a), Some(&b)) = (near_start.get(first), near_end.get(second)) else { continue };
+        found.extend(layers.middle.iter().filter(|&&middle| middle != from_layer && middle != to_layer).map(|&middle| Variant { layer: from_layer, land: None, hops: [Some(Hop { at: a, to: middle }), Some(Hop { at: b, to: to_layer })] }));
     }
     found
 }
 
-fn waypoint(connection: &Connection) -> Option<V2> {
-    let (dx, dy) = (f64::from(connection.to.x - connection.from.x), f64::from(connection.to.y - connection.from.y));
-    let length = dx.hypot(dy);
-    if length < (WAYPOINT_BACKOFF * 2) as f64 {
-        return None;
-    }
-    let back = WAYPOINT_BACKOFF as f64 / length;
-    Some(V2::new((f64::from(connection.to.x) - dx * back).round() as i32, (f64::from(connection.to.y) - dy * back).round() as i32))
-}
-
 fn start_variant(tool: &mut RouterTool, connection: &Connection, variant: &Variant) -> Result<(), String> {
     tool.set_active_layer(variant.layer);
-    if let Some(other) = variant.via_to {
+    if let Some(other) = variant.land {
         tool.set_layer_pair(LayerPair::new(variant.layer, other));
-        if variant.via_toggled {
-            tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: None }).map_err(|failure| failure.reason)?;
-        }
+        tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: None }).map_err(|failure| failure.reason)?;
     }
     tool.start(connection.from, net_handle(connection.net)).map_err(|failure| failure.reason)
 }
 
 fn finish_variant(tool: &mut RouterTool, connection: &Connection, variant: &Variant) -> Result<(), String> {
-    if let Some(point) = variant.via_at {
-        tool.move_to(point);
+    let mut layer = variant.layer;
+    for hop in variant.hops.iter().flatten() {
+        tool.set_layer_pair(LayerPair::new(layer, hop.to));
+        tool.move_to(hop.at);
         if let Some(failure) = tool.head_failure() {
             return Err(failure.reason);
         }
         tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: None }).map_err(|failure| failure.reason)?;
-        tool.fix(point);
+        tool.fix(hop.at);
+        layer = hop.to;
     }
     tool.route_to(connection.to).map_err(|failure| failure.reason)
 }
 
-fn try_connection(worlds: &mut Worlds, connection: &Connection, variants: &[Variant], change_layers: Option<(PcbLayerId, PcbLayerId)>, mode: PnsMode) -> Result<Vec<BoardChange>, String> {
+fn try_connection(worlds: &mut Worlds, connection: &Connection, layers: &Layers, vias: bool, mode: PnsMode) -> Result<Vec<BoardChange>, String> {
     let work_start = pns_counters::get(Counter::CollisionPairs);
     let mut reason = "the connection has no layer to route on".to_string();
-    let mid_route = variants.iter().position(|variant| variant.via_at.is_some()).unwrap_or(variants.len());
-    let (direct, detours) = variants.split_at(mid_route);
-    let mut queue: VecDeque<Variant> = direct.iter().copied().collect();
-    let mut later = Some((change_layers, detours));
+    let mut queue: VecDeque<Variant> = variants(layers, vias).into();
+    let mut hops_left = vias;
     loop {
         let Some(variant) = queue.pop_front() else {
-            let Some((layers, detours)) = later.take() else { break };
-            if let Some(layers) = layers {
-                queue.extend(via_sites(&mut worlds.tool, connection, layers));
-                worlds.clean()?;
+            if !std::mem::take(&mut hops_left) {
+                break;
             }
-            queue.extend(detours.iter().copied());
+            queue.extend(hop_variants(&mut worlds.tool, connection, layers));
+            worlds.clean()?;
             continue;
         };
         if pns_counters::get(Counter::CollisionPairs) - work_start > WORK_PER_CONNECTION {
@@ -311,15 +323,8 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let net_names = board.nets.clone();
     let vias = args.bool("vias");
     let shove = args.bool("shove");
-    let variants_of: Vec<Vec<Variant>> = connections.iter().map(|connection| variants(board, connection, vias)).collect();
-    let change_of: Vec<Option<(PcbLayerId, PcbLayerId)>> = connections
-        .iter()
-        .map(|connection| {
-            let (source, target) = (layers_of(board, connection.source), layers_of(board, connection.target));
-            let shared = source.iter().any(|layer| target.contains(layer));
-            (vias && !shared).then(|| source.first().copied().zip(target.first().copied())).flatten()
-        })
-        .collect();
+    let middle = signal_layers(board);
+    let layers_for: Vec<Layers> = connections.iter().map(|connection| Layers { source: layers_of(board, connection.source), target: layers_of(board, connection.target), middle: middle.clone() }).collect();
     let base = board.clone();
     let base_board = &base;
     let job = commit.job();
@@ -367,7 +372,7 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
         attempted += 1;
         let before = pns_counters::get(Counter::CollisionPairs);
-        let routed = try_connection(&mut main, &connections[index], &variants_of[index], change_of[index], PnsMode::Walkaround);
+        let routed = try_connection(&mut main, &connections[index], &layers_for[index], vias, PnsMode::Walkaround);
         spent.entry(index).or_default()[0] += pns_counters::get(Counter::CollisionPairs) - before;
         match routed {
             Ok(changes) => log.push(Entry { connection: index, changes, pair: false }),
@@ -390,7 +395,7 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                 break;
             }
             let before = pns_counters::get(Counter::CollisionPairs);
-            let tried = try_connection(&mut shoving, &connections[index], &variants_of[index], change_of[index], PnsMode::Shove);
+            let tried = try_connection(&mut shoving, &connections[index], &layers_for[index], vias, PnsMode::Shove);
             spent.entry(index).or_default()[1] += pns_counters::get(Counter::CollisionPairs) - before;
             match tried {
                 Ok(changes) => {

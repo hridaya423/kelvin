@@ -858,7 +858,7 @@ mod tests {
                 if let (3, Some(new)) = (frame, waiting.take()) {
                     let uploaded = std::mem::replace(shown, new);
                     shown.inherit_upload(uploaded);
-                    (0..400).for_each(|h| shown.set_emphasis(Handle(h), Emphasis::Hidden));
+                    (0..shown.slot_count() as u32 / 2).for_each(|h| shown.set_emphasis(Handle(h), Emphasis::Hidden));
                 }
                 let k = match frame {
                     1 => 0,
@@ -876,7 +876,7 @@ mod tests {
                 let new_scene = std::mem::replace(&mut patched.scene, Scene::new([0.0; 3]));
                 builder = patched;
                 if frame == 2 {
-                    (400..800).for_each(|h| shown.set_emphasis(Handle(h), Emphasis::Hidden));
+                    (shown.slot_count() as u32 / 2..shown.slot_count() as u32).for_each(|h| shown.set_emphasis(Handle(h), Emphasis::Hidden));
                     waiting = Some(new_scene);
                 } else {
                     let uploaded = std::mem::replace(shown, new_scene);

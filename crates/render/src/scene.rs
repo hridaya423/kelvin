@@ -885,6 +885,11 @@ impl Scene {
         self.moving.iter().flat_map(|m| m.points.iter().map(move |&(layer, (lo, hi))| (layer, (lo + m.by, hi + m.by))))
     }
 
+    #[cfg(test)]
+    pub(crate) fn slot_count(&self) -> usize {
+        self.slots.len()
+    }
+
     fn note_lit(&mut self, word: u32) {
         self.lit_words.push(word);
         if self.lit_words.len() > self.emphasis.items.len() {

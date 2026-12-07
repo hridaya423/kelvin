@@ -181,14 +181,10 @@ impl Pcb {
                 (Tables::Coming(Coming::spawn(move || Carried::fresh(&fresh, Arc::new(PickGeometry::carried(geometry, &old, &fresh))))), Some((shown, false)))
             }
         };
-        let in_place = shown.as_ref().is_some_and(|&(_, in_place)| in_place);
         let (mut builder, inputs, kept) = match shown.and_then(|(shown, in_place)| shown.patched(board, view.clone(), zoom, in_place)) {
             Some((builder, inputs, layers)) => (builder, inputs, Some(layers)),
             None => (BoardScene::build(board, &Inputs::default(), view, zoom), Inputs::default(), None),
         };
-        if outline.is_none() && in_place {
-            builder.refresh_bounds();
-        }
         kelvin_engine::trace::mark("Pcb::built: board scene built");
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));

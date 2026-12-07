@@ -231,10 +231,11 @@ impl BoardScene {
         items.retain(|item| self.items.contains_key(&Owner::of(*item)));
         self.update_items(board, inputs, &items);
         self.repainted.clear();
+        self.refresh_bounds();
         true
     }
 
-    pub fn refresh_bounds(&mut self) {
+    fn refresh_bounds(&mut self) {
         self.bounds = self.items.par_iter().filter_map(|(_, e)| e.bounds).reduce_with(|a, b| join_bounds(Some(a), b));
     }
 

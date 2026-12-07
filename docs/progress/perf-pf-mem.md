@@ -493,3 +493,18 @@ Open questions for pf-drc (no answer needed before my code starts): does the sce
 - Courtyard facts walk (`dd98fc016`): 60 steps; adds paste of a copied footprint, an edit after an undo (the redo stack is dropped) and undo-then-redo, and fails if one of the nine kinds never changed the board. 3 tests passed (Mac).
 - Reference corpus: the Mac's `~/kelvin-ref` directories are read-only now, files writable; the shared-id pick test passes unchanged.
 - Pick digest: PC equals the goldens on all three boards (jetson 6,289, `0xc4e408dd49b51a5d`), so the branch changed no pick. Mac gives jetson 6,290 / `0x664e124f4f73f289` also with no `.kicad_prl`; the differing line is still to be named from the two dumps (`KELVIN_PICK_DUMP`, `ed71663f7`).
+
+### UI-thread frame times of a footprint drag on jetson (owed since the second candidate)
+`tools/mem/first_drag.py <app> <project folder> <scratch>`: headless app (no window), `--scene bench-drag` (the footprint with the most pads, U21) with a pointer script, `--realtime` at 60 fps, 2880x1800; the per-frame CPU time of the UI thread from `--trace`. Mac, `perf` profile, `575515d17` plus the script, load average 4 to 7, three runs. All three moves were checked on captured frames (a first version of the script sent the move key as a physical key, which the app ignores, so two of its "drags" were only pointer motion; the key is a `type` event now).
+
+| window | first frame, ms | max, ms |
+|---|---|---|
+| drag right after the open | 1.0 to 1.1 | 11.0 to 11.2 |
+| **first drag after an edit, move key, pointer at rest** | **51.5 / 53.8 / 52.2** | the same frame |
+| first drag after an edit, pointer moved first (hover warm-up) | 10.8 / 11.1 / 12.0 | 13.9 to 15.7 |
+| the frames of a placement (the edit) | 2.4 to 3.5 | 12.2 to 16.7 |
+| idle | 0.8 to 1.2 | 1.2 to 7.6 |
+
+- The one stall is the courtyard session built on the UI thread when nothing warmed it: a keyboard move with the pointer at rest. With the warm-up it is 11 ms.
+- **Structure 2 (item index): neither the carry nor the overlay is built.** The 24 ms rebuild runs on its own thread and no frame around a placement waits for it (12 to 17 ms max, the same as other work in those frames). Not measured: a routing session that appends a track per segment.
+- Seen on the way, not memory, not attributed: after a placement the ratsnest lines still point at the footprint's old position at 0.25 s and 0.5 s and have caught up at 1 s (frames of the script above, jetson, headless). My merged commits touch no ratsnest or connectivity line in `shell/pcb.rs` or `canvas/compositor.rs`; I did not compare with a build from before them.

@@ -96,10 +96,20 @@ A zip with a member over 2 MiB is member-identical to the v02 and the KiCad writ
 | --- | --- | --- |
 | vme-wren | 4,133,881 / 4,148,712 (-0.36 %) | 7,168,323 / 7,451,191 (-3.8 %) |
 | video | 913,797 / 915,202 (-0.15 %) | 1,207,217 / 1,239,726 (-2.6 %) |
-| jetson | 7,121,596 / 7,129,042 (-0.10 %) | 10,477,409 / (KiCad produced no file within 900 s) |
+| jetson | 7,121,596 / 7,129,042 (-0.10 %) | 10,477,409 / no KiCad file: stopped at 1,500 s |
 
-Kelvin's archives are smaller than KiCad's on every pair, so the chunking costs nothing against the reference. `zip` and `zip_stream` now return `ZipLimit` for a member over 4 GiB, a name over 65,535 bytes or 65,535 members (F2), and `threads::drop_later` is the one drop-later worker of the engine and the app (F3).
+Kelvin's archives are smaller than KiCad's on each of the five pairs that exist, so the chunking costs nothing against the reference. `zip` and `zip_stream` now return `ZipLimit` for a member over 4 GiB, a name over 65,535 bytes or 65,535 members (F2), and `threads::drop_later` is the one drop-later worker of the engine and the app (F3).
 
 ## Gates
 
-Before the first edit (perf-bin, v02): `gates-base.local.log`. After (build of the last commit, `gates-final2/summary.txt` on the PC): see the report of the lane for the counts; comparison with the base counts is line by line equal.
+On the tree of `88be49491` (v02 `91e9a0793` merged; PC, perf profile, 2026-12-07; `C:/kelvin-build/tmp-perf-pf-exports/gates-head2/summary.txt`):
+
+- `cargo check --workspace --all-targets`: 0 errors.
+- Engine tests `plot::`, `pcb::export`, `pcb::connectivity`, `sch::connectivity`, `sch::erc`, `sch::plot`, `threads` (Mac): 111 passed, 0 failed.
+- `board-plot-compare`: exit 0.
+- `fab-export-compare`: exit 1 from gencad only (74 equal, 16 different, as before the lane). drill 581, pos 269, ipcd356 46, stats 91, ipc2581 133, odb 132 equal, 0 different; 3 known KiCad failures each for ipc2581 and odb.
+- `erc-compare`: exit 0. `oracle erc`: 423 stored, 2 refused by KiCad as expected, 0 failed.
+- `netlist-compare`: exit 0. `plot-compare`: exit 0.
+- `cli-jobs-compare "sch export"`: 351 of 351 equal. `cli-jobs-compare "sch erc"`: 76 equal, 2 equal apart from the violation order, 0 different.
+- `comments`: 0 forbidden.
+

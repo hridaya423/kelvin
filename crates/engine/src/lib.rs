@@ -48,6 +48,7 @@ pub mod specctra;
 pub mod frame_guard;
 pub mod text_eval;
 pub mod threads;
+pub mod trace;
 pub mod update_check;
 pub mod validators;
 pub mod vcs;

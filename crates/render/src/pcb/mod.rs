@@ -305,9 +305,22 @@ impl BoardScene {
         bs.scene.lod_scale = view_scale(pixels_per_nm) as f32;
         bs.scene.faint_alpha = bs.settings.faint_text_alpha as f32;
         let items = board_items(board);
+        kelvin_engine::trace::mark("scene: items listed");
         let runs = bs.paint_runs(board, inputs, &items);
+        if kelvin_engine::trace::enabled() {
+            kelvin_engine::trace::mark(&format!(
+                "scene: painted ({} of {} shapes hidden at this scale; earcut: {} calls, {} points, {:.0} ms of thread time)",
+                crate::encode::PRIMS_HIDDEN.load(std::sync::atomic::Ordering::Relaxed),
+                crate::encode::PRIMS_ALL.load(std::sync::atomic::Ordering::Relaxed),
+                crate::encode::EARCUT_CALLS.load(std::sync::atomic::Ordering::Relaxed),
+                crate::encode::EARCUT_POINTS.load(std::sync::atomic::Ordering::Relaxed),
+                crate::encode::EARCUT_NS.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1e6
+            ));
+        }
         bs.commit_all(&items, &runs);
+        kelvin_engine::trace::mark("scene: committed");
         bs.restyle();
+        kelvin_engine::trace::mark("scene: restyled");
         bs
     }
 
@@ -497,7 +510,18 @@ impl BoardScene {
                 })
                 .collect::<Vec<Painted>>()
         };
-        let (zones, rest) = rayon::join(|| paint(&zones), || paint(&rest));
+        let (zones, rest) = rayon::join(
+            || {
+                let done = paint(&zones);
+                kelvin_engine::trace::mark("scene: zones painted");
+                done
+            },
+            || {
+                let done = paint(&rest);
+                kelvin_engine::trace::mark("scene: rest painted");
+                done
+            },
+        );
         let (mut zones, mut rest) = (zones.into_iter(), rest.into_iter());
         runs.iter().map(|run| if is_zone(&run[0]) { zones.next() } else { rest.next() }.expect("one painted run for each run")).collect()
     }
@@ -519,6 +543,10 @@ impl BoardScene {
         let count = prims.len();
         let scale = view_scale(self.pixels_per_nm);
         let mut bounds = None;
+        if kelvin_engine::trace::enabled() {
+            crate::encode::PRIMS_ALL.fetch_add(count as u64, std::sync::atomic::Ordering::Relaxed);
+            crate::encode::PRIMS_HIDDEN.fetch_add(prims.iter().filter(|prim| prim.lod >= scale).count() as u64, std::sync::atomic::Ordering::Relaxed);
+        }
         for Prim { layer, paint, lod, fade, shape } in prims {
             if lod < scale {
                 bounds = Some(join_bounds(bounds, shape_bounds(&shape)));
@@ -546,6 +574,7 @@ impl BoardScene {
                 owners.extend(std::iter::repeat_n(Owner::of(item), count as usize));
                 next += count;
             }
+            kelvin_engine::trace::mark("commit_all: entries built");
             (all, owners)
         };
         let ((), (all, owners)) = rayon::join(|| self.insert_runs(runs), entries);
@@ -576,6 +605,7 @@ impl BoardScene {
                 inserts.push(Insert { layer, image, lod: prim.lod, fade: prim.fade, tint });
             }
         }
+        kelvin_engine::trace::mark("insert_runs: inserts listed");
         let parts: Vec<&Encoded> = runs.iter().map(|run| &run.encoded).collect();
         self.scene.insert_all(&parts, &inserts);
     }

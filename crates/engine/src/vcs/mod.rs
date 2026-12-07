@@ -1,3 +1,4 @@
+mod baseline_copy;
 mod branch;
 pub mod diff;
 mod history;
@@ -33,6 +34,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+pub use baseline_copy::{Baseline, BaselineCopy};
 pub use branch::{BranchData, SwitchError};
 pub use history::{CommitDetails, DifferentFiles, format_commit_date, format_iso_combined};
 pub use history_config::{BackupLocation, HistoryConfig, autosave_root, local_history_dir, project_key_suffix};

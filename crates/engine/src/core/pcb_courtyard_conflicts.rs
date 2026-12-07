@@ -1,8 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_interactive_courtyard_clearance.cpp (Init, Run and UpdateConflicts as one query: the conflicts of footprints that move by an offset).
 
 use crate::core::ReadScope;
-use std::sync::Mutex;
-use std::time::SystemTime;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{json, Value};
 
@@ -51,6 +52,7 @@ pub(super) const COURTYARD_CONFLICTS: QueryDef = QueryDef {
 
 pub(super) struct Cached {
     pub(super) revision: u64,
+    used: Instant,
     rules_stamp: Option<SystemTime>,
     board: Board,
     design: BoardDesignSettings,
@@ -71,8 +73,85 @@ pub struct Conflict {
     pub outlines: Vec<Vec<V2>>,
 }
 
+const IDLE: Duration = if cfg!(test) { Duration::from_millis(400) } else { Duration::from_secs(10) };
+const TICK: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(1) };
+
+pub(super) struct Request {
+    pub(super) revision: u64,
+    pub(super) board: Arc<Board>,
+    pub(super) file: Option<ProjectFile>,
+    pub(super) rules_path: std::path::PathBuf,
+}
+
 #[derive(Default)]
-pub(super) struct CourtyardCache(pub(super) Mutex<Option<Cached>>);
+pub(super) struct Warming {
+    request: Mutex<Option<Request>>,
+    wake: Condvar,
+    running: AtomicBool,
+}
+
+#[derive(Default)]
+pub(super) struct CourtyardCache(pub(super) Mutex<Option<Cached>>, Warming);
+
+impl CourtyardCache {
+    pub(super) fn current(&self, revision: u64) -> bool {
+        let Ok(mut slot) = self.0.try_lock() else { return true };
+        match slot.as_mut() {
+            Some(cached) if cached.revision == revision && cached.state.is_some() => {
+                cached.used = Instant::now();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn recently_used(&self) -> bool {
+        self.0.try_lock().is_ok_and(|slot| slot.as_ref().is_some_and(|cached| cached.used.elapsed() < IDLE))
+    }
+}
+
+pub(super) fn warm(cache: &Arc<CourtyardCache>, request: Request) {
+    let mut pending = cache.1.request.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *pending = Some(request);
+    cache.1.wake.notify_one();
+    if cache.1.running.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let worker = cache.clone();
+    let started = std::thread::Builder::new().name("kelvin-courtyards".into()).spawn(move || keep_warm(&worker));
+    if started.is_err() {
+        cache.1.running.store(false, Ordering::Release);
+    }
+}
+
+fn keep_warm(cache: &CourtyardCache) {
+    loop {
+        let request = {
+            let mut pending = cache.1.request.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if pending.is_none() {
+                pending = cache.1.wake.wait_timeout(pending, TICK).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
+            }
+            match pending.take() {
+                Some(request) => request,
+                None => {
+                    let Ok(mut slot) = cache.0.try_lock() else { continue };
+                    if slot.as_ref().is_none_or(|cached| cached.used.elapsed() >= IDLE) {
+                        *slot = None;
+                        cache.1.running.store(false, Ordering::Release);
+                        return;
+                    }
+                    continue;
+                }
+            }
+        };
+        let mut slot = cache.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let stamp = rules_stamp(&request.rules_path);
+        match slot.as_mut() {
+            Some(cached) if cached.revision == request.revision && cached.rules_stamp == stamp && cached.state.is_some() => cached.used = Instant::now(),
+            _ => *slot = Some(fresh(request.revision, &request.board, request.file.as_ref(), &request.rules_path)),
+        }
+    }
+}
 
 impl std::fmt::Debug for CourtyardCache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -82,14 +161,6 @@ impl std::fmt::Debug for CourtyardCache {
 
 fn rules_stamp(path: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|meta| meta.modified()).ok()
-}
-
-pub(super) fn prepare(cache: &CourtyardCache, revision: u64, source: &Board, file: Option<&ProjectFile>, rules_path: &std::path::Path) {
-    let mut guard = cache.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if guard.as_ref().is_some_and(|cached| cached.revision >= revision) {
-        return;
-    }
-    *guard = Some(fresh(revision, source, file, rules_path));
 }
 
 fn fresh(revision: u64, source: &Board, file: Option<&ProjectFile>, rules_path: &std::path::Path) -> Cached {
@@ -112,6 +183,7 @@ fn fresh(revision: u64, source: &Board, file: Option<&ProjectFile>, rules_path: 
     }
     Cached {
         revision,
+        used: Instant::now(),
         rules_stamp: rules_stamp(rules_path),
         board,
         design,
@@ -153,6 +225,7 @@ pub(super) fn moving_conflicts(engine: &Engine, items: &[Kiid], offset: V2, high
         *guard = Some(fresh(engine.revision(), source, engine.project.as_ref().map(|project| &project.file), &rules_path));
     }
     let cached = guard.as_mut().expect("the cache was just filled");
+    cached.used = Instant::now();
     if let Some((ids, at, highlight, conflicts)) = &cached.last
         && (ids.as_slice(), *at, *highlight) == (items, offset, highlight_moved)
     {

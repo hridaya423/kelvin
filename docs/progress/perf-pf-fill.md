@@ -285,3 +285,21 @@ PC, `zones-attack profile` (first fill, then ten random edits with a refill each
 - 60 s: a release costs one cold refill instead of a warm one (jetson about 5 s instead of 2 s, the small boards under 1 s) and returns up to 190 MB. The time is a judgment on those numbers; I have no record of the pauses between real edits.
 - Not done: release when the app goes to the background. Rune's `AppSpec` (rev `eb5ae6c`) gives the app no focus or occlusion callback; the idle release covers that case after 60 s.
 - Aging costs hits in the edit gate: 54,110 against 56,402 before, and every undo still hits.
+
+### Final gates (2026-12-07)
+
+On the fix head before the merge of `v02` (`9e40ab282`), PC:
+
+- `kernel-diff` memo off: 159 boards, 353,211 boolean and 57,678 offset calls, 0 different, 0 guard hits. Memo on (min 1): 345,758 and 55,383 calls, 0 different, 0 guard hits.
+- `zones-attack gate`, 13 runs: 349 steps, 54,110 hits, 7,252 misses, 0 mismatches, 0 undo without hit.
+- Digests (zones, triangulation, unpartitioned triangulation, connectivity) equal to `v02` with the memo off, on, and warm at min 1. `zones-compare` 159 boards and 6,769 zones equal in all three. `drc-compare` 301 equal, 0 different, 6 without oracle, memo off and on.
+- `roundtrip`: the 3 failures of the base. `comments`: 0.
+
+On the head with `v02` `12cf575c4` merged (`02f451e0f`), PC:
+
+- `cargo check --workspace --all-targets`: exit 0.
+- `kernel-fuzz 10000 40`, stripe thresholds lowered: 4,132,000 cases, 0 different, 473 reference would overflow, 643,223 stripe builds. Shipped: the same counts, 6,405 stripe builds.
+- `zones-digest`: 26 boards equal to base with the memo off, on, and warm at min 1.
+- `zones-compare`: 159 boards, 6,769 zones equal, memo off and on.
+- No file under `D:/kelvin/ref/kicad` was written by these runs or since 2026-12-06 20:00.
+- Not repeated on the merged head: `kernel-diff`, `zones-attack`, `drc-compare`, the other digests and `roundtrip`. The merge brought no change under `geom/` or `pcb/zone_fill/`.

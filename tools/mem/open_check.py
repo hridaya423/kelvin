@@ -3,6 +3,7 @@
 
 Usage: open_check.py <kelvin> <board .kicad_pro> [probe prefix]
 
+With OPEN_CHECK_IDLE=1 it then rests 45 s, moves C276 and times the scoped check that follows.
 With a probe prefix (a binary built with `mem-probe`) it also writes heap reports after `open`,
 after the check and after 45 s of rest, and prints live and peak bytes of each.
 """
@@ -67,6 +68,11 @@ if os.environ.get("OPEN_CHECK_VERBOSE"):
     whole, text = call("check", {})
     print(f"second scoped check {again:.2f} s, whole-board check {whole:.2f} s")
     print(text[:300])
+if os.environ.get("OPEN_CHECK_IDLE"):
+    time.sleep(45)
+    call("edit", {"calls": [{"command": "item.move", "args": {"ids": ["C276"], "dx": 1000000, "dy": 0}}]})
+    after_idle, _ = call("check", {"parts": ["C276"]})
+    print(f"check after 45 s idle and an edit {after_idle:.2f} s", flush=True)
 if probe:
     time.sleep(45)
     snapshot("rest")

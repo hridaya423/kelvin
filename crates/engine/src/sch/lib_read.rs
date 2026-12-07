@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_io/kicad_sexpr/sch_io_kicad_sexpr_parser.cpp (ParseLib, parseLibSymbol and the
 // symbol draw items) and eeschema/sch_io/kicad_sexpr/sch_io_kicad_sexpr_lib_cache.cpp (Load, updateParentSymbolLinks).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
@@ -35,6 +35,7 @@ pub fn parse_symbol_lib(source: &str) -> Result<SymbolLib, SchError> {
         Ok(())
     };
     let mut lib = SymbolLib { version, generator_version: String::new(), symbols: Vec::new() };
+    let mut slots: HashMap<String, usize> = HashMap::new();
     for node in items {
         let item = expect_list(node)?;
         match item.name() {
@@ -48,7 +49,7 @@ pub fn parse_symbol_lib(source: &str) -> Result<SymbolLib, SchError> {
             "symbol" => {
                 check_version(&r)?;
                 let symbol = parse_lib_symbol(&mut r, item)?;
-                insert_symbol(&mut lib.symbols, symbol);
+                insert_symbol(&mut lib.symbols, &mut slots, symbol);
             }
             _ => return Err(parse_err(item.span.start, "Expecting symbol, generator, or generator_version")),
         }
@@ -58,10 +59,13 @@ pub fn parse_symbol_lib(source: &str) -> Result<SymbolLib, SchError> {
     Ok(lib)
 }
 
-pub fn insert_symbol(symbols: &mut Vec<LibSymbol>, symbol: LibSymbol) {
-    match symbols.iter_mut().find(|existing| existing.name == symbol.name) {
-        Some(existing) => *existing = symbol,
-        None => symbols.push(symbol),
+pub fn insert_symbol(symbols: &mut Vec<LibSymbol>, slots: &mut HashMap<String, usize>, symbol: LibSymbol) {
+    match slots.get(&symbol.name) {
+        Some(&slot) => symbols[slot] = symbol,
+        None => {
+            slots.insert(symbol.name.clone(), symbols.len());
+            symbols.push(symbol);
+        }
     }
 }
 

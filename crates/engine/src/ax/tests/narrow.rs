@@ -243,6 +243,7 @@ fn walk(path: PathBuf, edits: usize, seed: u64, tally: &mut Tally) {
         let only_updated: Vec<_> = got.iter().filter(|marker| !wanted.contains(marker)).collect();
         let only_full: Vec<_> = wanted.iter().filter(|marker| !got.contains(marker)).collect();
         assert!(updated.courtyards_drawn() == full.courtyards_drawn(), "{about}, seed {seed}, edit {applied} ({kind}): the courtyards of the update differ from a fresh build");
+        assert!(updated.layers_equal(&full), "{about}, seed {seed}, edit {applied} ({kind}): the item layers of the update differ from a fresh build");
         tally.courtyards_shared += updated.courtyards_shared_with(&base);
         assert!(got == wanted, "{about}, seed {seed}, edit {applied} ({kind}): only in the update {only_updated:#?}; only in the full run {only_full:#?}; {} and {} markers", got.len(), wanted.len());
         match updated.dirty() {

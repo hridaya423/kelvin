@@ -18,7 +18,7 @@ use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::cache::{MaxClearances, RunCaches};
 use crate::pcb::drc::geometry::Courtyard;
-use crate::pcb::expr::ExprBoard;
+use crate::pcb::expr::{ExprBoard, ItemLayers};
 use crate::pcb::drc::code::DrcCode;
 use crate::kiid::Kiid;
 use crate::pcb::drc::describe::item_description;
@@ -356,7 +356,15 @@ pub struct Narrowing {
     pub nets: Option<Arc<HashSet<i32>>>,
     pub items: Option<Arc<HashSet<Kiid>>>,
     pub courtyards: Vec<Option<Arc<Courtyard>>>,
+    pub layers: Option<LayersCarry>,
     pub hidden_zones: Vec<bool>,
+}
+
+pub struct LayersCarry {
+    pub previous: Arc<ItemLayers>,
+    pub same_drawings: bool,
+    pub tracks: Vec<usize>,
+    pub footprints: Vec<usize>,
 }
 
 pub struct Ran<T> {
@@ -365,6 +373,7 @@ pub struct Ran<T> {
     pub connectivity: ConnectivityData,
     pub silk: Option<Arc<SilkHits>>,
     pub courtyards: Vec<Arc<Courtyard>>,
+    pub layers: Arc<ItemLayers>,
 }
 
 #[derive(Default)]
@@ -453,6 +462,9 @@ impl ScopedDrc {
             let building = phase("run: expr board and rules");
             let mut expr = drc.expr_board_carrying(&narrowing.courtyards);
             expr.hide_zones(narrowing.hidden_zones);
+            if let Some(carry) = narrowing.layers {
+                expr.carry_item_layers(&carry.previous, carry.same_drawings, &carry.tracks, &carry.footprints);
+            }
             let ruling = phase("run: rules");
             let (mut checker, _) = DrcEngine::with_rules_text(&expr, self.rules.as_deref(), &self.rules_file);
             drop(ruling);
@@ -487,9 +499,9 @@ impl ScopedDrc {
             context.prime(&violations);
             drop(reporting);
             let _collecting = phase("run: collect");
-            (use_run(&context, &checker, &violations), checker.take_silk_hits(), expr.courtyards.clone())
+            (use_run(&context, &checker, &violations), checker.take_silk_hits(), expr.courtyards.clone(), expr.shared_item_layers())
         };
-        Ran { result: result.0, board: drc.board, connectivity: drc.connectivity, silk: result.1, courtyards: result.2 }
+        Ran { result: result.0, board: drc.board, connectivity: drc.connectivity, silk: result.1, courtyards: result.2, layers: result.3 }
     }
 }
 

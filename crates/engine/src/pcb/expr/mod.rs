@@ -87,7 +87,7 @@ pub struct ExprBoard<'a> {
     pub(crate) memo: memo::FunctionMemo,
     pub(crate) courtyard_index: OnceLock<RTree<u32, i32>>,
     items_by_uuid: OnceLock<HashMap<Kiid, ItemId>>,
-    item_layers: OnceLock<ItemLayers>,
+    item_layers: OnceLock<Arc<ItemLayers>>,
     hidden_zones: Vec<bool>,
     from_to: Mutex<Option<FromToCache>>,
     track_mask_margins: RwLock<HashMap<ItemId, i32>>,
@@ -95,14 +95,14 @@ pub struct ExprBoard<'a> {
     pub untriangulated_teardrops: bool,
 }
 
-pub(crate) struct ItemLayers {
+pub struct ItemLayers {
     pub tracks: Vec<Lset>,
     pub drawings: Vec<Lset>,
     pub zones: Vec<Lset>,
-    pub footprints: Vec<FootprintLayers>,
+    pub footprints: Vec<Arc<FootprintLayers>>,
 }
 
-pub(crate) struct FootprintLayers {
+pub struct FootprintLayers {
     pub fields: Vec<Lset>,
     pub pads: Vec<Lset>,
     pub drawings: Vec<Lset>,
@@ -287,26 +287,57 @@ impl<'a> ExprBoard<'a> {
     }
 
     pub(crate) fn item_layers(&self) -> &ItemLayers {
-        self.item_layers.get_or_init(|| {
-            let board = self.board;
-            let sets = |count: usize, item: &dyn Fn(u32) -> ItemId| -> Vec<Lset> { (0..count as u32).map(|index| item(index).layer_set(board)).collect() };
-            ItemLayers {
+        self.item_layers.get_or_init(|| Arc::new(self.layers_of(None, &[], &[])))
+    }
+
+    pub fn shared_item_layers(&self) -> Arc<ItemLayers> {
+        self.item_layers();
+        self.item_layers.get().expect("the item layers are built").clone()
+    }
+
+    pub fn carry_item_layers(&self, previous: &ItemLayers, same_drawings: bool, tracks: &[usize], footprints: &[usize]) {
+        let board = self.board;
+        if previous.tracks.len() == board.tracks.len() && previous.footprints.len() == board.footprints.len() && (!same_drawings || previous.drawings.len() == board.drawings.len()) {
+            let _ = self.item_layers.set(Arc::new(self.layers_of(Some((previous, same_drawings)), tracks, footprints)));
+        }
+    }
+
+    fn layers_of(&self, previous: Option<(&ItemLayers, bool)>, tracks: &[usize], footprints: &[usize]) -> ItemLayers {
+        let board = self.board;
+        let sets = |count: usize, item: &dyn Fn(u32) -> ItemId| -> Vec<Lset> { (0..count as u32).map(|index| item(index).layer_set(board)).collect() };
+        let footprint_layers = |footprint: u32| {
+            let fp = &board.footprints[footprint as usize];
+            Arc::new(FootprintLayers {
+                fields: sets(fp.fields.len(), &|field| ItemId::Field { footprint, field }),
+                pads: sets(fp.pads.len(), &|pad| ItemId::Pad { footprint, pad }),
+                drawings: sets(fp.drawings.len(), &|drawing| ItemId::FpDrawing { footprint, drawing }),
+                zones: sets(fp.zones.len(), &|zone| ItemId::FpZone { footprint, zone }),
+            })
+        };
+        let zones = (0..board.zones.len()).map(|index| if self.zone_hidden(index) { Lset::EMPTY } else { ItemId::Zone(index as u32).layer_set(board) }).collect();
+        match previous {
+            Some((previous, same_drawings)) => {
+                let mut layers = ItemLayers {
+                    tracks: previous.tracks.clone(),
+                    drawings: if same_drawings { previous.drawings.clone() } else { sets(board.drawings.len(), &ItemId::Drawing) },
+                    zones,
+                    footprints: previous.footprints.clone(),
+                };
+                for &index in tracks {
+                    layers.tracks[index] = ItemId::Track(index as u32).layer_set(board);
+                }
+                for &index in footprints {
+                    layers.footprints[index] = footprint_layers(index as u32);
+                }
+                layers
+            }
+            None => ItemLayers {
                 tracks: sets(board.tracks.len(), &ItemId::Track),
                 drawings: sets(board.drawings.len(), &ItemId::Drawing),
-                zones: (0..board.zones.len()).map(|index| if self.zone_hidden(index) { Lset::EMPTY } else { ItemId::Zone(index as u32).layer_set(board) }).collect(),
-                footprints: (0..board.footprints.len() as u32)
-                    .map(|footprint| {
-                        let fp = &board.footprints[footprint as usize];
-                        FootprintLayers {
-                            fields: sets(fp.fields.len(), &|field| ItemId::Field { footprint, field }),
-                            pads: sets(fp.pads.len(), &|pad| ItemId::Pad { footprint, pad }),
-                            drawings: sets(fp.drawings.len(), &|drawing| ItemId::FpDrawing { footprint, drawing }),
-                            zones: sets(fp.zones.len(), &|zone| ItemId::FpZone { footprint, zone }),
-                        }
-                    })
-                    .collect(),
-            }
-        })
+                zones,
+                footprints: (0..board.footprints.len() as u32).map(footprint_layers).collect(),
+            },
+        }
     }
 
     pub fn item_by_uuid(&self, uuid: &Kiid) -> Option<ItemId> {

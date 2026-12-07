@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::pcb_tests::call;
-use super::{CourtyardFacts, Engine};
+use super::{CourtyardFacts, DocId, Engine};
 use crate::pcb::board::Board;
 
 fn courtyard_texts(facts: &CourtyardFacts) -> Vec<String> {
@@ -25,25 +25,34 @@ impl Walk {
     }
 }
 
+fn paste_a_copy(engine: &mut Engine, footprint: &str, step: usize) {
+    let text = engine.query("clipboard.copy", &json!({ "ids": [footprint] })).unwrap()["text"].clone();
+    let document = engine.design().name(DocId::Board).to_string();
+    engine.apply_batch(&[call("clipboard.paste", json!({ "document": document, "text": text, "at": [20_000_000 + step as i64 * 1_000_000, 20_000_000] }))]).unwrap();
+}
+
 fn walk(relative: &str, seed: u64, gap: usize) -> (usize, usize) {
     let path = crate::test_ref::reference("kicad/demos").join(relative);
     let mut engine = Engine::open(&path).unwrap();
     let mut random = Walk(seed);
     let (mut checked, mut rebuilt_by_edits, mut edits) = (0, 0, 0);
     engine.courtyard_facts();
-    for step in 0..40 {
+    let mut done = std::collections::BTreeSet::new();
+    for step in 0..60 {
         let footprints: Vec<String> = engine.design().pcb().footprints.iter().map(|footprint| footprint.uuid.to_string()).collect();
         let track = engine.design().pcb().tracks.first().map(|track| track.uuid().to_string());
         let revision = engine.revision();
         let pick = random.next(footprints.len());
-        let (kind, limit) = match random.next(8) {
+        let (kind, limit) = match random.next(10) {
+            8 => ("paste", 1),
+            9 => ("edit after undo", 2),
             0 | 1 => ("move", 1),
             2 => ("rotate", 1),
             3 => ("flip", 1),
             4 => ("delete", 0),
             5 => ("move a track", 0),
             6 => ("undo", 1),
-            _ => ("redo", 1),
+            _ => ("undo and redo", 1),
         };
         match kind {
             "move" => drop(engine.apply_batch(&[call("item.move", json!({ "ids": [footprints[pick]], "dx": 1_000_000 + step as i64 * 10_000, "dy": -500_000 }))])),
@@ -51,10 +60,27 @@ fn walk(relative: &str, seed: u64, gap: usize) -> (usize, usize) {
             "flip" => drop(engine.apply_batch(&[call("board_item.flip", json!({ "ids": [footprints[pick]], "direction": "top_bottom" }))])),
             "delete" => drop(engine.apply_batch(&[call("item.delete", json!({ "ids": [footprints[pick]] }))])),
             "move a track" => drop(track.map(|id| engine.apply_batch(&[call("item.move", json!({ "ids": [id], "dx": 200_000, "dy": 0 }))]))),
+            "paste" => paste_a_copy(&mut engine, &footprints[pick], step),
+            "edit after undo" => {
+                drop(engine.undo());
+                let ids: Vec<String> = engine.design().pcb().footprints.iter().map(|footprint| footprint.uuid.to_string()).collect();
+                let moved = ids.iter().any(|id| engine.apply_batch(&[call("item.move", json!({ "ids": [id], "dx": 300_000, "dy": 300_000 }))]).is_ok());
+                assert!(moved, "{relative} step {step}: a footprint moves after the undo");
+            }
             "undo" => drop(engine.undo()),
-            _ => drop(engine.redo()),
+            _ => {
+                if engine.undo().is_some() {
+                    if gap == 1 {
+                        assert_equals_fresh(&format!("{relative} step {step} undone"), &engine.courtyard_facts(), engine.design().pcb());
+                    }
+                    drop(engine.redo());
+                }
+            }
         }
-        edits += usize::from(engine.revision() != revision);
+        if engine.revision() != revision {
+            edits += 1;
+            done.insert(kind);
+        }
         if step % gap != 0 {
             continue;
         }
@@ -71,7 +97,8 @@ fn walk(relative: &str, seed: u64, gap: usize) -> (usize, usize) {
         }
         checked += 1;
     }
-    assert!(edits >= 15, "{relative}: only {edits} steps changed the board");
+    assert!(edits >= 20, "{relative}: only {edits} steps changed the board");
+    assert_eq!(done.len(), 9, "{relative} seed {seed} gap {gap}: every kind of step changed the board: {done:?}");
     (checked, rebuilt_by_edits)
 }
 
@@ -79,8 +106,8 @@ fn walk(relative: &str, seed: u64, gap: usize) -> (usize, usize) {
 fn the_courtyard_facts_equal_a_fresh_build_after_every_step_of_a_walk_with_undo_and_redo() {
     for (relative, seed) in [("pic_programmer/pic_programmer.kicad_pcb", 0x9e37_79b9_7f4a_7c15), ("video/video.kicad_pcb", 0x1234_5678_9abc_def1)] {
         let (checked, rebuilt) = walk(relative, seed, 1);
-        assert_eq!(checked, 40);
-        assert!(rebuilt <= 40, "{relative}: {rebuilt} courtyards rebuilt in 40 steps");
+        assert_eq!(checked, 60);
+        assert!(rebuilt <= 80, "{relative}: {rebuilt} courtyards rebuilt in 60 steps");
     }
 }
 

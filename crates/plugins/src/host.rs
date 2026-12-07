@@ -121,6 +121,7 @@ fn writes_or_starts(op: &str) -> Option<&'static str> {
         "export_fab" => "kelvin.export.fab",
         "export_ibom" => "kelvin.export.ibom",
         "export_model" => "kelvin.export.model",
+        "export_render3d" => "kelvin.export.render3d",
         "panel_write" => "kelvin.panel.write",
         "part_import" => "kelvin.parts.import",
         "part_create" => "kelvin.parts.create",
@@ -254,6 +255,12 @@ impl Host<'_> {
                 let args = parse(op, args)?;
                 export::model(self.engine, &self.state.reach, &mut self.state.outputs, args)
             }
+            "export_render3d" => {
+                permissions.require(Permission::BoardRead, "kelvin.export.render3d")?;
+                permissions.require(Permission::FilesWrite, "kelvin.export.render3d")?;
+                let args = parse(op, args)?;
+                export::render3d(self.engine, &self.state.reach, &mut self.state.outputs, args)
+            }
             "panel_plan" => {
                 permissions.require(Permission::BoardRead, "kelvin.panel.plan")?;
                 if args["also"].as_str().is_some_and(|also| !also.is_empty()) {
@@ -337,6 +344,9 @@ impl Host<'_> {
         match op.reads() {
             Some(permission) => self.state.permissions.require(permission, op.name)?,
             None => self.state.permissions.require_any_read(op.name)?,
+        }
+        if let Some(permission) = op.also_reads() {
+            self.state.permissions.require(permission, op.name)?;
         }
         if let Some(reason) = op.refusal() {
             return Err(Failure::new("not allowed in a script", op.name, reason, ""));

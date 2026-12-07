@@ -2,6 +2,8 @@
 // (FetchNetlistFromSchematic, the spread of new footprints in OnNetlistChanged) and eeschema/sch_edit_frame.cpp
 // (ReadyToNetlist and the MAIL_SCH_GET_NETLIST request).
 
+mod audit;
+pub(in crate::core) use audit::DESIGN_AUDIT;
 mod board_netlist_updater;
 mod check;
 pub(super) use check::pending_updates;

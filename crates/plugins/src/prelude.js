@@ -158,6 +158,7 @@
       fab: (options) => call("export_fab", options ?? {}),
       ibom: (options) => call("export_ibom", options ?? {}),
       model: (options) => call("export_model", options ?? {}),
+      render3d: (options) => call("export_render3d", options ?? {}),
     }),
     blender: Object.freeze({ open: (options) => call("blender_open", options ?? {}) }),
     selection: () => call("selection"),

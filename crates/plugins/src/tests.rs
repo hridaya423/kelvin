@@ -665,7 +665,7 @@ fn kelvin_apply_warns_of_a_net_change_that_no_call_named() {
     assert_eq!(applied["warnings"], json!(["via GND (id:cccccccc-0000-4000-8000-0000000000a3) changed net from GND to VCC, though no call named it"]));
 }
 
-const SIDE_EFFECTS: [&str; 8] = [
+const SIDE_EFFECTS: [&str; 9] = [
     "kelvin.export.fab({house: 'jlcpcb', drc: false, refill: false, view3d: false})",
     "kelvin.export.ibom()",
     "kelvin.export.model({format: 'glb'})",
@@ -674,6 +674,7 @@ const SIDE_EFFECTS: [&str; 8] = [
     "kelvin.parts.create({spec: {}})",
     "kelvin.blender.open({model: 't.glb', render: true})",
     "kelvin.apply('part.import', {number: 'C25804'})",
+    "kelvin.export.render3d({side: 'bottom'})",
 ];
 
 fn listed(folder: &std::path::Path) -> Vec<String> {
@@ -699,6 +700,7 @@ fn a_preview_writes_and_starts_nothing_and_refuses_only_the_download() {
         "return kelvin.export.fab({house: 'jlcpcb', drc: false, refill: false, view3d: false}).would_write".to_string(),
         "return kelvin.export.ibom().would_write".to_string(),
         "return kelvin.export.model({format: 'glb'}).would_write".to_string(),
+        "return kelvin.export.render3d().would_write".to_string(),
         "return kelvin.panel.write({rows: 1, columns: 2, drc: false}).board".to_string(),
         format!("return kelvin.parts.create({{spec: {spec}}}).symbol_id"),
         "return kelvin.blender.open({model: 't.glb', open: true, render: true}).would_open".to_string(),
@@ -858,7 +860,7 @@ fn an_attached_run_writes_only_while_no_design_change_waits_for_the_user() {
     assert_eq!(engine.design().pcb().current_variant, "");
     let edits = ["kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)})", variants];
     for edit in edits {
-        for call in &SIDE_EFFECTS[..6] {
+        for call in SIDE_EFFECTS[..6].iter().chain(&SIDE_EFFECTS[8..]) {
             let outcome = go(&mut engine, &format!("{edit}; {call}"), Mode::Park);
             assert!(outcome.parked.is_none() && outcome.outputs.files.is_empty(), "{call}");
             let text = error(outcome);

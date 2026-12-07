@@ -84,7 +84,7 @@ type Place = string | [number, number];
 type Row = Record<string, string | number | boolean>;
 
 /**
- * File outputs: fab, ibom and model. Each writes inside the project folder, needs files.write, and writes nothing
+ * File outputs: fab, ibom, model and render3d. Each writes inside the project folder, needs files.write, and writes nothing
  * in a preview. Paths are relative to the project folder, and a link must not lead out of it. No output replaces a KiCad design or library file. A run that writes files lists them in its reply.
  */
 interface KelvinExport {
@@ -94,6 +94,8 @@ interface KelvinExport {
   ibom(options?: { file?: string; tracks?: boolean }): { file: string; bytes: number; parts: number; bom_lines: number };
   /** A binary glTF (.glb) or a .pcb3d archive of the board. */
   model(options: { format: "glb" | "pcb3d"; file?: string; components?: boolean; picture?: boolean }): { file: string; bytes: number };
+  /** A PNG of the board seen from the top or the bottom, straight on (angled: true tilts it), width 200 to 4000 px; file defaults to 3d/<board>-<side>.png. */
+  render3d(options?: { side?: "top" | "bottom"; file?: string; width?: number; angled?: boolean; picture?: boolean }): { file: string; side: string; size: [number, number] };
 }
 
 /**

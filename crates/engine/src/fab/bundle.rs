@@ -29,6 +29,7 @@ pub struct Bundle {
     pub bom: PathBuf,
     pub cpl: PathBuf,
     pub preflight: PathBuf,
+    pub sides: [PathBuf; 2],
     pub report: PathBuf,
     pub checks: Vec<Check>,
     pub assembly: Assembly,
@@ -151,6 +152,10 @@ pub fn build(options: &Options) -> Result<Bundle, FabError> {
     let png = preflight::render(&Sheet { title: &title, facts: &facts, files: &produced, checks: &checks }).map_err(FabError::Export)?;
     let preflight = output("-preflight.png");
     write(&preflight, &png)?;
+    let sides = [output("-top.png"), output("-bottom.png")];
+    for (path, side) in sides.iter().zip([preflight::Side::Top, preflight::Side::Bottom]) {
+        write(path, &preflight::side_picture(&produced, side).map_err(FabError::Export)?)?;
+    }
 
     let file_name = |path: &Path| path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let zipped: Vec<String> = files.iter().map(|(name, _)| name.clone()).collect();
@@ -178,7 +183,7 @@ pub fn build(options: &Options) -> Result<Bundle, FabError> {
         "kicad_cli_equivalent": equivalent,
     });
     write(&report, format!("{summary:#}\n").as_bytes())?;
-    Ok(Bundle { zip, zipped, bom, cpl, preflight, report, checks, assembly })
+    Ok(Bundle { zip, zipped, bom, cpl, preflight, sides, report, checks, assembly })
 }
 
 #[cfg(test)]
@@ -196,6 +201,11 @@ mod tests {
         let file = directory.join("r.kicad_pcb");
         std::fs::write(&file, crate::pcb::write_board(&board)).unwrap();
         let built = build(&Options { house: House::Jlcpcb, board: file, out: directory.join("out"), check_zones: false, smd_only: false, drc: false }).unwrap();
+        for side in &built.sides {
+            let png = std::fs::read(side).unwrap();
+            assert!(png.starts_with(&[0x89, b'P', b'N', b'G']), "{}", side.display());
+        }
+        assert_ne!(std::fs::read(&built.sides[0]).unwrap(), std::fs::read(&built.sides[1]).unwrap());
         let report: Value = serde_json::from_str(&std::fs::read_to_string(&built.report).unwrap()).unwrap();
         let rows = report["checks"].as_array().unwrap();
         let graded = |level: &str| rows.iter().filter(|row| row["level"] == level).count();

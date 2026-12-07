@@ -68,3 +68,13 @@ fn every_simulator_and_git_operation_declares_its_program() {
         assert!(op.args.iter().all(|def| def.file != Some(FileArg::TextPath) || !op.command), "{}: TextPath is a query's output name", op.name);
     }
 }
+
+fn like(name: &str, sibling: &str) {
+    let (new, old) = (policy::operation(name).unwrap_or_else(|| panic!("{name} is an operation")), policy::operation(sibling).expect("the sibling is an operation"));
+    assert_eq!(line(&new).replacen(name, "-", 1), line(&old).replacen(sibling, "-", 1), "{name} is gated as {sibling}");
+}
+
+#[test]
+fn a_verb_for_agents_has_the_gate_of_the_verb_it_sits_beside() {
+    like("board.repeat_sheet", "board.repeat_layout");
+}

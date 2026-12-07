@@ -548,6 +548,10 @@ fn add_via_takes_nets_and_splits_tracks() {
     assert_eq!(last(&engine), ("N2".to_string(), false));
     place(&mut engine, json!({ "at": [mm(22), mm(25)] })).unwrap();
     assert_eq!(last(&engine), ("N3".to_string(), true));
+    place(&mut engine, json!({ "at": [mm(23), mm(25)], "net": "N3" })).unwrap();
+    assert_eq!(last(&engine), ("N3".to_string(), true));
+    engine.undo().unwrap();
+    assert!(place(&mut engine, json!({ "at": [mm(23), mm(25)], "net": "N1" })).is_err());
     assert_eq!(engine.via_zone_nets(V2::new(mm(27) as i32, mm(25) as i32)), ["N3", "N4"]);
     assert!(engine.via_zone_nets(V2::new(mm(22) as i32, mm(25) as i32)).is_empty(), "one zone net: no question");
     assert!(engine.via_zone_nets(V2::new(mm(5) as i32, 0)).is_empty(), "a track gives the net");

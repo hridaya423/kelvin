@@ -17,6 +17,7 @@ pub enum Effect {
 pub enum ReadScope {
     Board,
     Schematic,
+    Both,
     Any,
 }
 

@@ -2,18 +2,41 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use super::clipper as shipped;
 use super::clipper_oracle as oracle;
-use super::kernel_diff::TreeDump;
+use super::kernel_diff::{take_thread_guard_hits, TreeDump};
 
 type Ring = Vec<(i64, i64)>;
 type Flat = Vec<Vec<(i64, i64, i64)>>;
 
-pub const KINDS: [&str; 9] = ["random_dense", "near_parallel", "grid_rects", "horiz_runs", "collinear", "pool_coincident", "touching", "lattice_tiny", "huge"];
+pub const KINDS: [&str; 13] = [
+    "random_dense",
+    "near_parallel",
+    "grid_rects",
+    "horiz_runs",
+    "collinear",
+    "pool_coincident",
+    "touching",
+    "lattice_tiny",
+    "huge",
+    "flat_rings",
+    "big_rects",
+    "big_orthogonal",
+    "big_frame",
+];
+
+const BIG_KINDS: [&str; 3] = ["big_rects", "big_orthogonal", "big_frame"];
+
+const BIG_KIND_SHARE: usize = 100;
+
+fn cases_of_kind(kind: &str, count_per_kind: usize) -> usize {
+    if BIG_KINDS.contains(&kind) { (count_per_kind / BIG_KIND_SHARE).max(1) } else { count_per_kind }
+}
 
 pub struct Rng(pub u64);
 
 impl Rng {
     pub fn for_kind(kind: &str, seed: u64) -> Rng {
-        let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ seed.wrapping_mul(0xA24B_AED4_963E_E407) ^ (kind.len() as u64 * 1_234_567));
+        let name_hash = kind.bytes().fold(0xCBF2_9CE4_8422_2325u64, |hash, byte| (hash ^ byte as u64).wrapping_mul(0x0000_0100_0000_01B3));
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ seed.wrapping_mul(0xA24B_AED4_963E_E407) ^ name_hash);
         for _ in 0..16 {
             rng.next();
         }
@@ -150,8 +173,33 @@ macro_rules! kernel {
 kernel!(run_shipped, offset_shipped, shipped, super::kernel_diff::dump_shipped);
 kernel!(run_oracle, offset_oracle, oracle, super::kernel_diff::dump_oracle);
 
-fn guard<T>(f: impl FnOnce() -> T) -> Result<T, ()> {
-    catch_unwind(AssertUnwindSafe(f)).map_err(|_| ())
+enum Ran<T> {
+    Done(T),
+    Panicked,
+    ReferenceWouldOverflow,
+}
+
+fn run_shipped_guarded<T>(f: impl FnOnce() -> T) -> Ran<T> {
+    catch_unwind(AssertUnwindSafe(f)).map_or(Ran::Panicked, Ran::Done)
+}
+
+fn run_reference_guarded<T>(f: impl FnOnce() -> T) -> Ran<T> {
+    super::clipper_oracle::reset_reference_recursion();
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(value) => Ran::Done(value),
+        Err(payload) if payload.is::<super::clipper_oracle::ReferenceWouldOverflow>() => Ran::ReferenceWouldOverflow,
+        Err(_) => Ran::Panicked,
+    }
+}
+
+fn compare<T: PartialEq>(report: &mut FuzzReport, shipped: Ran<T>, guard_hits: u64, reference: Ran<T>, describe: impl FnOnce() -> String) {
+    report.cases += 1;
+    match (shipped, reference) {
+        (Ran::Done(a), Ran::Done(b)) if guard_hits == 0 && a == b => {}
+        (Ran::Panicked, Ran::Panicked) => report.both_panicked += 1,
+        (Ran::Done(_), Ran::ReferenceWouldOverflow) if guard_hits > 0 => report.reference_would_overflow += 1,
+        _ => report.different.push(describe()),
+    }
 }
 
 fn rect(x0: i64, y0: i64, x1: i64, y1: i64, cw: bool) -> Ring {
@@ -297,6 +345,69 @@ fn gen_huge(rng: &mut Rng, kind: usize) -> Vec<Ring> {
     }
 }
 
+fn gen_flat_rings(rng: &mut Rng) -> Vec<Ring> {
+    let u = [1, 3, 1000][rng.range(0, 2) as usize];
+    let y = rng.range(0, 3) * u;
+    let mut out: Vec<Ring> = (0..rng.range(1, 4))
+        .map(|_| {
+            let mut x = rng.range(0, 6);
+            (0..rng.range(3, 9))
+                .map(|_| {
+                    x = (x + rng.range(-2, 2)).clamp(0, 8);
+                    (x * u, y)
+                })
+                .collect()
+        })
+        .collect();
+    for _ in 0..rng.range(1, 4) {
+        let x0 = rng.range(0, 6) * u;
+        let x1 = x0 + rng.range(1, 4) * u;
+        let (y0, y1) = if rng.chance(2) { (y - rng.range(1, 3) * u, y) } else { (y, y + rng.range(1, 3) * u) };
+        out.push(rect(x0, y0, x1, y1, rng.chance(2)));
+    }
+    out
+}
+
+fn gen_big_rects(rng: &mut Rng) -> Vec<Ring> {
+    let u = [1, 7, 1000][rng.range(0, 2) as usize];
+    let g = rng.range(20, 120);
+    (0..rng.range(300, 1500))
+        .map(|_| {
+            let x0 = rng.range(0, g);
+            let y0 = rng.range(0, g);
+            rect(x0 * u, y0 * u, (x0 + rng.range(1, 6)) * u, (y0 + rng.range(1, 6)) * u, rng.chance(3))
+        })
+        .collect()
+}
+
+fn gen_big_orthogonal(rng: &mut Rng) -> Vec<Ring> {
+    let u = [1, 7, 1000][rng.range(0, 2) as usize];
+    let g = rng.range(15, 60);
+    (0..rng.range(100, 500))
+        .map(|_| {
+            let (mut x, mut y) = (rng.range(0, g), rng.range(0, g));
+            let mut ring = vec![(x * u, y * u)];
+            for _ in 0..rng.range(4, 40) {
+                if rng.chance(2) { x = (x + rng.range(-6, 6)).clamp(0, g) } else { y = (y + rng.range(-6, 6)).clamp(0, g) }
+                ring.push((x * u, y * u));
+            }
+            ring
+        })
+        .collect()
+}
+
+fn gen_big_frame(rng: &mut Rng) -> Vec<Ring> {
+    let u = [1, 7, 1000][rng.range(0, 2) as usize];
+    let g = rng.range(30, 90);
+    let mut out = vec![vec![(0, 0), (0, (g + 2) * u), ((g + 2) * u, (g + 2) * u), ((g + 2) * u, 0)]];
+    for _ in 0..rng.range(200, 900) {
+        let x0 = rng.range(0, g);
+        let y0 = rng.range(0, g);
+        out.push(rect(x0 * u, y0 * u, (x0 + rng.range(1, 3)) * u, (y0 + rng.range(1, 3)) * u, rng.chance(2)));
+    }
+    out
+}
+
 pub fn make_case(kind: &'static str, rng: &mut Rng, idx: usize) -> Case {
     let polys = match kind {
         "random_dense" => gen_random(rng, [15, 100, 100_000, 10_000_000][idx % 4], 8 + idx % 6, 3 + idx % 6),
@@ -308,10 +419,14 @@ pub fn make_case(kind: &'static str, rng: &mut Rng, idx: usize) -> Case {
         "touching" => gen_touch(rng),
         "lattice_tiny" => gen_lattice_tiny(rng),
         "huge" => gen_huge(rng, idx % 18),
+        "flat_rings" => gen_flat_rings(rng),
+        "big_rects" => gen_big_rects(rng),
+        "big_orthogonal" => gen_big_orthogonal(rng),
+        "big_frame" => gen_big_frame(rng),
         _ => unreachable!("the kinds are listed in KINDS"),
     };
     let (subject, clip) = split(rng, polys);
-    let open = if idx % 5 == 4 && kind != "huge" { gen_random(rng, 20, 2, 3) } else { vec![] };
+    let open = if idx % 5 == 4 && kind != "huge" && !BIG_KINDS.contains(&kind) { gen_random(rng, 20, 2, 3) } else { vec![] };
     Case { kind, subject, clip, open, clip_type: idx % 4, fill_rule: (idx / 4) % 4, preserve_collinear: rng.chance(2), reverse_solution: rng.chance(7), z_callback: rng.chance(3) }
 }
 
@@ -347,6 +462,8 @@ pub fn format_case(case: &Case) -> String {
 pub struct FuzzReport {
     pub cases: u64,
     pub both_panicked: u64,
+    pub reference_would_overflow: u64,
+    pub stripe_builds: u64,
     pub different: Vec<String>,
 }
 
@@ -354,6 +471,8 @@ impl FuzzReport {
     pub fn merge(&mut self, other: FuzzReport) {
         self.cases += other.cases;
         self.both_panicked += other.both_panicked;
+        self.reference_would_overflow += other.reference_would_overflow;
+        self.stripe_builds += other.stripe_builds;
         self.different.extend(other.different);
     }
 }
@@ -361,14 +480,13 @@ impl FuzzReport {
 pub fn fuzz_kind(kind: &'static str, seed: u64, count: usize) -> FuzzReport {
     let mut rng = Rng::for_kind(kind, seed);
     let mut report = FuzzReport::default();
-    for idx in 0..count {
+    for idx in 0..cases_of_kind(kind, count) {
         let case = make_case(kind, &mut rng, idx);
-        report.cases += 1;
-        match (guard(|| run_shipped(&case)), guard(|| run_oracle(&case))) {
-            (Ok(a), Ok(b)) if a == b => {}
-            (Err(()), Err(())) => report.both_panicked += 1,
-            _ => report.different.push(format_case(&case)),
-        }
+        take_thread_guard_hits();
+        let ran_shipped = run_shipped_guarded(|| run_shipped(&case));
+        let guard_hits = take_thread_guard_hits();
+        report.stripe_builds += shipped::take_stripe_builds_on_this_thread();
+        compare(&mut report, ran_shipped, guard_hits, run_reference_guarded(|| run_oracle(&case)), || format_case(&case));
     }
     report
 }
@@ -378,22 +496,32 @@ pub fn fuzz_offsets(seed: u64, count: usize) -> FuzzReport {
     let mut report = FuzzReport::default();
     for idx in 0..count {
         let case = make_offset_case(&mut rng, idx);
-        report.cases += 1;
-        match (guard(|| offset_shipped(&case)), guard(|| offset_oracle(&case))) {
-            (Ok(a), Ok(b)) if a == b => {}
-            (Err(()), Err(())) => report.both_panicked += 1,
-            _ => report.different.push(format!("offset {:?} delta {} join {} end {} arc {} miter {} simplify {}", case.rings, case.delta, case.join, case.end, case.arc_tolerance, case.miter_limit, case.simplify)),
-        }
+        take_thread_guard_hits();
+        let ran_shipped = run_shipped_guarded(|| offset_shipped(&case));
+        let guard_hits = take_thread_guard_hits();
+        report.stripe_builds += shipped::take_stripe_builds_on_this_thread();
+        compare(&mut report, ran_shipped, guard_hits, run_reference_guarded(|| offset_oracle(&case)), || {
+            format!("offset {:?} delta {} join {} end {} arc {} miter {} simplify {}", case.rings, case.delta, case.join, case.end, case.arc_tolerance, case.miter_limit, case.simplify)
+        });
     }
     report
 }
 
-pub fn fuzz_all(seed: u64, count_per_kind: usize) -> FuzzReport {
+pub fn fuzz_all(seed: u64, count_per_kind: usize, lowered_stripe_thresholds: bool) -> FuzzReport {
     let mut total = FuzzReport::default();
+    let spawn = |work: Box<dyn FnOnce() -> FuzzReport + Send>| {
+        std::thread::Builder::new()
+            .stack_size(256 << 20)
+            .spawn(move || {
+                super::clipper::lower_stripe_thresholds_on_this_thread(lowered_stripe_thresholds);
+                work()
+            })
+            .expect("the fuzz thread starts")
+    };
     let workers: Vec<_> = KINDS
         .iter()
-        .map(|&kind| std::thread::Builder::new().stack_size(64 << 20).spawn(move || fuzz_kind(kind, seed, count_per_kind)).expect("the fuzz thread starts"))
-        .chain(std::iter::once(std::thread::Builder::new().stack_size(64 << 20).spawn(move || fuzz_offsets(seed, count_per_kind.min(3000))).expect("the fuzz thread starts")))
+        .map(|&kind| spawn(Box::new(move || fuzz_kind(kind, seed, count_per_kind))))
+        .chain(std::iter::once(spawn(Box::new(move || fuzz_offsets(seed, count_per_kind.min(3000))))))
         .collect();
     for worker in workers {
         total.merge(worker.join().expect("the fuzz thread returns"));
@@ -405,16 +533,41 @@ pub fn fuzz_all(seed: u64, count_per_kind: usize) -> FuzzReport {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_two_kernels_agree_on_a_fixed_seed_of_every_generator() {
+    fn agree_on_every_generator(lowered: bool) {
         let from_env = |name: &str, default: u64| std::env::var(name).ok().and_then(|value| value.parse().ok()).unwrap_or(default);
         let (per_kind, seeds) = (from_env("KELVIN_KERNEL_FUZZ_CASES", 400) as usize, from_env("KELVIN_KERNEL_FUZZ_SEEDS", 1));
         let mut total = FuzzReport::default();
         for seed in 1..=seeds {
-            total.merge(fuzz_all(seed, per_kind));
+            total.merge(fuzz_all(seed, per_kind, lowered));
         }
         assert!(total.different.is_empty(), "{} of {} cases differ, first: {:?}", total.different.len(), total.cases, total.different.first());
-        assert!(total.cases >= (per_kind * KINDS.len()) as u64 * seeds);
+        assert!(total.cases >= (per_kind * (KINDS.len() - BIG_KINDS.len())) as u64 * seeds);
+    }
+
+    #[test]
+    fn the_two_kernels_agree_on_a_fixed_seed_of_every_generator() {
+        agree_on_every_generator(false);
+    }
+
+    #[test]
+    fn the_two_kernels_agree_on_a_fixed_seed_of_every_generator_with_the_stripe_thresholds_lowered() {
+        agree_on_every_generator(true);
+    }
+
+    #[test]
+    fn generators_of_equal_name_length_draw_different_streams() {
+        assert_eq!(KINDS[2].len(), KINDS[3].len());
+        let (mut a, mut b) = (Rng::for_kind(KINDS[2], 5), Rng::for_kind(KINDS[3], 5));
+        assert_ne!((a.next(), a.next()), (b.next(), b.next()));
+    }
+
+    #[test]
+    fn the_big_generators_build_the_stripe_index_at_the_shipped_thresholds() {
+        for kind in BIG_KINDS {
+            let report = std::thread::Builder::new().stack_size(256 << 20).spawn(move || fuzz_kind(kind, 1, BIG_KIND_SHARE * 3)).expect("the thread starts").join().expect("the fuzz returns");
+            assert!(report.different.is_empty(), "{kind}: {:?}", report.different.first());
+            assert!(report.stripe_builds > 0, "{kind} never built the stripe index");
+        }
     }
 
     #[test]

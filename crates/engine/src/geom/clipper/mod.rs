@@ -18,6 +18,8 @@ mod stripe;
 mod tests;
 
 pub use build::ClipperD;
+#[cfg(any(test, feature = "kernel-oracle"))]
+pub use horz_index::{lower_stripe_thresholds_on_this_thread, take_stripe_builds_on_this_thread};
 pub use core::*;
 pub use engine::{ClipType, Clipper64, PathType, ZCallback64, ZCallbackD};
 pub use minkowski::{minkowski_diff, minkowski_sum};

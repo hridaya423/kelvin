@@ -8,7 +8,7 @@ use super::core::{
     segments_intersect,
 };
 use super::engine::{ClipType, Clipper64, HorzJoin, HorzSegment, OutPt, ZCallback, ZCallbackD};
-use super::horz_index::{DynamicStripeIndex, RingTags};
+use super::horz_index::{DynamicStripeIndex, RingTags, StripeThresholds};
 use super::polytree::{PolyTree64, PolyTreeD};
 use super::split_scan::SplitScan;
 use super::stripe::{StripeIndex, path2_contains_path1_ops, path2_contains_path1_ops_with};
@@ -446,8 +446,9 @@ impl<'a> Clipper64<'a> {
         }
         let or_len = self.outrec_list.len();
         let mut tags = RingTags::new(or_len, |o| self.get_real_outrec(Some(o)).unwrap_or(o));
+        let thresholds = StripeThresholds::current();
         let mut stripes = if self.using_polytree {
-            DynamicStripeIndex::build(&self.op, &mut tags)
+            DynamicStripeIndex::build(&self.op, &mut tags, thresholds)
         } else {
             None
         };
@@ -485,7 +486,7 @@ impl<'a> Clipper64<'a> {
                     let r2 = tags.root_of_outrec(or2);
                     let ops = &self.op;
                     let p2_contains_p1 = if let Some(ref st) = stripes {
-                        if tags.len_of_root(r2) > 64 && ops[p2 as usize].next != p2 && ops[p2 as usize].prev != ops[p2 as usize].next {
+                        if tags.len_of_root(r2) > thresholds.min_ring && ops[p2 as usize].next != p2 && ops[p2 as usize].prev != ops[p2 as usize].next {
                             path2_contains_path1_ops_with(ops, p1, p2, |pt| st.point_in_ring(ops, &mut tags, pt, r2))
                         } else {
                             path2_contains_path1_ops(ops, p1, p2)
@@ -500,7 +501,7 @@ impl<'a> Clipper64<'a> {
                         self.outrec_list[or2 as usize].owner = Some(or1);
                     } else {
                         let p1_contains_p2 = if let Some(ref st) = stripes {
-                            if tags.len_of_root(r1) > 64 && ops[p1 as usize].next != p1 && ops[p1 as usize].prev != ops[p1 as usize].next {
+                            if tags.len_of_root(r1) > thresholds.min_ring && ops[p1 as usize].next != p1 && ops[p1 as usize].prev != ops[p1 as usize].next {
                                 path2_contains_path1_ops_with(ops, p2, p1, |pt| st.point_in_ring(ops, &mut tags, pt, r1))
                             } else {
                                 path2_contains_path1_ops(ops, p2, p1)
@@ -606,7 +607,7 @@ impl<'a> Clipper64<'a> {
 
     fn check_split_owner(&mut self, outrec: u32, splits_owner: u32) -> bool {
         if self.split_owner_stack.contains(&(splits_owner, self.recursive_split_sets)) {
-            #[cfg(feature = "kernel-oracle")]
+            #[cfg(any(test, feature = "kernel-oracle"))]
             crate::geom::kernel_diff::note_split_owner_guard_hit();
             return false;
         }

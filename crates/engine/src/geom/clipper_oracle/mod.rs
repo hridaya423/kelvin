@@ -16,6 +16,15 @@ mod split_scan;
 mod stripe;
 
 pub use build::ClipperD;
+
+pub const SPLIT_OWNER_DEPTH_LIMIT: u32 = 4000;
+
+#[derive(Debug)]
+pub struct ReferenceWouldOverflow;
+
+pub fn reset_reference_recursion() {
+    build::reset_split_owner_depth();
+}
 pub use core::*;
 pub use engine::{ClipType, Clipper64, PathType, ZCallback64, ZCallbackD};
 pub use minkowski::{minkowski_diff, minkowski_sum};

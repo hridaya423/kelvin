@@ -161,8 +161,6 @@ pub struct Clipper64<'a> {
     pub(super) pip_index_threshold: usize,
     pub(super) split_scans: std::collections::HashMap<u32, super::split_scan::SplitScan>,
     pub(super) settled_unions: super::split_scan::SettledUnions,
-    pub(super) split_owner_stack: Vec<(u32, u64)>,
-    pub(super) recursive_split_sets: u64,
     pub(super) z_callback: ZCallback<'a>,
     pub default_z: i64,
 }
@@ -257,8 +255,6 @@ impl<'a> Clipper64<'a> {
             pip_index_threshold: 64,
             split_scans: std::collections::HashMap::new(),
             settled_unions: Default::default(),
-            split_owner_stack: Vec::new(),
-            recursive_split_sets: 0,
             z_callback: ZCallback::None,
             default_z: 0,
         }

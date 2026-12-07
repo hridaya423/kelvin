@@ -4,6 +4,44 @@
 use super::core::{Point64, PointInPolygonResult, cross_product_sign};
 use super::engine::OutPt;
 
+#[derive(Clone, Copy)]
+pub(super) struct StripeThresholds {
+    pub(super) min_ops: usize,
+    pub(super) min_ring: u32,
+    pub(super) min_stripes: i32,
+    pub(super) tall: i32,
+}
+
+impl StripeThresholds {
+    const SHIPPED: StripeThresholds = StripeThresholds { min_ops: 2048, min_ring: 64, min_stripes: 16, tall: 16 };
+    #[cfg(any(test, feature = "kernel-oracle"))]
+    const LOWERED: StripeThresholds = StripeThresholds { min_ops: 4, min_ring: 0, min_stripes: 1, tall: 1 };
+
+    pub(super) fn current() -> StripeThresholds {
+        #[cfg(any(test, feature = "kernel-oracle"))]
+        if LOWERED_ON_THIS_THREAD.with(std::cell::Cell::get) {
+            return StripeThresholds::LOWERED;
+        }
+        StripeThresholds::SHIPPED
+    }
+}
+
+#[cfg(any(test, feature = "kernel-oracle"))]
+thread_local! {
+    static LOWERED_ON_THIS_THREAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static BUILDS_ON_THIS_THREAD: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(any(test, feature = "kernel-oracle"))]
+pub fn take_stripe_builds_on_this_thread() -> u64 {
+    BUILDS_ON_THIS_THREAD.with(|cell| cell.replace(0))
+}
+
+#[cfg(any(test, feature = "kernel-oracle"))]
+pub fn lower_stripe_thresholds_on_this_thread(lowered: bool) {
+    LOWERED_ON_THIS_THREAD.with(|cell| cell.set(lowered));
+}
+
 pub(super) struct RingTags {
     uf_parent: Vec<u32>,
     root_to_outrec: Vec<u32>,
@@ -142,11 +180,12 @@ pub(super) struct DynamicStripeIndex {
     y_min: i64,
     stripe_height: i64,
     stripe_count: i32,
+    tall: i32,
 }
 
 impl DynamicStripeIndex {
-    pub(super) fn build(ops: &[OutPt], tags: &mut RingTags) -> Option<Self> {
-        if ops.len() < 2048 {
+    pub(super) fn build(ops: &[OutPt], tags: &mut RingTags, thresholds: StripeThresholds) -> Option<Self> {
+        if ops.len() < thresholds.min_ops {
             return None;
         }
         let mut y_min = i64::MAX;
@@ -163,10 +202,12 @@ impl DynamicStripeIndex {
                 edge_count += 1;
             }
         }
-        if edge_count < 2048 || y_max <= y_min {
+        if edge_count < thresholds.min_ops || y_max <= y_min {
             return None;
         }
-        let stripe_count = ((edge_count as f64).sqrt() as i32).clamp(16, 4096);
+        #[cfg(any(test, feature = "kernel-oracle"))]
+        BUILDS_ON_THIS_THREAD.with(|cell| cell.set(cell.get() + 1));
+        let stripe_count = ((edge_count as f64).sqrt() as i32).clamp(thresholds.min_stripes, 4096);
         let y_range = y_max - y_min;
         let stripe_height = ((y_range + stripe_count as i64 - 1) / stripe_count as i64).max(1);
         let mut idx = DynamicStripeIndex {
@@ -175,6 +216,7 @@ impl DynamicStripeIndex {
             y_min,
             stripe_height,
             stripe_count,
+            tall: thresholds.tall,
         };
         for u in 0..ops.len() as u32 {
             let v = ops[u as usize].next;
@@ -200,7 +242,7 @@ impl DynamicStripeIndex {
         }
         let s_min = self.y_to_stripe(a.y.min(b.y));
         let s_max = self.y_to_stripe(a.y.max(b.y));
-        if s_max - s_min > 16 {
+        if s_max - s_min > self.tall {
             self.tall_edges.push((u, v));
         } else {
             for s in s_min..=s_max {
@@ -235,6 +277,9 @@ impl DynamicStripeIndex {
                 && pt.y >= a.y.min(b.y)
                 && pt.y <= a.y.max(b.y)
             {
+                if a.y == pt.y && b.y == pt.y && !ring_leaves_the_line(ops, u, pt.y) {
+                    return PointInPolygonResult::IsOutside;
+                }
                 return PointInPolygonResult::IsOn;
             }
             if (a.y > pt.y) != (b.y > pt.y) && (if b.y > pt.y { cross > 0 } else { cross < 0 }) {
@@ -242,5 +287,119 @@ impl DynamicStripeIndex {
             }
         }
         if inside { PointInPolygonResult::IsInside } else { PointInPolygonResult::IsOutside }
+    }
+}
+
+fn ring_leaves_the_line(ops: &[OutPt], start: u32, y: i64) -> bool {
+    let mut at = start;
+    loop {
+        if ops[at as usize].pt.y != y {
+            return true;
+        }
+        at = ops[at as usize].next;
+        if at == start {
+            return false;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::clipper::stripe::point_in_op_polygon;
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn range(&mut self, lo: i64, hi: i64) -> i64 {
+            lo + (self.next() % ((hi - lo + 1) as u64)) as i64
+        }
+    }
+
+    fn push_ring(ops: &mut Vec<OutPt>, points: &[(i64, i64)], label: u32) -> u32 {
+        let start = ops.len() as u32;
+        let n = points.len() as u32;
+        for (i, &(x, y)) in points.iter().enumerate() {
+            let i = i as u32;
+            ops.push(OutPt { pt: Point64::new(x, y), next: start + (i + 1) % n, prev: start + (i + n - 1) % n, outrec: label, horz: false });
+        }
+        start
+    }
+
+    fn agree_on_random_rings(thresholds: StripeThresholds, filler_points: usize, cases: usize) -> usize {
+        let mut rng = Rng(0xDEAD_BEEF_1234_5678);
+        let mut compared = 0;
+        for _ in 0..cases {
+            let grid = [2, 3, 5, 8, 20][rng.range(0, 4) as usize];
+            let cap = [6, 12, 40, 100][rng.range(0, 3) as usize];
+            let mode = rng.range(0, 4);
+            let mut ring: Vec<(i64, i64)> = Vec::new();
+            let mut at = (rng.range(0, grid), rng.range(0, grid));
+            for _ in 0..rng.range(3, cap) {
+                match mode {
+                    0 => at = (rng.range(0, grid), rng.range(0, grid)),
+                    1 => {
+                        if rng.range(0, 1) == 0 { at.0 = rng.range(0, grid) } else { at.1 = rng.range(0, grid) }
+                    }
+                    2 => {
+                        if rng.range(0, 2) == 0 { at.1 = rng.range(0, 1) } else { at.0 = rng.range(0, grid) }
+                    }
+                    3 => at = (at.0 + rng.range(-1, 1), at.1 + rng.range(-1, 1)),
+                    _ => at.0 = rng.range(0, grid),
+                }
+                ring.push(at);
+                if rng.range(0, 7) == 0 {
+                    ring.push(at);
+                }
+            }
+            let mut ops = Vec::new();
+            let start = push_ring(&mut ops, &ring, 0);
+            let filler: Vec<(i64, i64)> = (0..filler_points).map(|_| (rng.range(-2, grid + 2), rng.range(-2, grid + 2))).collect();
+            push_ring(&mut ops, &filler, 1);
+            let mut tags = RingTags::new(2, |o| o);
+            let Some(index) = DynamicStripeIndex::build(&ops, &mut tags, thresholds) else { continue };
+            let root = tags.root_of_outrec(0);
+            let first = ops[start as usize];
+            if first.next == start || first.prev == first.next {
+                continue;
+            }
+            for _ in 0..30 {
+                let pt = Point64::new(rng.range(-1, grid + 1), rng.range(-1, grid + 1));
+                assert_eq!(point_in_op_polygon(&ops, pt, start), index.point_in_ring(&ops, &mut tags, pt, root), "point ({}, {}) in ring {ring:?}", pt.x, pt.y);
+                compared += 1;
+            }
+        }
+        compared
+    }
+
+    #[test]
+    fn the_stripe_test_equals_the_ring_test_at_the_lowered_thresholds_on_rings_of_every_shape() {
+        assert!(agree_on_random_rings(StripeThresholds::LOWERED, 8, 20_000) > 100_000);
+    }
+
+    #[test]
+    fn the_stripe_test_equals_the_ring_test_at_the_shipped_thresholds() {
+        assert!(agree_on_random_rings(StripeThresholds::SHIPPED, 2100, 3_000) > 10_000);
+    }
+
+    #[test]
+    fn a_ring_whose_every_vertex_lies_on_the_query_line_holds_no_point() {
+        let ring = [(0, 0), (0, 0), (1, 0), (2, 0), (1, 0), (2, 0)];
+        let mut ops = Vec::new();
+        let start = push_ring(&mut ops, &ring, 0);
+        push_ring(&mut ops, &[(0, 5), (4, 5), (4, 9), (0, 9)], 1);
+        let mut tags = RingTags::new(2, |o| o);
+        let index = DynamicStripeIndex::build(&ops, &mut tags, StripeThresholds::LOWERED).expect("the lowered thresholds build the index");
+        let root = tags.root_of_outrec(0);
+        let pt = Point64::new(1, 0);
+        assert_eq!(point_in_op_polygon(&ops, pt, start), PointInPolygonResult::IsOutside);
+        assert_eq!(index.point_in_ring(&ops, &mut tags, pt, root), PointInPolygonResult::IsOutside);
     }
 }

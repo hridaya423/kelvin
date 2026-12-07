@@ -37,9 +37,44 @@ static BOOLEAN_CALLS: AtomicU64 = AtomicU64::new(0);
 static OFFSET_CALLS: AtomicU64 = AtomicU64::new(0);
 static MISMATCHES: AtomicU64 = AtomicU64::new(0);
 static GUARD_HITS: AtomicU64 = AtomicU64::new(0);
+static REFERENCE_WOULD_OVERFLOW: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    static THREAD_GUARD_HITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
 
 pub fn note_split_owner_guard_hit() {
     GUARD_HITS.fetch_add(1, Ordering::Relaxed);
+    THREAD_GUARD_HITS.with(|cell| cell.set(cell.get() + 1));
+}
+
+pub fn take_thread_guard_hits() -> u64 {
+    THREAD_GUARD_HITS.with(|cell| cell.replace(0))
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Verdict {
+    Equal,
+    Different,
+    ReferenceWouldOverflow,
+}
+
+pub fn catch_reference_overflow<T>(run: impl FnOnce() -> T) -> Result<T, oracle::ReferenceWouldOverflow> {
+    oracle::reset_reference_recursion();
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
+        Ok(value) => Ok(value),
+        Err(payload) if payload.is::<oracle::ReferenceWouldOverflow>() => Err(oracle::ReferenceWouldOverflow),
+        Err(payload) => std::panic::resume_unwind(payload),
+    }
+}
+
+pub fn judge<T>(reference: Result<T, oracle::ReferenceWouldOverflow>, shipped_guard_hits: u64, same: impl FnOnce(&T) -> bool) -> Verdict {
+    match reference {
+        Ok(value) if shipped_guard_hits == 0 && same(&value) => Verdict::Equal,
+        Ok(_) => Verdict::Different,
+        Err(_) if shipped_guard_hits > 0 => Verdict::ReferenceWouldOverflow,
+        Err(_) => Verdict::Different,
+    }
 }
 static FIRST_MISMATCHES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 const KEPT_MISMATCHES: usize = 32;
@@ -50,6 +85,7 @@ pub struct Report {
     pub offset_calls: u64,
     pub mismatches: u64,
     pub split_owner_guard_hits: u64,
+    pub reference_would_overflow: u64,
     pub first_mismatches: Vec<String>,
 }
 
@@ -70,6 +106,7 @@ pub fn report() -> Report {
         offset_calls: OFFSET_CALLS.load(Ordering::Relaxed),
         mismatches: MISMATCHES.load(Ordering::Relaxed),
         split_owner_guard_hits: GUARD_HITS.load(Ordering::Relaxed),
+        reference_would_overflow: REFERENCE_WOULD_OVERFLOW.load(Ordering::Relaxed),
         first_mismatches: FIRST_MISMATCHES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone(),
     }
 }
@@ -79,6 +116,7 @@ pub fn reset() {
     OFFSET_CALLS.store(0, Ordering::Relaxed);
     MISMATCHES.store(0, Ordering::Relaxed);
     GUARD_HITS.store(0, Ordering::Relaxed);
+    REFERENCE_WOULD_OVERFLOW.store(0, Ordering::Relaxed);
     FIRST_MISMATCHES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
 }
 
@@ -134,7 +172,11 @@ pub struct OracleRun {
     pub z_values: Vec<ClipperZValue>,
 }
 
-pub fn run_oracle_boolean(case: &BooleanCase, subject: &NeutralPaths, clip: &NeutralPaths, z: Option<(Vec<ClipperZValue>, ZFn<'_>)>) -> OracleRun {
+pub fn run_oracle_boolean(case: &BooleanCase, subject: &NeutralPaths, clip: &NeutralPaths, z: Option<(Vec<ClipperZValue>, ZFn<'_>)>) -> Result<OracleRun, oracle::ReferenceWouldOverflow> {
+    catch_reference_overflow(|| run_oracle_boolean_unbounded(case, subject, clip, z))
+}
+
+fn run_oracle_boolean_unbounded(case: &BooleanCase, subject: &NeutralPaths, clip: &NeutralPaths, z: Option<(Vec<ClipperZValue>, ZFn<'_>)>) -> OracleRun {
     let subject = oracle_paths(subject);
     let clip = oracle_paths(clip);
     let (mut z_values, z_fn) = match z {
@@ -162,20 +204,37 @@ pub fn run_oracle_boolean(case: &BooleanCase, subject: &NeutralPaths, clip: &Neu
     OracleRun { accepted, tree: dump_oracle(&tree), z_values }
 }
 
-pub fn boolean_agrees(case: &BooleanCase, subject: &NeutralPaths, clip: &NeutralPaths, z_before: Option<(&[ClipperZValue], ZFn<'_>)>, z_after: Option<&[ClipperZValue]>, tree: &shipped::PolyTree64) -> bool {
-    let run = run_oracle_boolean(case, subject, clip, z_before.map(|(values, f)| (values.to_vec(), f)));
-    run.tree == dump_shipped(tree) && z_after.is_none_or(|after| after == run.z_values.as_slice())
+pub struct ShippedBoolean<'a> {
+    pub tree: &'a shipped::PolyTree64,
+    pub accepted: bool,
+    pub guard_hits: u64,
+    pub z_after: Option<&'a [ClipperZValue]>,
 }
 
-pub fn check_boolean(case: &BooleanCase, subject: &shipped::Paths64, clip: &shipped::Paths64, z_before: Option<(&[ClipperZValue], ZFn<'_>)>, z_after: Option<&[ClipperZValue]>, tree: &shipped::PolyTree64) {
+pub fn boolean_verdict(case: &BooleanCase, subject: &NeutralPaths, clip: &NeutralPaths, z_before: Option<(&[ClipperZValue], ZFn<'_>)>, out: &ShippedBoolean<'_>) -> Verdict {
+    let reference = run_oracle_boolean(case, subject, clip, z_before.map(|(values, f)| (values.to_vec(), f)));
+    let tree = dump_shipped(out.tree);
+    judge(reference, out.guard_hits, |run| run.accepted == out.accepted && run.tree == tree && out.z_after.is_none_or(|after| after == run.z_values.as_slice()))
+}
+
+pub fn check_boolean(case: &BooleanCase, subject: &shipped::Paths64, clip: &shipped::Paths64, z_before: Option<(&[ClipperZValue], ZFn<'_>)>, z_after: Option<&[ClipperZValue]>, tree: &shipped::PolyTree64, accepted: bool) {
     BOOLEAN_CALLS.fetch_add(1, Ordering::Relaxed);
+    let guard_hits = take_thread_guard_hits();
     let (subject, clip) = (neutral_from_shipped(subject), neutral_from_shipped(clip));
-    if !boolean_agrees(case, &subject, &clip, z_before, z_after, tree) {
-        record_mismatch(format!("boolean {}", format_boolean_case(case, &subject, &clip)));
+    match boolean_verdict(case, &subject, &clip, z_before, &ShippedBoolean { tree, accepted, guard_hits, z_after }) {
+        Verdict::Equal => {}
+        Verdict::ReferenceWouldOverflow => {
+            REFERENCE_WOULD_OVERFLOW.fetch_add(1, Ordering::Relaxed);
+        }
+        Verdict::Different => record_mismatch(format!("boolean {}", format_boolean_case(case, &subject, &clip))),
     }
 }
 
-pub fn run_oracle_offset(inputs: &[(NeutralPaths, u8, u8)], case: &OffsetCase) -> TreeDump {
+pub fn run_oracle_offset(inputs: &[(NeutralPaths, u8, u8)], case: &OffsetCase) -> Result<TreeDump, oracle::ReferenceWouldOverflow> {
+    catch_reference_overflow(|| run_oracle_offset_unbounded(inputs, case))
+}
+
+fn run_oracle_offset_unbounded(inputs: &[(NeutralPaths, u8, u8)], case: &OffsetCase) -> TreeDump {
     let join_types = [oracle::JoinType::Square, oracle::JoinType::Bevel, oracle::JoinType::Round, oracle::JoinType::Miter];
     let end_types = [oracle::EndType::Polygon, oracle::EndType::Joined, oracle::EndType::Butt, oracle::EndType::Square, oracle::EndType::Round];
     let mut offset = oracle::ClipperOffset::default();
@@ -220,7 +279,13 @@ pub fn end_index(end: shipped::EndType) -> u8 {
 
 pub fn check_offset(inputs: &[(NeutralPaths, u8, u8)], case: &OffsetCase, tree: &shipped::PolyTree64) {
     OFFSET_CALLS.fetch_add(1, Ordering::Relaxed);
-    if run_oracle_offset(inputs, case) != dump_shipped(tree) {
+    let guard_hits = take_thread_guard_hits();
+    let dumped = dump_shipped(tree);
+    let verdict = judge(run_oracle_offset(inputs, case), guard_hits, |reference| *reference == dumped);
+    if verdict == Verdict::ReferenceWouldOverflow {
+        REFERENCE_WOULD_OVERFLOW.fetch_add(1, Ordering::Relaxed);
+    }
+    if verdict == Verdict::Different {
         let rings = inputs
             .iter()
             .map(|(paths, join, end)| format!("{join},{end}:{}", format_boolean_case(&BooleanCase { clip_type: 0, fill_rule: 0, preserve_collinear: false, reverse_solution: false }, paths, &Vec::new())))
@@ -254,8 +319,11 @@ mod tests {
         let clip = vec![square(50, 50, 150, 150)];
         let (subject, clip) = (neutral_from_shipped(&subject), neutral_from_shipped(&clip));
         let tree = union_tree(&vec![square(0, 0, 100, 100)], &vec![square(50, 50, 150, 150)]);
-        assert!(boolean_agrees(&case, &subject, &clip, None, None, &tree));
+        let shipped = |tree, accepted| ShippedBoolean { tree, accepted, guard_hits: 0, z_after: None };
+        assert_eq!(boolean_verdict(&case, &subject, &clip, None, &shipped(&tree, true)), Verdict::Equal);
         let other = union_tree(&vec![square(0, 0, 100, 100)], &vec![square(60, 60, 150, 150)]);
-        assert!(!boolean_agrees(&case, &subject, &clip, None, None, &other));
+        assert_eq!(boolean_verdict(&case, &subject, &clip, None, &shipped(&other, true)), Verdict::Different);
+        assert_eq!(boolean_verdict(&case, &subject, &clip, None, &shipped(&tree, false)), Verdict::Different);
+        assert_eq!(boolean_verdict(&case, &subject, &clip, None, &ShippedBoolean { tree: &tree, accepted: true, guard_hits: 1, z_after: None }), Verdict::Different);
     }
 }

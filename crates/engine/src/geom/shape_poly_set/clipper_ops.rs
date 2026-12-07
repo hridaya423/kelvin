@@ -287,11 +287,11 @@ impl ShapePolySet {
             .collect();
         clipper.add_subject(&paths);
         let fill_rule = if even_odd { FillRule::EvenOdd } else { FillRule::NonZero };
-        clipper.execute_tree(ClipType::Union, fill_rule, &mut tree, &mut Paths64::new());
+        let _accepted = clipper.execute_tree(ClipType::Union, fill_rule, &mut tree, &mut Paths64::new());
         #[cfg(feature = "kernel-oracle")]
         if crate::geom::kernel_diff::enabled() {
             let case = crate::geom::kernel_diff::BooleanCase { clip_type: 0, fill_rule: even_odd as u8, preserve_collinear: true, reverse_solution: false };
-            crate::geom::kernel_diff::check_boolean(&case, &paths, &Paths64::new(), None, None, &tree);
+            crate::geom::kernel_diff::check_boolean(&case, &paths, &Paths64::new(), None, None, &tree, _accepted);
         }
         self.import_tree(&tree, &ClipperBuffers::new());
     }
@@ -381,7 +381,7 @@ fn boolean_op_tree(clip_type: ClipType, shape: &ShapePolySet, other_shape: &Shap
     let mut solution = PolyTree64::new();
     #[cfg(feature = "kernel-oracle")]
     let z_before = crate::geom::kernel_diff::enabled().then(|| buffers.z_values.clone());
-    {
+    let _accepted = {
         let z_values = &mut buffers.z_values;
         let mut c = Clipper64::new();
         c.add_subject(&paths);
@@ -389,8 +389,8 @@ fn boolean_op_tree(clip_type: ClipType, shape: &ShapePolySet, other_shape: &Shap
         c.set_z_callback(Some(Box::new(move |e1bot, e1top, e2bot, e2top, pt| {
             intersection_z_value(z_values, e1bot, e1top, e2bot, e2top, pt)
         })));
-        c.execute_tree(clip_type, FillRule::NonZero, &mut solution, &mut Paths64::new());
-    }
+        c.execute_tree(clip_type, FillRule::NonZero, &mut solution, &mut Paths64::new())
+    };
     #[cfg(feature = "kernel-oracle")]
     if let Some(z_before) = z_before {
         let clip_index = match clip_type {
@@ -400,7 +400,7 @@ fn boolean_op_tree(clip_type: ClipType, shape: &ShapePolySet, other_shape: &Shap
             _ => 3,
         };
         let case = crate::geom::kernel_diff::BooleanCase { clip_type: clip_index, fill_rule: 0, preserve_collinear: true, reverse_solution: false };
-        crate::geom::kernel_diff::check_boolean(&case, &paths, &clips, Some((&z_before, &intersection_z_value)), Some(&buffers.z_values), &solution);
+        crate::geom::kernel_diff::check_boolean(&case, &paths, &clips, Some((&z_before, &intersection_z_value)), Some(&buffers.z_values), &solution, _accepted);
     }
     (solution, buffers)
 }

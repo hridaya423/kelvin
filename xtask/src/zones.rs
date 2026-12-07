@@ -609,8 +609,8 @@ pub fn kernel_diff(rest: &[&str]) -> ExitCode {
         println!("different: {case}");
     }
     println!(
-        "{boards} boards, {} boolean calls, {} offset calls, {} different, {} split owner guard hits",
-        report.boolean_calls, report.offset_calls, report.mismatches, report.split_owner_guard_hits
+        "{boards} boards, {} boolean calls, {} offset calls, {} different, {} reference would overflow, {} split owner guard hits",
+        report.boolean_calls, report.offset_calls, report.mismatches, report.reference_would_overflow, report.split_owner_guard_hits
     );
     if failed || report.mismatches > 0 || report.split_owner_guard_hits > 0 || report.boolean_calls + report.offset_calls == 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }

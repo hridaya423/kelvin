@@ -13,6 +13,14 @@ use super::ring_index::RingIndex;
 use super::split_scan::SplitScan;
 use super::stripe::{StripeIndex, path2_contains_path1_ops, path2_contains_path1_ops_with};
 
+thread_local! {
+    static SPLIT_OWNER_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+pub(super) fn reset_split_owner_depth() {
+    SPLIT_OWNER_DEPTH.with(|cell| cell.set(0));
+}
+
 #[inline]
 fn pts_really_close(pt1: Point64, pt2: Point64) -> bool {
     (pt1.x - pt2.x).abs() < 2 && (pt1.y - pt2.y).abs() < 2
@@ -583,16 +591,20 @@ impl<'a> Clipper64<'a> {
     }
 
     fn check_split_owner(&mut self, outrec: u32, splits_owner: u32) -> bool {
-        if self.split_owner_stack.contains(&(splits_owner, self.recursive_split_sets)) {
-            return false;
+        let depth = SPLIT_OWNER_DEPTH.with(|cell| {
+            cell.set(cell.get() + 1);
+            cell.get()
+        });
+        if depth > super::SPLIT_OWNER_DEPTH_LIMIT {
+            SPLIT_OWNER_DEPTH.with(|cell| cell.set(0));
+            std::panic::resume_unwind(Box::new(super::ReferenceWouldOverflow));
         }
-        self.split_owner_stack.push((splits_owner, self.recursive_split_sets));
-        let found = self.check_split_owner_scanned(outrec, splits_owner);
-        self.split_owner_stack.pop();
+        let found = self.check_split_owner_at_depth(outrec, splits_owner);
+        SPLIT_OWNER_DEPTH.with(|cell| cell.set(cell.get() - 1));
         found
     }
 
-    fn check_split_owner_scanned(&mut self, outrec: u32, splits_owner: u32) -> bool {
+    fn check_split_owner_at_depth(&mut self, outrec: u32, splits_owner: u32) -> bool {
         let splits = self.outrec_list[splits_owner as usize].splits.as_ref().unwrap();
         let scan = match self.split_scans.remove(&splits_owner) {
             Some(mut scan) if scan.is_complete(splits.len()) || scan.calls < scan.rebuild_after => {
@@ -635,7 +647,6 @@ impl<'a> Clipper64<'a> {
                 continue;
             }
             self.outrec_list[split as usize].recursive_split = Some(outrec);
-            self.recursive_split_sets += 1;
 
             if self.outrec_list[split as usize].splits.is_some() && self.check_split_owner(outrec, split) {
                 return true;

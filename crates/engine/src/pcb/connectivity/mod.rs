@@ -149,8 +149,11 @@ impl ConnectivityData {
 
     pub fn build_before_ratsnest(board: &mut impl NetTarget) -> (ConnectivityData, StaleNetRefs) {
         let mut data = ConnectivityData::default();
+        crate::trace::mark("connectivity: build start");
         data.algo.build(board.board());
+        crate::trace::mark("connectivity: algo built");
         let stale = data.propagate_nets_before_ratsnest(board);
+        crate::trace::mark("connectivity: nets propagated");
         (data, stale)
     }
 

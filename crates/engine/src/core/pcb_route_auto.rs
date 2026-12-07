@@ -126,7 +126,6 @@ struct Layers {
 }
 
 struct Entry {
-    connection: usize,
     changes: Vec<BoardChange>,
     pair: bool,
 }
@@ -355,7 +354,7 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                     pair_notes.push(json!({ "pair": [net_names[connections[leg.p].net as usize], net_names[connections[leg.n].net as usize]], "skew_nm": skew_of(&changes, connections[leg.p].net, connections[leg.n].net) }));
                     done.insert(leg.p);
                     done.insert(leg.n);
-                    log.push(Entry { connection: leg.p, changes, pair: true });
+                    log.push(Entry { changes, pair: true });
                 }
                 Err(reason) => pair_notes.push(json!({ "pair": [net_names[connections[leg.p].net as usize], net_names[connections[leg.n].net as usize]], "reason": reason })),
             }
@@ -371,7 +370,7 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let routed = try_connection(&mut main, base_board, &connections[index], &layers_for[index], vias, PnsMode::Walkaround);
         spent.entry(index).or_default()[0] += pns_counters::get(Counter::CollisionPairs) - before;
         match routed {
-            Ok(changes) => log.push(Entry { connection: index, changes, pair: false }),
+            Ok(changes) => log.push(Entry { changes, pair: false }),
             Err(reason) => {
                 stages.entry(index).or_default().push(format!("walkaround: {reason}"));
                 failed.insert(index, reason);
@@ -395,7 +394,7 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             spent.entry(index).or_default()[1] += pns_counters::get(Counter::CollisionPairs) - before;
             match tried {
                 Ok(changes) => {
-                    log.push(Entry { connection: index, changes, pair: false });
+                    log.push(Entry { changes, pair: false });
                     failed.remove(&index);
                     routed += 1;
                 }

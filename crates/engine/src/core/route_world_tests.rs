@@ -1,0 +1,82 @@
+use serde_json::json;
+
+use crate::geom::V2;
+use crate::pcb::layer::{B_CU, F_CU};
+use crate::pcb::track::BoardTrack;
+use crate::router::pns_kicad_iface::{BoardChange, net_handle};
+use crate::router::pns_routing_settings::PnsMode;
+use crate::router::pns_via::ViaType;
+use crate::router::router_tool::LayerEvent;
+
+use super::pcb_tests::{board, call};
+use super::Engine;
+
+fn pad(index: usize, at: (f64, f64), layer: &str, net: usize) -> String {
+    format!(
+        "(footprint \"P\" (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-0000000003{index:02}\") (at {} {}) \
+         (pad \"1\" smd rect (at 0 0) (size 0.4 0.4) (layers \"{layer}\") (net \"N{net}\") (uuid \"dddddddd-0000-4000-8000-0000000004{index:02}\"))) ",
+        at.0, at.1
+    )
+}
+
+fn colliding_items(engine: &Engine) -> usize {
+    let mut tool = super::pcb_route::router_tool(engine.design(), None, None, None).unwrap();
+    engine
+        .design()
+        .pcb()
+        .tracks
+        .iter()
+        .filter(|item| match item {
+            BoardTrack::Track(track) => !tool.segment_free(track.start, track.end, track.layer, net_handle(track.net), track.width),
+            BoardTrack::Via(via) => !tool.via_free(via.pos, net_handle(via.net), via.width(F_CU), via.padstack.drill.size.x),
+        })
+        .count()
+}
+
+#[test]
+fn a_shove_moves_a_via_that_the_same_router_world_committed_earlier() {
+    let pads = [(10.0, 10.0, 1), (30.0, 10.0, 1), (20.3, 5.0, 2), (20.3, 15.0, 2)];
+    let text: String = pads.iter().enumerate().map(|(index, &(x, y, net))| pad(index, (x, y), "F.Cu", net)).collect();
+    let engine = board("route-shove-own-via", &text);
+    let pcb = engine.design().pcb();
+    let (one, two) = (net_handle(pcb.find_net_by_name("N1").unwrap()), net_handle(pcb.find_net_by_name("N2").unwrap()));
+    let at = |x: f64, y: f64| V2::new((x * 1e6) as i32, (y * 1e6) as i32);
+    let mut tool = super::pcb_route::router_tool(engine.design(), None, None, None).unwrap();
+    tool.use_command_settings();
+    tool.set_active_layer(F_CU);
+    tool.start(at(10.0, 10.0), one).unwrap();
+    tool.move_to(at(20.0, 10.0));
+    tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: Some(B_CU) }).unwrap();
+    tool.fix(at(20.0, 10.0));
+    tool.cancel();
+    let placed = tool.take_changes().into_iter().find_map(|change| match change {
+        BoardChange::Add { item: BoardTrack::Via(via), .. } => Some(via),
+        _ => None,
+    });
+    let placed = placed.expect("the first route leaves a via");
+
+    tool.set_mode(PnsMode::Shove);
+    tool.set_active_layer(F_CU);
+    tool.start(at(20.3, 5.0), two).unwrap();
+    tool.move_to(at(20.3, 8.0));
+    tool.route_to(at(20.3, 15.0)).unwrap();
+    let changes = tool.take_changes();
+    assert!(
+        changes.iter().any(|change| matches!(change, BoardChange::Modify(BoardTrack::Via(via)) if via.uuid == placed.uuid && via.pos != placed.pos)),
+        "the pushed via is not among the changes: {changes:?}"
+    );
+}
+
+#[test]
+fn the_autorouter_keeps_clearance_when_its_shove_pass_pushes_its_own_via() {
+    let pads = [
+        (13.0, 12.5, "F.Cu", 1), (10.5, 15.5, "F.Cu", 1), (12.0, 17.5, "F.Cu", 2), (14.5, 14.0, "B.Cu", 2),
+        (13.0, 17.0, "F.Cu", 3), (10.0, 14.5, "B.Cu", 3), (13.0, 10.5, "F.Cu", 4), (15.0, 16.0, "F.Cu", 4),
+        (13.5, 16.0, "F.Cu", 5), (17.0, 14.5, "B.Cu", 5), (10.0, 13.5, "F.Cu", 6), (10.0, 11.5, "F.Cu", 6),
+    ];
+    let text: String = pads.iter().enumerate().map(|(index, &(x, y, layer, net))| pad(index, (x, y), layer, net)).collect();
+    let mut engine = board("route-autorouter-own-via", &text);
+    let applied = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
+    assert!(applied.output[0]["failed"].as_array().unwrap().is_empty(), "{}", applied.output[0]);
+    assert_eq!(colliding_items(&engine), 0);
+}

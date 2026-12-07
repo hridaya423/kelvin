@@ -384,6 +384,8 @@ mod route_tests;
 #[cfg(test)]
 mod route_attack_tests;
 #[cfg(test)]
+mod route_world_tests;
+#[cfg(test)]
 mod sch_clipboard_tests;
 #[cfg(test)]
 mod sch_page_tests;

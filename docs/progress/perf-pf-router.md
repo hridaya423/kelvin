@@ -237,4 +237,32 @@ Reference corpus: no command of this lane opens a file under `D:/kelvin/ref` for
 2. Build the next world on a worker right after the edit. The app already does this while the routing tool is active (`tools/route/loan.rs` `keep_warm`, `Engine::warm_route_tool`), so a user who clicks more than about 0.5 s after an edit does not wait. A command that routes (`board.route`, `board.autoroute`) still pays the build.
 3. An in-place update needs the tool's `self_cell` borrow of its board replaced and an order-independent query order, which is a change inside the port.
 
-Option 1 is the next step for this item.
+**Order of 2026-12-07 (orchestrator):** keep the world in step across the router's own commits and shoves, and measure against the 0.47 s. This part does not break equality: KiCad keeps its world across commits of one session.
+
+**Why a commit still drops the world** (`KicadIface::committed`, `pns_kicad_iface/commit.rs`):
+
+1. The board has pads or vias that remove unused layers (jetson: 466). The connectivity that decides flashing was built with the world and cannot follow, so `committed` returns false after every commit.
+2. A change modifies a track or via that was on the board when the world was built (a shove pushed an existing via).
+3. A footprint moved (drag).
+
+**Design for 1 and 2:**
+
+- `BoardRules` owns a board copy already (`RefCell<Board>`); put the connectivity behind a `RefCell` too.
+- `committed` applies each change to that copy: an added track is appended; a removed one keeps its slot and leaves the connectivity; a modified one is removed from the connectivity, replaced and added again (`ConnectivityData::add`, `remove`, `update` exist).
+- The resolver's uuid map learns the appended tracks, and `flashing_parent` and `flash_layer` read the rules' copy, so a via that the router added flashes by its connections, as in a fresh world.
+- Appended tracks count as transient in the expression board (the index is past the dummy tracks), which only stops memoisation.
+- The resolver caches are cleared after the changes.
+- Footprint moves (3) keep rebuilding.
+
+**Proof:** after each commit of the attack tests' sequences, the kept world's `World::digest` and the flashing of every via and pad layer equal a fresh world's. Measure "start after a commit" on jetson with `route-bench --steps` (568 ms today).
+
+Undo, redo, deletes and moves from outside the router still drop the world (see the order argument above).
+
+## The dropped via move (found and fixed 2026-12-07)
+
+CM5 added 1 or 2 DRC clearance violations (first seen on the h2 bench, tree 2091f471c). `KicadIface::record_update` looked the pushed via up on the board that the world was built from. A via that the same world had committed earlier is not there, so the move was dropped: the board kept the via at its old position and its tracks ended at the new one. KiCad's `Commit` pushes to the board at once; the interface now remembers what it committed (`BoardChanges::written`).
+
+- Only a via keeps its board identity through a shove, so `board.autoroute` (it places vias) had the fault and `board.autoroute_selected` (it places none) did not: 3,270 random boards through it gave 0 violations.
+- Tests, both failing before the fix: `core/route_world_tests.rs` (a router-level shove of an own via; a 12-pad board on which `board.autoroute` left 2 colliding items).
+- After the fix: 70 `core::route` tests pass; 2,249 random boards give 0 violations; Mac debug census: CM5 24/25, 18 vias, DRC added `IsolatedCopper +1` only (a zone island on In3.Cu beside the PCIe vias, warning); jetson 6/8, 6 vias, DRC added nothing.
+- Open failures: CM5 `/CM5/PCIE_PI.PWR_EN`; jetson `/CSI/CAM0.CSI2_D1-`, `/Expansion connector/CAN3.DOUT`.

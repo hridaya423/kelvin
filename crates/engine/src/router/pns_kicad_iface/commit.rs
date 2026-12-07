@@ -35,6 +35,7 @@ pub struct BoardChanges {
     pending: Vec<BoardChange>,
     fp_offsets: BTreeMap<Kiid, (V2, V2)>,
     pub(super) committed: Vec<Vec<BoardChange>>,
+    written: BTreeMap<Kiid, BoardTrack>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -166,6 +167,9 @@ impl KicadIface<'_> {
     }
 
     fn board_track(&self, uuid: Kiid) -> Option<BoardTrack> {
+        if let Some(track) = self.changes.borrow().written.get(&uuid) {
+            return Some(track.clone());
+        }
         {
             let overlay = self.overlay.borrow();
             if let Some(track) = overlay.tracks.get(&uuid) {
@@ -366,6 +370,17 @@ impl KicadIface<'_> {
             }
         }
         commit.append(&mut changes.pending);
+        for change in &commit {
+            match change {
+                BoardChange::Add { item, .. } | BoardChange::Modify(item) => {
+                    changes.written.insert(track_uuid(item), item.clone());
+                }
+                BoardChange::Remove(uuid) => {
+                    changes.written.remove(uuid);
+                }
+                BoardChange::MoveFootprint { .. } => {}
+            }
+        }
         changes.committed.push(commit);
     }
 }

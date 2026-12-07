@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use kelvin_engine::core::Call;
+use kelvin_engine::core::{Call, Stamp};
 use kelvin_engine::kiid::Kiid;
 use rune::{Cursor, El, Key, TextEdit, edit_access, el, icon, row, text, text_input};
 use rune_kit::glyphs;
@@ -65,18 +65,23 @@ pub struct FindBar {
 
 struct Pending {
     signature: String,
-    board: (u64, usize, usize),
+    board: (Stamp, usize, usize),
     forward: bool,
     results: std::sync::mpsc::Receiver<Vec<Value>>,
 }
 
 struct KeptHits {
     signature: String,
-    board: (u64, usize, usize),
+    board: (Stamp, usize, usize),
     list: Rc<Vec<Value>>,
 }
 
 impl FindBar {
+    pub(in crate::shell) fn forget_results(&mut self) {
+        self.hits = None;
+        self.pending = None;
+    }
+
     pub fn text(&self) -> &str {
         &self.edit.text
     }
@@ -249,6 +254,9 @@ fn start_beside_the_frame(s: &mut State, signature: String, args: Value, forward
 }
 
 pub fn poll(s: &mut State) -> bool {
+    if s.engine.is_none() {
+        return false;
+    }
     let Some(pending) = s.find_bar.as_mut().and_then(|bar| bar.pending.as_ref()) else { return false };
     let hits = match pending.results.try_recv() {
         Ok(hits) => hits,
@@ -300,15 +308,15 @@ fn walk(s: &mut State, hits: &Rc<Vec<Value>>, signature: String, find: String, w
     }
 }
 
-fn board_state(s: &State) -> Option<(u64, usize, usize)> {
+fn board_state(s: &State) -> Option<(Stamp, usize, usize)> {
     let engine = s.engine.as_ref()?;
     let (_, board) = engine.design().board.as_ref()?;
-    Some((engine.revision(), std::sync::Arc::as_ptr(board) as usize, board.markers.len()))
+    Some((engine.stamp(), std::sync::Arc::as_ptr(board) as usize, board.markers.len()))
 }
 
 fn kept_hits(s: &State, signature: &str) -> Option<Rc<Vec<Value>>> {
     let kept = s.find_bar.as_ref()?.hits.as_ref()?;
-    (kept.signature == signature && Some(kept.board) == board_state(s)).then(|| kept.list.clone())
+    (kept.signature == signature && Some(&kept.board) == board_state(s).as_ref()).then(|| kept.list.clone())
 }
 
 fn remember(history: &mut Vec<String>, find: &str) {

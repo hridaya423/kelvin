@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use kelvin_engine::core::Call;
 use kelvin_engine::core::checks::{DrcInput, erc_input, run_erc};
+use kelvin_engine::core::Stamp;
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
@@ -160,7 +161,7 @@ pub struct Finished<T> {
 }
 
 enum Outcome {
-    Design(Finished<DrcMarkers>, Option<Board>, u64),
+    Design(Finished<DrcMarkers>, Option<Board>, Stamp),
     Electrical(Finished<ErcMarkers>, Vec<Option<ScreenMarker>>),
 }
 
@@ -408,8 +409,7 @@ impl State {
             return;
         }
         let refill = self.checks.refill_zones;
-        let revision = self.engine.as_ref().map_or(0, |engine| engine.revision());
-        let Some(Ok(mut input)) = self.engine.as_ref().map(DrcInput::new) else {
+        let Some((of, Ok(mut input))) = self.engine.as_ref().map(|engine| (engine.stamp(), DrcInput::new(engine))) else {
             self.toast("No board", "The design rules check needs a board.", false);
             return;
         };
@@ -425,7 +425,7 @@ impl State {
             let filled = if refill { input.refill_zones(&reporter) } else { None };
             let markers = input.run(options, Some(&reporter), |context, engine, violations, parity| DrcMarkers::new(context, engine, violations, parity));
             let seconds = started.elapsed().as_secs_f64();
-            Ok(Outcome::Design(Finished { markers, seconds, cancelled: reporter.is_cancelled() }, filled, revision))
+            Ok(Outcome::Design(Finished { markers, seconds, cancelled: reporter.is_cancelled() }, filled, of))
         });
         self.start_check(Checker::Design, progress, result);
     }
@@ -484,7 +484,12 @@ impl State {
         }
         self.ask_report(tx);
         self.take_saved_reports(tx);
+        let engine_away = self.away.is_some();
         let Some(running) = &mut self.checks.running else { return false };
+        if engine_away {
+            tx.wake_after(PROGRESS_REPAINT);
+            return true;
+        }
         if !running.busy {
             if self.ui.now < running.started + motion::BUSY_AFTER {
                 tx.wake_at(running.started + motion::BUSY_AFTER);
@@ -524,12 +529,12 @@ impl State {
         let Some(running) = self.checks.running.take() else { return };
         let checker = running.checker;
         let (cancelled, badges) = match result {
-            Ok(Outcome::Design(finished, filled, revision)) => {
+            Ok(Outcome::Design(finished, filled, of)) => {
                 let cancelled = finished.cancelled;
                 let finished_seconds = finished.seconds;
                 self.checks.drc = Some(finished);
                 if let Some(filled) = filled {
-                    self.keep_filled_zones(filled, revision, finished_seconds);
+                    self.keep_filled_zones(filled, &of, finished_seconds);
                 }
                 (cancelled, self.checks.badges())
             }

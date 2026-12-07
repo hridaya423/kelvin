@@ -503,7 +503,7 @@ pub static COMMANDS: &[CommandDef] = &[
         name: "zone.merge_filled",
         effects: &[],
         title: "Fill all zones",
-        description: "Internal: puts the fills that a background run made (`Engine::hand_over_filled_board`) into the board as one undo step. It does nothing without them.",
+        description: "Internal: puts the fills that a background run made (`Engine::hand_over_filled_board`) into the board as one undo step. It fails without them.",
         args: &[],
         kicad_actions: &[],
         run: zone_merge_filled,

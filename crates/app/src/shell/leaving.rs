@@ -87,6 +87,7 @@ impl State {
             return self.can_close_symbol_from_schematic(move |s| s.before_dropping_the_project(doing, save, then));
         }
         let leave = move |s: &mut State| {
+            s.forget_work_beside_the_frame();
             s.close_autosave(false);
             then(s);
         };

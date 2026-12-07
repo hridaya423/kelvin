@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use kelvin_engine::core::Stamp;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::footprint::{Footprint, Model3d};
 use kelvin_engine::pcb::model3d::cache::ModelCache;
@@ -90,9 +91,9 @@ impl State {
     pub(crate) fn start_stand_in_note(&self, id: Kiid) {
         let found = self.engine.as_ref().and_then(|engine| {
             let (path, board) = engine.design().board.as_ref()?;
-            Some((path.parent().unwrap_or(Path::new("")).to_path_buf(), board.clone(), engine.project.clone()))
+            Some((engine.stamp(), path.parent().unwrap_or(Path::new("")).to_path_buf(), board.clone(), engine.project.clone()))
         });
-        let Some((directory, board, project)) = found else { return };
+        let Some((of, directory, board, project)) = found else { return };
         let (send, result) = std::sync::mpsc::channel();
         let waker = self.waker.clone();
         kelvin_engine::threads::run_on_thread_or_here("kelvin-stand-in", move || {
@@ -101,18 +102,20 @@ impl State {
                 waker();
             }
         });
-        NOTE.with(|pending| *pending.borrow_mut() = Some((id, result)));
+        NOTE.with(|pending| *pending.borrow_mut() = Some((of, id, result)));
     }
 
     pub(crate) fn poll_stand_in_note(&mut self) -> bool {
+        let Some(now) = self.engine.as_ref().map(|engine| engine.stamp()) else { return false };
         let received = NOTE.with(|pending| {
             let mut pending = pending.borrow_mut();
-            let (id, result) = pending.as_ref()?;
+            let (of, id, result) = pending.as_ref()?;
             match result.try_recv() {
                 Ok(found) => {
+                    let asked_here = *of == now;
                     let id = *id;
                     *pending = None;
-                    Some((id, found))
+                    asked_here.then_some((id, found))
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => None,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -131,7 +134,7 @@ impl State {
 }
 
 thread_local! {
-    static NOTE: std::cell::RefCell<Option<(Kiid, std::sync::mpsc::Receiver<Option<(&'static str, bool, Option<String>)>>)>> = const { std::cell::RefCell::new(None) };
+    static NOTE: std::cell::RefCell<Option<(Stamp, Kiid, std::sync::mpsc::Receiver<Option<(&'static str, bool, Option<String>)>>)>> = const { std::cell::RefCell::new(None) };
 }
 
 fn stand_in_found(board: &kelvin_engine::pcb::board::Board, directory: &Path, project: Option<&kelvin_engine::project::Project>, id: Kiid) -> Option<(&'static str, bool, Option<String>)> {

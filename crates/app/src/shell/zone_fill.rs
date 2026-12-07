@@ -3,7 +3,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Instant;
 
 use kelvin_engine::background_jobs::BackgroundJob;
-use kelvin_engine::core::Call;
+use kelvin_engine::core::{Call, Stamp};
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::zone_fill::REFILL_PHASES;
 use kelvin_engine::progress_reporter::ProgressReporter;
@@ -15,7 +15,7 @@ pub(in crate::shell) struct Run {
     job: Arc<BackgroundJob>,
     progress: Arc<ProgressReporter>,
     result: Receiver<Option<Board>>,
-    revision: u64,
+    of: Stamp,
     started: Instant,
 }
 
@@ -33,7 +33,7 @@ impl State {
         let cancel = progress.clone();
         job.set_cancel(Arc::new(move || cancel.cancel()));
         job.report("Starting");
-        let revision = input.revision();
+        let of = input.stamp().clone();
         let (send, result) = channel();
         let reporter = progress.clone();
         let waker = self.waker.clone();
@@ -43,7 +43,7 @@ impl State {
                 waker();
             }
         });
-        self.checks.fill = Some(Run { job, progress, result, revision, started: Instant::now() });
+        self.checks.fill = Some(Run { job, progress, result, of, started: Instant::now() });
     }
 
     pub(in crate::shell) fn cancel_zone_fill(&mut self) {
@@ -52,7 +52,27 @@ impl State {
         }
     }
 
+    pub(in crate::shell) fn forget_work_beside_the_frame(&mut self) {
+        if let Some(run) = self.checks.fill.take() {
+            run.progress.cancel();
+            self.background_jobs.remove(&run.job);
+            self.toast("Fill all zones", "The project was left, so the running fill was stopped.", false);
+        }
+        if let Some(running) = self.checks.running.take() {
+            running.progress.cancel();
+        }
+        if let Some(running) = self.autoplace_run.take() {
+            running.cancel();
+        }
+        if let Some(bar) = self.find_bar.as_mut() {
+            bar.forget_results();
+        }
+    }
+
     pub(in crate::shell) fn take_zone_fill(&mut self) -> bool {
+        if self.away.is_some() {
+            return false;
+        }
         let Some(run) = &self.checks.fill else { return false };
         let filled = match run.result.try_recv() {
             Ok(filled) => filled,
@@ -62,7 +82,7 @@ impl State {
         let Some(run) = self.checks.fill.take() else { return false };
         self.background_jobs.remove(&run.job);
         match filled {
-            Some(filled) => self.keep_filled_zones(filled, run.revision, run.started.elapsed().as_secs_f64()),
+            Some(filled) => self.keep_filled_zones(filled, &run.of, run.started.elapsed().as_secs_f64()),
             None if run.progress.is_cancelled() => self.toast("Fill all zones", "Canceled. The zones keep their fills.", false),
             None => self.toast("Fill all zones", "The fill stopped before it finished.", false),
         }
@@ -75,8 +95,8 @@ impl State {
         }
     }
 
-    pub(in crate::shell) fn keep_filled_zones(&mut self, filled: Board, revision: u64, seconds: f64) {
-        let handed = self.engine.as_mut().is_some_and(|engine| engine.hand_over_filled_board(filled, revision));
+    pub(in crate::shell) fn keep_filled_zones(&mut self, filled: Board, of: &Stamp, seconds: f64) {
+        let handed = self.engine.as_mut().is_some_and(|engine| engine.hand_over_filled_board(filled, of));
         if handed {
             self.defer_refresh = true;
             self.engine_call(Call { command: "zone.merge_filled".into(), args: json!({}) });

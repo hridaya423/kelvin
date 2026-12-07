@@ -37,7 +37,8 @@ fn refilled_zones_are_kept_when_ids_repeat_in_the_board_or_in_the_teardrops_and_
         let before = filled_parts(engine.design().pcb());
         let mut input = DrcInput::new(&engine).unwrap();
         let filled = input.refill_zones(&ProgressReporter::new(0)).unwrap();
-        assert!(engine.hand_over_filled_board(filled.clone(), engine.revision()));
+        let of = engine.stamp();
+        assert!(engine.hand_over_filled_board(filled.clone(), &of));
 
         engine.apply_batch(&[call("zone.merge_filled", json!({}))]).unwrap_or_else(|error| panic!("{relative}: {error}"));
         let (zones, footprints, tracks) = filled_parts(engine.design().pcb());

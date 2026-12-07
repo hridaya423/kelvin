@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use rune::{Cursor, Drag, El, Tx, el, row, text};
 
-use kelvin_engine::core::{Applied, Author, Engine};
+use kelvin_engine::core::{Applied, Author, Engine, Stamp};
 
 use super::engine_away::{Preview, Returned};
 use super::State;
@@ -22,7 +22,7 @@ struct Entry {
 type Kept = Rc<(Vec<Entry>, usize)>;
 
 thread_local! {
-    static KEPT: RefCell<Option<((usize, u64, usize), Kept)>> = const { RefCell::new(None) };
+    static KEPT: RefCell<Option<((Stamp, usize), Kept)>> = const { RefCell::new(None) };
     static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -33,7 +33,7 @@ pub(super) fn built() -> usize {
 
 fn entries(s: &State) -> Option<Kept> {
     let engine = s.engine.as_ref()?;
-    let key = (std::ptr::from_ref(engine) as usize, engine.revision(), engine.undo_depth());
+    let key = (engine.stamp(), engine.undo_depth());
     let kept = KEPT.with(|kept| kept.borrow().as_ref().filter(|(at, _)| *at == key).map(|(_, entries)| entries.clone()));
     let kept = match kept {
         Some(kept) => kept,
@@ -50,6 +50,11 @@ fn entries(s: &State) -> Option<Kept> {
         }
     };
     (!kept.0.is_empty()).then_some(kept)
+}
+
+#[cfg(test)]
+pub(super) fn labels(s: &State) -> Vec<String> {
+    entries(s).map(|kept| kept.0.iter().map(|entry| entry.label.clone()).collect()).unwrap_or_default()
 }
 
 impl State {

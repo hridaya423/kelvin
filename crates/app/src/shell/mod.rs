@@ -1003,6 +1003,7 @@ impl State {
         kelvin_engine::trace::mark("install: start");
         self.agents_forget_project();
         self.finish_saving();
+        self.forget_work_beside_the_frame();
         self.rebuilding = None;
         self.board_waiting = None;
         self.board_view_replay = false;

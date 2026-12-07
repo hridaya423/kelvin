@@ -55,7 +55,7 @@ Mac debug build, best of runs; the harness (`--ignored`, by name) fails on every
 
 - The selection of one item (every click, every Find Next result) now costs 7.0 ms on jetson (was 65.9 ms). Timers found: `stand_in_note` built a `ModelCache` per selection (installed-library directories and the stock manifest read from disk, 35 ms cold, 6.7 ms warm): now a thread, patched into the inspector when it answers. The 25 ms of `picked` was the fallback `props::board_items` that runs while `pcb` is stale after an edit (`indexes_board` false); on a settled board `painted_board_items` takes 1.5 ms. What is left on the frame: `emphasize` 3.0 to 3.5 ms (`Sheets::emphasize` 1.9 ms touching 227 items even in the board view, `select_footprints` 0.5 ms, `pcb.emphasize` 1.0 ms: scene updates that must run on the frame thread), `props::groups` 0.7 to 1.0 ms (the property rows), `Surroundings::of_board` 0.46 ms (clones the net list). To go under 0.1 ms the scene update has to become a patch built beside the frame, and the property rows have to be built beside the frame; that is the floor of this lane.
 - Hit lists on jetson take 65 ms in the engine (`board.find` over every footprint field and text). It runs in a thread now; making it incremental is an engine task.
-- `LaterWrites::write_noting` serialises and writes the board in the save job. The save job waits for the previous history job (a `git commit` that takes seconds on jetson) before it starts the save journal: a second Ctrl+S 5 s after the first does not reach the disk until the first commit ends. This order is older than the lane (the journal needs the history lock); a journal that does not need the lock would remove the wait.
+- `LaterWrites::write_noting` serialises and writes the board in the save job. The save job waits for the previous history job (a `git commit` that takes seconds on jetson) before it starts the save journal: a second Ctrl+S 5 s after the first does not reach the disk until the first commit ends (the key itself no longer waits for it, see F2 below). This order is older than the lane (the journal needs the history lock); a journal that does not need the lock would remove the wait.
 
 ### Findings of the audit `perf/neon2/ux.md` (read in the code, then built in its order)
 
@@ -108,7 +108,34 @@ Proposals that need the orchestrator:
 
 Not changed, for another lane: panel hide buttons of `gerbview/panel.rs`, `gerbview/inspect.rs`, `drawing_sheet_editor/{tree,panel}.rs`, `vcs/panel.rs`, `viewer3d/appearance.rs` have no label.
 
+## Review round of critic `c-ux` (2026-12-07)
+
+Report `~/kelvin-build/critic/pf-ux.md`. Each fix has a test that failed before it and passes after it (Mac debug).
+
+| # | Finding | Verdict | Fix | Commit |
+| --- | --- | --- | --- | --- |
+| F1 | A running zone fill lands on the board of the next project opened (every engine starts at revision 0) | confirmed | `Engine::stamp()` is (this opened engine, revision). Zone fill, DRC refill, find hits, stand-in note and history list take a result only when the stamp matches; `hand_over_filled_board` takes the stamp. `install` and leaving a project cancel the running fill (with a toast), DRC or ERC, autoplace and the pending find. | `db054b4ba` |
+| F2 | A second Ctrl+S during a save holds the frame behind the history commit | confirmed (1.600 s behind a 1.5 s job) | the key sets "save again", says so and returns | `63cf8088f` |
+| F3 | The save that ends removes the autosave of edits made after Ctrl+S | confirmed | when an autosave tick ran since the key, the copies of documents that are modified now stay | `82a377ffb` |
+| F4 | A failed rules write drops the queued `.kicad_prl` text | confirmed | the error arm marks the queued texts unsaved again | `91ce4b377` |
+| F8 | history key by engine address | confirmed (workspace tabs swap `State`, so the address is the same for every tab) | stamp | `db054b4ba` |
+| F8 | a fill result is consumed while the engine is away | confirmed | it waits for the engine | `db054b4ba` |
+| F8 | find hits stay when a DRC changes markers and not their count | refuted: board markers change only through commits, so the stamp changes (test `every_change_of_the_board_markers_gives_a_new_stamp_also_when_their_count_stays`) | none | |
+| run 2 | background fill differs in bytes from `zone.fill` on 7 of 50 cases | not a fault of the background path: two blocking runs differ on the same boards (random ids of new items, and the write order that follows the ids). With uuid lines dropped and lines sorted, 12 blocking and 12 background runs of ZoneFill-4.0.7 and teardrop_spike (`keep_nets` both ways) give the same content; issue23535_minimal and issue25670 are equal with uuids masked. The app never sets `keep_nets`. | none | |
+| clone | a local folder ending in `.git` is cloned over ssh | Kelvin's fault, not KiCad's: KiCad clones the typed address unchanged (`kicad/tools/kicad_manager_control.cpp:414`, `common/git/libgit_backend.cpp:184`), and its dialog marks an address as SSH only for `ssh://`, `git@` or a colon before the first slash (`common/dialogs/git/dialog_git_repository.cpp:245-301`). The `.git` suffix rule of `KIGIT_COMMON::GetConnType` is not the dialog's. | `vcs::address_conn_type` ports `updateURLData` for the engine default and both app dialogs. Visible change: a Windows drive path now shows "SSH" in the dialog, as KiCad's does; the address is passed on unchanged. | `ac2bd3a6c` |
+
+Known limits kept: a killed test process leaves its scratch folders; `Loaded::read()` in `as_opened` runs on the thread that opens, which is the frame when a project is opened without a waker.
+
+Judged pictures of this round (the candidate, Mac, `--snap`, 1440x900 at scale 2), in `~/kelvin-build/tmp-pf-ux/judge/candidate/`:
+
+| File | Verdict |
+| --- | --- |
+| `zone-fill-jobs-light.png`, `zone-fill-jobs-dark.png` | The jobs list shows the name, Cancel at the right, the phase and the progress bar; the status bar mirrors the phase. Legible in both looks, nothing added to the always-visible chrome while no job runs. Accepted. |
+| `pf-ux-notices-light.png`, `pf-ux-notices-dark.png` | The quit, "fill was stopped" and "saves again" notices stack at the lower right and wrap cleanly. The "board changed" notice is the same component. Accepted. |
+
 ## Part 4: the look
+
+Status after the orchestrator's ruling of 2026-12-07: none of the token changes below is on the candidate line. The revert is `7e48761c3` on the candidate. They are one commit on the branch `t3/pf-ux-contrast` (5ca37c0ac) with the tests that depend on them (`text_and_icons_that_the_shell_draws_meet_the_contrast_floor_in_both_themes` and `the_cold_theme_tells_a_pressed_control_from_an_active_one`, both `#[ignore]`d on the candidate with the token named). The candidate keeps the luminance-test fix (a test bug), the spacing tokens and ratchet, the names and the Tab walk. The pictures under "Judged pictures" show the contrast branch; the owner chooses below.
 
 The luminance test of `theme/tests.rs` decoded gamma twice; it is fixed and the new test `text_and_icons_that_the_shell_draws_meet_the_contrast_floor_in_both_themes` (`shell/contrast_tests.rs`) walks 22 scenes in both appearances, composites every fill over its ancestors and fails on any text under 4.5:1 or icon under 3:1. The Disabled column of the control matrix (exempt by WCAG 1.4.3) and the Pressed column (transient; the Danger button's pressed label is 3.83:1, a colour of the kit) are skipped and named in the test.
 
@@ -123,16 +150,30 @@ The luminance test of `theme/tests.rs` decoded gamma twice; it is fixed and the 
 | Cold current sheet page number on the accent wash | 3.03:1 | 6.34:1 | `ink` on the current row |
 | Simulator traces on a light plot (no dark well) | 1.95 to 2.17:1 | 3.43 to 4.03:1 | `theme::plot::trace_on_light_ground`, lightness 0.76 to 0.60; the saved workbook colour stays the dark one |
 
+For the orchestrator (the approved light look changed in two places, your decision): `kit.c.text_faint` of porcelain from `#959490` (2.91:1) to `ink_muted` `#6b6964` (5.28:1), and the layer count text from `ink_muted` at alpha 0.7 (`#a8a7a4`, 2.31:1) to full `ink_muted` (5.28:1). The other rows are the cold (dark) look and the plot colours.
+
 Other Part 4 leads:
 
-- `active` equals `pressed` in cold: fixed (above).
+- `active` equals `pressed` in cold: fixed on the contrast branch only.
 - Icon strokes 1.25 and 1.5: the Kelvin icon set draws at 1.25 throughout, with two intended exceptions (`MARK` ring 1.5, bus 2.5 for weight); the kit glyphs draw at their own 1 and 1.5. No change; a test for a mix inside one set was not written because the set has none.
 - Reduced motion: Rune applies it in the runtime (`cx.is_reduced_motion`, `system_reduced_motion`); the app has two consumers of its own (`intro.rs`, `canvas/compositor.rs`) and tests for each. No gap found in the files of this lane.
 - Spacing: `theme::step` (2, 4, 6, 8, 10, 12, 14, 16, 20, 24), a per-file ratchet (`theme/grid_budget.txt`, test `spacing_literals_off_the_four_pixel_grid_only_go_down_in_each_file`) and the 87 literals of my own files converted to tokens (same values, no layout change).
 
 ### Judged pictures
 
-JUDGED
+Pairs: before (`set-baseline`, the exe of 2026-12-06 13:28 before the first edit of this lane) and after (`set-after`), 33 scenes in both looks, 1440x900 at scale 2, on the PC under `D:/kelvin/build/tmp-v02-pf-ux/` and copied to `~/kelvin-build/tmp-pf-ux/judge/before` and `.../after`; side-by-side crops `~/kelvin-build/tmp-pf-ux/judge/pair-*.png`. Judged against `docs/design-bar.md` (quiet, light first, nothing added to the always-visible chrome). Differing pixels of a frame: 477 (default light) to 50,309 (selection dark) of 5,184,000; the board and sheet canvases in the middle of 31 of 33 dark frames are identical (0 pixels); `workspace-split-dark` differs in its sheet half (17,320 px: muted text of the sheet chrome).
+
+| File | Verdict |
+| --- | --- |
+| `pair-default-light-layer-count.png` (`default-light.png`, same in 20 light scenes) | The layer counts ("13", "8", "0") darken from `#a8a7a4` to `#6b6964`; still quieter than the row names, now legible. Accepted; light-look decision listed above. |
+| `pair-control-states-dark.png` (`control-states-dark.png`) | Rest, hover, pressed, focus of all five control kinds: pressed is now one step lighter than active; no layout move; focus rings unchanged. Accepted. |
+| `pair-control-states-light.png` (`control-states-light.png`) | The switch and radio labels darken (`text_faint`); only the label row differs (547..1922 x 1034..1050). Accepted. |
+| `nets-light.png`, `search-pane-light.png`, `chooser-header-light.png`, `palette-commands-light.png`, `hierarchy-collapsed-light.png`, `workspace-split-light.png`, `schematic-tools-flyout-light.png` | Only small text boxes differ (muted counts and the sheet page number, 11x17 to 110x18 px). Accepted. |
+| `net-inspector-light.png`, `nets-filtered-light.png` | Identical to before. |
+| every `*-dark.png` (31 files) | The muted text of the panels (keycaps, tab close icon, menu hover icon) is one step lighter; canvases identical. Accepted. |
+| `schematic-light.png`, `schematic-dark.png` | The scene did not render (exit 2) in both runs, before and after; not judged. |
+| `zone-fill-jobs-*.png`, `pf-ux-notices-*.png` | see "Review round" above. |
+
 
 ## Edits outside the scope
 
@@ -143,6 +184,40 @@ JUDGED
 - `shell/workspace/shared.rs`: no file call without a second tab.
 - `simulator/plot.rs`, `view.rs`, `image.rs`: `shown_color` for the trace colour on screen and in the exported picture (not in the saved workbook).
 - `shell/hierarchy.rs`, `shell/layers_panel.rs` (one colour each).
+
+## For the owner
+
+First minute with a project (audit item, nothing built): the audit measured 34 to 52 s of steps against 5 to 8 s that the machine needs. Proposal: open on the board with the checks collapsed, no dialog before the first view, and the one next step (for example "Update board from schematic") named where the work is, not in a menu. This is a product call; it adds or moves always-visible surface.
+
+Contrast: the table of Part 4 is on `t3/pf-ux-contrast`, not on the candidate. The two light-look changes are listed there for a choice.
+
+
+Three collisions inside KiCad's own hotkey table (`shell/keymap.rs`). The port keeps them; a Kelvin preset could move one side.
+
+| Keys | First row | Second row | What the user meets |
+| --- | --- | --- | --- |
+| `F8` | `common.Checker.nextMarker` (line 734, everywhere) | `common.Control.updatePcbFromSchematic` (lines 1001 and 1029, board and sheet) | on the board and the sheet `F8` opens Update PCB from Schematic; the next marker is reached only from the checks panel |
+| `Alt+3` | `eeschema.InteractiveSelection.SelectNode` (line 1033, schematic) | `common.Control.show3DViewer` (line 1198, everywhere) | in the schematic `Alt+3` selects a node and does not open the 3D viewer |
+| `N` | `common.Control.gridNext` (line 834, everywhere) | neighbour of `M` (Move) | a slipped finger changes the grid; no collision, only a trap |
+
+## For pf-sch: two blocking saves of one state differ in the board file
+
+On `complex_hierarchy` two blocking saves of the SAME engine state, in two directories, write `.kicad_pcb` files that differ: line 22296 is `(net "Net-(Q201-E)")` in one and `(net "Net-(Q204-E)")` in the other (unordered iteration in net naming). It is not caused by the save path of this lane (both files come from `Engine::save`). The test, as it ran (add it to `crates/engine/src/core/save_board_later_tests.rs`, which has the `hierarchy` helper that opens the project and moves one symbol on each of two sheets and one footprint):
+
+```rust
+#[test]
+fn two_blocking_saves_agree() {
+    let (mut a, a_dir) = hierarchy("det-a");
+    let (mut b, b_dir) = hierarchy("det-b");
+    a.save().unwrap();
+    b.save().unwrap();
+    let (x, y) = (files(&a_dir), files(&b_dir));
+    let differing: Vec<&str> = x.iter().zip(&y).filter(|(p, q)| p.1 != q.1).map(|(p, _)| p.0.as_str()).collect();
+    assert!(differing.is_empty(), "differ {differing:?}");
+}
+```
+
+Run: `~/kelvin-build/lane-cargo pf-ux test -p kelvin-engine --lib -- two_blocking_saves_agree`. Result here: `differ ["complex_hierarchy.kicad_pcb"]`; the schematics, the project file and the local settings agree.
 
 ## For another lane
 

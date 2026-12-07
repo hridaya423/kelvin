@@ -1029,7 +1029,8 @@ fn the_shape_caches_of_a_scene_are_released_when_the_session_is_idle_and_the_nex
     let all: Vec<&str> = before.rules.iter().map(|group| group.rule).collect();
     let after = checked(&engine, area());
     assert_eq!(spots(&after, &all), spots(&before, &all));
-    let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 1_000_000 } }])).unwrap();
+    let id = engine.design().pcb().footprints[0].uuid.to_string();
+    let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": [id], "dx": 1_000_000 } }])).unwrap();
     engine.apply_batch(&moved).unwrap();
     engine.ax().prepare_check();
     assert!(engine.ax_cache.0.scenes.watching(), "the next request starts the watcher again");

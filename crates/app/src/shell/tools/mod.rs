@@ -173,6 +173,7 @@ pub struct Tools {
     via_card: Option<&'static str>,
     via_nets: Option<via_net_card::ViaNets>,
     autoroute_card: Option<autoroute_card::AutorouteCard>,
+    autoroute_job: Option<std::sync::Arc<kelvin_engine::core::job::Job>>,
     pub select: select::Select,
     router_mode: route::Mode,
     tuning: Option<Box<serde_json::Value>>,
@@ -451,6 +452,9 @@ fn on_cancel(s: &mut State) {
         Some(Active::PointEdit(_)) => point_edit::cancel(s),
         Some(Active::Probe) => probe::cancel(s),
         Some(_) => s.tools.active = None,
+        None if s.tools.autoroute_job.is_some() => {
+            route::stop_autoroute(s);
+        }
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
         None if in_group => s.leave_group(false),
@@ -1123,6 +1127,8 @@ pub fn place_tuning_patterns(s: &mut State, count: usize) {
 pub fn tune_scene(s: &mut State, state: &str) {
     meander::scene(s, state);
 }
+
+pub use autoroute_card::running as autoroute_running;
 
 #[cfg(test)]
 pub use autoroute_card::{reach as reach_failed_connection, report as autoroute_card_report, summary as autoroute_summary};

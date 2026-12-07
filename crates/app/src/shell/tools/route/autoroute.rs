@@ -1,6 +1,8 @@
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 use kelvin_engine::core::Call;
+use kelvin_engine::core::job::Job;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use serde_json::{Value, json};
@@ -8,69 +10,55 @@ use serde_json::{Value, json};
 use super::super::Active;
 use super::super::autoroute_card;
 use super::super::super::State;
+use super::super::super::engine_away::Preview;
 use super::{Route, advance};
 
-pub(super) struct AutorouteRun {
-    items: VecDeque<String>,
-    item: String,
-    anchors: VecDeque<V2>,
-    layer: String,
-    mode: &'static str,
-    routed: u64,
-    failed: Vec<Value>,
-    group_open: bool,
-}
-
 pub fn autoroute_selected(s: &mut State) {
-    if !matches!(s.ui.view, crate::shell::View::Board) || s.engine.is_none() || s.tools.active.is_some() {
+    if !matches!(s.ui.view, crate::shell::View::Board) || s.engine.is_none() || s.tools.active.is_some() || s.tools.autoroute_job.is_some() {
         return;
     }
-    let items: VecDeque<String> = s.shown_selection().iter().map(Kiid::to_string).collect();
-    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
+    let items: Vec<String> = s.shown_selection().iter().map(Kiid::to_string).collect();
     if items.is_empty() {
         return;
     }
     autoroute_card::close(s);
-    let run = AutorouteRun { items, item: String::new(), anchors: VecDeque::new(), layer, mode: s.tools.router_mode.name(), routed: 0, failed: Vec::new(), group_open: false };
-    autoroute_continue(s, run);
+    let job = Arc::new(Job::default());
+    if let Some(engine) = s.engine.as_mut() {
+        engine.set_job(Some(job.clone()));
+    }
+    s.tools.autoroute_job = Some(job);
+    s.last_output = Value::Null;
+    s.engine_send(Call { command: "board.autoroute".into(), args: json!({ "items": items }) }, Preview::None, finished);
 }
 
-pub(super) fn autoroute_continue(s: &mut State, mut run: AutorouteRun) {
-    loop {
-        let Some(at) = run.anchors.pop_front() else {
-            let Some(item) = run.items.pop_front() else { break };
-            let Some(engine) = s.engine.as_ref() else { return };
-            let answer = engine.query("board.route_selected_anchors", &json!({ "items": [item] })).unwrap_or(Value::Null);
-            run.anchors = answer["anchors"].as_array().into_iter().flatten().filter_map(|anchor| Some(V2::new(i32::try_from(anchor["at"][0].as_i64()?).ok()?, i32::try_from(anchor["at"][1].as_i64()?).ok()?))).collect();
-            run.item = item;
-            continue;
-        };
-        let call = Call { command: "board.autoroute_selected".into(), args: json!({ "items": [run.item], "at": [at.x, at.y], "layer": run.layer, "mode": run.mode }) };
-        if let Err(error) = s.engine_apply_with(call, run.group_open) {
-            s.toast("Not done", error, false);
-            return;
-        }
-        let routed_now = s.last_output["routed"].as_u64().unwrap_or(0);
-        run.routed += routed_now;
-        let failed: Vec<Value> = s.last_output["failed"].as_array().cloned().unwrap_or_default();
-        run.group_open = routed_now > 0 && failed.is_empty();
-        run.failed.extend(failed.iter().cloned());
-        s.last_output = json!({ "routed": run.routed, "failed": run.failed });
-        autoroute_card::report(s, run.routed, &run.failed);
-        if !failed.is_empty() {
-            let queue: VecDeque<V2> = failed.iter().filter_map(|entry| Some(V2::new(i32::try_from(entry["at"][0].as_i64()?).ok()?, i32::try_from(entry["at"][1].as_i64()?).ok()?))).collect();
-            s.tools.select.cancel();
-            s.set_selection(Default::default());
-            s.tools.active = Some(Active::Route(Route { queue, looping: true, original_layer: Some(s.doc.active_layer), autoroute: Some(Box::new(run)), ..Route::default() }));
-            advance(s);
-            return;
-        }
+pub fn stop(s: &mut State) -> bool {
+    let Some(job) = s.tools.autoroute_job.as_ref() else { return false };
+    job.cancel();
+    true
+}
+
+fn finished(s: &mut State) {
+    s.tools.autoroute_job = None;
+    if let Some(engine) = s.engine.as_mut() {
+        engine.set_job(None);
     }
-    let (routed, failed) = (run.routed, run.failed.len());
-    let text = match (routed, failed) {
-        (0, 0) => "Nothing to route for the selection.".to_string(),
-        (routed, 0) => format!("{routed} connections routed."),
-        (routed, failed) => format!("{routed} connections routed, {failed} finished by hand."),
+    let output = std::mem::take(&mut s.last_output);
+    let routed = output["routed"].as_u64().unwrap_or(0);
+    let failed: Vec<Value> = output["failed"].as_array().cloned().unwrap_or_default();
+    s.last_output = json!({ "routed": routed, "failed": failed });
+    autoroute_card::report(s, routed, &failed);
+    if output["cancelled"].as_bool().unwrap_or(false) {
+        s.toast("Autoroute", format!("Stopped: {routed} connections routed."), false);
+        return;
+    }
+    if !failed.is_empty() {
+        let queue: VecDeque<V2> = failed.iter().filter_map(|entry| Some(V2::new(i32::try_from(entry["at"][0].as_i64()?).ok()?, i32::try_from(entry["at"][1].as_i64()?).ok()?))).collect();
+        hand_over(s, queue);
+        return;
+    }
+    let text = match routed {
+        0 => "Nothing to route for the selection.".to_string(),
+        routed => format!("{routed} connections routed."),
     };
     s.toast("Autoroute", text, false);
 }
@@ -104,51 +92,6 @@ mod tests {
 
     fn pic_path() -> &'static str {
         crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-    }
-
-    #[test]
-    fn the_next_selected_item_is_autorouted_after_the_hand_over_of_a_failed_connection_ends() {
-        let path = std::path::Path::new(pic_path());
-        let mut s = State::blank();
-        s.install(open::open(path, s.look(), None).unwrap());
-        s.ui.view = crate::shell::View::Board;
-        let horizontal: Vec<Kiid> = {
-            let board = s.engine.as_ref().unwrap().design().pcb();
-            board
-                .tracks
-                .iter()
-                .filter_map(|t| match t {
-                    BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 3_000_000 => Some(t.uuid),
-                    _ => None,
-                })
-                .take(2)
-                .collect()
-        };
-        assert_eq!(horizontal.len(), 2, "the board has two horizontal tracks");
-        let ids: Vec<String> = horizontal.iter().map(Kiid::to_string).collect();
-        s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": ids }) }).unwrap();
-        let (first, second) = {
-            let design = s.engine.as_ref().unwrap().design();
-            let board = design.board.as_ref().map(|(_, board)| &**board).unwrap();
-            let edges = design.connectivity().unwrap().unconnected_edges();
-            let first = edges.first().expect("the deleted tracks left connections");
-            let second = edges.iter().find(|edge| edge.source != first.source && edge.source != first.target && edge.target != first.source && edge.target != first.target).expect("a second connection on other pads");
-            ((first.source_pos, board.item_uuid(first.source)), board.item_uuid(second.source))
-        };
-        let before = s.engine.as_ref().unwrap().design().pcb().tracks.len();
-        let layer = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()).unwrap();
-        let run = AutorouteRun { items: VecDeque::from([second.to_string()]), item: first.1.to_string(), anchors: VecDeque::new(), layer, mode: "walkaround", routed: 0, failed: Vec::new(), group_open: false };
-        s.tools.active = Some(Active::Route(Route { queue: VecDeque::from([first.0]), looping: true, original_layer: Some(s.doc.active_layer), autoroute: Some(Box::new(run)), ..Route::default() }));
-        advance(&mut s);
-        assert!(matches!(&s.tools.active, Some(Active::Route(route)) if route.looping && route.routing), "the hand over of the failed connection waits for the hand");
-        assert_eq!(s.engine.as_ref().unwrap().design().pcb().tracks.len(), before, "the next item is not routed before the hand over ends");
-        super::super::cancel_current_item(&mut s);
-        assert!(s.tools.active.is_none(), "the run is over when the last item is done");
-        let after = s.engine.as_ref().unwrap().design().pcb().tracks.len();
-        let routed = s.last_output["routed"].as_u64().unwrap();
-        let failed = s.last_output["failed"].as_array().unwrap().len();
-        assert!(routed + failed as u64 >= 1, "the next item was tried: {}", s.last_output);
-        assert_eq!(routed > 0, after > before, "{}", s.last_output);
     }
 
     #[test]
@@ -190,15 +133,12 @@ mod tests {
     }
 
     #[test]
-    fn escape_in_the_hand_over_ends_the_whole_run() {
-        let path = std::path::Path::new(pic_path());
+    fn stop_cancels_the_job_of_a_running_autoroute_and_does_nothing_without_one() {
         let mut s = State::blank();
-        s.install(open::open(path, s.look(), None).unwrap());
-        s.ui.view = crate::shell::View::Board;
-        let layer = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()).unwrap();
-        let run = AutorouteRun { items: VecDeque::from(["aaaaaaaa-0000-4000-8000-000000000001".to_string()]), item: String::new(), anchors: VecDeque::new(), layer, mode: "walkaround", routed: 0, failed: Vec::new(), group_open: false };
-        s.tools.active = Some(Active::Route(Route { queue: VecDeque::from([V2::new(0, 0)]), looping: true, autoroute: Some(Box::new(run)), ..Route::default() }));
-        super::super::cancel(&mut s);
-        assert!(s.tools.active.is_none());
+        assert!(!stop(&mut s));
+        let job = Arc::new(Job::default());
+        s.tools.autoroute_job = Some(job.clone());
+        assert!(stop(&mut s));
+        assert!(job.cancelled());
     }
 }

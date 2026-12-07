@@ -118,15 +118,15 @@ pub fn disclosure(s: &State, key: &str, title: &str, count: Option<usize>, open:
     row().key(key.to_owned())
         .h(space::ROW_H)
         .pl(8.0)
-        .pr(8.0)
+        .pr(0.0)
         .gap(8.0)
         .items_center()
         .cursor(Cursor::Pointer)
         .on_press(toggle)
         .child(text(title.to_owned()).font(ty::LABEL).color(c.ink_muted))
-        .children(count.map(|n| text(n.to_string()).font(ty::FIGURE).color(c.ink_muted.alpha(0.7))))
         .child(spacer())
-        .child(icon(&glyphs::CHEVRON_DOWN, 16.0).color(c.ink_muted).rotate(if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).rotate_motion(motion::FAST))
+        .children(count.map(|n| text(n.to_string()).font(ty::FIGURE).color(c.ink_muted)))
+        .child(el().size(28.0, 24.0).center().child(icon(&glyphs::CHEVRON_DOWN, 16.0).color(c.ink_muted).rotate(if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).rotate_motion(motion::FAST)))
 }
 
 fn choice(s: &State, key: &str, labels: [(&'static str, &'static str); 3], chosen: usize, pick: fn(&mut State, usize)) -> El {

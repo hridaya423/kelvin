@@ -155,3 +155,27 @@ Tests: `a_visibility_predicate_hides_a_look_until_its_layers_are_seen_and_a_forc
 ## Gates on `t3/p014-render-items`
 
 `cargo check --workspace --all-targets` rc 0; `cargo xtask comments` 0 forbidden in 0 files; render lib suite 136 passed, 4 ignored on Metal. Not run: the new tests on Intel and RTX.
+
+## Merge gates of `t3/p014-render-items` (head measured: `f94bdf2b3`, which is `dd47f3add` plus the merge of `v02` `0c935d397`; docs only)
+
+Binaries built on drive C of the PC (`target-v02-p014`, perf profile) before the orchestrator moved the lane to drive D; every number below comes from those builds, base = `v02` `0c935d397` built in the same target directory.
+
+(a) The four new tests on the PC: Intel UHD 770 4 passed, RTX 4070 Ti 4 passed (`cargo test -p kelvin-render --lib`, debug).
+
+(b) Six-image pixel gate (`--scene board` and `board-dark`, jetson, video, pic_programmer, 1440x900 at scale 2, release binary of the app, everything at its default): 0 of 5,184,000 differing pixels in all 6 images on Intel and in all 6 on RTX (12 comparisons).
+
+(c) Strips against base on jetson, 2880x1744 (`attack_cpu`, best of 5 per frame, medians in ms; Intel CPU/GPU base to items):
+
+| strip | Intel CPU | Intel GPU |
+|---|---|---|
+| zoom | 1.263 to 1.383 | 89.5 to 90.5 |
+| full redraw 1x | 0.777 to 0.658 | 75.9 to 75.5 |
+| full redraw 1.5x | 0.837 to 0.729 | 99.3 to 98.0 |
+| full redraw 2x | 1.370 to 1.003 | 100.8 to 98.1 |
+| pan | 1.581 to 1.599 | 8.54 to 8.44 |
+| drag | 0.650 to 0.606 | 84.9 to 83.6 |
+| hover | 0.294 to 0.191 | 2.91 to 2.12 |
+
+On RTX the first run showed items slower on six strips (hover CPU 0.086 to 0.197, full redraw 2x GPU 3.9 to 6.1). I ran base and items interleaved, three rounds of 7 repeats each; the medians of the three rounds (base / items, ms): GPU equal on every strip (zoom 2.89/2.91, redraw 1x 2.47/2.47, 1.5x 3.52/3.53, 2x 3.89/3.91, pan 0.835/0.849, drag 4.01/4.01, hover 0.098/0.077), one stray 20.5 ms GPU sample in items round 3 at 1.5x (not repeated in the other two rounds). CPU: zoom 1.227/1.248, redraw 1x 0.683/0.725, 1.5x 0.719/0.731, 2x 1.335/1.528, pan 1.577/1.649, drag 0.593/0.689, hover 0.165/0.170. The first RTX run was noise from the loaded PC. The CPU of the drag strip is 0.06 to 0.1 ms above base in all three rounds (0.564 to 0.606 base, 0.621 to 0.702 items) and the CPU of the 2x redraw 0.1 to 0.2 ms above: small, repeatable, and not explained yet; the GPU side is equal.
+
+(d) The half-resolution overview. The caller is `Renderer::keep_overview`, called by `render_layers` after every frame that ends in a whole board (a full redraw, a settled in-place edit, a compose from kept coverage). It keeps a whole-board snapshot of the last settled view; `composite` draws it under the board while a gesture shows the board warped to the camera of the moment (`self.camera != board.camera`): the pixels outside the board texture's reach, when the user zooms out or pans away from the settled view, show that snapshot instead of the background. The user sees that margin made from a snapshot with half the pixels along each axis (bilinear 2x2 average of the board) where it was a 1:1 copy: during a zoom out or a pan that leaves the settled view, for as long as the exact redraw takes to arrive. No settled frame uses the overview, and the pixel gate above (b) is the proof for the default frames: 0 of 5,184,000 in 12 images. The transient frames of a gesture are not covered by a pixel gate; they change (blurrier margin). It saves 15.1 MB at 2880x1744 (20.1 to 5.0 MB). If the transient change is not wanted, the cut can go back out without touching the other three items.

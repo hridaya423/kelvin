@@ -508,3 +508,29 @@ Open questions for pf-drc (no answer needed before my code starts): does the sce
 - The one stall is the courtyard session built on the UI thread when nothing warmed it: a keyboard move with the pointer at rest. With the warm-up it is 11 ms.
 - **Structure 2 (item index): neither the carry nor the overlay is built.** The 24 ms rebuild runs on its own thread and no frame around a placement waits for it (12 to 17 ms max, the same as other work in those frames). Not measured: a routing session that appends a track per segment.
 - Seen on the way, not memory, not attributed: after a placement the ratsnest lines still point at the footprint's old position at 0.25 s and 0.5 s and have caught up at 1 s (frames of the script above, jetson, headless). My merged commits touch no ratsnest or connectivity line in `shell/pcb.rs` or `canvas/compositor.rs`; I did not compare with a build from before them.
+
+### The Mac's 6,290 pick hits: the Lato font (proven 2026-12-07 morning)
+- jetson has 72 texts in the outline font Lato; pic_programmer and video have none. The PC has Lato installed, the Mac does not.
+- One Mac test process, same code, jetson: without Lato (`Font 'Lato' not found; substituting 'Verdana Regular'`) 6,290 hits, `0x664e124f4f73f289`; after loading the PC's ten Lato files, **6,289 hits, `0xc4e408dd49b51a5d`, the PC golden**. 13 of 7,120 lines differ between the two. One of them (line 2217, point 248.938995, 101.457527 mm, accuracy 100000) is a hit only without Lato: the text `USB-C 2 (J3)` on User.Eco1, whose box in the substitute font reaches the point.
+- It is KiCad's behaviour (a missing font is substituted), so the old goldens were a property of the machine.
+- Does Kelvin find Lato on a Mac that has it: yes. With the files in `$HOME/Library/Fonts` (a temporary HOME) and no explicit load, `find_font_report("Lato")` reports no substitution. It reads the font folders through `fontdb`, not CoreText: `/Library/Fonts`, `/System/Library/Fonts`, the font assets under `/System/Library/AssetsV2`, `/Network/Library/Fonts`, `~/Library/Fonts`. A font that only a font manager activates from another folder would not be found (not tested).
+- The pin test now strips every `(face "...")` from its copy of the board, so it does not depend on installed fonts, and its name says so.
+
+### The move tool and the courtyard session (`2afa2b4c9`, 2026-12-07)
+The 52 to 63 ms first frame of a keyboard move was the courtyard session built on the UI thread after the 10 s idle drop (3 s after a placement: 13 to 17 ms; 15 s after: 52 to 89 ms; before the fix, Mac, `first_drag.py`). The move and router-drag tools ask for the shading without waiting; a cold session builds on the courtyard thread and the shading follows. A placement is judged by nothing in KiCad or here, so a release before the build lands places the part as a warm move does (test).
+
+Tests: engine `courtyard_build_tests` (open, edit, undo, idle drop: no build on the caller, then equal to a warm session) with 26 courtyard engine tests passed; the ignored jetson drag comparison passed; app `courtyard_tests`, `inline_drag_tests`, `smart_guides`, `pick_pin_tests` 20 passed; the ignored jetson budget test passed once the board lookups are built:
+
+| jetson, Mac, perf profile, load 14 to 20 | key frame ms | first move frame ms | shading equals a warm session |
+|---|---|---|---|
+| project just opened | 5.0 | 7.0 | yes |
+| after a placement | 5.4 | 7.1 | yes |
+| after an undo | 4.9 | 13.8 | yes |
+| after 12 s idle | 5.7 | 6.7 | yes |
+
+`first_drag.py` after the fix, three runs, load 7 to 9, first frame ms: after open 1.0 / 1.0 / 1.3; key 3 s after a placement 10.6 / 10.8 / 10.8; key 15 s after 11.1 / 12.4 / 12.8; pointer moved first 12.6 / 11.2 / 13.0.
+
+### A move within milliseconds of an edit: the board lookups are not the wait
+- At open the lookups (item table, snap index) are unreachable by a user: done at 745 / 728 / 783 ms after start, first full frame at 845 / 817 / 855 ms (`KELVIN_OPEN_TRACE=1`, three runs).
+- After an edit they take 100 to 300 ms on jetson (item table 25 to 80, snap index 75 to 170), so a key can come before them.
+- With `m` 20 ms after the placing click one frame takes **126 to 186 ms** (load 7 to 9; up to 616 ms at load 26 to 40). Temporary marks (removed) show what it waits for: `on_key` calls `finish_board_rebuild()` (since `532c37b6c`), which waits for the board scene rebuild after the edit. Marked runs at load 26 to 40: that wait 492 / 328 / 563 ms; the lookups wait after it 43 / 0.6 / 0.2 ms. In a fourth run at load 18 the rebuild was done 172 ms and the snap index 209 ms after the edit. So faster lookups alone cannot bring this frame under 16 ms. The rebuild is the scene patch and `scene.build_hit_index()` (`shell/pcb.rs`, `Pcb::built`); the pick tables are built on their own thread. **Not changed: reported to the orchestrator.**

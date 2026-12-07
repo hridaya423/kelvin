@@ -69,7 +69,9 @@ fn report_disallow(run: &mut DrcRun, item: ItemId, constraint: &Constraint, is_t
 }
 
 fn check_item(run: &mut DrcRun, anti_track_keepouts: &DrcRtree, item: ItemId) {
+    let _item = super::phase::accrue("disallow item");
     if !run.is_error_limit_exceeded(DrcCode::TextOnEdgecuts) {
+        let _edge = super::phase::accrue("disallow text on edge");
         check_text_on_edge_cuts(run, item);
     }
     if run.is_error_limit_exceeded(DrcCode::AllowedItems) || is_keepout_zone(run.board.board, item) {
@@ -90,10 +92,13 @@ fn check_item(run: &mut DrcRun, anti_track_keepouts: &DrcRtree, item: ItemId) {
             check_anti_track_keepout(run, item, keepout);
         }
     }
+    let rules = super::phase::accrue("disallow eval");
     let constraint = run.engine.eval_rules(run.board, DrcConstraintType::Disallow, Some(item), None, UNDEFINED_LAYER);
+    drop(rules);
     if constraint.disallow_flags != 0 && constraint.severity(run.engine) != Severity::Ignore {
         report_disallow(run, item, &constraint, is_track_or_arc);
     }
+    let _hole = super::phase::accrue("disallow hole");
     if has_hole(run, item) {
         let constraint = run.engine.eval_hole_proxy_rules(run.board, DrcConstraintType::Disallow, item, UNDEFINED_LAYER);
         if constraint.disallow_flags != 0 && constraint.severity(run.engine) != Severity::Ignore {

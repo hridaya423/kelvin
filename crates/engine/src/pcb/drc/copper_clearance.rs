@@ -25,7 +25,7 @@ use super::engine::Constraint;
 use super::eval::is_net_tie_exclusion;
 use super::geometry::flash_layer;
 use super::item_props::{self, is_connected, is_on_copper_layer, is_teardrop_area, map_pad_numbers_to_net_tie_groups, pad_of, zone_of};
-use super::phase::phase;
+use super::phase::{self, phase};
 use super::provider::DrcRun;
 use super::rtree::effective_parent_shape;
 
@@ -315,7 +315,9 @@ impl Clearance<'_, '_> {
         if !test_clearance && !test_holes {
             return;
         }
+        let treeing = phase::accrue("zone tree");
         let Some(zone_tree) = self.run.caches.copper_zone_tree(board, zone_item) else { return };
+        drop(treeing);
         let mut constraint = Constraint::new(DrcConstraintType::Null);
         let mut clearance = -1;
         if let Some((_, pad)) = pad_of(pcb, item) {
@@ -326,9 +328,11 @@ impl Clearance<'_, '_> {
             }
         }
         if test_clearance {
+            let _eval = phase::accrue("zone eval");
             constraint = self.eval(DrcConstraintType::Clearance, item, zone_item, layer);
             clearance = constraint.value.min();
         }
+        let _query = phase::accrue("zone query");
         if !self.ignored(&constraint) && clearance > 0 {
             let item_shape = effective_parent_shape(board, item, layer);
             if let Some((actual, pos)) = zone_tree.query_colliding_actual(&item_bbox, item_shape.as_ref(), layer, self.sub_e(clearance)) {
@@ -864,11 +868,15 @@ fn test_track_clearances(run: &mut DrcRun, epsilon: i32) {
                 }
                 true
             };
-            tree.query_colliding(board, track, layer, layer, Some(&mut filter), Some(&mut visitor), max_clearance);
+            {
+                let _tree = phase::accrue("track vs tree");
+                tree.query_colliding(board, track, layer, layer, Some(&mut filter), Some(&mut visitor), max_clearance);
+            }
             if needs_ordered_run {
                 test.run.require_ordered_run();
                 return;
             }
+            let _zones = phase::accrue("track vs zones");
             for zone in caches.copper_zones_within(track_bbox) {
                 test.test_item_against_zone(track, zone, layer);
             }
@@ -904,7 +912,11 @@ fn test_pad_clearances(run: &mut DrcRun, epsilon: i32) {
                     test.test_pad_against_item(pad, &pad_shape, layer, other);
                     true
                 };
-                tree.query_colliding(board, pad, layer, layer, Some(&mut filter), Some(&mut visitor), max_clearance);
+                {
+                    let _tree = phase::accrue("pad vs tree");
+                    tree.query_colliding(board, pad, layer, layer, Some(&mut filter), Some(&mut visitor), max_clearance);
+                }
+                let _zones = phase::accrue("pad vs zones");
                 for zone in caches.copper_zones_within(pad_bbox) {
                     test.test_item_against_zone(pad, zone, layer);
                 }

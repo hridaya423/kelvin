@@ -95,6 +95,7 @@ pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, opti
     } else {
         run.for_each_unit(&providers, run_provider);
     }
+    super::phase::report_accrued();
     run.violations
 }
 

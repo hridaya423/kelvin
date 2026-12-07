@@ -490,6 +490,7 @@ pub fn run(run: &mut DrcRun) -> bool {
 }
 
 fn test_item(test: &mut EdgeClearance, item: ItemId, done: usize, count: usize, outline: &ShapePolySet) {
+    let _item = super::phase::accrue("edge item");
     let board = test.run.board;
     let pcb = board.board;
     let test_copper = !test.run.is_error_limit_exceeded(DrcCode::EdgeClearance);

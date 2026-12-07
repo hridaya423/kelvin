@@ -49,7 +49,28 @@ Measured on jetson (25,386 tracks), after the changes of this lane, best of the 
 | Fill all zones, frames while the engine merges | | 1.0 ms worst | merge itself 8.9 s debug, engine away as for any command |
 | Fill all zones, the frame that applies the merge | | 9.4 ms | zone refresh of the diff, not mine |
 
-Mac debug build, best of runs; the harness (`--ignored`, by name) fails on every row over 0.1 ms, so it still fails: selection 7.0 ms, focus 0.58 ms, find result frames 6.6 to 7.2 ms, the first Ctrl+S 3.0 ms (cold), history bar 0.65 ms, zone merge frames. The PC numbers are 2 to 5 times higher under load.
+Mac debug build, best of runs; the harness (`--ignored`, by name) fails on every row over 0.1 ms, so it still fails: selection 7.0 ms, focus 0.58 ms, find result frames 6.6 to 7.2 ms, the first Ctrl+S 3.0 ms (cold), history bar 0.65 ms, zone merge frames. 
+PC, perf profile (`--profile perf`), head `c2c85cddb`, 2026-12-07 17:12 to 17:48, machine loaded by other lanes. Best of five where the action repeats. These replace the Mac debug column for comparison with other lanes.
+
+| Action (jetson) | PC perf | Under 0.1 ms |
+| --- | --- | --- |
+| select one footprint | 1.319 ms | no |
+| focus on it | 0.074 ms | yes |
+| Find: open the bar | 0.021 ms | yes |
+| first Find Next (the search starts) | 1.759 ms (one sample) | no |
+| the frame that takes the result | 1.437 ms (one sample) | no |
+| Find Next again / Find Previous | 0.877 / 1.436 ms | no |
+| Ctrl+S after one move, the first | 1.357 ms (one sample) | no |
+| Ctrl+S | 0.049 ms | yes |
+| the frame that takes the finished write | 0.035 ms (first 0.398) | yes |
+| autosave: first frame after an edit / when due | 0.020 / 0.052 ms | yes |
+| schematic hover: first move after an edit / later | 0.186 / 0.000 ms | first no |
+| Fill all zones: the key | 0.103 ms (one sample) | no, by 0.003 ms |
+| the frame that takes the fills (fill 6.9 s) | 0.174 ms | no |
+| frames while the engine merges (merge 2.6 s), worst | 3.182 ms | no |
+| the frame that applies the merge | 2.284 ms | no |
+| history bar, first build / scrub one entry | 0.391 / 0.072 ms | bar no |
+| start loading the footprint libraries | 0.004 ms | yes |
 
 ### What sets the floor, and what is not mine
 

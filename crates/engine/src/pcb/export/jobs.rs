@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::geom::V2;
+use crate::pcb::board_cache::{parse_cached, Reader};
 use crate::threads::DropLater;
 use crate::jobs::{
     DrillFormat, DrillMapFormat, DrillOrigin, DrillUnits, Export3dFormat, ExportPcbDrill, ExportPcbGencad, ExportPcbIpc2581, ExportPcbIpcd356, ExportPcbOdb, ExportPcbPos,
@@ -66,10 +67,12 @@ pub(crate) fn fill_all_zones(board: &mut Board, path: &Path, reporter: &mut Repo
 pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
     let file = Path::new(path);
     crate::jobs::project_files::load_project(path);
-    let loaded = fs::read(file)
-        .map_err(|_| format!("Unable to open {path} for reading."))
-        .and_then(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
-        .and_then(|text| crate::pcb::parse_board(&text).map_err(|error| error.to_string()));
+    let loaded = parse_cached(file, Reader::Strict, || {
+        fs::read(file)
+            .map_err(|_| format!("Unable to open {path} for reading."))
+            .and_then(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
+            .and_then(|text| crate::pcb::parse_board(&text).map_err(|error| error.to_string()))
+    });
     match loaded {
         Ok(mut board) => {
             crate::pcb::text_vars::set_project(&mut board, file);

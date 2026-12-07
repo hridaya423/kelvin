@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::jobs::{Job, PcbDrc, RcFormat, RcUnits};
 use crate::kiid::Kiid;
+use crate::pcb::board_cache::{parse_cached, Reader};
 use crate::libeval::units::EdaUnits;
 use crate::project::drawing_sheet::DrawingSheet;
 use crate::project::embedded_sheet::embedded_sheet_path;
@@ -90,9 +91,11 @@ fn board_load_error(error: &PcbError, source: &str, text: &str) -> String {
 }
 
 fn read_board(path: &Path) -> Result<Board, String> {
-    let bytes = fs::read(path).map_err(|_| format!("Unable to open {} for reading.", path.display()))?;
-    let text = String::from_utf8_lossy(&bytes);
-    super::super::parse_board(&text).map_err(|error| board_load_error(&error, &path.to_string_lossy(), &text))
+    parse_cached(path, Reader::Lossy, || {
+        let bytes = fs::read(path).map_err(|_| format!("Unable to open {} for reading.", path.display()))?;
+        let text = String::from_utf8_lossy(&bytes);
+        super::super::parse_board(&text).map_err(|error| board_load_error(&error, &path.to_string_lossy(), &text))
+    })
 }
 
 fn schematic_load_error(error: &LoadError) -> String {

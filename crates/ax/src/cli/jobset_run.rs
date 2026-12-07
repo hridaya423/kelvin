@@ -47,6 +47,7 @@ pub struct DestinationRunLog {
 }
 
 struct Runner<'a> {
+    board_cache: &'a kelvin_engine::pcb::board_cache::BoardCacheScope,
     log: Vec<DestinationRunLog>,
     project: PathBuf,
     variables: BTreeMap<String, String>,
@@ -71,7 +72,8 @@ pub fn run(job: &JobsetRun, out: &mut Outcome) -> i32 {
     }
     let jobset = fs::read_to_string(&job.jobset_file).ok().and_then(|text| Jobset::parse(&text).ok()).unwrap_or_else(|| Jobset::new(Vec::new(), Vec::new()));
     let variables = project_path_variables(&project, &Default::default());
-    let mut runner = Runner { log: Vec::new(), project, variables, bail: job.stop_on_error, out, schematic_plots: Vec::new() };
+    let board_cache = kelvin_engine::pcb::board_cache::BoardCacheScope::open();
+    let mut runner = Runner { board_cache: &board_cache, log: Vec::new(), project, variables, bail: job.stop_on_error, out, schematic_plots: Vec::new() };
     let mut code = EXIT_OK;
     if job.output_key.is_empty() {
         let mut success = true;
@@ -178,13 +180,20 @@ impl Runner<'_> {
             base.path_variables = self.variables.clone();
         }
         match &mut job {
-            Job::SpecialExecute(special) => self.special_execute(entry, special),
+            Job::SpecialExecute(special) => {
+                self.board_cache.forget_all();
+                let result = self.special_execute(entry, special);
+                self.board_cache.forget_all();
+                result
+            }
             Job::SpecialCopyFiles(special) => {
+                self.board_cache.forget_all();
                 let mut written = Vec::new();
                 let result = self.special_copy_files(special, &mut written);
                 if !special.overwrite_dest {
                     paths_with_overwrite_disallowed.extend(written);
                 }
+                self.board_cache.forget_all();
                 result
             }
             Job::Unknown(_) | Job::JobsetRun(_) => {
@@ -203,7 +212,15 @@ impl Runner<'_> {
             }
             other => {
                 fill_input_file(other, &self.project);
-                run_job(other, self.out)
+                let rewrites_boards = matches!(other, Job::PcbUpgrade(_) | Job::PcbImport(_) | Job::FpUpgrade(_) | Job::SymUpgrade(_) | Job::SchUpgrade(_));
+                if rewrites_boards {
+                    self.board_cache.forget_all();
+                }
+                let code = run_job(other, self.out);
+                if rewrites_boards {
+                    self.board_cache.forget_all();
+                }
+                code
             }
         }
     }

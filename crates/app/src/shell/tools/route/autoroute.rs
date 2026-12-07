@@ -212,6 +212,7 @@ mod tests {
         let mut tracks = 0;
         rt.update(|s: &mut State, _| {
             s.first_frame = true;
+            s.waker = Some(Arc::new(|| {}));
             let ids: Vec<String> = s.engine.as_ref().unwrap().design().pcb().tracks.iter().map(|track| track.uuid().to_string()).collect();
             s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": ids }) }).unwrap();
             let footprints = s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.uuid).collect();

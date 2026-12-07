@@ -4,6 +4,60 @@ The user's words: "even the auto router. i want that to feel 10x faster and 10x 
 
 Three stages, each committed and written up before the next: (1) the benchmark, (2) speed of both layers with results unchanged, (3) autorouter quality.
 
+## Handoff to the autorouter agent (2026-12-07, written at the end of this lane)
+
+The autorouter's algorithm is yours from this head (the user's order of 2026-12-07 22:05, passed on by the orchestrator). This lane made no further algorithm change after it. Everything below this section is the lane's log, oldest first; where it disagrees with this section, this section is newer.
+
+### Where the code is
+
+- `board.autoroute`: `crates/engine/src/core/pcb_route_auto.rs` (`Plan::read`, `route`, `try_connection`, `hop_variants`, `Worlds`), pairs in `pcb_route_pairs.rs` (opt-in `pairs`, unsolved), the background form in `pcb_route_auto_job.rs`.
+- `board.autoroute_selected` (KiCad's Attempt Finish Selected): `pcb_autoroute.rs`, unchanged in behaviour.
+- App: `crates/app/src/shell/tools/route/autoroute.rs` runs `AutorouteInput::run` on its own thread and merges with `board.merge_autorouted` while the engine stamp holds.
+- Router port: `crates/engine/src/router/`. It is an exact port; do not change its behaviour for the autorouter (`docs/deviations.md`, rule 37).
+- Pair design note, not built: `docs/progress/perf-pf-router-pairs-design.md`.
+
+### Bench and census
+
+- `xtask route-bench --set small|medium|jetson|pairs [--nets N] --router auto|today [--explain] [--no-drc] [--steps] [--out FILE]`. The numbers here use `--nets 12` for medium and `--nets 8` for jetson. `today` is one `board.autoroute_selected` per connection, which is what v02's Autoroute button does. One JSON line per board: `seconds_total`, `connections`, `connections_left`, `vias`, `designer_vias`, `drc.added`, `counts` (collision pairs and nanoseconds by phase: `walkaround`, `shove`, `optimizer`; the phases nest), `failed`.
+- `--explain` adds the failure census: for each failure the stage that gave up, the collision pairs of each pass, and whether each end pad can be left and has via sites. It builds a second world and probes, so never time a run with it.
+- Run on the PC with the `perf` profile: `cargo build --profile perf -p xtask`, copy the exe aside, export `KELVIN_REF`, `KELVIN_ORACLE`, `KICAD_CLI`, `KELVIN_KICAD_CONFIG`, `KELVIN_OFFLINE=1` for the run only (not for cargo). Baseline harness from before this lane's router changes: `C:/kelvin-build/tmp-pf-router/xtask-baseline.exe`.
+- Collision pairs are deterministic and equal on the Mac debug build and the PC, so a change can be screened on the Mac with a focused engine test; seconds only mean something on the PC.
+- Gates: `xtask pns-regressions` and `pns-regressions kicad7` (identical to `gate-base-*.txt`; kicad7 fails 2 of 4 before and after), `xtask route-oracle 1 1` (identical to `h1-base-route-oracle_1_1.txt` except times), `core::route` and `router::` tests, `core/route_attack_tests.rs` (a kept world against a fresh one), `core/route_world_tests.rs` (DRC-visible faults of a kept world).
+
+### Where the work goes (head with the via fix)
+
+| collision pairs | CM5 (24 of 25) | jetson (6 of 8) |
+| --- | ---: | ---: |
+| all | 7.47 M | 7.48 M |
+| walkaround attempts that succeed | 2.19 M | 2.14 M |
+| walkaround attempts that fail | 4.25 M | 1.46 M |
+| shove retry that succeeds | 0.41 M | 0 |
+| shove retry that fails | 0.06 M | 3.20 M |
+| search for via sites | 0.53 M | 0.56 M |
+| of all: inside the optimizer | 4.26 M | 3.91 M |
+
+- Open failures: CM5 `/CM5/PCIE_PI.PWR_EN`; jetson `/CSI/CAM0.CSI2_D1-` (no via site near the far end) and `/Expansion connector/CAN3.DOUT` (one site).
+- One variant can cost far more than the budget, which is only checked between variants: jetson's `CAN3.DOUT` spends 2.46 M pairs in one shove variant.
+- On CM5 the first middle layer tried (`In3.Cu`, the least used) often fails where the next succeeds (one net: 1.42 M pairs, then success at 0.29 M).
+
+### Refuted, with numbers (do not repeat)
+
+Base: CM5 24/25 at 7.47 M pairs, jetson 6/8 at 7.48 M.
+
+| idea | CM5 | jetson |
+| --- | --- | --- |
+| optimizer effort Low | 24/25, 7.30 M | 6/8, 6.99 M |
+| shove time limit 100 ms | 24/25, 7.32 M | 6/8, 6.90 M |
+| shove iteration limit 60 | 24/25, 7.36 M | 6/8, 6.96 M |
+| walkaround iteration limit 15 | 23/25, 8.08 M | 5/8, 11.04 M |
+| budget of 300 k pairs for the shove pass, between variants | 24/25, 7.47 M | 6/8, 7.46 M |
+| shove retry tries almost nothing (first variant only, none where the ends share no layer) | 23/25, 7.07 M (loses `PCIE_PI.TX_N`) | 6/8, 4.29 M (saves 3.2 M) |
+| middle layers ordered by past failures | identical | identical |
+
+Started and stopped without a result: skipping only the single-via shove variants (jetson's wasted shove is all single-via; CM5's successful one has two vias), and reversing the middle layer order.
+
+Also refuted earlier (log below): rip-up and reroute (0 accepted on every board, removed `db2530bc6`); board clones, `World::branch` copies and `query_joints` as costs.
+
 ## What the code does today
 
 ### The interactive router (KiCad's PNS, exact port)

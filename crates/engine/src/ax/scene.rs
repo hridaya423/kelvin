@@ -285,7 +285,9 @@ impl Scene {
             let propagated = expr.board;
             let clearing = phase("plan: clearances");
             let whole = max_clearances(checker, expr);
+            let reaching = phase("plan: board reach");
             let margin = reach_needed(checker, expr, whole.clearance).max(board_reach(propagated));
+            drop(reaching);
             drop(clearing);
             let naming = phase("plan: named");
             let named = reach.named(propagated);

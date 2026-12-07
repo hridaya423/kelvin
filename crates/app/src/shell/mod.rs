@@ -353,6 +353,8 @@ mod sheet_sync;
 mod sheet_sync_tests;
 #[cfg(test)]
 mod zone_fill_tests;
+#[cfg(test)]
+mod save_beside_tests;
 mod sheet_strip;
 pub(crate) mod view_strip;
 pub(crate) mod confirm;

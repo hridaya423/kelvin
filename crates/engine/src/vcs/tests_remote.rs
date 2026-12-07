@@ -2,6 +2,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::tests::{Temp, git_in, repository, tracked, write};
+use super::remote::conn_type_where;
 use super::*;
 
 const LIMIT: Duration = Duration::from_secs(300);
@@ -54,10 +55,6 @@ fn connection_types_and_remote_addresses_follow_kicad() {
         ("git@example.com:a/b", ConnType::Ssh),
         ("example.com:a/b.git", ConnType::Ssh),
         ("ada@example.com:a/b", ConnType::Ssh),
-        ("D:/remotes/board", ConnType::Local),
-        (r"D:\remotes\board", ConnType::Local),
-        (r"d:\board.git", ConnType::Local),
-        ("d:board", ConnType::Ssh),
         ("/home/ada/board", ConnType::Local),
         ("/home/ada/board.git", ConnType::Local),
         ("ada@host:repo", ConnType::Ssh),
@@ -76,6 +73,38 @@ fn connection_types_and_remote_addresses_follow_kicad() {
         ("example.com/a/b.git", ConnType::Local),
     ] {
         assert_eq!(address_conn_type(address), kind, "{address}");
+    }
+    use ConnType::{Local, Ssh};
+    for (address, on_windows, elsewhere) in [
+        ("D:/remotes/board", Local, Ssh),
+        (r"D:\remotes\board", Local, Ssh),
+        (r"d:\board.git", Local, Ssh),
+        ("d:board", Local, Ssh),
+        ("1:board", Local, Ssh),
+        ("\u{e4}:board", Local, Ssh),
+        ("d:", Local, Ssh),
+        ("d:./a/../b", Local, Ssh),
+        ("d:console/lpt/com0/aux_1", Local, Ssh),
+        ("d:con", Ssh, Ssh),
+        ("d:a/NUL.txt", Ssh, Ssh),
+        (r"d:a\prn  .x", Ssh, Ssh),
+        ("d:CONIN$", Ssh, Ssh),
+        ("d:conout$:x", Ssh, Ssh),
+        ("d:com1", Ssh, Ssh),
+        ("d:lpt0/x", Ssh, Ssh),
+        ("d:a:b", Ssh, Ssh),
+        ("d:a<b", Ssh, Ssh),
+        ("d:what?", Ssh, Ssh),
+        ("d:a\u{1}b", Ssh, Ssh),
+        ("d:trailing./x", Ssh, Ssh),
+        ("d:trailing /x", Ssh, Ssh),
+        ("d:.../x", Ssh, Ssh),
+        ("dd:board", Ssh, Ssh),
+        ("/home/a:b", Local, Local),
+    ] {
+        assert_eq!(conn_type_where(address, true), on_windows, "{address} on Windows");
+        assert_eq!(conn_type_where(address, false), elsewhere, "{address} elsewhere");
+        assert_eq!(address_conn_type(address), if cfg!(windows) { on_windows } else { elsewhere }, "{address}");
     }
     assert_eq!(remote_url("https://example.com/a/b", "ada", ConnType::Https), "https://ada@example.com/a/b");
     assert_eq!(remote_url("example.com/a/b", "", ConnType::Https), "http://example.com/a/b");

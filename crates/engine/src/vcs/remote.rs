@@ -103,7 +103,8 @@ impl ConnType {
 
 pub fn address_conn_type(address: &str) -> ConnType {
     let address = address.trim();
-    let scp_like = address.find(':').is_some_and(|colon| address.find('/').is_none_or(|slash| colon < slash));
+    let dos_drive_path = matches!(address.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic());
+    let scp_like = !dos_drive_path && address.find(':').is_some_and(|colon| address.find('/').is_none_or(|slash| colon < slash));
     match address.split_once("://").map(|(scheme, _)| scheme) {
         Some("https" | "http") => ConnType::Https,
         Some("ssh" | "git+ssh") => ConnType::Ssh,

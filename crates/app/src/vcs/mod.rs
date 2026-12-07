@@ -881,7 +881,7 @@ mod tests {
         assert_eq!(v.remote_connection(), 2);
         assert_eq!(form("https://example.com/a", "", "").remote_connection(), 0);
         assert_eq!(form("/home/ada/board.git", "", "").remote_connection(), 2);
-        assert_eq!(form("D:/remotes/board", "", "").remote_connection(), 1);
+        assert_eq!(form("D:/remotes/board", "", "").remote_connection(), 2);
     }
 
     #[test]

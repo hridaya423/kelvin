@@ -405,8 +405,12 @@ fn moves(uuid: &str, dx: &str, dy: &str) -> Value {
 #[test]
 fn a_free_pad_that_two_tracks_of_different_nets_reach_keeps_the_net_it_took_in_either_order() {
     let ids = ["eeeeeeee-0000-4000-8000-000000000001", "eeeeeeee-0000-4000-8000-000000000002", "eeeeeeee-0000-4000-8000-000000000003"];
+    let mut taken = Vec::new();
     for first in 0..2 {
         let path = small(&format!("free-pad-{first}"), &free_pad_board(first));
+        let engine = Engine::open(&path).unwrap();
+        let initial = compared(&Scene::of(engine.ax().scene_input().unwrap(), None));
+        taken.push(initial.iter().filter(|found| found.0.0 == "track_dangling").flat_map(|found| found.1.clone()).collect::<Vec<_>>());
         let edits = [
             moves(ids[0], "0mm", "0.05mm"),
             moves(ids[1], "0mm", "-0.05mm"),
@@ -417,6 +421,7 @@ fn a_free_pad_that_two_tracks_of_different_nets_reach_keeps_the_net_it_took_in_e
         let dirty = edits_agree(&format!("free pad, track order {first}"), &path, &edits);
         assert!(dirty.iter().any(|dirty| dirty.is_some_and(|dirty| dirty > 0)), "no edit was an update: {dirty:?}");
     }
+    assert_ne!(taken[0], taken[1], "the order of the tracks does not change the net that the pad passes on");
 }
 
 #[test]
@@ -462,4 +467,53 @@ fn a_board_with_one_uuid_on_two_tracks_gives_the_scene_that_a_full_run_gives() {
         moves("eeeeeeee-0000-4000-8000-0000000000f1", "0.2mm", "0mm"),
     ];
     edits_agree("twin uuid", &path, &edits);
+}
+
+fn long_reach_board(items: &str) -> String {
+    format!(
+        "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n  (general (thickness 1.6))\n  (paper \"A4\")\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n  (setup (pad_to_mask_clearance 0))\n  (net 0 \"\")\n  (net 1 \"A\")\n  (net 2 \"B\")\n{items})\n"
+    )
+}
+
+fn ruled(name: &str, board: &str, rules: &str) -> PathBuf {
+    let path = small(name, board);
+    std::fs::write(path.with_extension("kicad_dru"), rules).unwrap();
+    path
+}
+
+fn findings_of(path: &PathBuf, code: &str) -> usize {
+    let engine = Engine::open(path).unwrap();
+    compared(&Scene::of(engine.ax().scene_input().unwrap(), None)).iter().filter(|found| found.0.0 == code).count()
+}
+
+#[test]
+fn a_physical_clearance_rule_larger_than_every_net_clearance_reaches_items_beyond_the_old_margin() {
+    let items = "  (segment (start 100 100) (end 105 100) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"ffffffff-0000-4000-8000-000000000001\"))\n  (segment (start 100 102.5) (end 105 102.5) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"ffffffff-0000-4000-8000-000000000002\"))\n";
+    let path = ruled("long-physical", &long_reach_board(items), "(version 1)\n(rule far (constraint physical_clearance (min 3mm)))\n");
+    assert!(findings_of(&path, "clearance") > 0, "the rule raises no finding, so the test proves nothing");
+    let moved = "ffffffff-0000-4000-8000-000000000002";
+    edits_agree("long physical clearance", &path, &[moves(moved, "0mm", "0.1mm"), moves(moved, "0mm", "-0.2mm"), moves(moved, "0.5mm", "0mm")]);
+}
+
+#[test]
+fn a_hole_to_hole_rule_larger_than_every_net_clearance_reaches_holes_beyond_the_old_margin() {
+    let items = "  (via (at 100 100) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net 1) (uuid \"ffffffff-0000-4000-8000-000000000011\"))\n  (via (at 102.5 100) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net 2) (uuid \"ffffffff-0000-4000-8000-000000000012\"))\n";
+    let path = ruled("long-hole", &long_reach_board(items), "(version 1)\n(rule holes (constraint hole_to_hole (min 3mm)))\n");
+    assert!(findings_of(&path, "drill_out_of_range") + findings_of(&path, "hole_to_hole") + findings_of(&path, "drilled_holes_too_close") > 0, "the rule raises no finding");
+    let moved = "ffffffff-0000-4000-8000-000000000012";
+    edits_agree("long hole to hole", &path, &[moves(moved, "0.1mm", "0mm"), moves(moved, "-0.2mm", "0mm")]);
+}
+
+#[test]
+fn the_scene_reports_every_error_that_the_first_error_only_run_of_the_whole_board_reports() {
+    let items = "  (segment (start 100 100) (end 110 100) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"ffffffff-0000-4000-8000-000000000021\"))\n  (segment (start 100 100.3) (end 110 100.3) (width 0.25) (layer \"F.Cu\") (net 2) (uuid \"ffffffff-0000-4000-8000-000000000022\"))\n  (segment (start 100 99.7) (end 110 99.7) (width 0.25) (layer \"F.Cu\") (net 2) (uuid \"ffffffff-0000-4000-8000-000000000023\"))\n  (segment (start 100 100.6) (end 110 100.6) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"ffffffff-0000-4000-8000-000000000024\"))\n";
+    let path = ruled("first-error", &long_reach_board(items), "(version 1)\n(rule near (constraint clearance (min 0.4mm)))\n");
+    let engine = Engine::open(&path).unwrap();
+    let whole = items_of(&checked(&engine, CheckArgs::default()), "clearance");
+    let scene = items_of(&checked(&engine, CheckArgs { area: Some([90.0, 90.0, 120.0, 110.0]), ..CheckArgs::default() }), "clearance");
+    assert!(!whole.is_empty(), "the board raises no clearance error");
+    assert!(scene.len() > whole.len(), "the first-error-only run hides nothing here: {whole:?} against {scene:?}");
+    for item in &whole {
+        assert!(scene.contains(item), "{item}: in the whole-board run, not in the scene: {scene:?}");
+    }
 }

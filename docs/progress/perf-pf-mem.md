@@ -551,3 +551,28 @@ Mac (Apple GPU, drawing with wgpu), jetson, perf, `--scene board-page-fit --size
 - UI thread: first frame after the rest 1.2 ms (1.5 ms without a rest); pointer moving in the second after it, max 3.4 ms (8.2 ms without).
 - Not measured: the GPU time of the one frame that rebuilds. Metal has no timestamp query inside encoders. The nearest figure is the PC UHD 770 frame without kept regions, 14 to 17 ms ("Item 2"): one such frame after 10 idle seconds.
 - Not run: Rune's own tests; a real window at rest (no window on a user's desktop).
+
+## Round 3, restart: the agent session builds the DRC scene on first use
+
+Only a scoped check (`parts`, `box`, `near`) reads the scene; a whole-board check does not. `open` and `kelvin mcp PROJECT` no longer build it, and an edit or an undo refreshes it only once a check has asked for one (`Ax::refresh_check`, `Scenes::wanted`). Test `no_scene_is_built_until_a_scoped_check_asks_and_later_edits_refresh_it`; `ax::tests` 54 passed, 2 ignored (Mac).
+
+Mac, jetson, `kelvin mcp`, perf with `mem-probe`, `tools/mem/mcp_session.py`, one run each, live heap (bytes / 10^6):
+
+| Step | Before | After |
+| --- | ---: | ---: |
+| started | 639.7 | 214.1 |
+| after `open` | 827.6 | 233.1 |
+| after a whole-board `check` | 1,076.3 | 424.5 |
+| after `edit` | 1,084.1 | 429.6 |
+| after the first scoped `check` | 1,084.1 | 846.2 |
+| after `save` | 1,093.7 | 855.7 |
+| 45 s idle | 1,015.2 | 777.2 |
+| `edit` and scoped `check` after the idle | 1,252.5 | 1,135.7 |
+| 45 s idle again | 1,173.9 | 934.5 |
+| peak of the run | 1,612.0 | 1,384.3 |
+
+Resident (`ps`) after the whole-board check 2,006 MB before, 733 MB after; at the last idle 2,010 before, 666 after.
+
+The cost: the first scoped check of a session pays the build, 18.0 s here (load average 58) where it was 0.00 s for an agent that had waited out the background build. An agent that checks at once after `open` waited for that build before too. Later edits keep the scene current as before. This is a speed-for-memory trade of the check lane's design (`v02-ax.md`, "Built in the background"); it is one commit and can be left out of a merge.
+
+Found on the way, not caused by this and not changed: the first `save` of a session writes `.kicad_pro`, and the scoped check after the next edit rebuilds the scene in full (17.7 s against 1.4 s; a second save, which writes only the board, does not). The idle release of the shape caches adds about 2 s to the first scoped check after 30 s idle (3.3 to 3.9 s against 1.2 to 2.0 s, three rounds).

@@ -152,6 +152,11 @@ impl Scenes {
         self.state().has(revision)
     }
 
+    pub fn wanted(&self) -> bool {
+        let state = self.state();
+        state.built.is_some() || state.building.is_some() || state.pending.is_some()
+    }
+
     #[cfg(test)]
     pub(super) fn watching(&self) -> bool {
         self.state().watching

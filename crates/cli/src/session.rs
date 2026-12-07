@@ -40,9 +40,6 @@ pub fn serve(project: Option<&str>, full_tools: bool) -> i32 {
             return 1;
         }
     };
-    if !full_tools && let Some(engine) = &engine {
-        engine.ax().prepare_check();
-    }
     let mut session = Session::new(engine);
     let tools = if full_tools { tools() } else { agent_tools() };
     let stdin = std::io::stdin();

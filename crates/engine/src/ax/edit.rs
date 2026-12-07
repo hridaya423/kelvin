@@ -461,7 +461,7 @@ fn applied(engine: &mut Engine, before: Before, resolved: Vec<Call>, label: Stri
     let mut edited = edited(applied.revision, true, applied.description.clone(), &applied.diff, applied.output.clone(), name);
     edited.warnings = renetted(&before, engine, &applied.diff, &named);
     after_change(&mut edited, &before, engine, &applied.diff);
-    engine.ax().prepare_check();
+    engine.ax().refresh_check();
     Ok((edited, applied))
 }
 
@@ -577,7 +577,7 @@ pub fn undo(engine: &mut Engine, redo: bool, only: Option<&Author>) -> Result<(E
     let mut edited = undone(engine, &applied, redo);
     edited.warnings = renetted(&before, engine, &applied.diff, &named);
     after_change(&mut edited, &before, engine, &applied.diff);
-    engine.ax().prepare_check();
+    engine.ax().refresh_check();
     Ok((edited, applied))
 }
 

@@ -1052,3 +1052,21 @@ fn a_scene_that_only_a_check_built_is_watched_and_its_shape_caches_are_released(
     assert_eq!(held(), Some(0));
     assert!(!engine.ax_cache.0.scenes.watching(), "the watcher ends after the release");
 }
+
+#[test]
+fn no_scene_is_built_until_a_scoped_check_asks_and_later_edits_refresh_it() {
+    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let id = engine.design().pcb().footprints[0].uuid.to_string();
+    let step = |engine: &mut Engine, dx: i64| {
+        let calls: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": [id.as_str()], "dx": dx } }])).unwrap();
+        edit::apply_resolved(engine, calls, crate::core::Author::Human).unwrap();
+    };
+    step(&mut engine, 1_000_000);
+    checked(&engine, CheckArgs::default());
+    edit::undo(&mut engine, false, None).unwrap();
+    assert!(!engine.ax_cache.0.scenes.wanted(), "an edit, a whole-board check and an undo build no scene");
+    checked(&engine, CheckArgs { parts: vec!["U1".to_owned()], ..CheckArgs::default() });
+    assert!(engine.ax_cache.0.scenes.has(engine.revision()));
+    step(&mut engine, 1_000_000);
+    assert!(engine.ax_cache.0.scenes.has(engine.revision()), "once asked for, the scene follows each edit");
+}

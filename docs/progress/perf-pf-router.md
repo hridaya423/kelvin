@@ -188,3 +188,11 @@ Head after the fixes: see the last commit of this file. `core::route_attack_test
 The property test now has previews, cancelled and fixed drags, flips, moves, deletes, undo, zones (copper on F.Cu or B.Cu), rule areas and a custom rules file (`drc_rules.set`) in its operation set. A guard asserts that each of the zone, rule area and rules-file edits succeeded at least once in the run, so the test does not pass by failing the new operations. A net-class change cannot be tested this way: the test boards have no `.kicad_pro`, so `net_classes.set` is refused; `RouterInputs::same_rules` compares the project file and is covered by `a_start_on_a_warmed_or_lent_tool...`.
 
 `v02` at `0c935d397` test-merged with `git merge-tree --write-tree`: clean (no conflicts).
+
+### Why the stamp cannot match a different vector
+
+`RouteSession::keep` stores `Shared::addr(&board.tracks)`, the address of the `Arc` that holds the tracks. The tool owns a clone of the board (`ToolBase::new`: `session_board = board.clone()`), and that clone holds a strong reference to the same `Arc`, for as long as the tool lives. Two consequences: (1) the address cannot be freed and handed to another vector while the world exists, because the world's own board keeps the allocation alive; (2) the engine's board cannot mutate the vector in place, because `DerefMut` is `Arc::make_mut` and the count is at least 2, so an edit copies and the board gets a new address, which `expire` sees. A revert (undo, preview rollback) puts the earlier `Arc` back, so the board's address equals the stamp again; that is the same allocation with the same content that the world was synced to, so keeping the tool is correct. The kept world therefore holds the `Arc` it was synced to, not only its address.
+
+### Deterministic work clock
+
+Inside `board.autoroute` (`time_limit::deterministic()`), the port's four time limits (shove 1000 ms, walkaround cluster 100 ms, topology branch following 500 ms twice) count collision pairs, `PAIRS_PER_MS = 500`, instead of wall-clock time. Before, they were off, so one variant of a failing connection had no bound but the iteration limits (M1). A count does not depend on the load of the machine, so the result of a call is the same on every run. The interactive router is unchanged.

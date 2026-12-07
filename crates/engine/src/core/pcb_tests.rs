@@ -2262,19 +2262,22 @@ fn a_warm_courtyard_session_follows_an_exchange_of_footprints_as_a_fresh_engine_
     let place = |engine: &mut Engine, at: i32| {
         engine.apply_batch(&[call("board.place_footprint", json!({ "footprint": "Test:R", "at": [at, 0] }))]).unwrap();
     };
-    let ask = |engine: &mut Engine, id: &str| engine.query("pcb.courtyard_conflicts", &json!({ "items": [id], "offset": [0, 0], "highlight_moved": true })).unwrap();
+    let ask = |engine: &mut Engine| {
+        let ids: Vec<String> = engine.design().pcb().footprints.iter().map(|footprint| footprint.uuid.to_string()).collect();
+        let answer = engine.query("pcb.courtyard_conflicts", &json!({ "items": [ids[0].clone()], "offset": [0, 0], "highlight_moved": true })).unwrap();
+        ids.iter().enumerate().fold(answer.to_string(), |text, (k, id)| text.replace(id.as_str(), &format!("footprint {k}")))
+    };
     let (mut warm, mut fresh) = (build(), build());
     for engine in [&mut warm, &mut fresh] {
         place(engine, 0);
         place(engine, 4_000_000);
     }
-    let ids: Vec<String> = warm.design().pcb().footprints.iter().map(|footprint| footprint.uuid.to_string()).collect();
-    assert_eq!(ids.len(), 2);
-    let apart = ask(&mut warm, &ids[0]);
+    assert_eq!(warm.design().pcb().footprints.len(), 2);
+    let apart = ask(&mut warm);
     for engine in [&mut warm, &mut fresh] {
         engine.apply_batch(&[call("board.exchange_footprints", json!({ "mode": "change", "match": "all", "footprint": "Test:C" }))]).unwrap();
     }
-    let after = ask(&mut warm, &ids[0]);
-    assert_eq!(after, ask(&mut fresh, &ids[0]));
+    let after = ask(&mut warm);
+    assert_eq!(after, ask(&mut fresh));
     assert_ne!(after, apart, "the wider courtyard of the exchanged footprint reaches the other one");
 }

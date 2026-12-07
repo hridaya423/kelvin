@@ -166,7 +166,10 @@ impl Erc<'_, '_> {
     }
 
     fn run_tests(&mut self, phase: &dyn Fn(&str) -> bool) -> Option<()> {
-        let advance = |message: &str| phase(message).then_some(());
+        let advance = |message: &str| {
+            crate::trace::mark(message);
+            phase(message).then_some(())
+        };
         let starts = |erc: &Self, codes: &[ErcCode], message: &str| -> Option<bool> {
             if !codes.iter().any(|&code| erc.enabled(code)) {
                 return Some(false);

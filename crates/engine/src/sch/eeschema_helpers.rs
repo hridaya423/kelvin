@@ -109,9 +109,12 @@ pub fn loaded_from(
     let sim_project_dir = project.as_ref().map(|_| project_dir.as_path());
     let text_variables = project.as_ref().map(|p| p.text_variables()).unwrap_or_default();
     let environment = crate::sim::lib_mgr::sim_environment(&text_variables, sim_project_dir);
+    crate::trace::mark("fixups: instances and pages");
     crate::sim::migrate::migrate_sim_models(&mut schematic, sim_project_dir, &environment, &text_variables);
+    crate::trace::mark("fixups: sim models");
     schematic.load_variants(super::variants::descriptions_from_json(project.as_ref().and_then(|p| p.get("schematic.variants"))));
     check_for_missing_symbol_instances(&mut schematic, instance_project);
+    crate::trace::mark("fixups: missing instances");
     if schematic.hierarchy.iter().all(|path| path.page_number.is_empty()) {
         for index in 0..schematic.hierarchy.len() {
             set_page_number(&mut schematic, index, &(index + 1).to_string());

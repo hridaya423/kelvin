@@ -293,6 +293,16 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let variants_of: Vec<Vec<Variant>> = connections.iter().map(|connection| variants(board, connection, vias)).collect();
     let base = board.clone();
     let base_board = &base;
+    let job = commit.job();
+    if let Some(job) = &job {
+        job.begin(connections.len());
+    }
+    let cancelled = || job.as_ref().is_some_and(|job| job.cancelled());
+    let step = || {
+        if let Some(job) = &job {
+            job.step();
+        }
+    };
 
     let inputs = RouterInputs::of(commit.design(), commit.project(), None, None);
     let mut main = Worlds::new(command_tool(commit)?, &inputs, base.clone());
@@ -322,7 +332,12 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             }
         }
     }
+    let mut attempted = done.len();
     for index in (0..connections.len()).filter(|index| !done.contains(index)) {
+        if cancelled() {
+            break;
+        }
+        attempted += 1;
         let before = pns_counters::get(Counter::CollisionPairs);
         let routed = try_connection(&mut main, &connections[index], &variants_of[index], PnsMode::Walkaround);
         spent.entry(index).or_default()[0] += pns_counters::get(Counter::CollisionPairs) - before;
@@ -333,6 +348,7 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                 failed.insert(index, reason);
             }
         }
+        step();
     }
     passes.push(json!({ "pass": "walkaround", "routed": done.len() + log.iter().filter(|entry| !entry.pair).count(), "failed": failed.len(), "pairs": pair_notes }));
 
@@ -400,6 +416,9 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let waiting: Vec<usize> = failed.keys().copied().collect();
         let mut routed = 0;
         for index in waiting {
+            if cancelled() {
+                break;
+            }
             let before = pns_counters::get(Counter::CollisionPairs);
             let tried = try_connection(&mut shoving, &connections[index], &variants_of[index], PnsMode::Shove);
             spent.entry(index).or_default()[2] += pns_counters::get(Counter::CollisionPairs) - before;
@@ -420,7 +439,7 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
     let vias_placed = vias_in(&log);
     let log_for_explain: Vec<BoardChange> = if args.bool("explain") && !failed.is_empty() { log.iter().flat_map(|entry| entry.changes.clone()).collect() } else { Vec::new() };
-    let routed = connections.len() - failed.len();
+    let routed = attempted - failed.len();
     let changes: Vec<BoardChange> = log.into_iter().flat_map(|entry| entry.changes).collect();
     match final_tool {
         Some(tool) => finish_command(commit, tool, changes)?,
@@ -441,7 +460,7 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             entry
         })
         .collect();
-    commit.output(json!({ "routed": routed, "connections": connections.len(), "vias": vias_placed, "failed": failures, "passes": passes }));
+    commit.output(json!({ "routed": routed, "connections": connections.len(), "vias": vias_placed, "failed": failures, "passes": passes, "cancelled": cancelled() }));
     Ok(())
 }
 

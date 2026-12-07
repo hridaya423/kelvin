@@ -1167,6 +1167,25 @@ fn the_autorouter_completes_connections_in_one_undo_step_and_the_same_way_every_
 }
 
 #[test]
+fn an_autoroute_reports_its_progress_and_a_cancelled_one_tries_no_connection() {
+    let mut engine = crossing_board("route-autorouter-cancel");
+    let job = std::sync::Arc::new(crate::core::job::Job::default());
+    engine.set_job(Some(job.clone()));
+    let applied = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
+    assert_eq!(job.progress(), (3, 3));
+    assert_eq!(applied.output[0]["cancelled"], false);
+
+    let mut engine = crossing_board("route-autorouter-cancel-early");
+    job.cancel();
+    engine.set_job(Some(job));
+    let applied = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
+    let output = &applied.output[0];
+    assert_eq!((output["cancelled"].clone(), output["routed"].clone(), output["connections"].clone()), (json!(true), json!(0), json!(3)), "{output}");
+    assert!(output["failed"].as_array().unwrap().is_empty(), "{output}");
+    assert_eq!(tracks(&engine), (0, 0));
+}
+
+#[test]
 fn the_autorouter_keeps_to_the_nets_it_is_given_and_refuses_an_unknown_net() {
     let mut engine = crossing_board("route-autorouter-nets");
     let applied = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["NC"] }))]).unwrap();

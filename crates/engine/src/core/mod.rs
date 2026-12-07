@@ -18,6 +18,7 @@ pub use effects::{Effect, FileArg, ReadScope};
 pub mod drawing_sheet;
 pub mod footprint_edit;
 mod drc_rules;
+pub mod job;
 mod item_effects;
 mod item_properties;
 pub mod library;
@@ -630,6 +631,7 @@ pub struct Engine {
     empty_drawing_sheet_pending: bool,
     free_pads: bool,
     pending_fill: Option<Board>,
+    job: Option<Arc<job::Job>>,
     drafting: Option<BTreeSet<DocId>>,
     courtyard_cache: std::sync::Arc<pcb_courtyard_conflicts::CourtyardCache>,
     snap_index: std::sync::Arc<revision_cache::RevisionCache<pcb_snap::SnapIndex>>,
@@ -679,6 +681,7 @@ impl Engine {
             empty_drawing_sheet_pending: false,
             free_pads: false,
             pending_fill: None,
+            job: None,
             drafting: None,
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
@@ -820,6 +823,7 @@ impl Engine {
             empty_drawing_sheet_pending: false,
             free_pads: false,
             pending_fill: None,
+            job: None,
             drafting: None,
             courtyard_cache: Default::default(),
             snap_index: Default::default(),
@@ -831,6 +835,10 @@ impl Engine {
             ax_cache: Default::default(),
         };
         Ok((engine, early))
+    }
+
+    pub fn set_job(&mut self, job: Option<Arc<job::Job>>) {
+        self.job = job;
     }
 
     pub fn set_free_pads(&mut self, on: bool) {
@@ -1432,7 +1440,7 @@ impl Engine {
         let mut lent = if lend { self.route.tool.take() } else { None };
         let saved = lent.as_mut().map(|tool| (tool.size_choice(), tool.layer_pairs(), tool.settings()));
         let shape = (reuses && self.design.board.is_some()).then(|| route_steps::BoardShape::of(self.design.pcb()));
-        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone()).with_current_track_width(current_track_width).with_free_pads(self.free_pads).with_pending_fill(self.pending_fill.take()).with_route_tool(lent.take());
+        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone()).with_current_track_width(current_track_width).with_free_pads(self.free_pads).with_pending_fill(self.pending_fill.take()).with_job(self.job.clone()).with_route_tool(lent.take());
         match catch_unwind(AssertUnwindSafe(|| run_calls(&mut commit, calls))) {
             Ok(Ok(())) => {}
             Ok(Err(error)) => {
@@ -1597,6 +1605,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
         empty_drawing_sheet_pending: false,
             free_pads: false,
             pending_fill: None,
+            job: None,
             drafting: None,
             courtyard_cache: Default::default(),
             snap_index: Default::default(),

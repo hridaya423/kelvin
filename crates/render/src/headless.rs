@@ -1225,4 +1225,20 @@ mod tests {
         assert!(edited != first, "the new circle is drawn");
         assert_eq!(edited, render_rgba(&scene, &camera, size));
     }
+
+    #[test]
+    fn the_overview_is_a_half_resolution_copy_that_still_backs_a_zoomed_out_preview() {
+        let size = (256, 128);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 256.0 / 1_000_000.0 };
+        let (scene, _) = visibility_scene(true);
+        let (device, queue) = headless_device();
+        let mut renderer = Renderer::new(&device);
+        renderer.set_full_draw_ms(0.0);
+        renderer.upload(&device, &queue, &scene);
+        let settled = draw_frames(&device, &queue, &mut renderer, Frames::Shared(&scene), &[camera], size, false, None, true);
+        let board = u64::from(size.0) * u64::from(size.1) * 4;
+        let held = renderer.memory().targets;
+        assert!(held < board * 2, "board and half-size overview hold {held} B against {} B for two boards", board * 2);
+        assert_eq!(draw_frames(&device, &queue, &mut renderer, Frames::Shared(&scene), &[camera], size, false, None, true), settled);
+    }
 }

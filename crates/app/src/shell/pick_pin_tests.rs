@@ -67,6 +67,9 @@ fn pins(name: &str, project: &str, cap: usize) -> (usize, u64) {
     let started = std::time::Instant::now();
     let cold = picks_at(&s, &points);
     let cold_ms = started.elapsed().as_secs_f64() * 1000.0;
+    if let Some(dir) = std::env::var_os("KELVIN_PICK_DUMP") {
+        std::fs::write(Path::new(&dir).join(format!("{name}-picks.txt")), cold.join("\n")).unwrap();
+    }
     s.pcb.as_mut().unwrap().complete_pick_data();
     let started = std::time::Instant::now();
     let filled = picks_at(&s, &points);

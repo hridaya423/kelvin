@@ -8,6 +8,8 @@ mod page;
 pub mod paint;
 #[cfg(test)]
 mod occupancy_tests;
+#[cfg(test)]
+mod run_tests;
 mod rebuild;
 
 pub use rebuild::footprint_items;
@@ -31,6 +33,7 @@ pub use page::BoardPage;
 pub use paint::{board_item_iter, board_items, flash_reads_connectivity, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
 
 use crate::gerber::Page;
+use crate::encode::encodes_to_one_primitive;
 use crate::scene::{Corners, Emphasis, Encoded, Handle, Insert, LayerId, LayerStyle, Scene, Shape};
 use paint::gal::Prim;
 use paint::{deps, view_scale, PaintState, Painter};
@@ -197,6 +200,8 @@ pub struct BoardScene {
     page: Page,
     built: rebuild::Built,
     repainted: HashSet<ItemId>,
+    #[cfg(test)]
+    unjoined: bool,
 }
 
 fn rgb(c: &Color4d) -> [f32; 3] {
@@ -290,7 +295,7 @@ pub(crate) fn shape_bounds(shape: &Shape) -> (V2, V2) {
 }
 
 fn runs_on(before: &Prim, after: &Prim) -> bool {
-    let one_prim = |shape: &Shape| !matches!(shape, Shape::Polygon { .. } | Shape::Polyline { .. } | Shape::Image { .. });
+    let one_prim = |shape: &Shape| encodes_to_one_primitive(shape) && !matches!(shape, Shape::Image { .. });
     before.layer == after.layer
         && before.paint == after.paint
         && before.lod.to_bits() == after.lod.to_bits()
@@ -301,6 +306,10 @@ fn runs_on(before: &Prim, after: &Prim) -> bool {
 
 impl BoardScene {
     pub fn build(board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64) -> BoardScene {
+        BoardScene::built_from(board, inputs, view, pixels_per_nm, true)
+    }
+
+    fn built_from(board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64, _joined: bool) -> BoardScene {
         let settings = BoardScene::settings_for(&view);
         let board_page = BoardPage::of(board, view.drawing_sheet.clone(), &view.file_name);
         let built = rebuild::Built::of(board, &view, pixels_per_nm);
@@ -317,6 +326,8 @@ impl BoardScene {
             page: Page::default(),
             built,
             repainted: HashSet::new(),
+            #[cfg(test)]
+            unjoined: !_joined,
         };
         bs.scene.lod_scale = view_scale(pixels_per_nm) as f32;
         bs.scene.faint_alpha = bs.settings.faint_text_alpha as f32;
@@ -546,6 +557,16 @@ impl BoardScene {
         out
     }
 
+    #[cfg(not(test))]
+    fn joins(&self) -> bool {
+        true
+    }
+
+    #[cfg(test)]
+    fn joins(&self) -> bool {
+        !self.unjoined
+    }
+
     fn paint_into(&self, board: &Board, inputs: &Inputs, item: ItemId, out: &mut Painted) {
         let st = self.state(board, inputs, &self.view);
         let mut painter = Painter::new(&st);
@@ -556,7 +577,8 @@ impl BoardScene {
         if self.view.flipped {
             prims.iter_mut().for_each(|prim| prim.shape = mirror(&prim.shape));
         }
-        let joined: Vec<bool> = (0..prims.len()).map(|k| k > 0 && runs_on(&prims[k - 1], &prims[k])).collect();
+        assert!(!prims.iter().any(|prim| matches!(prim.shape, Shape::Polyline { .. })), "a board painter emits no polyline: Scene::hit_test_by_prim reads a slot of several primitives and no triangle as a run of shapes");
+        let joined: Vec<bool> = (0..prims.len()).map(|k| k > 0 && self.joins() && runs_on(&prims[k - 1], &prims[k])).collect();
         out.encoded.extend_runs(prims.iter().map(|prim| &prim.shape), &joined);
         let count = joined.iter().filter(|&&joins| !joins).count();
         let scale = view_scale(self.pixels_per_nm);

@@ -123,6 +123,19 @@ Expected: cost per edit follows the closure and the edited sheet: for a wire mov
 
 Hash order: all kept maps are looked up, never iterated for output; ordered output comes from sheet, item and subgraph indexes.
 
+## Where the time is now, and what remains
+
+`sch erc` on vme-wren, Mac, quiet: about 340 ms against 351 to 440 ms for the start commit on the same machine; on the PC the stage sum fell from 1,321 to 811 ms (head3). Stages: parse about 47 ms (all files in parallel), load fix-ups 20, graph about 112, ERC checks about 110, report.
+
+Not done, with the reason:
+
+| Item | State |
+| --- | --- |
+| Wave 2: cached sheet scenes with pre-warm | not started. `build_sheet_scene` is 1.9 ms median and 10.8 ms max on vme-wren, 9.2 and 19.0 ms on jetson; a cache must cost memory for scenes that are not shown. Needs app builds (PC) |
+| Wave 2: root sheet first at open | not started. The sheet side of the open runs beside the board side (`shell/open.rs`), so it is on the critical path only for a project without a board; the nets (`sheet_nets`) are the part to defer |
+| Wave 3: maintained graph and ERC | design note above, accepted by the orchestrator on 2026-12-07; no code yet |
+| 100 times on ERC or netlist from a one-shot process | not reachable by this lane's means: the process must parse 21 MB of files (47 ms on all cores) and build the graph once (about 112 ms, one thread). A session that keeps the graph (wave 3) is the way |
+
 ## Gates
 
 Pixels (Mac, `sch_snap --nets --intersheet-refs`, 1200x850, base `40bf0f290` against head `d35040d02`): every sheet of complex_hierarchy, pic_programmer, video, jetson and vme-wren, 101 renders, 0 differ, 0 failed (the PNG files are byte-identical).

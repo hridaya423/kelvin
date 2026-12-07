@@ -192,3 +192,19 @@ fn a_stand_in_note_asked_before_a_change_of_the_board_does_not_land_after_it() {
     assert!(!s.poll_stand_in_note(), "a note of the board as it was is dropped");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn a_fill_that_ends_during_a_drag_waits_for_the_drag_to_end() {
+    let (directory, mut s) = board_copy("pf-ux-fill-drag");
+    unfill(&mut s);
+    let before = zones(&s);
+    s.waker = Some(Arc::new(|| {}));
+    s.fill_all_zones();
+    let draft = s.engine.as_mut().unwrap().begin_draft().unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(20));
+    assert!(!s.take_zone_fill() && s.checks.fill.is_some(), "the result waits while a tool holds a draft");
+    s.engine.as_mut().unwrap().abort_draft(draft);
+    settle(&mut s);
+    assert_ne!(zones(&s), before, "the fills are kept after a drag that changed nothing");
+    let _ = std::fs::remove_dir_all(&directory);
+}

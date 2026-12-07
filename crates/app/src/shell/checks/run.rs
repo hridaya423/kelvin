@@ -484,9 +484,9 @@ impl State {
         }
         self.ask_report(tx);
         self.take_saved_reports(tx);
-        let engine_away = self.away.is_some();
+        let engine_busy = self.away.is_some() || self.engine.as_ref().is_some_and(|engine| engine.drafting());
         let Some(running) = &mut self.checks.running else { return false };
-        if engine_away {
+        if engine_busy {
             tx.wake_after(PROGRESS_REPAINT);
             return true;
         }

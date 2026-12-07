@@ -14,7 +14,7 @@ use kelvin_engine::sch::screen::{SchItem, Screen};
 use super::tools::board;
 use super::{State, View};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Groups {
     parent: HashMap<Kiid, Kiid>,
     members: HashMap<Kiid, Vec<Kiid>>,

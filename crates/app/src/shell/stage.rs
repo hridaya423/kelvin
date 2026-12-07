@@ -58,6 +58,9 @@ impl State {
         self.selection_order.extend(added);
         self.emphasize();
         self.doc.selection = self.describe_selection();
+        if self.ui.view == View::Board && let [only] = self.shown_selection()[..] {
+            self.start_stand_in_note(only);
+        }
         super::net_navigator::follow(self);
     }
 
@@ -207,8 +210,13 @@ impl State {
                 (groups, props::item_actions(&picked))
             }
             (View::Board, _, _, Some((_, board))) => {
-                let symbols: HashSet<Kiid> = self.doc.components.iter().flat_map(|component| component.symbols.iter().map(|symbol| symbol.id)).collect();
-                let ids: HashSet<Kiid> = self.selected.iter().filter(|id| !symbols.contains(id)).copied().collect();
+                let is_symbol = |id: &Kiid| self.doc.components.iter().any(|component| component.symbols.iter().any(|symbol| symbol.id == *id));
+                let ids: HashSet<Kiid> = if self.selected.len() <= 8 {
+                    self.selected.iter().filter(|id| !is_symbol(id)).copied().collect()
+                } else {
+                    let symbols: HashSet<Kiid> = self.doc.components.iter().flat_map(|component| component.symbols.iter().map(|symbol| symbol.id)).collect();
+                    self.selected.iter().filter(|id| !symbols.contains(id)).copied().collect()
+                };
                 let picked = match self.pcb.as_ref().filter(|pcb| pcb.indexes_board(board)) {
                     Some(pcb) => props::painted_board_items(board, &ids, |id| pcb.painted(id)),
                     None => props::board_items(board, &ids),
@@ -244,8 +252,7 @@ impl State {
             Some(c) => (c.reference.clone(), c.value.clone()),
             None => (label, String::new()),
         };
-        let stand_in = (self.ui.view == View::Board).then(|| self.stand_in_note(first)).flatten();
-        Some(Selection { kind, reference, value, groups, actions, stand_in })
+        Some(Selection { kind, reference, value, groups, actions, stand_in: None })
     }
 
     pub fn selection_bounds(&self) -> Option<(V2, V2)> {

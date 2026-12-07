@@ -98,6 +98,10 @@ pub fn fill_board_zones_without_teardrops(board: &mut Board, path: &Path) -> Fil
     with_board_rules(board, path, fill_every_zone)
 }
 
+pub fn fill_board_zones_without_teardrops_with_progress(board: &mut Board, path: &Path, progress: &ProgressReporter) -> FillReport {
+    with_board_rules(board, path, |board, rules| fill_every_zone(board, &FillRules { progress: Some(progress), ..*rules }))
+}
+
 pub fn fill_board_zones(board: &mut Board, path: &Path) -> FillReport {
     with_board_rules(board, path, fill_all_zones)
 }

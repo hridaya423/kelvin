@@ -118,10 +118,7 @@ impl Ipc2581Writer<'_> {
             let line = self.append_node(text_node, "Polyline");
             let begin = self.append_node(line, "PolyBegin");
             self.add_xy(begin, points[0], None);
-            for &point in points.iter().skip(1) {
-                let step = self.append_node(line, "PolyStepSegment");
-                self.add_xy(step, point, None);
-            }
+            self.add_step_run_of(line, points.iter().skip(1).copied());
             line
         };
         self.add_line_desc(line, stroke_width, LineStyle::Solid, false);
@@ -180,12 +177,7 @@ impl Ipc2581Writer<'_> {
                         let pts = chain.cpoints();
                         let begin = self.append_node(poly_node, "PolyBegin");
                         self.add_xy(begin, pts[0], None);
-                        for &point in &pts[1..] {
-                            let step = self.append_node(poly_node, "PolyStepSegment");
-                            self.add_xy(step, point, None);
-                        }
-                        let step = self.append_node(poly_node, "PolyStepSegment");
-                        self.add_xy(step, pts[0], None);
+                        self.add_step_run(poly_node, pts);
                     }
                 }
             }
@@ -434,14 +426,8 @@ impl Ipc2581Writer<'_> {
                     let polyline = self.append_node(node, "Polyline");
                     let begin = self.append_node(polyline, "PolyBegin");
                     self.add_xy(begin, pts[0], None);
-                    for &point in &pts[1..] {
-                        let step = self.append_node(polyline, "PolyStepSegment");
-                        self.add_xy(step, point, None);
-                    }
-                    if pts.len() > 2 && pts[0] != pts[pts.len() - 1] {
-                        let step = self.append_node(polyline, "PolyStepSegment");
-                        self.add_xy(step, pts[0], None);
-                    }
+                    let closing = (pts.len() > 2 && pts[0] != pts[pts.len() - 1]).then_some(pts[0]);
+                    self.add_step_run_of(polyline, pts[1..].iter().copied().chain(closing));
                     self.add_line_desc(polyline, stroke_width, dash, true);
                 }
             }
@@ -476,10 +462,7 @@ impl Ipc2581Writer<'_> {
                 let points = base.bezier_points(ARC_HIGH_DEF);
                 let begin = self.append_node(polyline, "PolyBegin");
                 self.add_xy(begin, points[0], None);
-                for &point in &points[1..] {
-                    let step = self.append_node(polyline, "PolyStepSegment");
-                    self.add_xy(step, point, None);
-                }
+                self.add_step_run_of(polyline, points[1..].iter().copied());
                 self.add_line_desc(polyline, stroke_width, dash, true);
             }
             ShapeType::Segment => {
@@ -557,6 +540,15 @@ impl Ipc2581Writer<'_> {
         self.add_location_node(node, x as f64, y as f64);
     }
 
+    fn add_step_run(&mut self, parent: NodeId, pts: &[V2]) {
+        self.add_step_run_of(parent, pts[1..].iter().chain(std::iter::once(&pts[0])).copied());
+    }
+
+    fn add_step_run_of(&mut self, parent: NodeId, points: impl Iterator<Item = V2>) {
+        let steps = points.map(|point| [point.x, point.y]);
+        self.doc.add_point_run(parent, "PolyStepSegment", "x", "y", self.scale, self.sigfig, steps);
+    }
+
     pub(super) fn add_polygon_node(&mut self, parent: NodeId, polygon: &ShapeLineChain, fill: FillType, width: i32, dash: LineStyle) -> bool {
         if polygon.point_count() < 3 {
             return false;
@@ -565,12 +557,7 @@ impl Ipc2581Writer<'_> {
         let node = self.append_node(parent, "Polygon");
         let begin = self.append_node(node, "PolyBegin");
         self.add_xy(begin, pts[0], None);
-        for &point in &pts[1..] {
-            let step = self.append_node(node, "PolyStepSegment");
-            self.add_xy(step, point, None);
-        }
-        let end = self.append_node(node, "PolyStepSegment");
-        self.add_xy(end, pts[0], None);
+        self.add_step_run(node, pts);
         if fill == FillType::NoFill && width > 0 {
             self.add_line_desc(node, width, dash, true);
         }
@@ -587,12 +574,7 @@ impl Ipc2581Writer<'_> {
             let cutout = self.append_node(parent, "Cutout");
             let begin = self.append_node(cutout, "PolyBegin");
             self.add_xy(begin, pts[0], None);
-            for &point in &pts[1..] {
-                let step = self.append_node(cutout, "PolyStepSegment");
-                self.add_xy(step, point, None);
-            }
-            let end = self.append_node(cutout, "PolyStepSegment");
-            self.add_xy(end, pts[0], None);
+            self.add_step_run(cutout, pts);
         }
     }
 

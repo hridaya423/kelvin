@@ -134,7 +134,7 @@ pub fn grid(form: &Form, c: &Colors) -> Option<El> {
     let rows = (0..draft.rows).map(|r| row().children((0..draft.columns).map(|column| cell_box(draft, r * draft.columns + column, widths[column], CELL_H, c))));
     Some(
         col().key("table-grid")
-            .gap(6.0)
+            .gap(crate::theme::step::S1H)
             .w_full()
             .child(text("Cell contents").font(ty::LABEL_STRONG).color(c.ink_muted))
             .child(el().radius(radius::ROW).child(col().children(rows)))

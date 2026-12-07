@@ -84,7 +84,7 @@ pub fn run(s: &mut State, edit: Edit) {
         return;
     }
     match edit {
-        Edit::ZoneFillAll if !footprint_view => return s.engine_call(Call { command: "zone.fill".into(), args: json!({}) }),
+        Edit::ZoneFillAll if !footprint_view => return s.fill_all_zones(),
         Edit::ZoneUnfillAll if !footprint_view => return s.engine_call(Call { command: "zone.unfill".into(), args: json!({}) }),
         _ => {}
     }

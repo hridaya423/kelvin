@@ -617,13 +617,14 @@ fn a_scene_built_in_the_background_does_not_replace_one_that_a_check_stored_mean
     use super::scene::{Scene, State};
     let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     let scene = std::sync::Arc::new(Scene::of(engine.ax().scene_input().unwrap(), None));
+    let slots = std::sync::Arc::default();
     let mut state = State::default();
     let taken = state.stores();
-    state.store(8, scene.clone());
-    state.store_unless_stored_since(taken, 7, scene.clone());
+    state.store(&slots, 8, scene.clone());
+    state.store_unless_stored_since(&slots, taken, 7, scene.clone());
     assert_eq!(state.built_revision(), Some(8));
     let taken = state.stores();
-    state.store_unless_stored_since(taken, 9, scene);
+    state.store_unless_stored_since(&slots, taken, 9, scene);
     assert_eq!(state.built_revision(), Some(9));
 }
 
@@ -1029,9 +1030,25 @@ fn the_shape_caches_of_a_scene_are_released_when_the_session_is_idle_and_the_nex
     let all: Vec<&str> = before.rules.iter().map(|group| group.rule).collect();
     let after = checked(&engine, area());
     assert_eq!(spots(&after, &all), spots(&before, &all));
+    assert!(engine.ax_cache.0.scenes.watching(), "a check served by the built scene starts the watcher again");
+    assert_eq!(engine.ax_cache.0.scenes.built().map(|scene| scene.cached_entries()), Some(0), "a served check builds nothing");
+    std::thread::sleep(std::time::Duration::from_millis(900));
+    assert!(!engine.ax_cache.0.scenes.watching());
     let id = engine.design().pcb().footprints[0].uuid.to_string();
     let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": [id], "dx": 1_000_000 } }])).unwrap();
     engine.apply_batch(&moved).unwrap();
     engine.ax().prepare_check();
     assert!(engine.ax_cache.0.scenes.watching(), "the next request starts the watcher again");
+}
+
+#[test]
+fn a_scene_that_only_a_check_built_is_watched_and_its_shape_caches_are_released() {
+    let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    checked(&engine, CheckArgs { parts: vec!["U1".to_owned()], ..CheckArgs::default() });
+    let held = || engine.ax_cache.0.scenes.built().map(|scene| scene.cached_entries());
+    assert!(engine.ax_cache.0.scenes.watching(), "the store of the scene starts the watcher");
+    assert!(held() > Some(0));
+    std::thread::sleep(std::time::Duration::from_millis(900));
+    assert_eq!(held(), Some(0));
+    assert!(!engine.ax_cache.0.scenes.watching(), "the watcher ends after the release");
 }

@@ -6,7 +6,7 @@
 // `security` and `secret-tool` programs: no crate of the lock file binds the Keychain or libsecret. These two have
 // not run on this machine, which has only Windows.
 
-use super::remote::{ConnType, conn_type};
+use super::remote::{ConnType, address_conn_type};
 use super::Git;
 
 #[cfg(windows)]
@@ -124,7 +124,7 @@ pub fn stored_password(url: &str) -> bool {
 }
 
 pub(super) fn stored_login(url: &str) -> Option<(String, String)> {
-    if conn_type(url) != ConnType::Https {
+    if address_conn_type(url) != ConnType::Https {
         return None;
     }
     let user = user_of(url)?;

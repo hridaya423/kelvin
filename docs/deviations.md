@@ -574,3 +574,33 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Test: `geom::clipper::tests::split_owner_cycles_end_instead_of_overflowing_the_stack` (runs the minimal input above and the nine inputs of the fuzz run that overflow KiCad's C++ build, each on a thread with a 512 KiB stack).
 - Outputs: a call whose pair is not on the stack runs the exact scan of KiCad, so every input that does not crash KiCad gives the same tree, the same owners and the same order. Only an input that overflows KiCad's stack reaches the new branch; for it the exact port has no output. `unverified: ` that no corpus board reaches the branch, until `zones-compare` and `drc-compare` ran on the head build with a count of 0 guard hits on the whole corpus.
 - Decided: 2026-12-06, the orchestrator.
+
+## Lane pf-ux
+
+### One test of the connection type of a remote address
+
+- Lane: pf-ux
+- Reason class: none of the three. Kelvin drives the `git` program where KiCad calls libgit2, the type decides which credentials are offered, and KiCad's own two tests disagree, which makes it ignore a chosen SSH key; the orchestrator ruled it a deviation.
+- KiCad source: `common/git/kicad_git_common.cpp` 800-821 (`KIGIT_COMMON::GetConnType`: prefix tests, and "ends with .git" means SSH), `common/dialogs/git/dialog_git_repository.cpp` 178-205 and 245-301 (`isValidHTTPS`, `isValidSSH`, `updateURLData`: "contains" tests, then a colon before the first slash means SSH; a failed match leaves the choice as it was, which starts at HTTPS).
+- KiCad does: the first test serves the stored remote and its credentials, the second the selection of the repository dialog.
+- Kelvin does: `address_conn_type` (`crates/engine/src/vcs/remote.rs`) serves both: the trimmed address, by its scheme (`https`, `http`: HTTPS; `ssh`, `git+ssh`: SSH; any other: Local); without a scheme Local for a drive path (one letter, `:`, then `/` or `\`, as git's `has_dos_drive_prefix` reads it on Windows), else SSH for `git@` or a colon before the first slash, else Local.
+- Why: with two tests a key chosen in the dialog is stored and then not used, and the one test that was ported alone sent a local folder `/home/ada/board.git` to `ssh://`.
+- Test: `vcs::tests_remote::connection_types_and_remote_addresses_follow_kicad` (every row of the table), `vcs::tests_remote::the_clone_command_returns_the_name_and_the_projects_of_the_repository`
+- Outputs: no file that Kelvin writes differs. A clone passes the typed address on as KiCad does, except where a user name is typed for SSH or HTTPS (as before this entry).
+- Decided: 2026-12-07, the orchestrator.
+
+| Address | KiCad `GetConnType` | KiCad dialog | Kelvin | Where Kelvin differs, and what the user sees |
+| --- | --- | --- | --- | --- |
+| `/home/ada/board` | Local | unchanged (HTTPS at first) | Local | the dialog shows Local, with no user, password or key fields |
+| `/home/ada/board.git` | SSH | unchanged (HTTPS at first) | Local | the dialog and the panel show Local; no key is offered for a folder |
+| `D:/remotes/board` | Local | SSH | Local | the dialog shows Local; no key is offered for a folder (on macOS and Linux `git` itself reads `D:` as a host name) |
+| `D:\remotes\board` | Local | SSH | Local | as the row above |
+| `ada@host:repo` | Local | SSH | SSH | the chosen key is used (KiCad stores it and does not use it) |
+| `ada@host:repo.git` | SSH | SSH | SSH | none |
+| `git@host:repo` | SSH | unchanged (HTTPS at first) | SSH | the dialog shows SSH and the key fields |
+| `ssh://host/repo` | SSH | unchanged without `user@` | SSH | the dialog shows SSH |
+| `git+ssh://host/repo` | SSH | unchanged without `user@` | SSH | the dialog shows SSH |
+| `https://host/repo` | HTTPS | HTTPS | HTTPS | none |
+| `git+https://host/repo` | Local | HTTPS | Local | no password fields; the address reaches `git` unchanged, which has no such transport and says so |
+| `file:///home/ada/board` | Local | SSH | Local | the dialog shows Local |
+| ` https://host/repo` (leading space) | Local | HTTPS | HTTPS | the space is removed and the stored password is used |

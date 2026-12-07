@@ -4,7 +4,7 @@
 // SetUnitSelection, ClearAnnotation and SubReference (eeschema/sch_symbol.cpp).
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
@@ -502,12 +502,49 @@ fn units_matching_ref(locked: &[Reference], target: &Reference) -> Vec<i32> {
     units
 }
 
-fn find_first_unused_reference(list: &[Reference], target: &Reference, min_value: i32, required_units: &[i32], tracker: &mut RefDesTracker) -> i32 {
-    let mut by_number: BTreeMap<i32, Vec<&Reference>> = BTreeMap::new();
-    for reference in list.iter().filter(|reference| reference.compare_ref(target) == 0 && !reference.is_new) {
-        by_number.entry(reference.num_ref).or_default().push(reference);
+type PrefixIndex = HashMap<String, BTreeMap<i32, Vec<usize>>>;
+
+fn prefix_key(reference: &Reference) -> String {
+    reference.reference.chars().map(|c| c.to_lowercase().next().unwrap_or(c)).collect()
+}
+
+fn index_references(list: &[Reference]) -> PrefixIndex {
+    let mut index = PrefixIndex::new();
+    for (at, reference) in list.iter().enumerate().filter(|(_, reference)| !reference.is_new) {
+        index.entry(prefix_key(reference)).or_default().entry(reference.num_ref).or_default().push(at);
     }
-    tracker.next_ref_des_for_units(target, &by_number, required_units, min_value)
+    index
+}
+
+fn index_remove(index: &mut PrefixIndex, list: &[Reference], at: usize) {
+    let Some(numbers) = index.get_mut(&prefix_key(&list[at])) else { return };
+    if let Some(users) = numbers.get_mut(&list[at].num_ref) {
+        users.retain(|&user| user != at);
+        if users.is_empty() {
+            numbers.remove(&list[at].num_ref);
+        }
+    }
+}
+
+fn index_insert(index: &mut PrefixIndex, list: &[Reference], at: usize) {
+    index.entry(prefix_key(&list[at])).or_default().entry(list[at].num_ref).or_default().push(at);
+}
+
+fn find_first_unused_reference(index: &PrefixIndex, list: &[Reference], target: &Reference, min_value: i32, required_units: &[i32], tracker: &mut RefDesTracker) -> i32 {
+    let empty = BTreeMap::new();
+    let by_number = index.get(&prefix_key(target)).unwrap_or(&empty);
+    let number = tracker.next_ref_des_for_units(target, by_number, list, required_units, min_value);
+    #[cfg(debug_assertions)]
+    {
+        let mut scanned: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
+        for (at, reference) in list.iter().enumerate().filter(|(_, reference)| reference.compare_ref(target) == 0 && !reference.is_new) {
+            scanned.entry(reference.num_ref).or_default().push(at);
+        }
+        let mut sorted = by_number.clone();
+        sorted.values_mut().for_each(|users| users.sort_unstable());
+        assert_eq!(sorted, scanned, "the maintained prefix index equals a scan of the list");
+    }
+    number
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -535,6 +572,7 @@ pub fn annotate(
         additional_ref.is_new = false;
         list.push(additional_ref);
     }
+    let mut index = index_references(list);
     let mut first = 0;
     let mut min_ref_id = if use_sheet_num { list[first].sheet_num * sheet_interval_id + 1 } else { start_number + 1 };
     for ii in 0..list.len() {
@@ -553,20 +591,22 @@ pub fn annotate(
         let Some(lib) = list[ii].lib.as_ref() else { return false };
         if lib.unit_count <= 1 {
             if list[ii].is_new {
-                let number = find_first_unused_reference(list, &list[ii], min_ref_id, &[], tracker);
+                let number = find_first_unused_reference(&index, list, &list[ii], min_ref_id, &[], tracker);
                 list[ii].set_ref_num(number);
+                list[ii].is_new = false;
+                index_insert(&mut index, list, ii);
             }
             list[ii].flag = true;
-            list[ii].is_new = false;
             continue;
         }
         if let Some(locked_list) = locked_list {
             let units = units_matching_ref(locked_list, &list[ii]);
             if list[ii].is_new {
-                let number = find_first_unused_reference(list, &list[ii], min_ref_id, &units, tracker);
+                let number = find_first_unused_reference(&index, list, &list[ii], min_ref_id, &units, tracker);
                 list[ii].set_ref_num(number);
                 list[ii].is_new = false;
                 list[ii].flag = true;
+                index_insert(&mut index, list, ii);
             }
             for locked_ref in locked_list {
                 if locked_ref.is_same_instance(&list[ii]) {
@@ -583,11 +623,15 @@ pub fn annotate(
                     let candidate = build_full_reference(&list[ii], Some(locked_ref.unit));
                     if !in_use.contains(&candidate) {
                         let (num_ref, num_ref_str) = (list[ii].num_ref, list[ii].num_ref_str.clone());
+                        if !list[jj].is_new {
+                            index_remove(&mut index, list, jj);
+                        }
                         let other = &mut list[jj];
                         other.num_ref = num_ref;
                         other.num_ref_str = num_ref_str;
                         other.is_new = false;
                         other.flag = true;
+                        index_insert(&mut index, list, jj);
                         in_use.insert(candidate);
                         break;
                     }
@@ -595,10 +639,11 @@ pub fn annotate(
             }
         } else if list[ii].is_new {
             let units = [list[ii].unit];
-            let number = find_first_unused_reference(list, &list[ii], min_ref_id, &units, tracker);
+            let number = find_first_unused_reference(&index, list, &list[ii], min_ref_id, &units, tracker);
             list[ii].set_ref_num(number);
             list[ii].is_new = false;
             list[ii].flag = true;
+            index_insert(&mut index, list, ii);
         }
     }
     list.truncate(original_size);

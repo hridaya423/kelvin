@@ -8,6 +8,7 @@ use kelvin_engine::cache::{Cache, Key, kpic};
 use rune::{El, Pixels, Waker, el};
 
 use super::open::{self, Look};
+use crate::theme::motion;
 
 const SIDE_EXTENSIONS: [&str; 4] = ["kicad_pro", "kicad_prl", "kicad_wks", "kicad_dru"];
 
@@ -20,11 +21,23 @@ struct Entry {
 
 type Found = (Entry, Option<kpic::Picture>);
 
+pub struct Shown {
+    pixels: Pixels,
+    points: [f32; 2],
+}
+
+impl Shown {
+    pub fn view(&self) -> El {
+        let [width, height] = self.points;
+        el().size(width, height).pixels(&self.pixels).key("first-picture").transition(motion::at_once()).role("img").label("The board as it was drawn when it was last opened")
+    }
+}
+
 #[derive(Default)]
 pub struct Lookup {
     found: Option<Receiver<Found>>,
     missing: Option<Entry>,
-    shown: Option<(Pixels, [f32; 2])>,
+    pub shown: Option<Shown>,
 }
 
 fn looks(look: &Look) -> String {
@@ -105,7 +118,7 @@ impl Lookup {
             Some(picture) => {
                 let pixels = Pixels::new();
                 pixels.set(picture.size[0], picture.size[1], picture.rgba);
-                self.shown = Some((pixels, [picture.points[0] as f32, picture.points[1] as f32]));
+                self.shown = Some(Shown { pixels, points: [picture.points[0] as f32, picture.points[1] as f32] });
                 kelvin_engine::trace::mark("first picture: shown");
                 true
             }
@@ -114,11 +127,6 @@ impl Lookup {
                 false
             }
         }
-    }
-
-    pub fn view(&self) -> Option<El> {
-        let (pixels, [width, height]) = self.shown.as_ref()?;
-        Some(el().size(*width, *height).pixels(pixels).key("first-picture").role("img").label("The board as it was drawn when it was last opened"))
     }
 
     pub fn capture(&mut self) -> Option<Capture> {

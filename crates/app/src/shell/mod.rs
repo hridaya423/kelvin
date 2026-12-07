@@ -404,6 +404,7 @@ pub const SYMBOL: usize = 4;
 pub const PREVIEW: usize = 5;
 pub const PREVIEW_FOOTPRINT: usize = 6;
 const HEADLESS_OPEN_AT: f64 = 0.3;
+const UNDER_PICTURE_SECONDS: f64 = 1.0;
 const HEADLESS_REBUILD_WAIT: f64 = 0.5;
 const SCHEMATIC_GRID: usize = 1;
 const BOARD_GRID: usize = 15;
@@ -581,6 +582,7 @@ pub struct State {
     Tab keep_view: Option<View>,
     Tab first_frame: bool,
     Tab loads_wait: bool,
+    Tab under_picture: Option<(first_picture::Shown, f64)>,
     Tab timed: bool,
     Carried pub palette: palette::Session,
     Window pub translations: kelvin_engine::i18n::Translations,
@@ -870,6 +872,7 @@ impl State {
             keep_view: None,
             first_frame: false,
             loads_wait: rune::is_headless(),
+            under_picture: None,
             timed: false,
             palette: palette::Session::default(),
             translations: language::load(),
@@ -1203,6 +1206,10 @@ impl State {
     }
 
     fn take_opened(&mut self, now: f64) -> bool {
+        if self.under_picture.as_ref().is_some_and(|(_, until)| now >= *until) {
+            self.under_picture = None;
+            return true;
+        }
         let Opening::Loading { result, path, gpu, picture } = &mut self.opening else { return false };
         if let Some(sender) = gpu.take() {
             match self.canvases[BOARD].gpu.clone() {
@@ -1218,9 +1225,10 @@ impl State {
         };
         match received {
             Ok(Ok(opened)) => {
-                let capture = picture.capture();
+                let (capture, shown) = (picture.capture(), picture.shown.take());
                 self.install(opened);
                 self.canvases[BOARD].capture = capture;
+                self.under_picture = shown.map(|shown| (shown, now + UNDER_PICTURE_SECONDS));
             }
             Ok(Err(message)) => self.opening = Opening::Failed { path: path.clone(), message },
             Err(TryRecvError::Disconnected) => self.opening = Opening::Failed { path: path.clone(), message: "The loader stopped before it finished.".into() },

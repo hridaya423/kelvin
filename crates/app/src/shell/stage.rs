@@ -625,11 +625,13 @@ pub fn view(s: &State) -> El {
         (Opening::Ready, View::Schematic) => notice(s, "notice", "This project has no schematic".into(), "Open its board with the switch at the top left.".into(), false),
         (Opening::Ready, View::Board) if s.board_drawn() => slot(s, BOARD).secondary_on_down(menu_on_press(s)),
         (Opening::Ready, View::Board) => notice(s, "notice", "This project has no board".into(), "Open its schematic with the switch at the top left.".into(), false),
-        (Opening::Loading { path, picture, .. }, view) => picture.view().filter(|_| view == View::Board).unwrap_or_else(|| notice(s, "notice", format!("Opening {}", file_name(path)), "The schematic and board load in the background.".into(), true)),
+        (Opening::Loading { path, picture, .. }, view) => picture.shown.as_ref().filter(|_| view == View::Board).map(super::first_picture::Shown::view).unwrap_or_else(|| notice(s, "notice", format!("Opening {}", file_name(path)), "The schematic and board load in the background.".into(), true)),
         (Opening::Failed { path, message }, _) => notice(s, "notice", format!("{} did not open", file_name(path)), message.clone(), false),
         (Opening::Empty, _) => notice(s, "notice", "No project is open".into(), "Start Kelvin with a project: kelvin-app path/to/project.kicad_pro".into(), false),
     };
     let centered = !matches!((&s.opening, s.ui.view), (_, View::Gerber) | (Opening::Ready, View::Board3d | View::Footprint | View::Symbol)) && (!matches!(&s.opening, Opening::Ready) || !matches!((s.ui.view, s.sheets.is_some(), s.board_drawn()), (View::Schematic, true, _) | (View::Board, _, true)));
+    let under = s.under_picture.as_ref().filter(|_| matches!((&s.opening, s.ui.view), (Opening::Ready, View::Board)));
+    let area = area.children(under.map(|(shown, _)| el().key("under-picture").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().child(shown.view())));
     let area = if centered { area.center().child(content) } else { area.child(content) };
     let canvas_shown = match (&s.opening, s.ui.view) {
         (_, View::Gerber) => s.gerbview.loaded() > 0,

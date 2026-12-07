@@ -103,12 +103,24 @@ impl State {
         self.released = false;
     }
 
-    fn release_idle(&mut self) {
-        let idle = !self.working && self.building.is_none() && !self.released && self.used.is_some_and(|used| used.elapsed() >= IDLE);
-        if idle && let Some((_, scene)) = &self.built {
-            scene.scoped.run_caches().clear();
-            self.released = true;
+    fn idle_wait(&mut self) -> Option<Duration> {
+        let Some(used) = self.used.filter(|_| self.built.is_some() && !self.released) else {
+            self.watching = false;
+            return None;
+        };
+        if self.working || self.building.is_some() {
+            return Some(TICK);
         }
+        let remaining = IDLE.saturating_sub(used.elapsed());
+        if !remaining.is_zero() {
+            return Some(remaining);
+        }
+        if let Some((_, scene)) = &self.built {
+            scene.scoped.run_caches().clear();
+        }
+        self.released = true;
+        self.watching = false;
+        None
     }
 
     pub(super) fn store_unless_stored_since(&mut self, stores: u64, revision: u64, scene: Arc<Scene>) {
@@ -134,6 +146,11 @@ impl Scenes {
 
     pub fn has(&self, revision: u64) -> bool {
         self.state().has(revision)
+    }
+
+    #[cfg(test)]
+    pub(super) fn watching(&self) -> bool {
+        self.state().watching
     }
 
     #[cfg(test)]
@@ -168,11 +185,15 @@ pub fn request(slots: &Arc<Slots>, input: Input) {
 
 fn release_when_idle(slots: Weak<Slots>) {
     loop {
-        std::thread::sleep(TICK);
-        let Some(slots) = slots.upgrade() else {
+        let Some(live) = slots.upgrade() else {
             return;
         };
-        slots.scenes.state().release_idle();
+        let wait = live.scenes.state().idle_wait();
+        drop(live);
+        match wait {
+            Some(wait) => std::thread::sleep(wait),
+            None => return,
+        }
     }
 }
 

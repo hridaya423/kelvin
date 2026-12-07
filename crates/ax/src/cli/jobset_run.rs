@@ -48,6 +48,7 @@ pub struct DestinationRunLog {
 
 struct Runner<'a> {
     board_cache: &'a kelvin_engine::pcb::board_cache::BoardCacheScope,
+    board_reads: usize,
     log: Vec<DestinationRunLog>,
     project: PathBuf,
     variables: BTreeMap<String, String>,
@@ -73,7 +74,9 @@ pub fn run(job: &JobsetRun, out: &mut Outcome) -> i32 {
     let jobset = fs::read_to_string(&job.jobset_file).ok().and_then(|text| Jobset::parse(&text).ok()).unwrap_or_else(|| Jobset::new(Vec::new(), Vec::new()));
     let variables = project_path_variables(&project, &Default::default());
     let board_cache = kelvin_engine::pcb::board_cache::BoardCacheScope::open();
-    let mut runner = Runner { board_cache: &board_cache, log: Vec::new(), project, variables, bail: job.stop_on_error, out, schematic_plots: Vec::new() };
+    let selected: Vec<&JobsetDestination> = if job.output_key.is_empty() { jobset.destinations.iter().collect() } else { jobset.find_destination(&job.output_key).into_iter().collect() };
+    let board_reads = selected.iter().map(|destination| jobset.jobs_for_destination(destination).iter().filter(|entry| reads_board(&entry.job)).count()).sum();
+    let mut runner = Runner { board_reads, board_cache: &board_cache, log: Vec::new(), project, variables, bail: job.stop_on_error, out, schematic_plots: Vec::new() };
     let mut code = EXIT_OK;
     if job.output_key.is_empty() {
         let mut success = true;
@@ -178,6 +181,12 @@ impl Runner<'_> {
         if let Some(base) = job.base_mut() {
             base.temp_output_directory = temp_path.to_string();
             base.path_variables = self.variables.clone();
+        }
+        if reads_board(&job) {
+            self.board_reads = self.board_reads.saturating_sub(1);
+            if self.board_reads == 0 {
+                self.board_cache.no_later_reader();
+            }
         }
         match &mut job {
             Job::SpecialExecute(special) => {
@@ -289,6 +298,29 @@ impl Runner<'_> {
         }
         EXIT_OK
     }
+}
+
+fn reads_board(job: &Job) -> bool {
+    matches!(
+        job,
+        Job::PcbDrc(_)
+            | Job::PcbRender(_)
+            | Job::PcbUpgrade(_)
+            | Job::ExportPcbGerbers(_)
+            | Job::ExportPcbDrill(_)
+            | Job::ExportPcbDxf(_)
+            | Job::ExportPcbPdf(_)
+            | Job::ExportPcbPs(_)
+            | Job::ExportPcbSvg(_)
+            | Job::ExportPcbHpgl(_)
+            | Job::ExportPcb3d(_)
+            | Job::ExportPcbGencad(_)
+            | Job::ExportPcbIpc2581(_)
+            | Job::ExportPcbIpcd356(_)
+            | Job::ExportPcbOdb(_)
+            | Job::ExportPcbPos(_)
+            | Job::ExportPcbStats(_)
+    )
 }
 
 fn description(job: &JobsetJob) -> String {

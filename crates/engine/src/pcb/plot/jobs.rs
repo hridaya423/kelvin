@@ -14,7 +14,7 @@ use crate::jobs::{
 use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::{Footprint, LibId};
-use crate::pcb::board_cache::{parse_cached, Reader};
+use crate::pcb::board_cache::parse_cached;
 use crate::pcb::connectivity::{build_connectivity, layer_reads_connectivity, ConnectivityData};
 use crate::pcb::export::jobs::{absolute, ensure_path_exists, fill_all_zones, full_output_path, native, output_file_path, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use crate::pcb::export::{BoardFile, DateTime, Reporter, Severity};
@@ -147,11 +147,11 @@ fn get_board_deferred(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard
 
 fn read_board(path: &str, reporter: &mut Reporter, connect: bool) -> Option<LoadedBoard> {
     let file = Path::new(path);
-    let loaded = parse_cached(file, Reader::Strict, || {
+    let loaded = parse_cached(file, || {
         fs::read(file)
             .map_err(|error| error.to_string())
             .and_then(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
-            .and_then(|text| crate::pcb::parse_board(&text).map_err(|error| error.to_string()))
+            .and_then(|text| crate::pcb::parse_board(&text).map(|board| (board, true)).map_err(|error| error.to_string()))
     });
     match loaded {
         Ok(board) => {

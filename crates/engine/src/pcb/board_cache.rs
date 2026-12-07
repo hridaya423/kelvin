@@ -5,59 +5,72 @@ use std::time::SystemTime;
 
 use super::board::Board;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Reader {
-    Strict,
-    Lossy,
-}
-
 struct Entry {
     length: u64,
     modified: Option<SystemTime>,
     board: Board,
 }
 
-static PARSED: Mutex<Option<HashMap<(PathBuf, Reader), Entry>>> = Mutex::new(None);
+#[derive(Default)]
+struct Cache {
+    entries: HashMap<PathBuf, Entry>,
+    no_later_reader: bool,
+}
+
+static PARSED: Mutex<Option<Cache>> = Mutex::new(None);
+
+fn parsed() -> std::sync::MutexGuard<'static, Option<Cache>> {
+    PARSED.lock().expect("no thread panics while it holds the board cache")
+}
 
 pub struct BoardCacheScope(());
 
 impl BoardCacheScope {
     pub fn open() -> BoardCacheScope {
-        *PARSED.lock().expect("no thread panics while it holds the board cache") = Some(HashMap::new());
+        *parsed() = Some(Cache::default());
         BoardCacheScope(())
     }
 
     pub fn forget_all(&self) {
-        if let Some(entries) = PARSED.lock().expect("no thread panics while it holds the board cache").as_mut() {
-            entries.clear();
+        if let Some(cache) = parsed().as_mut() {
+            cache.entries.clear();
+        }
+    }
+
+    pub fn no_later_reader(&self) {
+        if let Some(cache) = parsed().as_mut() {
+            cache.no_later_reader = true;
         }
     }
 }
 
 impl Drop for BoardCacheScope {
     fn drop(&mut self) {
-        *PARSED.lock().expect("no thread panics while it holds the board cache") = None;
+        *parsed() = None;
     }
 }
 
-pub fn parse_cached<E>(path: &Path, reader: Reader, parse: impl FnOnce() -> Result<Board, E>) -> Result<Board, E> {
+pub fn parse_cached<E>(path: &Path, parse: impl FnOnce() -> Result<(Board, bool), E>) -> Result<Board, E> {
     let key = match std::fs::metadata(path) {
-        Ok(meta) if PARSED.lock().expect("no thread panics while it holds the board cache").is_some() => {
-            std::path::absolute(path).ok().map(|absolute| (absolute, meta.len(), meta.modified().ok()))
-        }
+        Ok(meta) if parsed().is_some() => std::path::absolute(path).ok().zip(meta.modified().ok()).map(|(absolute, modified)| (absolute, meta.len(), Some(modified))),
         _ => None,
     };
-    let Some((absolute, length, modified)) = key else { return parse() };
-    if let Some(entries) = PARSED.lock().expect("no thread panics while it holds the board cache").as_ref() {
-        if let Some(entry) = entries.get(&(absolute.clone(), reader)) {
-            if entry.length == length && entry.modified == modified && modified.is_some() {
-                return Ok(entry.board.clone());
+    let Some((absolute, length, modified)) = key else { return parse().map(|(board, _)| board) };
+    if let Some(cache) = parsed().as_mut() {
+        let unchanged = cache.entries.get(&absolute).is_some_and(|entry| entry.length == length && entry.modified == modified);
+        if unchanged {
+            if cache.no_later_reader {
+                return Ok(cache.entries.remove(&absolute).expect("the entry that was just found").board);
             }
+            return Ok(cache.entries[&absolute].board.clone());
         }
+        cache.entries.remove(&absolute);
     }
-    let board = parse()?;
-    if let Some(entries) = PARSED.lock().expect("no thread panics while it holds the board cache").as_mut() {
-        entries.insert((absolute, reader), Entry { length, modified, board: board.clone() });
+    let (board, same_for_every_reader) = parse()?;
+    if let Some(cache) = parsed().as_mut() {
+        if same_for_every_reader && !cache.no_later_reader {
+            cache.entries.insert(absolute, Entry { length, modified, board: board.clone() });
+        }
     }
     Ok(board)
 }
@@ -70,9 +83,9 @@ mod tests {
     use crate::pcb::{parse_board, write_board};
 
     fn parse_file(path: &Path, calls: &Cell<u32>) -> Result<Board, String> {
-        parse_cached(path, Reader::Strict, || {
+        parse_cached(path, || {
             calls.set(calls.get() + 1);
-            std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|text| parse_board(&text).map_err(|e| e.to_string()))
+            std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|text| parse_board(&text).map(|board| (board, true)).map_err(|e| e.to_string()))
         })
     }
 
@@ -102,10 +115,22 @@ mod tests {
         std::fs::write(&path, format!("{}\n", write_board(&Board::default()))).unwrap();
         parse_file(&path, &calls).unwrap();
         assert_eq!(calls.get(), 3);
-        drop(scope);
+        scope.no_later_reader();
+        parse_file(&path, &calls).unwrap();
+        assert_eq!(calls.get(), 3);
         parse_file(&path, &calls).unwrap();
         parse_file(&path, &calls).unwrap();
         assert_eq!(calls.get(), 5);
+        drop(scope);
+        parse_file(&path, &calls).unwrap();
+        parse_file(&path, &calls).unwrap();
+        assert_eq!(calls.get(), 7);
+        let scope = BoardCacheScope::open();
+        let lossy = || parse_cached(&path, || parse_board(&write_board(&Board::default())).map(|board| (board, false)).map_err(|e| e.to_string()));
+        lossy().unwrap();
+        parse_file(&path, &calls).unwrap();
+        assert_eq!(calls.get(), 8, "a board read with replaced bytes is not shared");
+        drop(scope);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

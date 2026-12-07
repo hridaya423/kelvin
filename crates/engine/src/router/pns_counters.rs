@@ -27,9 +27,12 @@ pub enum Counter {
     NsRulesDummies,
     NsRulesClasses,
     Timeouts,
+    PairsInWalkaround,
+    PairsInShove,
+    PairsInOptimizer,
 }
 
-const NAMES: [(&str, Counter); 24] = [
+const NAMES: [(&str, Counter); 27] = [
     ("world_builds", Counter::WorldBuilds),
     ("board_clones", Counter::BoardClones),
     ("node_branches", Counter::NodeBranches),
@@ -54,10 +57,13 @@ const NAMES: [(&str, Counter); 24] = [
     ("ns_rules_dummies", Counter::NsRulesDummies),
     ("ns_rules_classes", Counter::NsRulesClasses),
     ("timeouts", Counter::Timeouts),
+    ("pairs_in_walkaround", Counter::PairsInWalkaround),
+    ("pairs_in_shove", Counter::PairsInShove),
+    ("pairs_in_optimizer", Counter::PairsInOptimizer),
 ];
 
 thread_local! {
-    static COUNTS: [Cell<u64>; 24] = const { [const { Cell::new(0) }; 24] };
+    static COUNTS: [Cell<u64>; 27] = const { [const { Cell::new(0) }; 27] };
 }
 
 pub fn bump(counter: Counter) {
@@ -92,5 +98,17 @@ pub fn span(counter: Counter) -> Span {
 impl Drop for Span {
     fn drop(&mut self) {
         add(self.0, self.1.elapsed().as_nanos() as u64);
+    }
+}
+
+pub struct Phase(Counter, u64);
+
+pub fn phase(counter: Counter) -> Phase {
+    Phase(counter, get(Counter::CollisionPairs))
+}
+
+impl Drop for Phase {
+    fn drop(&mut self) {
+        add(self.0, get(Counter::CollisionPairs) - self.1);
     }
 }

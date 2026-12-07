@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::collections::VecDeque;
+use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
 
 use rayon::prelude::*;
 
@@ -12,6 +13,32 @@ pub struct FillInput<'a> {
     pub zone: usize,
     pub layer: i32,
     pub rings: Vec<(&'a [V2], bool)>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Ring {
+    low: V2,
+    high: V2,
+    has_area: bool,
+}
+
+impl Ring {
+    pub fn of(points: &[V2]) -> Ring {
+        let mut low = V2 { x: i32::MAX, y: i32::MAX };
+        let mut high = V2 { x: i32::MIN, y: i32::MIN };
+        let mut doubled_area = 0i128;
+        for (k, point) in points.iter().enumerate() {
+            low = V2 { x: low.x.min(point.x), y: low.y.min(point.y) };
+            high = V2 { x: high.x.max(point.x), y: high.y.max(point.y) };
+            let next = points[(k + 1) % points.len()];
+            doubled_area += i128::from(i64::from(point.x) * i64::from(next.y)) - i128::from(i64::from(next.x) * i64::from(point.y));
+        }
+        Ring { low, high, has_area: doubled_area != 0 }
+    }
+
+    fn holds(&self, point: V2) -> bool {
+        point.x >= self.low.x && point.x <= self.high.x && point.y >= self.low.y && point.y <= self.high.y
+    }
 }
 
 pub fn key(fills: &[FillInput]) -> Key {
@@ -84,7 +111,7 @@ fn word(bytes: &[u8], at: usize) -> Option<[u8; 4]> {
     bytes.get(at..at.checked_add(4)?)?.try_into().ok()
 }
 
-fn decode_fill(block: &[u8], ring_count: usize) -> Result<Vec<TriangulatedPolygon>, CacheError> {
+fn decode_fill(block: &[u8], rings: &[Ring]) -> Result<Vec<TriangulatedPolygon>, CacheError> {
     let damaged = CacheError::Damaged("zone triangulation block");
     let polygon_count = u32::from_le_bytes(word(block, 0).ok_or(damaged)?) as usize;
     let mut at = 4usize;
@@ -103,14 +130,17 @@ fn decode_fill(block: &[u8], ring_count: usize) -> Result<Vec<TriangulatedPolygo
         if end > block.len() {
             return Err(CacheError::Damaged("polygon larger than the block"));
         }
-        if source < 0 || source as usize >= ring_count {
+        let Some(ring) = usize::try_from(source).ok().and_then(|source| rings.get(source)) else {
             return Err(CacheError::Damaged("source outline outside the fill"));
-        }
+        };
         let number = |bytes: &[u8]| i32::from_le_bytes(bytes.try_into().expect("four bytes"));
         let triangles: Vec<Tri> = block[at..at + tri_bytes].chunks_exact(12).map(|tri| Tri { a: number(&tri[0..4]), b: number(&tri[4..8]), c: number(&tri[8..12]) }).collect();
         let vertices: Vec<V2> = block[at + tri_bytes..end].chunks_exact(8).map(|vertex| V2 { x: number(&vertex[0..4]), y: number(&vertex[4..8]) }).collect();
         if triangles.iter().any(|tri| [tri.a, tri.b, tri.c].iter().any(|&index| index < 0 || index as usize >= vertices.len())) {
             return Err(CacheError::Damaged("triangle outside its vertices"));
+        }
+        if vertices.iter().any(|&vertex| !ring.holds(vertex)) {
+            return Err(CacheError::Damaged("vertex outside its outline"));
         }
         polygons.push(TriangulatedPolygon::from_parts(source, triangles, vertices));
         at = end;
@@ -118,12 +148,15 @@ fn decode_fill(block: &[u8], ring_count: usize) -> Result<Vec<TriangulatedPolygo
     if at != block.len() {
         return Err(CacheError::Damaged("bytes after the last polygon"));
     }
+    if rings.iter().any(|ring| ring.has_area) && polygons.iter().all(|polygon| polygon.triangles().is_empty()) {
+        return Err(CacheError::Damaged("no triangles for an outline with an area"));
+    }
     Ok(polygons)
 }
 
-pub fn decode(payload: &[u8], ring_counts: &[usize]) -> Result<Vec<Option<Vec<TriangulatedPolygon>>>, CacheError> {
+pub fn decode(payload: &[u8], rings: &[Vec<Ring>]) -> Result<Vec<Option<Vec<TriangulatedPolygon>>>, CacheError> {
     let count = u32::from_le_bytes(word(payload, 0).ok_or(CacheError::Damaged("fill count"))?) as usize;
-    if count != ring_counts.len() || word(payload, 4) != Some([0; 4]) {
+    if count != rings.len() || word(payload, 4) != Some([0; 4]) {
         return Err(CacheError::Damaged("fill count of another board"));
     }
     let table_end = count.checked_mul(8).and_then(|bytes| bytes.checked_add(8)).filter(|&end| end <= payload.len()).ok_or(CacheError::Damaged("fill table"))?;
@@ -138,7 +171,7 @@ pub fn decode(payload: &[u8], ring_counts: &[usize]) -> Result<Vec<Option<Vec<Tr
     if at != payload.len() {
         return Err(CacheError::Damaged("bytes after the last fill"));
     }
-    blocks.par_iter().zip(ring_counts).map(|(block, &rings)| if block.is_empty() { Ok(None) } else { decode_fill(block, rings).map(Some) }).collect()
+    blocks.par_iter().zip(rings).map(|(block, rings)| if block.is_empty() { Ok(None) } else { decode_fill(block, rings).map(Some) }).collect()
 }
 
 static HITS: AtomicUsize = AtomicUsize::new(0);
@@ -149,12 +182,8 @@ pub fn counters() -> (usize, usize, usize) {
     (HITS.load(Ordering::Relaxed), MISSES.load(Ordering::Relaxed), WRITES.load(Ordering::Relaxed))
 }
 
-pub fn load(cache: &Cache, key: &Key, ring_counts: &[usize]) -> Result<Vec<Option<Vec<TriangulatedPolygon>>>, CacheError> {
-    let loaded = cache.get(Kind::ZoneTriangulation, key).and_then(|entry| {
-        decode(entry.payload(), ring_counts).inspect_err(|_| {
-            cache.remove(Kind::ZoneTriangulation, key);
-        })
-    });
+pub fn load(cache: &Cache, key: &Key, rings: &[Vec<Ring>]) -> Result<Vec<Option<Vec<TriangulatedPolygon>>>, CacheError> {
+    let loaded = cache.get(Kind::ZoneTriangulation, key).and_then(|entry| decode(entry.payload(), rings));
     #[cfg(test)]
     LOADS.set(LOADS.get() + usize::from(loaded.is_ok()));
     match &loaded {
@@ -165,17 +194,14 @@ pub fn load(cache: &Cache, key: &Key, ring_counts: &[usize]) -> Result<Vec<Optio
 }
 
 #[cfg(test)]
-thread_local!(static LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
-
-#[cfg(test)]
-pub fn loads_on_this_thread() -> usize {
-    LOADS.get()
+thread_local! {
+    static LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static STORES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-fn write(pending: Pending) {
-    pending.cache.put(Kind::ZoneTriangulation, &pending.key, &encode(&pending.fills));
-    WRITES.fetch_add(1, Ordering::Relaxed);
-    pending.cache.sweep(super::BOUND_BYTES);
+#[cfg(test)]
+pub fn loads_and_stores_on_this_thread() -> (usize, usize) {
+    (LOADS.get(), STORES.get())
 }
 
 struct Pending {
@@ -184,75 +210,60 @@ struct Pending {
     fills: Vec<Option<Arc<ShapePolySet>>>,
 }
 
-struct State {
-    held: bool,
-    running: bool,
-    waiting: VecDeque<Pending>,
+fn write(pending: Pending) {
+    if pending.cache.put(Kind::ZoneTriangulation, &pending.key, &encode(&pending.fills)) {
+        WRITES.fetch_add(1, Ordering::Relaxed);
+        pending.cache.sweep(super::BOUND_BYTES);
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub(super) struct Writer {
-    state: Mutex<State>,
-    idle: Condvar,
+    thread: Mutex<Option<(SyncSender<Pending>, JoinHandle<()>)>>,
+    held: Mutex<bool>,
+    released: Condvar,
 }
 
 impl Writer {
     pub(super) const fn new() -> Writer {
-        Writer { state: Mutex::new(State { held: false, running: false, waiting: VecDeque::new() }), idle: Condvar::new() }
-    }
-
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        Writer { thread: Mutex::new(None), held: Mutex::new(false), released: Condvar::new() }
     }
 
     pub(super) fn store(&'static self, cache: Cache, key: Key, fills: Vec<Option<Arc<ShapePolySet>>>) {
-        let mut state = self.state();
-        state.waiting.push_back(Pending { cache, key, fills });
-        self.start(&mut state);
+        let mut thread = locked(&self.thread);
+        if thread.is_none() {
+            let (send, receive) = sync_channel::<Pending>(1);
+            let spawned = std::thread::Builder::new().name("cache write".into()).spawn(move || {
+                for pending in receive {
+                    drop(self.released.wait_while(locked(&self.held), |held| *held));
+                    write(pending);
+                }
+            });
+            *thread = spawned.ok().map(|handle| (send, handle));
+        }
+        if let Some((send, _)) = &*thread {
+            let _ = send.try_send(Pending { cache, key, fills });
+        }
     }
 
     pub(super) fn hold(&self) {
-        self.state().held = true;
+        *locked(&self.held) = true;
     }
 
-    pub(super) fn release(&'static self) {
-        let mut state = self.state();
-        state.held = false;
-        self.start(&mut state);
+    pub(super) fn release(&self) {
+        *locked(&self.held) = false;
+        self.released.notify_all();
     }
 
-    pub(super) fn finish(&'static self) {
+    pub(super) fn finish(&self) {
         self.release();
-        let mut state = self.state();
-        while state.running {
-            state = self.idle.wait(state).unwrap_or_else(PoisonError::into_inner);
-        }
-        let left = std::mem::take(&mut state.waiting);
-        drop(state);
-        left.into_iter().for_each(write);
-    }
-
-    #[cfg(test)]
-    pub(super) fn waiting(&self) -> usize {
-        self.state().waiting.len()
-    }
-
-    fn start(&'static self, state: &mut State) {
-        if !state.held && !state.running && !state.waiting.is_empty() {
-            state.running = std::thread::Builder::new().name("cache write".into()).spawn(|| self.drain()).is_ok();
-        }
-    }
-
-    fn drain(&self) {
-        loop {
-            let mut state = self.state();
-            let held = state.held;
-            let Some(pending) = state.waiting.pop_front_if(|_| !held) else {
-                state.running = false;
-                self.idle.notify_all();
-                return;
-            };
-            drop(state);
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| write(pending)));
+        let mut thread = locked(&self.thread);
+        if let Some((send, handle)) = thread.take() {
+            drop(send);
+            let _ = handle.join();
         }
     }
 }
@@ -260,6 +271,8 @@ impl Writer {
 static WRITER: Writer = Writer::new();
 
 pub fn store(cache: Cache, key: Key, fills: Vec<Option<Arc<ShapePolySet>>>) {
+    #[cfg(test)]
+    STORES.set(STORES.get() + 1);
     WRITER.store(cache, key, fills);
 }
 

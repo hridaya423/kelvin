@@ -99,6 +99,7 @@ mod kernel_fuzz;
 mod zones;
 mod zones_attack;
 mod api;
+mod cache_compare;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
@@ -223,6 +224,8 @@ fn run() -> ExitCode {
         ["pcbnew-compare", rest @ ..] => pcbnew_compare::gate(rest),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
+        ["cache-compare"] => cache_compare::compare(),
+        ["cache-compare-run", work] => cache_compare::run_boards(work.as_ref()),
         ["drc-proof", rest @ ..] => drc::proof(rest),
         ["drc-rules", rest @ ..] => drc_rules::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),

@@ -4,8 +4,9 @@ mod sweep;
 mod tests;
 
 use std::fs::{File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::SystemTime;
 
@@ -13,9 +14,16 @@ pub use ktri::{counters, finish_writes, hold_writes, release_writes};
 pub use sweep::BOUND_BYTES;
 
 const MAGIC: &[u8; 8] = b"KLVNCCH1";
+const MARKER: &str = "KELVIN-CACHE-FOLDER";
 const HEADER_BYTES: usize = 64;
 const TRAILER_BYTES: usize = 32;
-const MAX_FILE_BYTES: u64 = 256 << 20;
+const MAX_FILE_BYTES: u64 = 64 << 20;
+
+static OFF: AtomicBool = AtomicBool::new(false);
+
+pub fn turn_off() {
+    OFF.store(true, Ordering::Relaxed);
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -123,16 +131,16 @@ pub struct Cache {
 
 impl Cache {
     pub fn open() -> Option<Cache> {
-        if std::env::var_os("KELVIN_NO_CACHE").is_some_and(|value| !value.is_empty() && value != "0") {
+        if OFF.load(Ordering::Relaxed) {
             return None;
         }
         if let Some(dir) = std::env::var_os("KELVIN_CACHE_DIR").filter(|value| !value.is_empty()) {
-            return Some(Cache { dir: PathBuf::from(dir) });
+            return Some(Cache::at(dir));
         }
         if crate::offline::network_is_forbidden() {
             return None;
         }
-        Some(Cache { dir: crate::project::pcm::user_cache_base()?.join("kelvin").join("state").join("v1") })
+        Some(Cache::at(crate::project::pcm::user_cache_base()?.join("kelvin").join("state").join("v1")))
     }
 
     pub fn at(dir: impl Into<PathBuf>) -> Cache {
@@ -148,24 +156,40 @@ impl Cache {
         self.dir.join(kind.extension()).join(&hex[..2]).join(format!("{hex}.{}", kind.extension()))
     }
 
+    fn is_own(&self) -> bool {
+        is_plain_folder(&self.dir) && std::fs::symlink_metadata(self.dir.join(MARKER)).is_ok_and(|meta| meta.is_file())
+    }
+
+    fn claim(&self) -> bool {
+        if self.is_own() {
+            return true;
+        }
+        if create_private_folder(&self.dir).is_ok() && is_plain_folder(&self.dir) && std::fs::read_dir(&self.dir).is_ok_and(|mut entries| entries.next().is_none()) {
+            let _ = create_private_file(&self.dir.join(MARKER));
+        }
+        self.is_own()
+    }
+
+    fn reaches(&self, entry: &Path) -> bool {
+        entry.ancestors().skip(1).take(2).all(is_plain_folder)
+    }
+
     pub fn get(&self, kind: Kind, key: &Key) -> Result<Entry, CacheError> {
         let path = self.path(kind, key);
-        let missing = |error: std::io::Error| if error.kind() == std::io::ErrorKind::NotFound { CacheError::Absent } else { CacheError::Unreadable };
-        if !std::fs::symlink_metadata(&path).map_err(missing)?.is_file() {
+        if !self.is_own() || !self.reaches(&path) {
+            return Err(CacheError::Absent);
+        }
+        let file = open_without_following(OpenOptions::new().read(true), &path).map_err(|error| if error.kind() == std::io::ErrorKind::NotFound { CacheError::Absent } else { CacheError::Unreadable })?;
+        if !file.metadata().is_ok_and(|meta| meta.is_file()) {
             return Err(CacheError::Unreadable);
         }
-        let file = File::open(&path).map_err(missing)?;
-        let length = file.metadata().map_err(|_| CacheError::Unreadable)?.len();
-        if length > MAX_FILE_BYTES {
+        let mut bytes = Vec::new();
+        (&file).take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).map_err(|_| CacheError::Unreadable)?;
+        if bytes.len() as u64 > MAX_FILE_BYTES {
             return Err(CacheError::Damaged("larger than any entry"));
         }
-        let mut bytes = Vec::with_capacity(length as usize);
-        std::io::Read::read_to_end(&mut std::io::Read::take(&file, MAX_FILE_BYTES), &mut bytes).map_err(|_| CacheError::Unreadable)?;
-        let entry = Self::check(bytes, kind, key).inspect_err(|_| {
-            let _ = std::fs::remove_file(&path);
-        })?;
-        drop(file);
-        if let Ok(touched) = OpenOptions::new().write(true).open(&path) {
+        let entry = Self::check(bytes, kind, key)?;
+        if let Ok(touched) = open_without_following(OpenOptions::new().write(true), &path) {
             let _ = touched.set_modified(SystemTime::now());
         }
         Ok(entry)
@@ -199,22 +223,20 @@ impl Cache {
         Ok(Entry { bytes })
     }
 
-    pub fn remove(&self, kind: Kind, key: &Key) {
-        let _ = std::fs::remove_file(self.path(kind, key));
-    }
-
-    pub fn put(&self, kind: Kind, key: &Key, payload: &[u8]) {
-        let _ = self.try_put(kind, key, payload);
+    pub fn put(&self, kind: Kind, key: &Key, payload: &[u8]) -> bool {
+        if (HEADER_BYTES + payload.len() + TRAILER_BYTES) as u64 > MAX_FILE_BYTES || !self.claim() {
+            return false;
+        }
+        self.try_put(kind, key, payload).is_ok()
     }
 
     fn try_put(&self, kind: Kind, key: &Key, payload: &[u8]) -> std::io::Result<()> {
         let path = self.path(kind, key);
-        let total = (HEADER_BYTES + payload.len() + TRAILER_BYTES) as u64;
-        if std::fs::metadata(&path).is_ok_and(|meta| meta.len() == total) {
-            return Ok(());
-        }
         let folder = path.parent().expect("an entry has a folder");
         create_private_folder(folder)?;
+        if !self.reaches(&path) {
+            return Err(std::io::Error::other("a link where a cache folder should be"));
+        }
         let mut header = [0u8; HEADER_BYTES];
         header[..8].copy_from_slice(MAGIC);
         header[8..12].copy_from_slice(&kind.code().to_le_bytes());
@@ -239,6 +261,23 @@ impl Cache {
         }
         renamed
     }
+}
+
+fn is_plain_folder(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+}
+
+#[cfg(unix)]
+fn open_without_following(options: &mut OpenOptions, path: &Path) -> std::io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)
+}
+
+#[cfg(windows)]
+fn open_without_following(options: &mut OpenOptions, path: &Path) -> std::io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path)
 }
 
 #[cfg(unix)]

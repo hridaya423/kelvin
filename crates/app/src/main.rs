@@ -118,6 +118,8 @@ fn main() {
     }
     if std::env::args().any(|argument| argument == "--scene") {
         kelvin_engine::offline::forbid_network();
+    } else if std::env::args().any(|argument| argument == "--snap") {
+        kelvin_engine::cache::turn_off();
     }
     let spec = AppSpec {
         min_size: Some((960.0, 640.0)),

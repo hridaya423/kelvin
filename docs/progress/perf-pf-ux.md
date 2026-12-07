@@ -122,6 +122,14 @@ Report `~/kelvin-build/critic/pf-ux.md`. Each fix has a test that failed before 
 | F8 | a fill result is consumed while the engine is away | confirmed | it waits for the engine | `db054b4ba` |
 | F8 | find hits stay when a DRC changes markers and not their count | refuted: board markers change only through commits, so the stamp changes (test `every_change_of_the_board_markers_gives_a_new_stamp_also_when_their_count_stays`) | none | |
 | run 2 | background fill differs in bytes from `zone.fill` on 7 of 50 cases | not a fault of the background path: two blocking runs differ on the same boards (random ids of new items, and the write order that follows the ids). With uuid lines dropped and lines sorted, 12 blocking and 12 background runs of ZoneFill-4.0.7 and teardrop_spike (`keep_nets` both ways) give the same content; issue23535_minimal and issue25670 are equal with uuids masked. The app never sets `keep_nets`. | none | |
+| F9 | the merge of a background fill marks its zones stale, and with automatic refill on it fills twice | confirmed (8 zones stale after the merge) | `zone.merge_filled` is a fill command in the engine and in the app's filter; a fill that changes nothing says so, as `zone.fill` does | `f586b02f1` |
+| M1 | a queued second save is dropped while an edit holds the engine | confirmed | it waits for the engine. Kept: it writes the board as it is when the first save ends, not as it was at the second key press | `53b17a3d0` |
+| M2 | with the history off the kept autosave is older than the saved file, so recovery ignores it | confirmed | the copy is written again after the save | `ce064b0e4` |
+| P1 | (older than the lane) after a reload, the edit that reaches the revision of the last autosave is not autosaved | confirmed | `Autosave::opened` forgets it | `ce064b0e4` |
+| M3 | a fill that ends during a drag is thrown away | confirmed | it waits for the drag to end; the same for a refilling DRC | `df341d4cd` |
+| M4, M5 | two classifiers of a remote address disagree; `contains("https://")` | confirmed | one, by the prefix of the trimmed address; `git+https://` and `file://` pass unchanged | `9387a7649` |
+| M6 | one thread per footprint selection for the stand-in note; a panic on a fill, find or stand-in thread wakes no frame | accepted, not changed: each thread ends after its one answer and only the newest answer is kept; after a panic the screen updates at the next input | none | |
+| tests | the attacks on save and fill | the app attacks ran on this head; the ones the lane lacked are in `shell/save_beside_tests.rs`. Two of them as written saved in the blocking mode (no first frame) and could not show what they describe; here they set it. | | `63ba0a3d4` |
 | clone | a local folder ending in `.git` is cloned over ssh | Kelvin's fault, not KiCad's: KiCad clones the typed address unchanged (`kicad/tools/kicad_manager_control.cpp:414`, `common/git/libgit_backend.cpp:184`), and its dialog marks an address as SSH only for `ssh://`, `git@` or a colon before the first slash (`common/dialogs/git/dialog_git_repository.cpp:245-301`). The `.git` suffix rule of `KIGIT_COMMON::GetConnType` is not the dialog's. | `vcs::address_conn_type` ports `updateURLData` for the engine default and both app dialogs. Visible change: a Windows drive path now shows "SSH" in the dialog, as KiCad's does; the address is passed on unchanged. | `ac2bd3a6c` |
 
 Known limits kept: a killed test process leaves its scratch folders; `Loaded::read()` in `as_opened` runs on the thread that opens, which is the frame when a project is opened without a waker.
@@ -184,6 +192,11 @@ Pairs: before (`set-baseline`, the exe of 2026-12-06 13:28 before the first edit
 - `shell/workspace/shared.rs`: no file call without a second tab.
 - `simulator/plot.rs`, `view.rs`, `image.rs`: `shown_color` for the trace colour on screen and in the exported picture (not in the saved workbook).
 - `shell/hierarchy.rs`, `shell/layers_panel.rs` (one colour each).
+
+## Later pass (orchestrator, 2026-12-07)
+
+- While the jobs card is open, show the fill text and bar once, not in the card and the status bar.
+- The quit notice takes "Close the open dialog first, then quit" as its title.
 
 ## For the owner
 

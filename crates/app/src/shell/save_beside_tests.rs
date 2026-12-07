@@ -73,6 +73,8 @@ fn the_save_beside_the_frame_writes_the_bytes_of_the_save_that_blocks() {
 #[test]
 fn a_board_that_cannot_be_written_stays_unsaved_the_old_file_stays_and_the_user_is_told() {
     let (directory, mut s) = beside("pf-ux-read-only");
+    s.save();
+    s.finish_saving();
     let board = directory.join("pic_programmer.kicad_pcb");
     let before = std::fs::read(&board).unwrap();
     move_a_footprint(&mut s);
@@ -83,7 +85,9 @@ fn a_board_that_cannot_be_written_stays_unsaved_the_old_file_stays_and_the_user_
     s.save();
     s.finish_saving();
     assert_eq!(std::fs::read(&board).unwrap(), before);
-    assert!(s.confirm.is_open() && unsaved_board(&s) && s.doc.dirty);
+    assert!(s.confirm.is_open(), "the user is told");
+    assert!(unsaved_board(&s), "the board stays unsaved");
+    assert!(s.doc.dirty, "and the window shows it as unsaved");
     std::fs::set_permissions(&board, writable).unwrap();
     let _ = std::fs::remove_dir_all(&directory);
 }

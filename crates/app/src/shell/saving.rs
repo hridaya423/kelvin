@@ -188,8 +188,12 @@ impl State {
         self.written(files);
     }
 
-    fn written(&mut self, files: &[PathBuf]) {
+    fn mark_the_window_unsaved_or_saved(&mut self) {
         self.doc.dirty = self.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.drc_rules_modified());
+    }
+
+    fn written(&mut self, files: &[PathBuf]) {
+        self.mark_the_window_unsaved_or_saved();
         self.autosave_saved(files);
         super::workspace::shared::written(self, files);
         self.vcs_refresh();
@@ -209,7 +213,9 @@ impl State {
                 }
             }
         }
-        if !written.is_empty() {
+        if written.is_empty() {
+            self.mark_the_window_unsaved_or_saved();
+        } else {
             self.written(written);
         }
         eprintln!("kelvin: save failed: {error}");

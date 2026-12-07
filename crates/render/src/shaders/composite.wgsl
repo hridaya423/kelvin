@@ -27,6 +27,7 @@ const LIGHT_GROUND: f32 = 0.5;
 @group(0) @binding(2) var coverage: texture_2d_array<f32>;
 @group(0) @binding(3) var paint: texture_2d_array<f32>;
 @group(0) @binding(4) var lit: texture_2d_array<f32>;
+@group(0) @binding(5) var more_coverage: texture_2d_array<f32>;
 
 @vertex
 fn composite_vertex(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
@@ -41,6 +42,14 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
 
 fn lane_of(texel: vec4<f32>, lane: i32) -> f32 {
     return select(select(texel.x, texel.y, lane == 1), select(texel.z, texel.w, lane == 3), lane >= 2);
+}
+
+fn coverage_of(px: vec2<i32>, slice: i32) -> vec4<f32> {
+    let first = i32(textureNumLayers(coverage));
+    if slice < first {
+        return textureLoad(coverage, px, slice, 0);
+    }
+    return textureLoad(more_coverage, px, slice - first, 0);
 }
 
 fn over(under: vec3<f32>, tone: Tone, cover: vec2<f32>, px: vec2<i32>) -> vec3<f32> {
@@ -83,7 +92,7 @@ fn composite_fragment(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f3
     var i = 0u;
     while i < place.layer_count {
         let run = tones[i].run;
-        let texel = textureLoad(coverage, px, tones[i].head.x, 0);
+        let texel = coverage_of(px, tones[i].head.x);
         let end = i + u32(run.x);
         if run.y != 0 && all(texel == vec4<f32>(0.0)) {
             i = end;

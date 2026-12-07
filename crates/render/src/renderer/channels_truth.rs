@@ -76,11 +76,11 @@ impl Side {
     }
 
     fn slices(&self) -> u32 {
-        self.renderer.coverage.as_ref().map_or(0, |c| c.slices.len() as u32)
+        self.renderer.coverage_slices()
     }
 
     fn bytes(&self) -> u64 {
-        self.renderer.coverage.as_ref().map_or(0, |c| u64::from(c.size.0) * u64::from(c.size.1) * 4 * c.slices.len() as u64)
+        self.renderer.memory().coverage_bytes()
     }
 }
 
@@ -135,19 +135,21 @@ fn frames_that_drop_the_channels_with_nothing_in_view_equal_frames_that_keep_eve
             let mut kept = Side::new(&device, size, true);
             shed.renderer.sync(&device, &queue, &mut shed_scene);
             kept.renderer.sync(&device, &queue, &mut kept_scene);
-            let (mut fewest, mut compared) = (u32::MAX, 0);
+            let (mut fewest, mut compared, mut second) = (u32::MAX, 0, false);
             for (k, camera) in cameras.iter().enumerate() {
                 shed.renderer.set_full_draw_ms(split_ms);
                 kept.renderer.set_full_draw_ms(split_ms);
                 let a = shed.frame(&device, &queue, &shed_scene, camera);
                 let b = kept.frame(&device, &queue, &kept_scene, camera);
                 fewest = fewest.min(shed.slices());
+                second |= shed.renderer.more_coverage.is_some();
                 if split_ms == 0.0 || (!shed.renderer.pending() && !kept.renderer.pending()) {
                     compared += 1;
                     assert_eq!(differing(&a, &b), 0, "frame {k}, mirror {mirror}, split {split_ms}");
                 }
             }
             assert!(compared > 4, "{compared} frames compared");
+            assert!(second, "a frame took its extra slices from the second array");
             assert!(fewest < kept.slices(), "{fewest} slices against {}", kept.slices());
 
             for step in 0..14 {

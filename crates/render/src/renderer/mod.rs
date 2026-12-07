@@ -129,6 +129,7 @@ pub struct Renderer {
     visible_layers: [u32; 4],
     visible_elements: u32,
     coverage: Option<Coverage>,
+    more_coverage: Option<Coverage>,
     lit: Option<Coverage>,
     lit_slots: Vec<Option<usize>>,
     lit_whole: bool,
@@ -327,6 +328,7 @@ impl Renderer {
                 layout_entry(2, texture_type(wgpu::TextureViewDimension::D2Array)),
                 layout_entry(3, texture_type(wgpu::TextureViewDimension::D2Array)),
                 layout_entry(4, texture_type(wgpu::TextureViewDimension::D2Array)),
+                layout_entry(5, texture_type(wgpu::TextureViewDimension::D2Array)),
             ],
         });
         let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -573,6 +575,7 @@ impl Renderer {
             visible_layers: [u32::MAX; 4],
             visible_elements: u32::MAX,
             coverage: None,
+            more_coverage: None,
             lit: None,
             lit_slots: Vec::new(),
             lit_whole: false,
@@ -787,6 +790,7 @@ impl Renderer {
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&coverage.sample) },
                     wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&paint.sample) },
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&lit.sample) },
+                    wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&self.more_coverage.as_ref().unwrap_or(coverage).sample) },
                 ],
             }));
         }

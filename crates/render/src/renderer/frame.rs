@@ -56,12 +56,13 @@ impl Renderer {
         }
         let (toward, amount) = if scene.light_ground() { (0.0, HIGHLIGHT_SINK) } else { (1.0, HIGHLIGHT_LIFT) };
         let tinted: Vec<bool> = self.layers.iter().map(|l| l.tinted).collect();
+        let painted_layers = self.painted.clone();
         let tone = |channel: usize, i: usize, last: bool, slot: i32| {
             let channel = channel as u32;
             let style = scene.layers[i].style;
             let lift = |c: f32| c + (toward - c) * amount;
             let [r, g, b] = style.color;
-            let paint = self.painted.iter().position(|&p| p == i).map_or(-1, |k| k as i32);
+            let paint = painted_layers.iter().position(|&p| p == i).map_or(-1, |k| k as i32);
             let mode = scene.layers[i].knockout.map_or(0, |k| if k.clear { 2 } else { 1 });
             let (slice, lane) = ((channel / 4) as i32, (channel % 4) as i32);
             Tone {
@@ -122,17 +123,7 @@ impl Renderer {
             self.channels = channels;
         }
         let slices = (visible.len() as u32).div_ceil(4).max(1);
-        let held = self.coverage.as_ref().filter(|c| c.size == capacity).map(|c| c.slices.len() as u32);
-        let remake = match held {
-            None => Some(slices),
-            Some(held) if held < slices => Some(all_slices),
-            Some(held) => (exact && held >= slices + SPARE_SLICES).then_some(slices),
-        };
-        if let Some(count) = remake {
-            self.coverage = Some(Coverage::new(device, capacity, count, COVERAGE_FORMAT, "kelvin coverage"));
-            self.composite_bind = None;
-            self.slices_key = None;
-        }
+        self.fit_coverage(device, capacity, slices, all_slices, same_scale, exact);
         let lit_layers: Vec<usize> = visible.iter().map(|&(i, _)| i).filter(|&i| !scene.layers[i].highlighted.is_empty()).collect();
         let had_lit = self.lit_slots.iter().any(Option::is_some);
         let fresh = assign_lit_slots(&mut self.lit_slots, &lit_layers);
@@ -401,8 +392,39 @@ impl Renderer {
 }
 
 impl Renderer {
+    fn fit_coverage(&mut self, device: &wgpu::Device, capacity: (u32, u32), slices: u32, all_slices: u32, same_scale: bool, exact: bool) {
+        let array = |count| Coverage::new(device, capacity, count, COVERAGE_FORMAT, "kelvin coverage");
+        let main = self.coverage.as_ref().filter(|c| c.size == capacity).map(|c| c.slices.len() as u32);
+        let held = self.coverage_slices();
+        match main {
+            None => {
+                self.coverage = Some(array(slices));
+                self.more_coverage = None;
+            }
+            Some(main) if held < slices => {
+                let wanted = if same_scale { slices + 1 } else { all_slices };
+                self.more_coverage = Some(array(wanted.min(all_slices) - main));
+            }
+            Some(main) if exact && held >= slices + SPARE_SLICES => {
+                if main >= slices + SPARE_SLICES {
+                    self.coverage = Some(array(slices));
+                    self.more_coverage = None;
+                } else {
+                    self.more_coverage = (slices > main).then(|| array(slices - main));
+                }
+            }
+            Some(_) => return,
+        }
+        self.composite_bind = None;
+        self.slices_key = None;
+    }
+
+    pub(super) fn coverage_slices(&self) -> u32 {
+        [&self.coverage, &self.more_coverage].into_iter().flatten().map(|c| c.slices.len() as u32).sum()
+    }
+
     fn holds_spare_slices(&self, slices: u32) -> bool {
-        self.coverage.as_ref().is_some_and(|c| c.slices.len() as u32 >= slices + SPARE_SLICES)
+        self.coverage_slices() >= slices + SPARE_SLICES
     }
 
     #[cfg(not(test))]

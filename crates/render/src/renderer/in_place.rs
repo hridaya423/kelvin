@@ -86,20 +86,27 @@ impl Renderer {
         let half = [f64::from(size.0) / 2.0 / camera.pixels_per_nm, f64::from(size.1) / 2.0 / camera.pixels_per_nm];
         let window = Extent { lo: [camera.center[0] - half[0], camera.center[1] - half[1]], hi: [camera.center[0] + half[0], camera.center[1] + half[1]] };
         let inside = extent.area() > 0.0 && (0..2).all(|k| extent.lo[k] >= window.lo[k] && extent.hi[k] <= window.hi[k]);
-        let wider = self.overview.as_ref().is_none_or(|o| camera.pixels_per_nm <= o.camera.pixels_per_nm * 2.0);
-        let whole = inside || wider;
-        if whole {
+        let wider = self.overview.as_ref().is_none_or(|o| camera.pixels_per_nm <= o.camera.pixels_per_nm);
+        if inside || wider {
             let (format, linear, capacity) = (board.format, board.linear, board.size);
-            let room = (capacity.0.div_ceil(2).max(1), capacity.1.div_ceil(2).max(1));
-            if self.overview.as_ref().is_none_or(|o| o.format != format || o.linear != linear || o.size != room) {
-                self.overview = Some(self.make_board(device, format, linear, room));
+            if self.overview.as_ref().is_none_or(|o| o.format != format || o.linear != linear || o.size != capacity) {
+                self.overview = Some(self.make_board(device, format, linear, capacity));
             }
+            let board = self.board.as_ref().expect("checked above");
             let overview = self.overview.as_mut().expect("made above");
-            overview.camera = Camera { center: camera.center, pixels_per_nm: camera.pixels_per_nm / 2.0 };
-            overview.used = (size.0.div_ceil(2).max(1), size.1.div_ceil(2).max(1));
+            encoder.copy_texture_to_texture(
+                wgpu::TexelCopyTextureInfo { texture: &board.texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::TexelCopyTextureInfo { texture: &overview.texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            );
+            overview.camera = *camera;
+            overview.used = size;
             overview.fresh = true;
             self.overview_rest = rest;
-        } else if !self.overview_outdated {
+            self.overview_outdated = false;
+            return;
+        }
+        if !self.overview_outdated {
             return;
         }
         self.overview_outdated = false;
@@ -111,8 +118,8 @@ impl Renderer {
             let (a, b) = ((1.0 - t) / k, (f64::from(have) - 1.0 - t) / k);
             (a.min(b).max(0.0).ceil() as u32, a.max(b).min(f64::from(room)).floor() as u32)
         };
-        let (x0, x1) = if whole { (0, overview.used.0) } else { span(0, board.used.0, overview.used.0) };
-        let (y0, y1) = if whole { (0, overview.used.1) } else { span(1, board.used.1, overview.used.1) };
+        let (x0, x1) = span(0, board.used.0, overview.used.0);
+        let (y0, y1) = span(1, board.used.1, overview.used.1);
         if x1 <= x0 || y1 <= y0 {
             return;
         }

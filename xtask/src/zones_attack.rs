@@ -17,7 +17,7 @@ use kelvin_engine::pcb::polyline::LineChain;
 use kelvin_engine::pcb::shape::ShapeType;
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::pcb::zone::{CornerSmoothing, IslandRemovalMode, Zone, ZoneConnection, ZoneFillMode};
-use kelvin_engine::pcb::zone_fill::{fill_board_zones, fill_memo_for_board, fill_memo_stats, release_all_fill_memos, set_fill_memo_enabled, set_fill_memo_min_vertices};
+use kelvin_engine::pcb::zone_fill::{fill_board_zones, fill_memo_for_board, fill_memo_stats, release_all_fill_memos, release_idle_fill_memos, set_fill_memo_enabled, set_fill_memo_min_vertices};
 
 fn ref_root() -> PathBuf {
     PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad")
@@ -508,9 +508,10 @@ pub fn run(args: &[&str]) -> ExitCode {
         ["gate", filter] => gate(&GATE_RUNS.iter().filter(|run| run.board.contains(filter)).collect::<Vec<_>>()),
         ["repeat", count, board] => repeat(count.parse().unwrap_or(20), board),
         ["mem", mode, board] => mem(*mode == "on", board),
+        ["profile", board] => profile(board),
         ["hashes"] => hashes(),
         _ => {
-            eprintln!("usage: zones-attack gate [board filter] | repeat <n> <board> | mem on|off <board> | hashes");
+            eprintln!("usage: zones-attack gate [board filter] | repeat <n> <board> | mem on|off <board> | profile <board> | hashes");
             ExitCode::FAILURE
         }
     }
@@ -678,6 +679,83 @@ fn mem(on: bool, shown: &str) -> ExitCode {
         mb(counted),
         live_released as f64 / 1048576.0 - live_before as f64 / 1048576.0
     );
+    let _ = fs::remove_dir_all(&work.dir);
+    ExitCode::SUCCESS
+}
+
+fn profile(shown: &str) -> ExitCode {
+    let Some((work, mut state)) = make_work(shown, "profile") else { return ExitCode::FAILURE };
+    set_fill_memo_min_vertices(3000);
+    release_all_fill_memos();
+    let held = |work: &Work| -> (usize, usize, usize, u64, u64) {
+        let ((hits, misses), (entries, counted)) = fill_memo_stats(&work.pcb).unwrap_or(((0, 0), (0, 0)));
+        let put = fill_memo_for_board(&work.pcb).map_or(0, |memo| memo.put_bytes());
+        (entries, counted, put, hits, misses)
+    };
+    let live_before = live_bytes();
+    let private_before = private_bytes();
+    let (_, cold) = fill_state(&work, &state, false);
+    let (entries, counted, put, hits, misses) = held(&work);
+    println!(
+        "first fill {cold:.2} s: memo {entries} entries, counted {:.1} MB, ever stored {:.1} MB, hits {hits}, misses {misses}, live +{:.0} MB, private +{:.0} MB",
+        mb(counted),
+        mb(put),
+        mb(live_bytes().saturating_sub(live_before)),
+        mb(private_bytes().saturating_sub(private_before))
+    );
+    let mut off = Vec::new();
+    for _ in 0..3 {
+        off.push(fill_state(&work, &state, true).1);
+    }
+    off.sort_by(f64::total_cmp);
+    println!("fill without the memo: {:.2} s (median of 3)", off[1]);
+    let mut random = Random(0x9E37_79B9_7F4A_7C15 ^ shown.len() as u64);
+    let (mut edits, mut total_hits, mut total_misses) = (0, 0u64, 0u64);
+    let mut refill_seconds = Vec::new();
+    while edits < 10 {
+        let kind = random.below(KINDS.len());
+        if kind == 22 || kind == 23 {
+            continue;
+        }
+        let mut next = state.clone();
+        if !apply_edit(kind, &mut next, &mut random) {
+            continue;
+        }
+        let before = held(&work);
+        let (board, seconds) = fill_state(&work, &next, false);
+        let after = held(&work);
+        edits += 1;
+        total_hits += after.3 - before.3;
+        total_misses += after.4 - before.4;
+        refill_seconds.push(seconds);
+        println!("edit {edits:>2} {:<18} refill {seconds:.2} s, hits {:>4} misses {:>4}, memo {:.1} MB", KINDS[kind], after.3 - before.3, after.4 - before.4, mb(after.1));
+        state = State { board, pro: next.pro, dru: next.dru };
+    }
+    let (entries, counted, put, _, _) = held(&work);
+    refill_seconds.sort_by(f64::total_cmp);
+    println!(
+        "after 10 edits: memo {entries} entries, counted {:.1} MB (a flat 192 MB budget would hold {:.1} MB), hit rate {:.1} % ({total_hits} of {}), refill median {:.2} s, live +{:.0} MB, private +{:.0} MB",
+        mb(counted),
+        mb(put.min(192 << 20)),
+        100.0 * total_hits as f64 / (total_hits + total_misses).max(1) as f64,
+        total_hits + total_misses,
+        refill_seconds[refill_seconds.len() / 2],
+        mb(live_bytes().saturating_sub(live_before)),
+        mb(private_bytes().saturating_sub(private_before))
+    );
+    let (_, plain_now) = fill_state(&work, &state, true);
+    let live_with_memo = live_bytes();
+    release_idle_fill_memos(std::time::Duration::ZERO);
+    let freed = live_with_memo.saturating_sub(live_bytes());
+    println!(
+        "idle release: memo {}, freed {:.1} MB of live heap (counted {:.1} MB, ratio {:.2})",
+        if fill_memo_stats(&work.pcb).is_some() { "kept" } else { "released" },
+        mb(freed),
+        mb(counted),
+        freed as f64 / counted.max(1) as f64
+    );
+    let (_, after_release) = fill_state(&work, &state, false);
+    println!("first refill after the release {after_release:.2} s, a fill without the memo of the same state {plain_now:.2} s");
     let _ = fs::remove_dir_all(&work.dir);
     ExitCode::SUCCESS
 }

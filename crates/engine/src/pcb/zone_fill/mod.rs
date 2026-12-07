@@ -53,7 +53,7 @@ use super::teardrop::update_teardrops;
 use super::track::BoardTrack;
 use super::zone::{CornerSmoothing, IslandRemovalMode, Zone};
 
-pub use memo::{enabled as fill_memo_policy, for_board as fill_memo_for_board, Owner as FillMemoOwner, owned_stats as fill_memo_stats, release as release_fill_memo, release_all as release_all_fill_memos, set_enabled as set_fill_memo_enabled, set_min_vertices as set_fill_memo_min_vertices};
+pub use memo::{enabled as fill_memo_policy, for_board as fill_memo_for_board, Owner as FillMemoOwner, owned_stats as fill_memo_stats, release as release_fill_memo, release_all as release_all_fill_memos, release_idle as release_idle_fill_memos, set_enabled as set_fill_memo_enabled, set_min_vertices as set_fill_memo_min_vertices};
 
 pub use zone_geom::higher_priority;
 
@@ -161,7 +161,9 @@ fn with_project_rules(board: &mut Board, path: &Path, project: Option<ProjectFil
     };
     drop(_scope);
     let _scope = op_trace::scope("run");
-    run(board, &rules)
+    let report = run(board, &rules);
+    memo::finish_fill(path);
+    report
 }
 
 pub(crate) struct ZoneInfo<'a> {

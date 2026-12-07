@@ -9,7 +9,20 @@ use crate::geom::shape_poly_set::ShapePolySet;
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static MIN_VERTICES: AtomicI32 = AtomicI32::new(DEFAULT_MIN_VERTICES);
-static OWNER: Mutex<Option<(PathBuf, Arc<Memo>)>> = Mutex::new(None);
+static OWNERS: Mutex<Vec<Slot>> = Mutex::new(Vec::new());
+
+const IDLE_RELEASE_AFTER: Duration = Duration::from_secs(60);
+const IDLE_POLL: Duration = Duration::from_secs(5);
+const TOTAL_BUDGET_BYTES: usize = DEFAULT_BUDGET_BYTES;
+
+struct Slot {
+    path: PathBuf,
+    memo: Arc<Memo>,
+}
+
+fn owners() -> std::sync::MutexGuard<'static, Vec<Slot>> {
+    OWNERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
@@ -27,22 +40,65 @@ pub fn for_board(path: &Path) -> Option<Arc<Memo>> {
     if !enabled() {
         return None;
     }
-    let mut owner = OWNER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    match owner.as_ref() {
-        Some((owned, memo)) if owned == path => Some(memo.clone()),
-        _ => {
+    start_idle_release();
+    Some(slot_for(path))
+}
+
+fn slot_for(path: &Path) -> Arc<Memo> {
+    let mut owners = owners();
+    let memo = match owners.iter().find(|slot| slot.path == path) {
+        Some(slot) => slot.memo.clone(),
+        None => {
             let memo = Arc::new(Memo::new(DEFAULT_BUDGET_BYTES, MIN_VERTICES.load(Ordering::Relaxed)));
-            *owner = Some((path.to_path_buf(), memo.clone()));
-            Some(memo)
+            owners.push(Slot { path: path.to_path_buf(), memo: memo.clone() });
+            memo
         }
+    };
+    memo.touch();
+    memo
+}
+
+pub fn finish_fill(path: &Path) {
+    let mut owners = owners();
+    if let Some(slot) = owners.iter().find(|slot| slot.path == path) {
+        slot.memo.end_pass();
+    }
+    release_least_recent_over(&mut owners, path, TOTAL_BUDGET_BYTES);
+}
+
+fn release_least_recent_over(owners: &mut Vec<Slot>, keep: &Path, total_budget: usize) {
+    while owners.iter().map(|slot| slot.memo.size().1).sum::<usize>() > total_budget {
+        let oldest = owners
+            .iter()
+            .enumerate()
+            .filter(|(_, slot)| slot.path != keep && Arc::strong_count(&slot.memo) == 1)
+            .max_by_key(|(_, slot)| slot.memo.idle_for())
+            .map(|(at, _)| at);
+        let Some(at) = oldest else { break };
+        owners.remove(at);
     }
 }
 
 pub fn release(path: &Path) {
-    let mut owner = OWNER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if owner.as_ref().is_some_and(|(owned, _)| owned == path) {
-        *owner = None;
-    }
+    owners().retain(|slot| slot.path != path);
+}
+
+pub fn release_idle(older_than: Duration) {
+    release_idle_from(&mut owners(), older_than);
+}
+
+fn release_idle_from(owners: &mut Vec<Slot>, older_than: Duration) {
+    owners.retain(|slot| Arc::strong_count(&slot.memo) > 1 || slot.memo.idle_for() < older_than);
+}
+
+fn start_idle_release() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let _ = std::thread::Builder::new().name("fill-memo-idle".into()).spawn(|| loop {
+            std::thread::sleep(IDLE_POLL);
+            release_idle(IDLE_RELEASE_AFTER);
+        });
+    });
 }
 
 #[derive(Debug)]
@@ -61,12 +117,11 @@ impl Drop for Owner {
 }
 
 pub fn release_all() {
-    *OWNER.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    owners().clear();
 }
 
 pub fn owned_stats(path: &Path) -> Option<((u64, u64), (usize, usize))> {
-    let owner = OWNER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    owner.as_ref().filter(|(owned, _)| owned == path).map(|(_, memo)| (memo.stats(), memo.size()))
+    owners().iter().find(|slot| slot.path == path).map(|slot| (slot.memo.stats(), slot.memo.size()))
 }
 
 pub struct JobResult {
@@ -160,5 +215,48 @@ pub fn inflate_with_linked_holes(memo: Option<&Memo>, poly: &mut ShapePolySet, a
     poly.inflate_with_linked_holes(amount, crate::geom::corner_strategy::CornerStrategy::RoundAllCorners, max_error);
     if let Some(key) = key {
         put_poly(memo, key, poly, started.elapsed());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn slot(name: &str, held_bytes: usize) -> Slot {
+        let memo = Arc::new(Memo::new(DEFAULT_BUDGET_BYTES, 1));
+        memo.put(1, 0u8, held_bytes, Duration::from_millis(1));
+        Slot { path: PathBuf::from(name), memo }
+    }
+
+    #[test]
+    fn two_boards_together_never_hold_more_than_the_total_and_the_older_one_goes() {
+        let mut owners = vec![slot("old", 120 << 20), slot("new", 120 << 20)];
+        std::thread::sleep(Duration::from_millis(5));
+        owners[1].memo.touch();
+        release_least_recent_over(&mut owners, Path::new("new"), TOTAL_BUDGET_BYTES);
+        assert_eq!(owners.len(), 1);
+        assert_eq!(owners[0].path, PathBuf::from("new"));
+    }
+
+    #[test]
+    fn the_board_that_is_filling_and_a_board_in_use_are_never_released() {
+        let mut owners = vec![slot("running", 150 << 20), slot("other", 150 << 20)];
+        let in_use = owners[1].memo.clone();
+        release_least_recent_over(&mut owners, Path::new("running"), TOTAL_BUDGET_BYTES);
+        assert_eq!(owners.len(), 2);
+        drop(in_use);
+    }
+
+    #[test]
+    fn a_memo_idle_past_the_limit_is_released_unless_a_fill_holds_it() {
+        let mut owners = vec![slot("idle", 1 << 20), slot("busy", 1 << 20)];
+        let busy = owners[1].memo.clone();
+        std::thread::sleep(Duration::from_millis(5));
+        release_idle_from(&mut owners, Duration::from_millis(1));
+        assert_eq!(owners.len(), 1);
+        assert_eq!(owners[0].path, PathBuf::from("busy"));
+        drop(busy);
+        release_idle_from(&mut owners, Duration::from_secs(3600));
+        assert_eq!(owners.len(), 1);
     }
 }

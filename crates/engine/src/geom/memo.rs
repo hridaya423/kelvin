@@ -1,8 +1,8 @@
 use std::any::Any;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -10,6 +10,9 @@ use crate::geom::shape_poly_set::ShapePolySet;
 pub type Digest = u128;
 
 pub const DEFAULT_BUDGET_BYTES: usize = 192 << 20;
+const MIN_BUDGET_BYTES: usize = 16 << 20;
+const KEEP_PASSES: u32 = 3;
+const BUDGET_PER_RETAINED_BYTE: usize = 2;
 pub const DEFAULT_MIN_VERTICES: i32 = 3000;
 const ENTRY_OVERHEAD_BYTES: usize = 96;
 
@@ -17,17 +20,37 @@ struct Entry {
     value: Arc<dyn Any + Send + Sync>,
     bytes: usize,
     nanos: u64,
+    last_pass: u32,
 }
 
 #[derive(Default)]
 struct Store {
     map: HashMap<Digest, Entry>,
     bytes: usize,
+    pass: u32,
+    put_bytes: usize,
+}
+
+impl Store {
+    fn evict_to(&mut self, budget: usize) {
+        while self.bytes > budget {
+            let cheapest = self
+                .map
+                .iter()
+                .min_by(|a, b| (a.1.nanos as u128 * b.1.bytes.max(1) as u128).cmp(&(b.1.nanos as u128 * a.1.bytes.max(1) as u128)).then_with(|| a.0.cmp(b.0)))
+                .map(|(key, _)| *key);
+            let Some(cheapest) = cheapest else { break };
+            if let Some(entry) = self.map.remove(&cheapest) {
+                self.bytes -= entry.bytes;
+            }
+        }
+    }
 }
 
 pub struct Memo {
     store: Mutex<Store>,
-    budget: usize,
+    budget: AtomicUsize,
+    last_used: Mutex<Instant>,
     min_vertices: i32,
     seed: u64,
     hits: AtomicU64,
@@ -37,7 +60,7 @@ pub struct Memo {
 impl Memo {
     pub fn new(budget_bytes: usize, min_vertices: i32) -> Memo {
         let seed = std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), budget_bytes as u64 ^ 0x5EED);
-        Memo { store: Mutex::new(Store::default()), budget: budget_bytes, min_vertices, seed, hits: AtomicU64::new(0), misses: AtomicU64::new(0) }
+        Memo { store: Mutex::new(Store::default()), budget: AtomicUsize::new(budget_bytes), last_used: Mutex::new(Instant::now()), min_vertices, seed, hits: AtomicU64::new(0), misses: AtomicU64::new(0) }
     }
 
     pub fn hasher(&self, tag: u64) -> Hasher {
@@ -49,7 +72,32 @@ impl Memo {
     }
 
     pub fn budget(&self) -> usize {
-        self.budget
+        self.budget.load(Ordering::Relaxed)
+    }
+
+    pub fn touch(&self) {
+        *self.last_used.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Instant::now();
+    }
+
+    pub fn idle_for(&self) -> Duration {
+        self.last_used.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).elapsed()
+    }
+
+    pub fn put_bytes(&self) -> usize {
+        self.with_store(|store| store.put_bytes)
+    }
+
+    pub fn end_pass(&self) {
+        let budget = self.with_store(|store| {
+            let pass = store.pass;
+            store.map.retain(|_, entry| pass - entry.last_pass < KEEP_PASSES);
+            store.bytes = store.map.values().map(|entry| entry.bytes).sum();
+            store.pass += 1;
+            (store.bytes * BUDGET_PER_RETAINED_BYTE).clamp(MIN_BUDGET_BYTES, DEFAULT_BUDGET_BYTES)
+        });
+        self.budget.store(budget, Ordering::Relaxed);
+        self.with_store(|store| store.evict_to(budget));
+        self.touch();
     }
 
     pub fn stats(&self) -> (u64, u64) {
@@ -61,7 +109,15 @@ impl Memo {
     }
 
     pub fn get<T: Any + Send + Sync>(&self, key: Digest) -> Option<Arc<T>> {
-        let found = self.with_store(|store| store.map.get(&key).map(|entry| entry.value.clone())).and_then(|value| value.downcast::<T>().ok());
+        let found = self
+            .with_store(|store| {
+                let pass = store.pass;
+                store.map.get_mut(&key).map(|entry| {
+                    entry.last_pass = pass;
+                    entry.value.clone()
+                })
+            })
+            .and_then(|value| value.downcast::<T>().ok());
         if found.is_some() {
             self.hits.fetch_add(1, Ordering::Relaxed);
         } else {
@@ -76,7 +132,8 @@ impl Memo {
 
     pub fn put_arc<T: Any + Send + Sync>(&self, key: Digest, value: Arc<T>, heap_bytes: usize, cost: Duration) {
         let bytes = heap_bytes + ENTRY_OVERHEAD_BYTES + std::mem::size_of::<T>();
-        if bytes > self.budget {
+        let budget = self.budget();
+        if bytes > budget {
             return;
         }
         self.with_store(|store| {
@@ -84,18 +141,10 @@ impl Memo {
                 return;
             }
             store.bytes += bytes;
-            store.map.insert(key, Entry { value, bytes, nanos: cost.as_nanos() as u64 });
-            while store.bytes > self.budget {
-                let cheapest = store
-                    .map
-                    .iter()
-                    .min_by(|a, b| (a.1.nanos as u128 * b.1.bytes.max(1) as u128).cmp(&(b.1.nanos as u128 * a.1.bytes.max(1) as u128)).then_with(|| a.0.cmp(b.0)))
-                    .map(|(key, _)| *key);
-                let Some(cheapest) = cheapest else { break };
-                if let Some(entry) = store.map.remove(&cheapest) {
-                    store.bytes -= entry.bytes;
-                }
-            }
+            store.put_bytes += bytes;
+            let last_pass = store.pass;
+            store.map.insert(key, Entry { value, bytes, nanos: cost.as_nanos() as u64, last_pass });
+            store.evict_to(budget);
         });
     }
 
@@ -261,5 +310,38 @@ mod tests {
             let found = memo.get::<ShapePolySet>(*key).expect("kept");
             assert_eq!(found.coutline(0).cpoints(), set.coutline(0).cpoints());
         }
+    }
+
+    #[test]
+    fn an_entry_unused_for_three_passes_is_dropped_and_the_budget_follows_what_stays() {
+        let set = square(1_000_001, 250);
+        let bytes = set.heap_bytes();
+        let memo = Memo::new(DEFAULT_BUDGET_BYTES, 1);
+        let used = memo.poly_key(1, &[&set], &[1]).expect("keyed");
+        let stale = memo.poly_key(1, &[&set], &[2]).expect("keyed");
+        memo.put(used, set.clone(), bytes, Duration::from_millis(1));
+        memo.put(stale, set.clone(), bytes, Duration::from_millis(1));
+        for _ in 0..3 {
+            memo.end_pass();
+            assert!(memo.get::<ShapePolySet>(used).is_some());
+            assert_eq!(memo.size().0, 2);
+        }
+        memo.end_pass();
+        assert!(memo.get::<ShapePolySet>(stale).is_none());
+        assert!(memo.get::<ShapePolySet>(used).is_some());
+        assert_eq!(memo.size().0, 1);
+        assert_eq!(memo.budget(), MIN_BUDGET_BYTES);
+
+        let medium = Memo::new(DEFAULT_BUDGET_BYTES, 1);
+        medium.put(1, 0u8, 20 << 20, Duration::from_millis(1));
+        medium.end_pass();
+        assert!(medium.budget() > MIN_BUDGET_BYTES && medium.budget() < DEFAULT_BUDGET_BYTES, "{}", medium.budget());
+        assert!(medium.budget() >= 2 * (20 << 20));
+
+        let large = Memo::new(DEFAULT_BUDGET_BYTES, 1);
+        large.put(1, 0u8, 90 << 20, Duration::from_millis(1));
+        large.put(2, 0u8, 90 << 20, Duration::from_millis(1));
+        large.end_pass();
+        assert_eq!(large.budget(), DEFAULT_BUDGET_BYTES);
     }
 }

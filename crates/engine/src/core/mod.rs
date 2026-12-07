@@ -616,6 +616,7 @@ const EMPTY_DRAWING_SHEET_FILE: &str = "empty.kicad_wks";
 #[derive(Debug)]
 pub struct Engine {
     design: Design,
+    fill_memo_owner: Option<crate::pcb::zone_fill::FillMemoOwner>,
     pub project: Option<Project>,
     route: route_steps::RouteSession,
     undo: Vec<Entry>,
@@ -694,6 +695,7 @@ impl Engine {
             app_requests: Vec::new(),
             first_save: Default::default(),
             ax_cache: Default::default(),
+            fill_memo_owner: None,
         }
     }
 
@@ -823,6 +825,7 @@ impl Engine {
                 .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
             design.refdes_tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
         }
+        let fill_memo_owner = design.board.as_ref().map(|(file, _)| crate::pcb::zone_fill::FillMemoOwner::new(file.clone()));
         let engine = Engine {
             identity: Arc::default(),
             design,
@@ -853,6 +856,7 @@ impl Engine {
             app_requests: Vec::new(),
             first_save: Default::default(),
             ax_cache: Default::default(),
+            fill_memo_owner,
         };
         crate::trace::mark("engine open: done");
         Ok((engine, early))
@@ -1560,6 +1564,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
             app_requests: Vec::new(),
             first_save: Default::default(),
             ax_cache: Default::default(),
+            fill_memo_owner: None,
     }
 }
 

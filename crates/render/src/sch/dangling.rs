@@ -55,6 +55,10 @@ pub fn symbol_pins<'l>(symbol: &Symbol, lib: &'l LibSymbol) -> impl Iterator<Ite
 
 impl Dangling {
     pub fn compute(sheet: &SheetContext) -> Dangling {
+        Self::compute_with(sheet, true)
+    }
+
+    fn compute_with(sheet: &SheetContext, use_grid: bool) -> Dangling {
         let items = sheet.items();
         let lib = |symbol: &Symbol| sheet.screen.lib_symbols.get(&symbol.sch_symbol_library_name());
         let mut ends: Vec<End> = Vec::new();
@@ -104,7 +108,13 @@ impl Dangling {
             })
             .collect();
         let grid = SegmentGrid::new(segments.iter().map(|&(start, end)| (start, end, 1)));
-        let on_line = |pos: V2| grid.near(pos).any(|k| test_segment_hit(pos, segments[k as usize].0, segments[k as usize].1, 1));
+        let on_line = |pos: V2| {
+            if use_grid {
+                grid.near(pos).any(|k| test_segment_hit(pos, segments[k as usize].0, segments[k as usize].1, 1))
+            } else {
+                segments.iter().any(|&(start, end)| test_segment_hit(pos, start, end, 1))
+            }
+        };
         let mut out = Dangling::default();
         for (k, item) in items.iter().enumerate() {
             match item {
@@ -178,4 +188,43 @@ fn label_dangling<'e>(on_line: &impl Fn(V2) -> bool, mut here: impl Iterator<Ite
         return false;
     }
     !on_line(pos)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::time::Instant;
+
+    use super::*;
+
+    fn corpus(name: &str) -> Option<PathBuf> {
+        let file = PathBuf::from(std::env::var_os("KELVIN_REF")?).join("kicad/demos").join(name).join(format!("{name}.kicad_sch"));
+        file.is_file().then_some(file)
+    }
+
+    #[test]
+    fn the_segment_grid_finds_the_same_dangling_labels_as_a_scan_of_every_line() {
+        let mut checked = 0;
+        for name in ["vme-wren", "jetson-agx-thor-baseboard", "pic_programmer", "complex_hierarchy"] {
+            let Some(file) = corpus(name) else { continue };
+            let loaded = kelvin_engine::sch::eeschema_helpers::load_schematic(&file).unwrap();
+            let (mut grid_time, mut scan_time) = (0.0, 0.0);
+            for sheet in 0..loaded.schematic.hierarchy.len() {
+                let context = SheetContext::new(&loaded.schematic, sheet, &[]);
+                let start = Instant::now();
+                let with_grid = Dangling::compute_with(&context, true);
+                grid_time += start.elapsed().as_secs_f64();
+                let start = Instant::now();
+                let scanned = Dangling::compute_with(&context, false);
+                scan_time += start.elapsed().as_secs_f64();
+                assert!(with_grid.differing(&scanned).is_empty(), "{name} sheet {sheet}");
+                assert_eq!(with_grid.labels, scanned.labels, "{name} sheet {sheet}");
+                checked += 1;
+            }
+            eprintln!("dangling {name}: grid {:.2} ms, scan {:.2} ms over {} sheets", grid_time * 1e3, scan_time * 1e3, loaded.schematic.hierarchy.len());
+        }
+        if std::env::var_os("KELVIN_REF").is_some() {
+            assert!(checked > 0);
+        }
+    }
 }

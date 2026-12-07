@@ -162,7 +162,9 @@ fn with_project_rules(board: &mut Board, path: &Path, project: Option<ProjectFil
     drop(_scope);
     let _scope = op_trace::scope("run");
     let report = run(board, &rules);
-    memo::finish_fill(path);
+    if memo.is_some() {
+        memo::finish_fill(path);
+    }
     report
 }
 

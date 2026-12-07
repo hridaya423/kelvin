@@ -187,7 +187,7 @@ impl ConnectionGraph<'_> {
     fn create_new_name(&mut self, conn: ConnId, base_name: &str, suffix: &mut u32) -> String {
         if self.conns.kind(conn) == ConnectionType::BusGroup {
             let bus_prefix = self.conns.get(conn).bus_prefix.clone();
-            let prefix = if bus_prefix.is_empty() { "BUS".to_string() } else { bus_prefix.clone() };
+            let prefix = if bus_prefix.is_empty() { "BUS".to_string() } else { bus_prefix.to_string() };
             let members: Vec<u16> = base_name.encode_utf16().skip(bus_prefix.encode_utf16().count()).collect();
             let new_name = format!("{prefix}_{suffix}{}", String::from_utf16_lossy(&members));
             self.conns.configure_from_label(conn, &new_name);

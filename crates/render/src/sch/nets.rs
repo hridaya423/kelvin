@@ -168,7 +168,7 @@ fn graph_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings: &S
                 (class, style)
             });
             if let ItemType::Label(_) = item.ty {
-                let net = LabelNet { name: name.to_owned(), short_name: graph.conns.get(conn).local_name.clone(), class: class.clone() };
+                let net = LabelNet { name: name.to_owned(), short_name: graph.conns.get(conn).local_name.to_string(), class: class.clone() };
                 nets.label_nets.insert(uuid, net);
             }
             nets.styles.insert(uuid, style.clone());

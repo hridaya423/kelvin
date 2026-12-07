@@ -47,7 +47,7 @@ pub fn pin_nets(design: &Design, graph: &ConnectionGraph, net_classes: &NetClass
             let Some(connection) = graph.connection(id, sheet) else { continue };
             let net = graph.conns.name(connection, false).to_string();
             let net_class_name = class_names.entry(net.clone()).or_insert_with(|| net_classes.effective_constituents(&net).join(",")).clone();
-            let local_name = graph.conns.get(connection).local_name.clone();
+            let local_name = graph.conns.get(connection).local_name.to_string();
             pins.insert((sheet, symbol.pins[item.sub].uuid), PinNet { net, local_name, net_class_name });
         }
     }

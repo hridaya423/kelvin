@@ -62,6 +62,7 @@ Gate counts on the starting commit (`gates-base`, PC): `roundtrip` 768 byte-iden
 | netclass and style resolved for every item in `sheet_nets` | confirmed | per-item pass vme-wren 71.1 to 12.2 ms, video 6.0 to 1.8 ms; net data equal on four projects | `6c403ab5e` |
 | `canonical_name` allocation per field in the undefined netclass check | refuted: no gain (15.8 ms before, 17.3 ms after) | reverted | |
 | connection clone copies every string through a temporary (the "bus member clone cascade" of the finish stage) | confirmed, partly | finish vme-wren 43.9 to 35.5 ms, graph 104.8 to 97.4 ms; jetson finish 21.4 to 18.5 ms; netlist and ERC equal to base in all 386 corpus cases | this commit |
+| every connection object owns copies of its net's strings (138,177 connections and 557,736 strings on vme-wren, about 70 MB of a 198 MB footprint) | confirmed: the nine strings are shared `Arc<str>` | peak footprint vme-wren erc 184.3 to 162.7 MB, netlist 273.9 to 245.3 MB (best of 3, Mac); finish stage 43.5/46.8 to 35.2/34.3 ms, graph 125/131 to 117/112 ms; jetson and video footprint unchanged within noise; outputs equal to base on 193 corpus roots | this commit |
 | `LibSymbol` sharing between screens (wave 2) | too small | one extra copy of every screen's `lib_symbols` costs 13 MB of a 260 MB peak on vme-wren, 1 MB on video; sharing duplicates saves about 7 MB (3 %), against a type change at 222 use sites. Not done. | |
 
 ## Determinism of saved net names (orchestrator order, 2026-12-07)

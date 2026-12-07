@@ -144,7 +144,7 @@ impl<'a> ConnectionGraph<'a> {
         let mut graph = ConnectionGraph {
             design,
             table,
-            conns: Connections { list: Vec::new(), sheet_paths, aliases },
+            conns: Connections { list: Vec::new(), sheet_paths, aliases, scratch: String::new() },
             subgraphs: Vec::new(),
             driver_subgraphs: Vec::new(),
             item_conns: vec![Vec::new(); item_count],

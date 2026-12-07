@@ -56,7 +56,7 @@ fn wire_label_name(engine: &Engine, args: &Args) -> Result<Value, CommandError> 
         .and_then(|id| graph.connection(id, sheet_index))
         .map(|conn| graph.conns.get(conn))
         .filter(|conn| conn.driver.is_some_and(|driver| matches!(graph.table.items[driver].ty, ItemType::Label(LabelKind::Local | LabelKind::Global))))
-        .map(|conn| conn.local_name.clone())
+        .map(|conn| conn.local_name.to_string())
         .unwrap_or_default();
     Ok(json!({ "name": name }))
 }

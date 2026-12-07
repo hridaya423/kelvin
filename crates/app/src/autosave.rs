@@ -56,9 +56,10 @@ pub fn as_opened(engine: &Engine, in_the_app: bool) -> AsOpened {
     let documents = std::thread::Builder::new()
         .name("history-open".into())
         .spawn(move || {
-            let found: Vec<(String, Vec<u8>)> = names.into_iter().filter_map(|(name, file)| Some((name, std::fs::read(file).ok()?))).collect();
+            history.sweep_baseline_copies();
+            let baselines: Vec<_> = names.into_iter().filter_map(|(name, file)| Some((name, history.baseline_of(&file)?))).collect();
             let _ = done.send(());
-            found.into_iter().filter_map(|(name, bytes)| Some((name, history.store_blob(&bytes)?))).collect()
+            baselines.into_iter().filter_map(|(name, baseline)| Some((name, history.store_baseline(baseline)?))).collect()
         })
         .ok();
     AsOpened { documents, read: Some(read), files: project_file_names(&directory) }

@@ -1014,3 +1014,24 @@ fn a_scene_built_inside_a_draft_is_not_served_for_the_committed_design() {
     let served = super::scene::scene(&engine.ax_cache.0, engine.ax().scene_input().unwrap());
     assert_eq!(markers(&served), markers(&Scene::of(engine.ax().scene_input().unwrap(), None)));
 }
+
+#[test]
+fn the_shape_caches_of_a_scene_are_released_when_the_session_is_idle_and_the_next_check_agrees() {
+    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    engine.ax().prepare_check();
+    let area = || CheckArgs { parts: vec!["U1".to_owned(), "U2".to_owned()], per_rule: Some(usize::MAX), ..CheckArgs::default() };
+    let before = checked(&engine, area());
+    let held = || super::scene::scene(&engine.ax_cache.0, engine.ax().scene_input().unwrap()).cached_entries();
+    assert!(held() > 0);
+    std::thread::sleep(std::time::Duration::from_millis(900));
+    assert_eq!(engine.ax_cache.0.scenes.built().map(|scene| scene.cached_entries()), Some(0));
+    assert!(!engine.ax_cache.0.scenes.watching(), "the watcher ends after the release");
+    let all: Vec<&str> = before.rules.iter().map(|group| group.rule).collect();
+    let after = checked(&engine, area());
+    assert_eq!(spots(&after, &all), spots(&before, &all));
+    let id = engine.design().pcb().footprints[0].uuid.to_string();
+    let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": [id], "dx": 1_000_000 } }])).unwrap();
+    engine.apply_batch(&moved).unwrap();
+    engine.ax().prepare_check();
+    assert!(engine.ax_cache.0.scenes.watching(), "the next request starts the watcher again");
+}

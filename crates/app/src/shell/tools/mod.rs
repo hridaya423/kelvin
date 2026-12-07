@@ -1148,8 +1148,10 @@ pub use autoroute_card::running as autoroute_running;
 #[cfg(test)]
 pub use autoroute_card::{reach as reach_failed_connection, report as autoroute_card_report, summary as autoroute_summary};
 
+pub use route::{forget_autoroute, take_autoroute};
+
 #[cfg(test)]
-pub use route::{autoroute_selected, forget_autoroute, take_autoroute};
+pub use route::autoroute_selected;
 
 #[cfg(test)]
 pub fn finish_failed_autoroute(s: &mut State) {

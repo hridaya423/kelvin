@@ -86,8 +86,13 @@ pub fn take(s: &mut State) -> bool {
     };
     s.tools.autoroute_run = None;
     match done {
-        Ok(done) if s.engine.as_mut().is_some_and(|engine| engine.hand_over_autorouted(done)) => apply(s, Call { command: "board.merge_autorouted".into(), args: json!({}) }),
-        Ok(_) => s.toast("Autoroute", "The board changed while it routed, so the routes were not kept. Run it again.", false),
+        Ok(done) => {
+            if s.engine.as_mut().is_some_and(|engine| engine.hand_over_autorouted(done)) {
+                apply(s, Call { command: "board.merge_autorouted".into(), args: json!({}) });
+            } else {
+                s.toast("Autoroute", "The board changed while it routed, so the routes were not kept. Run it again.", false);
+            }
+        }
         Err(error) => s.toast("Not done", error, false),
     }
     true

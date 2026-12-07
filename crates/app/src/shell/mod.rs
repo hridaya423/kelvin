@@ -108,6 +108,7 @@ mod assign_tests;
 mod footprint_viewer_tests;
 mod symbol_viewer_tests;
 pub mod model;
+mod first_picture;
 pub mod open;
 pub(crate) mod palette;
 mod pcb;
@@ -1202,7 +1203,7 @@ impl State {
     }
 
     fn take_opened(&mut self, now: f64) -> bool {
-        let Opening::Loading { result, path, gpu } = &mut self.opening else { return false };
+        let Opening::Loading { result, path, gpu, picture } = &mut self.opening else { return false };
         if let Some(sender) = gpu.take() {
             match self.canvases[BOARD].gpu.clone() {
                 Some(parts) => drop(sender.send(parts)),
@@ -1216,10 +1217,14 @@ impl State {
             (false, _) => result.try_recv(),
         };
         match received {
-            Ok(Ok(opened)) => self.install(opened),
+            Ok(Ok(opened)) => {
+                let capture = picture.capture();
+                self.install(opened);
+                self.canvases[BOARD].capture = capture;
+            }
             Ok(Err(message)) => self.opening = Opening::Failed { path: path.clone(), message },
             Err(TryRecvError::Disconnected) => self.opening = Opening::Failed { path: path.clone(), message: "The loader stopped before it finished.".into() },
-            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Empty) => return picture.poll(),
         }
         true
     }
@@ -2704,6 +2709,12 @@ pub fn frame_drawn(s: &mut State) {
     }
     if let Some(pcb) = s.pcb.as_mut() {
         pcb.start_pick_fill();
+    }
+    let untouched = s.ui.view == View::Board && s.engine.as_ref().is_some_and(|engine| engine.modified().is_empty());
+    let connected = s.connecting.is_none();
+    match &mut s.canvases[BOARD].capture {
+        Some(capture) if untouched => capture.settled = connected,
+        capture => *capture = None,
     }
     if s.first_frame {
         return;

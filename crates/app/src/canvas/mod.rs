@@ -1,6 +1,7 @@
 mod auto_pan;
 mod compositor;
 pub mod guides;
+pub mod picture;
 mod timer;
 mod wheel;
 
@@ -73,6 +74,7 @@ pub struct Canvas {
     pub scene: Scene,
     pub gpu: Option<GpuParts>,
     pub prepared: Option<Prepared>,
+    pub capture: Option<picture::Capture>,
     pub stager: Option<Stager>,
     pub center: [f64; 2],
     pub points_per_nm: f64,
@@ -106,6 +108,7 @@ impl Canvas {
             scene,
             gpu: None,
             prepared: None,
+            capture: None,
             stager: None,
             center,
             points_per_nm,

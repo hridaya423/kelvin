@@ -29,6 +29,7 @@ struct Gpu {
     renderers: Vec<Option<Renderer>>,
     parked: Vec<Renderer>,
     timer: Option<Timer>,
+    drawn: Option<(wgpu::TextureFormat, bool)>,
 }
 
 impl<S: 'static> CanvasCompositor<S> {
@@ -107,7 +108,7 @@ impl<S: 'static> CanvasCompositor<S> {
         let started = Instant::now();
         let key = f.device_key();
         if self.gpu.as_ref().is_none_or(|g| g.key != key) {
-            self.gpu = Some(Gpu { key, renderers: Vec::new(), parked: Vec::new(), timer: Timer::new(f.device, f.queue) });
+            self.gpu = Some(Gpu { key, renderers: Vec::new(), parked: Vec::new(), timer: Timer::new(f.device, f.queue), drawn: None });
         }
         let _ = f.device.poll(wgpu::PollType::Poll);
         let gpu = self.gpu.as_mut().expect("made above");
@@ -170,7 +171,8 @@ impl<S: 'static> CanvasCompositor<S> {
                 }
             }
             canvas.calm = calm;
-            self.moving |= canvas.step(clock);
+            let moved = canvas.step(clock);
+            self.moving |= moved;
             let Some(rect) = slot else { continue };
             let renderer = renderer.get_or_insert_with(|| Renderer::new(device));
             if canvas.stager.as_ref().is_none_or(|stager| !renderer.makes(stager)) {
@@ -178,13 +180,26 @@ impl<S: 'static> CanvasCompositor<S> {
             }
             let size = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
             canvas.set_viewport([f64::from(size.0) / scale, f64::from(size.1) / scale]);
+            let camera = canvas.camera(scale);
+            if canvas.capture.as_mut().is_some_and(|capture| *capture.camera.get_or_insert(camera) != camera) {
+                canvas.capture = None;
+            }
+            if let Some(target) = gpu.drawn
+                && !moved
+                && !renderer.pending()
+                && renderer.scene_id() == canvas.scene.id()
+                && canvas.capture.as_ref().is_some_and(|capture| capture.settled)
+                && let Some(capture) = canvas.capture.take()
+            {
+                capture.take(device, queue, renderer, target, size, scale);
+            }
+            self.moving |= canvas.capture.is_some();
             let synced = Instant::now();
             renderer.sync(device, queue, &mut canvas.scene);
             canvas.timing.upload_cpu_ms = synced.elapsed().as_secs_f32() * 1000.0;
             if let Some(overflow) = renderer.overflow.take() {
                 canvas.timing.clipped = Some(overflow);
             }
-            let camera = canvas.camera(scale);
             let draw = |renderer: &mut Renderer, encoder: &mut wgpu::CommandEncoder| renderer.render_layers(device, queue, encoder, &canvas.scene, &camera, size);
             match &mut gpu.timer {
                 Some(timer) => timer.canvas(f.encoder, renderer, draw),
@@ -208,7 +223,7 @@ impl<S: 'static> CanvasCompositor<S> {
         let keep = true;
         f.ui.keep_opaque_regions(keep);
         f.ui.prepare(device, queue, &mut f.rt.text.atlas, &f.rt.instances, f.size);
-        let renderers = &mut gpu.renderers;
+        let (renderers, drawn) = (&mut gpu.renderers, &mut gpu.drawn);
         f.ui.draw_with(f.encoder, f.target, clear, &mut |pass, site| {
             let Some(renderer) = site.mark.checked_sub(CANVAS_MARK).and_then(|i| renderers.get_mut(i as usize)).and_then(Option::as_mut) else {
                 effect(pass, site);
@@ -216,6 +231,7 @@ impl<S: 'static> CanvasCompositor<S> {
             };
             let r = site.instance.rect;
             let rect = [r[0].round() - site.origin[0], r[1].round() - site.origin[1], r[2].round().max(1.0), r[3].round().max(1.0)];
+            *drawn = Some((site.format, !site.srgb_blend));
             let target = CompositeTarget { format: site.format, linear: !site.srgb_blend, size: site.size };
             renderer.composite(device, queue, pass, target, rect);
         });

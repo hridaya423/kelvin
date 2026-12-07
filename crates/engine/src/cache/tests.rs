@@ -4,7 +4,8 @@ use std::sync::Arc;
 use rayon::prelude::*;
 
 use super::ktri::{self, FillInput, Ring};
-use super::{Cache, CacheError, Key, Kind};
+use super::writer::Writer;
+use super::{kpic, Cache, CacheError, Key, Kind};
 use crate::geom::shape_poly_set::{ShapePolySet, Tri, TriangulatedPolygon};
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::V2;
@@ -365,7 +366,7 @@ fn a_warm_open_installs_the_same_triangulations_as_a_cold_open_on_every_corpus_b
 
 #[test]
 fn a_cache_folder_that_cannot_be_written_changes_nothing() {
-    static WRITER: ktri::Writer = ktri::Writer::new();
+    static WRITER: Writer = Writer::new();
     let (blocked, _scratch) = scratch("blocked");
     let file = blocked.dir().join("a file where the folder should be");
     std::fs::write(&file, b"x").expect("the blocking file is written");
@@ -374,7 +375,7 @@ fn a_cache_folder_that_cannot_be_written_changes_nothing() {
     assert!(!cache.put(Kind::ZoneTriangulation, &key, b"payload"));
     cache.sweep(0);
     assert!(cache.get(Kind::ZoneTriangulation, &key).is_err());
-    WRITER.store(cache.clone(), key, vec![Some(triangulated(&[square(1000, 0)]))]);
+    store_on(&WRITER, cache.clone(), key, one_fill());
     WRITER.finish();
     assert_eq!(std::fs::read(&file).expect("the blocking file is still there"), b"x");
 }
@@ -386,41 +387,45 @@ fn appears(file: &std::path::Path) -> bool {
     })
 }
 
+fn store_on(writer: &'static Writer, cache: Cache, key: Key, fills: Vec<Option<Arc<ShapePolySet>>>) {
+    writer.store(cache, Kind::ZoneTriangulation, key, move || ktri::encode(&fills));
+}
+
 fn one_fill() -> Vec<Option<Arc<ShapePolySet>>> {
     vec![Some(triangulated(&[square(1000, 0)]))]
 }
 
 #[test]
 fn held_writes_wait_for_the_release_and_later_ones_need_no_other_call() {
-    static WRITER: ktri::Writer = ktri::Writer::new();
+    static WRITER: Writer = Writer::new();
     let (cache, _scratch) = scratch("held-writes");
     let (first, second) = (key_of(20), key_of(21));
     WRITER.hold();
-    WRITER.store(cache.clone(), first, one_fill());
+    store_on(&WRITER, cache.clone(), first, one_fill());
     std::thread::sleep(std::time::Duration::from_millis(100));
     assert!(!entry_file(&cache, &first).exists());
     WRITER.release();
     assert!(appears(&entry_file(&cache, &first)));
-    WRITER.store(cache.clone(), second, one_fill());
+    store_on(&WRITER, cache.clone(), second, one_fill());
     assert!(appears(&entry_file(&cache, &second)));
 }
 
 #[test]
 fn a_writer_holds_at_most_two_entries_drops_the_rest_and_finishing_writes_what_it_holds() {
-    static WRITER: ktri::Writer = ktri::Writer::new();
+    static WRITER: Writer = Writer::new();
     let (cache, _scratch) = scratch("finish");
     WRITER.hold();
     let keys: Vec<Key> = (30..50).map(key_of).collect();
     let fills = one_fill();
     for &key in &keys {
-        WRITER.store(cache.clone(), key, fills.clone());
+        store_on(&WRITER, cache.clone(), key, fills.clone());
     }
     assert!(Arc::strong_count(fills[0].as_ref().expect("a fill")) <= 3);
     WRITER.finish();
     assert_eq!(Arc::strong_count(fills[0].as_ref().expect("a fill")), 1);
     let written = keys.iter().filter(|key| entry_file(&cache, key).exists()).count();
     assert!(entry_file(&cache, &keys[0]).exists() && written <= 2, "{written} written");
-    WRITER.store(cache.clone(), keys[19], fills);
+    store_on(&WRITER, cache.clone(), keys[19], fills);
     WRITER.finish();
     assert!(entry_file(&cache, &keys[19]).exists());
 }
@@ -594,4 +599,34 @@ fn a_sliver_thinner_than_a_nanometre_may_have_no_triangles_and_a_wider_outline_m
     let payload = ktri::encode(&[Some(Arc::new(poly))]);
     assert!(ktri::decode(&payload, &rings_of(&[&[sliver]])).is_ok());
     assert_eq!(ktri::decode(&payload, &rings_of(&[&[strip]])).err(), Some(CacheError::Damaged("no triangles for an outline with an area")));
+}
+
+#[test]
+fn a_picture_comes_back_for_its_own_inputs_only() {
+    let _alone = alone_on_the_process_writer();
+    let (cache, _scratch) = scratch("picture");
+    let inputs: [(&str, &[u8]); 3] = [("board", b"(kicad_pcb)"), ("prl", b"{}"), ("looks", b"dark")];
+    let key = kpic::key(&inputs);
+    let picture = || kpic::Picture { size: [3, 2], points: [2, 1], rgba: (0..24).collect() };
+    kpic::store(cache.clone(), key, picture());
+    super::finish_writes();
+    assert_eq!(kpic::load(&cache, &key), Ok(picture()));
+    for changed in 0..inputs.len() {
+        let mut other = inputs;
+        other[changed].1 = b"(kicad_pcb )";
+        assert_eq!(kpic::load(&cache, &kpic::key(&other)).err(), Some(CacheError::Absent), "input {changed}");
+    }
+    assert_ne!(key, kpic::key(&inputs[..2]));
+}
+
+#[test]
+fn a_picture_whose_size_does_not_fit_its_pixels_is_refused() {
+    let (cache, _scratch) = scratch("picture-size");
+    let key = kpic::key(&[("board", b"x")]);
+    for (width, height, bytes) in [(2u32, 2u32, 15usize), (0, 4, 0), (u32::MAX, u32::MAX, 4), (20_000, 1, 80_000)] {
+        let mut payload = [width.to_le_bytes(), height.to_le_bytes(), 1u32.to_le_bytes(), 1u32.to_le_bytes()].concat();
+        payload.resize(16 + bytes, 0);
+        assert!(cache.put(Kind::FirstPicture, &key, &payload));
+        assert_eq!(kpic::load(&cache, &key).err(), Some(CacheError::Damaged("picture size")), "{width} by {height}");
+    }
 }

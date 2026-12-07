@@ -1,7 +1,9 @@
+pub mod kpic;
 pub mod ktri;
 mod sweep;
 #[cfg(test)]
 mod tests;
+mod writer;
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
@@ -10,7 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::SystemTime;
 
-pub use ktri::{counters, finish_writes, hold_writes, release_writes};
+pub use ktri::counters;
+pub use writer::{finish_writes, hold_writes, release_writes};
 pub use sweep::BOUND_BYTES;
 
 const MAGIC: &[u8; 8] = b"KLVNCCH1";
@@ -28,26 +31,29 @@ pub fn turn_off() {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     ZoneTriangulation,
+    FirstPicture,
 }
 
 impl Kind {
-    const ALL: [Kind; 1] = [Kind::ZoneTriangulation];
+    const ALL: [Kind; 2] = [Kind::ZoneTriangulation, Kind::FirstPicture];
 
     fn code(self) -> u32 {
         match self {
             Kind::ZoneTriangulation => 1,
+            Kind::FirstPicture => 2,
         }
     }
 
     fn format(self) -> u32 {
         match self {
-            Kind::ZoneTriangulation => 1,
+            Kind::ZoneTriangulation | Kind::FirstPicture => 1,
         }
     }
 
     fn extension(self) -> &'static str {
         match self {
             Kind::ZoneTriangulation => "ktri",
+            Kind::FirstPicture => "kpic",
         }
     }
 }
@@ -78,7 +84,7 @@ pub struct KeyBuilder {
 impl KeyBuilder {
     pub fn bytes(mut self, bytes: &[u8]) -> KeyBuilder {
         self.hasher.update(&(bytes.len() as u64).to_le_bytes());
-        self.hasher.update(bytes);
+        self.hasher.update_rayon(bytes);
         self
     }
 

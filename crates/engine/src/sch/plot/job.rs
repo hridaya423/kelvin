@@ -17,7 +17,7 @@ use crate::jobs::{ExportSchPlot, SchPageSize, SchPlotFormat, SchPlotLevel};
 use crate::pcb::export::jobs::native;
 use crate::plot::drawing_sheet::plot_drawing_sheet;
 use crate::plot::dxf::{DxfPlotter, DxfUnits};
-use crate::plot::pdf::PdfPlotter;
+use crate::plot::pdf::{DetachedPage, PdfPlotter};
 use crate::sch::field::FieldId;
 use crate::plot::ps::{PsPlotter, ctime};
 use crate::plot::svg::SvgPlotter;
@@ -45,7 +45,7 @@ use super::label::label_shown_text;
 use super::resolve::{FieldOwner, project_var};
 use super::{
     Connectivity, EeschemaDrawingDefaults, PageSizeSelect, PlotContext, PlotOrder, ProjectInfo, SchPlotOpts,
-    SchRenderSettings, SchematicSettings, plot_order, plot_screen, plot_screen_in_order, plot_screen_item,
+    SchRenderSettings, SchematicSettings, plot_order, plot_screen, plot_screen_after_bitmaps, plot_screen_bitmaps, plot_screen_in_order, plot_screen_item,
 };
 
 const KICAD_VERSION: &str = "10.0.8";
@@ -545,6 +545,8 @@ impl SchPlotSession {
     }
 }
 
+type PdfPageOrder = (crate::sch::tree::ScreenTree, PlotOrder);
+
 fn sheet_shown_name(ctx: &PlotContext, len: usize) -> String {
     match ctx.prefix_sheet(len) {
         Some(sheet) => sheet
@@ -564,10 +566,38 @@ impl SchPlotSession {
         plotter.set_viewport(V2::ZERO, IU_PER_MILS / 10.0, scale, false);
     }
 
-    pub fn plot_pdf(&self, file: &Path) -> Vec<u8> {
+    fn new_pdf_page_plotter(&self) -> PdfPlotter {
         let mut plotter = PdfPlotter::new();
         plotter.set_render_settings(self.render.base.clone());
         plotter.set_color_mode(!self.opts.black_and_white);
+        plotter
+    }
+
+    fn plot_pdf_page_frame(&self, plotter: &mut PdfPlotter, ctx: &PlotContext, actual_page: &ds::PageInfo) {
+        if self.opts.use_background_color && plotter.color_mode() {
+            plotter.set_color(&self.render.layer_color(LAYER_SCHEMATIC_BACKGROUND));
+            let end = V2::new((actual_page.width_mils * IU_PER_MILS) as i32, (actual_page.height_mils * IU_PER_MILS) as i32);
+            plotter.rect(V2::ZERO, end, FillT::FilledShape, 1, 0);
+        }
+        if self.opts.plot_drawing_sheet {
+            self.plot_sheet_frame(plotter, ctx, actual_page);
+        }
+    }
+
+    fn detached_pdf_page(&self, index: usize, order: &PdfPageOrder) -> Option<DetachedPage> {
+        let ctx = self.context(index);
+        let actual_page = screen_page(ctx.screen());
+        let mut plotter = self.new_pdf_page_plotter();
+        self.setup_plot_page_pdf(&mut plotter, &actual_page);
+        plotter.begin_detached_page();
+        self.plot_pdf_page_frame(&mut plotter, &ctx, &actual_page);
+        plotter.leave_detached_gap((!order.1.bitmaps.is_empty()).then(|| ctx.render.default_pen_width()));
+        plot_screen_after_bitmaps(&mut plotter, &ctx, &order.0, &order.1);
+        plotter.into_detached_page()
+    }
+
+    pub fn plot_pdf(&self, file: &Path) -> Vec<u8> {
+        let mut plotter = self.new_pdf_page_plotter();
         plotter.base.creator = "Eeschema-PDF".to_string();
         plotter.base.filename = file.to_string_lossy().into_owned();
         let root_screen = &self.schematic.screens[self.schematic.top_levels[0].screen].screen;
@@ -575,7 +605,7 @@ impl SchPlotSession {
         plotter.creation_date = pdf_date(unix_seconds());
         plotter.resolve_uri = self.uri_resolver();
         let sheets = self.plot_sheets();
-        let orders: Vec<_> = sheets
+        let orders: Vec<PdfPageOrder> = sheets
             .par_iter()
             .map(|&index| {
                 let ctx = self.context(index);
@@ -584,7 +614,16 @@ impl SchPlotSession {
                 (tree, order)
             })
             .collect();
-        for (i, index) in sheets.into_iter().enumerate() {
+        let window = 2 * rayon::current_num_threads();
+        let mut detached = Vec::new().into_iter();
+        for (i, &index) in sheets.iter().enumerate() {
+            if i % window == 0 {
+                let pages: Vec<Option<DetachedPage>> = (i..sheets.len().min(i + window))
+                    .into_par_iter()
+                    .map(|page| self.detached_pdf_page(sheets[page], &orders[page]))
+                    .collect();
+                detached = pages.into_iter();
+            }
             let ctx = self.context(index);
             let len = ctx.sheet().path.0.len();
             let sheet_name = sheet_shown_name(&ctx, len);
@@ -607,15 +646,14 @@ impl SchPlotSession {
                 let parent_number = ctx.prefix_entry(parent_len).map(|entry| entry.page_number.clone()).unwrap_or_default();
                 plotter.start_page(&ctx.sheet().page_number, &sheet_name, &parent_number, &sheet_shown_name(&ctx, parent_len));
             }
-            if self.opts.use_background_color && plotter.color_mode() {
-                plotter.set_color(&self.render.layer_color(LAYER_SCHEMATIC_BACKGROUND));
-                let end = V2::new((actual_page.width_mils * IU_PER_MILS) as i32, (actual_page.height_mils * IU_PER_MILS) as i32);
-                plotter.rect(V2::ZERO, end, FillT::FilledShape, 1, 0);
+            let placed = detached
+                .next()
+                .flatten()
+                .is_some_and(|page| plotter.place_detached_page(page, |plotter| plot_screen_bitmaps(plotter, &ctx, &orders[i].1)));
+            if !placed {
+                self.plot_pdf_page_frame(&mut plotter, &ctx, &actual_page);
+                plot_screen_in_order(&mut plotter, &ctx, &orders[i].0, &orders[i].1);
             }
-            if self.opts.plot_drawing_sheet {
-                self.plot_sheet_frame(&mut plotter, &ctx, &actual_page);
-            }
-            plot_screen_in_order(&mut plotter, &ctx, &orders[i].0, &orders[i].1);
         }
         plotter.end_plot();
         std::mem::take(&mut plotter.output)

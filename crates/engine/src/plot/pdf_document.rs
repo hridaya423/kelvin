@@ -5,8 +5,8 @@ use crate::font::strings::{EscapeContext, escape_string};
 use crate::geom::box2::Box2I;
 use crate::geom::{V2, V2D};
 
-use super::pdf::{Deferred, OutlineNode, PdfPlotter, UserBox, encode_double, encode_string};
-use super::plotter::clamp_to_i32;
+use super::pdf::{Deferred, DetachedPage, Gap, OutlineNode, PdfPlotter, Recording, StrokeWord, UserBox, encode_double, encode_string};
+use super::plotter::{Plotter, clamp_to_i32};
 
 const SHOW_MENU_JS: &str = r#"
 function ShM(aEntries) {
@@ -183,15 +183,85 @@ impl PdfPlotter {
         true
     }
 
+    fn reset_page_state(&mut self) {
+        let mils = self.base.page_info.size_mils;
+        let factor = 10.0 / self.base.iu_per_device_unit;
+        self.base.paper_size = V2::new((clamp_to_i32(mils.x) as f64 * factor) as i32, (clamp_to_i32(mils.y) as f64 * factor) as i32);
+        self.base.current_pen_width = 0;
+    }
+
+    pub fn begin_detached_page(&mut self) {
+        self.reset_page_state();
+        self.base.out.clear();
+        self.recording = Some(Recording::default());
+    }
+
+    pub fn leave_detached_gap(&mut self, width_after: Option<i32>) {
+        let at = self.base.out.len();
+        let width_before = self.base.current_pen_width;
+        if let Some(width) = width_after {
+            self.set_current_line_width(width, None);
+            self.base.out.truncate(at);
+        }
+        let width_after = self.base.current_pen_width;
+        if let Some(recording) = &mut self.recording {
+            recording.gap = Gap { at, width_before, width_after };
+        }
+    }
+
+    pub fn into_detached_page(mut self) -> Option<DetachedPage> {
+        let recording = self.recording.take()?;
+        if recording.needs_document || self.base.pen_state != b'Z' {
+            return None;
+        }
+        Some(DetachedPage {
+            gap: recording.gap,
+            body: std::mem::take(&mut self.base.out),
+            words: recording.words,
+            hyperlinks: std::mem::take(&mut self.hyperlinks_in_page),
+            hyperlink_menus: std::mem::take(&mut self.hyperlink_menus_in_page),
+            bookmarks: std::mem::take(&mut self.bookmarks_in_page),
+        })
+    }
+
+    pub fn place_detached_page(&mut self, page: DetachedPage, plot_gap: impl FnOnce(&mut PdfPlotter)) -> bool {
+        let start = self.base.out.len();
+        let width = self.base.current_pen_width;
+        let (before, after) = page.words.split_at(page.words.partition_point(|(at, _)| *at <= page.gap.at));
+        self.splice(&page.body, 0, page.gap.at, before);
+        self.base.current_pen_width = page.gap.width_before;
+        plot_gap(self);
+        if self.base.current_pen_width != page.gap.width_after || self.base.pen_state != b'Z' {
+            self.base.out.truncate(start);
+            self.base.current_pen_width = width;
+            return false;
+        }
+        self.splice(&page.body, page.gap.at, page.body.len(), after);
+        self.hyperlinks_in_page = page.hyperlinks;
+        self.hyperlink_menus_in_page = page.hyperlink_menus;
+        self.bookmarks_in_page = page.bookmarks;
+        true
+    }
+
+    fn splice(&mut self, body: &[u8], from: usize, to: usize, words: &[(usize, StrokeWord)]) {
+        let mut copied = from;
+        let mut runs = String::new();
+        for (at, word) in words {
+            self.base.out.extend_from_slice(&body[copied..*at]);
+            copied = *at;
+            runs.clear();
+            self.push_stroke_runs(word, &mut runs);
+            self.base.write(&runs);
+        }
+        self.base.out.extend_from_slice(&body[copied..to]);
+    }
+
     pub fn start_page(&mut self, page_number: &str, page_name: &str, parent_page_number: &str, parent_page_name: &str) {
         self.page_numbers.push(page_number.to_string());
         let name = |name: &str, number: &str| if name.is_empty() { format!("Page {number}") } else { format!("{name} (Page {number})") };
         self.page_name = name(page_name, page_number);
         self.parent_page_name = name(parent_page_name, parent_page_number);
-        let mils = self.base.page_info.size_mils;
-        let factor = 10.0 / self.base.iu_per_device_unit;
-        self.base.paper_size = V2::new((clamp_to_i32(mils.x) as f64 * factor) as i32, (clamp_to_i32(mils.y) as f64 * factor) as i32);
-        self.base.current_pen_width = 0;
+        self.reset_page_state();
         if !self.export_3d_mode {
             self.page_stream_handle = self.start_pdf_stream(-1);
             let line = format!(

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/plotters/PDF_plotter.cpp (the drawing and text functions of PDF_PLOTTER).
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use crate::font::layout::Placement;
 use crate::font::markup::{self, Node, NodeKind};
@@ -75,7 +76,40 @@ pub(super) enum Deferred {
     Length(usize),
 }
 
+pub(super) struct StrokeWord {
+    pub(super) units: Vec<u16>,
+    pub(super) width: i32,
+    pub(super) size: V2,
+    pub(super) bold: bool,
+    pub(super) italic: bool,
+    pub(super) font_size: f64,
+}
+
+#[derive(Default)]
+pub(super) struct Recording {
+    pub(super) words: Vec<(usize, StrokeWord)>,
+    pub(super) gap: Gap,
+    pub(super) needs_document: bool,
+}
+
+#[derive(Default, Clone, Copy)]
+pub(super) struct Gap {
+    pub(super) at: usize,
+    pub(super) width_before: i32,
+    pub(super) width_after: i32,
+}
+
+pub struct DetachedPage {
+    pub(super) gap: Gap,
+    pub(super) body: Vec<u8>,
+    pub(super) words: Vec<(usize, StrokeWord)>,
+    pub(super) hyperlinks: Vec<(Box2I, String)>,
+    pub(super) hyperlink_menus: Vec<(Box2I, Vec<String>)>,
+    pub(super) bookmarks: BTreeMap<Vec<u16>, (String, Vec<(Box2I, String)>)>,
+}
+
 pub struct PdfPlotter {
+    pub(super) recording: Option<Recording>,
     pub base: PlotterBase,
     pub output: Vec<u8>,
     pub(super) deferred: Vec<(usize, Deferred)>,
@@ -270,6 +304,7 @@ impl PdfPlotter {
             hyperlink_menu_handles: BTreeMap::new(),
             bookmarks_in_page: BTreeMap::new(),
             image_handles: BTreeMap::new(),
+            recording: None,
             outline_nodes: Vec::new(),
             total_outline_nodes: 0,
             stroke_fonts: PdfStrokeFontManager::default(),
@@ -455,6 +490,10 @@ impl PdfPlotter {
         let params = compute_text_parameters(&self.base, ink_pos, word, ctx.orient, size, ctx.mirrored, HAlign::Left, VAlign::Bottom, ctx.width, italic);
         let next_pos = position + advance(word);
         if let Font::Outline(font) = ctx.font {
+            if let Some(recording) = &mut self.recording {
+                recording.needs_document = true;
+                return next_pos;
+            }
             let want_italic = italic || style.italic();
             let want_bold = bold || style.bold();
             let runs = self.outline_fonts.encode_string(word, font, want_italic, want_bold);
@@ -464,10 +503,6 @@ impl PdfPlotter {
             return next_pos;
         }
         let units: Vec<u16> = word.encode_utf16().collect();
-        let runs = self.stroke_fonts.encode_string(&units, ctx.width, size.x, size.y, bold, italic);
-        if runs.is_empty() {
-            return next_pos;
-        }
         let [ctm_a, ctm_b, ctm_c, ctm_d, ctm_e, ctm_f] = params.ctm;
         let dev_size = self.base.user_to_device_size_v(size);
         let font_size = dev_size.y;
@@ -496,13 +531,27 @@ impl PdfPlotter {
             f6(adj_ctm_f),
             encode_double(tz_factor)
         );
-        for run in &runs {
-            let subset = self.stroke_fonts.subset(run.subset);
-            s.push_str(&format!("{} {} Tf {} Tj ", subset.resource_name(), encode_double(font_size), encode_byte_string(&run.bytes)));
+        let word = StrokeWord { units, width: ctx.width, size, bold, italic, font_size };
+        match &mut self.recording {
+            Some(recording) => {
+                self.base.write(&s);
+                recording.words.push((self.base.out.len(), word));
+                self.base.write("ET\nQ\n");
+            }
+            None => {
+                self.push_stroke_runs(&word, &mut s);
+                s.push_str("ET\nQ\n");
+                self.base.write(&s);
+            }
         }
-        s.push_str("ET\nQ\n");
-        self.base.write(&s);
         next_pos
+    }
+
+    pub(super) fn push_stroke_runs(&mut self, word: &StrokeWord, out: &mut String) {
+        for run in self.stroke_fonts.encode_string(&word.units, word.width, word.size.x, word.size.y, word.bold, word.italic) {
+            let subset = self.stroke_fonts.subset(run.subset);
+            let _ = write!(out, "{} {} Tf {} Tj ", subset.resource_name(), encode_double(word.font_size), encode_byte_string(&run.bytes));
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -984,6 +1033,10 @@ impl Plotter for PdfPlotter {
     }
 
     fn plot_image(&mut self, image: &PlotImage, pos: V2, scale_factor: f64) {
+        if let Some(recording) = &mut self.recording {
+            recording.needs_document = true;
+            return;
+        }
         let draw_size = V2D { x: scale_factor * image.width as f64, y: scale_factor * image.height as f64 };
         let start = V2::new((pos.x as f64 - draw_size.x / 2.0) as i32, (pos.y as f64 + draw_size.y / 2.0) as i32);
         let dev_start = self.dev(start);

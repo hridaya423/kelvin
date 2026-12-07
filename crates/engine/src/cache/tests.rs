@@ -500,6 +500,9 @@ fn neither_the_sweep_nor_a_write_nor_a_read_leaves_the_cache_through_a_link() {
     std::fs::remove_dir_all(root.dir().join("first/ktri")).expect("the kind folder goes");
     std::os::unix::fs::symlink(&outside, root.dir().join("first/ktri")).expect("the kind link is made");
     first.sweep(0);
+    for seed in 0..40 {
+        assert!(!first.put(Kind::ZoneTriangulation, &key_of(seed), b"other"));
+    }
     std::os::unix::fs::symlink(&outside, root.dir().join("second")).expect("the root link is made");
     assert!(!Cache::at(root.dir().join("second")).put(Kind::ZoneTriangulation, &key, b"other"));
     assert_eq!(std::fs::read(outside.join(&name)).expect("the file stands"), bytes);
@@ -629,4 +632,27 @@ fn a_picture_whose_size_does_not_fit_its_pixels_is_refused() {
         assert!(cache.put(Kind::FirstPicture, &key, &payload));
         assert_eq!(kpic::load(&cache, &key).err(), Some(CacheError::Damaged("picture size")), "{width} by {height}");
     }
+}
+
+#[test]
+fn kelvins_own_folder_is_taken_back_when_its_marker_is_gone_and_a_named_folder_is_not() {
+    let (named, _scratch) = scratch("marker");
+    let key = key_of(70);
+    assert!(named.put(Kind::ZoneTriangulation, &key, b"payload"));
+    std::fs::remove_file(named.dir().join(super::MARKER)).expect("the marker goes");
+    assert!(!named.put(Kind::ZoneTriangulation, &key, b"payload"));
+    let own = Cache::own(named.dir().to_path_buf());
+    std::fs::write(own.dir().join(".DS_Store"), b"x").expect("the stray file is written");
+    assert!(own.put(Kind::ZoneTriangulation, &key, b"payload"));
+    assert!(named.get(Kind::ZoneTriangulation, &key).is_ok());
+}
+
+#[test]
+fn an_old_empty_temporary_file_is_swept() {
+    let (cache, _scratch) = scratch("empty-temporary");
+    assert!(cache.put(Kind::ZoneTriangulation, &key_of(71), b"payload"));
+    let stray = cache.dir().join("ktri/ab/tmp-00000000000000aa");
+    plant(&stray, b"");
+    cache.sweep(super::BOUND_BYTES);
+    assert!(!stray.exists());
 }

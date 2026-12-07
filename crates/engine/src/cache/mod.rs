@@ -134,6 +134,7 @@ impl Entry {
 #[derive(Clone, Debug)]
 pub struct Cache {
     dir: PathBuf,
+    kelvins_own: bool,
 }
 
 impl Cache {
@@ -147,11 +148,15 @@ impl Cache {
         if crate::offline::network_is_forbidden() {
             return None;
         }
-        Some(Cache::at(crate::project::pcm::user_cache_base()?.join("kelvin").join("state").join("v1")))
+        Some(Cache::own(crate::project::pcm::user_cache_base()?.join("kelvin").join("state").join("v1")))
+    }
+
+    fn own(dir: PathBuf) -> Cache {
+        Cache { dir, kelvins_own: true }
     }
 
     pub fn at(dir: impl Into<PathBuf>) -> Cache {
-        Cache { dir: dir.into() }
+        Cache { dir: dir.into(), kelvins_own: false }
     }
 
     pub fn dir(&self) -> &Path {
@@ -171,8 +176,13 @@ impl Cache {
         if self.is_own() {
             return true;
         }
-        if create_private_folder(&self.dir).is_ok() && is_plain_folder(&self.dir) && std::fs::read_dir(&self.dir).is_ok_and(|mut entries| entries.next().is_none()) {
-            let _ = create_private_file(&self.dir.join(MARKER));
+        if create_private_folder(&self.dir).is_ok() && is_plain_folder(&self.dir) {
+            if self.kelvins_own || std::fs::read_dir(&self.dir).is_ok_and(|mut entries| entries.next().is_none()) {
+                let _ = create_private_file(&self.dir.join(MARKER));
+            } else if !self.is_own() {
+                static SAID: std::sync::Once = std::sync::Once::new();
+                SAID.call_once(|| eprintln!("kelvin: {} holds other files and no {MARKER} file, so the cache is off", self.dir.display()));
+            }
         }
         self.is_own()
     }
@@ -244,6 +254,9 @@ impl Cache {
     fn try_put(&self, kind: Kind, key: &Key, payload: &[u8]) -> std::io::Result<()> {
         let path = self.path(kind, key);
         let folder = path.parent().expect("an entry has a folder");
+        if std::fs::symlink_metadata(self.dir.join(kind.extension())).is_ok_and(|meta| !meta.is_dir()) {
+            return Err(std::io::Error::other("a link where a cache folder should be"));
+        }
         create_private_folder(folder)?;
         if !self.reaches(&path) {
             return Err(std::io::Error::other("a link where a cache folder should be"));

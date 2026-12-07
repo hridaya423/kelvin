@@ -576,3 +576,30 @@ Resident (`ps`) after the whole-board check 2,006 MB before, 733 MB after; at th
 The cost: the first scoped check of a session pays the build, 18.0 s here (load average 58) where it was 0.00 s for an agent that had waited out the background build. An agent that checks at once after `open` waited for that build before too. Later edits keep the scene current as before. This is a speed-for-memory trade of the check lane's design (`v02-ax.md`, "Built in the background"); it is one commit and can be left out of a merge.
 
 Found on the way, not caused by this and not changed: the first `save` of a session writes `.kicad_pro`, and the scoped check after the next edit rebuilds the scene in full (17.7 s against 1.4 s; a second save, which writes only the board, does not). The idle release of the shape caches adds about 2 s to the first scoped check after 30 s idle (3.3 to 3.9 s against 1.2 to 2.0 s, three rounds).
+
+### The orchestrator's three numbers for the deferred build (`2fba98246`): it fails them
+
+One `open` and one scoped `check` (`parts: [C276]`) at once, `tools/mem/open_check.py`.
+
+| | Before | After |
+| --- | ---: | ---: |
+| (1) heap just after the first scoped check (Mac, `mem-probe`, one run) | 664.3 MB | 695.5 MB |
+| (1) heap at rest, 45 s later | 585.8 MB | 617.0 MB |
+| (2) peak heap through that check | 851.2 MB | 898.8 MB |
+| (3) open + first check, PC, perf, best of 5 (`open_check_pc.sh`) | 1.05 s (0.29 + 0.76) | 1.12 s (0.26 + 0.86) |
+| (3) median of the same runs | 1.09 s | 1.16 s |
+
+The change was after in every one of the five pairs. Its only gain is for a session that never runs a scoped check. Recommendation: drop it.
+
+### The DRC scene by structure (Mac, jetson, at rest after one scoped check)
+
+Heap sites of a sampled census, scaled to the exact live heap (617.0 MB; the model before the check is 215 MB, so the scene is about 402 MB). The sampled estimate was 409 MB against 617 MB, so each row is approximate.
+
+| Structure | MB |
+| --- | ---: |
+| silk text shapes (`SilkHits::texts` keeps them after `RunCaches::clear`) | 145 |
+| DRC R-trees and their entry lists (the silk layer trees kept for reuse) | 117 |
+| connectivity and ratsnest | 100 |
+| uuid item map (`board_items`) | 18 |
+| triangulations | 10 |
+| other | 23 |

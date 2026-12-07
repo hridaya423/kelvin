@@ -123,6 +123,19 @@ Expected: cost per edit follows the closure and the edited sheet: for a wire mov
 
 Hash order: all kept maps are looked up, never iterated for output; ordered output comes from sheet, item and subgraph indexes.
 
+### Wave 3: closure sizes measured before the code (2026-12-07)
+
+For every item instance of a fresh graph: its net name. For every editable object (symbol, label, wire and so on) the items KiCad's closure would rebuild = all item instances of all nets that the object touches (hierarchy and bus neighbours not counted, so a lower bound).
+
+| project | item instances | median | p75 | p90 | p99 | objects with a closure over 10 % of all | largest nets |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| vme-wren (73 sheets) | 25,276 | 40 | 1,776 | 4,634 | 6,410 | 22 % | GND 4,634, P3V3 1,776 |
+| jetson (15) | 14,756 | 28 | 3,496 | 3,496 | 3,717 | 26 % | GND 3,496, +3V3 596 |
+| video (8) | 6,593 | 27 | 122 | 831 | 1,330 | 15 % | GND 831, +5V 499 |
+| pic_programmer (2) | 660 | 33 | 57 | 116 | 201 | 23 % | GND 116 |
+
+Consequence: "about 1 ms per edit" can hold for the median edit only. One edit in four to five touches a power net and rebuilds a quarter of the design with KiCad's closure; for those the bound is that rebuild. A narrower closure for global-driver nets (their name is fixed by the global driver, so only the touched subgraphs change) is the structure that would move it; it needs its own proof and test.
+
 ## Where the time is now, and what remains
 
 `sch erc` on vme-wren, Mac, quiet: about 340 ms against 351 to 440 ms for the start commit on the same machine; on the PC the stage sum fell from 1,321 to 811 ms (head3). Stages: parse about 47 ms (all files in parallel), load fix-ups 20, graph about 112, ERC checks about 110, report.

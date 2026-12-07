@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use kelvin_engine::core::Call;
+use kelvin_engine::core::checks::DrcInput;
 use serde_json::json;
 
 use super::keymap::Action;
@@ -80,6 +81,10 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     s.set_selection(one.clone());
     clock.best_of(&mut s, 5, "selection: focus on it", |s| s.focus_on_selection(), |_| {});
     s.set_selection(Default::default());
+    let every: std::collections::HashSet<_> = s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.uuid).collect();
+    clock.best_of(&mut s, 3, "selection: select every footprint", |s| s.set_selection(every.clone()), |s| s.set_selection(Default::default()));
+    s.set_selection(every.clone());
+    clock.on_the_frame("selection: clear every footprint", || s.set_selection(Default::default()));
     clock.on_the_frame("find: open the bar", || find_bar::open(&mut s));
     s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
     clock.on_the_frame("find: first Find Next (the search starts)", || find_bar::search(&mut s, true));
@@ -137,6 +142,23 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     let mut next = revision + 1_000_000;
     clock.best_of(&mut next, 5, "schematic hover: the first move after an edit (every move before)", |next| drop(sheets.dangling_at(*next, schematic)), |next| *next += 1);
     clock.on_the_frame("schematic hover: every later move", || sheets.dangling_at(next - 1, schematic));
+
+    let mut inputs = Vec::new();
+    clock.best_of(&mut s, 5, "checks: the copy of the board for the check or its report", |s| inputs.push(DrcInput::new(s.engine.as_ref().unwrap())), |_| {});
+    drop(inputs);
+    s.checks.refill_zones = false;
+    clock.on_the_frame("checks: Run DRC, the frame of the key", || s.run_drc());
+    let checking = Instant::now();
+    let mut worst = 0.0_f64;
+    while s.checks.running.is_some() {
+        let call = Instant::now();
+        s.take_check(&mut rune::Tx::default());
+        worst = worst.max(call.elapsed().as_secs_f64() * 1000.0);
+        assert!(checking.elapsed().as_secs() < 1800, "the check did not end");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    eprintln!("FRAME-BLOCK checks: the frame that takes the result: {worst:.3} ms (the check took {:.1} s)", checking.elapsed().as_secs_f64());
+    clock.rows.push(("checks: the frame that takes the result".to_owned(), worst));
 
     clock.on_the_frame("zone fill: the key B (the fill runs beside the frame)", || s.fill_all_zones());
     let filling = Instant::now();

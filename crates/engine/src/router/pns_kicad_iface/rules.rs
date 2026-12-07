@@ -3,12 +3,14 @@
 // pcbnew/router/router_tool.cpp passes to the DRC engine.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::Path;
 
 use crate::geom::V2;
 use crate::libeval::drc_rule::DrcConstraintType;
 use crate::pcb::board::Board;
 use crate::pcb::component_class::{combined_component_classes, ComponentClassSettings};
+use crate::pcb::board_connected_item::ItemRef as CnItemRef;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::engine::{Constraint, DrcEngine};
@@ -19,6 +21,7 @@ use crate::pcb::net_settings::NetSettings;
 use crate::pcb::track::{BoardTrack, Track, Via, ViaType};
 use crate::project::project_file::ProjectFile;
 use crate::kiid::Kiid;
+use super::BoardChange;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DummyKind {
@@ -54,7 +57,8 @@ pub struct BoardRules {
     board: RefCell<Board>,
     design: BoardDesignSettings,
     net_settings: NetSettings,
-    connectivity: ConnectivityData,
+    connectivity: RefCell<ConnectivityData>,
+    appended: RefCell<HashMap<Kiid, u32>>,
     state: RefCell<Option<ExprState>>,
     engine: DrcEngine,
     first_dummy: usize,
@@ -121,7 +125,8 @@ impl BoardRules {
         let (engine, _) = DrcEngine::new(&expr, rules_path);
         drop(engine_span);
         let state = expr.into_state();
-        BoardRules { board: RefCell::new(board), design, net_settings, connectivity, state: RefCell::new(Some(state)), engine, first_dummy, has_connectivity }
+        let (connectivity, appended) = (RefCell::new(connectivity), RefCell::default());
+        BoardRules { board: RefCell::new(board), design, net_settings, connectivity, appended, state: RefCell::new(Some(state)), engine, first_dummy, has_connectivity }
     }
 
     pub fn has_connectivity(&self) -> bool {
@@ -140,14 +145,57 @@ impl BoardRules {
         &self.net_settings
     }
 
-    pub fn connectivity(&self) -> &ConnectivityData {
-        &self.connectivity
+    pub fn flash_layer(&self, parent: CnItemRef, layer: PcbLayerId) -> bool {
+        self.connectivity.borrow().flash_layer(&self.board.borrow(), parent, layer)
+    }
+
+    pub fn appended_track(&self, uuid: Kiid) -> Option<u32> {
+        self.appended.borrow().get(&uuid).copied()
+    }
+
+    pub fn is_via(&self, index: u32) -> bool {
+        matches!(self.board.borrow().tracks.get(index as usize), Some(BoardTrack::Via(_)))
+    }
+
+    pub fn follow(&self, changes: &[BoardChange], original: impl Fn(Kiid) -> Option<u32>) {
+        let mut board = self.board.borrow_mut();
+        let mut connectivity = self.connectivity.borrow_mut();
+        let mut appended = self.appended.borrow_mut();
+        for change in changes {
+            match change {
+                BoardChange::Add { item, .. } | BoardChange::Modify(item) => {
+                    let uuid = item.uuid();
+                    let index = match appended.get(&uuid).copied().or_else(|| original(uuid)) {
+                        Some(index) => {
+                            connectivity.remove(&board, CnItemRef::Track(index));
+                            board.tracks[index as usize] = item.clone();
+                            index
+                        }
+                        None => {
+                            let index = board.tracks.len() as u32;
+                            board.tracks.push(item.clone());
+                            appended.insert(uuid, index);
+                            index
+                        }
+                    };
+                    connectivity.add(&board, CnItemRef::Track(index));
+                }
+                BoardChange::Remove(uuid) => {
+                    if let Some(index) = appended.get(uuid).copied().or_else(|| original(*uuid)) {
+                        connectivity.remove(&board, CnItemRef::Track(index));
+                    }
+                }
+                BoardChange::MoveFootprint { .. } => {}
+            }
+        }
+        connectivity.algo.search_connections(&mut *board);
     }
 
     pub fn with<R>(&self, f: impl FnOnce(&ExprBoard) -> R) -> R {
         let board = self.board.borrow();
         let state = self.state.borrow_mut().take().expect("rule queries do not nest");
-        let expr = ExprBoard::with_state(&board, &self.design, &self.net_settings, &self.connectivity, state);
+        let connectivity = self.connectivity.borrow();
+        let expr = ExprBoard::with_state(&board, &self.design, &self.net_settings, &connectivity, state);
         let result = f(&expr);
         *self.state.borrow_mut() = Some(expr.into_state());
         result

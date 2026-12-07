@@ -80,3 +80,38 @@ fn the_autorouter_keeps_clearance_when_its_shove_pass_pushes_its_own_via() {
     assert!(applied.output[0]["failed"].as_array().unwrap().is_empty(), "{}", applied.output[0]);
     assert_eq!(colliding_items(&engine), 0);
 }
+
+#[test]
+fn a_kept_world_flashes_a_pad_by_the_tracks_it_committed_itself() {
+    let dir = std::env::temp_dir().join(format!("kelvin-route-flash-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("b.kicad_pcb");
+    let mut empty = crate::pcb::board::Board::default();
+    empty.set_copper_layer_count(4);
+    std::fs::write(&file, crate::pcb::write_board(&empty)).unwrap();
+    let mut engine = Engine::open(&file).unwrap();
+    let through = |index: usize, at: (f64, f64)| {
+        pad(index, at, "*.Cu", 1).replace("smd rect (at 0 0) (size 0.4 0.4)", "thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (remove_unused_layers yes) (keep_end_layers yes)")
+    };
+    let text = format!("{} {} {}", through(0, (10.0, 10.0)), through(1, (20.0, 10.0)), pad(2, (40.0, 40.0), "F.Cu", 2));
+    engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": text }))]).unwrap();
+    let pcb = engine.design().pcb();
+    let (one, two) = (net_handle(pcb.find_net_by_name("N1").unwrap()), net_handle(pcb.find_net_by_name("N2").unwrap()));
+    let inner = crate::pcb::layer::PcbLayerId(4);
+    let beside_the_ring = |tool: &mut crate::router::router_tool::RouterTool| tool.segment_free(V2::new(9_000_000, 10_800_000), V2::new(11_000_000, 10_800_000), inner, two, 200_000);
+
+    let mut kept = super::pcb_route::router_tool(engine.design(), None, None, None).unwrap();
+    kept.use_command_settings();
+    assert!(beside_the_ring(&mut kept), "an unconnected inner ring is not there");
+    kept.set_active_layer(inner);
+    kept.start(V2::new(10_000_000, 10_000_000), one).unwrap();
+    kept.route_to(V2::new(20_000_000, 10_000_000)).unwrap();
+    let changes = kept.take_changes();
+    assert!(kept.committed(&changes), "the world can follow its own commit");
+
+    engine.apply_batch(&[call("board.route", json!({ "from": [10_000_000, 10_000_000], "to": [20_000_000, 10_000_000], "layer": engine.design().pcb().layer_name(inner) }))]).unwrap();
+    let mut fresh = super::pcb_route::router_tool(engine.design(), None, None, None).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!beside_the_ring(&mut fresh));
+    assert!(!beside_the_ring(&mut kept));
+}

@@ -216,15 +216,17 @@ impl<'b> KicadIface<'b> {
     }
 
     fn flashing_parent(&self, item: ItemRef<'_>) -> Option<CnItemRef> {
-        match self.board_id(item.parent()?.uuid)? {
+        let uuid = item.parent()?.uuid;
+        let id = self.rules.appended_track(uuid).map(BoardId::Track).or_else(|| self.board_id(uuid))?;
+        match id {
             BoardId::Pad { footprint, pad } => Some(CnItemRef::Pad { footprint, pad }),
-            BoardId::Track(index) if matches!(self.board.tracks[index as usize], BoardTrack::Via(_)) => Some(CnItemRef::Track(index)),
+            BoardId::Track(index) if self.rules.is_via(index) => Some(CnItemRef::Track(index)),
             _ => None,
         }
     }
 
     fn flash_layer(&self, parent: CnItemRef, layer: i32) -> bool {
-        self.rules.connectivity().flash_layer(self.board, parent, PcbLayerId(layer))
+        self.rules.flash_layer(parent, PcbLayerId(layer))
     }
 }
 

@@ -20,7 +20,7 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::pcb_autoroute::selected_items;
 use super::pcb_route_pairs::{match_pairs, route_leg, skew_of};
-use super::pcb_route::{apply, command_tool, finish_command, RouterInputs};
+use super::pcb_route::{apply, command_tool, RouterInputs};
 use super::CommandError;
 
 pub(super) struct Worlds<'a> {
@@ -36,8 +36,12 @@ impl<'a> Worlds<'a> {
         Worlds { tool, inputs, base, kept: Vec::new(), rebuilt: false }
     }
 
-    pub(super) fn keep(&mut self, changes: &[BoardChange]) {
+    pub(super) fn keep(&mut self, changes: &[BoardChange]) -> Result<(), String> {
         self.kept.extend_from_slice(changes);
+        if self.tool.committed(changes) {
+            return Ok(());
+        }
+        self.rebuild()
     }
 
     pub(super) fn clean(&mut self) -> Result<(), String> {
@@ -266,7 +270,7 @@ fn try_connection(worlds: &mut Worlds, board: &Board, connection: &Connection, l
         match attempt {
             Ok(()) => {
                 let changes = worlds.tool.take_changes();
-                worlds.keep(&changes);
+                worlds.keep(&changes)?;
                 return Ok(changes);
             }
             Err(why) => {
@@ -380,8 +384,7 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     passes.push(json!({ "pass": "walkaround", "routed": done.len() + log.iter().filter(|entry| !entry.pair).count(), "failed": failed.len(), "pairs": pair_notes }));
 
-    let mut final_tool = None;
-    if shove && !failed.is_empty() {
+    let mut final_tool = if shove && !failed.is_empty() {
         let mut shoving = main;
         let waiting: Vec<usize> = failed.keys().copied().collect();
         let mut routed = 0;
@@ -402,18 +405,19 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             }
         }
         passes.push(json!({ "pass": "shove", "routed": routed }));
-        final_tool = (!shoving.rebuilt).then_some(shoving.tool);
-    } else if !main.rebuilt {
-        final_tool = Some(main.tool);
-    }
+        (!shoving.rebuilt).then_some(shoving.tool)
+    } else {
+        (!main.rebuilt).then_some(main.tool)
+    };
 
     let vias_placed = vias_in(&log);
     let log_for_explain: Vec<BoardChange> = if args.bool("explain") && !failed.is_empty() { log.iter().flat_map(|entry| entry.changes.clone()).collect() } else { Vec::new() };
     let routed = attempted - failed.len();
     let changes: Vec<BoardChange> = log.into_iter().flat_map(|entry| entry.changes).collect();
-    match final_tool {
-        Some(tool) => finish_command(commit, tool, changes)?,
-        None => apply(commit, changes)?,
+    let reusable = final_tool.as_mut().is_some_and(RouterTool::idle);
+    apply(commit, changes)?;
+    if let Some(tool) = final_tool.filter(|_| reusable) {
+        commit.give_route_tool(tool);
     }
     let explained = if args.bool("explain") && !failed.is_empty() { explain(&inputs, &base, &log_for_explain, &connections, &failed) } else { BTreeMap::new() };
     let failures: Vec<Value> = failed

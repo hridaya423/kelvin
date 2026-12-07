@@ -116,14 +116,15 @@ impl KicadIface<'_> {
                         }
                         overlay.groups.insert(uuid, *group);
                     }
-                    if tuning_ready && matches!(item, BoardTrack::Via(_)) {
+                    if !self.follows(item, tuning_ready) {
                         return false;
                     }
                     overlay.tracks.insert(uuid, item.clone());
                 }
                 BoardChange::Modify(item) => {
                     let uuid = track_uuid(item);
-                    if !overlay.tracks.contains_key(&uuid) || tuning_ready && matches!(item, BoardTrack::Via(_)) {
+                    let known = overlay.tracks.contains_key(&uuid) || !overlay.removed.contains(&uuid) && matches!(self.board_id(uuid), Some(BoardId::Track(_)));
+                    if !known || !self.follows(item, tuning_ready) {
                         return false;
                     }
                     overlay.tracks.insert(uuid, item.clone());
@@ -137,7 +138,20 @@ impl KicadIface<'_> {
                 BoardChange::MoveFootprint { .. } => return false,
             }
         }
-        !self.rules.has_connectivity()
+        if self.rules.has_connectivity() {
+            self.rules.follow(changes, |uuid| match self.board_id(uuid) {
+                Some(BoardId::Track(index)) => Some(index),
+                _ => None,
+            });
+        }
+        true
+    }
+
+    fn follows(&self, item: &BoardTrack, tuning_ready: bool) -> bool {
+        match item {
+            BoardTrack::Via(via) => !tuning_ready && (self.rules.has_connectivity() || !via.padstack.remove_unconnected()),
+            BoardTrack::Track(_) => true,
+        }
     }
 
     pub fn knows_track(&self, uuid: Kiid) -> bool {

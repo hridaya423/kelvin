@@ -219,7 +219,7 @@ fn run_attempts(worlds: &mut Worlds, conn: &Connection, attempts: Vec<Attempt>, 
             Ok(()) => {
                 worlds.tool.set_diff_pair(false);
                 let changes = worlds.tool.take_changes();
-                worlds.keep(&changes);
+                worlds.keep(&changes)?;
                 return Ok(Some(changes));
             }
             Err(why) => {

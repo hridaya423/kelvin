@@ -36,6 +36,7 @@ pub struct Lexer<'a> {
     src: &'a [u8],
     next: usize,
     line: usize,
+    uncounted: (usize, usize),
     line_start: usize,
     at_line_start: bool,
     cur_tok: Tok,
@@ -80,6 +81,31 @@ fn is_number(text: &[u8]) -> bool {
         }
     }
     saw_number && cp == text.len()
+}
+
+pub fn parse_nm_fast(text: &[u8]) -> Option<i32> {
+    let (negative, digits) = match text.first()? {
+        b'-' => (true, &text[1..]),
+        _ => (false, text),
+    };
+    let whole_len = digits.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    if whole_len == 0 || whole_len > 4 {
+        return None;
+    }
+    let mut value = digits[..whole_len].iter().fold(0i64, |sum, byte| sum * 10 + i64::from(byte - b'0'));
+    if value > 2146 {
+        return None;
+    }
+    value *= 1_000_000;
+    match &digits[whole_len..] {
+        [] => {}
+        [b'.', fraction @ ..] if (1..=6).contains(&fraction.len()) && fraction.iter().all(u8::is_ascii_digit) => {
+            let scaled = fraction.iter().fold(0i64, |sum, byte| sum * 10 + i64::from(byte - b'0'));
+            value += scaled * 10i64.pow(6 - fraction.len() as u32);
+        }
+        _ => return None,
+    }
+    Some((if negative { -value } else { value }) as i32)
 }
 
 pub fn from_chars(text: &str) -> Option<f64> {
@@ -135,6 +161,7 @@ impl<'a> Lexer<'a> {
             src: src.as_bytes(),
             next: 0,
             line: 1,
+            uncounted: (0, 0),
             line_start: 0,
             at_line_start: true,
             cur_tok: Tok::Left,
@@ -156,12 +183,14 @@ impl<'a> Lexer<'a> {
     }
 
     pub fn line(&self) -> usize {
-        self.line
+        let (from, to) = self.uncounted;
+        self.line + self.src[from..to].iter().filter(|byte| **byte == b'\n').count()
     }
 
-    pub fn resume_after_right(&mut self, at: usize, line: usize, line_start: usize) {
+    pub fn resume_after_right(&mut self, at: usize, line: usize, uncounted: (usize, usize), line_start: usize) {
         self.next = at;
         self.line = line;
+        self.uncounted = uncounted;
         self.line_start = line_start;
         self.at_line_start = false;
         self.cur_tok = Tok::Right;
@@ -199,7 +228,7 @@ impl<'a> Lexer<'a> {
     }
 
     pub fn error(&self, message: impl Into<String>) -> PcbError {
-        PcbError { line: self.line, offset: self.cur_start.saturating_sub(self.line_start), message: message.into() }
+        PcbError { line: self.line(), offset: self.cur_start.saturating_sub(self.line_start), message: message.into() }
     }
 
     fn is_sep(&self, byte: u8) -> bool {
@@ -417,6 +446,13 @@ impl<'a> Lexer<'a> {
 
     pub fn unexpected(&self) -> PcbError {
         self.error(format!("Unexpected '{}'", self.text()))
+    }
+
+    pub fn parse_nm_cur(&self) -> Option<i32> {
+        match self.decoded {
+            None => parse_nm_fast(&self.src[self.cur_start..self.cur_end]),
+            Some(_) => None,
+        }
     }
 
     pub fn parse_double_cur(&self) -> Result<f64> {

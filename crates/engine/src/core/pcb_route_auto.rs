@@ -49,6 +49,12 @@ impl<'a> Worlds<'a> {
         self.rebuild()
     }
 
+    pub(super) fn forget(&mut self, changes: &[BoardChange]) -> Result<(), String> {
+        self.tool.abort();
+        self.kept.truncate(self.kept.len().saturating_sub(changes.len()));
+        self.rebuild()
+    }
+
     fn rebuild(&mut self) -> Result<(), String> {
         let mut board = self.base.clone();
         apply_to_board(&mut board, &self.kept);
@@ -302,6 +308,10 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if args.bool("pairs") {
         for leg in match_pairs(&connections, &net_names) {
             match route_leg(&mut main, base_board, &connections, &leg, PnsMode::Walkaround) {
+                Ok(changes) if !lands(&changes, &connections[leg.p], &connections[leg.n], &leg) => {
+                    main.forget(&changes).map_err(CommandError::Refused)?;
+                    pair_notes.push(json!({ "pair": [net_names[connections[leg.p].net as usize], net_names[connections[leg.n].net as usize]], "reason": "the pair ended on pads other than the open connections" }));
+                }
                 Ok(changes) => {
                     pair_notes.push(json!({ "pair": [net_names[connections[leg.p].net as usize], net_names[connections[leg.n].net as usize]], "skew_nm": skew_of(&changes, connections[leg.p].net, connections[leg.n].net) }));
                     done.insert(leg.p);
@@ -433,6 +443,21 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         .collect();
     commit.output(json!({ "routed": routed, "connections": connections.len(), "vias": vias_placed, "failed": failures, "passes": passes }));
     Ok(())
+}
+
+fn lands(changes: &[BoardChange], p: &Connection, n: &Connection, leg: &super::pcb_route_pairs::PairLeg) -> bool {
+    let ends = |net: i32, a: V2, b: V2| {
+        let points: Vec<V2> = changes
+            .iter()
+            .filter_map(|change| match change {
+                BoardChange::Add { item: BoardTrack::Track(track), .. } if track.net == net => Some([track.start, track.end]),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        points.contains(&a) && points.contains(&b)
+    };
+    ends(p.net, p.from, p.to) && ends(n.net, leg.n_from, leg.n_to)
 }
 
 const ESCAPE_REACH: f64 = 800_000.0;

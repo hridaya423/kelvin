@@ -83,6 +83,7 @@ struct ToolState {
     highlight: Vec<NetHandle>,
     dragged_footprints: Vec<Kiid>,
     drag_start: V2,
+    dirty: bool,
 }
 
 pub struct RouterTool {
@@ -114,6 +115,7 @@ impl RouterTool {
             mouse: V2::default(),
             active_layer: F_CU,
             original_active_layer: F_CU,
+            dirty: false,
             start_with_via: false,
             layer_pairs,
             highlight: Vec::new(),
@@ -229,7 +231,11 @@ impl RouterTool {
     }
 
     pub fn idle(&mut self) -> bool {
-        !self.routing_in_progress() && !self.iface().has_commits()
+        !self.routing_in_progress() && !self.iface().has_commits() && !self.state.dirty
+    }
+
+    pub fn dirty(&self) -> bool {
+        self.state.dirty
     }
 
     pub fn use_command_settings(&mut self) {
@@ -313,6 +319,7 @@ impl RouterTool {
             if !first_is_footprint && !iface.knows_track(*first) {
                 return Err(RouteFailure::new("Only tracks, vias and footprints can be dragged.", at));
             }
+            state.dirty = true;
             for id in router.get_world().find_items_by_uuid(super::pns_node::World::ROOT, *first) {
                 router.get_world_mut().base_mut(id).unmark(MK_LOCKED);
             }

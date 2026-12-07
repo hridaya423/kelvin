@@ -381,6 +381,8 @@ mod pcb_inspect_tests;
 #[cfg(test)]
 mod route_tests;
 #[cfg(test)]
+mod route_attack_tests;
+#[cfg(test)]
 mod sch_clipboard_tests;
 #[cfg(test)]
 mod sch_page_tests;
@@ -1157,7 +1159,14 @@ impl Engine {
     }
 
     fn route_tool(&mut self) -> Result<&mut crate::router::router_tool::RouterTool, CommandError> {
-        self.route.reclaim();
+        if self.design.board.is_some() {
+            self.route.expire(self.design.pcb());
+        } else {
+            self.route.reclaim();
+        }
+        if self.route.tool.as_mut().is_some_and(|tool| tool.dirty() && !tool.routing_in_progress()) {
+            self.route.drop_tool();
+        }
         if self.route.tool.is_none() {
             let inputs = self.router_inputs();
             self.route.inputs = Some(inputs.clone());
@@ -1166,6 +1175,9 @@ impl Engine {
                 None => inputs.build(self.design.pcb())?,
             };
             self.route.tool = Some(tool);
+            if self.design.board.is_some() {
+                self.route.stamp(self.design.pcb());
+            }
         }
         let tool = self.route.tool.as_mut().expect("the tool was made above");
         if let Some(settings) = self.route.settings.take() {
@@ -1372,11 +1384,11 @@ impl Engine {
         }
         let Finished { pickers, outputs: output, .. } = commit.finish();
         let keep = match (kept.as_mut(), replay.as_ref()) {
-            (Some(tool), Some(replay)) => shape == route_steps::BoardShape::of(self.design.pcb()) && tool.committed(replay),
+            (Some(tool), Some(replay)) => !tool.dirty() && shape == route_steps::BoardShape::of(self.design.pcb()) && tool.committed(replay),
             _ => false,
         };
         match kept {
-            Some(tool) if keep => self.route.keep(tool),
+            Some(tool) if keep && !tool.dirty() => self.route.keep(tool, self.design.pcb()),
             Some(tool) => self.route.retire(tool),
             None => {}
         }
@@ -1401,7 +1413,11 @@ impl Engine {
         if calls.is_empty() || !calls.iter().all(|call| pcb_route::REUSING_COMMANDS.contains(&call.command.as_str())) {
             return false;
         }
-        self.route.reclaim();
+        if self.design.board.is_some() {
+            self.route.expire(self.design.pcb());
+        } else {
+            self.route.reclaim();
+        }
         let inputs = self.router_inputs();
         let known = self.route.inputs.as_ref().is_some_and(|known| known.same_rules(&inputs));
         known && self.route.tool.as_mut().is_some_and(|tool| tool.idle())
@@ -1410,6 +1426,9 @@ impl Engine {
     fn run_with(&mut self, calls: &[Call], typed: typed_items::Typed, lend: bool) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
         let current_track_width = self.route_sizes().chosen_track_width();
         let reuses = calls.iter().all(|call| pcb_route::REUSING_COMMANDS.contains(&call.command.as_str())) && !calls.is_empty();
+        if !lend {
+            self.route.drop_tool();
+        }
         let mut lent = if lend { self.route.tool.take() } else { None };
         let saved = lent.as_mut().map(|tool| (tool.size_choice(), tool.layer_pairs(), tool.settings()));
         let shape = (reuses && self.design.board.is_some()).then(|| route_steps::BoardShape::of(self.design.pcb()));
@@ -1419,10 +1438,12 @@ impl Engine {
             Ok(Err(error)) => {
                 commit.revert();
                 self.route.generation += u64::from(saved.is_some());
+                self.route.restore(saved);
                 return Err(error);
             }
             Err(panic) => {
                 commit.revert();
+                self.route.restore(saved);
                 resume_unwind(panic)
             }
         }
@@ -1430,6 +1451,7 @@ impl Engine {
         let Finished { mut pickers, edited, outputs, files } = commit.finish();
         if saved.is_some() && kept.is_none() {
             self.route.generation += 1;
+            self.route.restore(saved.clone());
         }
         if let (Some(mut tool), Some(shape)) = (kept, shape) {
             if shape == route_steps::BoardShape::of(self.design.pcb()) {
@@ -1441,7 +1463,7 @@ impl Engine {
                 });
                 tool.reset_session(sizes, pairs, settings);
                 self.route.inputs = Some(self.router_inputs());
-                self.route.keep(tool);
+                self.route.keep(tool, self.design.pcb());
             } else {
                 self.route.retire(tool);
             }
@@ -1461,6 +1483,7 @@ impl Engine {
     }
 
     fn put_back(&mut self, pickers: Vec<Picker>) -> Vec<Picker> {
+        self.drop_route_tool();
         let pickers = put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
         if let Some(project) = self.project.as_mut() {
             if pickers.iter().any(|picker| matches!(picker, Picker::Project { .. })) {

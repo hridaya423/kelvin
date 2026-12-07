@@ -41,6 +41,7 @@ pub(super) struct RouteSession {
     pub(super) lent_settings: Option<RoutingSettings>,
     pub(super) generation: u64,
     pub(super) inputs: Option<RouterInputs>,
+    tracks: Option<usize>,
 }
 
 impl std::fmt::Debug for RouteSession {
@@ -188,6 +189,7 @@ impl RouteSession {
         self.lent_settings = None;
         self.inputs = None;
         self.tool = loan.tool;
+        self.tracks = Some(crate::pcb::shared::Shared::addr(&loan.board.tracks));
         if self.tool.is_none() {
             self.generation += 1;
         }
@@ -237,9 +239,30 @@ impl RouteSession {
         self.tool.take()
     }
 
-    pub(super) fn keep(&mut self, tool: RouterTool) {
+    pub(super) fn keep(&mut self, tool: RouterTool, board: &Board) {
         self.tool = Some(tool);
+        self.tracks = Some(crate::pcb::shared::Shared::addr(&board.tracks));
         self.generation += 1;
+    }
+
+    pub(super) fn stamp(&mut self, board: &Board) {
+        self.tracks = Some(crate::pcb::shared::Shared::addr(&board.tracks));
+    }
+
+    pub(super) fn expire(&mut self, board: &Board) {
+        self.reclaim();
+        let stale = self.tool.is_some() && self.tracks != Some(crate::pcb::shared::Shared::addr(&board.tracks));
+        if stale {
+            self.drop_tool();
+        }
+    }
+
+    pub(super) fn restore(&mut self, saved: Option<(SizeChoice, LayerPairSettings, RoutingSettings)>) {
+        if let Some((sizes, pairs, settings)) = saved {
+            self.size_choice = Some(sizes);
+            self.layer_pairs = Some(pairs);
+            self.settings = Some(settings);
+        }
     }
 }
 

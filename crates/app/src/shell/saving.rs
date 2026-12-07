@@ -218,7 +218,7 @@ impl State {
 
     pub(super) fn take_saved(&mut self) -> bool {
         let finished = self.saving.as_ref().and_then(|saving| saving.writing.as_ref()).is_some_and(Job::is_finished);
-        if self.saving.is_none() || !(finished || rune::is_headless()) {
+        if self.saving.is_none() || !(finished || rune::is_headless()) || self.queued_save_needs_the_engine() {
             return false;
         }
         if let Some(editor) = self.collect_saving() {
@@ -227,7 +227,14 @@ impl State {
         true
     }
 
+    fn queued_save_needs_the_engine(&self) -> bool {
+        self.away.is_some() && self.saving.as_ref().is_some_and(|saving| saving.again.is_some())
+    }
+
     pub(crate) fn finish_saving(&mut self) {
+        if self.queued_save_needs_the_engine() {
+            self.take_engine_back();
+        }
         while let Some(editor) = self.collect_saving() {
             self.save_without_waiting(editor);
         }
@@ -466,6 +473,29 @@ mod tests {
         }
         assert!(std::fs::read_to_string(directory.join(SCHEMATIC)).unwrap().contains("second of two"), "the second save wrote the later edit");
         assert!(s.engine.as_ref().unwrap().modified().is_empty());
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_queued_second_save_is_not_lost_when_an_edit_holds_the_engine_as_the_first_ends() {
+        let directory = copied("again-away");
+        let mut s = State::blank();
+        s.open_for_test(&directory.join("pic_programmer.kicad_pro"));
+        s.waker = Some(Arc::new(|| {}));
+        s.first_frame = true;
+        s.engine.as_mut().unwrap().backup_before_first_save().unwrap();
+        s.autosave.writer().queue(|| std::thread::sleep(Duration::from_millis(500)));
+        let retitle = |s: &mut State, title: &str| {
+            let call = kelvin_engine::core::Call { command: "schematic.set_page_settings".into(), args: serde_json::json!({ "title": title }) };
+            s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+        };
+        retitle(&mut s, "first of two");
+        s.save();
+        retitle(&mut s, "kept while away");
+        s.save();
+        s.send_away(crate::shell::engine_away::Preview::None, None, |_| crate::shell::engine_away::Returned::Scrubbed(None));
+        s.finish_saving();
+        assert!(std::fs::read_to_string(directory.join(SCHEMATIC)).unwrap().contains("kept while away"), "the second save ran");
         let _ = std::fs::remove_dir_all(&directory);
     }
 }

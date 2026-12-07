@@ -54,6 +54,10 @@ Gate counts on the starting commit (`gates-base`, PC): `roundtrip` 768 byte-iden
 | `migrate_sim_models` builds the pin list of every symbol | confirmed: symbols without a sim field are skipped | part of fix-ups 63 to 30 ms | `28cf990e2` |
 | uuid `Display` through `write!` (16 calls) | confirmed on the Mac profile: 25 of 270 samples in the ERC report | | `1d422b989` |
 | `recache_name`, `test_assertion`, `at_load` clones | confirmed on the Mac profile | | `1d422b989` |
+| `unescape_string` and variable expansion run on every field | confirmed, small | vme-wren erc 353.6 to 343.1 ms (best of 9, Mac) | `ff6b8e125` |
+| candidate subgraphs of a sheet scanned for every connection (1,145,771 pairs on vme-wren) | confirmed ("hash-indexed propagation") | process stage vme-wren 21.1 to 12.7 ms, video 6.9 to 3.1 ms; whole erc 351 to 341 ms; debug assertion index equal to scan on 424 corpus schematics, 0 mismatches | `32f39cc5e` |
+| `child_sheet`/`parent_sheet` linear scans, hash index | too small | not visible in the sample profile on vme-wren (73 instances) | |
+| `LibSymbol` sharing between screens (wave 2) | too small | one extra copy of every screen's `lib_symbols` costs 13 MB of a 260 MB peak on vme-wren, 1 MB on video; sharing duplicates saves about 7 MB (3 %), against a type change at 222 use sites. Not done. | |
 
 ## Determinism of saved net names (orchestrator order, 2026-12-07)
 
@@ -91,6 +95,25 @@ Other sites of the lint, outside this lane's files, for the owners: `core/design
 The wave 1 item "hash-indexed propagation" will use `Vec` indexes by `SgId`/`usize` or `BTreeMap`, and iterate only in index order.
 
 Script: `~/kelvin-build/tmp-pf-sch/determinism.py <kelvin> <runs> <dirs...>` (netlist and ERC, hash per case, masks dates and uuids).
+
+## Wave 3 design note: maintained connection graph and ERC (written before the code)
+
+What an edit costs today: the app rebuilds `Sheets` after a schematic edit (`fresh_sheets` to `Sheets::new` to `sheet_nets`, `shell/mod.rs:1392` and `shell/engine_away.rs:149`): one full `ConnectionGraph::recalculate` over every sheet instance plus `SheetNets` for every instance. On vme-wren (Mac, perf) the graph stages are about 110 ms (item connectivity 27, subgraphs 8, drivers 11, power pins 4, process 13, finish 47), trees and item table 13 ms. ERC is a second full build plus about 110 ms of checks. All of it follows the size of the design, none of it the size of the edit.
+
+KiCad 10.0.8 does not do this: `IncrementalConnectivity` is on by default (`common/advanced_config.cpp:292`). `SCHEMATIC::RecalculateConnections` collects the changed connectable items, `CONNECTION_GRAPH::ExtractAffectedItems` removes every subgraph that can be reached from them (all subgraphs with the same net name, each followed to its hierarchical root and down, plus bus neighbours and bus parents), a new graph is built over only those items with the last net, bus and subgraph codes carried over, and `Merge` puts it back. That is the closure to port.
+
+Plan, in order, each step gated and measured by itself:
+
+1. The test first. `maintained_equals_fresh`: on corpus schematics (pic_programmer, complex_hierarchy, video, vme-wren, jetson, and the bus and hierarchy cases of `qa/data/eeschema/netlists`), random sequences of edits through the engine's own commands (move, delete, add wire, add and rename label, delete and add symbol, sheet pin, bus entry), then undo and redo of the whole sequence; after every step compare the maintained graph with a fresh build in observable values: for every (sheet instance, item) the connection type, name, local name, net class and bus members; the set of net names with their items; the ERC markers in order. Net codes and subgraph codes are not compared (KiCad's incremental pass keeps old codes; every output that shows a code builds a fresh graph).
+2. A graph that outlives the edit: `ConnectionGraph` borrows `Design` today. Split the owned state (item table, connections, subgraphs, name maps) from the borrowed design so that it can be held across revisions. No behaviour change; roundtrip, netlist and ERC gates.
+3. Item table and per-screen adjacency cached by screen identity (`Shared<Screen>` is copy on write, so an unchanged screen is the same allocation). This removes the work of the first stage for every unedited sheet.
+4. The closure: `extract_affected_items`, rebuild over the closure, `merge`, as in KiCad. Where the property test shows a difference from a fresh build (KiCad's closure is known to be narrower than a full pass for weak-driver suffixes `_1`, `_2`), widen the closure to all subgraphs with the same base name; if equality cannot be reached for a class of edit, that class takes the full path.
+5. `SheetNets` for the instances whose nets changed only; the others keep their value.
+6. ERC: checks that are a function of one sheet instance (pin and wire local checks, off grid, field names, unresolved variables) keep their markers per instance; net checks (pin conflicts, driver conflicts, no-connect) keep them per net and recompute the nets of the closure; design-wide checks (similar labels, global labels, duplicate references, netclasses) keep an index and recompute the keys that the edit touched. Marker order is the order of a fresh run, so the markers are kept with their sort key and merged.
+
+Expected: cost per edit follows the closure and the edited sheet: for a wire move on one sheet of vme-wren a few ms in place of about 130 ms. The floor is the largest net's closure (power nets span every sheet: an edit that touches GND rebuilds its items on all 73 instances).
+
+Hash order: all kept maps are looked up, never iterated for output; ordered output comes from sheet, item and subgraph indexes.
 
 ## Gates
 

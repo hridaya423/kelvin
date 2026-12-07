@@ -216,3 +216,14 @@ The deterministic work clock reached no limit on any bench board (`timeouts` 0):
 What the via variants did before this census: a toggled via at the start of a route lands at the cursor when the route is fixed, so the "via at the start" variant was a via in the target pad. `c8f61eeb6` adds a single via at a free site near either end for connections whose ends share no layer (test `the_autorouter_places_the_via_along_the_route_when_no_via_fits_at_its_far_end`, which fails without the sites). Its effect on the bench is not measured yet.
 
 Reference corpus: no command of this lane opens a file under `D:/kelvin/ref` for writing or through `Engine::open` in place. `route-bench` (`copy_project`) and `route-oracle` copy the project first, the StickHub engine test copies the folder to the temporary directory, and the app snapshots open a copy of `pic_programmer` in the lane's scratch folder.
+
+## Step 4, per-edit world update: not built
+
+Done: the autorouter builds one world per call (the rebuild after a failed attempt and the rip-up trial worlds are gone), and the router's own commits keep the world. Not done: footprint moves, undo, redo and deletes still drop the world, and the next route builds it again (jetson: about 0.3 s, of which rules 0.12 s and item sync 0.17 s, measured in stage 2).
+
+What stands in the way, read from the code:
+
+- The tool borrows its own copy of the board for its whole life (`ToolBase::new`, a `self_cell`). An update must either replace that board, which rebuilds the borrow chain, or record every change in the interface's overlay (`pns_kicad_iface/commit.rs`), which today holds tracks and vias only; a moved footprint changes pads, their rules inputs and the connectivity.
+- The R-tree's query order decides shove results, and it follows insertion order. A world updated in place inserts the changed items last, while a fresh world inserts them at their place in the board. The digest test (`World::digest`, sorted) cannot see that difference; only routing results can. So equality with a fresh world needs an order-independent query order first, which is a change inside the port.
+
+A cheaper step that keeps equality: keep the built rules (`BoardRules`) across edits that do not touch rules and net classes, and rebuild only the item sync. Not built either.

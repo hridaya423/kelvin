@@ -4,7 +4,10 @@ use crate::core::pcb_item::{BoardRef, ids};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
+use crate::libeval::compiler::Compiler;
+use crate::libeval::drc_rules_parser::condition_texts;
 use crate::libeval::units::wild_compare_string;
+use crate::pcb::expr::PcbExpr;
 use crate::pcb::board::Board;
 use crate::pcb::board_bbox::zone_bbox;
 use crate::pcb::drc::item_props::clearance_overrides;
@@ -79,13 +82,9 @@ impl RuleReach {
     pub fn of(rules: Option<&str>) -> RuleReach {
         let mut reach = RuleReach { local: true, ..RuleReach::default() };
         let Some(rules) = rules else { return reach };
-        let text: String = rules.lines().filter(|line| !line.trim_start().starts_with('#')).collect::<Vec<_>>().join("\n");
-        for (at, _) in text.match_indices('(') {
-            let start = text[..at].rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(0, |found| found + 1);
-            let name = text[start..at].to_ascii_lowercase();
-            if name.is_empty() {
-                continue;
-            }
+        let conditions = condition_texts(rules);
+        for name in conditions.iter().flat_map(|condition| Compiler::<PcbExpr>::without_units().called_functions(condition)) {
+            let name = name.to_ascii_lowercase();
             if AREA_FUNCTIONS.contains(&name.as_str()) {
                 reach.areas = true;
             } else if COURTYARD_FUNCTIONS.contains(&name.as_str()) {
@@ -94,10 +93,10 @@ impl RuleReach {
                 reach.local = false;
             }
         }
-        if text.contains("solder_mask_expansion") {
+        if rules.contains("solder_mask_expansion") {
             reach.local = false;
         }
-        reach.literals = text.split('\'').skip(1).step_by(2).map(str::to_owned).collect();
+        reach.literals = conditions.iter().flat_map(|condition| condition.split('\'').skip(1).step_by(2).map(str::to_owned).collect::<Vec<_>>()).collect();
         reach
     }
 
@@ -260,19 +259,6 @@ pub struct Members {
     pub tracks: Vec<usize>,
     pub drawings: Vec<usize>,
     pub hidden: Vec<bool>,
-}
-
-impl Members {
-    pub fn uuids(&self, board: &Board) -> HashSet<Kiid> {
-        let mut found = HashSet::new();
-        for &index in &self.footprints {
-            found.extend(ids(BoardRef::Footprint(&board.footprints[index])));
-        }
-        found.extend(self.tracks.iter().map(|&index| board.tracks[index].uuid()));
-        found.extend(self.drawings.iter().map(|&index| board.drawings[index].uuid()));
-        found.extend(board.zones.iter().zip(&self.hidden).filter(|(_, hidden)| !**hidden).map(|(zone, _)| zone.uuid));
-        found
-    }
 }
 
 pub fn frame(board: &Board) -> Board {

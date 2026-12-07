@@ -99,7 +99,6 @@ pub struct DrcEngine {
     pub rules: Vec<DrcRule<PcbExpr>>,
     constraint_map: Vec<Vec<EngineConstraint>>,
     pub(crate) has_explicit_clearance_rules: bool,
-    pub(crate) explicit_clearance_rules_need_a_zone: bool,
     memoised_types: [bool; 2],
     pub(crate) rule_memo: super::super::expr::sharded::ShardedMap<super::eval::RuleMemoKey, Constraint>,
     rule_memo_size: std::sync::atomic::AtomicUsize,
@@ -118,8 +117,6 @@ pub struct DrcEngine {
     examined_tracks: Option<Arc<HashSet<Kiid>>>,
     examined_nets: Option<Arc<HashSet<i32>>>,
     examined_items: Option<Arc<HashSet<Kiid>>>,
-    examined_region: Option<Arc<HashSet<Kiid>>>,
-    skipped_providers: Vec<&'static str>,
 }
 
 impl DrcEngine {
@@ -139,7 +136,6 @@ impl DrcEngine {
             rules: Vec::new(),
             constraint_map: (0..CONSTRAINT_TYPE_COUNT).map(|_| Vec::new()).collect(),
             has_explicit_clearance_rules: false,
-            explicit_clearance_rules_need_a_zone: false,
             memoised_types: [false; 2],
             rule_memo: Default::default(),
             rule_memo_size: std::sync::atomic::AtomicUsize::new(0),
@@ -158,8 +154,6 @@ impl DrcEngine {
             examined_tracks: None,
             examined_nets: None,
             examined_items: None,
-            examined_region: None,
-            skipped_providers: Vec::new(),
         };
         engine.load_implicit_rules(board);
         let loaded = rules.map_or(Ok(()), |text| engine.load_rules(text, source)).and_then(|()| engine.compile_rules());
@@ -294,7 +288,6 @@ impl DrcEngine {
             self.memoised_types[slot] = self.constraint_map[ty as usize].iter().all(|c| self.condition(c).is_none_or(DrcRuleCondition::reads_only_item_classes));
         }
         self.has_explicit_clearance_rules = false;
-        self.explicit_clearance_rules_need_a_zone = true;
         self.has_geometry_dependent_rules = false;
         for (ty, constraints) in self.constraint_map.iter().enumerate() {
             for c in constraints {
@@ -304,9 +297,6 @@ impl DrcEngine {
                 }
                 if ty == DrcConstraintType::Clearance as usize {
                     self.has_explicit_clearance_rules = true;
-                    if !self.condition(c).is_some_and(|condition| requires_a_zone(condition.expression())) {
-                        self.explicit_clearance_rules_need_a_zone = false;
-                    }
                 }
                 if self.condition(c).is_some_and(DrcRuleCondition::has_geometry_dependent_functions) {
                     self.has_geometry_dependent_rules = true;
@@ -478,24 +468,8 @@ impl DrcEngine {
         self.examined_items = Some(items);
     }
 
-    pub fn examine_region(&mut self, items: Arc<HashSet<Kiid>>) {
-        self.examined_region = Some(items);
-    }
-
-    pub(crate) fn examines_region_item(&self, uuid: Kiid) -> bool {
-        self.examined_region.as_ref().is_none_or(|items| items.contains(&uuid))
-    }
-
-    pub fn skip_providers(&mut self, names: Vec<&'static str>) {
-        self.skipped_providers = names;
-    }
-
     pub(crate) fn examines_item(&self, uuid: Kiid) -> bool {
         self.examined_items.as_ref().is_none_or(|items| items.contains(&uuid))
-    }
-
-    pub fn runs_provider(&self, name: &str, codes: &[DrcCode], design: &BoardDesignSettings) -> bool {
-        !self.skipped_providers.contains(&name) && self.runs(codes, design)
     }
 
     pub(crate) fn examines_net(&self, net: i32) -> bool {

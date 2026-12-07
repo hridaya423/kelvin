@@ -378,7 +378,6 @@ pub struct Ran<T> {
 
 #[derive(Default)]
 pub struct Examining {
-    pub region: Option<Arc<HashSet<Kiid>>>,
     pub board_max_clearances: Option<MaxClearances>,
 }
 
@@ -482,9 +481,6 @@ impl ScopedDrc {
             checker.share_run_caches(self.run_caches.clone());
             checker.keep_silk_hits(silk);
             let examining = examine(&expr, &checker);
-            if let Some(region) = examining.region {
-                checker.examine_region(region);
-            }
             checker.use_board_max_clearances(board_max_clearances.or(examining.board_max_clearances));
             let exclusions = effective_exclusions(&expr);
             let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };

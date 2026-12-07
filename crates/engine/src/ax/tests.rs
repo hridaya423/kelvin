@@ -254,6 +254,18 @@ fn the_rules_decide_where_a_scoped_check_runs() {
     assert!(!RuleReach::of(Some("(rule a (condition \"A.noSuchFunction()\"))")).local);
 }
 
+#[test]
+fn a_space_before_the_parenthesis_of_a_rule_function_reads_the_same_as_none() {
+    use super::region::RuleReach;
+    let rule = |call: &str| format!("(version 1)\n(rule r (condition \"A.{call}\") (constraint clearance (min 1mm)))\n");
+    let tight = RuleReach::of(Some(&rule("intersectsCourtyard('U1')")));
+    let spaced = RuleReach::of(Some(&rule("intersectsCourtyard ('U1')")));
+    assert!(tight.reads_places() && spaced.reads_places());
+    assert!(tight.local && spaced.local);
+    assert!(!RuleReach::of(Some(&rule("someUnknownFunction ('U1')"))).local);
+    assert!(RuleReach::of(Some(&rule("insideArea ('KEEP')"))).reads_places());
+}
+
 fn whole_project(project: &str) -> PathBuf {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos").join(project);
     let dir = scratch(project);

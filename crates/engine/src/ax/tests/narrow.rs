@@ -176,6 +176,7 @@ struct Tally {
     zones_hidden: usize,
     maintained: usize,
     courtyards_shared: usize,
+    fired: BTreeMap<&'static str, usize>,
     kinds: BTreeMap<&'static str, usize>,
 }
 
@@ -239,6 +240,9 @@ fn walk(path: PathBuf, edits: usize, seed: u64, tally: &mut Tally) {
         *tally.kinds.entry(kind).or_default() += 1;
         let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
         let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+        for found in full.global.iter().chain(&full.local) {
+            *tally.fired.entry(found.code).or_default() += 1;
+        }
         let (got, wanted) = (compared(&updated), compared(&full));
         let only_updated: Vec<_> = got.iter().filter(|marker| !wanted.contains(marker)).collect();
         let only_full: Vec<_> = wanted.iter().filter(|marker| !got.contains(marker)).collect();
@@ -520,4 +524,140 @@ fn the_scene_reports_every_error_that_the_first_error_only_run_of_the_whole_boar
     for item in &whole {
         assert!(scene.contains(item), "{item}: in the whole-board run, not in the scene: {scene:?}");
     }
+}
+
+fn every_code_fired(tally: &Tally, codes: &[DrcCode]) {
+    for code in codes {
+        assert!(tally.fired.get(code.settings_key()).is_some_and(|&count| count > 0), "{}: the rule raises no finding in the walk, so the walk proves nothing for it: {tally:?}", code.settings_key());
+    }
+}
+
+const RESTRICTED_RULES: &str = "(version 1)\n\
+    (rule angle (constraint track_angle (min 135)))\n\
+    (rule ring (constraint annular_width (min 0.5mm)))\n\
+    (rule hole (constraint hole_size (min 1mm)))\n\
+    (rule via (constraint via_diameter (min 0.9mm)))\n\
+    (rule seg (constraint track_segment_length (min 1mm)))\n\
+    (rule th (constraint text_height (min 1.2mm)))\n\
+    (rule tt (constraint text_thickness (min 0.2mm)))\n\
+    (rule tw (condition \"A.NetClass == 'Default'\") (constraint track_width (min 0.3mm)))\n";
+
+const RESTRICTED_CODES: [DrcCode; 8] = [
+    DrcCode::TrackAngle,
+    DrcCode::AnnularWidth,
+    DrcCode::DrillOutOfRange,
+    DrcCode::ViaDiameter,
+    DrcCode::TrackSegmentLength,
+    DrcCode::TextHeight,
+    DrcCode::TextThickness,
+    DrcCode::TrackWidth,
+];
+
+#[test]
+fn a_walk_with_a_firing_rule_for_every_restricted_provider_gives_the_scene_that_a_full_run_gives() {
+    let mut tally = Tally::default();
+    for seed in [0x1234_5678_9abc_def1_u64, 31337, 8675309] {
+        walk(reporting(changed(&copied("pic_programmer", "pic_programmer"), "walk-restricted", "", RESTRICTED_RULES), &DrcCode::ALL), 40, seed, &mut tally);
+    }
+    every_code_fired(&tally, &RESTRICTED_CODES);
+    assert!(tally.maintained > 0, "{tally:?}");
+}
+
+#[test]
+fn a_track_angle_rule_walk_gives_the_scene_that_a_full_run_gives() {
+    let mut tally = Tally::default();
+    let rules = "(version 1)\n(rule angle (constraint track_angle (min 135)))\n";
+    for seed in [0x1234_5678_9abc_def1_u64, 0x2545_f491_4f6c_dd1d, 77] {
+        walk(reporting(changed(&copied("pic_programmer", "pic_programmer"), "walk-angle", "", rules), &[DrcCode::TrackAngle]), 30, seed, &mut tally);
+    }
+    every_code_fired(&tally, &[DrcCode::TrackAngle]);
+}
+
+fn angle_board(items: &str) -> String {
+    format!(
+        "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n  (general (thickness 1.6))\n  (paper \"A4\")\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n  (setup (pad_to_mask_clearance 0))\n  (net 0 \"\")\n  (net 1 \"A\")\n{items})\n"
+    )
+}
+
+const ANGLE_RULE: &str = "(version 1)\n(rule angle (constraint track_angle (min 120)))\n";
+const ANGLE_FIRST: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+const ANGLE_SECOND: &str = "aaaaaaaa-0000-4000-8000-000000000002";
+const ANGLE_PAD: &str = "aaaaaaaa-0000-4000-8000-000000000010";
+
+fn angle_tracks() -> String {
+    format!(
+        "  (segment (start 100 100) (end 105 100) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"{ANGLE_FIRST}\"))\n  (segment (start 105 100) (end 105 105) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"{ANGLE_SECOND}\"))\n"
+    )
+}
+
+fn set_width(uuid: &str, width: i32) -> Value {
+    json!({ "command": "item.set", "args": { "id": format!("id:{uuid}"), "property": "Width", "value": width } })
+}
+
+#[test]
+fn a_track_angle_pair_keeps_both_findings_when_one_of_its_tracks_changes() {
+    let path = reporting(ruled("angle-pair", &angle_board(&angle_tracks()), ANGLE_RULE), &[DrcCode::TrackAngle]);
+    assert_eq!(findings_of(&path, "track_angle"), 2, "the rule raises no finding, so the test proves nothing");
+    edits_agree("angle pair", &path, &[set_width(ANGLE_SECOND, 300_000), set_width(ANGLE_FIRST, 300_000), set_width(ANGLE_SECOND, 250_000), set_width(ANGLE_FIRST, 250_000)]);
+}
+
+#[test]
+fn a_track_angle_finding_follows_a_pad_that_moves_onto_and_off_the_joint() {
+    let pad = format!(
+        "  (footprint \"X\" (layer \"F.Cu\") (uuid \"{ANGLE_PAD}\") (at 150 150)\n    (property \"Reference\" \"P1\" (at 0 -3 0) (layer \"F.SilkS\") (uuid \"aaaaaaaa-0000-4000-8000-000000000011\") (effects (font (size 1 1) (thickness 0.15))))\n    (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net 1 \"A\") (uuid \"aaaaaaaa-0000-4000-8000-000000000012\"))\n  )\n"
+    );
+    let path = reporting(ruled("angle-pad", &angle_board(&format!("{}{pad}", angle_tracks())), ANGLE_RULE), &[DrcCode::TrackAngle]);
+    assert_eq!(findings_of(&path, "track_angle"), 2, "the rule raises no finding, so the test proves nothing");
+    edits_agree("angle pad", &path, &[moves(ANGLE_PAD, "-45mm", "-50mm"), moves(ANGLE_PAD, "45mm", "50mm"), moves(ANGLE_PAD, "-45mm", "-50mm"), moves(ANGLE_PAD, "0mm", "30mm")]);
+}
+
+#[test]
+fn a_walk_over_every_kind_of_restricted_item_with_a_firing_rule_for_each_gives_the_scene_that_a_full_run_gives() {
+    use crate::pcb::drc::tests_maintained::{RULES, fixture};
+    let (text, items) = fixture();
+    let path = reporting(ruled("restricted-fixture", &text, RULES), &DrcCode::ALL);
+    let engine = Engine::open(&path).unwrap();
+    let fired: Vec<&str> = compared(&Scene::of(engine.ax().scene_input().unwrap(), None)).iter().map(|found| found.0.0).collect();
+    for code in RESTRICTED_CODES.iter().chain(&[DrcCode::MirroredTextOnFrontLayer]) {
+        assert!(fired.contains(&code.settings_key()), "{}: the fixture raises no finding", code.settings_key());
+    }
+    let mut edits = Vec::new();
+    for number in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 18, 19, 20] {
+        let uuid = items[number - 1].to_string();
+        edits.push(moves(&uuid, "0.3mm", "0.1mm"));
+        edits.push(moves(&uuid, "-0.3mm", "-0.1mm"));
+    }
+    for number in [1, 2, 3, 4, 6] {
+        edits.push(set_width(&items[number - 1].to_string(), 300_000));
+        edits.push(set_width(&items[number - 1].to_string(), 100_000));
+    }
+    edits.push(deleted(items[19]));
+    edits.push(deleted(items[2]));
+    edits_agree("restricted fixture", &path, &edits);
+}
+
+#[test]
+fn a_free_pad_keeps_the_findings_of_net_conditioned_hole_rules_while_the_tracks_that_it_takes_its_net_from_change_in_either_order() {
+    let ids = ["eeeeeeee-0000-4000-8000-000000000001", "eeeeeeee-0000-4000-8000-000000000002", "eeeeeeee-0000-4000-8000-000000000003"];
+    let rules = "(version 1)\n(rule h (condition \"A.NetName == 'unconnected-(J1-Pad1)'\") (constraint hole_size (min 1mm)))\n(rule r (condition \"A.NetName == 'unconnected-(J1-Pad1)'\") (constraint annular_width (min 0.9mm)))\n";
+    let mut seen = Vec::new();
+    for first in 0..2 {
+        let path = reporting(ruled(&format!("free-pad-rule-{first}"), &free_pad_board(first), rules), &[DrcCode::DrillOutOfRange, DrcCode::AnnularWidth]);
+        let mut engine = Engine::open(&path).unwrap();
+        let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
+        let count = |scene: &Scene| scene.global.iter().chain(&scene.local).filter(|found| found.code == "drill_out_of_range" || found.code == "annular_width").count();
+        let mut counts = vec![count(&base)];
+        let edits = [deleted(Kiid::parse(ids[0]).unwrap()), deleted(Kiid::parse(ids[1]).unwrap()), moves(ids[2], "0mm", "0.1mm")];
+        for (step, edit) in edits.iter().enumerate() {
+            apply_edit(&mut engine, edit.clone()).unwrap_or_else(|error| panic!("order {first}, edit {step}: {error}"));
+            let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+            let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+            assert_eq!(compared(&updated), compared(&full), "order {first}, edit {step}: {edit}");
+            assert!(full.renetted_items().iter().all(|item| item.to_string() != "eeeeeeee-0000-4000-8000-0000000000f3"), "propagation renets the free pad: its findings would need examining");
+            counts.push(count(&full));
+            base = updated;
+        }
+        seen.push(counts);
+    }
+    assert!(seen.iter().any(|counts| counts.iter().any(|&count| count > 0)), "the rules raise no finding, so the test proves nothing: {seen:?}");
 }

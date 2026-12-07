@@ -15,7 +15,7 @@ fn id(number: usize) -> Kiid {
     Kiid::parse(&format!("dddddddd-0000-4000-8000-{number:012}")).expect("a uuid")
 }
 
-fn fixture() -> (String, Vec<Kiid>) {
+pub(crate) fn fixture() -> (String, Vec<Kiid>) {
     let mut items = Vec::new();
     let mut next = |items: &mut Vec<Kiid>| {
         let uuid = id(items.len() + 1);
@@ -60,7 +60,7 @@ fn fixture() -> (String, Vec<Kiid>) {
     (text, items)
 }
 
-const RULES: &str = "(version 1)\n\
+pub(crate) const RULES: &str = "(version 1)\n\
     (rule width (constraint track_width (min 0.2mm)))\n\
     (rule length (constraint track_segment_length (min 0.5mm)))\n\
     (rule angle (constraint track_angle (min 120)))\n\
@@ -112,5 +112,29 @@ fn restricted_providers_equal_the_full_run_for_the_examined_items(names: &[&str]
 
 #[test]
 fn the_per_item_providers_examine_only_the_items_they_are_given() {
-    restricted_providers_equal_the_full_run_for_the_examined_items(&["track_width", "track_segment_length", "track_angle", "via_diameter", "hole_size", "annular_width", "text_dims", "text_mirroring"]);
+    restricted_providers_equal_the_full_run_for_the_examined_items(&["track_width", "track_segment_length", "via_diameter", "hole_size", "annular_width", "text_dims", "text_mirroring"]);
+}
+
+fn clearance_text(rules: Option<&str>) -> Vec<(String, Option<String>)> {
+    let text = "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n  (general (thickness 1.6))\n  (paper \"A4\")\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n  (setup (pad_to_mask_clearance 0))\n  (net 0 \"\")\n  (net 1 \"A\")\n  (net 2 \"B\")\n  (segment (start 100 100) (end 110 100) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"bbbbbbbb-0000-4000-8000-000000000901\"))\n  (segment (start 100 100.35) (end 110 100.35) (width 0.25) (layer \"F.Cu\") (net 2) (uuid \"bbbbbbbb-0000-4000-8000-000000000902\"))\n)\n";
+    let drc = DrcBoard::from_board(crate::pcb::parse_board(text).expect("the board parses"));
+    let expr = drc.expr_board();
+    let (mut engine, error) = DrcEngine::with_rules_text(&expr, rules, "");
+    assert!(error.is_none(), "{error:?}");
+    engine.report_every_error();
+    let found = run_tests(&engine, &expr, &drc.state, RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false }, None);
+    found
+        .into_iter()
+        .filter(|violation| violation.code == super::code::DrcCode::Clearance)
+        .map(|violation| (violation.message, violation.rule.map(|rule| rule.name)))
+        .collect()
+}
+
+#[test]
+fn a_zone_only_clearance_rule_leaves_the_text_of_a_netclass_clearance_violation_to_the_rule_machine() {
+    let machine = clearance_text(Some("(version 1)\n(rule vias (condition \"A.Type == 'Via' && B.Type == 'Via'\") (constraint clearance (min 0.5mm)))\n"));
+    assert_eq!(machine.len(), 1);
+    assert_eq!(machine[0].1.as_deref(), Some("netclass 'Default'"), "{machine:?}");
+    let zone_only = clearance_text(Some("(version 1)\n(rule zoneonly (condition \"B.Type == 'Zone'\") (constraint clearance (min 0.8mm)))\n"));
+    assert_eq!(zone_only, machine, "a rule that needs a zone must not change the text of a pair with no zone");
 }

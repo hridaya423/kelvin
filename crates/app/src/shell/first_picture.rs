@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::SystemTime;
 
+use kelvin_app::canvas::picture::Capture;
 use kelvin_engine::cache::{Cache, Key, kpic};
 use rune::{El, Pixels, Waker, el};
 
 use super::open::{self, Look};
-use crate::canvas::picture::Capture;
 
 const SIDE_EXTENSIONS: [&str; 4] = ["kicad_pro", "kicad_prl", "kicad_wks", "kicad_dru"];
 

@@ -28,6 +28,7 @@ impl Renderer {
         self.base = None;
         self.pending = None;
         self.slices_key = None;
+        self.channels.clear();
         self.exact_due = false;
         self.changed = true;
     }

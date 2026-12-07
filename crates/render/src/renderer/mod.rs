@@ -10,6 +10,8 @@ use crate::encode::{GpuPrim, GpuTri, KIND_EDGE, KIND_SEGMENT};
 use crate::scene::{Look, PlacedImage, Scene};
 
 mod buffers;
+#[cfg(test)]
+mod channels_truth;
 mod chunks;
 mod frame;
 mod in_place;
@@ -68,6 +70,7 @@ const CLEAR_UNITS: f64 = 15_000.0;
 const LAYER_PIXELS_PER_UNIT: f64 = 110.0;
 const MEASURED_SHARE: f32 = 0.15;
 const REST_FRAMES: u32 = 3;
+const SPARE_SLICES: u32 = 2;
 
 fn draw_slot(layer: usize, kind: usize) -> u64 {
     (layer as u64 * 2 + kind as u64) * DRAW_STRIDE
@@ -155,6 +158,9 @@ pub struct Renderer {
     still_frames: u32,
     damage: Option<Vec<(u32, (V2, V2))>>,
     slices_key: Option<Vec<u8>>,
+    channels: Vec<usize>,
+    #[cfg(test)]
+    keep_all: bool,
     overview: Option<Board>,
     overview_rest: Vec<u8>,
     overview_colours: Vec<u8>,
@@ -173,6 +179,7 @@ struct Pending {
     key: Vec<u8>,
     view: View,
     camera: Camera,
+    channels: Vec<usize>,
     culled: Vec<bool>,
     damage: Vec<(u32, (V2, V2))>,
     left: f64,
@@ -595,6 +602,9 @@ impl Renderer {
             still_frames: 0,
             damage: None,
             slices_key: None,
+            channels: Vec::new(),
+            #[cfg(test)]
+            keep_all: false,
             overview: None,
             overview_rest: Vec::new(),
             overview_colours: Vec::new(),

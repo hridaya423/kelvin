@@ -14,6 +14,11 @@ pub(crate) const CORNERS_SHIFT: u32 = 8;
 pub(crate) const AXIS_ALIGNED: u32 = 1 << 12;
 pub(crate) const ARC_WIDE: u32 = 1 << 13;
 const PARALLEL_POLYGON_POINTS: usize = 20_000;
+pub static PRIMS_ALL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static PRIMS_HIDDEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static EARCUT_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static EARCUT_POINTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static EARCUT_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
@@ -158,7 +163,13 @@ fn polygon(outline: &[V2], holes: &[Vec<V2>], id: u32, prims: &mut Vec<GpuPrim>,
     };
     let cut = || {
         let mut indices: Vec<u32> = Vec::new();
+        let started = kelvin_engine::trace::enabled().then(std::time::Instant::now);
         earcut::Earcut::new().earcut(points, &starts, &mut indices);
+        if let Some(started) = started {
+            EARCUT_NS.fetch_add(started.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+            EARCUT_POINTS.fetch_add(flat.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            EARCUT_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         indices
     };
     let (indices, slit_after) = if flat.len() >= PARALLEL_POLYGON_POINTS { rayon::join(cut, slits) } else { (cut(), slits()) };

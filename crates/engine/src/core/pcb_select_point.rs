@@ -89,6 +89,7 @@ pub(super) const SELECT_POINT: QueryDef = QueryDef {
 };
 
 const MAX_SLOP: i32 = 5;
+const CACHE_ENTRIES: usize = 512;
 
 pub struct PickGeometry {
     hulls: Vec<OnceLock<Option<ShapePolySet>>>,
@@ -113,6 +114,9 @@ fn cached<K: Hash + Eq, T: Clone>(cache: &Mutex<(i32, HashMap<K, T>)>, margin: i
     let made = make();
     let mut entries = cache.lock().unwrap_or_else(PoisonError::into_inner);
     if entries.0 == margin {
+        if entries.1.len() >= CACHE_ENTRIES {
+            entries.1.clear();
+        }
         entries.1.insert(key, made.clone());
     }
     made
@@ -304,6 +308,11 @@ impl PickGeometry {
         differing.extend(keyed("text area", text(entries(&self.text_areas)), text(entries(&other.text_areas))));
         differing.extend(keyed("own cover", index(entries(&self.own_covers)), index(entries(&other.own_covers))));
         differing
+    }
+
+    pub fn prepare(&self, board: &Board) {
+        let texts = board_texts(board);
+        self.texts.get_or_init(|| hit_boxes(board, &texts));
     }
 
     pub fn fill(&self, board: &Board, going: impl Fn() -> bool + Sync) {

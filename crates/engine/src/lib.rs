@@ -24,6 +24,8 @@ pub mod import_gfx;
 pub mod jobs;
 pub mod json_schema;
 pub mod kiid;
+#[cfg(feature = "mem-probe")]
+pub mod kprobe;
 pub mod lemon;
 pub mod libeval;
 pub mod library;
@@ -47,6 +49,7 @@ pub mod sim;
 pub mod specctra;
 pub mod text_eval;
 pub mod threads;
+pub mod trace;
 pub mod update_check;
 pub mod validators;
 pub mod vcs;

@@ -283,6 +283,8 @@ mod board_display_tests;
 #[cfg(test)]
 mod board_rebuild_tests;
 #[cfg(test)]
+mod pick_pin_tests;
+#[cfg(test)]
 mod shown_board_tests;
 #[cfg(test)]
 mod edit_tail_tests;
@@ -985,6 +987,7 @@ impl State {
     }
 
     pub(crate) fn install(&mut self, mut opened: Opened) {
+        kelvin_engine::trace::mark("install: start");
         self.agents_forget_project();
         self.finish_saving();
         self.rebuilding = None;
@@ -1046,6 +1049,7 @@ impl State {
         crate::dialogs::pcb::migrate_3d_models::after_load(self);
         self.start_first_save_backup();
         workspace::sync::baseline(self);
+        kelvin_engine::trace::mark("install: done");
     }
 
     pub fn reopen(&mut self) {
@@ -2705,8 +2709,11 @@ pub fn frame_drawn(s: &mut State) {
         return;
     }
     s.first_frame = true;
+    #[cfg(feature = "mem-probe")]
+    crate::kprobe::first_full_frame();
     if let Some(started) = STARTED.get() {
         eprintln!("kelvin: first full frame {:.0} ms after start, board upload {:.1} ms", started.elapsed().as_secs_f64() * 1000.0, s.canvases[BOARD].timing.upload_cpu_ms);
+        kelvin_engine::trace::mark("first full frame");
     }
 }
 
@@ -4142,6 +4149,10 @@ Produce PCB")),
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
+    ("board-dark", |s| {
+        s.ui.view = View::Board;
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
     ("old-skool-via-color", |s| board_display::via_color_scene(s, true)),
     ("old-skool-via-color-off", |s| board_display::via_color_scene(s, false)),
     ("force-show-fields", |s| board_display::force_show_fields_scene(s, true)),

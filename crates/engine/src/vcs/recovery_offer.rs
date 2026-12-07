@@ -82,6 +82,12 @@ impl LocalHistory {
         Some(blob.trim().to_owned())
     }
 
+    pub fn store_file(&self, file: &Path) -> Option<String> {
+        let input = format!("{}\n", file.display());
+        let blob = self.git.run_with(&["hash-object", "-w", "--no-filters", "--stdin-paths"], &[], input.as_bytes(), None).ok()?;
+        Some(blob.trim().to_owned())
+    }
+
     fn blobs_on_disk<'a>(&self, paths: impl Iterator<Item = &'a String>) -> Option<HashMap<&'a str, String>> {
         let present: Vec<&String> = paths.filter(|path| self.project.join(path).is_file()).collect();
         let input: String = present.iter().map(|path| format!("{}\n", self.project.join(path).display())).collect();

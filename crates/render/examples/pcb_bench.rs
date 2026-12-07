@@ -173,7 +173,9 @@ fn main() {
     let started = Instant::now();
     let connectivity = kelvin_engine::pcb::connectivity::build_connectivity(&mut board);
     let connectivity_ms = started.elapsed().as_secs_f64() * 1e3;
+    let started = Instant::now();
     let inputs = Inputs::from_connectivity(&board, &connectivity);
+    println!("inputs from connectivity: {:.1} ms, {} unconnected marks", started.elapsed().as_secs_f64() * 1e3, inputs.unconnected.len());
     let pts: Vec<V2> = board_outline_loops(&board, board.design.max_error).into_iter().flatten().collect();
     let lo = pts.iter().fold(V2::new(i32::MAX, i32::MAX), |m, p| V2::new(m.x.min(p.x), m.y.min(p.y)));
     let hi = pts.iter().fold(V2::new(i32::MIN, i32::MIN), |m, p| V2::new(m.x.max(p.x), m.y.max(p.y)));

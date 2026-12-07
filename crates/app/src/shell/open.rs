@@ -76,6 +76,7 @@ pub fn open(path: &Path, look: Look, waker: Option<Waker>) -> Result<Opened, Str
 }
 
 fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<GpuParts>>) -> Result<Opened, String> {
+    kelvin_engine::trace::mark("open_on: start");
     let started = Instant::now();
     let in_the_app = waker.is_some();
     let (board_renderer, sheet_renderer) = match gpu {
@@ -85,8 +86,11 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
                 .name("kelvin-open-gpu".into())
                 .spawn(move || {
                     let Ok(parts) = parts.recv() else { return };
+                    kelvin_engine::trace::mark("gpu thread: parts received");
                     let _ = board_send.send((parts.clone(), parts.renderer()));
+                    kelvin_engine::trace::mark("gpu thread: board renderer made");
                     let _ = sheet_send.send((parts.clone(), parts.renderer()));
+                    kelvin_engine::trace::mark("gpu thread: sheet renderer made");
                 })
                 .expect("the renderer thread starts");
             (Some(board_renderer), Some(sheet_renderer))
@@ -109,7 +113,12 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
             let seen = board.clone();
             let scene = std::thread::Builder::new()
                 .name("kelvin-board-scene".into())
-                .spawn(move || Pcb::opened(&board, view, viewport, FIT_MARGIN))
+                .spawn(move || {
+                    kelvin_engine::trace::mark("board scene: start");
+                    let made = Pcb::opened(&board, view, viewport, FIT_MARGIN);
+                    kelvin_engine::trace::mark("board scene: built");
+                    made
+                })
                 .expect("the board scene thread starts");
             (seen, scene)
         });
@@ -117,10 +126,12 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
         (scene, sheets)
     })
     .map_err(|error| error.to_string())?;
+    kelvin_engine::trace::mark("open_on: engine opened");
     let (early_scene, early_sheets) = early.unwrap_or((None, None));
     let mut as_opened = crate::autosave::as_opened(&engine, in_the_app);
     engine.prepare_board_lookups_later();
     let built = engine.design().board.as_ref().zip(engine.design().connectivity());
+    kelvin_engine::trace::mark("open_on: connectivity ready");
     let connecting = match built {
         Some(_) => None,
         None => engine.design().board.as_ref().map(|(_, board)| spawn_connectivity(board.clone(), waker)),
@@ -147,10 +158,12 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
                     };
                     (connected.map(|connected| connected.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))), made)
                 });
+                kelvin_engine::trace::mark("open_on: scene joined");
                 if let Some(connected) = connected {
                     pcb.set_ratsnest_rules(&mut scene, rules);
                     pcb.connect(&mut scene, &board, connected);
                 }
+                kelvin_engine::trace::mark("open_on: connected");
                 (pcb, scene)
             });
             let board_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -161,7 +174,9 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
                         indexed.build_hit_index();
                         indexed
                     });
+                    kelvin_engine::trace::mark("open_on: waiting for renderer");
                     let ready = board_renderer.and_then(|made| made.recv().ok()).map(|(parts, renderer)| parts.uploaded(renderer, scene));
+                    kelvin_engine::trace::mark("open_on: uploaded");
                     scene.adopt_hit_index(indexed.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
                     ready
                 })
@@ -184,6 +199,7 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
     let (pcb, board_ready, board_ms) = board_side;
     let doc_board = engine.design().board_snapshot();
     as_opened.wait_until_read();
+    kelvin_engine::trace::mark("open_on: done");
     Ok(Opened { engine, as_opened, sheets, sheet_scene, pcb, connecting, connected, doc, doc_board, net_classes, board_ready, sheet_ready, parse_ms, scene_ms, board_ms })
 }
 

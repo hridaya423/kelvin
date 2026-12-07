@@ -364,6 +364,44 @@ mod tests {
         [rgba[at], rgba[at + 1], rgba[at + 2]]
     }
 
+    fn parallel_stage_scene() -> Scene {
+        let mut scene = Scene::new([0.05, 0.05, 0.08]);
+        let layers: Vec<_> = (0..6u32)
+            .map(|k| scene.add_layer(LayerStyle { color: [0.2 + 0.1 * k as f32, 0.7 - 0.1 * k as f32, 0.4], opacity: 0.8, visible: k != 3 }))
+            .collect();
+        scene.set_layer_palette(layers[1], vec![[1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0]]);
+        for i in 0..300i32 {
+            let layer = layers[(i % 6) as usize];
+            let at = V2::new((i % 20) * 40_000 - 400_000, (i / 20) * 40_000 - 300_000);
+            let handle = scene.insert(layer, &Shape::Segment { a: at, b: at + V2::new(30_000, 15_000), width: 6_000 });
+            scene.insert(layer, &Shape::Circle { center: at, radius: 9_000 });
+            scene.insert(layer, &Shape::Polygon { outline: vec![at, at + V2::new(20_000, 0), at + V2::new(10_000, 25_000)], holes: Vec::new() });
+            if i % 7 == 0 {
+                scene.set_tint(handle, 1);
+            }
+        }
+        scene
+    }
+
+    #[test]
+    fn layers_staged_in_parallel_draw_the_same_pixels_as_layers_uploaded_one_after_the_other() {
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 400.0 / 1_000_000.0 };
+        let mut direct = parallel_stage_scene();
+        let drawn = Headless::new().expect("a headless device").rgba(&mut direct, &camera, (400, 300), false);
+        let mut staged = parallel_stage_scene();
+        let mut headless = Headless::new().expect("a headless device");
+        let mut renderer = Renderer::new(&headless.device);
+        renderer.set_full_draw_ms(0.0);
+        renderer.stager(&headless.device, &headless.queue).stage_whole(&mut staged);
+        assert!(staged.staged.is_some());
+        renderer.sync(&headless.device, &headless.queue, &mut staged);
+        let id = staged.id;
+        headless.renderers.push((id, renderer));
+        let drawn_staged = headless.rgba(&mut staged, &camera, (400, 300), false);
+        assert!(drawn.iter().any(|&b| b != drawn[0]), "the scene draws something");
+        assert_eq!(drawn, drawn_staged);
+    }
+
     #[test]
     fn reordering_two_overlapping_layers_flips_the_pixel_that_shows() {
         let mut scene = Scene::new([0.0; 3]);

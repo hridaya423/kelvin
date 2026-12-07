@@ -652,7 +652,9 @@ impl BoxIndex {
             part.sort_unstable_by_key(|(b, id)| (b[1] as i128 + b[3] as i128, *id));
         }
         let ids = entries.iter().map(|(_, id)| *id).collect();
-        let mut levels = vec![entries.into_iter().map(|(b, _)| b).collect::<Vec<_>>()];
+        let mut ground: Vec<[i64; 4]> = entries.into_iter().map(|(b, _)| b).collect();
+        ground.shrink_to_fit();
+        let mut levels = vec![ground];
         while levels.last().is_some_and(|level| level.len() > BOX_FANOUT) {
             let next = levels[levels.len() - 1]
                 .chunks(BOX_FANOUT)

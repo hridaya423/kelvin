@@ -3,6 +3,7 @@ pub mod atomic_file;
 pub mod ax;
 pub mod background_jobs;
 pub mod bitmap2component;
+pub mod cache;
 pub mod calc;
 pub mod clipboard;
 #[cfg(test)]

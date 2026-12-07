@@ -2728,6 +2728,7 @@ pub fn frame_drawn(s: &mut State) {
         return;
     }
     s.first_frame = true;
+    kelvin_engine::cache::release_writes();
     #[cfg(feature = "mem-probe")]
     crate::kprobe::first_full_frame();
     if let Some(started) = STARTED.get() {

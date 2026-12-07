@@ -1,17 +1,22 @@
 #!/bin/sh
-# Engine-only replay of a bench_ax task: seed the task, run the replay test on the seeded copy, run the task's checker.
-# Usage: docs/ax/bench-replay.sh <task number>...    (no model call; needs KELVIN_REF and KICAD_CLI as on the build machine)
+# Engine-only replay of bench_ax tasks: seed each task, run the replay tests once on the seeded copies, run each task's checker.
+# Usage: docs/ax/bench-replay.sh <task number>...    (no model call; needs the environment of the build machine)
+root=${TMP:-/tmp}/bench-replay
+rm -rf "$root" && mkdir -p "$root"
 for task in "$@"; do
-  case $task in
-    1) test=a_part_is_placed_routed_and_checked_in_three_calls;;
-    3) test=a_footprint_is_swapped_and_checked_in_one_script;;
-    4) test=stitching_vias_are_one_edit_call;;
-    7) test=a_fabrication_package_is_one_script;;
-    *) test=replay_t$task;;
-  esac
-  dir=${TMP:-/tmp}/bench-replay-t$task
-  rm -rf "$dir" && mkdir -p "$dir"
-  cargo xtask bench-ax prepare "$task" kelvin "$dir" >/dev/null || exit 1
-  KELVIN_BENCH_RUN=$dir cargo test -p kelvin-cli "$test" -- --nocapture --test-threads=1 || exit 1
-  cargo xtask bench-ax check "$task" "$dir"
+  name=t$(printf %02d "$task")
+  mkdir -p "$root/$name"
+  cargo xtask bench-ax prepare "$task" kelvin "$root/$name" >/dev/null || exit 1
 done
+KELVIN_BENCH_RUN=$root cargo test -p kelvin-cli --bin kelvin replay:: -- --nocapture --test-threads=1
+tests=$?
+for task in "$@"; do
+  name=t$(printf %02d "$task")
+  if [ "$task" = 7 ]; then
+    work=$root/$name/work
+    cargo run -q -p kelvin-cli -- pcb export pos --format csv --units mm --side both -o "$work/fab/positions.csv" "$work/pic_programmer.kicad_pcb"
+    cargo run -q -p kelvin-cli -- sch export bom -o "$work/fab/bom-plain.csv" "$work/pic_programmer.kicad_sch"
+  fi
+  cargo xtask bench-ax check "$task" "$root/$name"
+done
+exit $tests

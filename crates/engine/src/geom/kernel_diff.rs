@@ -36,6 +36,11 @@ pub const CLIP_TYPES: [&str; 4] = ["union", "difference", "intersection", "xor"]
 static BOOLEAN_CALLS: AtomicU64 = AtomicU64::new(0);
 static OFFSET_CALLS: AtomicU64 = AtomicU64::new(0);
 static MISMATCHES: AtomicU64 = AtomicU64::new(0);
+static GUARD_HITS: AtomicU64 = AtomicU64::new(0);
+
+pub fn note_split_owner_guard_hit() {
+    GUARD_HITS.fetch_add(1, Ordering::Relaxed);
+}
 static FIRST_MISMATCHES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 const KEPT_MISMATCHES: usize = 32;
 
@@ -44,6 +49,7 @@ pub struct Report {
     pub boolean_calls: u64,
     pub offset_calls: u64,
     pub mismatches: u64,
+    pub split_owner_guard_hits: u64,
     pub first_mismatches: Vec<String>,
 }
 
@@ -63,6 +69,7 @@ pub fn report() -> Report {
         boolean_calls: BOOLEAN_CALLS.load(Ordering::Relaxed),
         offset_calls: OFFSET_CALLS.load(Ordering::Relaxed),
         mismatches: MISMATCHES.load(Ordering::Relaxed),
+        split_owner_guard_hits: GUARD_HITS.load(Ordering::Relaxed),
         first_mismatches: FIRST_MISMATCHES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone(),
     }
 }
@@ -71,6 +78,7 @@ pub fn reset() {
     BOOLEAN_CALLS.store(0, Ordering::Relaxed);
     OFFSET_CALLS.store(0, Ordering::Relaxed);
     MISMATCHES.store(0, Ordering::Relaxed);
+    GUARD_HITS.store(0, Ordering::Relaxed);
     FIRST_MISMATCHES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
 }
 

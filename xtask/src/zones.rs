@@ -608,8 +608,11 @@ pub fn kernel_diff(rest: &[&str]) -> ExitCode {
     for case in &report.first_mismatches {
         println!("different: {case}");
     }
-    println!("{boards} boards, {} boolean calls, {} offset calls, {} different", report.boolean_calls, report.offset_calls, report.mismatches);
-    if failed || report.mismatches > 0 || report.boolean_calls + report.offset_calls == 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+    println!(
+        "{boards} boards, {} boolean calls, {} offset calls, {} different, {} split owner guard hits",
+        report.boolean_calls, report.offset_calls, report.mismatches, report.split_owner_guard_hits
+    );
+    if failed || report.mismatches > 0 || report.split_owner_guard_hits > 0 || report.boolean_calls + report.offset_calls == 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
 #[cfg(not(feature = "kernel-diff"))]

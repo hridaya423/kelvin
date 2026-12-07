@@ -606,6 +606,8 @@ impl<'a> Clipper64<'a> {
 
     fn check_split_owner(&mut self, outrec: u32, splits_owner: u32) -> bool {
         if self.split_owner_stack.contains(&(splits_owner, self.recursive_split_sets)) {
+            #[cfg(feature = "kernel-oracle")]
+            crate::geom::kernel_diff::note_split_owner_guard_hit();
             return false;
         }
         self.split_owner_stack.push((splits_owner, self.recursive_split_sets));

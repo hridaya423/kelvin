@@ -114,6 +114,9 @@ pub fn migrate_sim_models(schematic: &mut Schematic, project_dir: Option<&Path>,
         let screen = &mut loaded.screen;
         for index in 0..screen.items.len() {
             let SchItem::Symbol(symbol) = &screen.items[index] else { continue };
+            if !migration_touches(symbol, shown_subtypes.contains_key(&(screen_index, index))) {
+                continue;
+            }
             let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name());
             let unit = symbol.instance(&current_sheet).map_or(symbol.unit, |instance| instance.unit);
             let pins: Vec<String> = symbol
@@ -132,6 +135,25 @@ pub fn migrate_sim_models(schematic: &mut Schematic, project_dir: Option<&Path>,
             migrate_sim_model(symbol, pins, project_dir, environment, shown_subtypes.get(&(screen_index, index)).cloned());
         }
     }
+}
+
+const MIGRATED_FIELDS: [&str; 12] = [
+    SIM_DEVICE_FIELD,
+    SIM_PINS_FIELD,
+    SIM_PARAMS_FIELD,
+    SIM_LEGACY_PRIMITIVE_FIELD,
+    SIM_LEGACY_PINS_FIELD,
+    SIM_LEGACY_MODEL_FIELD,
+    SIM_LEGACY_ENABLE_FIELD,
+    SIM_LEGACY_LIBRARY_FIELD,
+    "Sim_Type",
+    "Sim_Device",
+    "Sim_Pins",
+    "Sim_Params",
+];
+
+fn migration_touches(symbol: &Symbol, shown_subtype: bool) -> bool {
+    shown_subtype || symbol.fields.iter().any(|field| !field.id.is_mandatory() && MIGRATED_FIELDS.contains(&field.name.as_str()))
 }
 
 fn shown_subtypes(schematic: &Schematic, text_vars: &BTreeMap<String, String>) -> HashMap<(usize, usize), String> {

@@ -163,13 +163,11 @@ impl Erc<'_, '_> {
         let mut keys: Vec<&String> = general.keys().collect();
         keys.sort_by(|a, b| wx_cmp(a, b));
         let is_local = |id: ItemId| graph.table.items[id].ty == ItemType::Label(LabelKind::Local);
+        let sheet_paths: Vec<String> = design.sheets.iter().map(|sheet| sheet.path.as_string()).collect();
         let mut markers = Vec::new();
         for key in keys {
             let mut entries = general[key].clone();
-            entries.sort_by(|a, b| {
-                let (path_a, path_b) = (design.sheets[a.sheet].path.as_string(), design.sheets[b.sheet].path.as_string());
-                wx_cmp(&path_a, &path_b).then(a.uuid.cmp(&b.uuid))
-            });
+            entries.sort_by(|a, b| wx_cmp(&sheet_paths[a.sheet], &sheet_paths[b.sheet]).then(a.uuid.cmp(&b.uuid)));
             for i in 0..entries.len() {
                 for j in i + 1..entries.len() {
                     let (a, b) = (&entries[i], &entries[j]);

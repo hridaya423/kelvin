@@ -2,6 +2,7 @@
 // common/project/net_settings.cpp and EscapeString( CTX_NETNAME ) from common/string_utils.cpp.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::sch::common::unescape_string;
 
@@ -32,21 +33,21 @@ pub struct Connection {
     pub sheet: usize,
     pub local_sheet: usize,
     pub kind: ConnectionType,
-    pub name: String,
-    pub cached_name: String,
-    pub cached_name_with_path: String,
-    pub local_name: String,
-    pub prefix: String,
-    pub local_prefix: String,
-    pub bus_prefix: String,
-    pub suffix: String,
+    pub name: Arc<str>,
+    pub cached_name: Arc<str>,
+    pub cached_name_with_path: Arc<str>,
+    pub local_name: Arc<str>,
+    pub prefix: Arc<str>,
+    pub local_prefix: Arc<str>,
+    pub bus_prefix: Arc<str>,
+    pub suffix: Arc<str>,
     pub net_code: i32,
     pub bus_code: i32,
     pub subgraph_code: i64,
     pub vector_index: i64,
     pub vector_start: i64,
     pub vector_end: i64,
-    pub vector_prefix: String,
+    pub vector_prefix: Arc<str>,
     pub members: Vec<ConnId>,
 }
 
@@ -55,6 +56,13 @@ pub struct Connections {
     pub list: Vec<Connection>,
     pub sheet_paths: Vec<String>,
     pub aliases: HashMap<String, Vec<String>>,
+    pub scratch: String,
+}
+
+fn keep(slot: &mut Arc<str>, value: &str) {
+    if **slot != *value {
+        *slot = value.into();
+    }
 }
 
 impl Connections {
@@ -106,7 +114,7 @@ impl Connections {
     }
 
     pub fn set_name(&mut self, id: ConnId, name: &str) {
-        self.list[id].name = name.to_string();
+        keep(&mut self.list[id].name, name);
         self.recache_name(id);
     }
 
@@ -116,12 +124,12 @@ impl Connections {
     }
 
     pub fn set_suffix(&mut self, id: ConnId, suffix: &str) {
-        self.list[id].suffix = suffix.to_string();
+        keep(&mut self.list[id].suffix, suffix);
         self.recache_name(id);
     }
 
     pub fn set_prefix(&mut self, id: ConnId, prefix: &str) {
-        self.list[id].prefix = prefix.to_string();
+        keep(&mut self.list[id].prefix, prefix);
         self.recache_name(id);
         for member in self.members(id) {
             self.set_prefix(member, prefix);
@@ -149,28 +157,29 @@ impl Connections {
     pub fn configure_from_label(&mut self, id: ConnId, label: &str) {
         let c = &mut self.list[id];
         c.members.clear();
-        c.name = label.to_string();
-        c.local_name = label.to_string();
+        keep(&mut c.name, label);
+        c.local_name = c.name.clone();
         c.local_prefix = c.prefix.clone();
         let (parent, sheet, prefix_of_this) = (c.parent, c.sheet, c.prefix.clone());
         let unescaped = unescape_string(label);
         if let Some((prefix, members)) = parse_bus_vector(&unescaped) {
             self.list[id].kind = ConnectionType::Bus;
-            self.list[id].vector_prefix = prefix;
+            self.list[id].vector_prefix = prefix.into();
             for (i, vector_member) in members.iter().enumerate() {
                 let member = self.create(parent, sheet);
                 let m = &mut self.list[member];
                 m.kind = ConnectionType::Net;
                 m.prefix = prefix_of_this.clone();
-                m.local_name = vector_member.clone();
+                m.local_name = vector_member.as_str().into();
+                m.name = m.local_name.clone();
                 m.local_prefix = prefix_of_this.clone();
                 m.vector_index = i as i64;
-                self.set_name(member, vector_member);
+                self.recache_name(member);
                 self.list[id].members.push(member);
             }
         } else if let Some((prefix, members)) = parse_bus_group(&unescaped) {
             self.list[id].kind = ConnectionType::BusGroup;
-            self.list[id].bus_prefix = prefix.clone();
+            keep(&mut self.list[id].bus_prefix, &prefix);
             let prefix = if prefix.is_empty() { prefix } else { format!("{prefix}.") };
             for group_member in &members {
                 match self.aliases.get(group_member).cloned() {
@@ -197,25 +206,37 @@ impl Connections {
     }
 
     pub fn clone_from(&mut self, id: ConnId, other: ConnId) {
-        let o = self.list[other].clone();
-        let c = &mut self.list[id];
-        c.driver = o.driver;
-        c.driver_kind = o.driver_kind;
-        c.sheet = o.sheet;
-        c.name = o.name.clone();
-        let orig_type = c.kind;
-        c.kind = o.kind;
-        if c.local_name.is_empty() {
-            c.local_name = o.local_name.clone();
-            c.local_prefix = o.prefix.clone();
+        let take_local = self.list[id].local_name.is_empty();
+        let orig_type = self.list[id].kind;
+        match self.list.get_disjoint_mut([id, other]) {
+            Ok([c, o]) => {
+                c.driver = o.driver;
+                c.driver_kind = o.driver_kind;
+                c.sheet = o.sheet;
+                c.name = o.name.clone();
+                c.kind = o.kind;
+                if take_local {
+                    c.local_name = o.local_name.clone();
+                    c.local_prefix = o.prefix.clone();
+                }
+                c.prefix = o.prefix.clone();
+                c.suffix = o.suffix.clone();
+                c.net_code = o.net_code;
+                c.bus_code = o.bus_code;
+                c.vector_start = o.vector_start;
+                c.vector_end = o.vector_end;
+                c.vector_prefix = o.vector_prefix.clone();
+                c.cached_name = o.cached_name.clone();
+                c.cached_name_with_path = o.cached_name_with_path.clone();
+            }
+            Err(_) => {
+                if take_local {
+                    let c = &mut self.list[id];
+                    c.local_prefix = c.prefix.clone();
+                }
+            }
         }
-        c.prefix = o.prefix.clone();
-        c.suffix = o.suffix.clone();
-        c.net_code = o.net_code;
-        c.bus_code = o.bus_code;
-        c.vector_start = o.vector_start;
-        c.vector_end = o.vector_end;
-        c.vector_prefix = o.vector_prefix.clone();
+        let c = &self.list[id];
         let (parent, sheet) = (c.parent, c.sheet);
         let clone_member = |this: &mut Connections, src: ConnId| {
             let copy = this.create(parent, sheet);
@@ -224,39 +245,40 @@ impl Connections {
             copy
         };
         let own_members = self.list[id].members.clone();
-        let both = |kind: ConnectionType| orig_type == kind && o.kind == kind;
+        let (their_kind, their_members) = (self.list[other].kind, self.list[other].members.clone());
+        let both = |kind: ConnectionType| orig_type == kind && their_kind == kind;
         if both(ConnectionType::Bus) {
             if own_members.is_empty() {
-                let copies = o.members.iter().map(|&src| clone_member(self, src)).collect();
+                let copies = their_members.iter().map(|&src| clone_member(self, src)).collect();
                 self.list[id].members = copies;
             } else {
-                for (&mine, &theirs) in own_members.iter().zip(o.members.iter()) {
+                for (&mine, &theirs) in own_members.iter().zip(their_members.iter()) {
                     self.clone_from(mine, theirs);
                 }
             }
         } else if both(ConnectionType::BusGroup) {
             if own_members.is_empty() {
-                let copies = o.members.iter().map(|&src| clone_member(self, src)).collect();
+                let copies = their_members.iter().map(|&src| clone_member(self, src)).collect();
                 self.list[id].members = copies;
             } else {
                 for mine in own_members {
                     let local = self.list[mine].local_name.clone();
-                    if let Some(&theirs) = o.members.iter().find(|&&test| self.list[test].local_name == local) {
+                    if let Some(&theirs) = their_members.iter().find(|&&test| self.list[test].local_name == local) {
                         self.clone_from(mine, theirs);
                     }
                 }
             }
-        } else if matches!(o.kind, ConnectionType::Bus | ConnectionType::BusGroup) {
-            let copies = o.members.iter().map(|&src| clone_member(self, src)).collect();
+        } else if matches!(their_kind, ConnectionType::Bus | ConnectionType::BusGroup) {
+            let copies = their_members.iter().map(|&src| clone_member(self, src)).collect();
             self.list[id].members = copies;
         }
-        self.list[id].kind = o.kind;
+        self.list[id].kind = their_kind;
         self.recache_name(id);
     }
 
     fn recache_name(&mut self, id: ConnId) {
-        let c = &self.list[id];
-        let cached = if c.name.is_empty() { "<NO NET>".to_string() } else { format!("{}{}{}", c.prefix, c.name, c.suffix) };
+        let Connections { list, sheet_paths, scratch, .. } = self;
+        let c = &mut list[id];
         let mut prepend_path = c.parent.is_some() && c.kind != ConnectionType::None;
         if c.driver.is_some() {
             match c.driver_kind {
@@ -265,10 +287,21 @@ impl Connections {
                 DriverKind::Other => {}
             }
         }
-        let with_path = if prepend_path { format!("{}{cached}", self.sheet_paths[c.sheet]) } else { cached.clone() };
-        let c = &mut self.list[id];
-        c.cached_name = cached;
-        c.cached_name_with_path = with_path;
+        let path = if prepend_path { sheet_paths[c.sheet].as_str() } else { "" };
+        scratch.clear();
+        scratch.push_str(path);
+        if c.name.is_empty() {
+            scratch.push_str("<NO NET>");
+        } else {
+            scratch.push_str(&c.prefix);
+            scratch.push_str(&c.name);
+            scratch.push_str(&c.suffix);
+        }
+        keep(&mut c.cached_name_with_path, scratch);
+        let cached = &scratch[path.len()..];
+        if *c.cached_name != *cached {
+            c.cached_name = if path.is_empty() { c.cached_name_with_path.clone() } else { cached.into() };
+        }
     }
 
     pub fn is_subset_of(&self, id: ConnId, other: ConnId) -> bool {

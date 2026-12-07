@@ -70,6 +70,7 @@ impl Stager {
         let mut prim_buffer = Grown::empty(&self.empty, "kelvin prims", 64 * std::mem::size_of::<GpuPrim>() as u64, self.max_binding);
         let mut tri_buffer = Grown::empty(&self.empty, "kelvin tris", 64 * std::mem::size_of::<GpuTri>() as u64, self.max_binding);
         let mut palette_buffer = Grown::empty(&self.empty, "kelvin palette", 16 * std::mem::size_of::<[f32; 4]>() as u64, self.max_binding);
+        let pages = Grown::empty(&self.empty, "kelvin pages", 16, self.max_binding);
         prim_buffer.write(device, queue, prims, None);
         tri_buffer.write(device, queue, tris, None);
         palette_buffer.write(device, queue, palette, None);
@@ -79,11 +80,12 @@ impl Stager {
         lean.sort(device, queue, &self.list_layout, prims);
         let mut chunks = Chunks::default();
         chunks.write(prims, tris, None);
-        let bind = layer_bind(device, &self.layer_layout, [&prim_buffer, &tri_buffer, &palette_buffer]);
+        let bind = layer_bind(device, &self.layer_layout, [&prim_buffer, &tri_buffer, &palette_buffer, &pages]);
         LayerBuffers {
             prims: prim_buffer,
             tris: tri_buffer,
             palette: palette_buffer,
+            pages,
             chunks,
             tinted: !palette.is_empty(),
             bind,

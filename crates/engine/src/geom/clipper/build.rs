@@ -8,8 +8,8 @@ use super::core::{
     segments_intersect,
 };
 use super::engine::{ClipType, Clipper64, HorzJoin, HorzSegment, OutPt, ZCallback, ZCallbackD};
+use super::horz_index::{DynamicStripeIndex, RingTags, StripeThresholds};
 use super::polytree::{PolyTree64, PolyTreeD};
-use super::ring_index::RingIndex;
 use super::split_scan::SplitScan;
 use super::stripe::{StripeIndex, path2_contains_path1_ops, path2_contains_path1_ops_with};
 
@@ -296,18 +296,6 @@ impl<'a> Clipper64<'a> {
         }
     }
 
-    fn fix_outrec_pts(&mut self, outrec: u32) {
-        let start = self.outrec_list[outrec as usize].pts.unwrap();
-        let mut op = start;
-        loop {
-            self.op[op as usize].outrec = outrec;
-            op = self.op[op as usize].next;
-            if op == start {
-                break;
-            }
-        }
-    }
-
     fn update_horz_segment(&mut self, hs_idx: usize) -> bool {
         let op = self.horz_seg_list[hs_idx].left_op.unwrap();
         let outrec = self.get_real_outrec(Some(self.op[op as usize].outrec)).unwrap();
@@ -453,12 +441,22 @@ impl<'a> Clipper64<'a> {
     }
 
     pub(super) fn process_horz_joins(&mut self) {
-        let mut rings = RingIndex::default();
+        if self.horz_join_list.is_empty() {
+            return;
+        }
+        let or_len = self.outrec_list.len();
+        let mut tags = RingTags::new(or_len, |o| self.get_real_outrec(Some(o)).unwrap_or(o));
+        let thresholds = StripeThresholds::current();
+        let mut stripes = if self.using_polytree {
+            DynamicStripeIndex::build(&self.op, &mut tags, thresholds)
+        } else {
+            None
+        };
+
         for k in 0..self.horz_join_list.len() {
             let j = self.horz_join_list[k];
-            let or1 = self.get_real_outrec(Some(self.op[j.op1 as usize].outrec)).unwrap();
-            let mut or2 = self.get_real_outrec(Some(self.op[j.op2 as usize].outrec)).unwrap();
-            rings.relink(j.op1, j.op2);
+            let or1 = tags.outrec_of(self.op[j.op1 as usize].outrec);
+            let mut or2 = tags.outrec_of(self.op[j.op2 as usize].outrec);
 
             let op1b = self.op[j.op1 as usize].next;
             let op2b = self.op[j.op2 as usize].prev;
@@ -466,32 +464,56 @@ impl<'a> Clipper64<'a> {
             self.op[j.op2 as usize].prev = j.op1;
             self.op[op1b as usize].prev = op2b;
             self.op[op2b as usize].next = op1b;
+            if let Some(ref mut st) = stripes {
+                st.insert_edge(&self.op, j.op1, j.op2);
+                st.insert_edge(&self.op, op2b, op1b);
+            }
 
             if or1 == or2 {
                 or2 = self.new_outrec();
                 self.outrec_list[or2 as usize].pts = Some(op1b);
-                self.fix_outrec_pts(or2);
+                tags.split(&mut self.op, or1, or2, j.op1, op1b);
 
                 let or1_pts = self.outrec_list[or1 as usize].pts.unwrap();
-                if self.op[or1_pts as usize].outrec == or2 {
+                if tags.outrec_of(self.op[or1_pts as usize].outrec) == or2 {
                     self.outrec_list[or1 as usize].pts = Some(j.op1);
-                    self.op[j.op1 as usize].outrec = or1;
                 }
 
                 if self.using_polytree {
                     let (p1, p2) =
                         (self.outrec_list[or1 as usize].pts.unwrap(), self.outrec_list[or2 as usize].pts.unwrap());
+                    let r1 = tags.root_of_outrec(or1);
+                    let r2 = tags.root_of_outrec(or2);
                     let ops = &self.op;
-                    if path2_contains_path1_ops_with(ops, p1, p2, |pt| rings.point_in_polygon(ops, pt, p2)) {
+                    let p2_contains_p1 = if let Some(ref st) = stripes {
+                        if tags.len_of_root(r2) > thresholds.min_ring && ops[p2 as usize].next != p2 && ops[p2 as usize].prev != ops[p2 as usize].next {
+                            path2_contains_path1_ops_with(ops, p1, p2, |pt| st.point_in_ring(ops, &mut tags, pt, r2))
+                        } else {
+                            path2_contains_path1_ops(ops, p1, p2)
+                        }
+                    } else {
+                        path2_contains_path1_ops(ops, p1, p2)
+                    };
+                    if p2_contains_p1 {
                         self.outrec_list[or1 as usize].pts = Some(p2);
                         self.outrec_list[or2 as usize].pts = Some(p1);
-                        self.fix_outrec_pts(or1);
-                        self.fix_outrec_pts(or2);
-                        self.outrec_list[or2 as usize].owner = Some(or1);
-                    } else if path2_contains_path1_ops_with(&self.op, p2, p1, |pt| rings.point_in_polygon(&self.op, pt, p1)) {
+                        tags.swap_outrecs(or1, or2);
                         self.outrec_list[or2 as usize].owner = Some(or1);
                     } else {
-                        self.outrec_list[or2 as usize].owner = self.outrec_list[or1 as usize].owner;
+                        let p1_contains_p2 = if let Some(ref st) = stripes {
+                            if tags.len_of_root(r1) > thresholds.min_ring && ops[p1 as usize].next != p1 && ops[p1 as usize].prev != ops[p1 as usize].next {
+                                path2_contains_path1_ops_with(ops, p2, p1, |pt| st.point_in_ring(ops, &mut tags, pt, r1))
+                            } else {
+                                path2_contains_path1_ops(ops, p2, p1)
+                            }
+                        } else {
+                            path2_contains_path1_ops(ops, p2, p1)
+                        };
+                        if p1_contains_p2 {
+                            self.outrec_list[or2 as usize].owner = Some(or1);
+                        } else {
+                            self.outrec_list[or2 as usize].owner = self.outrec_list[or1 as usize].owner;
+                        }
                     }
 
                     self.outrec_list[or1 as usize].splits.get_or_insert_with(Vec::new).push(or2);
@@ -500,6 +522,7 @@ impl<'a> Clipper64<'a> {
                 }
             } else {
                 self.outrec_list[or2 as usize].pts = None;
+                tags.merge(or1, or2);
                 if self.using_polytree {
                     self.set_owner(or2, or1);
                     if self.outrec_list[or2 as usize].splits.is_some() {
@@ -583,6 +606,18 @@ impl<'a> Clipper64<'a> {
     }
 
     fn check_split_owner(&mut self, outrec: u32, splits_owner: u32) -> bool {
+        if self.split_owner_stack.contains(&(splits_owner, self.recursive_split_sets)) {
+            #[cfg(any(test, feature = "kernel-oracle"))]
+            crate::geom::kernel_diff::note_split_owner_guard_hit();
+            return false;
+        }
+        self.split_owner_stack.push((splits_owner, self.recursive_split_sets));
+        let found = self.check_split_owner_scanned(outrec, splits_owner);
+        self.split_owner_stack.pop();
+        found
+    }
+
+    fn check_split_owner_scanned(&mut self, outrec: u32, splits_owner: u32) -> bool {
         let splits = self.outrec_list[splits_owner as usize].splits.as_ref().unwrap();
         let scan = match self.split_scans.remove(&splits_owner) {
             Some(mut scan) if scan.is_complete(splits.len()) || scan.calls < scan.rebuild_after => {
@@ -625,6 +660,7 @@ impl<'a> Clipper64<'a> {
                 continue;
             }
             self.outrec_list[split as usize].recursive_split = Some(outrec);
+            self.recursive_split_sets += 1;
 
             if self.outrec_list[split as usize].splits.is_some() && self.check_split_owner(outrec, split) {
                 return true;

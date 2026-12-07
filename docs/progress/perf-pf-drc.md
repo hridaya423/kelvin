@@ -242,3 +242,13 @@ Left before the candidate goes to the second critic:
 2. `cargo xtask drc-compare` with a timeout above one hour.
 
 Seen so far in the comparison (unmasked script): jetson report and JSON identical (8 of 8), its 2 `ax check` outputs differ; the three crafted boards' report texts identical (6 of 6), their JSON and `ax check` outputs differ. Inspected differences: `took_ms`, the outline marker's random uuid, the `ids` field of `20e7eed7a`. The masked rerun has not run.
+
+### Mac measurements of 2026-12-07 night (jetson, one track moved, perf, one thread, loaded Mac; indicative)
+| Part | Before | After | Commit |
+| --- | --- | --- | --- |
+| `plan: max physical` (a walk over every geometry item that only asked whether a barcode exists) | 18 to 20 ms | 0.0 ms | barcode commit |
+| `edge item`, steps 0 / 1 / 2 (shape built for items not tested and for copper items with no edge box near) | 56 / 34 / 91 ms | 42 / 18 / 38 ms | edge commit |
+| whole scene update | 583 / 850 / 665 ms | 465 / 728 / 689 ms | too noisy to credit |
+Markers 379 both times. `pcb::drc::` (perf, Mac) 230 passed, 0 failed.
+
+Bar (brief, "When to stop"): a DRC update after an edit under 16 ms on every board. jetson is far above it, so the maintained state goes on.

@@ -173,7 +173,7 @@ struct Gpu {
 }
 
 fn kept_kind(i: &Instance) -> bool {
-    i.params[1] == KIND_SHADOW || i.params[1] == KIND_RECT || i.params[1] == KIND_SEGMENT
+    i.params[1] == KIND_SHADOW || i.params[1] == KIND_RECT
 }
 
 fn reach_px(i: &Instance, target: &Px) -> Px {
@@ -349,7 +349,7 @@ impl Replay {
 }
 
 impl Renderer {
-    /// Picks the window-pass shadows, rectangles and segments to draw from the kept texture this
+    /// Picks the window-pass shadows and rectangles to draw from the kept texture this
     /// frame: outside layer scopes, not wholly hidden, and the same as in the frame before (the
     /// common start and end of the two frames' lists). The kept texture is laid out again when
     /// they are not, in their order, among the instances it holds.

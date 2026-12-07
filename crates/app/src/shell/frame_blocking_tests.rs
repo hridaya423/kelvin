@@ -61,6 +61,29 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     s.start_first_save_backup();
     s.engine.as_mut().unwrap().wait_for_first_save_backup();
 
+    let first_footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
+    clock.on_the_frame("selection: select one footprint (shared selection path)", || s.set_selection(std::collections::HashSet::from([first_footprint])));
+    clock.on_the_frame("selection: focus on it", || s.focus_on_selection());
+    s.set_selection(std::collections::HashSet::new());
+    clock.on_the_frame("find: open the bar", || find_bar::open(&mut s));
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
+    clock.on_the_frame("find: first Find Next (the search starts)", || find_bar::search(&mut s, true));
+    let started = Instant::now();
+    loop {
+        let call = Instant::now();
+        let taken = find_bar::poll(&mut s);
+        if taken {
+            let ms = call.elapsed().as_secs_f64() * 1000.0;
+            eprintln!("FRAME-BLOCK find: the frame that takes the result: {ms:.3} ms");
+            clock.rows.push(("find: the frame that takes the result".to_owned(), ms));
+            break;
+        }
+        assert!(started.elapsed().as_secs() < 60, "the search did not end");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    clock.on_the_frame("find: second Find Next", || find_bar::search(&mut s, true));
+    clock.on_the_frame("find: Find Previous", || find_bar::search(&mut s, false));
+
     move_first_footprint(&mut s, 1_270_000);
     clock.on_the_frame("save: Ctrl+S after one move", || s.save());
     finish_save(&mut s, &mut clock, "save: the frame that takes the finished write");
@@ -92,29 +115,6 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     clock.on_the_frame("autosave: first frame after an edit", || s.autosave_tick(0.0));
     clock.on_the_frame("autosave: frame when it falls due", || s.autosave_tick(1.0e9));
     s.finish_autosave_for_test();
-
-    let first_footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
-    clock.on_the_frame("selection: select one footprint (shared selection path)", || s.set_selection(std::collections::HashSet::from([first_footprint])));
-    clock.on_the_frame("selection: focus on it", || s.focus_on_selection());
-    s.set_selection(std::collections::HashSet::new());
-    clock.on_the_frame("find: open the bar", || find_bar::open(&mut s));
-    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
-    clock.on_the_frame("find: first Find Next (the search starts)", || find_bar::search(&mut s, true));
-    let started = Instant::now();
-    loop {
-        let call = Instant::now();
-        let taken = find_bar::poll(&mut s);
-        if taken {
-            let ms = call.elapsed().as_secs_f64() * 1000.0;
-            eprintln!("FRAME-BLOCK find: the frame that takes the result: {ms:.3} ms");
-            clock.rows.push(("find: the frame that takes the result".to_owned(), ms));
-            break;
-        }
-        assert!(started.elapsed().as_secs() < 60, "the search did not end");
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-    clock.on_the_frame("find: second Find Next", || find_bar::search(&mut s, true));
-    clock.on_the_frame("find: Find Previous", || find_bar::search(&mut s, false));
 
     clock.on_the_frame("history: entries of the bar for one frame", || history::view(&s).is_some());
     clock.on_the_frame("history: scrub back one entry", || s.scrub_to(0));

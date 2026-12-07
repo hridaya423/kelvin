@@ -83,8 +83,14 @@ mod pcb_autoplace_tests;
 #[cfg(test)]
 mod pcb_autoroute_tests;
 mod pcb_courtyard_conflicts;
+mod board_facts;
+pub use board_facts::CourtyardFacts;
 #[cfg(test)]
 mod board_items_tests;
+#[cfg(test)]
+mod board_facts_tests;
+#[cfg(test)]
+mod courtyard_build_tests;
 pub use pcb_courtyard_conflicts::Conflict;
 #[cfg(test)]
 mod edit_speed_tests;
@@ -415,6 +421,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::pcb::design_settings::BoardDesignSettings;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -631,6 +639,7 @@ pub struct Engine {
     pending_fill: Option<Board>,
     drafting: Option<BTreeSet<DocId>>,
     courtyard_cache: std::sync::Arc<pcb_courtyard_conflicts::CourtyardCache>,
+    courtyard_facts: std::sync::Arc<std::sync::Mutex<Option<(u64, Arc<CourtyardFacts>)>>>,
     snap_index: std::sync::Arc<revision_cache::RevisionCache<pcb_snap::SnapIndex>>,
     board_items: std::sync::Arc<revision_cache::RevisionCache<BoardItems>>,
     board_children: Arc<revision_cache::RevisionCache<rustc_hash::FxHashMap<Kiid, u32>>>,
@@ -680,6 +689,7 @@ impl Engine {
             pending_fill: None,
             drafting: None,
             courtyard_cache: Default::default(),
+            courtyard_facts: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
             board_children: Default::default(),
@@ -840,6 +850,7 @@ impl Engine {
             pending_fill: None,
             drafting: None,
             courtyard_cache: Default::default(),
+            courtyard_facts: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
             board_children: Default::default(),
@@ -925,14 +936,28 @@ impl Engine {
         if self.courtyard_cache.current(self.revision) {
             return;
         }
-        let Some(board) = self.design.board_snapshot() else { return };
-        let request = pcb_courtyard_conflicts::Request {
+        if let Some(request) = self.courtyard_request() {
+            pcb_courtyard_conflicts::warm(&self.courtyard_cache, request);
+        }
+    }
+
+    fn courtyard_request(&self) -> Option<pcb_courtyard_conflicts::Request> {
+        Some(pcb_courtyard_conflicts::Request {
             revision: self.revision,
-            board,
+            board: self.design.board_snapshot()?,
             file: self.project.as_ref().map(|project| project.file.clone()),
             rules_path: self.design.file(DocId::Board).with_extension("kicad_dru"),
-        };
-        pcb_courtyard_conflicts::warm(&self.courtyard_cache, request);
+        })
+    }
+
+    pub fn courtyard_conflicts_without_waiting(&self, items: &[Kiid], offset: crate::geom::V2, highlight_moved: bool, built: impl FnOnce() + Send + 'static) -> Option<Result<Vec<Conflict>, Kiid>> {
+        let ready = pcb_courtyard_conflicts::moving_conflicts_if_built(self, items, offset, highlight_moved);
+        if ready.is_none()
+            && let Some(request) = self.courtyard_request()
+        {
+            pcb_courtyard_conflicts::warm_and_tell(&self.courtyard_cache, request, Box::new(built));
+        }
+        ready
     }
 
     pub fn prepare_board_lookups_later(&self) {
@@ -949,10 +974,30 @@ impl Engine {
                 if let Some(children) = children {
                     children.prepare(revision, || design::board_child_counts(&board));
                 }
+                crate::trace::mark("board lookups: start");
                 items.prepare(revision, || board_item_map(&board));
+                crate::trace::mark("board lookups: item table");
                 snap.prepare(revision, || pcb_snap::SnapIndex::build(&board));
+                crate::trace::mark("board lookups: snap index");
             })
             .expect("the board lookup thread starts");
+    }
+
+    pub fn courtyard_facts(&self) -> Arc<CourtyardFacts> {
+        let board = self.design.pcb();
+        let mut held = self.courtyard_facts.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((revision, facts)) = held.as_ref()
+            && *revision == self.revision
+        {
+            return facts.clone();
+        }
+        let max_error = BoardDesignSettings::load(self.project.as_ref().map(|project| &project.file), board).max_error;
+        let facts = Arc::new(match held.as_ref() {
+            Some((_, facts)) => facts.patched(board, max_error),
+            None => CourtyardFacts::build(board, max_error),
+        });
+        *held = Some((self.revision, facts.clone()));
+        facts
     }
 
     pub fn revision(&self) -> u64 {
@@ -1541,6 +1586,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
             pending_fill: None,
             drafting: None,
             courtyard_cache: Default::default(),
+            courtyard_facts: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
             board_children: Default::default(),

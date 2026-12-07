@@ -27,7 +27,7 @@ use crate::sch::erc::marker_list::ErcMarkers;
 
 use super::error::{AxError, Fault};
 use super::find::{DEFAULT_RADIUS_MM, Place};
-use super::names::{Names, item_name, sch_name};
+use super::names::{Names, item_name, sch_is_part_or_pin, sch_name};
 use super::region::Region;
 use super::scene::{self, Input};
 use super::{Ax, Hint, Slots, mm, nm, sch_mm};
@@ -108,6 +108,8 @@ pub struct Spot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sheet: Option<String>,
     pub items: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ids: String,
     pub detail: String,
 }
 
@@ -132,6 +134,7 @@ pub struct Violation {
 #[derive(Clone)]
 pub(super) struct Found {
     pub(super) uuids: Vec<Kiid>,
+    pub(super) loose: Vec<Kiid>,
     pub(super) code: &'static str,
     pub(super) severity: i32,
     pub(super) position: V2,
@@ -381,6 +384,7 @@ fn found(markers: &DrcMarkers, board: &Board, names: &Names, items: &BoardItems)
                 named: uuids.iter().zip(&resolved).map(|(uuid, item)| item.map_or_else(|| uuid.to_string(), |item| item_name(board, item))).collect(),
                 frame: spot_frame(board, names, marker.position, &located),
                 detail: marker.node.text.clone(),
+                loose: uuids.iter().zip(&resolved).filter(|(_, item)| !matches!(item, Some(ItemId::Footprint(_) | ItemId::Pad { .. }))).map(|(uuid, _)| *uuid).collect(),
                 uuids,
             }
         })
@@ -436,6 +440,7 @@ fn erc_run(loaded: &LoadedSchematic) -> Vec<Found> {
                 let items: Vec<Kiid> = marker.node.items.iter().map(|(uuid, _)| *uuid).collect();
                 Found {
                     uuids: items.clone(),
+                    loose: items.iter().copied().filter(|&uuid| !sch_is_part_or_pin(schematic, uuid)).collect(),
                     code: marker.code.key(),
                     severity: marker.node.severity,
                     position: marker.position,
@@ -501,7 +506,7 @@ fn report(check: Checked, scope: String, revision: u64, mut found: Vec<Found>, c
         };
         let sheet = f.sheet.map(|k| names.sheet(k).to_owned());
         let detail = f.detail.strip_prefix("Warning: ").or_else(|| f.detail.strip_prefix("Error: ")).unwrap_or(&f.detail).to_owned();
-        group.violations.push(Spot { n: spots.len(), x, y, sheet, items: f.named.join(", "), detail });
+        group.violations.push(Spot { n: spots.len(), x, y, sheet, items: f.named.join(", "), ids: f.loose.iter().map(|uuid| super::handles::handle(*uuid)).collect::<Vec<_>>().join(" "), detail });
     }
     let mut next = Vec::new();
     if let Some(first) = rules.first().and_then(|group| group.violations.first()) {

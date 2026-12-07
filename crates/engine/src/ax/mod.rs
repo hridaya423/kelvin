@@ -4,6 +4,7 @@ mod edit;
 mod error;
 mod find;
 mod geometry;
+mod handles;
 mod names;
 mod narrow;
 mod reference;
@@ -31,6 +32,7 @@ pub use check::{CheckArgs, CheckJob, Checked, DEFAULT_PER_RULE, Report, RuleGrou
 pub use edit::{Changed, Edited, LISTED_CHANGES, Unrouted, answer, batch_error, named, net_warnings, undo, undone};
 pub use error::{AxError, Fault};
 pub use find::{Around, Cell, DEFAULT_LIMIT, DEFAULT_RADIUS_MM, Found, Glob, Kind, Place, Query, Row};
+pub use handles::handle;
 pub use names::{Names, SymbolAt, id_of};
 pub use reference::{Doc, DocArg, engine_docs, search, unknown_name};
 pub use review::{Finding, Review, ReviewArgs, Severity};
@@ -157,10 +159,11 @@ impl<'e> Ax<'e> {
 
     pub fn board_items_named(&self, name: &str) -> Result<Vec<ItemId>, AxError> {
         let board = self.board()?;
+        let name = &*self.names.dotted(name);
         if self.names.is_part(name) {
             return Ok(vec![ItemId::Footprint(self.names.part(name)?)]);
         }
-        if let Some(uuid) = id_of(name) {
+        if let Some(uuid) = handles::lookup(self.engine, name)?.or_else(|| id_of(name)) {
             return self.engine.board_item(&uuid).map(|item| vec![item]).ok_or_else(|| AxError::new(Fault::NotFound, Some(name), "no item of the board has this id", "find with fields [id] lists ids"));
         }
         if name.contains('.') && name.rsplit_once('.').is_some_and(|(reference, _)| self.names.is_part(reference)) {

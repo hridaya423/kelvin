@@ -155,11 +155,11 @@ fn summary(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     match args.of {
         Some(name) => {
             let (facts, next) = ax.inspect(&name)?;
-            Ok(Reply::text(out.text(&facts, &next)))
+            Ok(Reply::text(out.text(&facts, &out.hints(&next, |_| false))))
         }
         None => {
             let summary = ax.summary();
-            Ok(Reply::text(out.text(&summary, &summary.next)))
+            Ok(Reply::text(out.text(&summary, &out.hints(&summary.next, |_| false))))
         }
     }
 }
@@ -188,7 +188,8 @@ fn check(engine: &Engine, args: Value, out: Out) -> Result<Started, AxError> {
         if out.syntax == Syntax::Shell {
             shell_render_hints(&pages, &mut report);
         }
-        Ok(Reply::text(out.text(&report, &report.next)))
+        let next = out.hints(&report.next, |hint| hint.tool == "check" && hint.args.iter().any(|(name, _)| *name == "box"));
+        Ok(Reply::text(out.text(&report, &next)))
     })))
 }
 
@@ -246,7 +247,8 @@ fn edit(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     }
     let author = Author::Agent { name: std::env::var("KELVIN_AGENT_NAME").unwrap_or_else(|_| "Agent".to_owned()) };
     let edited = facade::edit(engine, &args.calls, args.preview, author)?;
-    Ok(Reply::text(out.text(&briefly(&edited), &edited.next)))
+    let next = out.hints(&edited.next, |hint| !edited.applied && hint.tool == "edit");
+    Ok(Reply::text(out.text(&briefly(&edited), &next)))
 }
 
 #[derive(Deserialize)]
@@ -504,7 +506,7 @@ struct UndoArgs {
 fn undo(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     let args: UndoArgs = parse("undo", args)?;
     let (edited, _) = facade::undo(engine, args.redo, None)?;
-    Ok(Reply::text(out.text(&briefly(&edited), &edited.next)))
+    Ok(Reply::text(out.text(&briefly(&edited), &out.hints(&edited.next, |_| false))))
 }
 
 const WARNINGS_SHOWN: usize = 3;

@@ -86,6 +86,16 @@ impl Names {
         names
     }
 
+    pub fn dotted<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
+        if ["id:", "pcb:", "sch:", "#"].iter().any(|prefix| text.starts_with(prefix)) {
+            return std::borrow::Cow::Borrowed(text);
+        }
+        match text.rsplit_once(':') {
+            Some((reference, pin)) if !pin.is_empty() && (self.is_part(reference) || self.is_symbol(reference)) => std::borrow::Cow::Owned(format!("{reference}.{pin}")),
+            _ => std::borrow::Cow::Borrowed(text),
+        }
+    }
+
     pub fn part_count(&self) -> usize {
         self.parts.values().map(Vec::len).sum()
     }
@@ -395,6 +405,15 @@ pub fn sch_name(schematic: &Schematic, uuid: Kiid) -> String {
         }
     }
     uuid.to_string()
+}
+
+pub fn sch_is_part_or_pin(schematic: &Schematic, uuid: Kiid) -> bool {
+    schematic.hierarchy.iter().any(|path| {
+        schematic.screens[path.screen].screen.items.iter().any(|item| match item {
+            SchItem::Symbol(symbol) => symbol.uuid == uuid || symbol.pins.iter().any(|pin| pin.uuid == uuid),
+            _ => false,
+        })
+    })
 }
 
 fn sch_item_name(item: &SchItem, uuid: Kiid, path: &crate::sch::hierarchy::SheetPath) -> Option<String> {

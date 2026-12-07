@@ -266,7 +266,8 @@ fn ids_of(engine: &Engine, names: &Names, name: &str, side: Side) -> Result<Vec<
 }
 
 fn named_ids(engine: &Engine, names: &Names, name: &str, side: Side) -> Result<Vec<Kiid>, AxError> {
-    if let Some(uuid) = id_of(name) {
+    let name = &*names.dotted(name);
+    if let Some(uuid) = super::handles::lookup(engine, name)?.or_else(|| id_of(name)) {
         return Ok(vec![uuid]);
     }
     let design = engine.design();

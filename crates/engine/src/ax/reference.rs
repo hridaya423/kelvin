@@ -95,9 +95,13 @@ const STOP_WORDS: [&str; 12] = ["a", "an", "the", "to", "of", "on", "and", "or",
 
 pub fn unknown_name(error: AxError, name: &str, what: &str) -> AxError {
     let words = name.replace(['.', '_'], " ");
-    match search(&engine_docs(), &words, 1).0 {
-        0 => AxError { hint: format!("search with words of what the {what} does, such as the object (track, zone, symbol) and the action (move, set, add)"), ..error },
-        _ => AxError { hint: format!("search finds {what}s with these words"), ..error }.then(Hint::new("search", "names with these words").arg("query", words)),
+    let docs = engine_docs();
+    match search(&docs, &words, 1) {
+        (0, _) => AxError { hint: format!("search with words of what the {what} does, such as the object (track, zone, symbol) and the action (move, set, add)"), ..error },
+        (_, closest) => {
+            let nearest = closest.first().map(|doc| doc.name.clone()).unwrap_or_default();
+            AxError { hint: format!("the nearest {what} is `{nearest}`; search shows its arguments"), ..error }.then(Hint::new("search", "names with these words").arg("query", nearest))
+        }
     }
 }
 

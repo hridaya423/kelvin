@@ -24,23 +24,6 @@ pub enum DriverKind {
     Pin { local_power: bool },
 }
 
-struct CloneSource {
-    driver: Option<usize>,
-    driver_kind: DriverKind,
-    sheet: usize,
-    kind: ConnectionType,
-    net_code: i32,
-    bus_code: i32,
-    vector_start: i64,
-    vector_end: i64,
-    name: String,
-    local_name: String,
-    prefix: String,
-    suffix: String,
-    vector_prefix: String,
-    members: Vec<ConnId>,
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct Connection {
     pub parent: Option<usize>,
@@ -215,43 +198,34 @@ impl Connections {
 
     pub fn clone_from(&mut self, id: ConnId, other: ConnId) {
         let take_local = self.list[id].local_name.is_empty();
-        let o = {
-            let o = &self.list[other];
-            CloneSource {
-                driver: o.driver,
-                driver_kind: o.driver_kind,
-                sheet: o.sheet,
-                kind: o.kind,
-                net_code: o.net_code,
-                bus_code: o.bus_code,
-                vector_start: o.vector_start,
-                vector_end: o.vector_end,
-                name: o.name.clone(),
-                local_name: if take_local { o.local_name.clone() } else { String::new() },
-                prefix: o.prefix.clone(),
-                suffix: o.suffix.clone(),
-                vector_prefix: o.vector_prefix.clone(),
-                members: o.members.clone(),
+        let orig_type = self.list[id].kind;
+        match self.list.get_disjoint_mut([id, other]) {
+            Ok([c, o]) => {
+                c.driver = o.driver;
+                c.driver_kind = o.driver_kind;
+                c.sheet = o.sheet;
+                c.name.clone_from(&o.name);
+                c.kind = o.kind;
+                if take_local {
+                    c.local_name.clone_from(&o.local_name);
+                    c.local_prefix.clone_from(&o.prefix);
+                }
+                c.prefix.clone_from(&o.prefix);
+                c.suffix.clone_from(&o.suffix);
+                c.net_code = o.net_code;
+                c.bus_code = o.bus_code;
+                c.vector_start = o.vector_start;
+                c.vector_end = o.vector_end;
+                c.vector_prefix.clone_from(&o.vector_prefix);
             }
-        };
-        let c = &mut self.list[id];
-        c.driver = o.driver;
-        c.driver_kind = o.driver_kind;
-        c.sheet = o.sheet;
-        c.name = o.name;
-        let orig_type = c.kind;
-        c.kind = o.kind;
-        if take_local {
-            c.local_name = o.local_name;
-            c.local_prefix = o.prefix.clone();
+            Err(_) => {
+                if take_local {
+                    let c = &mut self.list[id];
+                    c.local_prefix.clone_from(&c.prefix);
+                }
+            }
         }
-        c.prefix = o.prefix;
-        c.suffix = o.suffix;
-        c.net_code = o.net_code;
-        c.bus_code = o.bus_code;
-        c.vector_start = o.vector_start;
-        c.vector_end = o.vector_end;
-        c.vector_prefix = o.vector_prefix;
+        let c = &self.list[id];
         let (parent, sheet) = (c.parent, c.sheet);
         let clone_member = |this: &mut Connections, src: ConnId| {
             let copy = this.create(parent, sheet);
@@ -260,47 +234,48 @@ impl Connections {
             copy
         };
         let own_members = self.list[id].members.clone();
-        let both = |kind: ConnectionType| orig_type == kind && o.kind == kind;
+        let (their_kind, their_members) = (self.list[other].kind, self.list[other].members.clone());
+        let both = |kind: ConnectionType| orig_type == kind && their_kind == kind;
         if both(ConnectionType::Bus) {
             if own_members.is_empty() {
-                let copies = o.members.iter().map(|&src| clone_member(self, src)).collect();
+                let copies = their_members.iter().map(|&src| clone_member(self, src)).collect();
                 self.list[id].members = copies;
             } else {
-                for (&mine, &theirs) in own_members.iter().zip(o.members.iter()) {
+                for (&mine, &theirs) in own_members.iter().zip(their_members.iter()) {
                     self.clone_from(mine, theirs);
                 }
             }
         } else if both(ConnectionType::BusGroup) {
             if own_members.is_empty() {
-                let copies = o.members.iter().map(|&src| clone_member(self, src)).collect();
+                let copies = their_members.iter().map(|&src| clone_member(self, src)).collect();
                 self.list[id].members = copies;
             } else {
                 for mine in own_members {
                     let local = self.list[mine].local_name.clone();
-                    if let Some(&theirs) = o.members.iter().find(|&&test| self.list[test].local_name == local) {
+                    if let Some(&theirs) = their_members.iter().find(|&&test| self.list[test].local_name == local) {
                         self.clone_from(mine, theirs);
                     }
                 }
             }
-        } else if matches!(o.kind, ConnectionType::Bus | ConnectionType::BusGroup) {
-            let copies = o.members.iter().map(|&src| clone_member(self, src)).collect();
+        } else if matches!(their_kind, ConnectionType::Bus | ConnectionType::BusGroup) {
+            let copies = their_members.iter().map(|&src| clone_member(self, src)).collect();
             self.list[id].members = copies;
         }
-        self.list[id].kind = o.kind;
+        self.list[id].kind = their_kind;
         self.recache_name(id);
     }
 
     fn recache_name(&mut self, id: ConnId) {
-        let c = &self.list[id];
-        let cached = if c.name.is_empty() {
-            "<NO NET>".to_string()
+        let c = &mut self.list[id];
+        c.cached_name.clear();
+        if c.name.is_empty() {
+            c.cached_name.push_str("<NO NET>");
         } else {
-            let mut joined = String::with_capacity(c.prefix.len() + c.name.len() + c.suffix.len());
-            joined.push_str(&c.prefix);
-            joined.push_str(&c.name);
-            joined.push_str(&c.suffix);
-            joined
-        };
+            c.cached_name.reserve(c.prefix.len() + c.name.len() + c.suffix.len());
+            c.cached_name.push_str(&c.prefix);
+            c.cached_name.push_str(&c.name);
+            c.cached_name.push_str(&c.suffix);
+        }
         let mut prepend_path = c.parent.is_some() && c.kind != ConnectionType::None;
         if c.driver.is_some() {
             match c.driver_kind {
@@ -309,18 +284,11 @@ impl Connections {
                 DriverKind::Other => {}
             }
         }
-        let with_path = if prepend_path {
-            let path = &self.sheet_paths[c.sheet];
-            let mut joined = String::with_capacity(path.len() + cached.len());
-            joined.push_str(path);
-            joined.push_str(&cached);
-            joined
-        } else {
-            cached.clone()
-        };
-        let c = &mut self.list[id];
-        c.cached_name = cached;
-        c.cached_name_with_path = with_path;
+        let path = if prepend_path { self.sheet_paths[c.sheet].as_str() } else { "" };
+        c.cached_name_with_path.clear();
+        c.cached_name_with_path.reserve(path.len() + c.cached_name.len());
+        c.cached_name_with_path.push_str(path);
+        c.cached_name_with_path.push_str(&c.cached_name);
     }
 
     pub fn is_subset_of(&self, id: ConnId, other: ConnId) -> bool {

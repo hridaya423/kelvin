@@ -61,6 +61,7 @@ Gate counts on the starting commit (`gates-base`, PC): `roundtrip` 768 byte-iden
 | sheet switch (`build_sheet_scene`) | measured for wave 2 | per sheet median / max: vme-wren 1.9 / 10.8 ms, jetson 9.2 / 19.0 ms, video 5.0 / 8.6 ms; `Dangling::compute` median 0.06 to 0.21 ms | |
 | netclass and style resolved for every item in `sheet_nets` | confirmed | per-item pass vme-wren 71.1 to 12.2 ms, video 6.0 to 1.8 ms; net data equal on four projects | `6c403ab5e` |
 | `canonical_name` allocation per field in the undefined netclass check | refuted: no gain (15.8 ms before, 17.3 ms after) | reverted | |
+| connection clone copies every string through a temporary (the "bus member clone cascade" of the finish stage) | confirmed, partly | finish vme-wren 43.9 to 35.5 ms, graph 104.8 to 97.4 ms; jetson finish 21.4 to 18.5 ms; netlist and ERC equal to base in all 386 corpus cases | this commit |
 | `LibSymbol` sharing between screens (wave 2) | too small | one extra copy of every screen's `lib_symbols` costs 13 MB of a 260 MB peak on vme-wren, 1 MB on video; sharing duplicates saves about 7 MB (3 %), against a type change at 222 use sites. Not done. | |
 
 ## Determinism of saved net names (orchestrator order, 2026-12-07)

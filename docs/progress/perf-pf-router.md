@@ -196,3 +196,23 @@ The property test now has previews, cancelled and fixed drags, flips, moves, del
 ### Deterministic work clock
 
 Inside `board.autoroute` (`time_limit::deterministic()`), the port's four time limits (shove 1000 ms, walkaround cluster 100 ms, topology branch following 500 ms twice) count collision pairs, `PAIRS_PER_MS = 500`, instead of wall-clock time. Before, they were off, so one variant of a failing connection had no bound but the iteration limits (M1). A count does not depend on the load of the machine, so the result of a call is the same on every run. The interactive router is unchanged.
+
+## Failure census (2026-12-07, head d96514f41, `route-bench --router auto`, `explain`)
+
+All 14 failed connections of the bench have a free exit on a pad layer at both ends (0.8 mm in one of 8 directions), so no failure is a boxed-in pad.
+
+| board | failed | needs a layer change | same layer | collision pairs of the failures: walkaround / shove | all pairs of the run | seconds |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| CM5_MINIMA_3 | 8 | 6 | 2 | 11.6 M / 7.9 M | 25.7 M | 14.4 |
+| jetson | 5 | 5 (4 are CSI pair nets) | 0 | 6.5 M / 9.6 M | 16.4 M | 14.1 |
+| StickHub | 1 | 0 | 1 | 0.08 M / 0.49 M | 0.95 M | 3.2 |
+
+Seconds are indicative (loaded machine). For comparison, `board.autoroute_selected` (KiCad's Attempt Finish Selected) takes 3.7 s on CM5 and 2.95 s on jetson with 52 % and 37.5 %.
+
+Rip-up: 0 connections accepted on every bench board (ecc83, pic_programmer, multichannel, CM5, jetson, StickHub), also in the earlier runs with 1 to 8 rounds. Removed (`db2530bc6`); each trial built a routing world (CM5: 6 builds per run).
+
+The deterministic work clock reached no limit on any bench board (`timeouts` 0): it bounds a pathological single search and does not reduce the cost above.
+
+What the via variants did before this census: a toggled via at the start of a route lands at the cursor when the route is fixed, so the "via at the start" variant was a via in the target pad. `c8f61eeb6` adds a single via at a free site near either end for connections whose ends share no layer (test `the_autorouter_places_the_via_along_the_route_when_no_via_fits_at_its_far_end`, which fails without the sites). Its effect on the bench is not measured yet.
+
+Reference corpus: no command of this lane opens a file under `D:/kelvin/ref` for writing or through `Engine::open` in place. `route-bench` (`copy_project`) and `route-oracle` copy the project first, the StickHub engine test copies the folder to the temporary directory, and the app snapshots open a copy of `pic_programmer` in the lane's scratch folder.

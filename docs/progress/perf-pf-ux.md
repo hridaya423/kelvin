@@ -226,6 +226,15 @@ First minute with a project (audit item, nothing built): the audit measured 34 t
 Contrast: the table of Part 4 is on `t3/pf-ux-contrast`, not on the candidate. The two light-look changes are listed there for a choice.
 
 
+The section rows at the foot of the layers panel, four looks in both themes: `~/kelvin-build/tmp-pf-ux/judge/owner/layer-sections-options.png` (variant code was throwaway, not committed). The candidate ships A.
+
+| Option | What changes | What the lane sees |
+| --- | --- | --- |
+| A | nothing | the count is hard to read in light (2.31:1) |
+| B | count at full muted colour (5.28:1, part of `t3/pf-ux-contrast`) | readable; name and count become one level |
+| C | name in ink, count muted | two clear levels; the section names then compete with the layer names above |
+| D | count in its own column before the chevron, full muted colour | one quiet level, counts line up; the lane's choice |
+
 Three collisions inside KiCad's own hotkey table (`shell/keymap.rs`). The port keeps them; a Kelvin preset could move one side.
 
 | Keys | First row | Second row | What the user meets |

@@ -2,7 +2,9 @@
 // into the hash, in order, as a key: two items get equal keys exactly when KiCad gives them equal hashes, hash
 // collisions aside.
 
+use std::collections::hash_map::DefaultHasher;
 use std::fmt::Write;
+use std::hash::Hasher;
 
 use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -42,9 +44,15 @@ fn board_item(key: &mut String, layers: Lset, flags: i32) {
 }
 
 pub fn shape_key(shape: &Shape, footprint: Option<&Footprint>, flags: i32) -> String {
+    let mut key = String::new();
+    write_shape_key(&mut key, shape, footprint, flags);
+    key
+}
+
+fn write_shape_key(key: &mut String, shape: &Shape, footprint: Option<&Footprint>, flags: i32) {
     let base = &shape.base;
-    let mut key = String::from("shape");
-    board_item(&mut key, shape.layer_set(), flags);
+    key.push_str("shape");
+    board_item(key, shape.layer_set(), flags);
     let _ = write!(key, " {:?} {} {:?} {:?}", base.shape, base.width(), base.fill, base.stroke.style);
     if matches!(base.shape, ShapeType::Arc | ShapeType::Circle) {
         let _ = write!(key, " {}", base.radius());
@@ -66,7 +74,6 @@ pub fn shape_key(shape: &Shape, footprint: Option<&Footprint>, flags: i32) -> St
             let _ = write!(key, " {},{}", p.x, p.y);
         }
     }
-    key
 }
 
 fn eda_text_fields(key: &mut String, text: &EdaText) {
@@ -78,10 +85,16 @@ fn eda_text_fields(key: &mut String, text: &EdaText) {
 }
 
 pub fn text_key(text: &Text, footprint: Option<&Footprint>, flags: i32) -> String {
+    let mut key = String::new();
+    write_text_key(&mut key, text, footprint, flags);
+    key
+}
+
+fn write_text_key(key: &mut String, text: &Text, footprint: Option<&Footprint>, flags: i32) {
     let base = &text.base;
-    let mut key = String::from("text");
-    board_item(&mut key, Lset::of(&[text.layer]), flags);
-    eda_text_fields(&mut key, base);
+    key.push_str("text");
+    board_item(key, Lset::of(&[text.layer]), flags);
+    eda_text_fields(key, base);
     if flags & HASH_POS != 0 {
         let pos = fp_relative(footprint, base.pos, flags);
         let _ = write!(key, " {},{}", pos.x, pos.y);
@@ -89,14 +102,19 @@ pub fn text_key(text: &Text, footprint: Option<&Footprint>, flags: i32) -> Strin
     if flags & HASH_ROT != 0 {
         let _ = write!(key, " {}", angle_key(base.angle.degrees()));
     }
-    key
 }
 
 pub fn textbox_key(textbox: &TextBox, footprint: Option<&Footprint>, flags: i32) -> String {
+    let mut key = String::new();
+    write_textbox_key(&mut key, textbox, footprint, flags);
+    key
+}
+
+fn write_textbox_key(key: &mut String, textbox: &TextBox, footprint: Option<&Footprint>, flags: i32) {
     let text = &textbox.text;
-    let mut key = String::from("textbox");
-    board_item(&mut key, Lset::of(&[textbox.layer]), flags);
-    eda_text_fields(&mut key, text);
+    key.push_str("textbox");
+    board_item(key, Lset::of(&[textbox.layer]), flags);
+    eda_text_fields(key, text);
     if flags & HASH_ROT != 0 {
         let _ = write!(key, " {}", angle_key(text.angle.degrees()));
     }
@@ -105,17 +123,22 @@ pub fn textbox_key(textbox: &TextBox, footprint: Option<&Footprint>, flags: i32)
         let (start, end) = (fp_relative(footprint, textbox.shape.start, flags), fp_relative(footprint, textbox.shape.end, flags));
         let _ = write!(key, " {},{} {},{}", start.x, start.y, end.x, end.y);
     }
-    key
 }
 
 pub fn drawing_key(drawing: &Drawing, footprint: Option<&Footprint>, flags: i32) -> String {
+    let mut key = String::new();
+    write_drawing_key(&mut key, drawing, footprint, flags);
+    key
+}
+
+fn write_drawing_key(key: &mut String, drawing: &Drawing, footprint: Option<&Footprint>, flags: i32) {
     match drawing {
-        Drawing::Shape(shape) => shape_key(shape, footprint, flags),
-        Drawing::Text(text) => text_key(text, footprint, flags),
-        Drawing::TextBox(textbox) => textbox_key(textbox, footprint, flags),
+        Drawing::Shape(shape) => write_shape_key(key, shape, footprint, flags),
+        Drawing::Text(text) => write_text_key(key, text, footprint, flags),
+        Drawing::TextBox(textbox) => write_textbox_key(key, textbox, footprint, flags),
         Drawing::Barcode(barcode) => {
-            let mut key = String::from("barcode");
-            board_item(&mut key, Lset::of(&[barcode.layer]), flags);
+            key.push_str("barcode");
+            board_item(key, Lset::of(&[barcode.layer]), flags);
             let _ = write!(
                 key,
                 " {} {} {:?} {:?} {:?} {} {:?} {} {:?}",
@@ -129,24 +152,28 @@ pub fn drawing_key(drawing: &Drawing, footprint: Option<&Footprint>, flags: i32)
                 angle_key(barcode.angle.degrees()),
                 barcode.error_correction
             );
-            key
         }
         Drawing::Table(table) => {
-            let mut key = String::from("table");
-            board_item(&mut key, Lset::of(&[table.layer]), flags);
+            key.push_str("table");
+            board_item(key, Lset::of(&[table.layer]), flags);
             let _ = write!(
                 key,
                 " {} {} {} {} {:?} {:?}",
                 table.stroke_external, table.stroke_header_separator, table.stroke_columns, table.stroke_rows, table.separators_stroke, table.border_stroke
             );
-            key
         }
-        Drawing::Dimension(_) | Drawing::Target(_) | Drawing::ReferenceImage(_) => "0".into(),
+        Drawing::Dimension(_) | Drawing::Target(_) | Drawing::ReferenceImage(_) => key.push('0'),
     }
 }
 
 pub fn pad_key(board: &Board, pad: &Pad, footprint: Option<&Footprint>, flags: i32, flash_layer: impl Fn(PcbLayerId) -> bool) -> String {
-    let mut key = format!("pad {:?}", pad.attribute);
+    let mut key = String::new();
+    write_pad_key(&mut key, board, pad, footprint, flags, flash_layer);
+    key
+}
+
+fn write_pad_key(key: &mut String, board: &Board, pad: &Pad, footprint: Option<&Footprint>, flags: i32, flash_layer: impl Fn(PcbLayerId) -> bool) {
+    let _ = write!(key, "pad {:?}", pad.attribute);
     let all_layers_shape = pad.shape(F_CU);
     for layer in pad.padstack.unique_layers() {
         let props = &pad.padstack.copper_layer(layer).shape;
@@ -181,7 +208,7 @@ pub fn pad_key(board: &Board, pad: &Pad, footprint: Option<&Footprint>, flags: i
             let _ = write!(key, " {}", flash_layer(layer));
         }
     }
-    board_item(&mut key, pad.padstack.layer_set, flags);
+    board_item(key, pad.padstack.layer_set, flags);
     if flags & HASH_POS != 0 {
         let pos = fp_relative(footprint, pad.pos, flags);
         let _ = write!(key, " {},{}", pos.x, pos.y);
@@ -189,7 +216,6 @@ pub fn pad_key(board: &Board, pad: &Pad, footprint: Option<&Footprint>, flags: i
     if flags & HASH_ROT != 0 {
         let _ = write!(key, " {}", angle_key(pad.padstack.orientation.degrees()));
     }
-    key
 }
 
 pub fn via_key(board: &Board, via: &Via, flash_layer: impl Fn(PcbLayerId) -> bool) -> String {
@@ -198,6 +224,49 @@ pub fn via_key(board: &Board, via: &Via, flash_layer: impl Fn(PcbLayerId) -> boo
         let _ = write!(key, " {} {}", via.width(layer), flash_layer(layer));
     }
     key
+}
+
+fn digest(text: &str) -> u128 {
+    let mut high = DefaultHasher::new();
+    high.write_u8(1);
+    high.write(text.as_bytes());
+    let mut low = DefaultHasher::new();
+    low.write_u8(2);
+    low.write(text.as_bytes());
+    (high.finish() as u128) << 64 | low.finish() as u128
+}
+
+pub fn footprint_digest(board: &Board, footprint: &Footprint, flags: i32, pad_flash: impl Fn(usize, PcbLayerId) -> bool) -> u128 {
+    let mut key = String::from("footprint");
+    board_item(&mut key, Lset::of(&[footprint.layer]), flags);
+    if flags & HASH_POS != 0 {
+        let _ = write!(key, " {},{}", footprint.pos.x, footprint.pos.y);
+    }
+    if flags & HASH_ROT != 0 {
+        let _ = write!(key, " {}", angle_key(footprint.orient.degrees()));
+    }
+    let first = digest(&key);
+    let mut items: Vec<u128> = Vec::with_capacity(footprint.drawings.len() + footprint.pads.len());
+    for drawing in &footprint.drawings {
+        key.clear();
+        write_drawing_key(&mut key, drawing, Some(footprint), flags);
+        items.push(digest(&key));
+    }
+    for (index, pad) in footprint.pads.iter().enumerate() {
+        key.clear();
+        write_pad_key(&mut key, board, pad, Some(footprint), flags, |layer| pad_flash(index, layer));
+        items.push(digest(&key));
+    }
+    items.sort_unstable();
+    let mut high = DefaultHasher::new();
+    high.write_u8(1);
+    let mut low = DefaultHasher::new();
+    low.write_u8(2);
+    for value in std::iter::once(first).chain(items) {
+        high.write_u128(value);
+        low.write_u128(value);
+    }
+    (high.finish() as u128) << 64 | low.finish() as u128
 }
 
 pub fn footprint_item_keys(

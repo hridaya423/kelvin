@@ -276,7 +276,7 @@ fn run() -> ExitCode {
         ["zones-incremental", rest @ ..] if rest.len() <= 1 => zones::incremental(rest),
         ["zones-attack", rest @ ..] => zones_attack::run(rest),
         ["kernel-diff", rest @ ..] if rest.len() <= 1 => zones::kernel_diff(rest),
-        ["kernel-fuzz", rest @ ..] if rest.len() <= 2 => kernel_fuzz::run(rest),
+        ["kernel-fuzz", rest @ ..] if rest.len() <= 3 => kernel_fuzz::run(rest),
         ["sync-compare", rest @ ..] if rest.len() <= 1 => sync::compare(rest),
         ["sync-edit", rest @ ..] if rest.len() <= 1 => sync::edit_compare(rest),
         ["generators-compare", rest @ ..] if rest.len() <= 1 => generators::compare(rest),

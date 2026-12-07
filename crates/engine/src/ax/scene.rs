@@ -282,9 +282,8 @@ impl Scene {
             let _members = phase("plan: members");
             let dirty: Vec<Box2I> = changes.iter().flat_map(|change| &change.boxes).chain(base.renetted.iter().chain(&own).map(|(_, bbox)| bbox)).map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect();
             let members = Region::of_boxes(dirty.clone()).members(propagated, &named, names, margin.saturating_add(EXACT_REACH));
-            let region = Arc::new(members.uuids(propagated));
             *planned.borrow_mut() = Some(Plan { margin, whole, named, own, dirty, members });
-            Examining { region: Some(region), board_max_clearances: Some(whole) }
+            Examining { board_max_clearances: Some(whole) }
         };
         let whole_pass = phase("updated: whole pass");
         let (mut global, propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &local_codes, carried, silk, None, narrow, examine, |context, checker, violations| collect(context, checker, violations, board, names, items));

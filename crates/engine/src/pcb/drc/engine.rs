@@ -117,8 +117,6 @@ pub struct DrcEngine {
     examined_tracks: Option<Arc<HashSet<Kiid>>>,
     examined_nets: Option<Arc<HashSet<i32>>>,
     examined_items: Option<Arc<HashSet<Kiid>>>,
-    examined_region: Option<Arc<HashSet<Kiid>>>,
-    skipped_providers: Vec<&'static str>,
 }
 
 impl DrcEngine {
@@ -156,8 +154,6 @@ impl DrcEngine {
             examined_tracks: None,
             examined_nets: None,
             examined_items: None,
-            examined_region: None,
-            skipped_providers: Vec::new(),
         };
         engine.load_implicit_rules(board);
         let loaded = rules.map_or(Ok(()), |text| engine.load_rules(text, source)).and_then(|()| engine.compile_rules());
@@ -472,24 +468,8 @@ impl DrcEngine {
         self.examined_items = Some(items);
     }
 
-    pub fn examine_region(&mut self, items: Arc<HashSet<Kiid>>) {
-        self.examined_region = Some(items);
-    }
-
-    pub(crate) fn examines_region_item(&self, uuid: Kiid) -> bool {
-        self.examined_region.as_ref().is_none_or(|items| items.contains(&uuid))
-    }
-
-    pub fn skip_providers(&mut self, names: Vec<&'static str>) {
-        self.skipped_providers = names;
-    }
-
     pub(crate) fn examines_item(&self, uuid: Kiid) -> bool {
         self.examined_items.as_ref().is_none_or(|items| items.contains(&uuid))
-    }
-
-    pub fn runs_provider(&self, name: &str, codes: &[DrcCode], design: &BoardDesignSettings) -> bool {
-        !self.skipped_providers.contains(&name) && self.runs(codes, design)
     }
 
     pub(crate) fn examines_net(&self, net: i32) -> bool {

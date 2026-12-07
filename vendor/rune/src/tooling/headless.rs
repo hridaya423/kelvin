@@ -267,6 +267,11 @@ pub(crate) fn headless_configured<S: 'static>(mut app: crate::app::App<S>, args:
                 Pos::Rel(dx, dy) => (last_down.0 + dx, last_down.1 + dy),
             };
             match &e.kind {
+                // The mark `rune:rest` gives back what a window at rest does (`window::rest`).
+                Kind::Mark(name) if name == "rune:rest" => {
+                    let released = renderer.give_back(false, &mut rt.text.atlas.resident_caches);
+                    eprintln!("rune: rest released {released} bytes of kept regions and instances");
+                }
                 Kind::Mark(name) if args.realtime => {
                     use std::io::Write as _;
                     println!("rune-mark {name} {}", e.t);

@@ -536,3 +536,18 @@ Tests: engine `courtyard_build_tests` (open, edit, undo, idle drop: no build on 
 - With `m` 20 ms after the placing click one frame takes **126 to 186 ms** (load 7 to 9; up to 616 ms at load 26 to 40). Temporary marks (removed) show what it waits for: `on_key` calls `finish_board_rebuild()` (since `532c37b6c`), which waits for the board scene rebuild after the edit. Marked runs at load 26 to 40: that wait 492 / 328 / 563 ms; the lookups wait after it 43 / 0.6 / 0.2 ms. In a fourth run at load 18 the rebuild was done 172 ms and the snap index 209 ms after the edit. So faster lookups alone cannot bring this frame under 16 ms. The rebuild is the scene patch and `scene.build_hit_index()` (`shell/pcb.rs`, `Pcb::built`); the pick tables are built on their own thread. **Not changed: reported to the orchestrator.**
 
 Gates on `ff2f967a5` (`v02` `3c4275b1c` merged, Mac, perf profile, 2026-12-07 20:20): app `courtyard_tests`, `inline_drag_tests`, `smart_guides`, `pick_pin_tests`, `autosave` 51 passed, 2 ignored; the two ignored jetson tests passed (frame budget: key 3.2 to 5.1 ms, first move 4.8 to 9.6 ms; pick pin 2,947 / 5,253 / 6,292 hits, all three digests); engine `courtyard`, `ax::tests`, `vcs::tests_savers` 98 passed, 4 ignored; `xtask comments` 0 forbidden. Not run: `roundtrip`, `pcb-roundtrip`, `drc-compare`, `zones-digest`.
+
+## Round 3, restart of 2026-12-07: the Rune kept surfaces are released at rest
+
+Replaces the verdict of "Item 2" above ("The 53 MB stay"): they stay while the window draws and go after 10 s without a frame. `Renderer::give_back` (`vendor/rune/src/render/layers.rs`, the call a window at rest already makes) now also drops the kept opaque regions (`Occlusion::release`) and the kept instances (`Replay::release`). The next frame draws every region and keeps it again. A headless script reaches the same call with the mark `rune:rest` (`tooling/headless.rs`); the headless harness never rests by itself.
+
+Mac (Apple GPU, drawing with wgpu), jetson, perf, `--scene board-page-fit --size 1440x900 --scale 2`, `tools/mem/rest_surfaces.py`:
+
+| | Before | After a rest |
+| --- | ---: | ---: |
+| Bytes of kept regions and instances | 63,444,688 | 0 until the next frame |
+
+- Pixels: two runs of the same pointer script, one with the rest mark, 150 frames compared. After the rest, 2 frames (the frame of the rest and the next sampled one) differ in 4 pixels by 1 of 255 in the bottom bar, in both repetitions; the other 27 later frames are identical. A frame before the rest (0.7 s or 0.8 s, the board canvas while it uploads) differs between two runs without a rest too.
+- UI thread: first frame after the rest 1.2 ms (1.5 ms without a rest); pointer moving in the second after it, max 3.4 ms (8.2 ms without).
+- Not measured: the GPU time of the one frame that rebuilds. Metal has no timestamp query inside encoders. The nearest figure is the PC UHD 770 frame without kept regions, 14 to 17 ms ("Item 2"): one such frame after 10 idle seconds.
+- Not run: Rune's own tests; a real window at rest (no window on a user's desktop).

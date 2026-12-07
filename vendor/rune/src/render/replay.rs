@@ -235,6 +235,16 @@ impl Replay {
         self.still = 0;
     }
 
+    /// Drops what the kept instances hold and returns its bytes; frames that stand still lay them out again.
+    pub(super) fn release(&mut self) -> u64 {
+        let of_texture = |t: &Option<(wgpu::Texture, wgpu::TextureView)>| t.as_ref().map_or(0, |(t, _)| u64::from(t.width()) * u64::from(t.height()) * u64::from(t.depth_or_array_layers()) * u64::from(t.format().block_copy_size(None).unwrap_or(4)));
+        let bytes = self.gpu.as_ref().map_or(0, |g| of_texture(&g.texture) + of_texture(&g.scratch) + g.quads.as_ref().map_or(0, wgpu::Buffer::size) + g.instances.as_ref().map_or(0, wgpu::Buffer::size));
+        self.clear();
+        self.free();
+        self.pending.store(false, Ordering::Relaxed);
+        bytes
+    }
+
     fn free(&mut self) {
         self.held.clear();
         self.held_pieces.clear();

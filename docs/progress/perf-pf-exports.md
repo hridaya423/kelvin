@@ -127,6 +127,45 @@ Gate (PC, perf profile, the committed head, 2026-12-07): `comments` 0 forbidden;
 - A build id in the handshake, so a client never uses a host of another build.
 - Commands that start programs (simulator, git, plugins, `special_execute`) stay in the client.
 
+## Parallel PDF pages (sch.md Finding 6, step 2)
+
+What it is: workers plot the pages of one window (2 x threads) into detached buffers; the main plotter takes them in page order, assigns the stroke-font codes, plots the bitmaps in their place, and allocates the objects. A page that needs an outline font or a bitmap in the drawing sheet is plotted on the main thread as before.
+
+Exactness: 444 corpus cases (148 projects from demos and qa/data/eeschema, three option sets), 1143 pages: 0 different from the serial binary, dates masked. 21 pages took the serial path.
+
+| `sch export pdf` (loaded PC, 7 runs, interleaved) | wall best / median s before -> after | peak MB |
+| --- | --- | --- |
+| vme-wren | 1.02 / 1.25 -> 0.89 / 0.92 | 195-198 -> 195-198 |
+| jetson-agx-thor-baseboard | 0.73 / 1.17 -> 0.67 / 0.88 | 105-109 -> 105-110 |
+| video | 0.167 / 0.260 -> 0.138 / 0.172 | 44-45 -> 46-48 |
+| kit-dev-coldfire | 0.093 / 0.115 -> 0.088 / 0.109 | 38-39 -> 37-41 |
+| pic_programmer | 0.065 / 0.087 -> 0.062 / 0.080 | 36 -> 35-37 |
+
+Peak rises by about 2 MB on `video`. An earlier run of the same measurement on another build (without the bitmap step) gave 0.83 / 1.12 -> 0.63 / 0.79 on vme-wren: the loaded PC moves these by more than 20 %.
+
+sch.md claims: "stroke-only pages can deflate in the worker" is refuted (stroke-font codes are assigned document-wide in first-seen order, so a page's bytes depend on the pages before it). "150 to 180 ms cold" is not reached: the gain is 1.1x to 1.4x.
+
+## Netlist writers without the document tree (sch.md Finding 3, step 2)
+
+What it is: each `comp`, `libpart` and `net` is formatted when it is complete and kept as text; the tree is consumed while the document is written.
+
+Exactness: 444 corpus cases (`kicadsexpr`, `kicadxml`, `python-bom`): 0 different, dates masked.
+
+| (loaded PC, 5 runs, interleaved) | peak MB before -> after | wall median s |
+| --- | --- | --- |
+| vme-wren netlist | 275-276 -> 196-198 | 1.29 -> 1.05 |
+| vme-wren xml | 258-260 -> 197-198 | 1.08 -> 1.18 |
+| vme-wren python-bom | 258-260 -> 196-199 | 1.24 -> 1.03 |
+| jetson netlist | 115-118 -> 92-107 | 0.73 -> 0.67 |
+| video netlist | 46-47 -> 42-43 | 0.20 -> 0.18 |
+
+Wall time is unchanged within noise; CPU seconds fall a little (vme-wren 1.80 -> 1.64). sch.md claimed 146 MB less peak: changed, measured 61 to 78 MB on vme-wren.
+
+## Later
+
+- `sch export pdf` on vme-wren, about 0.9 s: the rest is load, `plot_connectivity` (`screen_load_trees`, lane pf-sch's step) and the compression tail. Compressing inside the workers needs the font codes before plotting, which means a first pass over every text: a large change.
+- Outline-font and drawing-sheet-bitmap pages in the workers (21 of 1143 corpus pages): not worth a change.
+
 ## Gates
 
 On the tree of `88be49491` (v02 `91e9a0793` merged; PC, perf profile, 2026-12-07; `C:/kelvin-build/tmp-perf-pf-exports/gates-head2/summary.txt`):

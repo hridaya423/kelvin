@@ -205,6 +205,7 @@ impl<S: 'static> CanvasCompositor<S> {
                 Some(timer) => timer.canvas(f.encoder, renderer, draw),
                 None => draw(renderer, f.encoder),
             }
+            canvas.drawn_whole |= !renderer.pending() && renderer.scene_id() == canvas.scene.id();
             self.moving |= renderer.pending();
         }
         if let Some(t) = &mut gpu.timer {

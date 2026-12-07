@@ -637,9 +637,9 @@ pub fn view(s: &State) -> El {
         (Opening::Empty, _) => notice(s, "notice", "No project is open".into(), "Start Kelvin with a project: kelvin-app path/to/project.kicad_pro".into(), false),
     };
     let centered = !matches!((&s.opening, s.ui.view), (_, View::Gerber) | (Opening::Ready, View::Board3d | View::Footprint | View::Symbol)) && (!matches!(&s.opening, Opening::Ready) || !matches!((s.ui.view, s.sheets.is_some(), s.board_drawn()), (View::Schematic, true, _) | (View::Board, _, true)));
-    let under = s.under_picture.as_ref().filter(|_| matches!((&s.opening, s.ui.view), (Opening::Ready, View::Board)));
-    let area = area.children(under.map(|(shown, _)| el().key("under-picture").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().child(shown.view())));
     let area = if centered { area.center().child(content) } else { area.child(content) };
+    let cover = s.cover_picture.as_ref().filter(|_| matches!((&s.opening, s.ui.view), (Opening::Ready, View::Board)));
+    let area = area.children(cover.map(|(shown, _)| el().key("cover-picture").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().transition(motion::at_once()).child(shown.view())));
     let canvas_shown = match (&s.opening, s.ui.view) {
         (_, View::Gerber) => s.gerbview.loaded() > 0,
         (Opening::Ready, View::Board3d | View::Footprint | View::Symbol) => true,

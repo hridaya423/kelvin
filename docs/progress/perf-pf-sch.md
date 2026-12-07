@@ -59,6 +59,8 @@ Gate counts on the starting commit (`gates-base`, PC): `roundtrip` 768 byte-iden
 | `child_sheet`/`parent_sheet` linear scans, hash index | too small | not visible in the sample profile on vme-wren (73 instances) | |
 | per-edit net rebuild in the app (`sheet_nets` for every instance after each schematic edit) | confirmed, the target of wave 3 | vme-wren 164 ms on the Mac (graph 110, classes 4, per item 45, drop 10), jetson 88 ms, video 35 ms | |
 | sheet switch (`build_sheet_scene`) | measured for wave 2 | per sheet median / max: vme-wren 1.9 / 10.8 ms, jetson 9.2 / 19.0 ms, video 5.0 / 8.6 ms; `Dangling::compute` median 0.06 to 0.21 ms | |
+| netclass and style resolved for every item in `sheet_nets` | confirmed | per-item pass vme-wren 71.1 to 12.2 ms, video 6.0 to 1.8 ms; net data equal on four projects | `6c403ab5e` |
+| `canonical_name` allocation per field in the undefined netclass check | refuted: no gain (15.8 ms before, 17.3 ms after) | reverted | |
 | `LibSymbol` sharing between screens (wave 2) | too small | one extra copy of every screen's `lib_symbols` costs 13 MB of a 260 MB peak on vme-wren, 1 MB on video; sharing duplicates saves about 7 MB (3 %), against a type change at 222 use sites. Not done. | |
 
 ## Determinism of saved net names (orchestrator order, 2026-12-07)

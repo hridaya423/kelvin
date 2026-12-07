@@ -449,3 +449,15 @@ Partly, and the part that goes is the larger one. With structure 1 patched per e
 Scene step 6c's `SnapIndex` and `PickGeometry` per-edit update uses the same diff and comes after 2 and 3.
 
 Open questions for pf-drc (no answer needed before my code starts): does the scene diff hand out the pointer diff, or may the engine compute it once? Does `Names` hold a box per item (then structure 2 needs the box column)?
+
+### Final gates on the candidate (code head below; later commits touch `docs/` only)
+
+| Gate | Result | Machine |
+| --- | --- | --- |
+| Pixel gate: `board-page-fit` with `--at 12`, jetson, pic_programmer and video, scale 1 and 2, the scene commit of `v02` (`render/src/pcb/mod.rs` of the second parent of the merge) against this branch, same tree otherwise | **6 of 6 PNGs byte-identical, 0 differing pixels** (jetson 634,719 and 1,996,789 bytes; pic_programmer 249,187 and 584,973; video 576,765 and 1,458,431); judged by eye: jetson at scale 1 shows the board (`~/kelvin-build/tmp-pf-mem/pixel/at-jetson-agx-thor-baseboard-new-1.png`). A first run with `--snap` alone passed on pic_programmer and video but showed an empty canvas for jetson (the board is outside the default view and the snapshot is taken at the first frame): it proved nothing for jetson and is not counted | Mac, headless (no window), perf profile |
+| App tests `autosave` (30 tests, among them `the_documents_as_opened_go_into_the_history_store_at_the_open_without_a_commit`), `a_click_on_a_small_board_...`, `the_footprint_of_a_selection_is_the_one_that_v02_found_also_where_an_id_is_shared` | 33 passed, 0 failed, 26.2 s | Mac, dev profile |
+| Engine tests: baseline copy (3 plus the dead-process sweep, the planted link is `cfg(unix)`), `BoardItems` against the hash maps on three boards and on boards with duplicated uuids, the 11-step lazy courtyard equality, the exchange of footprints, the warm courtyard session, `store_file` | Mac 12 passed (one more with the unix link test); PC 11 passed, 0 failed, 42.2 s | Mac and PC (Windows) |
+| `cargo check --workspace --all-targets` | exit 0, no warning from a file of this lane | Mac |
+| `cargo xtask comments` | `0 forbidden in 0 files` | Mac |
+| `shell::pick_pin_tests` three digests (ignored) | **not equal on the Mac for jetson**: 6,290 hits, `0x664e124f4f73f289` against the golden 6,289, `0xc4e408dd49b51a5d`; pic_programmer (2,947, `0xf80f084932fd317d`) and video (5,253, `0x278bacdae5ad6075`) equal. The goldens were recorded on the PC. Forcing the old unconnected-mark rule of pf-open (`flash_reads_connectivity` true) leaves the Mac digest at `0x664e...`, so that change is not the cause. Platform (fonts of text hit boxes) is the likely cause and is not proven: the check on the PC at the candidate is running. Until it passes the three digests are not claimed | Mac (PC pending) |
+| Not run on the final commit | `roundtrip`, `pcb-roundtrip`, `drc-compare`, `zones-digest`: no step of this lane touches parsing, writing, DRC results, fills or painted output beyond the pixel gate above | |

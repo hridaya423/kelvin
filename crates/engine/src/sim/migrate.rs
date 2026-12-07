@@ -153,7 +153,7 @@ const MIGRATED_FIELDS: [&str; 12] = [
 ];
 
 fn migration_touches(symbol: &Symbol, shown_subtype: bool) -> bool {
-    shown_subtype || MIGRATED_FIELDS.iter().any(|name| field(symbol, name).is_some())
+    shown_subtype || symbol.fields.iter().any(|field| !field.id.is_mandatory() && MIGRATED_FIELDS.contains(&field.name.as_str()))
 }
 
 fn shown_subtypes(schematic: &Schematic, text_vars: &BTreeMap<String, String>) -> HashMap<(usize, usize), String> {

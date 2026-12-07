@@ -30,6 +30,7 @@ pub fn scene(s: &mut State, kind: &str) {
         "idle" => {}
         "selected" => scene_selected(s),
         "autoroute" => scene_autoroute(s),
+        "autoroute-running" => scene_autoroute_running(s),
         "pair" => scene_pair(s, &layer, mode),
         "drag" | "drag-free" => scene_drag(s, kind == "drag-free", mode),
         "drag-footprint" => scene_drag_footprint(s, &layer, mode),
@@ -67,6 +68,18 @@ fn scene_autoroute(s: &mut State) {
     if other.is_array() {
         step(s, "route.move", json!({ "at": other }));
     }
+}
+
+fn scene_autoroute_running(s: &mut State) {
+    s.tools.active = None;
+    let (id, _) = unrouted_pad(s);
+    s.set_selection(std::collections::HashSet::from([id]));
+    let job = std::sync::Arc::new(kelvin_engine::core::job::Job::default());
+    job.begin(12);
+    for _ in 0..5 {
+        job.step();
+    }
+    s.tools.autoroute_job = Some(job);
 }
 
 fn scene_selected(s: &mut State) {

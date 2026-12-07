@@ -295,6 +295,11 @@ pub fn finish(pcb: &Pcb, board: &Board, mut decided: Decided) -> Picked {
     for hit in decided.kept.iter_mut().chain(&mut decided.more) {
         if let ItemId::Footprint(f) = hit.item {
             hit.handles = footprint_handles(pcb, board, f as usize);
+        } else {
+            let whole: Vec<Handle> = pcb.painted(&hit.item.uuid(board)).iter().flat_map(|&painted| pcb.handles(painted).iter().copied()).collect();
+            if !whole.is_empty() {
+                hit.handles = whole;
+            }
         }
     }
     let (kept, more) = decided.labels;

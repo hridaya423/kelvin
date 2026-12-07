@@ -3615,6 +3615,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.show_appearance_of_app(crate::theme::Appearance::Cold);
     }),
     ("background-jobs", background_jobs::scene),
+    ("zone-fill-jobs", background_jobs::fill_scene),
+    ("pf-ux-notices", background_jobs::notices_scene),
     ("nets", |s| {
         s.set_view(View::Board);
         s.appearance.tab = layers_panel::appearance::Tab::Nets;

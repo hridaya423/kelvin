@@ -82,6 +82,22 @@ pub fn scene(s: &mut State) {
     s.background_list = true;
 }
 
+pub fn fill_scene(s: &mut State) {
+    let fill = s.background_jobs.create("Fill all zones");
+    fill.set_num_phases(4);
+    fill.advance_phase("Filling zones: GND on F.Cu");
+    fill.advance_phase("Filling zones: +3V3 on In1.Cu");
+    fill.set_cancel(std::sync::Arc::new(|| {}));
+    s.background_list = true;
+}
+
+pub fn notices_scene(s: &mut State) {
+    s.toast("Fill all zones", "The board changed during the 8.9 s of the fill, so the new fills were not kept. Fill again.", false);
+    s.toast("Kelvin is still open", "Close the open dialog first, then quit.", false);
+    s.toast("Fill all zones", "The project was left, so the running fill was stopped.", false);
+    s.toast("Saving", "Kelvin saves again as soon as the running save ends.", false);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

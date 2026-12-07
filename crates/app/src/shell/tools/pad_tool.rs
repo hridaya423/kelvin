@@ -132,7 +132,7 @@ fn begin(s: &mut State, mode: Mode) {
         s.tools.active = None;
     }
     s.tools.select.cancel();
-    s.selected.clear();
+    std::sync::Arc::make_mut(&mut s.selected).clear();
     s.tools.active = Some(Active::Pad(PadTool { mode, cursor: V2::ZERO, snapper: Snapper::default(), hover: None, ghost: None, clicks: Vec::new() }));
     if let Some(point) = s.ui.pointer {
         moved(s, point, Mods::default());
@@ -375,9 +375,9 @@ pub fn scene(s: &mut State, state: &str) {
         "edit" => {
             let Some(first) = footprint_pads(s).first().map(|pad| pad.uuid) else { return };
             s.engine_call(Call { command: "footprint.set_pad_properties".into(), args: json!({ "selection": [first.to_string()], "shape": "custom_rectangle" }) });
-            s.selected = [first].into_iter().collect();
+            s.selected = std::sync::Arc::new([first].into_iter().collect());
             explode(s);
-            s.selected.clear();
+            std::sync::Arc::make_mut(&mut s.selected).clear();
         }
         _ => {
             start_place(s);
@@ -514,7 +514,7 @@ mod tests {
         let first = pads(&s)[0].1;
         assert!(editable_pad(&s).is_none(), "no pad is selected");
         s.engine_call(Call { command: "footprint.set_pad_properties".into(), args: json!({ "selection": [first.to_string()], "shape": "custom_rectangle" }) });
-        s.selected = [first].into_iter().collect();
+        s.selected = std::sync::Arc::new([first].into_iter().collect());
         assert_eq!(editable_pad(&s), Some(first));
         assert!(action(&mut s, Action::RouteContinueFromEnd));
         assert_eq!(entered_pad(&s), Some(first));

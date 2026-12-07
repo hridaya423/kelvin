@@ -85,7 +85,7 @@ fn the_break_track_action_splits_the_track_under_the_pointer_in_one_undo_step() 
             })
         })
         .expect("the board has a long horizontal track");
-    s.selected.clear();
+    std::sync::Arc::make_mut(&mut s.selected).clear();
     s.ui.pointer = Some(screen(&s, middle));
     let before = count(&s);
     s.run(Action::BreakTrack);

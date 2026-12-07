@@ -402,7 +402,7 @@ fn draw_bounding_boxes_boxes_the_items_of_the_schematic_and_a_selected_item_gets
     assert!(shown.len() > items, "a symbol adds the boxes of its pins and fields to the box of its body: {} boxes for {items} items", shown.len());
     assert!(shown.iter().all(|(_, color)| color.r == 0.2 && color.g == 0.2), "unselected items take the grey of KiCad");
     let id = s.sheets.as_ref().unwrap().items[0].uuid;
-    s.selected.insert(id);
+    std::sync::Arc::make_mut(&mut s.selected).insert(id);
     let red = super::tools::bounding_boxes(&s).iter().filter(|(_, color)| color.r == 1.0).count();
     assert!(red >= 1, "the selected item takes the red of KiCad, with the pins and fields of a symbol");
     s.canvases[super::SHEET].points_per_nm = 4.0e-5;

@@ -1,4 +1,4 @@
-autosave.rs	file	11
+autosave.rs	file	10
 autosave.rs	settings	3
 autosave.rs	wait	6
 board_statistics/mod.rs	whole design	1

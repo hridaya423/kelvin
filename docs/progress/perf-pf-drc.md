@@ -138,7 +138,16 @@ Gates run this round: `cargo test --profile perf -p kelvin-engine --lib -- ax:: 
 ### Gates on the PC, head `ce6746e77` (2026-12-06 22:40 to 23:30; perf profile)
 - `pcb::drc:: ax::`: 299 passed, 0 failed, 3 ignored (293 + the 6 tests of round 3).
 - jetson profile (one thread): full scene 15,811 ms, 379 markers (unchanged). First update after it: 1,142 ms (cold: the whole pass 564 ms of which expr board and rules 423 ms; the local pass 406 ms: disallow items 124 ms, copper pads 108 ms, edge items 73 ms; sub board 22 footprints, 263 tracks, 10 drawings, 90 of 125 zones hidden). Only one step was run, so these are first-update numbers; the next profile gets the new `plan:` timers (clearances, named, members) to split the 423 ms.
-- `cargo xtask drc-compare`: see the next entry.
+- `cargo xtask drc-compare` (whole corpus, perf profile, built 19 min): boards equal 301, different 0, no oracle 6, errors 0; the differences file is empty. So `b074181aa` (one connectivity build per run) stays.
+
+### Why the pair providers did not move (round 3 decision, with the numbers)
+- A restricted whole-pass run of copper_clearance, physical_clearance and hole_to_hole would build their R-tree over the whole board for every update (copper tree 60k items, 78 ms in the full scene), where the sub board builds it over 263 tracks (1.5 ms). Their move needs a tree that survives edits (insert and remove the changed items by uuid, keyed so that board index shifts do not matter). Without it the move is a loss.
+- edge_clearance, disallow and courtyard_clearance would only change who iterates: the restricted set is the same set of items as the sub board, so their 73, 124 and ~0 ms floors stay. They need a smaller region than the sub board (changed items and the neighbours that their rule reads), then a gain appears.
+- The hooks for the three (item filters in `edge_clearance.rs`, `disallow.rs`, `courtyard_clearance.rs`) are kept as `docs/progress/pf-drc-regional-hooks.patch`, not in the code: nothing would call them.
+- Margin gap noticed (not fixed, no failing case): `reach_needed` does not include the physical clearance or the hole-to-hole constraint, so a rule with a larger value than the largest clearance can miss a pair across the region edge in the sub-board pass.
+
+### What sets the floor now (jetson, one thread, first update after a full scene, loaded PC)
+whole pass 564 ms (expr board 53, rules 8, the rest of "expr board and rules" 423 ms is split by the new `plan:` timers in the next profile), local pass 406 (disallow 124, copper pads 108, edge 73), diff 18, carry 30, narrow 15, scoped 15, splice 19. The state that a 1 ms update needs and does not have: the expression board, the rules, the copper tree and the courtyards kept across edits and patched for the changed items.
 
 ### Next, in order
 1. The 304 k item-against-zone rule lookups (18 us each, 5.7 s): memoise `eval(Clearance)` by (kind, net, layers, local override) of the item and the zone when every rule condition for the type reads only `Type`, `NetClass`, `NetName`, `Net`, `Layer`, `inDiffPair`, `isCoupledDiffPair`; test: the memoised and the machine value on every pair of the corpus boards.

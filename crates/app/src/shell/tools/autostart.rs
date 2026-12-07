@@ -6,7 +6,7 @@ use kelvin_engine::sch::connectivity::connection::is_bus_label;
 use kelvin_engine::sch::items::LineLayer;
 use kelvin_engine::sch::label::LabelKind;
 use kelvin_engine::sch::screen::SchItem;
-use kelvin_render::sch::{Dangling, SheetContext, symbol_pins, transform_coordinate};
+use kelvin_render::sch::{symbol_pins, transform_coordinate};
 use rune::{Cursor, CursorImage, Mods};
 
 use super::sheet_draw::{self, Kind};
@@ -16,11 +16,11 @@ pub fn kind_at(s: &State, point: [f32; 2], id: Kiid) -> Option<(Kind, kelvin_eng
     if s.ui.view != View::Schematic || !s.ui.eeschema.drawing_auto_start_wires {
         return None;
     }
-    let design = s.engine.as_ref()?.design();
-    let schematic = design.schematic.as_ref()?;
+    let engine = s.engine.as_ref()?;
+    let schematic = engine.design().schematic.as_ref()?;
     let sheets = s.sheets.as_ref()?;
     let (pos, _) = sheet_draw::snap(s, Kind::Wire, point, Mods::default());
-    let dangling = Dangling::compute(&SheetContext::new(schematic, sheets.current, &sheets.settings.text_vars));
+    let dangling = sheets.dangling_at(engine.revision(), schematic);
     let screen = sheets.screen(schematic);
     let labelled = |text: &str| if is_bus_label(text) { Kind::Bus } else { Kind::Wire };
     let kind = screen.items.iter().find_map(|item| match item {
@@ -112,6 +112,7 @@ pub fn start(s: &mut State, point: [f32; 2], id: Kiid) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kelvin_render::sch::{Dangling, SheetContext};
     use kelvin_engine::geom::V2;
     use crate::shell::SHEET;
     use crate::shell::tools::{Active, select, screen};

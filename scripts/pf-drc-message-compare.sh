@@ -48,7 +48,7 @@ run_one() {
   done
 }
 for board in "$@"; do
-  for RULESET in existing none zoneonly nonzone restricted; do
+  for RULESET in ${RULESETS:-existing none zoneonly nonzone restricted}; do
     if [ -d "$boards/$board" ]; then dir=$boards/$board; stem=$board; else continue; fi
     [ $RULESET = existing ] && ! ls "$dir"/*.kicad_dru > /dev/null 2>&1 && continue
     run_one "$board/$RULESET" "$dir" "$stem"

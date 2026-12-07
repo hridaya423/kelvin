@@ -202,15 +202,23 @@ fn reference_of(board: &Board, nets: &BTreeSet<i32>) -> BTreeMap<i32, Reference>
     out
 }
 
+fn track_line(track: &BoardTrack) -> String {
+    match track {
+        BoardTrack::Track(t) => format!("T {} {} {} {} {:?} {:?} {:?}", t.net, t.layer.0, t.width, t.locked, t.start, t.mid, t.end),
+        BoardTrack::Via(v) => format!("V {} {:?} {:?} {:?} {:?}", v.net, v.pos, v.via_type, v.padstack.drill.start, v.padstack.drill.end),
+    }
+}
+
+fn existing_copper(board: &Board, nets: &BTreeSet<i32>) -> BTreeMap<Kiid, String> {
+    board.tracks.iter().filter(|track| !nets.contains(&track_net(track))).map(|track| (track.uuid(), track_line(track))).collect()
+}
+
+fn existing_changed(before: &BTreeMap<Kiid, String>, after: &BTreeMap<Kiid, String>) -> usize {
+    before.iter().filter(|(uuid, line)| after.get(*uuid) != Some(*line)).count() + after.keys().filter(|uuid| !before.contains_key(*uuid)).count()
+}
+
 fn result_hash(board: &Board) -> String {
-    let mut lines: Vec<String> = board
-        .tracks
-        .iter()
-        .map(|track| match track {
-            BoardTrack::Track(t) => format!("T {} {} {} {} {:?} {:?} {:?}", t.net, t.layer.0, t.width, t.locked, t.start, t.mid, t.end),
-            BoardTrack::Via(v) => format!("V {} {:?} {:?} {:?} {:?}", v.net, v.pos, v.via_type, v.padstack.drill.start, v.padstack.drill.end),
-        })
-        .collect();
+    let mut lines: Vec<String> = board.tracks.iter().map(track_line).collect();
     lines.sort();
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     for line in &lines {
@@ -385,6 +393,7 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
     engine.apply_batch(&[Call { command: "item.delete".into(), args: json!({ "ids": ids }) }]).map_err(|e| format!("delete: {}", e.error))?;
     let edges_before = edges_of(&engine, &nets);
     let connections = edges_before.len();
+    let existing = existing_copper(engine.design().pcb(), &nets);
     let names: Vec<String> = nets.iter().map(|code| engine.design().pcb().nets[*code as usize].clone()).collect();
 
     if options.steps {
@@ -411,6 +420,7 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
     let done = engine.design().pcb();
     let routed_now = reference_of(done, &nets);
     let hash = result_hash(done);
+    let moved = existing_changed(&existing, &existing_copper(done, &nets));
     let skew = if set == "pairs" { pair_skew(done, &nets) } else { Value::Null };
     let complete: BTreeSet<i32> = nets.iter().copied().filter(|net| !remaining.iter().any(|e| e.net == *net)).collect();
     let (mut length, mut vias, mut segments) = (0.0, 0, 0);
@@ -473,6 +483,7 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
         "alloc": routing_alloc,
         "peak_live_bytes": peak,
         "result_hash": hash,
+        "existing_changed": moved,
         "segments": segments,
         "vias": vias,
         "designer_vias": designer_vias,

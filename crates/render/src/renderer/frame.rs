@@ -168,6 +168,12 @@ impl Renderer {
             tones[first].run = [count as i32, i32::from(plain), 0, 0];
             first += count;
         }
+        let main = self.coverage.as_ref().map_or(0, |c| c.slices.len() as i32);
+        for tone in &mut tones {
+            if tone.head[0] >= main {
+                tone.head[0] = main - 1 - tone.head[0];
+            }
+        }
         if self.tones.write(device, queue, &tones, None) {
             self.composite_bind = None;
         }

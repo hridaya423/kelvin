@@ -17,6 +17,8 @@ struct Tone {
     paint: vec4<i32>,
 };
 
+override TWO_ARRAYS: bool = true;
+
 const HIGHLIGHT_LIFT: f32 = 0.55;
 const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
 const HIGHLIGHT_SINK: f32 = 0.32;
@@ -45,11 +47,10 @@ fn lane_of(texel: vec4<f32>, lane: i32) -> f32 {
 }
 
 fn coverage_of(px: vec2<i32>, slice: i32) -> vec4<f32> {
-    let first = i32(textureNumLayers(coverage));
-    if slice < first {
+    if !TWO_ARRAYS || slice >= 0 {
         return textureLoad(coverage, px, slice, 0);
     }
-    return textureLoad(more_coverage, px, slice - first, 0);
+    return textureLoad(more_coverage, px, -1 - slice, 0);
 }
 
 fn over(under: vec3<f32>, tone: Tone, cover: vec2<f32>, px: vec2<i32>) -> vec3<f32> {

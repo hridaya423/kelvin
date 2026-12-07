@@ -112,7 +112,7 @@ pub struct Renderer {
     tri_pipelines: [wgpu::RenderPipeline; 4],
     tint_pipelines: [wgpu::RenderPipeline; 2],
     composite_shader: wgpu::ShaderModule,
-    composite_pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    composite_pipelines: Vec<(wgpu::TextureFormat, [wgpu::RenderPipeline; 2])>,
     view: wgpu::Buffer,
     moved: wgpu::Buffer,
     moved_by: [i32; 2],
@@ -684,9 +684,10 @@ impl Renderer {
             return;
         }
         let (composite, board) = std::thread::scope(|s| {
-            let composite = s.spawn(|| self.composite_pipeline(device, format));
+            let one = s.spawn(|| self.composite_pipeline(device, format, false));
+            let two = s.spawn(|| self.composite_pipeline(device, format, true));
             let board = s.spawn(|| self.board_pipeline(device, format));
-            (joined(composite), joined(board))
+            ([joined(one), joined(two)], joined(board))
         });
         self.composite_pipelines.push((format, composite));
         if !self.board_pipelines.iter().any(|(f, _)| *f == format) {
@@ -769,8 +770,8 @@ impl Renderer {
 
     fn draw_composite(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, target: CompositeTarget, rect: [f32; 4], layers: u32) {
         if !self.composite_pipelines.iter().any(|(f, _)| *f == target.format) {
-            let pipeline = self.composite_pipeline(device, target.format);
-            self.composite_pipelines.push((target.format, pipeline));
+            let pipelines = [false, true].map(|two| self.composite_pipeline(device, target.format, two));
+            self.composite_pipelines.push((target.format, pipelines));
         }
         let (Some(coverage), Some(paint), Some(lit)) = (&self.coverage, &self.paint, &self.lit) else { return };
         if self.composite_bind.is_none() {
@@ -795,8 +796,8 @@ impl Renderer {
             }));
         }
         let offset = u64::from(self.place(queue, target, rect, layers));
-        let pipeline = &self.composite_pipelines.iter().find(|(f, _)| *f == target.format).expect("pipeline made above").1;
-        pass.set_pipeline(pipeline);
+        let pipelines = &self.composite_pipelines.iter().find(|(f, _)| *f == target.format).expect("pipeline made above").1;
+        pass.set_pipeline(&pipelines[usize::from(self.more_coverage.is_some())]);
         pass.set_bind_group(0, self.composite_bind.as_ref(), &[offset as u32]);
         pass.draw(0..4, 0..1);
     }
@@ -807,16 +808,16 @@ impl Renderer {
             bind_group_layouts: &[Some(&self.board_layout)],
             immediate_size: 0,
         });
-        target_pipeline(device, &layout, &self.board_shader, "board", format)
+        target_pipeline(device, &layout, &self.board_shader, "board", format, &[])
     }
 
-    fn composite_pipeline(&self, device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+    fn composite_pipeline(&self, device: &wgpu::Device, format: wgpu::TextureFormat, two_arrays: bool) -> wgpu::RenderPipeline {
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("kelvin composite"),
             bind_group_layouts: &[Some(&self.composite_layout)],
             immediate_size: 0,
         });
-        target_pipeline(device, &layout, &self.composite_shader, "composite", format)
+        target_pipeline(device, &layout, &self.composite_shader, "composite", format, &[("TWO_ARRAYS", f64::from(u8::from(two_arrays)))])
     }
 }
 
@@ -830,7 +831,7 @@ fn warp(board: &Board, now: &Camera, used: (u32, u32), mirror: bool) -> [f32; 4]
     [k as f32, t[0] as f32, t[1] as f32, if k == 1.0 { 1.0 } else { 0.0 }]
 }
 
-fn target_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, shader: &wgpu::ShaderModule, name: &str, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+fn target_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, shader: &wgpu::ShaderModule, name: &str, format: wgpu::TextureFormat, constants: &[(&str, f64)]) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(name),
         layout: Some(layout),
@@ -841,7 +842,7 @@ fn target_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, shader:
         fragment: Some(wgpu::FragmentState {
             module: shader,
             entry_point: Some(&format!("{name}_fragment")),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions { constants, ..Default::default() },
             targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
         }),
         multiview_mask: None,

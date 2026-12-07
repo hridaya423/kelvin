@@ -77,7 +77,8 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
     title: "Autoroute",
     description: "Routes the unrouted connections of the board, of the given nets, or of the given items, with KiCad's \
                   push-and-shove router, and keeps the board's design rules. Connections go shortest first. Each one is \
-                  tried on every copper layer that both of its ends share, and then with a through via at its start; a \
+                  tried on every copper layer that both of its ends share, then with a through via (at its far end, and \
+                  for ends on different layers at a free site near either end), then with two vias; a \
                   connection that fails is retried last in shove mode, which may move tracks that the run laid and \
                   tracks that were already there. The result does not depend on the machine or its load. All kept tracks are one undo step. \
                   The output gives the number routed, the vias placed, and for each connection that failed the net, the \
@@ -85,7 +86,7 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
     args: &[
         ArgDef::new("nets", ArgKind::Texts, "Net names: only connections of these nets are routed."),
         ArgDef::new("items", ArgKind::Ids, "Pads, footprints, tracks and vias: only connections that touch them are routed."),
-        ArgDef::new("vias", ArgKind::Bool, "Try a through via at the start of a connection.").default("true"),
+        ArgDef::new("vias", ArgKind::Bool, "Try through vias: to change layers, and to pass under or over an obstacle.").default("true"),
         ArgDef::new("pairs", ArgKind::Bool, "Experimental. Route the two nets of a differential pair (names ending in +/-, P/N or _P/_N) together with KiCad's differential pair router, through generated waypoints and vias. A pair leg that cannot be placed costs seconds of search before its nets fall back to single routes.").default("false"),
         ArgDef::new("explain", ArgKind::Bool, "For each connection that failed, add the stage that gave up, the work spent, and whether the pad can be left on any layer and a via placed near either end.").default("false"),
         ArgDef::new("shove", ArgKind::Bool, "Retry the connections that still fail in shove mode.").default("true"),
@@ -108,7 +109,7 @@ pub(super) struct Connection {
 struct Variant {
     layer: PcbLayerId,
     via_to: Option<PcbLayerId>,
-    via_at_start: bool,
+    via_toggled: bool,
     via_at: Option<V2>,
 }
 
@@ -143,18 +144,18 @@ pub(super) fn layers_of(board: &Board, item: ItemRef) -> Vec<PcbLayerId> {
 fn variants(board: &Board, connection: &Connection, vias: bool) -> Vec<Variant> {
     let source = layers_of(board, connection.source);
     let target = layers_of(board, connection.target);
-    let mut found: Vec<Variant> = source.iter().filter(|layer| target.contains(layer)).map(|&layer| Variant { layer, via_to: None, via_at_start: false, via_at: None }).collect();
+    let mut found: Vec<Variant> = source.iter().filter(|layer| target.contains(layer)).map(|&layer| Variant { layer, via_to: None, via_toggled: false, via_at: None }).collect();
     if vias {
         for &layer in &source {
             for &other in target.iter().filter(|&&other| other != layer) {
-                found.push(Variant { layer, via_to: Some(other), via_at_start: true, via_at: None });
+                found.push(Variant { layer, via_to: Some(other), via_toggled: true, via_at: None });
             }
         }
         if let Some(point) = waypoint(connection) {
             let copper = board.enabled_layers.cu_stack();
             for &layer in &source {
                 for &other in copper.iter().filter(|&&other| other != layer) {
-                    found.push(Variant { layer, via_to: Some(other), via_at_start: true, via_at: Some(point) });
+                    found.push(Variant { layer, via_to: Some(other), via_toggled: true, via_at: Some(point) });
                 }
             }
         }
@@ -194,7 +195,7 @@ fn via_sites(tool: &mut RouterTool, connection: &Connection, layers: (PcbLayerId
                 break;
             }
         }
-        found.extend(taken.into_iter().map(|at| Variant { layer: layers.0, via_to: Some(layers.1), via_at_start: false, via_at: Some(at) }));
+        found.extend(taken.into_iter().map(|at| Variant { layer: layers.0, via_to: Some(layers.1), via_toggled: false, via_at: Some(at) }));
     }
     found
 }
@@ -213,7 +214,7 @@ fn start_variant(tool: &mut RouterTool, connection: &Connection, variant: &Varia
     tool.set_active_layer(variant.layer);
     if let Some(other) = variant.via_to {
         tool.set_layer_pair(LayerPair::new(variant.layer, other));
-        if variant.via_at_start {
+        if variant.via_toggled {
             tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: None }).map_err(|failure| failure.reason)?;
         }
     }

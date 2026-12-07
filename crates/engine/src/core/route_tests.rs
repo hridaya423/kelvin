@@ -1204,12 +1204,12 @@ fn the_autorouter_changes_layers_with_a_via_when_the_ends_share_no_layer() {
 }
 
 #[test]
-fn the_autorouter_places_the_via_near_the_far_end_when_no_via_fits_at_the_start() {
-    let no_vias = "(zone (net 0) (net_name \"\") (layers \"F.Cu\" \"B.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000002\") (name \"V\") (hatch edge 0.5) (connect_pads (clearance 0)) (min_thickness 0.25) (keepout (tracks allowed) (vias not_allowed) (pads allowed) (copperpour allowed) (footprints allowed)) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 5 5) (xy 18 5) (xy 18 18) (xy 5 18))))";
+fn the_autorouter_places_the_via_along_the_route_when_no_via_fits_at_its_far_end() {
+    let no_vias = "(zone (net 0) (net_name \"\") (layers \"F.Cu\" \"B.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000002\") (name \"V\") (hatch edge 0.5) (connect_pads (clearance 0)) (min_thickness 0.25) (keepout (tracks allowed) (vias not_allowed) (pads allowed) (copperpour allowed) (footprints allowed)) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 25 15) (xy 35 15) (xy 35 25) (xy 25 25))))";
     let mut engine = board("route-autorouter-site", &format!("{} {} {no_vias}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), SMD_BACK)));
     let applied = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
     assert_eq!(applied.output[0]["routed"], 1, "{}", applied.output[0]);
-    assert!(engine.design().pcb().tracks.iter().any(|track| matches!(track, BoardTrack::Via(via) if via.pos.x > 18_000_000)));
+    assert!(engine.design().pcb().tracks.iter().any(|track| matches!(track, BoardTrack::Via(via) if via.pos.x < 25_000_000)));
 }
 
 #[test]

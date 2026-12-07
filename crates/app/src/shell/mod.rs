@@ -1539,6 +1539,7 @@ impl State {
             return;
         }
         let zoom = self.canvases[SHEET].points_per_nm;
+        sheets.pixels_per_point = self.canvases[SHEET].pixels_per_point;
         let prepared = self.returned.as_mut().and_then(|returned| returned.sheet.as_mut()).filter(|sheet| sheet.zoom == zoom).and_then(|sheet| sheet.scene.take());
         self.canvases[SHEET].scene = match prepared {
             Some(scene) => scene,
@@ -1548,22 +1549,23 @@ impl State {
     }
 
     pub fn go_to_sheet(&mut self, index: usize) {
-        if self.sheets.as_mut().is_some_and(|s| s.go(index)) {
-            self.show_sheet();
-        }
+        self.navigate(|sheets| sheets.go(index));
     }
 
     fn show_sheet(&mut self) {
         hierarchy::reveal_current(self);
         self.arrive_at_sheet();
-        self.fit(self.ui.view, false);
         self.doc.selection = None;
         let ids = std::mem::take(&mut self.selected);
         self.set_selection(ids);
     }
 
     fn navigate(&mut self, step: impl FnOnce(&mut Sheets) -> bool) {
+        let left = self.sheet_view();
         if self.sheets.as_mut().is_some_and(step) {
+            if let (Some((file, view)), Some(sheets)) = (left, self.sheets.as_mut()) {
+                sheets.views.insert(file, view);
+            }
             self.show_sheet();
         }
     }
@@ -2878,6 +2880,8 @@ fn fresh_sheets(old: &mut Sheets, schematic: &kelvin_engine::sch::hierarchy::Sch
     fresh.markers = std::mem::take(&mut old.markers);
     fresh.status_text = old.status_text.take();
     fresh.bus_members = old.bus_members;
+    fresh.views = std::mem::take(&mut old.views);
+    fresh.pixels_per_point = old.pixels_per_point;
     fresh.highlight(schematic, std::mem::take(&mut old.highlighted));
     fresh.set_operating_points(schematic, std::mem::take(&mut old.op_values));
     fresh

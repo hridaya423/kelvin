@@ -119,3 +119,48 @@ fn a_revisited_sheet_is_the_sheet_that_a_build_gives_and_an_edit_or_a_rebuild_fo
         assert_ne!(before.1, after.1, "{project}: the delete changed the sheet");
     }
 }
+
+#[test]
+fn a_sheet_comes_back_at_the_view_it_was_left_with_and_a_new_one_is_fitted() {
+    let mut rt = layout_tests::runtime(1440.0, 900.0);
+    rt.update(|s: &mut State, _| {
+        s.install(open::open(Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")), s.look(), None).unwrap());
+        s.manager.shown = false;
+        s.set_view(View::Schematic);
+        s.canvases[SHEET].set_viewport([1000.0, 700.0]);
+        s.fit(View::Schematic, false);
+    });
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
+    let view = |s: &State| (s.canvases[SHEET].center, s.canvases[SHEET].points_per_nm);
+    let root = view(&rt.state);
+    let moved_root = ([root.0[0] + 1000.0, root.0[1] - 500.0], root.1 * 3.0);
+    rt.state.canvases[SHEET].jump_to(moved_root);
+    rt.state.go_to_sheet(1);
+    let child = view(&rt.state);
+    rt.state.fit(View::Schematic, false);
+    assert_eq!(view(&rt.state), child, "the first visit of a sheet fits its page");
+    let moved_child = ([child.0[0] - 2000.0, child.0[1]], child.1 * 0.5);
+    rt.state.canvases[SHEET].jump_to(moved_child);
+    rt.state.go_to_sheet(0);
+    assert_eq!(view(&rt.state), moved_root);
+    rt.state.go_to_sheet(1);
+    assert_eq!(view(&rt.state), moved_child);
+}
+
+#[test]
+fn the_painter_gets_the_schematic_units_of_one_device_pixel() {
+    let mut s = State::blank();
+    s.install(open::open(Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")), s.look(), None).unwrap());
+    let colors = s.look().sheet_colors;
+    let sheets = s.sheets.as_mut().unwrap();
+    let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+    sheets.zoom = 0.25;
+    sheets.pixels_per_point = 2.0;
+    let context = kelvin_render::sch::SheetContext::new(schematic, 0, &sheets.settings.text_vars);
+    assert_eq!(sheets.colored_settings(&context, colors, &s.ui.eeschema).world_per_pixel, 2.0);
+    assert!(!sheets.zoom_dependent(schematic));
+    sheets.highlight(schematic, "GND".to_owned());
+    assert!(sheets.zoom_dependent(schematic), "the shadows of a highlighted net follow the zoom");
+}

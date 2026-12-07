@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::settings::color4d::Color4d;
@@ -17,7 +18,7 @@ const KEPT_PRIMITIVES: usize = 200_000;
 struct VisitKey {
     sheet: usize,
     revision: u64,
-    zoom: f64,
+    painted_for: f64,
     colors: Vec<(i32, Color4d)>,
     cfg: EeschemaSettings,
 }
@@ -74,7 +75,7 @@ impl Sheets {
         self.visits.kept.drain(..first);
     }
 
-    fn revisit(&mut self, key: &VisitKey) -> Option<Scene> {
+    fn revisit(&mut self, key: &VisitKey, zoom: f64) -> Option<Scene> {
         let at = self.visits.kept.iter().position(|visit| visit.key == *key)?;
         let visit = self.visits.kept.remove(at);
         let (scene, layers) = visit.layers.reissue(&visit.scene);
@@ -85,7 +86,7 @@ impl Sheets {
         self.backgrounds = visit.backgrounds.clone();
         self.page_size = visit.page_size;
         self.groups = visit.groups.clone();
-        self.zoom = visit.key.zoom;
+        self.zoom = zoom;
         self.visits.kept.push(visit);
         #[cfg(test)]
         {
@@ -96,31 +97,45 @@ impl Sheets {
 }
 
 impl State {
+    pub(in super::super) fn sheet_view(&self) -> Option<(PathBuf, ([f64; 2], f64))> {
+        let canvas = &self.canvases[SHEET];
+        let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
+        let screen = schematic.hierarchy.get(self.sheets.as_ref()?.current)?.screen;
+        (canvas.viewport()[0] > 0.0).then(|| (schematic.screens[screen].file.clone(), (canvas.center, canvas.points_per_nm)))
+    }
+
     pub(in super::super) fn arrive_at_sheet(&mut self) {
-        if self.ghost() {
-            return;
-        }
         let insets = self.panel_insets(View::Schematic);
+        let ghost = self.ghost();
         let colors = sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref());
         let (Some(engine), Some(sheets)) = (&self.engine, self.sheets.as_mut()) else { return };
         let Some(schematic) = &engine.design().schematic else { return };
         let page = SheetContext::new(schematic, sheets.current, &sheets.settings.text_vars).page_size();
         let canvas = &self.canvases[SHEET];
-        let zoom = match self.ui.view == View::Schematic && canvas.viewport()[0] > 0.0 {
-            true => canvas.framing(V2::ZERO, page, insets).1,
-            false => canvas.points_per_nm,
-        };
-        let key = VisitKey { sheet: sheets.current, revision: engine.revision(), zoom, colors, cfg: (*self.ui.eeschema).clone() };
-        let scene = match sheets.revisit(&key) {
-            Some(scene) => scene,
-            None => {
-                let scene = sheet_scene(sheets, engine.design(), engine.project.as_ref(), zoom, key.colors.clone(), &self.ui.eeschema);
-                sheets.keep_visit(key, &scene);
-                scene
-            }
-        };
-        self.canvases[SHEET].scene = scene;
-        self.emphasize();
+        let seen = sheets.views.get(&schematic.screens[schematic.hierarchy[sheets.current].screen].file).copied();
+        let view = seen.or_else(|| (canvas.viewport()[0] > 0.0).then(|| canvas.framing(V2::ZERO, page, insets)));
+        if !ghost {
+            let zoom = view.map_or(canvas.points_per_nm, |(_, zoom)| zoom);
+            sheets.pixels_per_point = canvas.pixels_per_point;
+            let painted_for = if sheets.zoom_dependent(schematic) { zoom * canvas.pixels_per_point } else { 0.0 };
+            let key = VisitKey { sheet: sheets.current, revision: engine.revision(), painted_for, colors, cfg: (*self.ui.eeschema).clone() };
+            let scene = match sheets.revisit(&key, zoom) {
+                Some(scene) => scene,
+                None => {
+                    let scene = sheet_scene(sheets, engine.design(), engine.project.as_ref(), zoom, key.colors.clone(), &self.ui.eeschema);
+                    sheets.keep_visit(key, &scene);
+                    scene
+                }
+            };
+            self.canvases[SHEET].scene = scene;
+        }
+        match view {
+            Some(view) => self.canvases[SHEET].jump_to(view),
+            None => self.canvases[SHEET].fit(V2::ZERO, page, insets),
+        }
+        if !ghost {
+            self.emphasize();
+        }
     }
 }
 

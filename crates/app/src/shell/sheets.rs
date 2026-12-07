@@ -23,6 +23,10 @@ use kelvin_render::sch::{
 };
 use kelvin_render::{Emphasis, Handle, Scene};
 
+mod visited;
+
+use visited::Visits;
+
 use super::groups::Groups;
 use super::{State, View};
 use super::keymap::Action;
@@ -40,6 +44,7 @@ pub struct SheetEntry {
     pub path: String,
 }
 
+#[derive(Clone)]
 pub struct SubItem {
     pub id: Kiid,
     pub kind: &'static str,
@@ -93,6 +98,7 @@ pub struct Sheets {
     pub zoom_seen: f64,
     pub zoom_moved_at: f64,
     hover_dangling: std::sync::Mutex<Option<(u64, usize, std::sync::Arc<Dangling>)>>,
+    visits: Visits,
 }
 
 impl Sheets {
@@ -145,6 +151,7 @@ impl Sheets {
             zoom_seen: 0.0,
             zoom_moved_at: 0.0,
             hover_dangling: std::sync::Mutex::default(),
+            visits: Visits::default(),
         }
     }
 
@@ -213,6 +220,7 @@ impl Sheets {
             zoom_seen: 0.0,
             zoom_moved_at: 0.0,
             hover_dangling: std::sync::Mutex::default(),
+            visits: Visits::default(),
         }
     }
 

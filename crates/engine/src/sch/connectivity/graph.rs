@@ -10,7 +10,7 @@ use crate::sch::label::LabelKind;
 use crate::sch::screen::SchItem;
 use crate::sch::std_sort;
 
-use super::connection::{ConnId, ConnectionType, Connections, DriverKind};
+use super::connection::{ConnId, ConnectionType, Connections, DriverKind, NO_NET};
 use super::design::Design;
 use super::grid::SegmentGrid;
 use super::items::{GraphItem, ItemId, ItemTable, ItemType, default_net_name, is_point_on_segment, symbol_pins, test_segment_hit};
@@ -93,7 +93,7 @@ pub struct ConnectionGraph<'a> {
     pub subgraphs: Vec<Subgraph>,
     pub driver_subgraphs: Vec<SgId>,
     item_conns: Vec<Vec<(usize, ConnId)>>,
-    connected: HashMap<(ItemId, usize), Vec<ItemId>>,
+    connected: Vec<Vec<(usize, Vec<ItemId>)>>,
     candidate: Vec<bool>,
     m_items: Vec<ItemId>,
     pub(super) sheet_to_subgraphs: HashMap<usize, Vec<SgId>>,
@@ -144,11 +144,11 @@ impl<'a> ConnectionGraph<'a> {
         let mut graph = ConnectionGraph {
             design,
             table,
-            conns: Connections { list: Vec::new(), sheet_paths, aliases, scratch: String::new() },
+            conns: Connections { list: Vec::new(), sheet_paths, aliases, scratch: String::new(), no_net: NO_NET.into() },
             subgraphs: Vec::new(),
             driver_subgraphs: Vec::new(),
             item_conns: vec![Vec::new(); item_count],
-            connected: HashMap::new(),
+            connected: vec![Vec::new(); item_count],
             candidate: vec![false; item_count],
             m_items: Vec::new(),
             sheet_to_subgraphs: HashMap::new(),
@@ -255,20 +255,26 @@ impl<'a> ConnectionGraph<'a> {
     }
 
     fn clear_connected_items(&mut self, item: ItemId, sheet: usize) {
-        if let Some(list) = self.connected.get_mut(&(item, sheet)) {
+        if let Some((_, list)) = self.connected[item].iter_mut().find(|(at, _)| *at == sheet) {
             list.clear();
         }
     }
 
     fn add_connection_to(&mut self, item: ItemId, sheet: usize, other: ItemId) {
-        let list = self.connected.entry((item, sheet)).or_default();
+        let sheets = &mut self.connected[item];
+        let at = sheets.iter().position(|(at, _)| *at == sheet).unwrap_or_else(|| {
+            sheets.reserve_exact(1);
+            sheets.push((sheet, Vec::new()));
+            sheets.len() - 1
+        });
+        let list = &mut sheets[at].1;
         if let Err(at) = list.binary_search(&other) {
             list.insert(at, other);
         }
     }
 
     pub fn connected_items(&self, item: ItemId, sheet: usize) -> Vec<ItemId> {
-        self.connected.get(&(item, sheet)).cloned().unwrap_or_default()
+        self.connected[item].iter().find(|(at, _)| *at == sheet).map(|(_, list)| list.clone()).unwrap_or_default()
     }
 
     fn lines_near(&self, screen: usize, point: V2) -> impl Iterator<Item = ItemId> + '_ {

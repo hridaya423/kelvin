@@ -1528,6 +1528,9 @@ impl State {
     }
 
     pub(crate) fn rebuild_sheet(&mut self) {
+        if let Some(sheets) = self.sheets.as_mut() {
+            sheets.forget_visits();
+        }
         if self.ghost() {
             return;
         }
@@ -1552,7 +1555,7 @@ impl State {
 
     fn show_sheet(&mut self) {
         hierarchy::reveal_current(self);
-        self.rebuild_sheet();
+        self.arrive_at_sheet();
         self.fit(self.ui.view, false);
         self.doc.selection = None;
         let ids = std::mem::take(&mut self.selected);

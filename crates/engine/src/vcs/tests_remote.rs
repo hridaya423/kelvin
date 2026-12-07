@@ -45,20 +45,21 @@ fn private_keys_are_encrypted_as_the_qa_vectors_of_kicad_say() {
 
 #[test]
 fn connection_types_and_remote_addresses_follow_kicad() {
-    assert_eq!(conn_type("https://example.com/a/b"), ConnType::Https);
-    assert_eq!(conn_type("http://example.com/a/b"), ConnType::Https);
-    assert_eq!(conn_type("ssh://git@example.com/a/b"), ConnType::Ssh);
-    assert_eq!(conn_type("git@example.com:a/b"), ConnType::Ssh);
-    assert_eq!(conn_type("example.com:a/b.git"), ConnType::Ssh);
-    assert_eq!(conn_type("D:/remotes/board"), ConnType::Local);
     for (address, kind) in [
+        ("https://example.com/a/b", ConnType::Https),
+        ("http://example.com/a/b", ConnType::Https),
+        (" https://example.com/a/b ", ConnType::Https),
+        ("ssh://git@example.com/a/b", ConnType::Ssh),
+        ("git+ssh://example.com/a/b", ConnType::Ssh),
+        ("git@example.com:a/b", ConnType::Ssh),
+        ("example.com:a/b.git", ConnType::Ssh),
+        ("ada@example.com:a/b", ConnType::Ssh),
+        ("D:/remotes/board", ConnType::Ssh),
+        ("git+https://example.com/a/b", ConnType::Local),
+        ("file:///home/ada/remote.git", ConnType::Local),
         ("/home/ada/remote.git", ConnType::Local),
         ("../remote.git", ConnType::Local),
-        ("D:/remotes/board", ConnType::Ssh),
-        ("git@example.com:a/b.git", ConnType::Ssh),
-        ("example.com:a/b.git", ConnType::Ssh),
-        ("ssh://example.com/a/b", ConnType::Ssh),
-        ("https://example.com/a/b.git", ConnType::Https),
+        ("example.com/a/b.git", ConnType::Local),
     ] {
         assert_eq!(address_conn_type(address), kind, "{address}");
     }

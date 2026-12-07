@@ -101,24 +101,15 @@ impl ConnType {
     }
 }
 
-pub fn conn_type(remote: &str) -> ConnType {
-    if remote.starts_with("https://") || remote.starts_with("http://") {
-        ConnType::Https
-    } else if remote.starts_with("ssh://") || remote.starts_with("git@") || remote.starts_with("git+ssh://") || remote.ends_with(".git") {
-        ConnType::Ssh
-    } else {
-        ConnType::Local
-    }
-}
-
 pub fn address_conn_type(address: &str) -> ConnType {
+    let address = address.trim();
     let scp_like = address.find(':').is_some_and(|colon| address.find('/').is_none_or(|slash| colon < slash));
-    if address.contains("https://") || address.contains("http://") {
-        ConnType::Https
-    } else if address.contains("ssh://") || address.contains("git@") || scp_like {
-        ConnType::Ssh
-    } else {
-        ConnType::Local
+    match address.split_once("://").map(|(scheme, _)| scheme) {
+        Some("https" | "http") => ConnType::Https,
+        Some("ssh" | "git+ssh") => ConnType::Ssh,
+        Some(_) => ConnType::Local,
+        None if address.starts_with("git@") || scp_like => ConnType::Ssh,
+        None => ConnType::Local,
     }
 }
 

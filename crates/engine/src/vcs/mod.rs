@@ -48,7 +48,7 @@ pub use pcb_merge::{PcbDifferences, PcbMerge, PcbMergeError, compare_boards, mer
 pub use preferences::{GitPreferences, UPDATE_INTERVAL_MAX, default_git_author, default_ssh_key, git_preferences, repositories, repository_problem, repository_ssh_key, save_repositories, set_git_preferences, set_repository_login, Repository};
 pub use secrets::{address_without_user, delete_secret, get_secret, remote_user, store_secret, stored_password};
 pub use ssh::{KEY_PASSWORD_ACCOUNT, forget_key_password, has_key_password, ssh_command, store_key_password};
-pub use remote::{ConnType, PullOutcome, PullResult, PushResult, address_conn_type, clone_repository, conn_type, is_private_key_encrypted, remote_url, repository_name};
+pub use remote::{ConnType, PullOutcome, PullResult, PushResult, address_conn_type, clone_repository, is_private_key_encrypted, remote_url, repository_name};
 pub use status::{FileStatus, GitStatus, convert_status, flags, update_remote_status};
 
 #[derive(Debug)]

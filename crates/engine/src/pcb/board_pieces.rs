@@ -108,10 +108,25 @@ fn map_pieces<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync + Sen
     }
 }
 
+fn find_newline(hay: &[u8], from: usize) -> Option<usize> {
+    const LOW: u64 = 0x0101_0101_0101_0101;
+    const HIGH: u64 = 0x8080_8080_8080_8080;
+    let mut at = from;
+    while at + 8 <= hay.len() {
+        let word = u64::from_le_bytes(hay[at..at + 8].try_into().expect("eight bytes"));
+        let x = word ^ (LOW * u64::from(b'\n'));
+        let zero = x.wrapping_sub(LOW) & !x & HIGH;
+        if zero != 0 {
+            return Some(at + (zero.trailing_zeros() / 8) as usize);
+        }
+        at += 8;
+    }
+    hay[at..].iter().position(|byte| *byte == b'\n').map(|n| at + n)
+}
+
 fn find_line(hay: &[u8], pattern: &[u8]) -> Option<usize> {
     let mut at = 0;
-    while let Some(n) = hay[at..].iter().position(|byte| *byte == b'\n') {
-        let found = at + n;
+    while let Some(found) = find_newline(hay, at) {
         if hay[found..].starts_with(pattern) {
             return Some(found);
         }
@@ -158,7 +173,7 @@ fn remap_nets(board: &mut Board, known: usize, codes: &[i32]) {
 }
 
 impl<'a> Parser<'a> {
-    pub(super) fn parse_pieces(&mut self, before: &Lexer<'a>, open: usize, open_line: usize, piece_bytes: usize) -> Option<Resume<'a>> {
+    pub(super) fn parse_pieces(&mut self, before: &Lexer<'a>, at_open: &Lexer<'a>, open: usize, piece_bytes: usize) -> Option<Resume<'a>> {
         let src = before.source();
         let line_start = src[..open].iter().rposition(|byte| *byte == b'\n').map_or(0, |n| n + 1);
         let indent = &src[line_start..open];
@@ -171,24 +186,20 @@ impl<'a> Parser<'a> {
             return None;
         }
         let pattern: Vec<u8> = [b"\n".as_slice(), indent, b"("].concat();
+        let probes: Vec<usize> = (1..count).map(|k| open + rest * k / count).collect();
+        let found = map_pieces(&probes, |&from| find_line(&src[from..], &pattern).map(|found| from + found + pattern.len() - 1));
         let mut starts = vec![open];
-        for k in 1..count {
-            let from = open + rest * k / count;
+        for (&from, found) in probes.iter().zip(found) {
             if from <= *starts.last().expect("the first piece starts at the open parenthesis") {
                 continue;
             }
-            let Some(found) = find_line(&src[from..], &pattern) else { break };
-            starts.push(from + found + pattern.len() - 1);
+            let Some(start) = found else { break };
+            starts.push(start);
         }
         if starts.len() < 2 {
             return None;
         }
-        let spans: Vec<(usize, usize)> = starts.windows(2).map(|pair| (pair[0], pair[1])).collect();
-        let newlines = map_pieces(&spans, |&(from, to)| src[from..to].iter().filter(|byte| **byte == b'\n').count());
-        let mut lines = vec![open_line];
-        for count in newlines {
-            lines.push(lines.last().expect("the first line is known") + count);
-        }
+        let open_line = at_open.line();
         let seed = self.piece_seed();
         let known = seed.nets.len();
         let jobs: Vec<usize> = (0..starts.len()).collect();
@@ -196,7 +207,7 @@ impl<'a> Parser<'a> {
         let pieces = map_pieces(&jobs, |&k| {
             let mut lexer = before.clone();
             if k > 0 {
-                lexer.resume_after_right(starts[k], lines[k], starts[k] - indent.len());
+                lexer.resume_after_right(starts[k], open_line, (open, starts[k]), starts[k] - indent.len());
             }
             template.parse_piece(lexer, starts.get(k + 1).copied(), seed.clone())
         });
@@ -455,6 +466,74 @@ mod tests {
             let broken = format!("{}(xq {}", &text[..middle], &text[middle + 4..]);
             assert_same(&broken, &format!("{} with a broken token", path.display()));
         }
+    }
+
+    #[test]
+    fn a_broken_board_reports_the_line_and_offset_of_the_serial_parse_in_any_piece_size() {
+        for path in corpus_boards().iter().filter(|path| std::fs::metadata(path).is_ok_and(|meta| meta.len() > 200_000)).take(6) {
+            let text = read(path);
+            for tenth in 1..10 {
+                let from = text.len() * tenth / 10;
+                let Some(found) = text[from..].find("(xy ") else { continue };
+                let at = from + found;
+                let breakages = [
+                    format!("{}(xq {}", &text[..at], &text[at + 4..]),
+                    format!("{}\"{}", &text[..at], &text[at..]),
+                    format!("{}){}", &text[..at], &text[at..]),
+                    format!("{}{}", &text[..at], &text[at + 1..]),
+                    format!("{}\n\n(zz\n{}", &text[..at], &text[at..]),
+                ];
+                for (kind, broken) in breakages.iter().enumerate() {
+                    let serial = parse_board_from(broken, Board::default(), 0).map(|board| digest(&board));
+                    for piece_bytes in [PIECE_BYTES, 4096] {
+                        let pieces = parse_board_from(broken, Board::default(), piece_bytes).map(|board| digest(&board));
+                        match (&serial, &pieces) {
+                            (Err(serial), Err(pieces)) => assert_eq!(serial, pieces, "{} breakage {kind} at {at}, pieces of {piece_bytes}", path.display()),
+                            (Ok(_), Ok(_)) => {}
+                            _ => panic!("{} breakage {kind} at {at}: one parse failed and the other did not", path.display()),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn slow_nm(text: &str) -> Option<i32> {
+        let limit = f64::from(i32::MAX - 10);
+        super::super::lexer::from_chars(text).map(|value| super::super::units::ki_round((value * super::super::units::IU_PER_MM).clamp(-limit, limit)))
+    }
+
+    #[test]
+    fn the_fast_number_parser_equals_the_double_parser_on_every_corpus_number_and_on_edge_cases() {
+        use super::super::lexer::parse_nm_fast;
+        let (mut numbers, mut fast) = (0usize, 0usize);
+        let mut check = |token: &str| {
+            numbers += 1;
+            if let Some(units) = parse_nm_fast(token.as_bytes()) {
+                fast += 1;
+                assert_eq!(Some(units), slow_nm(token), "{token}");
+            }
+        };
+        for path in corpus_boards() {
+            for token in read(&path).split(|c: char| c.is_ascii_whitespace() || matches!(c, '(' | ')' | '"')).filter(|token| token.bytes().next().is_some_and(|b| b.is_ascii_digit() || matches!(b, b'-' | b'.' | b'+'))) {
+                check(token);
+            }
+        }
+        for token in ["0", "-0", "0.0", "-0.0", "0.29", "-0.000001", "199.999999", "2146.999999", "2147", "2147.0", "-2146.999999", "0.1234565", "0.0000001", "1e-3", "1E3", "nan", "inf", "-inf", "+1", "1.", ".5", "-.5", "00001", "0001.5", "9999", "-9999.999999", "1.5e3", "--1", "1.2.3", "", "-", "."] {
+            check(token);
+        }
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        for _ in 0..2_000_000 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let whole = (state % 2200) as i32 * if state >> 60 & 1 == 1 { -1 } else { 1 };
+            let places = (state >> 20) as usize % 8;
+            let fraction = state >> 30;
+            let digits = format!("{fraction:020}");
+            check(&if places == 0 { format!("{whole}") } else { format!("{whole}.{}", &digits[20 - places..]) });
+        }
+        assert!(fast * 10 > numbers * 7, "the fast parser took {fast} of {numbers}");
     }
 
     #[test]

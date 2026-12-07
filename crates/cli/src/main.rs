@@ -7,7 +7,13 @@ mod session;
 
 use std::io::Write;
 
+#[cfg(feature = "mem-probe")]
+#[global_allocator]
+static ALLOCATOR: kelvin_engine::kprobe::Counting = kelvin_engine::kprobe::Counting;
+
 fn main() {
+    #[cfg(feature = "mem-probe")]
+    kelvin_engine::kprobe::start();
     let argv: Vec<String> = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect();
     if argv.get(1).is_some_and(|command| command == "mcp") {
         let words = &argv[2..];

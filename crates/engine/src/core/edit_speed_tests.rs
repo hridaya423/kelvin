@@ -171,6 +171,63 @@ fn the_courtyard_shades_of_a_drag_on_jetson_equal_those_of_a_fresh_cache() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+#[ignore = "times the first drag position on the jetson board after a warm-up, which takes minutes"]
+fn the_first_drag_position_after_a_warm_up_costs_what_the_later_ones_cost() {
+    let (engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "courtyard-warm");
+    let pcb = engine.design().pcb();
+    let moving = [pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid];
+    let warm = Instant::now();
+    engine.warm_courtyards();
+    while !engine.courtyard_cache.0.lock().unwrap().as_ref().is_some_and(|cached| cached.revision == engine.revision()) {
+        assert!(warm.elapsed().as_secs() < 120, "the session is built");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    eprintln!("kwarm built in the background in {:.1} ms", warm.elapsed().as_secs_f64() * 1000.0);
+    for step in 0..6 {
+        let start = Instant::now();
+        engine.courtyard_conflicts(&moving, V2::new(step * 250_000, (step % 7) * -180_000), true).unwrap();
+        eprintln!("kdrag-warm {:.3}", start.elapsed().as_secs_f64() * 1000.0);
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "times the courtyard facts on the jetson board"]
+fn the_courtyard_facts_of_jetson_cost_a_build_once_and_a_pointer_diff_after_an_edit() {
+    let (mut engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "facts");
+    let footprint = engine.design().pcb().footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
+    let track = engine.design().pcb().tracks[0].uuid().to_string();
+    let timed = |engine: &Engine, what: &str| {
+        let start = Instant::now();
+        let facts = engine.courtyard_facts();
+        eprintln!("kfacts {what}: {:.3} ms, {} of {} rebuilt", start.elapsed().as_secs_f64() * 1000.0, facts.rebuilt, facts.courtyards().len());
+    };
+    timed(&engine, "build");
+    engine.apply_batch(&[call("item.move", json!({ "ids": [footprint], "dx": 1_000_000, "dy": 0 }))]).unwrap();
+    timed(&engine, "after a footprint move");
+    engine.apply_batch(&[call("item.move", json!({ "ids": [track], "dx": 200_000, "dy": 0 }))]).unwrap();
+    timed(&engine, "after a track move");
+    engine.undo().unwrap();
+    timed(&engine, "after undo of the track move");
+    engine.undo().unwrap();
+    timed(&engine, "after undo of the footprint move");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "times the rebuild of the item table on the jetson board"]
+fn the_rebuild_of_the_item_table_after_an_appended_track_on_jetson() {
+    let (engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "items");
+    let board = engine.design().pcb();
+    for round in 0..5 {
+        let start = Instant::now();
+        let table = super::board_item_map(board);
+        eprintln!("kitems rebuild {round}: {:.1} ms for {} keys", start.elapsed().as_secs_f64() * 1000.0, table.keys.len());
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn sequential_clusters(algo: &crate::pcb::connectivity::algo::ConnectivityAlgo, board: &crate::pcb::board::Board, within_any_net: bool, exclude_zones: bool, single_net: i32) -> Vec<(u64, Vec<usize>, i32, bool, bool)> {
     use crate::pcb::connectivity::items::CnCluster;
     use crate::pcb::item::PCB_ZONE_T;

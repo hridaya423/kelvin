@@ -192,6 +192,16 @@ pub fn project_layer_bits(engine: &Engine) -> u128 {
 }
 
 pub fn save_local(engine: &mut Engine, appearance: &Appearance, layers: &[LayerRow], active: i32) -> Result<Option<PathBuf>, String> {
+    let Some((path, text)) = local_text(engine, appearance, layers, active)? else { return Ok(None) };
+    kelvin_engine::atomic_file::write(&path, text.as_bytes()).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(Some(path))
+}
+
+pub fn local_text(engine: &mut Engine, appearance: &Appearance, layers: &[LayerRow], active: i32) -> Result<Option<(PathBuf, String)>, String> {
+    Ok(local_settings(engine, appearance, layers, active)?.map(|(path, local)| (path, local.write())))
+}
+
+pub fn local_settings(engine: &mut Engine, appearance: &Appearance, layers: &[LayerRow], active: i32) -> Result<Option<(PathBuf, LocalSettings)>, String> {
     let Some(project) = engine.project.as_mut() else { return Ok(None) };
     let existed = project.local_settings.is_some();
     let file_name = format!("{}.kicad_prl", project.name);
@@ -217,6 +227,5 @@ pub fn save_local(engine: &mut Engine, appearance: &Appearance, layers: &[LayerR
     }
     local.set_board(&saved);
     let path = project.path.with_extension("kicad_prl");
-    kelvin_engine::atomic_file::write(&path, local.write().as_bytes()).map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok(Some(path))
+    Ok(Some((path, local.clone())))
 }

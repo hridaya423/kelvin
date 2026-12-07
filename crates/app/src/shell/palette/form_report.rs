@@ -94,14 +94,14 @@ fn select_row(s: &mut State, at: usize) {
 fn details_panel(details: &Details, c: &Colors) -> El {
     let group = |group: &Group| {
         let rows = group.rows.iter().enumerate().map(|(at, [label, value, note])| {
-            let lines = col().gap(2.0).grow(1.0).min_w(0.0).child(text(value.clone()).font(ty::BODY).color(c.ink).wrap().w_full()).children((!note.is_empty()).then(|| text(note.clone()).font(ty::LABEL).color(c.ink_muted).wrap().w_full()));
+            let lines = col().gap(crate::theme::step::HALF).grow(1.0).min_w(0.0).child(text(value.clone()).font(ty::BODY).color(c.ink).wrap().w_full()).children((!note.is_empty()).then(|| text(note.clone()).font(ty::LABEL).color(c.ink_muted).wrap().w_full()));
             let line = row().gap(12.0).w_full().children((!label.is_empty()).then(|| text(label.clone()).font(ty::LABEL).color(c.ink_muted).w(DETAIL_LABEL_W))).child(lines);
             if !details.selectable {
                 return line;
             }
             let on = details.selected == Some(at);
             line.key(format!("details-row-{at}"))
-                .px(6.0)
+                .px(crate::theme::step::S1H)
                 .py(3.0)
                 .radius(radius::ROW)
                 .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
@@ -120,7 +120,7 @@ fn details_panel(details: &Details, c: &Colors) -> El {
         .px(12.0)
         .pt(12.0)
         .pb(12.0)
-        .gap(14.0)
+        .gap(crate::theme::step::S3H)
         .shrink()
         .min_h(0.0)
         .scroll(rune::ScrollSpec { stick_bottom: false })
@@ -138,7 +138,7 @@ fn table_panel(table: &Table, c: &Colors) -> El {
     };
     col()
         .key("details-table")
-        .gap(6.0)
+        .gap(crate::theme::step::S1H)
         .w_full()
         .child(cells(table.headers, true).pb(4.0).border_sides([0.0, 0.0, 0.5, 0.0], c.rule))
         .children(table.rows.iter().enumerate().map(|(at, row)| cells([&row[0], &row[1], &row[2], &row[3]], false).key(format!("details-table-row-{at}"))))
@@ -151,8 +151,8 @@ pub(super) fn report_panel(form: &Form, room: f32, c: &Colors) -> Option<El> {
     if let Some(log) = form.export.as_ref().and_then(|export| export.log.as_ref()) {
         let title = form.export.as_ref().and_then(|export| export.spec.job).map_or("Report", |job| job.report);
         let lines: Vec<El> = log.iter().map(|line| text(line.trim_end().to_owned()).font(ty::LABEL).color(c.ink).wrap().w_full()).collect();
-        let well = col().key("arg-messages").w_full().h(DIALOG_MESSAGES_H * 2.0).px(10.0).py(8.0).gap(4.0).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
-        return Some(col().px(12.0).py(10.0).gap(6.0).child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(well));
+        let well = col().key("arg-messages").w_full().h(DIALOG_MESSAGES_H * 2.0).px(crate::theme::step::S2H).py(8.0).gap(4.0).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
+        return Some(col().px(12.0).py(crate::theme::step::S2H).gap(crate::theme::step::S1H).child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(well));
     }
     let title = form.dialog.map(|d| d.report).filter(|title| !title.is_empty())?;
     let shown = shown_messages(form);
@@ -198,11 +198,11 @@ pub(super) fn report_panel(form: &Form, room: f32, c: &Colors) -> Option<El> {
             })
             .collect()
     };
-    let well = col().key("arg-messages").w_full().px(10.0).py(WELL_PAD).gap(WELL_GAP).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
+    let well = col().key("arg-messages").w_full().px(crate::theme::step::S2H).py(WELL_PAD).gap(WELL_GAP).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
     let well = well.h(well_height(shown_count, room));
     let summary = form.summary.as_ref().map(|line| text(line.clone()).key("report-summary").font(ty::LABEL_STRONG).color(c.ink).wrap().w_full());
-    let head = row().gap(6.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).children(form.pool.is_empty().then(|| row().gap(6.0).children(filters(form).iter().enumerate().map(|(index, (name, _))| filter_chip(form, index, name, c)))));
-    Some(col().px(12.0).pt(8.0).pb(10.0).gap(6.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(head).children(summary).child(well))
+    let head = row().gap(crate::theme::step::S1H).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).children(form.pool.is_empty().then(|| row().gap(crate::theme::step::S1H).children(filters(form).iter().enumerate().map(|(index, (name, _))| filter_chip(form, index, name, c)))));
+    Some(col().px(12.0).pt(8.0).pb(crate::theme::step::S2H).gap(crate::theme::step::S1H).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(head).children(summary).child(well))
 }
 
 pub(super) fn summary_line(command: &str, output: &serde_json::Value, dry_run: bool) -> Option<String> {
@@ -280,7 +280,7 @@ fn filter_chip(form: &Form, index: usize, name: &'static str, c: &Colors) -> El 
     let label = format!("{name} {count}");
     row().key(format!("report-filter-{index}"))
         .h(24.0)
-        .px(10.0)
+        .px(crate::theme::step::S2H)
         .items_center()
         .radius(radius::ROW)
         .fill(if on { c.accent_wash } else { Color::TRANSPARENT })

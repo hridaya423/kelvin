@@ -57,7 +57,7 @@ pub fn load_with_variant(file: &Path, variant_names: &[String]) -> Result<Loaded
 }
 
 pub fn export_file(file: &Path, format: SchNetlistFormat, variant_names: &[String]) -> Result<String, String> {
-    export_loaded(&load_with_variant(file, variant_names)?, format)
+    export_loaded(&crate::threads::DropLater::new(load_with_variant(file, variant_names)?), format)
 }
 
 pub fn with_variant_netlist<T>(
@@ -81,7 +81,7 @@ pub fn export_loaded(loaded: &LoadedSchematic, format: SchNetlistFormat) -> Resu
 }
 
 pub fn with_netlist<T>(file: &Path, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>) -> Result<T, String> {
-    let loaded = load_schematic(file).map_err(|error| error.to_string())?;
+    let loaded = crate::threads::DropLater::new(load_schematic(file).map_err(|error| error.to_string())?);
     with_loaded(&loaded, use_netlist)
 }
 
@@ -129,15 +129,20 @@ fn item_orders_of(trees: &[RTree<usize, i32, 3>], loaded: &LoadedSchematic) -> V
 
 impl<'a> Netlist<'a> {
     pub fn new(loaded: &'a LoadedSchematic, design: &'a Design<'a>) -> Netlist<'a> {
+        crate::trace::mark("netlist: start");
         let table = build_items(design, DEFAULT_WIRE_WIDTH, DEFAULT_BUS_WIDTH);
+        crate::trace::mark("netlist: build_items");
         let trees = load_trees(loaded);
+        crate::trace::mark("netlist: load_trees");
         let orders = item_orders_of(&trees, loaded);
         let graph = ConnectionGraph::recalculate(design, table, bus_aliases(loaded), orders);
+        crate::trace::mark("netlist: recalculate");
         let lib_table = LibraryTable::read(&loaded.project_dir.join("sym-lib-table"), LibraryTableType::Symbol).ok();
         let net_settings = loaded.project.as_ref().map(|p| p.net_settings()).unwrap_or_default();
         let rule_areas: Vec<Vec<RuleArea<'a>>> = loaded.schematic.screens.iter().map(|s| screen_rule_areas(&s.screen.items)).collect();
         let net_classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
         design.set_pin_nets(pin_nets(design, &graph, &net_classes));
+        crate::trace::mark("netlist: pin_nets");
         Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas, item_orders: Vec::new(), trees }
     }
 

@@ -520,7 +520,7 @@ pub fn toolbar_panel(s: &State) -> El {
     let split = (1..rows.len()).find(|&i| rows[i] == Row::Separator && height(&rows[..i], ROW_H) >= half).unwrap_or(rows.len());
     let (left, right) = rows.split_at(split);
     let right = right.strip_prefix(&[Row::Separator]).unwrap_or(right);
-    row().gap(6.0).items_start().child(sheet(s, "sym-actions-left".into(), left, None, 0, None)).child(sheet(s, "sym-actions-right".into(), right, None, 0, None))
+    row().gap(crate::theme::step::S1H).items_start().child(sheet(s, "sym-actions-left".into(), left, None, 0, None)).child(sheet(s, "sym-actions-right".into(), right, None, 0, None))
 }
 
 fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
@@ -1188,7 +1188,7 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, r
     let sheet_width = width(rows);
     let row_h = room.map_or(ROW_H, |room| row_h(rows, room));
     let items = rows.iter().enumerate().map(|(i, r)| match r {
-        Row::Separator => el().h(RULE_H).py(4.0).px(6.0).child(el().h(0.5).w_full().fill(c.rule)),
+        Row::Separator => el().h(RULE_H).py(4.0).px(crate::theme::step::S1H).child(el().h(0.5).w_full().fill(c.rule)),
         Row::Item { label, keys, pick: choice, disabled, checked } => {
             let off = disabled.is_some();
             let choice = choice.clone();

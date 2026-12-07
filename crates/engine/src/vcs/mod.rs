@@ -1,3 +1,4 @@
+mod baseline_copy;
 mod branch;
 pub mod diff;
 mod history;
@@ -33,6 +34,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+pub use baseline_copy::{Baseline, BaselineCopy};
 pub use branch::{BranchData, SwitchError};
 pub use history::{CommitDetails, DifferentFiles, format_commit_date, format_iso_combined};
 pub use history_config::{BackupLocation, HistoryConfig, autosave_root, local_history_dir, project_key_suffix};
@@ -46,7 +48,7 @@ pub use pcb_merge::{PcbDifferences, PcbMerge, PcbMergeError, compare_boards, mer
 pub use preferences::{GitPreferences, UPDATE_INTERVAL_MAX, default_git_author, default_ssh_key, git_preferences, repositories, repository_problem, repository_ssh_key, save_repositories, set_git_preferences, set_repository_login, Repository};
 pub use secrets::{address_without_user, delete_secret, get_secret, remote_user, store_secret, stored_password};
 pub use ssh::{KEY_PASSWORD_ACCOUNT, forget_key_password, has_key_password, ssh_command, store_key_password};
-pub use remote::{ConnType, PullOutcome, PullResult, PushResult, clone_repository, conn_type, is_private_key_encrypted, remote_url, repository_name};
+pub use remote::{ConnType, PullOutcome, PullResult, PushResult, address_conn_type, clone_repository, is_private_key_encrypted, remote_url, repository_name};
 pub use status::{FileStatus, GitStatus, convert_status, flags, update_remote_status};
 
 #[derive(Debug)]
@@ -89,6 +91,7 @@ impl Git {
     }
 
     pub(crate) fn command(&self, args: &[&str]) -> Command {
+        crate::frame_guard::touch("process", || format!("git {}", args.join(" ")));
         let mut command = Command::new("git");
         command.arg("-C").arg(&self.dir);
         if let Some(git_dir) = &self.git_dir {

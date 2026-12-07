@@ -335,16 +335,18 @@ impl BoardScene {
         bs.scene.faint_alpha = bs.settings.faint_text_alpha as f32;
         let items = board_items(board);
         kelvin_engine::trace::mark("scene: items listed");
-        let runs = bs.paint_runs(board, inputs, &items);
-        kelvin_engine::trace::mark(&format!(
-            "scene: painted ({} of {} shapes hidden at this scale; earcut: {} calls, {} points, {:.0} ms of thread time)",
-            crate::encode::PRIMS_HIDDEN.load(std::sync::atomic::Ordering::Relaxed),
-            crate::encode::PRIMS_ALL.load(std::sync::atomic::Ordering::Relaxed),
-            crate::encode::EARCUT_CALLS.load(std::sync::atomic::Ordering::Relaxed),
-            crate::encode::EARCUT_POINTS.load(std::sync::atomic::Ordering::Relaxed),
-            crate::encode::EARCUT_NS.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1e6
-        ));
-        bs.commit_all(&items, &runs);
+        let mut runs = bs.paint_runs(board, inputs, &items);
+        if kelvin_engine::trace::enabled() {
+            kelvin_engine::trace::mark(&format!(
+                "scene: painted ({} of {} shapes hidden at this scale; earcut: {} calls, {} points, {:.0} ms of thread time)",
+                crate::encode::PRIMS_HIDDEN.load(std::sync::atomic::Ordering::Relaxed),
+                crate::encode::PRIMS_ALL.load(std::sync::atomic::Ordering::Relaxed),
+                crate::encode::EARCUT_CALLS.load(std::sync::atomic::Ordering::Relaxed),
+                crate::encode::EARCUT_POINTS.load(std::sync::atomic::Ordering::Relaxed),
+                crate::encode::EARCUT_NS.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1e6
+            ));
+        }
+        bs.commit_all(&items, &mut runs);
         kelvin_engine::trace::mark("scene: committed");
         bs.restyle();
         kelvin_engine::trace::mark("scene: restyled");
@@ -609,12 +611,17 @@ impl BoardScene {
         }
     }
 
-    fn commit_all(&mut self, items: &[ItemId], runs: &[Painted]) {
+    fn commit_all(&mut self, items: &[ItemId], runs: &mut [Painted]) {
+        let prim_count: usize = runs.iter().map(|run| run.prims.len()).sum();
+        let run_items: Vec<Vec<(usize, u8, Option<(V2, V2)>)>> = runs.iter_mut().map(|run| std::mem::take(&mut run.items)).collect();
+        let run_reads: Vec<_> = runs.iter_mut().map(|run| std::mem::take(&mut run.reads)).collect();
+        let run_anys: Vec<_> = runs.iter_mut().map(|run| std::mem::take(&mut run.anys)).collect();
         let entries = || {
             let mut all: HashMap<Owner, Entry> = HashMap::with_capacity(items.len());
-            let mut owners: Vec<Owner> = Vec::with_capacity(runs.iter().map(|run| run.prims.len()).sum());
+            let mut owners: Vec<Owner> = Vec::with_capacity(prim_count);
             let mut next = 0u32;
-            for (((&item, &(count, deps, bounds)), &layers), &anys) in items.iter().zip(runs.iter().flat_map(|run| &run.items)).zip(runs.iter().flat_map(|run| &run.reads)).zip(runs.iter().flat_map(|run| &run.anys)) {
+            let reads = run_reads.iter().flatten().zip(run_anys.iter().flatten());
+            for ((&item, &(count, deps, bounds)), (&layers, &anys)) in items.iter().zip(run_items.iter().flatten()).zip(reads) {
                 let count = count as u32;
                 let handles = if count == 1 { Handles::One(Handle(next)) } else { Handles::Many((next..next + count).map(Handle).collect()) };
                 all.insert(Owner::of(item), Entry { handles, deps, layers, anys, bounds });
@@ -629,15 +636,17 @@ impl BoardScene {
         self.owners = Arc::new(owners);
     }
 
-    fn insert_runs(&mut self, runs: &[Painted]) {
-        let mut inserts: Vec<Insert> = Vec::with_capacity(runs.iter().map(|run| run.prims.len()).sum());
+    fn insert_runs(&mut self, runs: &mut [Painted]) {
+        let capacity: usize = runs.iter().map(|run| run.prims.len()).sum();
+        let mut inserts: Vec<Insert> = Vec::with_capacity(capacity);
         let mut last: Option<((i32, Paint), LayerId)> = None;
-        for run in runs {
+        let run_prims: Vec<Vec<PaintedPrim>> = runs.iter_mut().map(|run| std::mem::take(&mut run.prims)).collect();
+        for (run, prims) in runs.iter().zip(run_prims) {
             if let Some(b) = run.bounds {
                 self.bounds = Some(join_bounds(self.bounds, b));
             }
             let mut images = run.images.iter().peekable();
-            for (k, prim) in run.prims.iter().enumerate() {
+            for (k, prim) in prims.iter().enumerate() {
                 let tint = u32::from(prim.paint.net_color);
                 let key = (prim.layer, Paint { net_color: u16::from(tint != 0), ..prim.paint });
                 let layer = match last {

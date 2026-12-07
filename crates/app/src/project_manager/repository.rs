@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use kelvin_engine::core::vcs_call;
-use kelvin_engine::vcs::{ConnType, conn_type, has_key_password, is_private_key_encrypted, remote_user, repository_name};
+use kelvin_engine::vcs::{ConnType, address_conn_type, has_key_password, is_private_key_encrypted, remote_user, repository_name};
 use rune::{El, ScrollSpec, TextEdit, col, row, spacer, text, text_input};
 use rune_kit::SegmentedControl;
 use serde_json::{Value, json};
@@ -60,7 +60,7 @@ impl Default for Form {
 
 impl Form {
     pub fn connection(&self) -> usize {
-        self.kind.unwrap_or_else(|| match conn_type(self.url.text.trim()) {
+        self.kind.unwrap_or_else(|| match address_conn_type(self.url.text.trim()) {
             ConnType::Https => 0,
             ConnType::Ssh => 1,
             ConnType::Local => 2,

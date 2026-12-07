@@ -181,9 +181,9 @@ fn polygon(outline: &[V2], holes: &[Vec<V2>], id: u32, prims: &mut Vec<GpuPrim>,
     };
     let cut = || {
         let mut indices: Vec<u32> = Vec::new();
-        let started = std::time::Instant::now();
+        let started = kelvin_engine::trace::enabled().then(std::time::Instant::now);
         earcut::Earcut::new().earcut(points, &starts, &mut indices);
-        if kelvin_engine::trace::enabled() {
+        if let Some(started) = started {
             EARCUT_NS.fetch_add(started.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
             EARCUT_POINTS.fetch_add(flat.len() as u64, std::sync::atomic::Ordering::Relaxed);
             EARCUT_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

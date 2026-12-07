@@ -20,6 +20,10 @@ pub struct PolyContainmentIndex {
 }
 
 impl PolyContainmentIndex {
+    pub fn heap_bytes(&self) -> usize {
+        self.segments.capacity() * std::mem::size_of::<Edge>() + self.tree.heap_bytes()
+    }
+
     pub fn build(&mut self, poly_set: &ShapePolySet) {
         self.outline_count = poly_set.outline_count();
         for outline_idx in 0..self.outline_count {

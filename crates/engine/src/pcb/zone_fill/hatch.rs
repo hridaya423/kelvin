@@ -269,9 +269,7 @@ impl Filler<'_> {
         let inflated: Vec<ShapePolySet> = diff_net_sources
             .par_iter()
             .map(|&(other_fill, amount)| {
-                let mut inflated = other_fill.clone();
-                inflated.inflate(amount, CornerStrategy::RoundAllCorners, max_error, false);
-                inflated
+                super::memo::inflate_round(self.memo, other_fill, amount, max_error)
             })
             .collect();
         for poly in &inflated {
@@ -290,6 +288,16 @@ impl Filler<'_> {
             }
         }
 
+        let empty = ShapePolySet::new();
+        let apron_cache = self.state.same_net_apron.get(&key).unwrap_or(&empty);
+        let memo_key = (self.zones[zone].zone.fill_mode != ZoneFillMode::HatchPattern)
+            .then(|| self.memo.and_then(|memo| memo.poly_key(5, &[&fill, apron_cache, &diff_net_knockouts, &same_net_knockouts], &[self.zones[zone].zone.min_thickness as i64, self.max_error as i64, knockouts_applied as i64])))
+            .flatten();
+        let started = std::time::Instant::now();
+        if let Some(done) = memo_key.and_then(|key| super::memo::get_refill(self.memo, key)) {
+            let fill = done.fill.clone_drop_triangulation();
+            return Some(Refilled { cache: Some((knockout_hash, fill.clone())), fill });
+        }
         if diff_net_knockouts.outline_count() > 0 {
             fill.boolean_subtract(&diff_net_knockouts);
         }
@@ -317,6 +325,9 @@ impl Filler<'_> {
         }
         drop_sub_resolution_outlines(&mut fill, self.max_error);
         fill.fracture(true);
+        if let Some(key) = memo_key {
+            super::memo::put_refill(self.memo, key, &fill, started.elapsed());
+        }
         Some(Refilled { cache: Some((knockout_hash, fill.clone())), fill })
     }
 }

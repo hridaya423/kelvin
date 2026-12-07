@@ -133,6 +133,9 @@ pub fn update(s: &mut State, point: [f32; 2]) -> bool {
         Some(Probe::Board(item)) => board_target(s, item),
         None => None,
     };
+    if matches!(&next, Some(Hovered { key: Key::Board(Painted::Footprint(_)), .. })) {
+        super::courtyard::warm(s);
+    }
     set(s, next)
 }
 

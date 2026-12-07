@@ -1148,4 +1148,97 @@ mod tests {
         let beside = pixel(&rgba, size, 48, 32);
         assert!(near(beside, tint_colour(2)), "the other shape keeps its colour: {beside:?} against {:?}", tint_colour(2));
     }
+
+    fn picture_with(scene: &Scene, camera: &Camera, size: (u32, u32), set: impl FnOnce(&mut Renderer, &wgpu::Device, &wgpu::Queue)) -> Vec<u8> {
+        let (device, queue) = headless_device();
+        let mut renderer = Renderer::new(&device);
+        renderer.set_full_draw_ms(0.0);
+        renderer.upload(&device, &queue, scene);
+        set(&mut renderer, &device, &queue);
+        draw_frames(&device, &queue, &mut renderer, Frames::Shared(scene), &[*camera], size, false, None, true)
+    }
+
+    fn visibility_scene(with_hideable: bool) -> (Scene, Option<crate::scene::Handle>) {
+        let mut scene = Scene::new([0.05, 0.05, 0.08]);
+        let layer = scene.add_layer(LayerStyle { color: [0.9, 0.4, 0.2], opacity: 0.8, visible: true });
+        scene.insert(layer, &Shape::Rect { center: V2::new(-200_000, 0), size: V2::new(300_000, 300_000), rotation: 0.0 });
+        let hideable = with_hideable.then(|| scene.insert_lod(layer, &Shape::Circle { center: V2::new(200_000, 0), radius: 150_000 }, 0.5, 0.0));
+        (scene, hideable)
+    }
+
+    #[test]
+    fn a_visibility_predicate_hides_a_look_until_its_layers_are_seen_and_a_forced_shape_ignores_it() {
+        use crate::renderer::VisPred;
+        let size = (96, 64);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 96.0 / 1_000_000.0 };
+        let (plain, _) = visibility_scene(false);
+        let (mut scene, hideable) = visibility_scene(true);
+        let shown = picture_with(&scene, &camera, size, |_, _, _| {});
+        let alone = picture_with(&plain, &camera, size, |_, _, _| {});
+        assert!(shown != alone, "the circle is drawn");
+        let hideable = hideable.expect("built with the shape");
+        scene.set_look_pred(hideable, 1);
+        let preds = [VisPred { layers: [1, 0, 0, 0], any_a: [0; 4], any_b: [0; 4], elements: 0, pad: [0; 3] }];
+        let with = |seen: [u32; 4], scene: &Scene| picture_with(scene, &camera, size, |r, _, q| {
+            r.set_vis_preds(q, &preds);
+            r.set_visible_sets(seen, u32::MAX);
+        });
+        assert_eq!(with([1, 0, 0, 0], &scene), shown, "the layer is seen, so the predicate passes");
+        assert_eq!(with([0; 4], &scene), alone, "the layer is not seen, so the shape draws nothing");
+        scene.force_visible(hideable);
+        assert_eq!(with([0; 4], &scene), shown, "a forced shape draws whatever the predicate says");
+        let off = picture_with(&scene, &camera, size, |_, _, _| {});
+        assert_eq!(off, shown, "no predicates uploaded: a look that names one is drawn");
+    }
+
+    #[test]
+    fn a_page_table_that_undoes_swapped_pages_draws_a_tinted_layer_in_its_logical_order() {
+        let size = (160, 96);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 160.0 / 1_600_000.0 };
+        let circle = |k: i32| Shape::Circle { center: V2::new((k - 256) * 2_500, 0), radius: 9_000 };
+        let tint = |k: i32| (k % 7 + 1) as u32;
+        let build = |order: &dyn Fn(i32) -> i32| {
+            let mut scene = Scene::new([0.0; 3]);
+            let layer = tinted_layer(&mut scene, 7);
+            for p in 0..512 {
+                let k = order(p);
+                let handle = scene.insert(layer, &circle(k));
+                scene.set_tint(handle, tint(k));
+            }
+            scene
+        };
+        let logical = build(&|p| p);
+        let swapped = build(&|p| (p + 256) % 512);
+        let want = picture_with(&logical, &camera, size, |_, _, _| {});
+        let without = picture_with(&swapped, &camera, size, |_, _, _| {});
+        assert!(without != want, "the swapped scene draws the tints in another order without the table");
+        let with = picture_with(&swapped, &camera, size, |r, d, q| r.set_page_table(d, q, 0, &[1, 0]));
+        assert_eq!(with, want);
+        let identity = picture_with(&logical, &camera, size, |r, d, q| r.set_page_table(d, q, 0, &[0, 1]));
+        assert_eq!(identity, want);
+    }
+
+    #[test]
+    fn an_edit_that_adds_prims_within_the_room_keeps_the_cull_buffers_and_the_picture_of_a_fresh_renderer() {
+        let size = (160, 96);
+        let camera = Camera { center: [-700_000.0, -400_000.0], pixels_per_nm: 160.0 / 400_000.0 };
+        let mut scene = Scene::new([0.0; 3]);
+        let layer = scene.add_layer(LayerStyle { color: [0.9, 0.5, 0.2], opacity: 0.9, visible: true });
+        for k in 0..1_000_i32 {
+            scene.insert(layer, &Shape::Circle { center: V2::new(k % 40 * 60_000 - 1_200_000, k / 40 * 60_000 - 700_000), radius: 9_000 });
+        }
+        let (device, queue) = headless_device();
+        let mut renderer = Renderer::new(&device);
+        renderer.set_full_draw_ms(0.0);
+        renderer.sync(&device, &queue, &mut scene);
+        let first = draw_frames(&device, &queue, &mut renderer, Frames::Shared(&scene), &[camera], size, true, None, true);
+        let made = renderer.memory().cull_allocations;
+        assert!(made >= 1, "the layer is mostly off screen, so it is culled");
+        scene.insert(layer, &Shape::Circle { center: V2::new(-700_000, -400_000), radius: 40_000 });
+        renderer.sync(&device, &queue, &mut scene);
+        let edited = draw_frames(&device, &queue, &mut renderer, Frames::Shared(&scene), &[camera], size, true, None, true);
+        assert_eq!(renderer.memory().cull_allocations, made, "one more prim fits the room");
+        assert!(edited != first, "the new circle is drawn");
+        assert_eq!(edited, render_rgba(&scene, &camera, size));
+    }
 }

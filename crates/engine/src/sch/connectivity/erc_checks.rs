@@ -21,6 +21,7 @@ struct Run<'s> {
     settings: &'s ErcSettings,
     dangling: &'s Dangling,
     screens: &'s mut Screens,
+    no_connect_nets: std::collections::HashMap<String, (usize, usize)>,
 }
 
 impl Run<'_> {
@@ -35,7 +36,7 @@ impl Run<'_> {
 
 impl ConnectionGraph<'_> {
     pub fn run_erc(&mut self, settings: &ErcSettings, dangling: &Dangling, screens: &mut Screens) {
-        let mut run = Run { settings, dangling, screens };
+        let mut run = Run { settings, dangling, screens, no_connect_nets: std::collections::HashMap::new() };
         let mut seen_drivers = BTreeSet::new();
         for sg in 0..self.subgraphs.len() {
             if self.subgraphs[sg].absorbed {
@@ -249,31 +250,18 @@ impl ConnectionGraph<'_> {
         let subgraph = &self.subgraphs[sg];
         let sheet = subgraph.sheet;
         let screen = self.sheet_screen_index(sheet);
-        let mut pin = None;
-        let mut unique_pins: Vec<ItemId> = Vec::new();
-        let mut unique_labels = 0;
-        let net_name = self.resolved_subgraph_name(sg);
-        let mut process = |graph: SgId| {
-            for &id in &self.subgraphs[graph].items {
-                match self.table.items[id].ty {
-                    ItemType::Pin => {
-                        if graph == sg {
-                            pin = Some(id);
-                        }
-                        if !unique_pins.iter().any(|&other| self.is_stacked(id, other)) {
-                            unique_pins.push(id);
-                        }
-                    }
-                    ItemType::Label(LabelKind::Local | LabelKind::Global | LabelKind::Hierarchical) => unique_labels += 1,
-                    _ => {}
-                }
-            }
-        };
-        match self.net_name_to_subgraphs.get(&net_name) {
-            Some(subgraphs) => subgraphs.iter().for_each(|&s| process(s)),
-            None => process(sg),
-        }
         if let Some(no_connect) = subgraph.no_connect {
+            let net_name = self.resolved_subgraph_name(sg);
+            let group = self.net_name_to_subgraphs.get(&net_name);
+            let (unique_pins, unique_labels) = match group {
+                Some(subgraphs) => *run.no_connect_nets.entry(net_name).or_insert_with(|| self.unique_pins_and_labels(subgraphs)),
+                None => self.unique_pins_and_labels(&[sg]),
+            };
+            let pin = if group.is_some_and(|subgraphs| !subgraphs.contains(&sg)) {
+                None
+            } else {
+                subgraph.items.iter().rev().find(|&&id| self.table.items[id].ty == ItemType::Pin).copied()
+            };
             if !subgraph.hier_pins.is_empty() || !subgraph.hier_ports.is_empty() {
                 let clean = subgraph.items.iter().all(|&id| {
                     !matches!(
@@ -292,7 +280,7 @@ impl ConnectionGraph<'_> {
             if self.nc_pin_at(screen, sheet, no_connect_pos) {
                 return;
             }
-            if unique_pins.len() > 1 && run.enabled(ErcCode::NoconnectConnected) {
+            if unique_pins > 1 && run.enabled(ErcCode::NoconnectConnected) {
                 let erc = ErcItem::new(ErcCode::NoconnectConnected).sheet_specific(sheet).sheets(sheet, None);
                 let (erc, position) = match pin {
                     Some(pin) => (erc.items(Some(self.item_ref(pin)), Some(self.item_ref(no_connect))), self.table.items[pin].start),
@@ -300,7 +288,7 @@ impl ConnectionGraph<'_> {
                 };
                 run.add(erc, position, screen);
             }
-            if unique_pins.is_empty() && unique_labels == 0 && run.enabled(ErcCode::NoconnectNotConnected) {
+            if unique_pins == 0 && unique_labels == 0 && run.enabled(ErcCode::NoconnectNotConnected) {
                 let erc = ErcItem::new(ErcCode::NoconnectNotConnected).item(self.item_ref(no_connect)).sheet_specific(sheet).sheets(sheet, None);
                 run.add(erc, no_connect_pos, screen);
             }
@@ -352,6 +340,25 @@ impl ConnectionGraph<'_> {
                 }
             }
         }
+    }
+
+    fn unique_pins_and_labels(&self, subgraphs: &[SgId]) -> (usize, usize) {
+        let mut unique_pins: Vec<ItemId> = Vec::new();
+        let mut unique_labels = 0;
+        for &graph in subgraphs {
+            for &id in &self.subgraphs[graph].items {
+                match self.table.items[id].ty {
+                    ItemType::Pin => {
+                        if !unique_pins.iter().any(|&other| self.is_stacked(id, other)) {
+                            unique_pins.push(id);
+                        }
+                    }
+                    ItemType::Label(LabelKind::Local | LabelKind::Global | LabelKind::Hierarchical) => unique_labels += 1,
+                    _ => {}
+                }
+            }
+        }
+        (unique_pins.len(), unique_labels)
     }
 
     pub fn is_stacked(&self, a: ItemId, b: ItemId) -> bool {

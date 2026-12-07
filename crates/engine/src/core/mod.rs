@@ -1,6 +1,12 @@
 pub mod args;
 pub mod calc;
 pub mod checks;
+mod zone_fill_job;
+pub use zone_fill_job::ZoneFillInput;
+mod stamp;
+pub use stamp::Stamp;
+#[cfg(test)]
+mod stamp_tests;
 mod circuit;
 mod circuit_routing;
 mod inspection;
@@ -83,6 +89,14 @@ mod pcb_autoplace_tests;
 #[cfg(test)]
 mod pcb_autoroute_tests;
 mod pcb_courtyard_conflicts;
+mod board_facts;
+pub use board_facts::CourtyardFacts;
+#[cfg(test)]
+mod board_items_tests;
+#[cfg(test)]
+mod board_facts_tests;
+#[cfg(test)]
+mod courtyard_build_tests;
 pub use pcb_courtyard_conflicts::Conflict;
 #[cfg(test)]
 mod edit_speed_tests;
@@ -190,7 +204,7 @@ mod pcb_route_pair;
 mod route_loans;
 mod route_steps;
 mod save;
-pub use save::{Editor, LaterWrites};
+pub use save::{Editor, LaterWrites, TextKind};
 pub mod pcb_transform;
 pub mod project;
 mod project_import;
@@ -413,6 +427,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::pcb::design_settings::BoardDesignSettings;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -608,6 +624,7 @@ const EMPTY_DRAWING_SHEET_FILE: &str = "empty.kicad_wks";
 #[derive(Debug)]
 pub struct Engine {
     design: Design,
+    fill_memo_owner: Option<crate::pcb::zone_fill::FillMemoOwner>,
     pub project: Option<Project>,
     route: route_steps::RouteSession,
     undo: Vec<Entry>,
@@ -628,6 +645,7 @@ pub struct Engine {
     pending_fill: Option<Board>,
     drafting: Option<BTreeSet<DocId>>,
     courtyard_cache: std::sync::Arc<pcb_courtyard_conflicts::CourtyardCache>,
+    courtyard_facts: std::sync::Arc<std::sync::Mutex<Option<(u64, Arc<CourtyardFacts>)>>>,
     snap_index: std::sync::Arc<revision_cache::RevisionCache<pcb_snap::SnapIndex>>,
     board_items: std::sync::Arc<revision_cache::RevisionCache<BoardItems>>,
     board_children: Arc<revision_cache::RevisionCache<rustc_hash::FxHashMap<Kiid, u32>>>,
@@ -635,6 +653,7 @@ pub struct Engine {
     app_requests: Vec<AppRequest>,
     first_save: crate::project::first_save::FirstSave,
     pub(crate) ax_cache: crate::ax::Cache,
+    identity: Arc<()>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -656,6 +675,7 @@ impl Engine {
 
     pub fn empty() -> Engine {
         Engine {
+            identity: Arc::default(),
             design: Design::new(PathBuf::new(), None, None, no_libraries()),
             project: None,
             route: route_steps::RouteSession::default(),
@@ -677,6 +697,7 @@ impl Engine {
             pending_fill: None,
             drafting: None,
             courtyard_cache: Default::default(),
+            courtyard_facts: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
             board_children: Default::default(),
@@ -684,6 +705,7 @@ impl Engine {
             app_requests: Vec::new(),
             first_save: Default::default(),
             ax_cache: Default::default(),
+            fill_memo_owner: None,
         }
     }
 
@@ -813,7 +835,9 @@ impl Engine {
                 .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
             design.refdes_tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
         }
+        let fill_memo_owner = design.board.as_ref().map(|(file, _)| crate::pcb::zone_fill::FillMemoOwner::new(file.clone()));
         let engine = Engine {
+            identity: Arc::default(),
             design,
             project,
             route: route_steps::RouteSession::default(),
@@ -835,6 +859,7 @@ impl Engine {
             pending_fill: None,
             drafting: None,
             courtyard_cache: Default::default(),
+            courtyard_facts: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
             board_children: Default::default(),
@@ -842,6 +867,7 @@ impl Engine {
             app_requests: Vec::new(),
             first_save: Default::default(),
             ax_cache: Default::default(),
+            fill_memo_owner,
         };
         crate::trace::mark("engine open: done");
         Ok((engine, early))
@@ -855,8 +881,8 @@ impl Engine {
         self.design.autoplace_options = crate::sch::autoplace_fields::AutoplaceOptions { allow_rejustify, align_to_grid };
     }
 
-    pub fn hand_over_filled_board(&mut self, filled: Board, revision: u64) -> bool {
-        let current = revision == self.revision;
+    pub fn hand_over_filled_board(&mut self, filled: Board, of: &Stamp) -> bool {
+        let current = *of == self.stamp();
         if current {
             self.pending_fill = Some(filled);
         }
@@ -915,24 +941,72 @@ impl Engine {
         }
     }
 
+    pub fn warm_courtyards(&self) {
+        if self.courtyard_cache.current(self.revision) {
+            return;
+        }
+        if let Some(request) = self.courtyard_request() {
+            pcb_courtyard_conflicts::warm(&self.courtyard_cache, request);
+        }
+    }
+
+    fn courtyard_request(&self) -> Option<pcb_courtyard_conflicts::Request> {
+        Some(pcb_courtyard_conflicts::Request {
+            revision: self.revision,
+            board: self.design.board_snapshot()?,
+            file: self.project.as_ref().map(|project| project.file.clone()),
+            rules_path: self.design.file(DocId::Board).with_extension("kicad_dru"),
+        })
+    }
+
+    pub fn courtyard_conflicts_without_waiting(&self, items: &[Kiid], offset: crate::geom::V2, highlight_moved: bool, built: impl FnOnce() + Send + 'static) -> Option<Result<Vec<Conflict>, Kiid>> {
+        let ready = pcb_courtyard_conflicts::moving_conflicts_if_built(self, items, offset, highlight_moved);
+        if ready.is_none()
+            && let Some(request) = self.courtyard_request()
+        {
+            pcb_courtyard_conflicts::warm_and_tell(&self.courtyard_cache, request, Box::new(built));
+        }
+        ready
+    }
+
     pub fn prepare_board_lookups_later(&self) {
+        if self.courtyard_cache.recently_used() {
+            self.warm_courtyards();
+        }
         let Some(board) = self.design.board_snapshot() else { return };
         let revision = self.revision;
-        let (items, snap, courtyard) = (self.board_items.clone(), self.snap_index.clone(), self.courtyard_cache.clone());
+        let (items, snap) = (self.board_items.clone(), self.snap_index.clone());
         let children = (!self.design.knows_board_children()).then(|| self.board_children.clone());
-        let file = self.project.as_ref().map(|project| project.file.clone());
-        let rules_path = self.design.file(DocId::Board).with_extension("kicad_dru");
         std::thread::Builder::new()
             .name("kelvin-board-lookups".into())
             .spawn(move || {
                 if let Some(children) = children {
                     children.prepare(revision, || design::board_child_counts(&board));
                 }
+                crate::trace::mark("board lookups: start");
                 items.prepare(revision, || board_item_map(&board));
+                crate::trace::mark("board lookups: item table");
                 snap.prepare(revision, || pcb_snap::SnapIndex::build(&board));
-                pcb_courtyard_conflicts::prepare(&courtyard, revision, &board, file.as_ref(), &rules_path);
+                crate::trace::mark("board lookups: snap index");
             })
             .expect("the board lookup thread starts");
+    }
+
+    pub fn courtyard_facts(&self) -> Arc<CourtyardFacts> {
+        let board = self.design.pcb();
+        let mut held = self.courtyard_facts.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((revision, facts)) = held.as_ref()
+            && *revision == self.revision
+        {
+            return facts.clone();
+        }
+        let max_error = BoardDesignSettings::load(self.project.as_ref().map(|project| &project.file), board).max_error;
+        let facts = Arc::new(match held.as_ref() {
+            Some((_, facts)) => facts.patched(board, max_error),
+            None => CourtyardFacts::build(board, max_error),
+        });
+        *held = Some((self.revision, facts.clone()));
+        facts
     }
 
     pub fn revision(&self) -> u64 {
@@ -965,6 +1039,10 @@ impl Engine {
 
     pub fn undo_depth(&self) -> usize {
         self.undo.len()
+    }
+
+    pub fn history_entries(&self) -> impl Iterator<Item = (&str, &Author)> {
+        self.undo.iter().chain(self.redo.iter().rev()).map(|entry| (entry.label.as_str(), &entry.author))
     }
 
     pub fn history_top(&self, redo: bool) -> Option<(&str, &Author)> {
@@ -1000,6 +1078,7 @@ impl Engine {
     }
 
     pub fn apply_batch(&mut self, calls: &[Call]) -> Result<Applied, BatchError> {
+        crate::frame_guard::touch("edit", || describe(calls));
         self.apply(Transaction { label: describe(calls), author: Author::Human, calls: calls.to_vec() })
     }
 
@@ -1372,6 +1451,7 @@ impl Engine {
     }
 
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, CommandError> {
+        crate::frame_guard::touch("query", || name.to_owned());
         let def = find_query(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
         (def.run)(self, &Args::parse(def.args, args)?)
     }
@@ -1500,6 +1580,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
     let mut design = Design::new(dir, None, None, no_libraries());
     design.drawing_sheet_doc = Some(design::DsDocument { path, state: design::DsState::new(sheet) });
     Engine {
+        identity: Arc::default(),
         design,
         project: None,
         route: route_steps::RouteSession::default(),
@@ -1521,6 +1602,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
             pending_fill: None,
             drafting: None,
             courtyard_cache: Default::default(),
+            courtyard_facts: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
             board_children: Default::default(),
@@ -1528,6 +1610,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
             app_requests: Vec::new(),
             first_save: Default::default(),
             ax_cache: Default::default(),
+            fill_memo_owner: None,
     }
 }
 
@@ -1541,17 +1624,18 @@ fn load_fixed(root: &Path) -> Result<sch::Schematic, LoadError> {
 
 #[derive(Debug, Default)]
 pub struct BoardItems {
-    first: std::collections::HashMap<Kiid, crate::pcb::expr::item::ItemId>,
-    shared: std::collections::HashMap<Kiid, Vec<crate::pcb::expr::item::ItemId>>,
+    keys: Vec<Kiid>,
+    items: Vec<crate::pcb::expr::item::ItemId>,
+    shared: std::collections::BTreeMap<Kiid, Vec<crate::pcb::expr::item::ItemId>>,
 }
 
 impl BoardItems {
     pub fn get(&self, uuid: &Kiid) -> Option<&crate::pcb::expr::item::ItemId> {
-        self.first.get(uuid)
+        self.keys.binary_search(uuid).ok().map(|at| &self.items[at])
     }
 
     pub fn contains_key(&self, uuid: &Kiid) -> bool {
-        self.first.contains_key(uuid)
+        self.keys.binary_search(uuid).is_ok()
     }
 
     pub fn sharing(&self, uuid: &Kiid) -> &[crate::pcb::expr::item::ItemId] {
@@ -1560,17 +1644,21 @@ impl BoardItems {
 }
 
 fn board_item_map(board: &Board) -> BoardItems {
-    use std::collections::hash_map::Entry;
-    let mut items = BoardItems::default();
-    for item in crate::pcb::expr::item::all_items(board) {
-        match items.first.entry(item.uuid(board)) {
-            Entry::Vacant(slot) => {
-                slot.insert(item);
-            }
-            Entry::Occupied(slot) => items.shared.entry(*slot.key()).or_insert_with(|| vec![*slot.get()]).push(item),
+    let all = crate::pcb::expr::item::all_items(board);
+    let mut pairs: Vec<(Kiid, crate::pcb::expr::item::ItemId)> = all.iter().map(|&item| (item.uuid(board), item)).collect();
+    drop(all);
+    pairs.sort_by_key(|&(uuid, _)| uuid);
+    let mut found = BoardItems { keys: Vec::with_capacity(pairs.len()), items: Vec::with_capacity(pairs.len()), shared: Default::default() };
+    for &(uuid, item) in &pairs {
+        if found.keys.last() == Some(&uuid) {
+            let first = found.items[found.items.len() - 1];
+            found.shared.entry(uuid).or_insert_with(|| vec![first]).push(item);
+        } else {
+            found.keys.push(uuid);
+            found.items.push(item);
         }
     }
-    items
+    found
 }
 
 fn load_board(path: PathBuf, prefetched: Option<(PathBuf, Vec<u8>)>) -> Result<(PathBuf, Board), OpenError> {

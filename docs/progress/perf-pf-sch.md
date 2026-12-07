@@ -125,7 +125,11 @@ Hash order: all kept maps are looked up, never iterated for output; ordered outp
 
 ## Gates
 
-(filled after each wave)
+Pixels (Mac, `sch_snap --nets --intersheet-refs`, 1200x850, base `40bf0f290` against head `d35040d02`): every sheet of complex_hierarchy, pic_programmer, video, jetson and vme-wren, 101 renders, 0 differ, 0 failed (the PNG files are byte-identical).
+
+Netlist (`kicadxml`) and ERC (JSON), 193 corpus roots, head `d35040d02` against base: 386 of 386 equal (generated uuids renamed).
+
+PC gates of `1d422b989` against `gates-base`: see below when the run ends.
 
 ## For another lane
 

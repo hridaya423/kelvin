@@ -469,3 +469,4 @@ Wave 1 (2026-12-05): p001, p002, p003, p004, p005, p011. Task ids in `~/kelvin-b
 - 2026-12-08 06:59 `pf-mem` Shape boxing (060774e02) on jetson, PC, fixed probe: after open 210.0 to 222.0 MB (+12, to be repeated), after open+scoped check 482.0 to 408.3, 45 s rest 403.4 to 329.8 (neon predicted 329.5), peak 668.3 to 562.0; open+first check 1.06 to 1.01 s, whole-board check 1.03 to 0.98 s, pcb drc 1345 to 1310 ms; reports equal. GPU frames for the 4 px fix and cuts 1/2/4 still in the batch; cut 5 (padstack, d20be68da) committed on the Mac.
 - 2026-12-08 06:59 pf-edit deleted its two old D folders (D 15.5 to 33.6 GB free); first-move timing rerun alternating (loaded PC spoiled the first).
 - 2026-12-08 07:00 D cleanup done: target-v02-c-router, -ar, -c-sch and checkouts v02-c-router, v02-ar removed.
+- 2026-12-08 07:00 C 19.2 GB free (floor 15), D 33.1 GB: pf-drc back to D, where its warm build directory is (pc-sh backup pc-sh.bak-1208f).

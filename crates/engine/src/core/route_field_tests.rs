@@ -106,8 +106,8 @@ fn run(folder: &str, project: &str, pick: Result<usize, &[&str]>, args: Value) -
 
 fn report(name: &str, run: &Run) {
     println!(
-        "FIELD {name}: routed {}/{} left {} vias {} (designer {}) length {:.2} mm (designer {:.2}) collision_pairs {} existing_changed {} field {} failed {}",
-        run.output["routed"], run.output["connections"], run.left, run.vias, run.designer_vias, run.length, run.designer_length, run.collision_pairs, run.existing_changed, run.output["field"], run.output["failed"]
+        "FIELD {name}: routed {}/{} left {} vias {} (designer {}) length {:.2} mm (designer {:.2}) collision_pairs {} existing_changed {} floor {} field {} failed {}",
+        run.output["routed"], run.output["connections"], run.left, run.vias, run.designer_vias, run.length, run.designer_length, run.collision_pairs, run.existing_changed, run.output["floor"], run.output["field"], run.output["failed"]
     );
 }
 

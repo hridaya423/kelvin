@@ -66,6 +66,8 @@ Snapshot cost on the frame: 1.2 ms for the board, 1.2 ms for the whole design.
 - Bytes of the outputs that are not forms: each has a test that compares the file of the threaded export with the result of the same command run in place (fields table, legacy BOM netlist, archive, GerbView board, 3D image).
 - `cargo xtask comments`: 0. `cargo check --workspace --all-targets`: passes (Mac).
 - App suite on `c5f0c480e`: 1965 passed, 1 failed (the frame-touch census, below).
+- After the later commits, the app tests of the touched modules (filters: export, fields_table, bom_dialog, gerbview, viewer3d, leaving, plot, print, netlist, board_outputs, project_manager, attach, find, preview, save_beside, zone_fill, palette, tab_state, theme): 525 passed, 3 failed, 12 ignored. The census (below); the 3D image test (a fault of the test, fixed in `9bef7d7fd`, rerun passes); `a_pinned_footprint_library_...`, which failed once in its setup (`fs::copy` of the shared reference folder of pic_programmer found a file gone) and passes in the full suite and on rerun.
+- Engine tests (`cargo te -- inspect vrml idf hyperlynx specctra gerber`): 44 passed.
 
 ## Frame-touch census: needs the orchestrator's word
 

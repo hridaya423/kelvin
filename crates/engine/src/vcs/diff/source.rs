@@ -109,8 +109,7 @@ impl Side {
             let shown = self.shown.display();
             return Err(DiffError::Argument(format!("{shown} ({}) is a .brd file that is not a KiCad legacy board; convert it with `kelvin pcb import {shown}` and compare the .kicad_pcb", self.label())));
         }
-        let text = String::from_utf8(bytes).map_err(|error| failed(error.to_string()))?;
-        crate::pcb::parse_board(&text).map_err(|error| failed(error.to_string()))
+        crate::pcb::parse_board(&crate::richio::utf8_text(&bytes)).map_err(|error| failed(error.to_string()))
     }
 
     pub fn schematic(&self) -> Result<LoadedSchematic, DiffError> {

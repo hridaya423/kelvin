@@ -188,6 +188,7 @@ pub struct Screen {
     pub embedded_fonts: Option<bool>,
     pub embedded_files: EmbeddedFiles,
     pub load_error: Option<LoadFailure>,
+    pub removed_sheets: Vec<(usize, SchItem)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -222,6 +223,7 @@ impl Screen {
             embedded_fonts: None,
             embedded_files: EmbeddedFiles::default(),
             load_error: None,
+            removed_sheets: Vec::new(),
         }
     }
 

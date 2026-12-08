@@ -26,7 +26,7 @@ fn append_board(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::Refused("The project has no board.".to_string()));
     }
     let file = args.text("file");
-    let text = std::fs::read_to_string(file).map_err(|_| CommandError::Refused(format!("Error loading board.\nCannot read '{file}'.")))?;
+    let text = crate::richio::read_utf8_text(std::path::Path::new(file)).map_err(|_| CommandError::Refused(format!("Error loading board.\nCannot read '{file}'.")))?;
     let loaded = crate::pcb::parse_board(&text).map_err(|error| CommandError::Refused(format!("Error loading board.\n{error}")))?;
     for item in appended_items(commit, &loaded)? {
         commit.add(DocId::Board, Item::Board(item))?;

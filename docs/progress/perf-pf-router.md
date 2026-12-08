@@ -4,6 +4,35 @@ The user's words: "even the auto router. i want that to feel 10x faster and 10x 
 
 Three stages, each committed and written up before the next: (1) the benchmark, (2) speed of both layers with results unchanged, (3) autorouter quality.
 
+## The autorouter contract (2026-12-08, after the merge of `t3/ar`)
+
+Merge `66970e91a`. Plan step 1 of `docs/progress/ar.md` and the findings of critic c-router round two (`~/kelvin-build/critic/pf-router.md`) are fixed once, for the field path and the old path.
+
+| Finding | Fix | Test that failed first |
+| --- | --- | --- |
+| B1: a kept world judges a committed track as a default 0.2 mm track | `KicadIface::committed` returns false on a board with a custom rule, so the next route builds a world | `a_rule_that_reads_a_committed_track_holds_for_the_next_route` |
+| B2: a default run replaces existing tracks | Without `shove` the run has its own world with every track and via locked, and `Worlds::keep` refuses a change that removes one | `a_default_autoroute_keeps_every_stub_the_same_item`, `..._partly_routed_boards_...` |
+| I1: a run that ends in another view starts the router there | `finished` hands over on the board view only; `take` waits for the select tool to rest | app test `a_run_that_ends_while_another_view_shows_starts_no_router_there` |
+| I2: a graphic in the selection refuses the run | The app sends `Engine::routable_items`; the command keeps its error for agents | app test `a_graphic_in_the_selection_does_not_stop_the_autoroute` |
+| I3: hole to hole | Via sites are checked against every drilled hole and against the other hop (`Holes`) | `the_autorouter_drills_no_hole_too_close_to_another` |
+| I3 other codes, I4 `disallow` | After the run, DRC placement codes on the result with copper zones hidden; the connection loses the layer or the vias, or is refused, and the run is laid again | `a_layer_that_a_rule_closes_to_tracks_gets_none` |
+| I5: other copper after undo | The plan reads a ratsnest built from the board | `the_same_autoroute_after_an_undo_gives_the_same_copper` |
+| ar 1a: a route cuts a zone | Zones that the new copper crosses are filled before and after; a zone net that lost a connection gets the same layer ban and retry | `a_track_that_would_cut_a_zone_in_two_is_refused` |
+| ar 1b: length and skew | `LengthOutOfRange`, `SkewOutOfRange` refuse the connection | bench `--set ddr4` |
+
+Deviation from the plan: 1a does not stamp the zone fill into the field as an obstacle. It bans the layer for that connection and lays the run again, which is simpler and refuses some connections that a stamp would route around. Plan step 2 or 9 can replace it.
+
+The critic's engine attack tests on `66970e91a`: 19 of 20 pass. `critic_a_selection_with_a_graphic_still_autoroutes_its_pads` gives the unfiltered selection to the command, which still refuses it, as the report asks ("keep the command's error for agents"); the app test above covers the button.
+
+## For the orchestrator
+
+Two deviation candidates that the critic named and `docs/deviations.md` has no entry for:
+
+1. Inside `board.autoroute` the port's time limits count collision pairs instead of wall-clock time (`router/time_limit.rs`).
+2. The routing world is kept across commits (KiCad syncs its world; Kelvin keeps it only while the tracks are the ones it was built for, and drops it on a board with custom rules).
+
+Open minor items of the critic: `router/router_tool.rs`, `core/route_tests.rs` and `core/mod.rs` are over 1,000 lines; cancel is not checked in the pair pass.
+
 ## Handoff to the autorouter agent (2026-12-07, written at the end of this lane)
 
 The autorouter's algorithm is yours from this head (the user's order of 2026-12-07 22:05, passed on by the orchestrator). This lane made no further algorithm change after it. Everything below this section is the lane's log, oldest first; where it disagrees with this section, this section is newer.

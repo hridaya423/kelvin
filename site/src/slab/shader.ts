@@ -15,7 +15,6 @@ uniform sampler2D uTim;
 uniform sampler2D uNx;
 uniform sampler2D uNy;
 uniform vec4 uScreen;
-uniform vec2 uLight;
 uniform vec2 uTexSize;
 uniform vec2 uTimSize;
 uniform vec4 uCrop;
@@ -28,6 +27,8 @@ uniform vec3 uPtr;
 uniform vec4 uRail;
 uniform float uClock;
 uniform float uPx;
+uniform float uPageY;
+uniform float uView;
 in vec2 vUv;
 out vec4 o;
 
@@ -121,7 +122,7 @@ vec3 envMap(vec3 r, vec2 at) {
 
 void main() {
   vec2 uv = vec2(vUv.x, 1.0 - vUv.y) * uCrop.xy + uCrop.zw;
-  vec2 px = uv * uTexSize;
+  vec2 px = uv * uTexSize + vec2(0.0, uPageY);
   float mask = texture(uMask, uv, -0.6).r;
   float shade = texture(uShade, uv, -0.6).r * 1.6;
   float sd = (texture(uSdf, uv, -0.6).r * 255.0 - 192.0) * 0.5;
@@ -167,9 +168,9 @@ void main() {
   if (nl > 0.94) nxy *= sqrt(0.94 / nl);
   vec3 N = vec3(nxy, sqrt(1.0 - dot(nxy, nxy)));
   vec3 R = reflect(vec3(0.0, 0.0, -1.0), N);
-  vec2 shift = uLight + (uPtr.xy - uv) * vec2(1.0, uTexSize.y / uTexSize.x) * 0.55 * uPtr.z;
+  vec2 shift = vec2(0.0, clamp(sp.y - 0.5, -1.0, 1.0) * 0.16) + (uPtr.xy - uv) * vec2(1.0, uTexSize.y / uTexSize.x) * 0.55 * uPtr.z;
   float scratch = (hash(vec2(floor(px.y * 1.3), 7.0)) - 0.5) * 0.045 + (vnoise(vec2(px.x * 0.02, px.y * 0.9)) - 0.5) * 0.045;
-  vec2 at = (uv - 0.5) * vec2(1.1, 1.1 * uTexSize.y / uTexSize.x) + vec2(shift.x, shift.y * 2.2 + scratch);
+  vec2 at = (sp - 0.5) * vec2(1.1, 1.1 * uView) + vec2(shift.x, shift.y * 2.2 + scratch);
   vec3 env = envMap(R, at);
   float wallOcc = mix(clamp(0.50 + 0.55 * shade, 0.72, 1.12), 1.0, smoothstep(0.0, 3.6, sd));
   float lit = env.r + (hash(vec2(floor(px.y * 1.3), 3.0)) - 0.5) * 0.022;

@@ -17,7 +17,7 @@ const MAPS = ['mask.webp', 'shade.webp', 'sdf.webp', 'tim.png', 'nx.webp', 'ny.w
 const SAMPLERS = ['uMask', 'uShade', 'uSdf', 'uTim', 'uNx', 'uNy'] as const;
 const TIM = 3;
 const MOVING_PX = 1.2;
-const UNIFORMS = ['uScreen', 'uLight', 'uPulse', 'uTexSize', 'uTimSize', 'uCrop', 'uTime', 'uCool', 'uDone', 'uHold', 'uPtr', 'uClock', 'uPx', 'uRail'] as const;
+const UNIFORMS = ['uScreen', 'uPulse', 'uTexSize', 'uTimSize', 'uCrop', 'uTime', 'uCool', 'uDone', 'uHold', 'uPtr', 'uClock', 'uPx', 'uPageY', 'uView', 'uRail'] as const;
 
 async function bitmap(url: string): Promise<ImageBitmap> {
   const res = await fetch(url);
@@ -308,10 +308,11 @@ export class Slab {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     gl.uniform4f(loc.uScreen, r.width / vw, r.height / vh, r.left / vw, r.top / vh);
-    const mid = (r.top + r.height / 2) / vh - 0.5;
-    gl.uniform2f(loc.uLight, 0, Math.max(-1, Math.min(1, mid)) * 0.16);
+    gl.uniform1f(loc.uPageY, (r.top + window.scrollY) * ((m.H * 1.6 * c[1]) / ch) - c[3] * m.H * 1.6);
+    gl.uniform1f(loc.uView, vh / vw);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    this.ctx.drawImage(this.gpu.canvas, 0, this.gpu.canvas.height - sh, sw, sh, 0, 0, pw, ph);
+    if (this.scale < 1) this.ctx.drawImage(this.gpu.canvas, 0.5, this.gpu.canvas.height - sh + 0.5, sw - 1, sh - 1, 0, 0, pw, ph);
+    else this.ctx.drawImage(this.gpu.canvas, 0, this.gpu.canvas.height - ph, pw, ph, 0, 0, pw, ph);
     this.dirty = false;
   }
 

@@ -24,6 +24,7 @@ pub struct Written {
 pub struct Outputs {
     pub files: Vec<Written>,
     pub picture: Option<Vec<u8>>,
+    pub asked_to_show: bool,
     replaced: Vec<(PathBuf, Option<Vec<u8>>)>,
 }
 

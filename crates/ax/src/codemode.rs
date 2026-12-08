@@ -311,7 +311,8 @@ pub fn execute(plugins: &mut Plugins, engine: Option<&mut Engine>, args: Value) 
     script.external = true;
     script.limits = Limits::agent();
     let ran = kelvin_plugins::run(engine, script, if args.preview { Mode::Preview } else { Mode::Apply });
-    answer(&ran, args.preview, out).map(|text| Reply { text, images: Vec::new() })
+    let images = ran.outputs.picture.iter().filter(|_| ran.outputs.asked_to_show).cloned().collect();
+    answer(&ran, args.preview, out).map(|text| Reply { text, images })
 }
 
 pub fn plugin(plugins: &mut Plugins, mut engine: Option<&mut Engine>, args: Value) -> Result<Reply, String> {

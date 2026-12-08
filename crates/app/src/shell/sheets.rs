@@ -193,6 +193,12 @@ impl Sheets {
         built.scene
     }
 
+    pub(super) fn before_nets(&self, schematic: &Schematic) -> Option<Sheets> {
+        let path = schematic.hierarchy.get(self.current)?.path.as_string();
+        let same = schematic.hierarchy.len() == self.entries.len() && self.entries[self.current].path == path;
+        same.then(|| Sheets { entered: self.entered, ..self.detached() })
+    }
+
     pub(super) fn detached(&self) -> Sheets {
         Sheets {
             override_item_colors: self.override_item_colors,

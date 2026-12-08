@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use kelvin_engine::core::{DocId, Engine};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::geom::V2;
+use kelvin_engine::pcb::expr::item::ItemId;
 use kelvin_engine::pcb::item_bbox::pad_bbox;
 use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::track::BoardTrack;
@@ -259,7 +260,11 @@ pub fn report(engine: &Engine, check: Check, options: Value) -> Result<Value, Fa
             .into_iter()
             .map(|mut marker| {
                 let rule = marker["key"].as_str().and_then(|key| key.split('|').next()).unwrap_or_default().to_string();
-                json!({ "rule": rule, "severity": marker["severity"].take(), "text": marker["text"].take(), "items": marker["items"].take() })
+                let mut items = marker["items"].take();
+                if let (Check::Drc, Some(items)) = (check, items.as_array_mut()) {
+                    items.iter_mut().for_each(|item| place(engine, item));
+                }
+                json!({ "rule": rule, "severity": marker["severity"].take(), "text": marker["text"].take(), "items": items })
             })
             .collect::<Vec<_>>()
     });
@@ -273,6 +278,29 @@ pub fn report(engine: &Engine, check: Check, options: Value) -> Result<Value, Fa
         "unconnected": unconnected,
         "parity": parity,
     }))
+}
+
+fn place(engine: &Engine, item: &mut Value) {
+    let Some(uuid) = item["id"].as_str().and_then(Kiid::parse) else { return };
+    let mm = |nm: i32| (f64::from(nm) / 1e3).round() / 1e3;
+    let Some((_, board)) = engine.design().board.as_ref() else { return };
+    let found = engine.board_item(&uuid);
+    if let Some(ItemId::Track(index)) = found {
+        if let Some(BoardTrack::Track(segment)) = board.tracks.get(index as usize) {
+            item["from"] = json!([mm(segment.start.x), mm(segment.start.y)]);
+            item["to"] = json!([mm(segment.end.x), mm(segment.end.y)]);
+            item["width"] = json!(mm(segment.width));
+            return;
+        }
+    }
+    if let Ok(listed) = properties(engine, &uuid.to_string()) {
+        if let (Some(x), Some(y)) = (listed["Position X"].as_i64(), listed["Position Y"].as_i64()) {
+            item["at"] = json!([mm(x as i32), mm(y as i32)]);
+        }
+    }
+    if let Some(bbox) = found.and_then(|found| engine.ax().item_box(found)) {
+        item["box"] = json!([mm(bbox.left()), mm(bbox.top()), mm(bbox.right()), mm(bbox.bottom())]);
+    }
 }
 
 #[cfg(test)]

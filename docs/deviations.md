@@ -648,3 +648,17 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Test: `core::incomplete_sheet_tests` (all), `ax::tests::an_agent_save_names_the_half_loaded_sheet_and_leaves_its_file`, `autosave::tests::a_half_loaded_sheet_gets_no_recovery_copy_and_the_app_save_leaves_its_file_and_says_so`.
 - Outputs: every file that Kelvin writes equals KiCad's. Only the one sheet is not written.
 - Decided: 2026-12-08, the orchestrator.
+
+## Lane rv-fix
+
+### A hatched zone without a positive grid pitch is not filled
+
+- Lane: rv-fix
+- Reason class: crashes
+- KiCad source: `pcbnew/zone_filler.cpp`, `ZONE_FILLER::addHatchFillTypeOnZone`, lines 3892 to 3897 and 3992 to 3996.
+- KiCad does: `gridsize = thickness + aZone->GetHatchGap()` is used as a divisor (`bbox.GetX() % gridsize`) and as a loop step (`xx += gridsize`) without a check. A pitch of zero divides by zero; a negative pitch steps away from the end of the loop. KiCad's dialog does not make such a zone; a file can hold one.
+- Kelvin does: it leaves the zone out of the fill, keeps its previous fill, fills the other zones, and names the zone in the reply of `zone.fill`, `zone.fill_selected` and `zone.fill_dirty`, in the report of the plot, export and DRC jobs, and in the app after Fill All Zones (`has_no_hatch_pitch`, `refused_zone_warning` in `crates/engine/src/pcb/zone_fill/hatch.rs`).
+- Why: the fill takes the program and the unsaved work with it.
+- Test: `a_hatched_zone_without_a_positive_pitch_keeps_its_fill_and_the_other_zones_are_filled` (`crates/engine/src/pcb/drc/tests_zone_filler.rs`).
+- Outputs: no change for any file KiCad can process.
+- Decided: 2026-12-08, the orchestrator (release review rv-astra, B5).

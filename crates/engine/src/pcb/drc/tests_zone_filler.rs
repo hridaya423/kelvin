@@ -10,7 +10,7 @@ use super::super::item::PCB_ZONE_T;
 use super::super::expr::item::ItemId;
 use super::super::layer::{PcbLayerId, B_CU, F_CU, IN1_CU};
 use super::super::teardrop::update_teardrops;
-use super::super::zone_fill::{with_board_rules, FillReport};
+use super::super::zone_fill::{fill, with_board_rules, FillReport};
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::seg::Seg;
 use crate::geom::shape::{ErrorLoc, ARC_HIGH_DEF};
@@ -256,7 +256,7 @@ fn update_board_teardrops(drc: &mut DrcBoard) {
     let path = std::path::absolute(&drc.path).expect("a test board path is absolute");
     with_board_rules(&mut drc.board, &path, |board, rules| {
         update_teardrops(board, rules);
-        FillReport { refill_converged: true }
+        FillReport { refill_converged: true, refused: Vec::new() }
     });
 }
 
@@ -1055,6 +1055,25 @@ fn gnd_hatch_zone(connect: &str, min_thickness: f64, hatch_gap: f64, hatch_thick
 fn total_fill_area(drc: &DrcBoard) -> f64 {
     let fill = drc.board.zones[0].fill_poly_set(F_CU);
     (0..fill.outline_count()).map(|index| fill.coutline(index).area(true).abs()).sum()
+}
+
+#[test]
+fn a_hatched_zone_without_a_positive_pitch_keeps_its_fill_and_the_other_zones_are_filled() {
+    for hatch_gap in [-0.3, -1.0] {
+        let bad = gnd_hatch_zone("yes", 0.2, hatch_gap, 0.3, 1.0, 9.0);
+        let bad = bad.trim_end().strip_suffix(')').expect("a zone ends with a parenthesis");
+        let bad = format!("{bad} (filled_polygon (layer \"F.Cu\") (pts (xy 2 2) (xy 8 2) (xy 8 8) (xy 2 8))))\n");
+        let good = gnd_hatch_zone("yes", 0.2, 0.5, 0.3, 11.0, 19.0);
+        let mut drc = text_board("hatch-without-a-pitch", &format!("{bad}{good}"));
+        let kept = drc.board.zones[0].fills.clone();
+        assert!(!kept[&F_CU].outlines.is_empty(), "the zone starts with a fill");
+        fill_zones(&mut drc);
+        assert_eq!(drc.board.zones[0].fills, kept, "gap {hatch_gap}: the previous fill stays");
+        assert!(drc.board.zones[1].fills.get(&F_CU).is_some_and(|fill| !fill.outlines.is_empty()), "gap {hatch_gap}: the other zone is filled");
+        let path = std::path::absolute(&drc.path).expect("a test board path is absolute");
+        let report = with_board_rules(&mut drc.board, &path, |board, rules| fill(board, rules, &[0, 1]));
+        assert_eq!(report.refused, [drc.board.zones[0].uuid], "gap {hatch_gap}: the report names the zone");
+    }
 }
 
 #[test]

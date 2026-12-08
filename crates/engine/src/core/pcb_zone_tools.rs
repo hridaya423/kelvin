@@ -18,7 +18,7 @@ use crate::pcb::units::mm_to_iu;
 use crate::pcb::zone::Zone;
 
 use super::args::{ArgDef, ArgKind, Args};
-use super::commands::{CommandDef, merge_filled};
+use super::commands::{CommandDef, merge_filled, report_refused};
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::{self, BoardItem};
@@ -424,8 +424,10 @@ fn fill_selected(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     crate::pcb::zone_fill::set_fill_memo_enabled(true);
     let mut filled = crate::pcb::board::Board::clone(board);
-    crate::pcb::zone_fill::with_board_rules(&mut filled, path, |board, rules| crate::pcb::zone_fill::fill(board, rules, &indices));
-    merge_filled(commit, &filled)
+    let report = crate::pcb::zone_fill::with_board_rules(&mut filled, path, |board, rules| crate::pcb::zone_fill::fill(board, rules, &indices));
+    merge_filled(commit, &filled)?;
+    report_refused(commit, &report);
+    Ok(())
 }
 
 fn fill_dirty(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -434,14 +436,16 @@ fn fill_dirty(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     };
     let dirty = args.opt_ids("zones").unwrap_or_default();
     let indices: Vec<u32> = (0..board.zones.len() as u32).filter(|&at| !board.zones[at as usize].is_filled || dirty.contains(&board.zones[at as usize].uuid)).collect();
-    let listed: Vec<String> = indices.iter().map(|&at| board.zones[at as usize].uuid.to_string()).collect();
+    let mut listed: Vec<Kiid> = indices.iter().map(|&at| board.zones[at as usize].uuid).collect();
     if !indices.is_empty() {
         crate::pcb::zone_fill::set_fill_memo_enabled(true);
         let mut filled = crate::pcb::board::Board::clone(board);
-        crate::pcb::zone_fill::with_board_rules(&mut filled, path, |board, rules| crate::pcb::zone_fill::fill(board, rules, &indices));
+        let report = crate::pcb::zone_fill::with_board_rules(&mut filled, path, |board, rules| crate::pcb::zone_fill::fill(board, rules, &indices));
         merge_filled(commit, &filled)?;
+        listed.retain(|zone| !report.refused.contains(zone));
+        report_refused(commit, &report);
     }
-    commit.output(json!({ "filled": listed }));
+    commit.output(json!({ "filled": listed.iter().map(Kiid::to_string).collect::<Vec<_>>() }));
     Ok(())
 }
 

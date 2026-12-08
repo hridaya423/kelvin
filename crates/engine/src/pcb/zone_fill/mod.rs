@@ -29,6 +29,7 @@ use crate::geom::shape::ShapeRef;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::{ShapePolySet, Threads};
 use crate::geom::stl_sort;
+use crate::kiid::Kiid;
 use crate::progress_reporter::ProgressReporter;
 use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
@@ -55,6 +56,7 @@ use super::zone::{CornerSmoothing, IslandRemovalMode, Zone};
 
 pub use memo::{enabled as fill_memo_policy, for_board as fill_memo_for_board, Owner as FillMemoOwner, owned_stats as fill_memo_stats, release as release_fill_memo, release_all as release_all_fill_memos, release_idle as release_idle_fill_memos, set_enabled as set_fill_memo_enabled, set_min_vertices as set_fill_memo_min_vertices};
 
+pub use hatch::{has_no_hatch_pitch, refused_zone_warning};
 pub use zone_geom::higher_priority;
 
 const EXTRA_CLEARANCE: i32 = 500;
@@ -75,9 +77,10 @@ pub struct FillRules<'a> {
 
 pub const REFILL_PHASES: i32 = 4;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FillReport {
     pub refill_converged: bool,
+    pub refused: Vec<Kiid>,
 }
 
 pub fn fill_all_zones(board: &mut Board, rules: &FillRules) -> FillReport {
@@ -128,14 +131,14 @@ pub fn update_board_teardrops_after_edit(
 ) {
     with_project_rules(board, path, project.cloned(), |board, rules| {
         super::teardrop::update_teardrops_after_edit(board, rules, anchors, edit);
-        FillReport { refill_converged: true }
+        FillReport { refill_converged: true, refused: Vec::new() }
     });
 }
 
 pub fn update_board_teardrops(board: &mut Board, path: &Path, project: &ProjectFile) {
     with_project_rules(board, path, Some(project.clone()), |board, rules| {
         update_teardrops(board, rules);
-        FillReport { refill_converged: true }
+        FillReport { refill_converged: true, refused: Vec::new() }
     });
 }
 
@@ -544,7 +547,12 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
 }
 
 fn fill_with_connectivity(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity: Option<ConnectivityData>) -> FillReport {
-    let report = fill_traced(board, rules, zones, connectivity);
+    let (refused, zones): (Vec<u32>, Vec<u32>) = zones.iter().partition(|&&z| {
+        let zone = &board.zones[z as usize];
+        has_no_hatch_pitch(zone) && !(rules.prototype_zone_fill && zone.is_on_copper_layer())
+    });
+    let refused: Vec<Kiid> = refused.iter().map(|&z| board.zones[z as usize].uuid).collect();
+    let refill_converged = fill_traced(board, rules, &zones, connectivity);
     op_trace::report("zone fill");
     if op_trace::enabled() {
         match rules.memo {
@@ -555,10 +563,10 @@ fn fill_with_connectivity(board: &mut Board, rules: &FillRules, zones: &[u32], c
             None => eprintln!("TRACE fill memo: off"),
         }
     }
-    report
+    FillReport { refill_converged, refused }
 }
 
-fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity: Option<ConnectivityData>) -> FillReport {
+fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity: Option<ConnectivityData>) -> bool {
     let mut stages = Stages::new();
     stages.next("connectivity_build");
     let mut connectivity = connectivity.unwrap_or_else(|| ConnectivityData::build(board));
@@ -601,7 +609,7 @@ fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity
     };
     stages.next("first_pass");
     let Some(first) = first_pass(board, rules, &connectivity, &parts, &mut state, &to_fill) else {
-        return FillReport { refill_converged: true };
+        return true;
     };
     for (key, caches) in first {
         if let Some(fill) = caches.pre_knockout_fill {
@@ -617,7 +625,7 @@ fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity
     stages.next("publish");
     publish_fills(board, &state, &to_fill);
     if cancelled(rules) {
-        return FillReport { refill_converged: true };
+        return true;
     }
     if let Some(progress) = rules.progress {
         progress.advance_phase("Removing isolated copper islands...");
@@ -630,7 +638,7 @@ fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity
     connectivity.fill_isolated_islands_map(board, &mut islands_map);
     stages.next("remove_islands");
     if cancelled(rules) {
-        return FillReport { refill_converged: true };
+        return true;
     }
     for &z in zones {
         let zone = &mut board.zones[z as usize];
@@ -662,7 +670,7 @@ fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity
                 removed_island_layers.insert((z, layer));
             }
             if cancelled(rules) {
-                return FillReport { refill_converged: true };
+                return true;
             }
         }
     }
@@ -671,7 +679,7 @@ fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity
     let mut refill = Refill { board, rules, parts: &parts, connectivity: &mut connectivity, zones, state: &mut state };
     let refill_converged = refill.run(&removed_island_layers, &initially_fully_isolated);
     if cancelled(rules) {
-        return FillReport { refill_converged };
+        return refill_converged;
     }
     if let Some(progress) = rules.progress {
         progress.advance_phase(&progress.message());
@@ -684,7 +692,7 @@ fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity
     publish_fills(board, &state, &to_fill);
     stages.next("reevaluate_flashing");
     flashing::reevaluate_flashing(board, board_cu, rules.memo);
-    FillReport { refill_converged }
+    refill_converged
 }
 
 fn cancelled(rules: &FillRules) -> bool {

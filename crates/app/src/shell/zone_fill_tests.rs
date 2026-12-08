@@ -208,3 +208,25 @@ fn a_fill_that_ends_during_a_drag_waits_for_the_drag_to_end() {
     assert_ne!(zones(&s), before, "the fills are kept after a drag that changed nothing");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn a_fill_that_ended_keeps_neither_its_job_nor_its_progress_reporter() {
+    let (directory, mut s) = board_copy("rv-fill-leak");
+    s.waker = Some(Arc::new(|| {}));
+    for cancel in [false, true] {
+        s.fill_all_zones();
+        let run = s.checks.fill.as_ref().expect("the fill runs");
+        let (job, progress) = (Arc::downgrade(&run.job), Arc::downgrade(&run.progress));
+        if cancel {
+            s.background_jobs.cancel(0);
+            assert!(s.checks.fill.as_ref().unwrap().progress.is_cancelled(), "the cancel of the status bar reaches the fill");
+        }
+        settle(&mut s);
+        let waited = Instant::now();
+        while (job.upgrade().is_some() || progress.upgrade().is_some()) && waited.elapsed().as_secs() < 30 {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(job.upgrade().is_none() && progress.upgrade().is_none(), "canceled: {cancel}");
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}

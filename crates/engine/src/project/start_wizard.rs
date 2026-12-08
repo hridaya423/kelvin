@@ -171,6 +171,45 @@ pub fn is_kicad_source(path: &Path) -> bool {
     path.parent().and_then(Path::file_name).is_some_and(|folder| folder == KICAD_CONFIG_DIR)
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SourceContents {
+    pub own_symbol_libraries: usize,
+    pub own_footprint_libraries: usize,
+    pub standard_libraries: bool,
+    pub recent_projects: Vec<PathBuf>,
+}
+
+pub fn source_contents(path: &Path) -> SourceContents {
+    let mut found = SourceContents { recent_projects: recent_projects(path), ..SourceContents::default() };
+    for table_type in [LibraryTableType::Symbol, LibraryTableType::Footprint] {
+        let Ok(table) = LibraryTable::read(&default_global_table_path(path, table_type), table_type) else { continue };
+        let chained = table.rows.iter().filter(|row| row.library_type == CHAINED_ROW_TYPE).count();
+        found.standard_libraries |= chained > 0;
+        let own = table.rows.len() - chained;
+        match table_type {
+            LibraryTableType::Symbol => found.own_symbol_libraries = own,
+            _ => found.own_footprint_libraries = own,
+        }
+    }
+    found
+}
+
+pub fn recent_projects(settings_dir: &Path) -> Vec<PathBuf> {
+    let Ok(text) = fs::read_to_string(settings_dir.join("kicad.json")) else { return Vec::new() };
+    let Ok(settings) = serde_json::from_str::<serde_json::Value>(&text) else { return Vec::new() };
+    let history = settings.pointer("/system/file_history").and_then(serde_json::Value::as_array);
+    history.into_iter().flatten().filter_map(serde_json::Value::as_str).map(PathBuf::from).filter(|project| project.is_file()).collect()
+}
+
+pub fn installed_kicad() -> Option<PathBuf> {
+    let places: &[&str] = match Platform::current() {
+        Platform::Mac => &["/Applications/KiCad/KiCad.app", "/Applications/KiCad.app"],
+        Platform::Windows => &["C:/Program Files/KiCad/10.0", "C:/Program Files/KiCad/9.0", "C:/Program Files/KiCad/8.0"],
+        Platform::Unix => &["/usr/bin/kicad", "/usr/local/bin/kicad"],
+    };
+    places.iter().map(PathBuf::from).find(|place| place.exists())
+}
+
 pub fn apply_settings_defaults(settings_dir: &Path) {
     let _ = fs::create_dir_all(settings_dir);
     let mut common = new_common_settings();

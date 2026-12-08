@@ -183,7 +183,7 @@ fn a_stand_in_note_asked_before_a_change_of_the_board_does_not_land_after_it() {
     let asked = |s: &mut State| {
         s.set_selection([id].into_iter().collect());
         s.start_stand_in_note(id);
-        std::thread::sleep(std::time::Duration::from_secs(5));
+        s.wait_for_stand_in_note();
     };
     asked(&mut s);
     assert!(s.poll_stand_in_note(), "the footprint has no model file here, so a note arrives");

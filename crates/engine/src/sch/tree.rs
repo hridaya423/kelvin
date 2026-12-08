@@ -3,14 +3,14 @@
 // (LoadSchematic), eeschema/sch_sheet_path.cpp (UpdateAllScreenReferences) and eeschema/sch_plotter.cpp that insert or
 // re-insert screen items.
 
-use std::borrow::Cow;
+use std::borrow::{Borrow, Cow};
 use std::collections::HashMap;
 
 use crate::geom::box2::Box2I;
 use crate::geom::rtree::RTree;
 use crate::sch::common::EdaText;
 use crate::sch::field::FieldId;
-use crate::sch::screen::{SchItem, Screen};
+use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
 
 use crate::sch::plot::{PlotContext, SchPlotOpts};
@@ -137,6 +137,13 @@ impl ScreenTree {
         self.tree.remove(FULL_MIN, FULL_MAX, index);
     }
 
+    fn remove_and_close_gap(&mut self, removed: usize) {
+        let close = |index: usize| if index > removed { index - 1 } else { index };
+        self.remove(removed);
+        self.tree.renumber(close);
+        self.symbols = std::mem::take(&mut self.symbols).into_iter().map(|(index, state)| (close(index), state)).collect();
+    }
+
     fn of_type(&self, kind: i32) -> Vec<usize> {
         let mut out = Vec::new();
         self.tree.search([kind, i32::MIN, i32::MIN], [kind, i32::MAX, i32::MAX], |index| {
@@ -167,9 +174,9 @@ impl ScreenTree {
         }
     }
 
-    fn update_all_screen_references(&mut self, screen: &Screen, sheet: &PlotContext, current: usize) {
+    fn update_all_screen_references(&mut self, items: &[impl Borrow<SchItem>], sheet: &PlotContext, current: usize) {
         for index in self.tree.items() {
-            let SchItem::Symbol(symbol) = &screen.items[index] else { continue };
+            let SchItem::Symbol(symbol) = items[index].borrow() else { continue };
             let state = SymbolState { unit: sheet.symbol_unit(symbol), reference: sheet.symbol_ref(symbol, false) };
             self.symbols.insert(index, state);
             self.remove(index);
@@ -182,7 +189,7 @@ impl ScreenTree {
         let ctx = &PlotContext { opts: &opts, ..*ctx };
         let screen = ctx.screen();
         let screen_index = ctx.sheet().screen;
-        let loading: Vec<Cow<SchItem>> = screen
+        let mut loading: Vec<Cow<SchItem>> = screen
             .items
             .iter()
             .enumerate()
@@ -191,6 +198,11 @@ impl ScreenTree {
                 None => Cow::Borrowed(item),
             })
             .collect();
+        let mut stored: Vec<&SchItem> = screen.items.iter().collect();
+        for (index, sheet) in screen.removed_sheets.iter().rev() {
+            loading.insert(*index, Cow::Borrowed(sheet));
+            stored.insert(*index, sheet);
+        }
         let mut tree = ScreenTree { tree: RTree::new(), symbols: HashMap::new() };
         for (index, item) in loading.iter().enumerate() {
             let item = item.as_ref();
@@ -211,8 +223,11 @@ impl ScreenTree {
         tree.update_local_lib_symbol_links(&loading, true, ctx);
         for sheet in 0..ctx.schematic.hierarchy.len() {
             if ctx.schematic.hierarchy[sheet].screen == screen_index {
-                tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), 0);
+                tree.update_all_screen_references(&stored, &ctx.with_sheet(sheet), 0);
             }
+        }
+        for &(removed, _) in &screen.removed_sheets {
+            tree.remove_and_close_gap(removed);
         }
         tree
     }
@@ -224,16 +239,16 @@ impl ScreenTree {
         for sheet_list in ctx.earlier_sheet_lists {
             for &sheet in sheet_list {
                 if ctx.schematic.hierarchy[sheet].screen == screen_index {
-                    tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), sheet);
+                    tree.update_all_screen_references(&screen.items, &ctx.with_sheet(sheet), sheet);
                 }
             }
             if ctx.schematic.hierarchy[0].screen == screen_index {
-                tree.update_all_screen_references(screen, &ctx.with_sheet(0), 0);
+                tree.update_all_screen_references(&screen.items, &ctx.with_sheet(0), 0);
             }
         }
         for sheet in ctx.plot_sheets() {
             if ctx.schematic.hierarchy[sheet].screen == screen_index {
-                tree.update_all_screen_references(screen, &ctx.with_sheet(sheet), sheet);
+                tree.update_all_screen_references(&screen.items, &ctx.with_sheet(sheet), sheet);
             }
             if sheet == ctx.sheet_index {
                 break;

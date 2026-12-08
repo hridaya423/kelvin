@@ -228,7 +228,7 @@ pub(super) fn check_name(name: &str) -> Result<(), CommandError> {
 
 fn read_footprint(file: &Path, nickname: &str, name: &str) -> Result<Footprint, CommandError> {
     let source = std::fs::read(file).map_err(|error| CommandError::Refused(format!("footprint {}: {error}", file.display())))?;
-    let mut footprint = crate::pcb::parse_footprint(&String::from_utf8_lossy(&source))
+    let mut footprint = crate::pcb::parse_footprint(&crate::richio::utf8_text(&source))
         .map_err(|error| CommandError::Refused(format!("footprint {}: {error}", file.display())))?;
     footprint.fpid = LibId { library: nickname.to_string(), item: name.to_string() };
     Ok(footprint)

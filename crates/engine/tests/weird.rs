@@ -15,6 +15,8 @@ use kelvin_engine::pcb::plot::layers::PlotConnectivity;
 use kelvin_engine::pcb::plot::start::board_uri_resolver;
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::pcb::{parse_board, write_board};
+use kelvin_engine::pcb::zone_fill::fill_zones_with_project;
+use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::sch::{parse_symbol_lib, write_symbol_lib};
 use kelvin_engine::sexpr::{ParseErrorKind, parse};
 
@@ -85,4 +87,12 @@ fn an_extends_that_would_close_a_cycle_is_dropped_as_set_parent_does() {
     let written = write_symbol_lib(&lib);
     let lines: Vec<&str> = written.lines().filter(|line| line.starts_with("\t(symbol \"") || line.contains("(extends ")).map(str::trim).collect();
     assert_eq!(lines, ["(symbol \"B\"", "(symbol \"C\"", "(symbol \"A\"", "(extends \"B\")"]);
+}
+
+#[test]
+fn filling_a_hatched_zone_gives_its_layer_a_zone_default_as_the_filler_does() {
+    let mut board = parse_board(include_str!("data/weird/hatch_zone.kicad_pcb")).unwrap();
+    assert!(!write_board(&board).contains("(zone_defaults)"));
+    fill_zones_with_project(&mut board, Path::new("hatch_zone.kicad_pcb"), &ProjectFile::parse("{}").unwrap());
+    assert!(write_board(&board).contains("(zone_defaults)"));
 }

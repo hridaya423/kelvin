@@ -10,7 +10,7 @@ use super::super::item::PCB_ZONE_T;
 use super::super::expr::item::ItemId;
 use super::super::layer::{PcbLayerId, B_CU, F_CU, IN1_CU};
 use super::super::teardrop::update_teardrops;
-use super::super::zone_fill::{fill, with_board_rules, FillReport};
+use super::super::zone_fill::{fill, with_board_rules, FillReport, FillRules};
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::seg::Seg;
 use crate::geom::shape::{ErrorLoc, ARC_HIGH_DEF};
@@ -1058,13 +1058,13 @@ fn total_fill_area(drc: &DrcBoard) -> f64 {
 }
 
 #[test]
-fn a_hatched_zone_without_a_positive_pitch_keeps_its_fill_and_the_other_zones_are_filled() {
+fn a_hatched_zone_whose_hole_grid_does_not_end_keeps_its_fill_and_the_other_zones_are_filled() {
     for hatch_gap in [-0.3, -1.0] {
         let bad = gnd_hatch_zone("yes", 0.2, hatch_gap, 0.3, 1.0, 9.0);
         let bad = bad.trim_end().strip_suffix(')').expect("a zone ends with a parenthesis");
         let bad = format!("{bad} (filled_polygon (layer \"F.Cu\") (pts (xy 2 2) (xy 8 2) (xy 8 8) (xy 2 8))))\n");
         let good = gnd_hatch_zone("yes", 0.2, 0.5, 0.3, 11.0, 19.0);
-        let mut drc = text_board("hatch-without-a-pitch", &format!("{bad}{good}"));
+        let mut drc = text_board("hatch-without-an-end", &format!("{bad}{good}"));
         let kept = drc.board.zones[0].fills.clone();
         assert!(!kept[&F_CU].outlines.is_empty(), "the zone starts with a fill");
         fill_zones(&mut drc);
@@ -1073,6 +1073,32 @@ fn a_hatched_zone_without_a_positive_pitch_keeps_its_fill_and_the_other_zones_ar
         let path = std::path::absolute(&drc.path).expect("a test board path is absolute");
         let report = with_board_rules(&mut drc.board, &path, |board, rules| fill(board, rules, &[0, 1]));
         assert_eq!(report.refused, [drc.board.zones[0].uuid], "gap {hatch_gap}: the report names the zone");
+        let report = with_board_rules(&mut drc.board, &path, |board, rules| fill(board, &FillRules { prototype_zone_fill: true, ..*rules }, &[0, 1]));
+        assert_eq!(report.refused, [], "gap {hatch_gap}: a prototype fill hatches no copper zone, so none is refused");
+    }
+}
+
+#[test]
+fn a_negative_hatch_pitch_that_kicad_finishes_gives_the_fill_of_kicad() {
+    let cases = [
+        ("never", "(pts (xy 1 1) (xy 9 1) (xy 9 9) (xy 1 9))", "8.959191 1.018907;8.995155 1.068407;9 1.099;9 8.901;8.981093 8.959191;8.931593 8.995155;8.901 9;1.099 9;1.040809 8.981093;1.004845 8.931593;1 8.901;1 1.099;1.018907 1.040809;1.068407 1.004845;1.099 1;8.901 1"),
+        ("outer", "(pts (xy 15 1) (xy 25 1) (xy 25 9) (xy 15 9))", "24.959191 1.018907;24.995155 1.068407;25 1.099;25 8.901;24.981093 8.959191;24.931593 8.995155;24.901 9;15.099 9;15.040809 8.981093;15.004845 8.931593;15 8.901;15 1.099;15.018907 1.040809;15.068407 1.004845;15.099 1;24.901 1"),
+        ("both", "(pts (xy 15 15) (xy 25 15) (xy 25 25) (xy 15 25))", "24.959191 15.018907;24.995155 15.068407;25 15.099;25 24.901;24.981093 24.959191;24.931593 24.995155;24.901 25;15.099 25;15.040809 24.981093;15.004845 24.931593;15 24.901;15 24.701;15.299 24.701;24.701 24.701;24.701 15.299;15.299 15.299;15.299 24.701;15 24.701;15 15.099;15.018907 15.040809;15.068407 15.004845;15.099 15;24.901 15"),
+    ];
+    for (name, corners, kicad) in cases {
+        let zone = format!(
+            "(zone (net \"GND\") (layer \"F.Cu\") (uuid \"{}\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (fill yes (mode hatch) (thermal_gap 0.5) (thermal_bridge_width 0.5) (hatch_thickness 0.3) (hatch_gap -20.3) (hatch_orientation 0)) (polygon {corners}))\n",
+            crate::kiid::Kiid::random()
+        );
+        let mut drc = text_board("hatch-negative-pitch", &zone);
+        fill_zones(&mut drc);
+        let filled: Vec<Vec<String>> = drc.board.zones[0].fills[&F_CU]
+            .outlines
+            .iter()
+            .map(|outline| outline.points.iter().map(|point| format!("{} {}", f64::from(point.x) / 1e6, f64::from(point.y) / 1e6)).collect())
+            .collect();
+        let wanted: Vec<String> = kicad.split(';').map(str::to_owned).collect();
+        assert_eq!(filled, [wanted], "{name}: the points that kicad-cli 10.0.8 saved");
     }
 }
 

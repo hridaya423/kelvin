@@ -287,6 +287,12 @@ impl ProjectFile {
         Ok(ProjectFile { document })
     }
 
+    pub fn load(text: &str) -> Result<ProjectFile, ProjectFileError> {
+        let mut file = ProjectFile::parse(text)?;
+        file.migrate();
+        Ok(file)
+    }
+
     pub fn write(&self) -> String {
         json::dump(&self.document)
     }

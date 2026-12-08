@@ -7,7 +7,7 @@ use super::run::Origin;
 use super::{Panel, watch};
 
 fn examples() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../plugins/examples")
+    if cfg!(debug_assertions) { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../plugins/examples") } else { PathBuf::from("crates/plugins/examples") }
 }
 
 fn installed(s: &mut State) {

@@ -2,6 +2,7 @@
 # usage, from the Mac: ~/kelvin-build/pc-sh <lane> 'bash tools/release/windows.sh'
 set -euo pipefail
 export CARGO_INCREMENTAL=0
+export RUSTFLAGS="--remap-path-prefix=$USERPROFILE=~"
 out=C:/kelvin-build/release-0.2.0
 scratch=$TMP/release
 exe=Kelvin-windows-x64.exe
@@ -23,6 +24,7 @@ t snap-intro snap intro --scene intro --at 6
 t snap-board snap board --at 3 "$scratch/pic_programmer/pic_programmer.kicad_pro"
 
 cd "$out"
+echo "signing: none, waiting on a decision"
 t archive "$sevenzip" a -bso0 -bsp0 -t7z -mx=5 -mmt=8 -sfx7z.sfx "$exe" Kelvin
 t unpack "$sevenzip" x -bso0 -bsp0 -y "-o$scratch/unpacked" "$exe"
 "$scratch/unpacked/Kelvin/bin/kelvin.exe" version

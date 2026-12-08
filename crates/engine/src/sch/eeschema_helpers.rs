@@ -89,7 +89,7 @@ pub fn load_schematic_with(
     let sch_file = std::path::absolute(file).map_err(|error| LoadError::Io { file: file.to_path_buf(), error })?;
     let pro = sch_file.with_extension("kicad_pro");
     let project_text = std::fs::read_to_string(&pro).ok();
-    let project = project_text.as_deref().and_then(|text| ProjectFile::parse(text).ok());
+    let project = project_text.as_deref().and_then(|text| ProjectFile::load(text).ok());
     let project_dir = sch_file.parent().map(Path::to_path_buf).unwrap_or_default();
     let project_name = if project.is_some() { stem(&pro) } else { String::new() };
     let project_sheets: Vec<TopLevelSheetInfo> = match &project_text {

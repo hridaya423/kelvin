@@ -233,7 +233,7 @@ pub(super) fn places(violations: &[&Violation]) -> String {
 }
 
 pub fn drc_checks(house: House, path: &Path, board: &Board) -> Vec<Check> {
-    let project = std::fs::read_to_string(path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+    let project = std::fs::read_to_string(path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::load(&text).ok());
     let copper = Copper::of(board);
     let limits = house.limits(copper);
     let (own, house_found) = rayon::join(

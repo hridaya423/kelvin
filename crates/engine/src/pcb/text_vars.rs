@@ -35,7 +35,7 @@ pub fn set_project(board: &mut Board, path: &Path) {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let project_path = path.with_extension("kicad_pro");
     let project_file = match fs::read_to_string(&project_path) {
-        Ok(text) => ProjectFile::parse(&text).ok(),
+        Ok(text) => ProjectFile::load(&text).ok(),
         Err(_) => {
             let legacy = project_path.with_extension("pro");
             fs::read_to_string(&legacy).ok().map(|text| ProjectFile::migrate_from_legacy(&text, &legacy))

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::jobs::Job;
+use crate::pcb::zone_fill::is_refused_zone_warning;
 use crate::pcb::export::jobs::JobOutcome;
 use crate::pcb::export::{archive, DateTime, Reporter, Severity};
 use crate::pcb::board::Board;
@@ -72,11 +73,16 @@ fn entries(path: &Path) -> Result<Vec<String>, FabError> {
     Ok(names)
 }
 
-fn export(options: &Options, board: &Board, stem: &str) -> Result<Vec<(String, Vec<u8>)>, FabError> {
+type Exported = (Vec<(String, Vec<u8>)>, Vec<Check>);
+
+fn export(options: &Options, board: &Board, stem: &str) -> Result<Exported, FabError> {
     let staging = Staging::create(options.out.join(format!(".fab-staging-{}", std::process::id())))?;
     let layers = options.house.layers(board.enabled_layers);
     let gerbers = options.house.gerber_job(&options.board, &layers, staging.path(), options.check_zones);
-    ran(crate::pcb::plot::jobs::run(&Job::ExportPcbGerbers(gerbers)), "Gerber")?;
+    let plotted = crate::pcb::plot::jobs::run(&Job::ExportPcbGerbers(gerbers));
+    let refused = plotted.iter().flat_map(|outcome| &outcome.reporter.messages).filter(|(_, message)| is_refused_zone_warning(message));
+    let refused: Vec<Check> = refused.map(|(_, message)| Check::new(Level::Warn, "Zone not filled", message.clone())).collect();
+    ran(plotted, "Gerber")?;
     let drill = options.house.drill_job(&options.board, staging.path());
     ran(crate::pcb::export::jobs::run(&Job::ExportPcbDrill(drill)), "drill")?;
     let produced = entries(staging.path())?;
@@ -91,7 +97,7 @@ fn export(options: &Options, board: &Board, stem: &str) -> Result<Vec<(String, V
         files.push((options.house.upload_name(stem, &name), bytes));
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(files)
+    Ok((files, refused))
 }
 
 fn design_rules(options: &Options, board: &Board) -> Vec<Check> {
@@ -110,7 +116,7 @@ pub fn build(options: &Options) -> Result<Bundle, FabError> {
     let stem = options.board.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     directory(&options.out)?;
     let (files, design_rules) = rayon::join(|| export(&options, &board, &stem), || options.drc.then(|| design_rules(&options, &board)));
-    let files = files?;
+    let (files, not_filled) = files?;
 
     let gerber_directory = options.out.join("gerbers");
     directory(&gerber_directory)?;
@@ -132,6 +138,7 @@ pub fn build(options: &Options) -> Result<Bundle, FabError> {
 
     let produced = preflight::read(&files);
     let mut checks = board_checks(house, &board);
+    checks.extend(not_filled);
     checks.extend(design_rules.into_iter().flatten());
     checks.extend(assembly_checks(house, &assembly));
     if !unrelated.is_empty() {
@@ -189,6 +196,21 @@ pub fn build(options: &Options) -> Result<Bundle, FabError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bundle_names_a_zone_the_filler_refused() {
+        let zone = "(zone (net \"GND\") (layer \"F.Cu\") (uuid \"99999999-0000-4000-8000-000000000001\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (fill yes (mode hatch) (thermal_gap 0.5) (thermal_bridge_width 0.5) (hatch_thickness 0.3) (hatch_gap -0.3) (hatch_orientation 0)) (polygon (pts (xy 102 102) (xy 110 102) (xy 110 108) (xy 102 108))))";
+        let (_, board) = super::super::house_rules::tests::board("refused-zone", None, &[zone]);
+        let directory = std::env::temp_dir().join(format!("kelvin-fab-refused-zone-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("r.kicad_pcb");
+        std::fs::write(&file, crate::pcb::write_board(&board)).unwrap();
+        let built = build(&Options { house: House::Jlcpcb, board: file, out: directory.join("out"), check_zones: true, smd_only: false, drc: false }).unwrap();
+        let named: Vec<&str> = built.checks.iter().filter(|check| check.title == "Zone not filled").map(|check| check.detail.as_str()).collect();
+        assert_eq!(named.len(), 1, "{named:?}");
+        assert!(named[0].contains("99999999-0000-4000-8000-000000000001"), "{named:?}");
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
 
     #[test]
     fn the_report_counts_facts_apart_from_passes() {

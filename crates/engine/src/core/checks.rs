@@ -327,16 +327,16 @@ impl DrcInput {
         })
     }
 
-    pub fn refill_zones(&mut self, progress: &ProgressReporter) -> Option<Board> {
+    pub fn refill_zones(&mut self, progress: &ProgressReporter) -> Option<(Board, Vec<Kiid>)> {
         progress.advance_phase("Refilling all zones...");
         let board = Arc::make_mut(&mut self.board);
         let unfilled = board.clone();
-        crate::pcb::zone_fill::fill_board_zones_with_progress(board, &self.path, progress);
+        let report = crate::pcb::zone_fill::fill_board_zones_with_progress(board, &self.path, progress);
         if progress.is_cancelled() {
             *board = unfilled;
             return None;
         }
-        Some(board.clone())
+        Some((board.clone(), report.refused))
     }
 
     pub fn run<T>(self, mut options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {

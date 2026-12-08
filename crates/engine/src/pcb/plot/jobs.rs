@@ -148,16 +148,15 @@ fn get_board_deferred(cache: Option<&BoardCache>, path: &str, reporter: &mut Rep
 fn read_board(cache: Option<&BoardCache>, path: &str, reporter: &mut Reporter, connect: bool) -> Option<LoadedBoard> {
     let file = Path::new(path);
     let loaded = parse_cached(cache, file, || {
-        fs::read(file)
+        crate::richio::read_utf8_text(file)
             .map_err(|error| error.to_string())
-            .and_then(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
             .and_then(|text| crate::pcb::parse_board(&text).map(|board| (board, true)).map_err(|error| error.to_string()))
     });
     match loaded {
         Ok(board) => {
             let project = fs::read_to_string(BoardFile::new(&absolute(file)).path.with_extension("kicad_pro"))
                 .ok()
-                .and_then(|text| ProjectFile::parse(&text).ok());
+                .and_then(|text| ProjectFile::load(&text).ok());
             Some(loaded_with(board, file, project, connect))
         }
         Err(error) => {
@@ -584,7 +583,7 @@ fn load_footprint_library(library_path: &Path) -> Result<BTreeMap<String, Footpr
         if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("kicad_mod")) {
             continue;
         }
-        let parsed = fs::read_to_string(&path)
+        let parsed = crate::richio::read_utf8_text(&path)
             .map_err(|error| error.to_string())
             .and_then(|text| crate::pcb::parse_footprint(&text).map_err(|error| error.to_string()));
         match parsed {

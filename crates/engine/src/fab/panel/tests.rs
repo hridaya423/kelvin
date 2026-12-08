@@ -59,6 +59,19 @@ fn tabbed_panel_holds_every_board_and_reads_back() {
 }
 
 #[test]
+fn a_panel_names_each_zone_the_filler_refused() {
+    let mut text = write_board(&sample(false));
+    text.truncate(text.rfind(')').expect("a closed board"));
+    let board = parse_board(&format!("{text}(zone (net \"GND\") (layer \"F.Cu\") (uuid \"99999999-0000-4000-8000-000000000001\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (fill yes (mode hatch) (thermal_gap 0.5) (thermal_bridge_width 0.5) (hatch_thickness 0.3) (hatch_gap -0.3) (hatch_orientation 0)) (polygon (pts (xy 102 102) (xy 110 102) (xy 110 108) (xy 102 108)))))")).expect("the zone parses");
+    let sources = one(&board, 2);
+    let spec = Spec::default();
+    let plan = plan(&sources, &spec).expect("plans");
+    let panel = build(&sources, &spec, &plan, Path::new("sample.kicad_pcb")).expect("builds");
+    let named = panel.notes.iter().filter(|note| crate::pcb::zone_fill::is_refused_zone_warning(note)).count();
+    assert_eq!(named, 2, "one for each copy: {:?}", panel.notes);
+}
+
+#[test]
 fn scored_panel_is_one_rectangle_with_a_line_between_boards() {
     let board = sample(false);
     let sources = one(&board, 4);

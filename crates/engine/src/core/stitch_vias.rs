@@ -24,7 +24,7 @@ pub(super) const STITCH_VIAS: CommandDef = CommandDef {
                   checked with the full DRC and refilled zones, and a via behind a new violation is taken out again. \
                   Zones are refilled. The output counts the places tried, skipped and filled, the violations \
                   before and after (equal or fewer: no placed via broke a rule), how many placed vias the filled zones \
-                  of the net reach on each layer (connected), and the vias reached on fewer than two layers (isolated). After 8 rounds that still find a new violation, nothing is placed and gave_up is true.",
+                  of the net reach on each layer (connected), and the vias reached on fewer than two layers (isolated). removed_for counts, by DRC rule, the violations that took vias out. After 8 rounds that still find a new violation, nothing is placed and gave_up is true.",
     args: &[
         ArgDef::new("net", ArgKind::Text, "The net of the vias. Required along the edge; along a zone it picks the zone when no zone is given."),
         ArgDef::new("along", ArgKind::Text, "Where the vias go.").values(&["edge", "zone"]).default("\"edge\""),
@@ -101,6 +101,9 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         "violations_before": stitched.counts.violations_before,
         "violations_after": stitched.counts.violations_after,
     });
+    if !stitched.counts.removed_for.is_empty() {
+        report["removed_for"] = json!(stitched.counts.removed_for);
+    }
     if !stitched.refused.is_empty() {
         report["warnings"] = stitched.refused.iter().map(|&zone| crate::pcb::zone_fill::refused_zone_warning(zone)).collect::<Vec<_>>().into();
     }

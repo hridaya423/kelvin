@@ -56,6 +56,7 @@ pub struct Counts {
     pub candidates: usize,
     pub no_room: usize,
     pub removed_by_drc: usize,
+    pub removed_for: BTreeMap<&'static str, usize>,
     pub rounds: usize,
     pub gave_up: bool,
     pub violations_before: usize,
@@ -207,7 +208,11 @@ fn settle<T>(vias: &mut Vec<Via>, before: &[Violation], reach: i32, counts: &mut
         counts.rounds += 1;
         let (candidate, after) = first.take().unwrap_or_else(|| examine(vias));
         let added: HashSet<Kiid> = vias.iter().map(|via| via.uuid).collect();
-        let mut remove = blamed(vias, &caused(before, &after, &added), reach);
+        let found = caused(before, &after, &added);
+        let mut remove = blamed(vias, &found, reach);
+        for violation in &found {
+            *counts.removed_for.entry(violation.code.settings_key()).or_default() += 1;
+        }
         if remove.is_empty() {
             counts.violations_after = after.len();
             return Some(candidate);
@@ -411,6 +416,7 @@ mod tests {
         });
         assert!(kept.is_none() && vias.is_empty() && counts.gave_up);
         assert_eq!((checks, counts.rounds, counts.removed_by_drc), (MAX_ROUNDS, MAX_ROUNDS, 40));
+        assert_eq!(counts.removed_for, BTreeMap::from([("unconnected_items", MAX_ROUNDS)]));
     }
 
     #[test]

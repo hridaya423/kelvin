@@ -15,7 +15,7 @@ use super::read::{
     R, Reader, bool_arg, child_lists, expect_list, f64_arg, int_arg, iu_arg, maybe_absent_bool, parse_err, parse_fill,
     parse_header, parse_stroke, string_arg, token, xy_arg,
 };
-use super::sch_read_items::GroupInfo;
+use super::sch_read_items::{GroupInfo, IMAGE_DATA_ERROR};
 use super::screen::{LegacySymbolInstance, PageInfo, PageType, SchItem, Screen, TitleBlock};
 use super::sheet::{Sheet, SheetInstance, SheetPin, SheetSide};
 use super::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, Symbol, SymbolInstance, SymbolPin, Transform, Variant};
@@ -87,7 +87,15 @@ pub(super) fn parse_screen(source: &str, root: bool) -> Result<Screen, SchError>
                 }
             }
             "symbol" => screen.items.push(SchItem::Symbol(s.parse_schematic_symbol(item)?)),
-            "image" => screen.items.push(SchItem::Bitmap(s.parse_image(item)?)),
+            "image" => match s.parse_image(item) {
+                Ok(bitmap) => screen.items.push(SchItem::Bitmap(bitmap)),
+                Err(SchError::Parse { message, .. }) if !root && message == IMAGE_DATA_ERROR => {
+                    screen.load_error = Some(message);
+                    update_local_lib_symbol_links(&mut screen);
+                    return Ok(screen);
+                }
+                Err(error) => return Err(error),
+            },
             "sheet" => screen.items.push(SchItem::Sheet(s.parse_sheet(item)?)),
             "junction" => screen.items.push(SchItem::Junction(s.parse_junction(item)?)),
             "no_connect" => screen.items.push(SchItem::NoConnect(s.parse_no_connect(item)?)),

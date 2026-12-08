@@ -187,6 +187,7 @@ pub struct Screen {
     pub legacy_symbol_instances: Vec<LegacySymbolInstance>,
     pub embedded_fonts: Option<bool>,
     pub embedded_files: EmbeddedFiles,
+    pub load_error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -214,6 +215,7 @@ impl Screen {
             legacy_symbol_instances: Vec::new(),
             embedded_fonts: None,
             embedded_files: EmbeddedFiles::default(),
+            load_error: None,
         }
     }
 

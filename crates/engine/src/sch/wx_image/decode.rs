@@ -81,6 +81,7 @@ fn index(row: &[u8], depth: png::BitDepth, at: usize) -> usize {
 fn decode_png(bytes: &[u8]) -> Option<WxImage> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::IDENTITY);
+    decoder.ignore_checksums(false);
     let mut reader = decoder.read_info().ok()?;
     let mut buffer = vec![0u8; reader.output_buffer_size()?];
     let frame = reader.next_frame(&mut buffer).ok()?;
@@ -97,9 +98,12 @@ fn decode_png(bytes: &[u8]) -> Option<WxImage> {
     let mut alpha = Vec::new();
     let with_alpha = match frame.color_type {
         png::ColorType::GrayscaleAlpha | png::ColorType::Rgba => true,
-        png::ColorType::Rgb => transparency.is_some(),
-        png::ColorType::Indexed => transparency.is_some(),
-        png::ColorType::Grayscale => false,
+        png::ColorType::Rgb | png::ColorType::Indexed | png::ColorType::Grayscale => transparency.is_some(),
+    };
+    let grey_key = match (frame.color_type, transparency) {
+        (png::ColorType::Grayscale, Some(&[high, low, ..])) => Some(u16::from_be_bytes([high, low])),
+        (png::ColorType::Grayscale, Some(&[low])) => Some(u16::from(low)),
+        _ => None,
     };
     let key: Option<[u16; 3]> = match (frame.color_type, transparency) {
         (png::ColorType::Rgb, Some(trns)) if trns.len() >= 6 => Some([u16::from_be_bytes([trns[0], trns[1]]), u16::from_be_bytes([trns[2], trns[3]]), u16::from_be_bytes([trns[4], trns[5]])]),
@@ -113,6 +117,13 @@ fn decode_png(bytes: &[u8]) -> Option<WxImage> {
                 png::ColorType::Grayscale => {
                     let value = sample(row, depth, x);
                     rgb.extend_from_slice(&[value, value, value]);
+                    if with_alpha {
+                        let stored = match depth {
+                            png::BitDepth::Sixteen => u16::from_be_bytes([row[x * 2], row[x * 2 + 1]]),
+                            _ => index(row, depth, x) as u16,
+                        };
+                        alpha.push(if grey_key == Some(stored) { 0 } else { 255 });
+                    }
                 }
                 png::ColorType::GrayscaleAlpha => {
                     let value = sample(row, depth, x * 2);
@@ -156,7 +167,7 @@ fn decode_png(bytes: &[u8]) -> Option<WxImage> {
         width,
         height,
         rgb,
-        alpha: with_alpha.then_some(alpha),
+        alpha: alpha.iter().any(|&level| level != 255).then_some(alpha),
         mask: None,
         palette: frame.color_type == png::ColorType::Indexed,
         resolution,

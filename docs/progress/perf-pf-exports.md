@@ -231,10 +231,18 @@ A BMP or GIF picture was left out of schematic and drawing-sheet plots; `kicad-c
 - Against `kicad-cli`, whole files but for the date, PDF and SVG in colour and black and white, and PostScript, on 35 pictures: 162 of 175 equal; a drawing sheet with a masked GIF in a schematic PDF and a board PDF: 2 of 2; the PNG and JPEG sample (3 files): 3 of 3. 78 focused engine tests pass, `check --workspace --all-targets` passes, `comments` 0.
 - The 13 that differ are broken GIF files. Truncated or without a trailer (`gcut`, `gnotrailer`): `kicad-cli` itself fails with exit 3 in some runs and not in others (4 of 8 for `gnotrailer`), and its output for the truncated one changes from run to run; where it plots the file without a trailer, the PDF bytes equal Kelvin's. Bad second frame (`gbadsecond`): see below.
 
-## Found, not changed
+## Unreadable picture data and opaque PNGs
 
-- KiCad refuses to load a schematic whose picture data wxImage cannot read ("Failed to load schematic"); Kelvin loads it and plots without the picture. Seen with a GIF with a bad second frame. This is the schematic loader, not the plot.
-- From reading the source, not tried: `wx_image::decode` keeps an alpha channel for an RGBA PNG that is opaque everywhere, where wxImage creates none. It reaches the PNG that is written after a picture is rotated or mirrored; the plot path reads PNG through `plot/png.rs`.
+- A schematic whose picture data wxImage cannot read now fails to load ("Failed to read image data.", `kicad-cli` path: "Failed to load schematic", exit 3). In a sub-sheet the items before the picture are kept, the error is reported and loading goes on, as KiCad does. The check is in `parse_image` (`sch/sch_read_items.rs`), the one reader of `(image` in an s-expression schematic, so it covers `load_schematic` (CLI jobs, engine and app open, ERC, netlist, plot), paste, Import Sheet and design blocks, `sch upgrade`. The legacy `.sch` reader does not change: KiCad ignores the failure there. The Altium importer now refuses such a picture with "Error reading image", as KiCad does.
+- Loaded although Kelvin cannot decode them, because KiCad reads them: TIFF, ICO, CUR, ANI, WebP, IFF, PCX, PNM, TGA, XPM (by signature, so a broken one is not refused), and a BMP whose header is good (KiCad reads past the end of a truncated one into its buffer). Kelvin still does not plot those formats.
+- PNG: a bad zlib checksum now fails the load; no alpha channel when every pixel is opaque; the transparency key of a grey picture gives alpha. 7 fixtures from the wxPython of the KiCad install, with the rotated and mirrored PNG bytes.
+- Against `kicad-cli`: exit codes of 31 picture files equal (for a PNG without IEND `kicad-cli` crashes and Kelvin exits 3); the sub-sheet case gives the same netlist exit and the same words in both SVGs; an opaque RGBA picture rotated and saved by Kelvin equals the wx bytes, and plots equal (PDF colour and black and white, SVG); `sch upgrade --force` of that file gives the same bytes in `kicad-cli` and Kelvin; PDF sample 3 of 3 equal. KiCad also prints libpng warnings for broken PNGs; Kelvin does not.
+- The full engine suite did not finish within 15 minutes on the loaded Mac (2,309 passed, 1 failed on a fixture without pixel data, since fixed); the 202 tests of the touched areas pass.
+
+## For the orchestrator
+
+- Data loss, older than this lane, seen in a probe: a sub-sheet that does not parse (any error) is loaded as an empty screen with its file name, and the next save that writes the sheets replaces the file with an empty sheet (261 bytes to 161, the text gone). KiCad keeps the items before the error. `sch/hierarchy.rs` `load_children_with`, `core/save.rs` `write_modified`.
+- With the exact port above, saving after a bad picture in a sub-sheet drops the items behind the picture, as KiCad does; before it Kelvin kept them.
 
 ## Later
 

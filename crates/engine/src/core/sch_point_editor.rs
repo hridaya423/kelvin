@@ -469,7 +469,7 @@ three", "start": [nm(20), nm(20)], "end": [nm(60), nm(40)], "size": 1_270_000 })
     const L1: &str = "dddddddd-0000-4000-8000-000000000011";
     const L2: &str = "dddddddd-0000-4000-8000-000000000012";
     const IMAGE: &str = "dddddddd-0000-4000-8000-000000000013";
-    const PNG_200_BY_100: &str = "iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAAAAADm7SDXAAAAAElFTkSuQmCC";
+    const PNG_200_BY_100: &str = "iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAAAAADm7SDXAAAAKUlEQVR42u3BAQEAAACCIP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAPBiToQAAUDCSS0AAAAASUVORK5CYII=";
 
     fn engine_with(name: &str, items: &str) -> Engine {
         let dir = std::env::temp_dir().join(format!("kelvin-sch-points-{name}-{}", std::process::id()));

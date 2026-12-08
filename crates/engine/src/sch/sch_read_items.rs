@@ -38,6 +38,8 @@ fn default_stroke() -> Stroke {
     Stroke::new(default_line_width(), LineStyle::Default)
 }
 
+pub(super) const IMAGE_DATA_ERROR: &str = "Failed to read image data.";
+
 impl SchReader {
     pub(super) fn parse_image(&mut self, list: &List<'_>) -> R<Bitmap> {
         let mut bitmap = Bitmap { position: V2::ZERO, scale: 1.0, uuid: Kiid::random(), data: Vec::new(), ppi: 300, transform_origin_offset: V2::ZERO };
@@ -56,7 +58,7 @@ impl SchReader {
                         let atom = node.as_atom().ok_or_else(|| parse_err(node.span().start, "Expecting base64 image data"))?;
                         text.push_str(&atom.text());
                     }
-                    bitmap.data = base64_decode(&text).filter(|data| !data.is_empty()).ok_or_else(|| parse_err(child.span.start, "Failed to read image data."))?;
+                    bitmap.data = base64_decode(&text).filter(|data| crate::sch::bitmap_base::loads_in_kicad(data)).ok_or_else(|| parse_err(child.span.start, IMAGE_DATA_ERROR))?;
                     bitmap.ppi = png_ppi(&bitmap.data);
                 }
                 _ => return Err(parse_err(child.span.start, "Expecting at, scale, uuid or data")),

@@ -241,6 +241,7 @@ fn load_children_with(schematic: &mut Schematic, parent: usize, ancestors: &mut 
         let read = prefetched.remove(&file).unwrap_or_else(|| read_screen(&file, reader));
         let screen = match read {
             Ok(mut screen) => {
+                schematic.errors.extend(screen.load_error.take());
                 move_to_schematic(schematic, &mut screen);
                 fixup_embedded_data(&mut screen, &schematic.embedded_files);
                 screen

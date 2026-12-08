@@ -685,13 +685,35 @@ fn requires_a_zone(expression: &str) -> bool {
     if compact.contains("||") || compact.contains('?') || negates {
         return false;
     }
-    compact.split("&&").any(|term| {
+    top_level_terms(&compact).into_iter().any(|term| {
         let mut term = term;
         while term.starts_with('(') && term.ends_with(')') && wraps_whole(term) {
             term = &term[1..term.len() - 1];
         }
         matches!(term, "a.type=='zone'" | "b.type=='zone'" | "a.type==\"zone\"" | "b.type==\"zone\"")
     })
+}
+
+fn top_level_terms(expression: &str) -> Vec<&str> {
+    let mut terms = Vec::new();
+    let (mut depth, mut start) = (0i32, 0);
+    let mut chars = expression.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '\'' | '"' => {
+                chars.by_ref().find(|&(_, next)| next == c);
+            }
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            '&' if depth == 0 && chars.next_if(|&(_, next)| next == '&').is_some() => {
+                terms.push(&expression[start..at]);
+                start = at + 2;
+            }
+            _ => {}
+        }
+    }
+    terms.push(&expression[start..]);
+    terms
 }
 
 fn wraps_whole(term: &str) -> bool {
@@ -727,5 +749,10 @@ mod zone_rule_tests {
         assert!(!requires_a_zone("B.Type == 'Z*'"));
         assert!(!requires_a_zone("A.NetName == 'x' ? B.Type == 'Zone' : true"));
         assert!(!requires_a_zone(""));
+        assert!(!requires_a_zone("(A.NetName != 'p' && B.Type == 'Zone' && A.NetName != 'q') * 0 + 1"));
+        assert!(!requires_a_zone("1 - (A.NetName != 'p' && B.Type == 'Zone' && A.NetName != 'q')"));
+        assert!(!requires_a_zone("(A.NetName != 'p' && B.Type == 'Zone' && A.NetName != 'q') == 0"));
+        assert!(!requires_a_zone("A.NetName == \"&&B.Type=='Zone'&&\""));
+        assert!(requires_a_zone("A.NetName == '(' && B.Type == 'Zone'"));
     }
 }

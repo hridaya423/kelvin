@@ -101,11 +101,13 @@ const MEDIUM: [&str; 2] = ["multichannel/multichannel_mixer.kicad_pcb", "cm5_min
 const PAIRS: [&str; 1] = ["stickhub/StickHub.kicad_pcb"];
 const PAIR_NETS: [&str; 2] = ["/D+", "/D-"];
 const JETSON: [&str; 1] = ["jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb"];
+const DDR4: [&str; 1] = ["vme-wren/vme-wren.kicad_pcb"];
+const DDR4_NETS: [&str; 9] = ["/DDR4-PS.DQ0", "/DDR4-PS.DQ1", "/DDR4-PS.DQ2", "/DDR4-PS.DQ3", "/DDR4-PS.DQ4", "/DDR4-PS.DQ5", "/DDR4-PS.DQ6", "/DDR4-PS.DQ7", "/DDR4-PS.DM0"];
 
 fn boards_of(set: &str) -> Vec<(&'static str, &'static str)> {
-    let list: Vec<(&str, &str)> = [("small", SMALL.as_slice()), ("medium", MEDIUM.as_slice()), ("jetson", JETSON.as_slice()), ("pairs", PAIRS.as_slice())]
+    let list: Vec<(&str, &str)> = [("small", SMALL.as_slice()), ("medium", MEDIUM.as_slice()), ("jetson", JETSON.as_slice()), ("pairs", PAIRS.as_slice()), ("ddr4", DDR4.as_slice())]
         .into_iter()
-        .filter(|(name, _)| set == "all" || set == *name)
+        .filter(|(name, _)| (set == "all" && *name != "ddr4") || set == *name)
         .flat_map(|(name, boards)| boards.iter().map(move |board| (name, *board)))
         .collect();
     list
@@ -126,10 +128,13 @@ struct Options {
     shove: bool,
     pairs: bool,
     explain: bool,
+    field: bool,
+    variants: bool,
+    keep: Option<PathBuf>,
 }
 
 fn parse(args: &[&str]) -> Result<Options, String> {
-    let mut options = Options { set: "small".into(), board: None, nets: 8, seed: 1, mode: "walkaround".into(), out: None, steps: false, drc: true, router: "today".into(), fresh: false, vias: true, shove: true, pairs: false, explain: false };
+    let mut options = Options { set: "small".into(), board: None, nets: 8, seed: 1, mode: "walkaround".into(), out: None, steps: false, drc: true, router: "today".into(), fresh: false, vias: true, shove: false, pairs: false, explain: false, field: true, variants: true, keep: None };
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         let mut value = |name: &str| iter.next().map(|v| v.to_string()).ok_or_else(|| format!("{name} needs a value"));
@@ -146,6 +151,10 @@ fn parse(args: &[&str]) -> Result<Options, String> {
             "--fresh" => options.fresh = true,
             "--no-vias" => options.vias = false,
             "--no-shove" => options.shove = false,
+            "--shove" => options.shove = true,
+            "--no-field" => options.field = false,
+            "--keep" => options.keep = Some(PathBuf::from(value("--keep")?)),
+            "--no-variants" => options.variants = false,
             "--pairs" => options.pairs = true,
             "--explain" => options.explain = true,
             other => return Err(format!("unknown option {other}")),
@@ -319,7 +328,7 @@ fn route_auto(engine: &mut Engine, nets: &BTreeSet<i32>, options: &Options) -> (
     pns_counters::reset();
     let mark = alloc_mark();
     let started = Instant::now();
-    let args = json!({ "nets": names, "vias": options.vias, "shove": options.shove, "pairs": options.pairs, "explain": options.explain });
+    let args = json!({ "nets": names, "vias": options.vias, "shove": options.shove, "pairs": options.pairs, "explain": options.explain, "field": options.field, "variants": options.variants });
     let result = engine.apply_batch(&[Call { command: "board.autoroute".into(), args }]);
     let seconds = started.elapsed().as_secs_f64();
     match result {
@@ -327,7 +336,7 @@ fn route_auto(engine: &mut Engine, nets: &BTreeSet<i32>, options: &Options) -> (
             let output = &applied.output[0];
             let routed = output["routed"].as_u64().unwrap_or(0) as usize;
             let failed = output["failed"].as_array().map_or(0, Vec::len);
-            let record = json!({ "seconds": seconds, "routed": routed, "failed": failed, "vias_placed": output["vias"], "passes": output["passes"], "failures": output["failed"], "counts": counts_json(), "alloc": alloc_since(mark) });
+            let record = json!({ "seconds": seconds, "routed": routed, "failed": failed, "vias_placed": output["vias"], "passes": output["passes"], "field": output["field"], "failures": output["failed"], "counts": counts_json(), "alloc": alloc_since(mark) });
             (vec![record], routed)
         }
         Err(e) => (vec![json!({ "error": e.error.to_string(), "seconds": seconds })], 0),
@@ -380,8 +389,13 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
     let open_seconds = opened.elapsed().as_secs_f64();
     let live_after_open = LIVE.load(Ordering::Relaxed);
 
-    let nets: BTreeSet<i32> = if set == "pairs" {
-        PAIR_NETS.iter().filter_map(|name| engine.design().pcb().find_net_by_name(name)).collect()
+    let named: Option<&[&str]> = match set {
+        "pairs" => Some(&PAIR_NETS),
+        "ddr4" => Some(&DDR4_NETS),
+        _ => None,
+    };
+    let nets: BTreeSet<i32> = if let Some(named) = named {
+        named.iter().filter_map(|name| engine.design().pcb().find_net_by_name(name)).collect()
     } else {
         pick_nets(engine.design().pcb(), options.nets, options.seed)
     };
@@ -458,6 +472,12 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
         }
         None => Value::Null,
     };
+
+    if let Some(keep) = &options.keep {
+        engine.save().map_err(|e| format!("save: {e}"))?;
+        copy_project(&board_path, &keep.join(&stem).join("routed"));
+        copy_project(&original_path, &keep.join(&stem).join("designer"));
+    }
 
     let failed: Vec<Value> = records.iter().filter(|r| r["failed"].as_u64().unwrap_or(0) > 0 || r.get("error").is_some()).cloned().collect();
     Ok(json!({

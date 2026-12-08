@@ -144,11 +144,11 @@ impl State {
 
     pub fn fields_table_preview(&mut self) {
         let Some(args) = self.fields_table_preview_args() else { return };
-        let result = self.engine.as_ref().map(|engine| engine.query("symbol.fields_table", &args));
+        let result = self.engine.as_ref().map(|engine| exported(engine, &args));
         let t = table(self);
         match result {
-            Some(Ok(result)) => t.export.preview = result["export"].as_str().unwrap_or_default().to_owned(),
-            Some(Err(error)) => t.refuse(error.to_string()),
+            Some(Ok(preview)) => t.export.preview = preview,
+            Some(Err(error)) => t.refuse(error),
             None => {}
         }
     }
@@ -262,9 +262,14 @@ impl State {
     }
 }
 
+fn exported(engine: &Engine, args: &Value) -> Result<String, String> {
+    let result = engine.query("symbol.fields_table", args).map_err(|error| error.to_string())?;
+    Ok(result["export"].as_str().unwrap_or_default().to_owned())
+}
+
 fn write_bom(engine: &Engine, args: Option<Value>, shown: String, path: &Path) -> Result<(), String> {
     let text = match args {
-        Some(args) => engine.query("symbol.fields_table", &args).map_err(|error| error.to_string())?["export"].as_str().unwrap_or_default().to_owned(),
+        Some(args) => exported(engine, &args)?,
         None => shown,
     };
     if let Some(directory) = path.parent().filter(|directory| !directory.as_os_str().is_empty())

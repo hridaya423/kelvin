@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/tools/board_editor_control.cpp (ExportIDF, ExportHyperlynx, ExportVRML, ExportSpecctraDSN): the file dialog of File > Export and its output file, as the output field of the argument form of the export's query.
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::TryRecvError;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 use kelvin_engine::core::args::schema;
 use kelvin_engine::core::{Call, Engine, find_query};
@@ -9,7 +9,7 @@ use rune::{El, Key, TextEdit, col, edit_access, row, text, text_input};
 use serde_json::{Map, Value};
 
 use super::super::State;
-use super::form::{Export, ExportSpec, Field, Form, Input, JobSpec, Outcome, Pick, Runner, Running};
+use super::form::{Export, ExportSpec, Field, Form, Input, JobSpec, Outcome, Pick, Runner, Running, Written};
 use crate::theme::{Colors, radius, text as ty};
 
 const FIELD_H: f32 = 32.0;
@@ -227,7 +227,7 @@ pub fn run(s: &mut State) {
         super::form::close(s);
         return;
     }
-    if s.palette.form.as_ref().and_then(|form| form.export.as_ref()).is_some_and(|export| export.running.is_some()) {
+    if s.palette.form.as_ref().is_some_and(|form| is_running(&s.palette.exports, form)) {
         return;
     }
     if s.palette.form.as_ref().and_then(|form| form.export.as_ref()).and_then(|export| export.spec.job).is_some_and(|job| job.name == "sch.netlist") {
@@ -293,10 +293,7 @@ pub fn run(s: &mut State) {
                             }
                         })
                         .expect("the output thread starts");
-                    if let Some(export) = form.export.as_mut() {
-                        export.running = Some(Box::new(Running { done }));
-                    }
-                    form.outcome = Outcome::Ready(format!("{} is working. Closing this dialog does not stop the files that are written.", job.title));
+                    follow(s, done);
                     return;
                 }
             },
@@ -333,19 +330,53 @@ pub fn run(s: &mut State) {
     conclude(s, written, opens);
 }
 
+pub fn is_running(exports: &[Running], form: &Form) -> bool {
+    form.export.as_ref().and_then(|export| export.running).is_some_and(|id| exports.iter().any(|running| running.id == id))
+}
+
+pub fn follow(s: &mut State, done: Receiver<Result<Written, String>>) {
+    let palette = &mut s.palette;
+    let Some(form) = palette.form.as_mut() else { return };
+    let Some(export) = form.export.as_mut() else { return };
+    let job = export.spec.job;
+    let title = job.map_or(form.title, |job| job.title);
+    palette.exports_started += 1;
+    export.running = Some(palette.exports_started);
+    let target = PathBuf::from(export.path.text.trim());
+    palette.exports.push(Running { id: palette.exports_started, title, target, has_report: job.is_some_and(|job| !job.report.is_empty()), done });
+    form.outcome = Outcome::Ready(format!("{title} is working. Closing this dialog does not stop the files that are written."));
+}
+
 pub fn poll(s: &mut State) -> bool {
-    let Some(export) = s.palette.form.as_mut().and_then(|form| form.export.as_mut()) else { return false };
-    let Some(running) = export.running.as_ref() else { return false };
-    let result = match running.done.try_recv() {
-        Ok(result) => result,
-        Err(TryRecvError::Empty) => return false,
-        Err(TryRecvError::Disconnected) => Err("The job stopped.".to_owned()),
-    };
-    let first = PathBuf::from(export.path.text.trim());
-    export.running = None;
-    let written = result.map(|(files, notes)| (wrote_into(&files, &first), notes));
-    conclude(s, written, None);
-    true
+    let mut ended = Vec::new();
+    let mut at = 0;
+    while at < s.palette.exports.len() {
+        match s.palette.exports[at].done.try_recv() {
+            Ok(result) => ended.push((s.palette.exports.remove(at), result)),
+            Err(TryRecvError::Empty) => at += 1,
+            Err(TryRecvError::Disconnected) => ended.push((s.palette.exports.remove(at), Err("The job stopped.".to_owned()))),
+        }
+    }
+    let any = !ended.is_empty();
+    for (running, result) in ended {
+        let written = result.map(|(files, notes)| (wrote_into(&files, &running.target), notes));
+        match s.palette.form.as_mut().and_then(|form| form.export.as_mut()).filter(|export| export.running == Some(running.id)) {
+            Some(export) => {
+                export.running = None;
+                conclude(s, written, None);
+            }
+            None => {
+                let said = match written {
+                    Ok((wrote, notes)) if notes.is_empty() => wrote,
+                    Ok((wrote, notes)) if running.has_report => format!("{wrote} It reported {} messages.", notes.len()),
+                    Ok((wrote, notes)) => format!("{wrote} {}", notes.join(" ")),
+                    Err(message) => plain(&message),
+                };
+                s.toast(running.title, said, false);
+            }
+        }
+    }
+    any
 }
 
 fn conclude(s: &mut State, written: Result<(String, Vec<String>), String>, opens: Option<PathBuf>) {

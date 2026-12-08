@@ -2,15 +2,16 @@
 
 use super::{SHAPE_IS_PT, SHAPES_ARE_PT, ShapeLineChain};
 use crate::geom::seg::Seg;
+use crate::geom::point_shapes::PointShapes;
 use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::trigo::test_segment_hit;
 use crate::geom::vector2d::V2;
 
 impl ShapeLineChain {
-    fn unique_points(&self) -> (Vec<V2>, Vec<(isize, isize)>) {
+    fn unique_points(&self) -> (Vec<V2>, PointShapes) {
         let mut pts_unique = Vec::new();
-        let mut shapes_unique = Vec::new();
+        let mut shapes_unique = PointShapes::default();
         let np = self.points.len();
         let mut i = 0;
         while i < np {
@@ -202,10 +203,10 @@ impl PointInsideTracker {
     }
 }
 
-pub fn simplify_points(points: &[V2], shapes: &[(isize, isize)], closed: bool, tolerance: i32) -> (Vec<V2>, Vec<(isize, isize)>) {
+pub fn simplify_points(points: &[V2], shapes: &PointShapes, closed: bool, tolerance: i32) -> (Vec<V2>, PointShapes) {
     let n = points.len();
     let mut new_points = Vec::with_capacity(n);
-    let mut new_shapes = Vec::with_capacity(n);
+    let mut new_shapes = PointShapes::default();
     let mut start_idx = 0;
     while start_idx < n {
         new_points.push(points[start_idx]);
@@ -244,11 +245,11 @@ pub fn simplify_points(points: &[V2], shapes: &[(isize, isize)], closed: bool, t
     }
     if new_points.len() == 1 {
         new_points.push(*points.last().unwrap());
-        new_shapes.push(*shapes.last().unwrap());
+        new_shapes.push(shapes[shapes.len() - 1]);
     }
     if !closed && points.last() != new_points.last() {
         new_points.push(*points.last().unwrap());
-        new_shapes.push(*shapes.last().unwrap());
+        new_shapes.push(shapes[shapes.len() - 1]);
     }
     (new_points, new_shapes)
 }

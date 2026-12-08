@@ -7,8 +7,23 @@ mod tests;
 
 pub use decode::{Header, decode, header};
 pub use png_write::encode as encode_png;
+pub(crate) use png_write::deflate;
 
 use crate::plot::plotter::{ImageResolution, PlotImage};
+
+pub fn plot_png(image: &PlotImage, color_mode: bool) -> Vec<u8> {
+    let resolution = image.resolution.map_or_else(Resolution::default, |stated| Resolution { x: stated.x as i32, y: stated.y as i32, unit: if stated.per_cm { RESOLUTION_CM } else { 0 } });
+    let loaded = WxImage {
+        width: image.width as usize,
+        height: image.height as usize,
+        rgb: image.rgba.chunks_exact(4).flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect(),
+        alpha: image.has_alpha.then(|| image.rgba.chunks_exact(4).map(|pixel| pixel[3]).collect()),
+        mask: None,
+        palette: image.palette,
+        resolution,
+    };
+    encode_png(&if color_mode { loaded } else { loaded.convert_to_greyscale() })
+}
 
 pub fn load_for_plot(data: &[u8]) -> Option<PlotImage> {
     if !data.starts_with(&[0xff, 0xd8]) {
@@ -21,6 +36,7 @@ pub fn load_for_plot(data: &[u8]) -> Option<PlotImage> {
         height: image.height as i32,
         rgba: image.rgb.chunks_exact(3).flat_map(|pixel| [pixel[0], pixel[1], pixel[2], 255]).collect(),
         has_alpha: false,
+        palette: false,
         resolution: (x > 0 && y > 0).then(|| ImageResolution { x: x as u32, y: y as u32, per_cm: unit == RESOLUTION_CM }),
     })
 }

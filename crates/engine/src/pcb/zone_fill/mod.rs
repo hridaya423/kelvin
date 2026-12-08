@@ -48,7 +48,7 @@ use super::expr::ExprBoard;
 use super::layer::{Lset, PcbLayerId, EDGE_CUTS, MARGIN};
 use super::net_settings::NetSettings;
 use super::pad::ZoneLayerOverride;
-use super::polyline::{LineChain, SHAPE_IS_PT};
+use super::polyline::LineChain;
 use super::teardrop::update_teardrops;
 use super::track::BoardTrack;
 use super::zone::{CornerSmoothing, IslandRemovalMode, Zone};
@@ -695,7 +695,7 @@ fn published_outlines(fill: &ShapePolySet) -> Vec<LineChain> {
     (0..fill.outline_count())
         .map(|i| {
             let points = fill.coutline(i).cpoints().to_vec();
-            LineChain { shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], points, arcs: Vec::new(), closed: true }
+            LineChain { shapes: crate::geom::point_shapes::PointShapes::plain(points.len()), points, arcs: Vec::new(), closed: true }
         })
         .collect()
 }

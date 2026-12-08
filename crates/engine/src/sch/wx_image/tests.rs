@@ -126,3 +126,21 @@ fn the_resolution_is_written_as_pixels_per_metre_as_wximage_writes_it() {
         }
     }
 }
+
+#[test]
+fn the_picture_of_a_plot_is_the_png_that_wximage_saves_in_colour_and_in_grey() {
+    let golden = golden();
+    let mut failures = Vec::new();
+    for (name, entry) in golden.as_object().expect("an object") {
+        if !(name.ends_with(".png") || name.ends_with(".jpg")) || entry["ok"] != Value::Bool(true) {
+            continue;
+        }
+        let image = super::load_for_plot(&std::fs::read(directory().join(name)).expect("the fixture is read")).expect("the fixture is plotted");
+        failures.extend(png_differences(name, "plot", &super::plot_png(&image, true), &bytes(&entry["png"])));
+        if entry.get("grey").is_some() {
+            let grey = super::plot_png(&image, false);
+            failures.extend(png_differences(name, "plot in grey", &grey, &bytes(&entry["grey"]["png"])));
+        }
+    }
+    assert!(failures.is_empty(), "{} differences:\n{}", failures.len(), failures.join("\n"));
+}

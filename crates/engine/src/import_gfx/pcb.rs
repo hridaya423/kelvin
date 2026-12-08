@@ -9,7 +9,7 @@ use crate::geom::util::ki_round;
 use crate::geom::vector2d::{V2, V2D};
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::PcbLayerId;
-use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
+use crate::pcb::polyline::LineChain;
 use crate::pcb::text::{HAlign, Text, VAlign};
 use crate::pcb::shape::{FillType, Shape, ShapeType, Stroke, StrokeColor};
 use crate::pcb::units::mm_to_iu;
@@ -165,7 +165,7 @@ impl GraphicsImporter for PcbImporter {
             chain.append(self.map_coordinate(vertex), false);
         }
         let points = chain.cpoints().to_vec();
-        let mut outline = LineChain { shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], points, ..LineChain::default() };
+        let mut outline = LineChain { shapes: crate::geom::point_shapes::PointShapes::plain(points.len()), points, ..LineChain::default() };
         outline.set_closed(true);
         let mut polygon = Shape::new(ShapeType::Poly);
         if filled {

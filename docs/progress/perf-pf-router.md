@@ -74,6 +74,14 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
 
 `board` is the board before `laid`; `laid` is what this run added for the net (`BoardChange::Add` only). `Reached.changes` replaces `laid` as a whole, again `Add` only, and applied to `board` puts the measured length inside the window with no new DRC placement violation. `tune` never changes an item of `board`. `measure` is the length that the DRC `length` test measures. A skew rule is a window that pf-router computes for the shorter net.
 
+### Changes decided 2026-12-08, from `perf-pf-route2.md` "For pf-router"
+
+1. `NetSpec.length` becomes `Vec<Window>`, one per rule that applies, in file order. `Window` stays `{ min, max, rule }`; `rule` names the rule, and with it the `fromTo` path. `measure` and `tune` take windows: `measure(board, file, project, net, window: &Window) -> Option<i64>` measures what that rule measures; `tune(board, inputs, laid, net, windows: &[Window])` ends inside all of them, or returns `Short` or `Long` whose reason names the rule that cannot be met. `json` prints `"length": [..]`.
+2. `NetSpec.skew` becomes `Option<Skew>`, `pub(super) struct Skew { pub(super) window: Window, pub(super) within_pair: bool }`. `json` adds `"within_pair"`.
+3. Time-domain rules give no window. The check after routing refuses what breaks them. No interface change.
+4. `tune` may return plain tracks (no tuning-pattern item) in this version.
+5. The check for cut zones and rules runs on tuned copper: pf-router puts `Tuned::Reached.changes` into the run before the check. `tune` needs no zone test.
+
 ### The app half of step 11
 
 Reads from the output of `board.autoroute`: `failed[]` with `net`, `at`, `to`, `reason`, and where present `neck` = `{ "at": [x, y], "layer": name or null, "via": bool, "short_nm", "proven": bool, "blocker_net", "gap_nm", "needed_nm" }`. The tick "may move existing tracks" sets the argument `"shove": true`. `spec` appears after pf-router wires step 3.

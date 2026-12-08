@@ -62,13 +62,14 @@ pub fn plugin_schema() -> Value {
     })
 }
 
-const SYNONYMS: [(&str, &str); 16] = [
+const SYNONYMS: [(&str, &str); 17] = [
     ("board.place_footprint", "add put place part component capacitor resistor decoupling bypass flip bottom back side"),
     ("board.route", "route connect wire trace track pad to pad"),
     ("board.route_diff_pair", "route differential pair usb diff pair length match"),
     ("board.stitch_vias", "stitching stitch via vias ground gnd ring perimeter edge fence plane"),
     ("board.exchange_footprints", "replace swap change update footprint library package"),
     ("zone.fill", "refill fill pour copper zones"),
+    ("board.place_tuning_pattern", "length match matching tune tuning skew serpentine meander delay"),
     ("schematic.annotate", "annotate renumber reannotate number references resistors"),
     ("board.update_from_schematic", "sync netlist update pcb from schematic footprints references forward annotate"),
     ("board.repeat_layout", "copy replicate channel layout multichannel repeat sheet"),
@@ -220,8 +221,8 @@ pub fn scaffold(project: Option<&Path>, args: &PluginArgs, out: Out) -> Result<S
     let made = kelvin_plugins::scaffold(&root, id, args.name.as_deref(), args.description.as_deref().unwrap_or_default(), runtime).map_err(said(out))?;
     let entry = made.dir.join(made.files[1]);
     let mut next = vec![
-        format!("edit {} and kelvin-plugin.toml", entry.display()),
-        format!("plugin {{action: test, id: {id}, params: {{refs: \"R*\", grid_mm: 1.27}}}} checks it on a copy of the board"),
+        format!("overwrite {} (and kelvin-plugin.toml for a description)", entry.display()),
+        format!("plugin {{action: test, id: {id}, params: {{refs: \"R*\"}}}} checks it on a copy of the board"),
         format!("plugin {{action: run, id: {id}, params: {{...}}}} applies it"),
     ];
     if runtime == Runtime::Python && scope_of(&made.dir) == Scope::Project {

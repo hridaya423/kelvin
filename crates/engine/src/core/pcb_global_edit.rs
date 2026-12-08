@@ -41,7 +41,7 @@ pub(super) const EDIT_TEXT_AND_GRAPHICS: CommandDef = CommandDef {
                   precision, zero suppression and text position of the board setup.",
     args: &[
         ArgDef::new("document", ArgKind::Text, "A library footprint document, as Nickname:Name: edit its text and graphics in place of the board's, as the footprint editor's dialog does. The board scope and the footprint filters do not apply."),
-        ArgDef::new("references", ArgKind::Bool, SCOPE).default("true"),
+        ArgDef::new("references", ArgKind::Bool, "Visit the Reference fields and, as KiCad does, every footprint text that is exactly ${REFERENCE}. The other scopes default to true too; for the Reference field alone use item.set on its field id from board.footprint_field_table.").default("true"),
         ArgDef::new("values", ArgKind::Bool, SCOPE).default("true"),
         ArgDef::new("other_fields", ArgKind::Bool, SCOPE).default("true"),
         ArgDef::new("footprint_graphics", ArgKind::Bool, SCOPE).default("true"),

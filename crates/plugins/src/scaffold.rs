@@ -4,19 +4,24 @@ use crate::error::Failure;
 use crate::manifest::{FILE_NAME, Manifest, Runtime, valid_id};
 use crate::reference;
 
-const JS_ENTRY: &str = r#"const parts = kelvin.footprints(params.refs);
-const grid = mm(params.grid_mm);
-for (const part of parts) {
-  console.log(`${part.reference} at ${toMm(part.x)}, ${toMm(part.y)}`);
+const JS_ENTRY: &str = r#"const changed = [];
+for (const part of kelvin.footprints(params.refs)) {
+  // One row per field: {id, name, text, layer, shown, width, height, thickness, x, y}, lengths in nm.
+  const { fields } = kelvin.query("board.footprint_field_table", { footprint: part.id });
+  const value = fields.find((field) => field.name === "Value");
+  if (value.shown) {
+    kelvin.apply("item.set", { id: value.id, property: "Visible", value: false });
+    changed.push(part.reference);
+  }
 }
-return { parts: parts.length, grid_mm: toMm(grid) };
+return { changed: changed.length };
 "#;
 
 const PYTHON_ENTRY: &str = r#"def run(kelvin, params):
     parts = kelvin.footprints(params["refs"])
     for part in parts:
         print(part["reference"], kelvin.to_mm(part["x"]), kelvin.to_mm(part["y"]))
-    return {"parts": len(parts), "grid_mm": params["grid_mm"]}
+    return {"parts": len(parts)}
 "#;
 
 fn manifest(id: &str, name: &str, description: &str, runtime: Runtime) -> String {
@@ -38,15 +43,8 @@ permissions = ["board.read", "board.write"]
 [[params]]
 name = "refs"
 kind = "ref"
-default = "@selection"
+default = "*"
 description = "References such as R1,C*, or @selection"
-
-[[params]]
-name = "grid_mm"
-kind = "length_mm"
-default = 1.27
-min = 0.01
-max = 25.4
 "#,
         id = quoted(id),
         name = quoted(name),

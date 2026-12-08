@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kelvin_engine::core::{Author, Diff, DraftMark, Engine, Parked};
+use kelvin_engine::pcb::board::Board;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -126,6 +127,7 @@ pub struct Session {
     label: String,
     author: Author,
     file: String,
+    before: Option<Board>,
 }
 
 impl Session {
@@ -136,7 +138,9 @@ impl Session {
         let heap = Heap::new(script.limits.memory);
         let request = sandbox::JsRequest { source: script.source.clone(), file: script.file.clone(), params: script.params.clone(), heap: heap.clone() };
         let guest = sandbox::spawn(request, clock.clone(), logs).map(|guest| Box::new(guest) as Box<dyn Guest>);
-        Ok(Session::over(state, script, mode, clock, heap, guest))
+        let mut session = Session::over(state, script, mode, clock, heap, guest);
+        session.before = engine.design().board.as_ref().map(|(_, board)| board.clone());
+        Ok(session)
     }
 
     pub(crate) fn over(state: HostState, script: Script, mode: Mode, clock: Arc<Clock>, heap: Arc<Heap>, guest: Result<Box<dyn Guest>, Failure>) -> Session {
@@ -144,7 +148,7 @@ impl Session {
             Ok(guest) => (vec![Frame { guest, clock: clock.clone(), file: script.file.clone(), outer: None }], None),
             Err(failure) => (Vec::new(), Some(Err(failure))),
         };
-        Session { state, frames, clock, heap, held: None, result, mode, label: script.label, author: script.author, file: script.file }
+        Session { state, frames, clock, heap, held: None, result, mode, label: script.label, author: script.author, file: script.file, before: None }
     }
 
     pub fn started_by_user(&mut self) {
@@ -241,6 +245,11 @@ impl Session {
         let mut parked = None;
         if result.is_ok() {
             diff = engine.draft_diff(&draft);
+        }
+        if !diff.modified.is_empty()
+            && let (Some(was), Some((_, now))) = (&self.before, &engine.design().board)
+        {
+            self.state.outputs.changed = crate::changed::properties(was, now);
         }
         match self.mode {
             Mode::Apply if !diff.is_empty() => {

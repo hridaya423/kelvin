@@ -4,7 +4,9 @@ use kelvin_engine::pcb::connectivity::ConnectivityData;
 use kelvin_engine::pcb::export::{BoardFile, DateTime};
 use kelvin_engine::pcb::export::export_d356::Ipc356dWriter;
 use kelvin_engine::pcb::plot::gerber_jobfile::GerberJobfileWriter;
+use kelvin_engine::pcb::drc::describe::track_length;
 use kelvin_engine::pcb::plot::layers::PlotConnectivity;
+use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::pcb::{parse_board, write_board};
 use kelvin_engine::sexpr::{ParseErrorKind, parse};
 
@@ -35,4 +37,11 @@ fn the_gerber_job_file_reads_the_net_classes_of_an_old_board() {
     assert!(GerberJobfileWriter::new(&board, &file, None, PlotConnectivity::Built(&ConnectivityData::default())).create_job_file(&scratch, &DateTime::now()));
     let written = std::fs::read_to_string(&scratch).unwrap();
     assert!(written.contains("\"TrackToTrack\": 0.15"), "{written}");
+}
+
+#[test]
+fn a_nearly_straight_arc_has_kicads_length() {
+    let board = parse_board(include_str!("data/weird/nearly_straight_arc.kicad_pcb")).unwrap();
+    let Some(BoardTrack::Track(arc)) = board.tracks.first() else { panic!("the board has one arc") };
+    assert_eq!(format!("{:.4}", track_length(arc) / 1e6), "4.9311");
 }

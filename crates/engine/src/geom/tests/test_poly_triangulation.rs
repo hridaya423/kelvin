@@ -316,3 +316,12 @@ fn deleting_an_island_keeps_the_triangulation_and_updates_the_stored_hash() {
     assert_eq!(poly_set.triangulated_poly_count(), 1);
     assert_eq!(poly_set.get_hash(), remaining.get_hash());
 }
+
+#[test]
+fn a_ring_that_the_simplification_level_makes_collinear_gives_no_triangles() {
+    for ring in [[(20, 80), (20, 200), (0, 200), (20, 40)], [(0, 0), (0, 500), (40, 500), (0, 1000)]] {
+        let (success, result) = tesselate(&chain(&ring), None);
+        assert!(success);
+        assert_eq!(result.get_triangle_count(), 0);
+    }
+}

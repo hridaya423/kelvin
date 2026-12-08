@@ -17,6 +17,8 @@ pub mod sym_export;
 mod symbol;
 mod text;
 #[cfg(test)]
+mod pdf_pages_tests;
+#[cfg(test)]
 mod text_vars_tests;
 mod xref;
 pub use xref::{directive_in_rule_area, Attribute};

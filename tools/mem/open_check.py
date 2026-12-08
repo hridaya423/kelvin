@@ -51,6 +51,8 @@ def snapshot(tag, heavy=False):
         time.sleep(0.5)
     time.sleep(0.5)
     os.replace(wanted, f"{probe}.{tag}.report")
+    if heavy:
+        return
     with open(f"{probe}.{tag}.report") as report:
         fields = report.readline().split("\t")
     own = f", probe's own {int(fields[10]) / 1e6:.1f} MB not counted" if len(fields) > 10 else ""

@@ -137,6 +137,41 @@ fn changed_text_variables_of_the_project_rebuild() {
 }
 
 #[test]
+fn a_modified_diff_that_moves_an_item_in_its_list_keeps_neither() {
+    let mut engine = pic();
+    let board = engine.design().pcb();
+    for id in [board.tracks[0].uuid(), board.footprints[0].uuid] {
+        let shown = engine.query("item", &json!({ "id": id.to_string() })).unwrap();
+        let before = held(&engine);
+        engine
+            .apply_batch(&[call("item.delete", json!({ "ids": [id.to_string()] })), call("item.add", json!({ "document": shown["document"], "text": shown["text"] }))])
+            .unwrap();
+        let (touch, table_kept, keys_kept) = after(&engine, &before);
+        assert!(matches!(touch, Touch::Modified(_)), "the diff says modified: {touch:?}");
+        assert!(!table_kept && !keys_kept, "table kept {table_kept}, snap keys kept {keys_kept}");
+    }
+}
+
+#[test]
+fn the_kept_steps_hold_a_bounded_number_of_ids() {
+    let ids = |count: usize| Touch::Modified(vec![Kiid([1; 16]); count]);
+    let mut lineage = Lineage::default();
+    lineage.note(1, 2, ids(20_000));
+    assert_eq!((lineage.since(1, 2), lineage.held_ids()), (Touch::Rebuild(Why::TooManyItems), 0));
+    for step in 2..12 {
+        lineage.note(step, step + 1, ids(6_000));
+        assert!(lineage.held_ids() <= 16 * 1024, "{} ids held", lineage.held_ids());
+    }
+    assert_eq!(lineage.since(2, 12), Touch::Rebuild(Why::Untracked));
+    assert!(matches!(lineage.since(10, 12), Touch::Modified(_)));
+    for step in 12..200 {
+        lineage.note(step, step + 1, Touch::Modified(Vec::new()));
+    }
+    assert_eq!(lineage.since(100, 200), Touch::Rebuild(Why::Untracked));
+    assert_eq!(lineage.since(140, 200), Touch::Modified(Vec::new()));
+}
+
+#[test]
 fn a_change_whose_id_is_no_uuid_rebuilds() {
     let change = |id: &str| ItemChange { document: "b.kicad_pcb".to_string(), id: id.to_string(), kind: "footprint" };
     let diff = Diff { modified: vec![change("not a uuid")], ..Diff::default() };

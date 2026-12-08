@@ -8,6 +8,7 @@ use crate::pcb::expr::item::{ItemId, each_footprint_item};
 use crate::pcb::item::Drawing;
 
 const KEPT_STEPS: usize = 64;
+const KEPT_IDS: usize = 16 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Why {
@@ -16,6 +17,7 @@ pub(super) enum Why {
     BoardSettings,
     ProjectSettings,
     UnreadableId,
+    TooManyItems,
     Untracked,
 }
 
@@ -51,10 +53,18 @@ pub(super) struct Lineage(Vec<(u64, u64, Arc<Touch>)>);
 
 impl Lineage {
     pub(super) fn note(&mut self, from: u64, to: u64, touch: Touch) {
-        if self.0.len() == KEPT_STEPS {
+        let touch = match touch {
+            Touch::Modified(ids) if ids.len() > KEPT_IDS => Touch::Rebuild(Why::TooManyItems),
+            kept => kept,
+        };
+        self.0.push((from, to, Arc::new(touch)));
+        while self.0.len() > KEPT_STEPS || self.held_ids() > KEPT_IDS {
             self.0.remove(0);
         }
-        self.0.push((from, to, Arc::new(touch)));
+    }
+
+    pub(super) fn held_ids(&self) -> usize {
+        self.0.iter().map(|(_, _, touch)| if let Touch::Modified(ids) = &**touch { ids.len() } else { 0 }).sum()
     }
 
     pub(super) fn since(&self, built_at: u64, revision: u64) -> Touch {
@@ -87,8 +97,9 @@ impl Lineage {
         Arc::new(board_item_map(board))
     }
 
-    pub(super) fn snap(&self, previous: Option<(u64, Arc<SnapIndex>)>, board: &Board, items: &BoardItems, revision: u64) -> Arc<SnapIndex> {
+    pub(super) fn snap(&self, previous: Option<(u64, Arc<SnapIndex>)>, board: &Board, items: &Arc<BoardItems>, revision: u64) -> Arc<SnapIndex> {
         if let Some((built_at, index)) = previous
+            && index.is_over(items)
             && let Touch::Modified(ids) = self.since(built_at, revision)
             && let Some(touched) = items.still_holds(board, &ids)
         {
@@ -101,7 +112,7 @@ impl Lineage {
                 return Arc::new(index);
             }
         }
-        Arc::new(SnapIndex::build(board))
+        Arc::new(SnapIndex::build(board).over(items))
     }
 }
 

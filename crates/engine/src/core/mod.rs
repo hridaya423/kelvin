@@ -76,6 +76,8 @@ mod pcb_snap;
 mod lookup_carry;
 #[cfg(test)]
 mod lookup_carry_tests;
+#[cfg(test)]
+mod lookup_carry_attack_tests;
 pub use pcb_snap::snap_board;
 mod pcb_inspect;
 mod pcb_shape_edit;

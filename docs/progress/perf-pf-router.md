@@ -24,9 +24,61 @@ Deviation from the plan: 1a does not stamp the zone fill into the field as an ob
 
 The critic's engine attack tests on `66970e91a`: 19 of 20 pass. `critic_a_selection_with_a_graphic_still_autoroutes_its_pads` gives the unfiltered selection to the command, which still refuses it, as the report asks ("keep the command's error for agents"); the app test above covers the button.
 
-## For the orchestrator
+## Interfaces for the second router lane
 
-**PC drive D is under the build floor (2026-12-08 06:31): 12.3 GB free, floor 15 GB (rule 27).** The gate run waited from 05:44 in the build queue and `kelvin-engine/build.rs` stopped it at its first build. This lane's build directory is on D, so no PC build of this lane starts. Drive C has 23 GB free. Not run for this head: `pns-regressions`, `kicad7`, `route-oracle`, KiCad DRC on the routed copies, the route bench (`partial` set included), app route tests. Command file of the run: the h7 gate script of this lane.
+The second lane owns `core/pcb_route_spec.rs`, then `core/pcb_route_tune.rs`, then the app half of plan step 11. pf-router owns `core/pcb_route_field.rs`, `core/pcb_route_auto.rs`, `core/pcb_route_verify.rs` and every call from them into the new files. The second lane adds one `mod` line per new file to `core/mod.rs` and nothing else there. All lengths are nanometres. Both modules are pure: same input, same output, no clock, no map with random order in an output.
+
+### `core/pcb_route_spec.rs` (plan step 3, the reader only)
+
+```rust
+pub(super) struct Window { pub(super) min: Option<i64>, pub(super) max: Option<i64>, pub(super) rule: String }
+
+pub(super) struct NetSpec {
+    pub(super) net: i32,
+    pub(super) class: String,
+    pub(super) partner: Option<i32>,
+    pub(super) length: Option<Window>,
+    pub(super) skew: Option<Window>,
+    pub(super) uncoupled_max: Option<i64>,
+    pub(super) via_count_max: Option<u32>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct Sizes { pub(super) width: i32, pub(super) clearance: i32, pub(super) via_diameter: i32, pub(super) via_drill: i32, pub(super) pair_gap: Option<i32> }
+
+impl Spec {
+    pub(super) fn read(board: &Board, file: &Path, project: Option<&ProjectFile>, nets: &BTreeSet<i32>) -> Spec;
+    pub(super) fn net(&self, net: i32) -> Option<&NetSpec>;
+    pub(super) fn sizes(&mut self, net: i32, layer: PcbLayerId, at: V2) -> Sizes;
+    pub(super) fn allows_track(&mut self, net: i32, layer: PcbLayerId, at: V2) -> bool;
+    pub(super) fn allows_via(&mut self, net: i32, at: V2) -> bool;
+    pub(super) fn order(&self, connections: &[Connection]) -> Vec<usize>;
+    pub(super) fn json(&self) -> serde_json::Value;
+}
+```
+
+`sizes` and the two `allows_*` are called once per search tile and layer, thousands of times in a run: the second call with the same answer area must not run the rule engine again. `order` returns indexes into `connections` (`pcb_route_auto::Connection`): pairs with a length window, pairs, length groups (the longest direct way first), singles shortest first; equal keys keep their input order. `Window` comes from the `length` and `skew` constraints through `DrcEngine`, `fromTo` rules included. `json` is the `spec` value that `board.autoroute` will print; the app half of step 11 reads it: `{ "order": [net names], "nets": [{ "net", "class", "partner", "length": { "min", "max", "rule" }, "skew": {..}, "via_count_max" }] }`, absent keys for absent limits.
+
+### `core/pcb_route_tune.rs` (plan step 6)
+
+```rust
+pub(super) enum Tuned {
+    Reached { changes: Vec<BoardChange>, length: i64 },
+    Short { length: i64, reason: String },
+    Long { length: i64, reason: String },
+}
+
+pub(super) fn measure(board: &Board, file: &Path, project: Option<&ProjectFile>, net: i32) -> Option<i64>;
+pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], net: i32, window: &Window) -> Result<Tuned, String>;
+```
+
+`board` is the board before `laid`; `laid` is what this run added for the net (`BoardChange::Add` only). `Reached.changes` replaces `laid` as a whole, again `Add` only, and applied to `board` puts the measured length inside the window with no new DRC placement violation. `tune` never changes an item of `board`. `measure` is the length that the DRC `length` test measures. A skew rule is a window that pf-router computes for the shorter net.
+
+### The app half of step 11
+
+Reads from the output of `board.autoroute`: `failed[]` with `net`, `at`, `to`, `reason`, and where present `neck` = `{ "at": [x, y], "layer": name or null, "via": bool, "short_nm", "proven": bool, "blocker_net", "gap_nm", "needed_nm" }`. The tick "may move existing tracks" sets the argument `"shove": true`. `spec` appears after pf-router wires step 3.
+
+## For the orchestrator
 
 Ruled on 2026-12-08: the work-count clock has an entry in `docs/deviations.md` (Lane router). The kept routing world is not a deviation while each output equals a fresh world's; if a difference is found, the world is dropped in that case.
 

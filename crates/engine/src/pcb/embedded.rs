@@ -2,11 +2,15 @@
 
 use std::collections::BTreeMap;
 
-use crate::import::common::embedded_files::register_font_files;
+use crate::font::outline::EmbeddingPermission;
+use crate::font::{Font, get_font};
+use crate::import::common::embedded_files::{compress_and_encode, register_font_files};
 
+use super::item::Drawing;
 use super::lexer::{Lexer, Result, Tok};
 use super::out::{quote, Out};
 use super::parser::Parser;
+use super::text::EdaText;
 
 const MIME_BASE64_LENGTH: usize = 76;
 
@@ -31,6 +35,33 @@ pub type EmbeddedFiles = BTreeMap<String, EmbeddedFile>;
 
 pub fn add_file(files: &mut EmbeddedFiles, file: EmbeddedFile) {
     files.entry(file.name.clone()).or_insert(file);
+}
+
+pub fn fonts_to_embed<'a>(files: &EmbeddedFiles, texts: impl Iterator<Item = &'a EdaText>) -> EmbeddedFiles {
+    let mut fonts = EmbeddedFiles::new();
+    for text in texts {
+        let Font::Outline(font) = get_font(&text.font_name, text.bold, text.italic, &[]) else { continue };
+        if !matches!(font.get_embedding_permission(), EmbeddingPermission::Installable | EmbeddingPermission::Editable) {
+            continue;
+        }
+        let Some(name) = font.file.file_name().map(|name| name.to_string_lossy().into_owned()) else { continue };
+        if files.contains_key(&name) || fonts.contains_key(&name) {
+            continue;
+        }
+        let Ok(data) = std::fs::read(&font.file) else { continue };
+        let (compressed_encoded_data, data_hash) = compress_and_encode(&data);
+        add_file(&mut fonts, EmbeddedFile { name, file_type: EmbeddedFileType::Font, compressed_encoded_data, data_hash });
+    }
+    fonts
+}
+
+pub fn drawing_text(drawing: &Drawing) -> Option<&EdaText> {
+    match drawing {
+        Drawing::Text(text) => Some(&text.base),
+        Drawing::TextBox(text_box) => Some(&text_box.text),
+        Drawing::Dimension(dimension) => Some(&dimension.text.base),
+        _ => None,
+    }
 }
 
 impl Parser<'_> {

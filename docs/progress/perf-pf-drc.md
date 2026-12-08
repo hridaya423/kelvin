@@ -310,6 +310,8 @@ Fix (`ax/scene.rs` `recomputed`, `ax/region.rs` `Members::keep`): every item tha
 
 The critic's tests are in `ax/tests/narrow/places.rs`; the three long walks are ignored tests. With `scene.rs` and `region.rs` taken back to the head before the fix, 6 of the 11 quick tests fail (private-layer drawing, hidden field, footprint arc, board arc track, board arc graphic, edit beside a hidden field); with the fix all 11 pass.
 
+Merged head `45ed2b867` (`v02` `8000155c5`): `ax:: pcb::drc::` 350 passed, 0 failed, 7 ignored (Mac, dev). The checks below ran before that merge, on the fix with `v02` `fc01ba44e`; the walks, the comment check and the two comparisons were not run again after it.
+
 Checks (v02 `fc01ba44e` merged in): `ax:: pcb::drc::` 336 passed, 0 failed, 7 ignored (Mac, perf, cross-check on); the five ignored walk tests of `ax::tests::narrow` 5 passed, 0 failed; `cargo xtask comments` 0 forbidden; byte comparison against a `v02` program, dev profile, on pic_programmer, complex_hierarchy, stickhub, multichannel, openair-max and the crafted boards: 155 identical, 0 differ, 0 failed; `drc-compare` on component_classes_drc, multinetclasses_drc, orientation_drc, keepout_no_clearance, severities, issue6945, issue7567, issue11814, issue7325, issue6879, issue24078 and jetson: one board each, no difference and no error in any run (the count line was cut by the output filter; each name has one board with an oracle file). The rerun for the count lines was refused by the disk floor of drive C. No timing run, by the orchestrator's order, so the cost of the added walk over the item list is not measured.
 
 ## State on 2026-12-08: lane closed (wind-down)

@@ -227,12 +227,12 @@ fn a_reference_away_from_its_part_is_checked_with_its_box_and_its_part() {
 }
 
 #[test]
-fn a_scoped_check_points_to_the_whole_board_for_the_rules_it_leaves_out() {
+fn a_scoped_check_says_that_it_leaves_out_unconnected_items() {
     let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     let region = checked(&engine, CheckArgs { area: Some([175.0, 105.0, 191.0, 121.0]), ..CheckArgs::default() });
-    assert!(region.next.iter().any(|hint| hint.tool == "check" && hint.args.is_empty() && hint.why.contains("unconnected items")), "{:?}", region.next);
+    assert!(serde_json::to_value(&region).unwrap()["not_checked"].as_str().is_some_and(|left_out| left_out.contains("unconnected items")), "{:?}", region.not_checked);
     let whole = checked(&engine, CheckArgs::default());
-    assert!(!whole.next.iter().any(|hint| hint.tool == "check" && hint.args.is_empty()), "{:?}", whole.next);
+    assert!(serde_json::to_value(&whole).unwrap().get("not_checked").is_none(), "{:?}", whole.not_checked);
 }
 
 #[test]

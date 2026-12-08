@@ -74,6 +74,8 @@ pub struct Report {
     pub revision: u64,
     pub errors: usize,
     pub warnings: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_checked: Option<&'static str>,
     pub took_ms: u64,
     pub rules: Vec<RuleGroup>,
     #[serde(skip)]
@@ -340,7 +342,7 @@ impl CheckJob {
             hint.args = args;
         }
         if !scope_args.is_empty() && check == Checked::Drc {
-            report.next.push(Hint::new("check", "a scoped check leaves out unconnected items, isolated copper, creepage, slivers, lengths, skew, via counts, diff pairs and parity with the schematic and the libraries; the whole-board check runs them"));
+            report.not_checked = Some("unconnected items, parity and other whole-board rules: kelvin.drc() or a check with no scope runs them");
         }
         if scope_args.is_empty() || check == Checked::Erc {
             let capped = report.rules.iter().filter(|group| group.capped).map(|group| group.rule).collect();
@@ -520,7 +522,7 @@ fn report(check: Checked, scope: String, revision: u64, mut found: Vec<Found>, c
         let span = CAPPED_SPAN_MM;
         next.push(Hint::new("check", "KiCad stops a rule at 199 (499 for clearance and unconnected items); a box check counts past the limit, here around the first capped violation").arg("box", json!([x - span, y - span, x + span, y + span])));
     }
-    Report { check, scope, revision, errors, warnings, took_ms: started.elapsed().as_millis() as u64, rules, spots, next }
+    Report { check, scope, revision, errors, warnings, not_checked: None, took_ms: started.elapsed().as_millis() as u64, rules, spots, next }
 }
 
 fn rule_hint(check: Checked, code: &str) -> &'static str {

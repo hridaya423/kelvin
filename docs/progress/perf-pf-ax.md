@@ -375,3 +375,19 @@ Legacy ten tools. Tokens are bytes over four.
 | t12 | 3 + 1 shell | 521 | pass, with the shell render |
 | `do {plan, save}` (default tools) | 2 | 351 | replay test |
 
+
+## Follow-ups on `t3/pf-ax-followup`, from the review head `70dbf0578` (2026-12-08)
+
+| Item | What changed |
+| --- | --- |
+| M4 | `missing_3d` lists a model path that leaves the project (`..`, an absolute rest, a link) and does not follow it. Library roots are not read at all |
+| M3 | the checks of `do` run schematic parity against the open, unsaved schematic. Parity rules are warnings by default, so a new parity fault is reported and holds the save only where the project makes the rule an error. A netlist that cannot be made after the change holds the save |
+| Libraries | a save that would write a file that is not a board or a sheet is held and the files are named (`no_check_covers`); `verify: "none"` writes them |
+| M6 | `ax/tests.rs` is 885 lines; new `tests/agent.rs` and `tests/scoped.rs` |
+| Windows | the critic's path gate test made its link only on Unix, so on Windows it wrote into a plain folder of the project and failed; the link cases now run only where the link exists |
+
+Mac at `0dece9bec`: `kelvin-ax` 69, `kelvin-cli` 34 (1 ignored), `mcp` 4, `kelvin-plugins` 109, 0 failed; engine `ax::`, `audit`, `zone_fill` 155 (2 ignored) at `2b77617bc`'s tree; `comments` 0; `kicad-cli-check` 0. The app security tests have not run on this branch.
+
+Time of one `do` on the jetson demo (`time_a_do_on_the_jetson_board`, Mac, workspace crates at opt-level 2, load average about 20, so indicative): plain DRC 6.9 s (the first call), DRC as `do` asks it 4.6 s, ERC 0.6 s, the first `do` with a change 7.5 s, the next one 3.6 s. The board has 360 DRC errors, all listed, so `do` can save on it.
+
+Gate on `70dbf0578` (PC, gate5), test step: 3,397 passed, 3 failed, 28 ignored. The three: the path gate test (fixed here); `a_new_place_that_writes_starts_or_downloads_in_core_is_noticed` (`v02`'s `save.rs` has 7 write sites and the list says 6); `a_pick_cache_carried_over_...` (fails the same way on `f3c513367`, `v02` without this branch).

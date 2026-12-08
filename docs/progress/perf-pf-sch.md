@@ -229,6 +229,35 @@ Review: `~/kelvin-build/critic/pf-sch.md`. Each fix has a test in `sheets/visite
 
 Snapshot, operating points on pic_programmer root, before above and after below: `~/kelvin-build/tmp-pf-sch/snaps/pair-op-lod.png`.
 
+## An edit shows its sheet before the net rebuild (branch `t3/pf-sch-edit-first-frame`)
+
+An edit on the command thread built the nets of every sheet (`Sheets::new`) before the new sheet scene. Now the net build runs on a second thread (same stack size), and meanwhile the command thread paints the open sheet with the nets, highlight, operating points and markers that it had, applies the selection, sends that scene to the frame thread and wakes it. The settled scene is built as before, from the new nets, and replaces it. Rune holds all input and views while the engine is away, and still draws the canvas. No early scene when the open sheet is not at the same place in the hierarchy, or on the board view, or with an agent proposal open. Items that are new in the edit have the default net style until the nets land.
+
+PC, optimized (`perf`) test build, headless runtime, rotate of one symbol on the busiest sheet, 9 times, median ms from the key to the new sheet scene on the canvas (one frame of presentation not included). The machine was shared with other builds and the two builds ran 70 minutes apart, so read the ratios, not the digits:
+
+| board | before: first new frame = settled | after: first new frame | after: settled | rotate command itself |
+| --- | --- | --- | --- | --- |
+| vme-wren | 326.6 | 26.6 | 242.8 | about 20 |
+| jetson | 280.4 | 151.7 | 294.1 | about 120 |
+| video | 125.8 | 63.3 | 113.2 | about 45 |
+| complex_hierarchy | 16.2 | 8.2 | 12.9 | about 1.5 |
+
+Before, vme-wren spent about 280 ms in `fresh_sheets` (the net build) of its 320 ms; jetson about 135 ms, and 120 ms in the command. A drag-move already showed the moved items at once (preview); for it the new part is the wires.
+
+Next lever: the command itself on jetson (about 120 ms) and video (about 45 ms) is now most of the wait. Not profiled.
+
+Test: `a_schematic_edit_shows_its_sheet_before_the_nets_and_ends_as_a_full_rebuild` (jetson, pic_programmer, complex_hierarchy: rotate, mirror, undo, delete, undo; the early scene differs from the one before, equals the settled one for rotate and mirror, and the settled one equals a full rebuild). Focused run on the PC, 2026-12-08: `engine_away_tests`, `sheets::visited`, `sheet_zoom_tests` 18 passed, 0 failed; comments 0 forbidden; reference tree clean. Not covered by the test: a drag-move with its preview, and a netclass-coloured net. No whole-corpus gate (rule "Gate tiers"); the change is in `crates/app` only.
+
+## Closed
+
+Lane closed on 2026-12-08 under the wind-down rule (`eecbc1090`). The painter zoom, the KiCad sheet view and the review fixes are in `v02` (`71498a2a2`, `f68d108de`). What is left is under "Later" and the row below.
+
+## Rows for other work
+
+| Row | Owner | State |
+| --- | --- | --- |
+| `appearance.zoom_correction_factor` is read and shown in Preferences but no canvas applies it (KiCad multiplies the world scale by it; the default 1.0 gives KiCad's output). Seen at the operating-point level of detail | settings work | not code now (orchestrator, 2026-12-08); no deviation entry |
+
 ## Where the time is now, and what remains
 
 `sch erc` on vme-wren, Mac, quiet: about 340 ms against 351 to 440 ms for the start commit on the same machine; on the PC the stage sum fell from 1,321 to 811 ms (head3). Stages: parse about 47 ms (all files in parallel), load fix-ups 20, graph about 112, ERC checks about 110, report.
@@ -240,6 +269,8 @@ Snapshot, operating points on pic_programmer root, before above and after below:
 | Item connectivity of the sheets in parallel (attempt 2) | at most about 20 ms of a 90 ms rebuild on vme-wren (the stage is 27 ms and its writes to connections, neighbour lists and item order must stay serial); the rebuild runs off the frame thread | the item pass split into a read part and an apply part, about 200 lines in `graph.rs`; not contained |
 | Maintained graph with stable item identity (wave 3) | 2 to 3 times on a power net edit, 3 to 12 on the median | every `ItemId` user in items, graph, propagate, drivers, erc, plus KiCad's `Merge`; ruled out by the orchestrator |
 | Interned connection names | not measured | the name type at about 300 readers |
+| Power net edit: full connection rebuild on vme-wren under 20 ms (ruling 1) | about 100 ms engine time today, off the frame thread; the sheet now shows before it | the maintained graph above, or interned names plus a parallel item pass |
+| The rotate command itself on jetson and video | about 120 and 45 ms of the wait for the first frame | not profiled |
 | Root sheet first at open | 0 ms on a project with a board | a document with an incomplete hierarchy in the app |
 | Scenes of sheets not yet visited built ahead | a first visit costs 2 to 23 ms (perf), above 16 ms only on the largest jetson sheets | a background builder with its own invalidation |
 | 100 times on ERC or netlist from a one-shot process | the process must parse 21 MB (47 ms on all cores) and build the graph once | a session that keeps the graph |

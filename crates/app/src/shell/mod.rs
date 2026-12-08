@@ -2962,7 +2962,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.ui.now = now;
     if s.engine_running() {
         s.hand_shown_board_over();
-        return false;
+        return s.show_first_sheet();
     }
     let queued = s.next_step.is_some();
     if s.run_queued() {

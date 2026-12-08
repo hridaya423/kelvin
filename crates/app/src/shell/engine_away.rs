@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::sync::mpsc::{SendError, Sender, channel};
+use std::sync::mpsc::{Receiver, SendError, Sender, channel};
 use std::thread::JoinHandle;
 
 use kelvin_engine::core::{Applied, BatchError, Call, Diff, Engine};
@@ -85,6 +85,7 @@ pub(crate) struct Away {
     preview: Preview,
     then: Option<Then>,
     shown: Option<Sender<Shown>>,
+    first: Option<Receiver<Scene>>,
 }
 
 pub(super) struct Shown {
@@ -104,6 +105,13 @@ pub(super) struct SheetJob {
     colors: Vec<(i32, Color4d)>,
     eeschema: Box<EeschemaSettings>,
     stager: Option<Stager>,
+    first: Option<First>,
+}
+
+struct First {
+    send: Sender<Scene>,
+    selected: HashSet<Kiid>,
+    brightened: Vec<Kiid>,
 }
 
 pub(crate) struct Prepared {
@@ -133,7 +141,7 @@ pub(super) struct Back {
 }
 
 impl Shown {
-    fn prepare(self, engine: &Engine, returned: &Returned) -> Back {
+    fn prepare(self, engine: &Engine, returned: &Returned, wake: impl Fn()) -> Back {
         let Shown { mut board, mut sheet, preview, paths, doc_board, components, nets, mut classes } = self;
         if let Some((pcb, scene)) = board.as_mut() {
             match preview {
@@ -149,19 +157,31 @@ impl Shown {
         let mut prepared = Prepared { document: None, carried: None, sheet: None };
         let sheets_changed = returned.refreshed().is_some_and(|diff| !board_only(engine, diff));
         if let (true, Some(job), Some(schematic)) = (sheets_changed, sheet.as_mut(), engine.design().schematic.as_ref()) {
-            let fresh = Box::new(fresh_sheets(&mut job.sheets, schematic, engine.project.as_ref()));
-            let paths: Vec<String> = fresh.entries.iter().map(|e| e.path.clone()).collect();
+            let first = job.first.take().and_then(|first| job.sheets.before_nets(schematic).map(|sheets| (first, sheets)));
+            let paths: Vec<String> = schematic.hierarchy.iter().map(|sheet| sheet.path.as_string()).collect();
             let (zoom, colors, eeschema, stager) = (job.zoom, std::mem::take(&mut job.colors), &*job.eeschema, job.stager.take());
-            let (design, project) = (engine.design(), engine.project.as_ref());
+            let (design, project, old) = (engine.design(), engine.project.as_ref(), &mut job.sheets);
             std::thread::scope(|scope| {
-                let building = scope.spawn(move || {
-                    let mut fresh = fresh;
+                let (first_colors, first_stager) = (colors.clone(), stager.clone());
+                let netted = move || {
+                    let mut fresh = Box::new(fresh_sheets(old, schematic, project));
                     let mut scene = sheet_scene(&mut fresh, design, project, zoom, colors, eeschema);
                     if let Some(stager) = stager {
                         stager.stage_whole(&mut scene);
                     }
                     (fresh, scene)
-                });
+                };
+                let building = std::thread::Builder::new().stack_size(COMMAND_STACK).spawn_scoped(scope, netted).expect("the net build thread starts");
+                if let Some((first, mut sheets)) = first {
+                    let mut scene = sheet_scene(&mut sheets, design, project, zoom, first_colors, eeschema);
+                    sheets.emphasize(&mut scene, &first.selected, &first.brightened);
+                    if let Some(stager) = first_stager {
+                        stager.stage_whole(&mut scene);
+                    }
+                    if first.send.send(scene).is_ok() {
+                        wake();
+                    }
+                }
                 prepared.document = Some(built_document(engine, &paths, None, Vec::new(), Vec::new(), &mut classes));
                 let (fresh, scene) = building.join().expect("the sheet scene build ends");
                 prepared.sheet = Some(PreparedSheet { sheets: fresh, zoom, scene: Some(scene) });
@@ -301,14 +321,20 @@ impl State {
                 let started = std::time::Instant::now();
                 let returned = command(&mut engine);
                 let ran_ms = started.elapsed().as_secs_f64() * 1000.0;
-                let back = shown.recv().ok().map(|shown| shown.prepare(&engine, &returned));
+                let back = shown.recv().ok().map(|shown| {
+                    shown.prepare(&engine, &returned, || {
+                        if let Some(wake) = &wake {
+                            wake();
+                        }
+                    })
+                });
                 if let Some(wake) = wake {
                     wake();
                 }
                 (engine, returned, ran_ms, back)
             })
             .expect("the engine command thread starts");
-        self.away = Some(Away { running, since: std::time::Instant::now(), preview, then, shown: Some(hand) });
+        self.away = Some(Away { running, since: std::time::Instant::now(), preview, then, shown: Some(hand), first: None });
         if let Some(wake) = &self.waker {
             wake();
         }
@@ -335,13 +361,20 @@ impl State {
             (self.pcb.take(), std::mem::replace(&mut canvas.scene, drawn))
         });
         let paths = self.sheet_paths();
+        let (send, first) = channel::<Scene>();
         let sheet = (self.ui.view == View::Schematic && self.agents.pending.is_none()).then(|| self.sheets.take()).flatten().map(|sheets| SheetJob {
             sheets: Box::new(sheets),
             zoom: self.canvases[SHEET].points_per_nm,
             colors: sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()),
             eeschema: self.ui.eeschema.clone(),
             stager: self.canvases[SHEET].stager.clone(),
+            first: Some(First { send, selected: self.selected.clone(), brightened: self.focus_items.clone() }),
         });
+        if sheet.is_some()
+            && let Some(away) = self.away.as_mut()
+        {
+            away.first = Some(first);
+        }
         let shown = Shown { board, sheet, preview, paths, doc_board: self.doc_board.clone(), components: self.doc.components.clone(), nets: self.doc.nets.clone(), classes: self.net_classes.take() };
         if let Err(SendError(shown)) = hand.send(shown) {
             self.net_classes = shown.classes;
@@ -356,6 +389,17 @@ impl State {
                 away.preview = shown.preview;
             }
         }
+    }
+
+    pub(super) fn show_first_sheet(&mut self) -> bool {
+        let Some(away) = self.away.as_mut() else { return false };
+        let Some(scene) = away.first.as_ref().and_then(|first| first.try_recv().ok()) else { return false };
+        away.first = None;
+        if matches!(away.preview, Preview::Moved { canvas: SHEET, .. }) {
+            away.preview = Preview::None;
+        }
+        drop_later(std::mem::replace(&mut self.canvases[SHEET].scene, scene));
+        true
     }
 
     pub(crate) fn send_call_away(&mut self, call: &Call) -> bool {

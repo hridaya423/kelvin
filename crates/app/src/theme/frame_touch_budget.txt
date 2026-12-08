@@ -116,7 +116,7 @@ shell/attach/wire.rs	wait	3
 shell/autoplace.rs	wait	4
 shell/autoplace.rs	whole design	1
 shell/board_display.rs	whole design	1
-shell/board_outputs.rs	file	2
+shell/board_outputs.rs	file	3
 shell/bom.rs	whole design	2
 shell/checks/edit.rs	wait	2
 shell/checks/edit.rs	whole design	1
@@ -172,6 +172,7 @@ shell/palette/form.rs	file	1
 shell/palette/form.rs	whole design	2
 shell/palette/form_export.rs	file	1
 shell/palette/form_export.rs	whole design	2
+shell/palette/form_export.rs	wait	1
 shell/palette/form_import.rs	file	1
 shell/palette/hotkeys.rs	file	1
 shell/pcb/jobs.rs	wait	1

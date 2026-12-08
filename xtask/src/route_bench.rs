@@ -151,7 +151,6 @@ fn parse(args: &[&str]) -> Result<Options, String> {
             "--no-drc" => options.drc = false,
             "--fresh" => options.fresh = true,
             "--no-vias" => options.vias = false,
-            "--no-shove" => options.shove = false,
             "--shove" => options.shove = true,
             "--no-field" => options.field = false,
             "--via-cost" => options.via_cost = value("--via-cost")?.parse().map_err(|_| "--via-cost is a length in nanometres".to_string())?,
@@ -594,7 +593,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let options = match parse(args) {
         Ok(options) => options,
         Err(message) => {
-            eprintln!("route-bench: {message}\nusage: route-bench [--set small|medium|jetson|all] [--board SUBSTRING] [--nets N] [--seed S] [--mode walkaround|shove] [--router today|auto] [--no-vias] [--no-shove] [--pairs] [--explain] [--steps] [--fresh] [--no-drc] [--out FILE]");
+            eprintln!("route-bench: {message}\nusage: route-bench [--set small|medium|jetson|all] [--board SUBSTRING] [--nets N] [--seed S] [--mode walkaround|shove] [--router today|auto] [--no-vias] [--shove] [--pairs] [--explain] [--steps] [--fresh] [--no-drc] [--out FILE]");
             return ExitCode::FAILURE;
         }
     };

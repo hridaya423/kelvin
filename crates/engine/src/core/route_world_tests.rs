@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde_json::json;
 
 use crate::geom::V2;
@@ -76,7 +78,7 @@ fn the_autorouter_keeps_clearance_when_its_shove_pass_pushes_its_own_via() {
     ];
     let text: String = pads.iter().enumerate().map(|(index, &(x, y, layer, net))| pad(index, (x, y), layer, net)).collect();
     let mut engine = board("route-autorouter-own-via", &text);
-    let applied = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
+    let applied = engine.apply_batch(&[call("board.autoroute", json!({ "shove": true }))]).unwrap();
     assert!(applied.output[0]["failed"].as_array().unwrap().is_empty(), "{}", applied.output[0]);
     assert_eq!(colliding_items(&engine), 0);
 }
@@ -114,4 +116,37 @@ fn a_kept_world_flashes_a_pad_by_the_tracks_it_committed_itself() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(!beside_the_ring(&mut fresh));
     assert!(!beside_the_ring(&mut kept));
+}
+
+#[test]
+fn a_default_autoroute_of_cm5_moves_no_track_or_via_that_was_there() {
+    let mut engine = Engine::open(&crate::test_ref::reference("kicad/demos/cm5_minima/CM5_MINIMA_3.kicad_pcb")).unwrap();
+    let names = [
+        "/CM5/EEPROM_nWP",
+        "/IO/SCL",
+        "/IO/SDA",
+        "/CM5/TACHO",
+        "VBUS_USB2.0",
+        "+1V8",
+        "Net-(J701-DAS{slash}~{DSS}{slash}~{LED1})",
+        "/CM5/SCL0",
+        "/CM5/PCIE_PI.TX_N",
+        "/CM5/PCIE_PI.PWR_EN",
+        "/CM5/PCIE_PI.TX_P",
+        "/CM5/BL_GPIO24",
+    ];
+    let pcb = engine.design().pcb();
+    let stripped: Vec<i32> = names.iter().map(|name| pcb.find_net_by_name(name).unwrap()).collect();
+    let ids: Vec<String> = pcb.tracks.iter().filter(|track| stripped.contains(&track.net())).map(|track| track.uuid().to_string()).collect();
+    engine.apply_batch(&[call("board_item.delete", json!({ "ids": ids }))]).unwrap();
+    let tracks = |engine: &Engine| engine.design().pcb().tracks.iter().map(|track| (track.uuid(), track.clone())).collect::<HashMap<_, _>>();
+    let before = tracks(&engine);
+
+    let output = engine.apply_batch(&[call("board.autoroute", json!({ "nets": names }))]).unwrap().output.remove(0);
+
+    assert!(output["routed"].as_u64().unwrap() > 0, "{output}");
+    let after = tracks(&engine);
+    let changed = before.iter().filter(|(uuid, track)| after.get(uuid) != Some(*track)).count();
+    assert_eq!(changed, 0, "tracks and vias that were there before the run: {output}");
+    assert!(after.iter().all(|(uuid, track)| before.contains_key(uuid) || stripped.contains(&track.net())), "new copper only on the nets of the call: {output}");
 }

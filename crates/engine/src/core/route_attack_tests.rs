@@ -227,7 +227,7 @@ fn op_raw(rng: &mut Rng, engine: &Engine, pads: &[(u32, &'static str)]) -> (Stri
         10 => ("undo".into(), vec![], true),
         11 => ("preview route".into(), vec![call("board.autoroute", json!({ "nets": [net] }))], false),
         12 => (format!("board_item.flip fp{index}"), vec![call("board_item.flip", json!({ "ids": [fp_id(index)] }))], false),
-        _ => (format!("board.autoroute no shove {net}"), vec![call("board.autoroute", json!({ "nets": [net], "shove": false }))], false),
+        _ => (format!("board.autoroute shove {net}"), vec![call("board.autoroute", json!({ "nets": [net], "shove": true }))], false),
     }
 }
 

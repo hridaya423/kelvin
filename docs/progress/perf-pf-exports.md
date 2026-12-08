@@ -119,6 +119,15 @@ The claim of 2.7 to 3.5 s for six jobs is not met: only the parse is shared. The
 
 Gate (PC, perf profile, the committed head, 2026-12-07): `comments` 0 forbidden; `cli-jobs-compare jobset` 80 cases, 71 equal, 2 equal apart from the violation order, 7 different. The 7 are the known gencad `PART` order. To show that the cache causes none of them, the gate ran twice with one binary, cache off and cache on (a temporary switch, not committed): the same counts, and the 257 Kelvin output files of the 7 cases are equal after masking dates, the scratch path and render times.
 
+Current numbers, on the merged code (`1583da1f9`, v02 with the runner-owned cache; PC, 2026-12-08, same script, a temporary env switch not committed). The four jobsets give equal files with and without the cache (44, 44, 44, 48). These replace the table above as the A1 figures; the machine was loaded and wall times swing by a factor of four, so read the CPU column.
+
+| jobset | wall best / median s | cpu median s | peak MB |
+| --- | --- | --- | --- |
+| light (7 runs) | 1.80 / 6.21 -> 1.31 / 3.80 | 10.81 -> 7.78 | 356-387 -> 352-362 |
+| release (4 runs) | 35.88 / 50.98 -> 26.70 / 38.69 | 43.46 -> 39.80 | 660-740 -> 648-664 |
+| drcfirst (7 runs) | 11.93 / 48.04 -> 10.91 / 31.71 | 38.41 -> 33.09 | 638-751 -> 632-755 |
+| verify (4 runs) | 30.23 / 58.86 -> 41.98 / 53.72 | 100.45 -> 95.82 | 666-781 -> 677-757 |
+
 ## What the command-line client would need from an engine host (host.md Finding 1, not ordered)
 
 - Request: the command words, the working directory, the absolute input and output paths, and every environment variable that changes output (`KICAD*` paths, text variables, `KELVIN_OFFLINE`).
@@ -160,6 +169,12 @@ Exactness: 444 corpus cases (`kicadsexpr`, `kicadxml`, `python-bom`): 0 differen
 | video netlist | 46-47 -> 42-43 | 0.20 -> 0.18 |
 
 Wall time is unchanged within noise; CPU seconds fall a little (vme-wren 1.80 -> 1.64). sch.md claimed 146 MB less peak: changed, measured 61 to 78 MB on vme-wren.
+
+Gates for both (PC, perf profile, head `a8b5d5a7c`): `netlist-compare` exit 0 (python-bom 239 equal, 0 different, 2 known KiCad failures), `plot-compare` exit 0, `cli-jobs-compare "sch export"` 351 of 351 equal, `comments` 0 forbidden.
+
+Gate hazard (`xtask/src/cli_jobs.rs`, `run_in_copy`): every run of `cli-jobs-compare` uses the same `cli-jobs/tmp` folder and removes it around each case, and removes new identifier folders in `LOCALAPPDATA/Temp`. A second run at the same time takes the first one's TEMP away. One `jobset` run on this head showed 27 differences, all "Failed to create temporary directory", "Failed to create file" or "Could not write" under `<TEMP>`.
+
+On the merged head `1583da1f9` (v02 merged; PC, 2026-12-08): `netlist-compare` exit 0 (python-bom 239 equal, 0 different, 2 known KiCad failures), `plot-compare` exit 0, `cli-jobs-compare "sch export"` 351 of 351 equal, `cli-jobs-compare jobset` rerun 80 cases, 71 equal, 2 equal apart from the violation order, 7 different (all gencad `PART` order, 0 temp-folder failures), `comments` 0 forbidden. Built with the temporary jobset env switch in the tree, unset for the gates.
 
 ## Later
 

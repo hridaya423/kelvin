@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use crate::geom::seg::Seg;
 use crate::geom::shape::ShapeRef;
 use crate::geom::V2;
+use crate::libeval::drc_rule::{DrcConstraintType, DrcRuleCondition};
 use crate::pcb::layer::{PcbLayerId, B_CU, F_CU};
 use crate::router::pns_item::{ItemKey, ItemRef, NetHandle};
 use crate::router::pns_kicad_iface::net_code;
@@ -14,7 +15,7 @@ use crate::router::pns_via::{Via, ViaType};
 
 use super::RouterTool;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FieldProbe {
     Track { layer: PcbLayerId, width: i32 },
     Via { diameter: i32, drill: i32 },
@@ -26,6 +27,14 @@ impl RouterTool {
             let sizes = router.sizes();
             (sizes.diff_pair_width, sizes.diff_pair_gap, sizes.diff_pair_via_gap())
         })
+    }
+
+    pub fn clearances_read_only_item_classes(&self) -> bool {
+        let engine = self.iface().rules().engine();
+        [DrcConstraintType::Clearance, DrcConstraintType::HoleClearance, DrcConstraintType::HoleToHole, DrcConstraintType::EdgeClearance, DrcConstraintType::PhysicalClearance, DrcConstraintType::PhysicalHoleClearance]
+            .into_iter()
+            .flat_map(|kind| engine.constraints(kind))
+            .all(|constraint| engine.condition(constraint).is_none_or(DrcRuleCondition::reads_only_item_classes))
     }
 
     pub fn visit_obstacles(&mut self, net: NetHandle, partner: Option<NetHandle>, probe: FieldProbe, centre: V2, radius: i32, visit: &mut dyn FnMut(ShapeRef<'_>, i32, i32)) {

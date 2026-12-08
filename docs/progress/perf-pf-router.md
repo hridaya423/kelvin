@@ -559,3 +559,11 @@ Later:
 - **M4.** No case built. With one clearance for all items and a via wider than the track, the via probe is shorter than either track probe at the same point, so the report names the via and no layer. A wrong layer needs a track wider than the via, or a rule that gives tracks on the far layer more clearance than vias.
 - c-router3 under M2: a net that broke no rule is refused with another net's length rule when it had shoved that net, and is not tried again without it (`shove` only).
 - M5: the specification reader and the tuner are wired in since `0cddfe834` and need a critic.
+
+## Head 2: pf-route3 merged, M4 fixed (2026-12-08)
+
+- **M4 was real** (replaces the Later entry above): a track wider than the via, the near layer exactly wide enough and the far layer 20 um short gave "too narrow ... on F.Cu: W is 700 um away and the rules need 699 um". A pinch now takes the probe with the least room at the chosen point (`a_neck_beside_a_via_names_the_layer_that_has_no_room`).
+- pf-route3 (`8d00a68d0`) merged. Its tile reuse is guarded by `clearances_read_only_item_classes`, which covers the six constraint types `PcbnewRuleResolver::clearance` queries. The allowed fields (net, net name, net class, type, layer) are fixed by the tile key or by the obstacle; areas, widths and other properties rebuild. Test: `field_tiles_are_kept_only_when_no_clearance_rule_reads_more_than_the_tile_key_holds`.
+- openair, critic's form (every net, 60 nets, build before the critic fixes): 131 of 169 routed (60 before c-router2's fix), no faults. DRC added `DrillOutOfRange +20` (class drill 0.4 under the board's 0.508: I2, fixed since, `a_class_drill_under_the_board_minimum_gives_a_via_with_the_minimum_drill`) and `IsolatedCopper +3`.
+
+Later: the post-run check counts lost connections, not new isolated copper, so a route through a pour that keeps its islands can add `isolated_copper` warnings.

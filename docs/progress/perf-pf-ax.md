@@ -190,7 +190,7 @@ Filled in per step as each is measured; nothing is marked confirmed before a rep
 
 ### Gates (round 2)
 
-**Not finished: the batch on tree `31d787fa0`** (one `pc-sh` call, started 2026-12-08 00:04, logs in `D:/kelvin/build/tmp-v02-pf-ax/gate3/`; the file `steps` ends in `done` when it is over). State at 02:06:
+Superseded by the gates on `da2191a89` below. **Not finished: the batch on tree `31d787fa0`** (one `pc-sh` call, started 2026-12-08 00:04, logs in `D:/kelvin/build/tmp-v02-pf-ax/gate3/`; the file `steps` ends in `done` when it is over). State at 02:06:
 
 | Step | State |
 | --- | --- |
@@ -326,3 +326,52 @@ Floors add to 31 today (2+2+2+2+3+3+5+2+2+2+3 = 28 without t06, plus 3 for t06 w
 3. `do` runs DRC before and after every change; on a large board that is seconds twice per call, and no time was measured on one.
 4. `export.render3d` and the fab pictures against the 30 s script limit.
 5. `anchors.rs` and `Names::dotted`: a name with a dot in it.
+
+## Critic c-ax on `844198d47`: DO NOT MERGE, and what changed (2026-12-08)
+
+Report `~/kelvin-build/critic/pf-ax.md`. Fixes in `da2191a89`, after the merge of `v02` (`230245486`; the zone.fill line now stands in `zone_fill/flashing.rs`). The 18 attack tests and the 2 gate tests of the critic are in the tree and pass.
+
+| Finding | Fix |
+| --- | --- |
+| B1 a preview wrote files | `do` arguments are typed; a string flag is refused; `undo` has no `preview`; `preview` of a plugin action that writes files is refused |
+| B2 a refused change was written by the next call | the baseline is taken only while the design has no unsaved change, and is kept by the session until a save |
+| B3 a schematic change was saved with no ERC | a save runs DRC and ERC of every document that the project has; a check that did not run holds the save |
+| B4 new errors passed as old ones | violations match one to one: same item ids, else same names within 1 mm, else (no ids) same place and text. These checks report all track errors. A rule with more errors than are listed, or that KiCad stopped counting, holds the save |
+| I1, I2 | `undo` takes only "undo" or "redo"; `plugin` must be an object; a panic in any tool is an error reply, and the server closes its design without a save |
+| I3 a rule switched off opened the save | the check carries a fingerprint of severities, exclusions, constraints, net classes, custom rules and ERC settings; a change holds the save |
+| I4 renames were refused | covered by the match on item ids |
+| I5 `open` dropped unsaved work | `open` answers from the open design; another project is refused; `discard: true` reads the files again |
+| M1 a part named `U2:14` | the whole name wins |
+| M2, M5 | a save checks whenever the design is unsaved; a truncated list holds the save |
+
+Also found while completing the t01 replay (`948901f6e`): a scoped DRC did not tell the agent that it leaves out unconnected items. Scripts never got that note, and this branch had removed it from the `check` tool. The report now says it in `not_checked`.
+
+Behaviour that is now stricter, and that a reviewer or the owner may want otherwise: a board with 199 or more errors of one rule (an unfinished board with many unconnected items) cannot be saved by `do` without `verify: "none"`; so cannot a change that edits net classes or severities.
+
+The default surface grew from 5,173 B to 5,331 B (tool list and instructions); its limit is now 5,400 B.
+
+Open after the critic: M3 (schematic parity is not part of the check), M4 (`missing_3d` follows `..`), M6 (`ax/tests.rs` is over 1,000 lines); a library file that a save writes has no check; in an attached session, a baseline kept across the user's own save and edit in the app can be older than the disk.
+
+### Gates on `da2191a89`
+
+Mac: `kelvin-ax` 68, `kelvin-cli` 33, `mcp` 4, `kelvin-plugins` 109, engine `ax::tests` and `zone_fill` 139 (2 ignored), 0 failed; `cargo xtask comments` 0; `kicad-cli-check` 0.
+
+PC (`D:/kelvin/build/tmp-v02-pf-ax/gate4/`): `cargo test -p kelvin-app -- attach:: agentbar::tests::each_agent_runs` 41 passed, 0 failed, among them the 7 `do_tests`. The later steps of that batch (comments, kicad-cli-check, ax and cli on Windows) had not run when these notes were written; the batch of `31d787fa0` (gate3) was stopped as superseded.
+
+### Replays with checkers on `da2191a89` (Mac, KiCad 10.0.7; the PC has 10.0.8)
+
+Legacy ten tools. Tokens are bytes over four.
+
+| Task | Calls | Tokens | Checker |
+| --- | ---: | ---: | --- |
+| t01 | 4 | 641 | pass |
+| t02 | 4 | 928 | pass |
+| t03 | 3 | 351 | pass |
+| t04 | 3 | 367 | pass |
+| t05 | 2 | 276 | pass |
+| t06 | 2 | 330 | fail (the replay only shows the error of the pair router) |
+| t07 | 2 + 1 shell | 593 | pass, with the shell CSVs |
+| t11 | 3 | 833 | pass |
+| t12 | 3 + 1 shell | 521 | pass, with the shell render |
+| `do {plan, save}` (default tools) | 2 | 351 | replay test |
+

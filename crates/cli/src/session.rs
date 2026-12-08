@@ -31,6 +31,13 @@ impl Session {
     pub(crate) fn new(engine: Option<Engine>) -> Session {
         Session { engine, views: Views::default(), docs: kelvin_ax::codemode::docs(), plugins: Default::default(), opened: None }
     }
+
+    fn adopt(&mut self, engine: Engine, path: Option<PathBuf>) {
+        self.engine = Some(engine);
+        self.opened = path;
+        self.views = Views::default();
+        self.plugins = Default::default();
+    }
 }
 
 pub fn serve(project: Option<&str>, full_tools: bool) -> i32 {
@@ -79,9 +86,7 @@ pub(crate) fn agent_call(session: &mut Session, tool: &str, args: Value) -> Resu
 pub(crate) fn agent_open(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
     let path = args["path"].as_str().map(PathBuf::from);
     let (engine, reply) = ax::open(args, Syntax::Mcp)?;
-    session.engine = Some(engine);
-    session.opened = path;
-    session.views = Views::default();
+    session.adopt(engine, path);
     Ok(output_of(reply))
 }
 
@@ -307,7 +312,7 @@ fn open(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, Strin
     let path = args["path"].as_str().ok_or("argument `path`: expected a string")?;
     let engine = Engine::open(Path::new(path)).map_err(|error| error.to_string())?;
     let summary = engine.query("summary", &json!({})).map_err(|error| error.to_string())?;
-    session.engine = Some(engine);
+    session.adopt(engine, Some(PathBuf::from(path)));
     output(summary)
 }
 
@@ -405,6 +410,20 @@ mod tests {
         let listed: Vec<Value> = tools.iter().map(|tool| json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema })).collect();
         let bytes = serde_json::to_vec(&json!({ "tools": listed })).unwrap().len();
         assert!(bytes <= 6_500, "attached tools/list is {bytes} B");
+    }
+
+    #[test]
+    fn the_full_surface_open_forgets_what_the_session_held_of_the_last_design() {
+        let dir = std::env::temp_dir().join(format!("kelvin-cli-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let board = dir.join("t.kicad_pcb");
+        std::fs::write(&board, "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)))").unwrap();
+        let mut session = super::Session::new(None);
+        session.opened = Some(dir.join("earlier.kicad_pcb"));
+        let open = super::tools().into_iter().find(|tool| tool.name == "open").unwrap();
+        (open.call)(&mut session, "open", json!({ "path": board })).unwrap();
+        assert_eq!(session.opened, Some(board));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

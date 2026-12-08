@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::sch::items::base64_decode;
 
-use super::{Resolution, WxImage, decode, encode_png};
+use super::{Resolution, WxImage, decode, decodes, encode_png};
 
 fn directory() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/wximage")
@@ -168,4 +168,43 @@ fn a_file_that_wximage_refuses_does_not_load() {
             assert!(decode(&std::fs::read(directory().join(name)).expect("the fixture is read")).is_none(), "{name} loads");
         }
     }
+}
+
+const INTERLACED_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAkAAAAHCAIAAAEi/sChAAAAi0lEQVR42g2MERYEQQwFPw+Hw+Hmz83hcHg4vNwc7kPkgDuvpEoKAC78w4AyL79Vn0uBsGJVAhSjOVn0y6+HNu6TNXXnQPAQmlgHG0IlV3IfxndZrJ0Vp17IbE7kvGd+gD6iYqpUc12pLN1H/WoAoRJmsRj02BleESfyxgv0kqb1Zrt3ZGf1e7pu//5NZDsR9XJ7HgAAAABJRU5ErkJggg==";
+
+#[test]
+fn the_check_without_pixels_accepts_exactly_the_files_that_decode_also_when_they_are_damaged() {
+    let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(directory())
+        .expect("the fixtures are listed")
+        .map(|entry| entry.expect("a fixture").path())
+        .filter(|path| path.extension().is_some_and(|extension| ["png", "jpg", "gif", "bmp"].iter().any(|kind| extension == *kind)))
+        .filter(|path| std::fs::metadata(path).expect("a fixture").len() < 20_000)
+        .map(|path| (path.display().to_string(), std::fs::read(&path).expect("the fixture is read")))
+        .collect();
+    files.push(("interlaced".to_string(), base64_decode(INTERLACED_PNG).expect("the base64 decodes")));
+    assert!(decodes(&files.last().expect("the interlaced file").1));
+    let mut accepted = 0;
+    let mut refused = 0;
+    let mut differences = Vec::new();
+    for (name, data) in &files {
+        let mut check = |damage: String, bytes: &[u8]| {
+            let wanted = decode(bytes).is_some();
+            if wanted { accepted += 1 } else { refused += 1 }
+            if decodes(bytes) != wanted {
+                differences.push(format!("{name} {damage}: decode says {wanted}"));
+            }
+        };
+        check("whole".to_string(), data);
+        for length in (0..data.len()).step_by(data.len() / 97 + 1).chain(data.len().saturating_sub(20)..data.len()) {
+            check(format!("cut at {length}"), &data[..length]);
+        }
+        let after_the_size = 33.min(data.len());
+        for at in (after_the_size..data.len()).step_by(data.len() / 149 + 1) {
+            let mut bytes = data.clone();
+            bytes[at] ^= 0x55;
+            check(format!("flipped at {at}"), &bytes);
+        }
+    }
+    assert!(differences.is_empty(), "{} differences:\n{}", differences.len(), differences.join("\n"));
+    assert!(accepted > 100 && refused > 100, "{accepted} accepted, {refused} refused");
 }

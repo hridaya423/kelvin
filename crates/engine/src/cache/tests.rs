@@ -4,7 +4,8 @@ use std::sync::Arc;
 use rayon::prelude::*;
 
 use super::ktri::{self, FillInput, Ring};
-use super::{Cache, CacheError, Key, Kind};
+use super::writer::Writer;
+use super::{kpic, Cache, CacheError, Key, Kind};
 use crate::geom::shape_poly_set::{ShapePolySet, Tri, TriangulatedPolygon};
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::V2;
@@ -350,7 +351,7 @@ fn a_warm_open_installs_the_same_triangulations_as_a_cold_open_on_every_corpus_b
             continue;
         }
         with_zones += 1;
-        ktri::finish_writes();
+        super::finish_writes();
         let warm = crate::pcb::parse_board(&text).expect("the board parses again");
         let before = ktri::loads_and_stores_on_this_thread().0;
         cache_zone_triangulations_with(&warm, Some(cache.clone()));
@@ -365,7 +366,7 @@ fn a_warm_open_installs_the_same_triangulations_as_a_cold_open_on_every_corpus_b
 
 #[test]
 fn a_cache_folder_that_cannot_be_written_changes_nothing() {
-    static WRITER: ktri::Writer = ktri::Writer::new();
+    static WRITER: Writer = Writer::new();
     let (blocked, _scratch) = scratch("blocked");
     let file = blocked.dir().join("a file where the folder should be");
     std::fs::write(&file, b"x").expect("the blocking file is written");
@@ -374,7 +375,7 @@ fn a_cache_folder_that_cannot_be_written_changes_nothing() {
     assert!(!cache.put(Kind::ZoneTriangulation, &key, b"payload"));
     cache.sweep(0);
     assert!(cache.get(Kind::ZoneTriangulation, &key).is_err());
-    WRITER.store(cache.clone(), key, vec![Some(triangulated(&[square(1000, 0)]))]);
+    store_on(&WRITER, cache.clone(), key, one_fill());
     WRITER.finish();
     assert_eq!(std::fs::read(&file).expect("the blocking file is still there"), b"x");
 }
@@ -386,41 +387,45 @@ fn appears(file: &std::path::Path) -> bool {
     })
 }
 
+fn store_on(writer: &'static Writer, cache: Cache, key: Key, fills: Vec<Option<Arc<ShapePolySet>>>) {
+    writer.store(cache, Kind::ZoneTriangulation, key, move || ktri::encode(&fills));
+}
+
 fn one_fill() -> Vec<Option<Arc<ShapePolySet>>> {
     vec![Some(triangulated(&[square(1000, 0)]))]
 }
 
 #[test]
 fn held_writes_wait_for_the_release_and_later_ones_need_no_other_call() {
-    static WRITER: ktri::Writer = ktri::Writer::new();
+    static WRITER: Writer = Writer::new();
     let (cache, _scratch) = scratch("held-writes");
     let (first, second) = (key_of(20), key_of(21));
     WRITER.hold();
-    WRITER.store(cache.clone(), first, one_fill());
+    store_on(&WRITER, cache.clone(), first, one_fill());
     std::thread::sleep(std::time::Duration::from_millis(100));
     assert!(!entry_file(&cache, &first).exists());
     WRITER.release();
     assert!(appears(&entry_file(&cache, &first)));
-    WRITER.store(cache.clone(), second, one_fill());
+    store_on(&WRITER, cache.clone(), second, one_fill());
     assert!(appears(&entry_file(&cache, &second)));
 }
 
 #[test]
 fn a_writer_holds_at_most_two_entries_drops_the_rest_and_finishing_writes_what_it_holds() {
-    static WRITER: ktri::Writer = ktri::Writer::new();
+    static WRITER: Writer = Writer::new();
     let (cache, _scratch) = scratch("finish");
     WRITER.hold();
     let keys: Vec<Key> = (30..50).map(key_of).collect();
     let fills = one_fill();
     for &key in &keys {
-        WRITER.store(cache.clone(), key, fills.clone());
+        store_on(&WRITER, cache.clone(), key, fills.clone());
     }
     assert!(Arc::strong_count(fills[0].as_ref().expect("a fill")) <= 3);
     WRITER.finish();
     assert_eq!(Arc::strong_count(fills[0].as_ref().expect("a fill")), 1);
     let written = keys.iter().filter(|key| entry_file(&cache, key).exists()).count();
     assert!(entry_file(&cache, &keys[0]).exists() && written <= 2, "{written} written");
-    WRITER.store(cache.clone(), keys[19], fills);
+    store_on(&WRITER, cache.clone(), keys[19], fills);
     WRITER.finish();
     assert!(entry_file(&cache, &keys[19]).exists());
 }
@@ -495,6 +500,9 @@ fn neither_the_sweep_nor_a_write_nor_a_read_leaves_the_cache_through_a_link() {
     std::fs::remove_dir_all(root.dir().join("first/ktri")).expect("the kind folder goes");
     std::os::unix::fs::symlink(&outside, root.dir().join("first/ktri")).expect("the kind link is made");
     first.sweep(0);
+    for seed in 0..40 {
+        assert!(!first.put(Kind::ZoneTriangulation, &key_of(seed), b"other"));
+    }
     std::os::unix::fs::symlink(&outside, root.dir().join("second")).expect("the root link is made");
     assert!(!Cache::at(root.dir().join("second")).put(Kind::ZoneTriangulation, &key, b"other"));
     assert_eq!(std::fs::read(outside.join(&name)).expect("the file stands"), bytes);
@@ -549,7 +557,7 @@ fn forged_entry_is_refused_and_overwritten(name: &str, forged: impl Fn() -> Vec<
     let honest = unconnected(&text, None);
     let board = crate::pcb::parse_board(&text).expect("the demo parses");
     cache_zone_triangulations_with(&board, Some(cache.clone()));
-    ktri::finish_writes();
+    super::finish_writes();
     let shard = std::fs::read_dir(cache.dir().join("ktri")).expect("an entry was written").flatten().next().expect("a shard").path();
     let entry = std::fs::read_dir(shard).expect("the shard is read").flatten().next().expect("an entry").path();
     let hex = entry.file_stem().expect("a name").to_str().expect("hex").to_owned();
@@ -567,7 +575,7 @@ fn forged_entry_is_refused_and_overwritten(name: &str, forged: impl Fn() -> Vec<
     assert!(cache.put(Kind::ZoneTriangulation, &key, &ktri::encode(&fills)));
     assert_eq!(ktri::load(&cache, &key, &rings).err(), Some(CacheError::Damaged(reason)));
     assert_eq!(unconnected(&text, Some(cache.clone())), honest);
-    ktri::finish_writes();
+    super::finish_writes();
     assert_eq!(std::fs::read(&entry).expect("the entry is read"), honest_bytes);
 }
 
@@ -594,4 +602,57 @@ fn a_sliver_thinner_than_a_nanometre_may_have_no_triangles_and_a_wider_outline_m
     let payload = ktri::encode(&[Some(Arc::new(poly))]);
     assert!(ktri::decode(&payload, &rings_of(&[&[sliver]])).is_ok());
     assert_eq!(ktri::decode(&payload, &rings_of(&[&[strip]])).err(), Some(CacheError::Damaged("no triangles for an outline with an area")));
+}
+
+#[test]
+fn a_picture_comes_back_for_its_own_inputs_only() {
+    let _alone = alone_on_the_process_writer();
+    let (cache, _scratch) = scratch("picture");
+    let inputs: [(&str, &[u8]); 3] = [("board", b"(kicad_pcb)"), ("prl", b"{}"), ("looks", b"dark")];
+    let key = kpic::key(&inputs);
+    let picture = || kpic::Picture { size: [3, 2], points: [2, 1], adapter: u64::MAX - 7, rgba: (0..24).collect() };
+    kpic::store(cache.clone(), key, picture());
+    super::finish_writes();
+    assert_eq!(kpic::load(&cache, &key), Ok(picture()));
+    for changed in 0..inputs.len() {
+        let mut other = inputs;
+        other[changed].1 = b"(kicad_pcb )";
+        assert_eq!(kpic::load(&cache, &kpic::key(&other)).err(), Some(CacheError::Absent), "input {changed}");
+    }
+    assert_ne!(key, kpic::key(&inputs[..2]));
+}
+
+#[test]
+fn a_picture_whose_size_does_not_fit_its_pixels_is_refused() {
+    let (cache, _scratch) = scratch("picture-size");
+    let key = kpic::key(&[("board", b"x")]);
+    for (width, height, bytes) in [(2u32, 2u32, 15usize), (0, 4, 0), (u32::MAX, u32::MAX, 4), (20_000, 1, 80_000)] {
+        let mut payload = [width.to_le_bytes(), height.to_le_bytes(), 1u32.to_le_bytes(), 1u32.to_le_bytes()].concat();
+        payload.resize(24 + bytes, 0);
+        assert!(cache.put(Kind::FirstPicture, &key, &payload));
+        assert_eq!(kpic::load(&cache, &key).err(), Some(CacheError::Damaged("picture size")), "{width} by {height}");
+    }
+}
+
+#[test]
+fn kelvins_own_folder_is_taken_back_when_its_marker_is_gone_and_a_named_folder_is_not() {
+    let (named, _scratch) = scratch("marker");
+    let key = key_of(70);
+    assert!(named.put(Kind::ZoneTriangulation, &key, b"payload"));
+    std::fs::remove_file(named.dir().join(super::MARKER)).expect("the marker goes");
+    assert!(!named.put(Kind::ZoneTriangulation, &key, b"payload"));
+    let own = Cache::own(named.dir().to_path_buf());
+    std::fs::write(own.dir().join(".DS_Store"), b"x").expect("the stray file is written");
+    assert!(own.put(Kind::ZoneTriangulation, &key, b"payload"));
+    assert!(named.get(Kind::ZoneTriangulation, &key).is_ok());
+}
+
+#[test]
+fn an_old_empty_temporary_file_is_swept() {
+    let (cache, _scratch) = scratch("empty-temporary");
+    assert!(cache.put(Kind::ZoneTriangulation, &key_of(71), b"payload"));
+    let stray = cache.dir().join("ktri/ab/tmp-00000000000000aa");
+    plant(&stray, b"");
+    cache.sweep(super::BOUND_BYTES);
+    assert!(!stray.exists());
 }

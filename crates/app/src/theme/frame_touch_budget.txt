@@ -136,6 +136,8 @@ shell/export_3d.rs	file	4
 shell/export_3d.rs	whole design	2
 shell/export_studio.rs	file	1
 shell/find_bar.rs	whole design	2
+shell/first_picture.rs	file	5
+shell/first_picture.rs	wait	1
 shell/gap_list.rs	file	1
 shell/import.rs	file	2
 shell/import_board.rs	whole design	1

@@ -260,14 +260,17 @@ Feature differentiation only matters if engineers trust Kelvin with real hardwar
 
 ## Derived-data cache (`crates/engine/src/cache/`)
 
-Kelvin stores derived data that is slow to compute, now the zone fill triangulation of a board (`.ktri`), under the user's cache folder (`kelvin/state/v1`). Design files and outputs do not depend on it: a run with the cache off, cold or warm writes the same bytes (`cargo xtask cache-compare`).
+Kelvin stores derived data that is slow to compute, the zone fill triangulation of a board (`.ktri`) and a picture of the board canvas (`.kpic`), under the user's cache folder (`kelvin/state/v1`). Design files and outputs do not depend on it: a run with the cache off, cold or warm writes the same bytes (`cargo xtask cache-compare`).
 
-Trust: the cache folder is trusted at the level of the user's own profile, and a forger with write access there is out of scope. The BLAKE3 trailer is a checksum, not a signature. The bounds check (every vertex inside the box of its source outline, no outline with an area left without triangles) refuses accidents, not a deliberate forger.
+A `.kpic` entry is a picture of the user's board as it was last drawn, as uncompressed pixels: anyone who can read the cache folder can see the board. The app shows it while the same board opens again, only in a window of the same size and scale (a picture drawn by another graphics adapter can show in the first frame, before the adapter is known, and is gone in the second), and never uses it for anything else. It is kept only for an open that the user did not touch.
+
+Trust: the cache folder is trusted at the level of the user's own profile, and a forger with write access there is out of scope. The BLAKE3 trailer is a checksum, not a signature. The bounds check (every vertex inside the box of its source outline; no fill that has an outline wider than a nanometre is left without any triangle) refuses accidents, not a deliberate forger.
 
 Rules:
 
-- The key covers the build, the zone, the layer, every outline point and the `closed` flag.
-- Kelvin uses a folder only if it carries the cache's marker, which Kelvin writes into a folder that is absent or empty. It follows no link below the cache folder. The sweep removes only files that have the cache's names and first bytes, and keeps the folder under 256 MiB. One entry is at most 64 MiB.
+- The key of a triangulation covers the build, the zone, the layer, every outline point and the `closed` flag.
+- The key of a picture covers the build, the project's path, the board, project, local settings, rules and drawing sheet files, the files of the fonts that these name, the look settings, and the date where a text shows it. A project with a text that changes by itself (time of day, version control hash, `now()`, `random()`) gets no picture.
+- Kelvin uses a folder only if it carries the cache's marker. Kelvin writes it into its own folder (`kelvin/state/v1`) in any case, and into a folder named by `KELVIN_CACHE_DIR` only if that folder is absent or empty (otherwise it says once that the cache is off). It follows no link below the cache folder. The sweep removes only files that have the cache's names and first bytes, and keeps the folder under 256 MiB. One entry is at most 64 MiB.
 - One thread writes, from a channel of one entry; an entry that finds the channel full is dropped. The app holds writes until its first full frame. `kelvin` joins the writer before it exits.
 - `--scene`, `--snap`, tests and gates use no cache unless `KELVIN_CACHE_DIR` names a scratch folder (`--snap` without `--scene` uses none at all).
 

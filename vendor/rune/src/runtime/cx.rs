@@ -49,6 +49,7 @@ pub fn commit_generation() -> u64 {
 /// Passed to view functions: the environment, plus runtime settings a view may declare.
 pub struct Cx<S> {
     pub(super) env: Env,
+    pub(super) viewport: (f32, f32),
     pub(super) titlebar_inset: f32,
     pub(super) chrome: crate::ChromeInsets,
     /// `Cx::caption_color`, read once the view returns.
@@ -80,7 +81,7 @@ impl<S> Cx<S> {
     /// does for a sub-view (a plugin's panel) that panicked partway.
     pub fn retype<T>(&self) -> Cx<T> {
         Cx {
-            env: self.env, titlebar_inset: self.titlebar_inset, chrome: self.chrome, caption_color: self.caption_color,
+            env: self.env, viewport: self.viewport, titlebar_inset: self.titlebar_inset, chrome: self.chrome, caption_color: self.caption_color,
             defaults: self.defaults.clone(),
             titlebar: self.titlebar,
             system_accent: self.system_accent,
@@ -131,6 +132,10 @@ impl<S> Cx<S> {
 
     pub fn env(&self) -> Env {
         self.env
+    }
+    /// The window's size in the view's points, known to the first view, before any layout.
+    pub fn viewport(&self) -> (f32, f32) {
+        self.viewport
     }
     pub fn system_dark(&self) -> bool {
         self.env.system_dark

@@ -13,6 +13,7 @@ use kelvin_render::Scene;
 use kelvin_render::pcb::{Palette, ViewOptions, Visibility};
 use rune::Waker;
 
+use super::first_picture::Lookup;
 use super::layers_panel::Appearance;
 use super::model::{Document, LayerId, LayerRow, layer_rows, layer_rows_of};
 use super::ratsnest::Rules;
@@ -39,7 +40,7 @@ pub struct Opened {
 
 pub enum Opening {
     Empty,
-    Loading { path: PathBuf, result: Receiver<Result<Opened, String>>, gpu: Option<Sender<GpuParts>> },
+    Loading { path: PathBuf, result: Receiver<Result<Opened, String>>, gpu: Option<Sender<GpuParts>>, picture: Lookup },
     Failed { path: PathBuf, message: String },
     Ready,
 }
@@ -207,6 +208,7 @@ pub fn spawn(path: PathBuf, look: Look, waker: Waker) -> Opening {
     let (send, result) = channel();
     let (gpu, parts) = channel();
     let from = path.clone();
+    let picture = Lookup::start(&path, &look, waker.clone());
     std::thread::Builder::new()
         .name("kelvin-open".into())
         .spawn(move || {
@@ -214,7 +216,7 @@ pub fn spawn(path: PathBuf, look: Look, waker: Waker) -> Opening {
             waker();
         })
         .expect("the open thread starts");
-    Opening::Loading { path, result, gpu: Some(gpu) }
+    Opening::Loading { path, result, gpu: Some(gpu), picture }
 }
 
 #[cfg(test)]

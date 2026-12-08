@@ -835,6 +835,7 @@ pub struct Runtime<S: 'static> {
     pub settled: bool,
     /// Input markers for traces and headless tests, at most `event_log::CAP` of them unread.
     pub events: Vec<String>,
+    pub(crate) pressed_and_typed: u64,
     /// Record `events` without a trace: headless runs. Live hosts turn it off.
     pub(crate) record_events: bool,
     /// Tooling opts in before any callbacks. Absent in ordinary app runs.
@@ -1139,6 +1140,7 @@ impl<S: 'static> Runtime<S> {
             icon_aprons: Vec::new(),
             settled: false,
             events: Vec::new(),
+            pressed_and_typed: 0,
             record_events: true,
             trace_channels: None,
             stats: FrameStats::default(),

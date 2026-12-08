@@ -150,7 +150,7 @@ Exactness: 444 corpus cases (148 projects from demos and qa/data/eeschema, three
 | kit-dev-coldfire | 0.093 / 0.115 -> 0.088 / 0.109 | 38-39 -> 37-41 |
 | pic_programmer | 0.065 / 0.087 -> 0.062 / 0.080 | 36 -> 35-37 |
 
-Peak rises by about 2 MB on `video`. An earlier run of the same measurement on another build (without the bitmap step) gave 0.83 / 1.12 -> 0.63 / 0.79 on vme-wren: the loaded PC moves these by more than 20 %.
+Peak rises by about 2 MB on `video`. Ruled exception (orchestrator, 2026-12-08): accepted, +2 MB on `video` only, unchanged on vme-wren and jetson, for the gain on the large PDFs. An earlier run of the same measurement on another build (without the bitmap step) gave 0.83 / 1.12 -> 0.63 / 0.79 on vme-wren: the loaded PC moves these by more than 20 %.
 
 sch.md claims: "stroke-only pages can deflate in the worker" is refuted (stroke-font codes are assigned document-wide in first-seen order, so a page's bytes depend on the pages before it). "150 to 180 ms cold" is not reached: the gain is 1.1x to 1.4x.
 
@@ -173,6 +173,8 @@ Wall time is unchanged within noise; CPU seconds fall a little (vme-wren 1.80 ->
 Gates for both (PC, perf profile, head `a8b5d5a7c`): `netlist-compare` exit 0 (python-bom 239 equal, 0 different, 2 known KiCad failures), `plot-compare` exit 0, `cli-jobs-compare "sch export"` 351 of 351 equal, `comments` 0 forbidden.
 
 Gate hazard (`xtask/src/cli_jobs.rs`, `run_in_copy`): every run of `cli-jobs-compare` uses the same `cli-jobs/tmp` folder and removes it around each case, and removes new identifier folders in `LOCALAPPDATA/Temp`. A second run at the same time takes the first one's TEMP away. One `jobset` run on this head showed 27 differences, all "Failed to create temporary directory", "Failed to create file" or "Could not write" under `<TEMP>`.
+
+Fixed: the TEMP folder, the KiCad work folder and the staging folder of a cached run are under the run's own `scratch-<pid>`; a LOCALAPPDATA identifier folder is deleted only when the child of that case named it (the only such folder on the PC on 2026-12-08 held a `swap.vhdx` that is not ours). Proof: two `cli-jobs-compare jobset` runs started 20 s apart, with two other `xtask` processes on the machine: each 80 cases, 71 equal, 2 equal apart from the violation order, 7 different (gencad `PART` order), 0 temp-folder failures. Unit test `the_folder_of_any_run_reads_as_the_folder_of_the_stored_kicad_run`. Still shared between runs: `cli-jobs/diff/<case>` (read after a run only).
 
 On the merged head `1583da1f9` (v02 merged; PC, 2026-12-08): `netlist-compare` exit 0 (python-bom 239 equal, 0 different, 2 known KiCad failures), `plot-compare` exit 0, `cli-jobs-compare "sch export"` 351 of 351 equal, `cli-jobs-compare jobset` rerun 80 cases, 71 equal, 2 equal apart from the violation order, 7 different (all gencad `PART` order, 0 temp-folder failures), `comments` 0 forbidden. Built with the temporary jobset env switch in the tree, unset for the gates.
 

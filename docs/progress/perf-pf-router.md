@@ -530,3 +530,10 @@ CM5 added 1 or 2 DRC clearance violations (first seen on the h2 bench, tree 2091
 - Tests, both failing before the fix: `core/route_world_tests.rs` (a router-level shove of an own via; a 12-pad board on which `board.autoroute` left 2 colliding items).
 - After the fix: 70 `core::route` tests pass; 2,249 random boards give 0 violations; Mac debug census: CM5 24/25, 18 vias, DRC added `IsolatedCopper +1` only (a zone island on In3.Cu beside the PCIe vias, warning); jetson 6/8, 6 vias, DRC added nothing.
 - Open failures: CM5 `/CM5/PCIE_PI.PWR_EN`; jetson `/CSI/CAM0.CSI2_D1-`, `/Expansion connector/CAN3.DOUT`.
+
+## After the third-critic head (2026-12-08, from `0cddfe834`)
+
+- **Length tuner wired** (`core/pcb_route_close.rs`): each net with a `length` window, all its connections laid, is tuned before the post-run check, and again after every re-lay. A net that cannot reach its window is refused with the reason. The tuner hides zones, so the post-run check sees the tuned copper: `a_meander_that_would_cut_a_pour_is_not_kept` has two pour strips inside the meander's reach and outside the pads' clearance, and the net is refused with "would cut a zone of GND".
+- **The result card follows undo** (`4dee3749b`): the card holds the undo depth of its run and closes with its neck marks when the history goes below it. App route tests on the PC: 73 passed.
+- **Speed cut (2)** (`ce40fdb66`): the post-run check keeps the base board's unconnected counts per zone set, so the search for the offending route fills the base board once, not at every step.
+- Engine route tests on the Mac: 256 passed, 0 failed, 2 ignored.

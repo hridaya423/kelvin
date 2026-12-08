@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_io/kicad_sexpr/sch_io_kicad_sexpr_parser.cpp (ParseLib, parseLibSymbol and the
 // symbol draw items) and eeschema/sch_io/kicad_sexpr/sch_io_kicad_sexpr_lib_cache.cpp (Load, updateParentSymbolLinks).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
@@ -70,12 +70,20 @@ pub fn insert_symbol(symbols: &mut Vec<LibSymbol>, slots: &mut HashMap<String, u
 }
 
 fn update_parent_symbol_links(symbols: &mut [LibSymbol], offset: usize) -> R<()> {
-    let names: BTreeSet<String> = symbols.iter().map(|symbol| symbol.name.clone()).collect();
-    for symbol in symbols.iter_mut().filter(|symbol| !symbol.parent_name.is_empty()) {
-        if !names.contains(&symbol.parent_name) {
-            return Err(parse_err(offset, format!("No parent for extended symbol {} found in library", symbol.name)));
+    let slots: BTreeMap<String, usize> = symbols.iter().enumerate().map(|(index, symbol)| (symbol.name.clone(), index)).collect();
+    for &index in slots.values() {
+        if symbols[index].parent_name.is_empty() {
+            continue;
         }
-        symbol.is_derived = true;
+        let Some(&parent) = slots.get(&symbols[index].parent_name) else {
+            return Err(parse_err(offset, format!("No parent for extended symbol {} found in library", symbols[index].name)));
+        };
+        let mut visited = BTreeSet::from([index]);
+        let mut ancestor = Some(parent);
+        while let Some(at) = ancestor.filter(|&at| visited.insert(at)) {
+            ancestor = symbols[at].is_derived.then(|| slots[&symbols[at].parent_name]);
+        }
+        symbols[index].is_derived = ancestor.is_none();
     }
     Ok(())
 }

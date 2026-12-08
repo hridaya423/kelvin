@@ -141,6 +141,8 @@ fn string_end(bytes: &[u8], mut pos: usize) -> Option<usize> {
     loop {
         match *bytes.get(pos)? {
             b'"' => return Some(pos),
+            b'\n' => return None,
+            b'\\' if bytes.get(pos + 1) == Some(&b'\n') => return None,
             b'\\' => pos += 2,
             _ => pos += 1,
         }

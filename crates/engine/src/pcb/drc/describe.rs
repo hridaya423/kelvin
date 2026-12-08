@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use crate::font::strings::unescape_string;
 use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::EdaAngle;
-use crate::geom::vector2d::V2;
+use crate::geom::vector2d::{V2, V2D};
 use crate::kiid::Kiid;
 use crate::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
 use crate::properties::units::message_text_from_value;
@@ -119,8 +119,9 @@ pub fn track_length(track: &Track) -> f64 {
         Some(mid) => {
             let center = calc_arc_center(track.start, mid, track.end);
             let radius = distance(center, track.start).min(i32::MAX as f64 / 2.0);
-            let angle1 = (EdaAngle::from_vector(mid - center) - EdaAngle::from_vector(track.start - center)).normalized180();
-            let angle2 = (EdaAngle::from_vector(track.end - center) - EdaAngle::from_vector(mid - center)).normalized180();
+            let angle_of = |p: V2| EdaAngle::from_vector_d(V2D::new(p.x as f64 - center.x as f64, p.y as f64 - center.y as f64));
+            let angle1 = (angle_of(mid) - angle_of(track.start)).normalized180();
+            let angle2 = (angle_of(track.end) - angle_of(mid)).normalized180();
             radius * (angle1 + angle2).as_radians().abs()
         }
     }

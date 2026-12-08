@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 use super::State;
 use crate::project_manager::{files, tree_ops};
 
+#[cfg(any(test, not(windows)))]
+mod command_line;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Open {
     Directory,
@@ -44,7 +47,7 @@ fn start(command: &str) {
         let _ = std::process::Command::new(program).raw_arg(rest).spawn();
     }
     #[cfg(not(windows))]
-    let _ = std::process::Command::new("sh").arg("-c").arg(command).spawn();
+    command_line::execute(command);
 }
 
 pub fn run(s: &mut State, open: Open, file: &Path) {

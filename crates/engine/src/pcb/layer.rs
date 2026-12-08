@@ -97,6 +97,10 @@ impl PcbLayerId {
     }
 
     pub fn name_to_layer(name: &str) -> Option<PcbLayerId> {
+        PcbLayerId::numbered_by_name(name).filter(|layer| layer.0 < PCB_LAYER_ID_COUNT)
+    }
+
+    pub(super) fn numbered_by_name(name: &str) -> Option<PcbLayerId> {
         let fixed = [
             F_CU, B_CU, F_ADHES, B_ADHES, F_PASTE, B_PASTE, F_SILKS, B_SILKS, F_MASK, B_MASK, DWGS_USER, CMTS_USER,
             ECO1_USER, ECO2_USER, EDGE_CUTS, MARGIN, F_CRTYD, B_CRTYD, F_FAB, B_FAB, RESCUE,
@@ -104,16 +108,15 @@ impl PcbLayerId {
         if let Some(layer) = fixed.into_iter().find(|l| l.name() == name) {
             return Some(layer);
         }
-        if let Some(offset) = name.strip_prefix("User.").and_then(|n| n.parse::<i64>().ok()).filter(|n| *n > 0) {
-            return Some(PcbLayerId(USER_1.0 + (offset as i32 - 1) * 2));
+        let numbered = |first: PcbLayerId, number: &str| {
+            let offset = number.parse::<i32>().ok().filter(|n| *n > 0)?;
+            Some(PcbLayerId(first.0.wrapping_add((offset - 1).wrapping_mul(2)))).filter(|layer| layer.0 >= 0)
+        };
+        if let Some(layer) = name.strip_prefix("User.").and_then(|number| numbered(USER_1, number)) {
+            return Some(layer);
         }
-        if let Some(rest) = name.strip_prefix("In") {
-            let number = &rest[..rest.len().saturating_sub(3)];
-            if let Some(offset) = number.parse::<i64>().ok().filter(|n| *n > 0) {
-                return Some(PcbLayerId(IN1_CU.0 + (offset as i32 - 1) * 2));
-            }
-        }
-        None
+        let rest = name.strip_prefix("In")?;
+        numbered(IN1_CU, &rest[..rest.char_indices().rev().nth(2).map_or(0, |(at, _)| at)])
     }
 }
 
@@ -370,5 +373,23 @@ mod tests {
         assert_eq!(PcbLayerId::name_to_layer("User.1"), Some(USER_1));
         assert_eq!(copper_stack(4), vec![F_CU, IN1_CU, PcbLayerId(6), B_CU]);
         assert_eq!(Lset::all_cu_mask(4).cu_stack(), vec![F_CU, IN1_CU, PcbLayerId(6), B_CU]);
+    }
+
+    #[test]
+    fn a_layer_number_past_the_layer_set_is_a_load_error_not_a_panic() {
+        let board = |layers: &str| crate::pcb::parse_board(&format!("(kicad_pcb (version 20241229) (generator \"test\") (layers {layers}))"));
+        let four = |inner: &str| format!("(0 \"F.Cu\" signal) (4 \"{inner}\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal)");
+        assert!(board(&four("In40.Cu")).is_ok());
+        assert!(board(&four("In100.Cu")).is_err());
+        let many: String = (0..70).map(|index| format!("({index} \"c{index}\" signal)")).collect();
+        assert!(board(&many).is_err());
+        assert_eq!(PcbLayerId::name_to_layer("In2000000000.Cu"), None);
+        assert_eq!(PcbLayerId::name_to_layer("User.2000000000"), None);
+    }
+
+    #[test]
+    fn a_non_ascii_inner_layer_name_loses_three_characters_not_three_bytes() {
+        assert_eq!(PcbLayerId::name_to_layer("In\u{e9}\u{e9}"), None);
+        assert_eq!(PcbLayerId::name_to_layer("In2\u{e9}.C"), Some(PcbLayerId(6)));
     }
 }

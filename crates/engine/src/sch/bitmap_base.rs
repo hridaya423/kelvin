@@ -8,12 +8,12 @@ use super::wx_image::{self, WxImage};
 use super::transform as tf;
 
 pub fn read_image(bytes: Vec<u8>) -> Option<Vec<u8>> {
-    wx_image::decode(&bytes).map(|_| bytes)
+    wx_image::decodes(&bytes).then_some(bytes)
 }
 
 pub fn loads_in_kicad(data: &[u8]) -> bool {
     match data {
-        [0x89, b'P', b'N', b'G', ..] | [0xff, 0xd8, ..] | [b'G', b'I', b'F', ..] => wx_image::decode(data).is_some(),
+        [0x89, b'P', b'N', b'G', ..] | [0xff, 0xd8, ..] | [b'G', b'I', b'F', ..] => wx_image::decodes(data),
         _ => wx_image::header(data).is_some() || has_a_wx_handler_without_a_decoder(data),
     }
 }

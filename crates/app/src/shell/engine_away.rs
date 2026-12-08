@@ -161,14 +161,15 @@ impl Shown {
             let (design, project, old) = (engine.design(), engine.project.as_ref(), &mut job.sheets);
             std::thread::scope(|scope| {
                 let (first_colors, first_stager) = (colors.clone(), stager.clone());
-                let building = scope.spawn(move || {
+                let netted = move || {
                     let mut fresh = Box::new(fresh_sheets(old, schematic, project));
                     let mut scene = sheet_scene(&mut fresh, design, project, zoom, colors, eeschema);
                     if let Some(stager) = stager {
                         stager.stage_whole(&mut scene);
                     }
                     (fresh, scene)
-                });
+                };
+                let building = std::thread::Builder::new().stack_size(COMMAND_STACK).spawn_scoped(scope, netted).expect("the net build thread starts");
                 if let Some((first, mut sheets)) = first {
                     let mut scene = sheet_scene(&mut sheets, design, project, zoom, first_colors, eeschema);
                     sheets.emphasize(&mut scene, &first.selected, &first.brightened);

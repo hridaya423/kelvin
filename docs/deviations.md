@@ -620,3 +620,18 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Test: `attack3_a_track_added_on_disk_by_another_program_is_not_overwritten` (`crates/cli/src/replay.rs`), `a_checked_save_holds_for_a_later_edit_and_for_a_file_another_program_wrote` (`crates/engine/src/ax/tests/saved.rs`).
 - Outputs: no file that Kelvin writes differs. The save either writes what the exact port writes or writes nothing.
 - Decided: 2026-12-08, the orchestrator (order after the third critic, c-ax3).
+
+## Lane weird
+
+### A bus alias that reaches itself does not recurse for ever
+
+- Lane: weird
+- Reason class: crashes
+- KiCad source: `eeschema/sch_connection.cpp`, `SCH_CONNECTION::ConfigureFromLabel` (lines 183 to 205)
+- KiCad does: it expands each alias in a bus group, also an alias that is already being expanded, until the stack overflows (`sch erc`, `sch export netlist`, `bom`, `svg`, `pdf`).
+- Kelvin does: a member that names an alias already on the expansion path expands to nothing; every other member expands as in KiCad (`configure_expanding` in `crates/engine/src/sch/connectivity/connection.rs`). No message: this code has no reporter.
+- Why: the exact port ends the program, and the user cannot open the schematic.
+- Test: `a_bus_alias_that_reaches_itself_expands_the_rest_of_its_members` (`crates/engine/tests/weird_bus_alias.rs`).
+- Outputs: no change for any file KiCad can process.
+- Decided: 2026-12-08, the orchestrator.
+

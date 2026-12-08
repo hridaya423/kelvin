@@ -254,7 +254,7 @@ impl Outcome {
 }
 
 fn is_offline_reason(reason: &str) -> bool {
-    ["Network access is off", "Could not resolve host", "Couldn't connect", "SSL connect error", "timed out"].iter().any(|sign| reason.contains(sign))
+    [crate::offline::REFUSAL, "Could not resolve host", "Couldn't connect", "SSL connect error", "timed out"].iter().any(|sign| reason.contains(sign))
 }
 
 fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {

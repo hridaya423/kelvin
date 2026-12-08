@@ -92,6 +92,15 @@ pub fn resolve_groups(groups: &mut [Group], generators: &mut [Generator], scope:
     }
 }
 
+pub fn chosen_or_in_chosen<'a>(groups: impl Iterator<Item = &'a Group> + Clone, chosen: &HashSet<Kiid>, id: Kiid) -> bool {
+    let mut member = id;
+    while !chosen.contains(&member) {
+        let Some(group) = groups.clone().find(|group| group.members.contains(&member)) else { return false };
+        member = group.uuid;
+    }
+    true
+}
+
 pub fn groups_sanity_check(groups: &mut Vec<Group>, generators: &mut Vec<Generator>) {
     while let Some(looped) = group_cycle(groups, generators) {
         groups.retain(|group| group.uuid != looped);

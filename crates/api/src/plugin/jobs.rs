@@ -201,7 +201,7 @@ impl Shared {
     }
 
     fn report_offline(&mut self, identifier: &str) {
-        self.messages.push(format!("Plugin '{identifier}': network access is off, so its Python environment is not made"));
+        self.messages.push(format!("Plugin '{identifier}': its Python environment is not made, {}", kelvin_engine::offline::REFUSAL));
     }
 
     fn report(&mut self, job: &Job, message: &str) {

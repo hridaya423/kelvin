@@ -109,14 +109,9 @@ pub fn delete(s: &mut State) {
     });
 }
 
-pub(super) fn put_back(s: &mut State) {
-    let _ = s.history_apply(false);
-    s.set_selection(HashSet::new());
-}
-
 pub(super) fn take_back(s: &mut State, m: &Move) {
     if on_top(s, m.held) {
-        return put_back(s);
+        return s.put_back();
     }
     if s.ui.view == View::Symbol {
         s.symbol_edit_parts("lib_item.delete", &m.ids, json!({}));
@@ -212,7 +207,7 @@ pub(super) fn place(s: &mut State, m: Move, placing: Placing) {
             });
         }
         Placing::Symbol(_) => {
-            put_back(s);
+            s.put_back();
             let command = call.command.clone();
             s.symbol_call(&call.command, call.args);
             after_symbol(s, &command);

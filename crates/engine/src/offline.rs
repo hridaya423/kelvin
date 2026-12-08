@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const LOG_NAME: &str = "kelvin-network-refused.log";
 pub const SELF_TEST_HOST: &str = "offline-self-test.invalid";
+pub const REFUSAL: &str = "network access is off (KELVIN_OFFLINE=1 or a scene run)";
 
 static FORBIDDEN: AtomicBool = AtomicBool::new(false);
 
@@ -32,12 +33,12 @@ pub fn record_refusal(attempt: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{LOG_NAME, SELF_TEST_HOST};
+    use super::{LOG_NAME, REFUSAL, SELF_TEST_HOST};
 
     #[test]
     fn a_request_under_tests_is_refused_and_recorded() {
         let error = crate::http_lib::transport::get_bytes(&format!("http://{SELF_TEST_HOST}/"), &[]).expect_err("the guard refuses the request");
-        assert!(error.contains("Network access is off"), "{error}");
+        assert!(error.contains(REFUSAL), "{error}");
         let log = std::fs::read_to_string(std::env::temp_dir().join(LOG_NAME)).expect("the refusal is recorded");
         assert!(log.lines().any(|line| line.starts_with(SELF_TEST_HOST)), "{log}");
     }

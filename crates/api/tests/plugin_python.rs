@@ -197,7 +197,7 @@ fn no_environment_job_starts_while_the_network_is_forbidden() {
     manager.reload_plugins(&[root.join("plugins")]);
     let messages = manager.run_jobs();
     assert_eq!(log(&python), Vec::<String>::new(), "no process starts");
-    assert_eq!(messages, [format!("Plugin '{identifier}': network access is off, so its Python environment is not made")]);
+    assert_eq!(messages, [format!("Plugin '{identifier}': its Python environment is not made, {}", kelvin_engine::offline::REFUSAL)]);
     assert!(!manager.is_ready(&identifier));
     let refused = fs::read_to_string(std::env::temp_dir().join(kelvin_engine::offline::LOG_NAME)).expect("the refusal is recorded");
     assert!(refused.lines().any(|line| line.starts_with(&format!("pip {identifier} |"))), "{refused}");

@@ -206,33 +206,11 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
     let set: HashSet<Kiid> = moving.ids.iter().copied().collect();
     let origin = reference.unwrap_or_else(|| drag_origin(s, &moving.handles, &set, mouse));
     s.tools.active = Some(Active::Move(Move {
-        ids: moving.ids,
-        moving: set,
-        handles: moving.handles,
-        origin,
         grip: if s.ui.view == View::Schematic { V2::ZERO } else { origin - mouse },
-        shown: V2::ZERO,
         eat_first_up: !from_drag,
-        patterned: false,
-        pattern_preview: None,
         hover,
-        snapper: Snapper::default(),
-        cursor: None,
         keep_connections: from_drag && s.ui.view == View::Schematic && !s.ui.eeschema.input_drag_is_move,
-        wired_move: false,
-        placing: None,
-        drop: None,
-        individually: None,
-        shades: Vec::new(),
-        dynamic_ratsnest: Vec::new(),
-        axis: AxisLock::default(),
-        api_client: None,
-        net_collision: Default::default(),
-        boxes: None,
-        guides: Guides::default(), preview: None,
-        pivot: Some(origin),
-        held: None,
-        turns: Vec::new(),
+        ..Move::new(moving.ids, moving.handles, origin)
     }));
     super::courtyard::warm(s);
     if s.ui.view == View::Board
@@ -255,35 +233,10 @@ pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
     }
     s.set_selection(added);
     let moving = editor(s).moving(s);
-    let set: HashSet<Kiid> = moving.ids.iter().copied().collect();
     s.tools.active = Some(Active::Move(Move {
-        ids: moving.ids,
-        moving: set,
-        handles: moving.handles,
-        origin: at,
-        grip: V2::ZERO,
-        shown: V2::ZERO,
-        eat_first_up: false,
-        patterned: false,
-        pattern_preview: None,
-        hover: false,
-        snapper: Snapper::default(),
-        cursor: None,
-        keep_connections: false,
-        wired_move: false,
         placing: Some(Placing::Footprint(lib_id)),
-        drop: None,
-        individually: None,
-        shades: Vec::new(),
-        dynamic_ratsnest: Vec::new(),
-        axis: AxisLock::default(),
-        api_client: None,
-        net_collision: Default::default(),
-        boxes: None,
-        guides: Guides::default(), preview: None,
-        pivot: Some(at),
         held: revision(s),
-        turns: Vec::new(),
+        ..Move::new(moving.ids, moving.handles, at)
     }));
     true
 }
@@ -340,40 +293,16 @@ fn carry(s: &mut State, placing: Placing, at: V2) {
     if moving.ids.is_empty() {
         return;
     }
-    let set: HashSet<Kiid> = moving.ids.iter().copied().collect();
     let pivot = match &placing {
-        Placing::Duplicate(..) => Some(drag_origin(s, &moving.handles, &set, at)),
+        Placing::Duplicate(..) => Some(drag_origin(s, &moving.handles, &moving.ids.iter().copied().collect(), at)),
         Placing::Paste(call) if call.command == "item.duplicate" => None,
         _ => Some(at),
     };
     s.tools.active = Some(Active::Move(Move {
-        ids: moving.ids,
-        moving: set,
-        handles: moving.handles,
-        origin: at,
-        grip: V2::ZERO,
-        shown: V2::ZERO,
-        eat_first_up: false,
-        patterned: false,
-        pattern_preview: None,
-        hover: false,
-        snapper: Snapper::default(),
-        cursor: None,
-        keep_connections: false,
-        wired_move: false,
         placing: Some(placing),
-        drop: None,
-        individually: None,
-        shades: Vec::new(),
-        dynamic_ratsnest: Vec::new(),
-        axis: AxisLock::default(),
-        api_client: None,
-        net_collision: Default::default(),
-        boxes: None,
-        guides: Guides::default(), preview: None,
         pivot,
         held: revision(s),
-        turns: Vec::new(),
+        ..Move::new(moving.ids, moving.handles, at)
     }));
 }
 
@@ -384,6 +313,39 @@ pub fn carry_by_origin(s: &mut State) {
 }
 
 impl Move {
+    fn new(ids: Vec<Kiid>, handles: Vec<Handle>, origin: V2) -> Move {
+        Move {
+            moving: ids.iter().copied().collect(),
+            ids,
+            handles,
+            origin,
+            grip: V2::ZERO,
+            shown: V2::ZERO,
+            eat_first_up: false,
+            patterned: false,
+            pattern_preview: None,
+            hover: false,
+            snapper: Snapper::default(),
+            cursor: None,
+            keep_connections: false,
+            wired_move: false,
+            placing: None,
+            drop: None,
+            individually: None,
+            shades: Vec::new(),
+            dynamic_ratsnest: Vec::new(),
+            axis: AxisLock::default(),
+            api_client: None,
+            net_collision: Default::default(),
+            boxes: None,
+            guides: Guides::default(),
+            preview: None,
+            pivot: Some(origin),
+            held: None,
+            turns: Vec::new(),
+        }
+    }
+
     pub fn placing(&self) -> bool {
         self.placing.is_some()
     }
@@ -451,36 +413,11 @@ fn next_item(s: &mut State, m: Move) {
     let Some(&item) = each.items.get(each.index) else { return };
     s.set_selection([item].into_iter().collect());
     let moving = editor(s).moving(s);
-    let set: HashSet<Kiid> = moving.ids.iter().copied().collect();
     let Some(origin) = pick::position_of(s, item).or(cursor.map(|(at, _)| at)) else { return };
     s.tools.active = Some(Active::Move(Move {
-        ids: moving.ids,
-        moving: set,
-        handles: moving.handles,
-        origin,
-        grip: V2::ZERO,
-        shown: V2::ZERO,
-        eat_first_up: false,
-        patterned: false,
-        pattern_preview: None,
-        hover: false,
-        snapper: Snapper::default(),
-        cursor: None,
-        keep_connections: false,
-        wired_move: false,
-        placing: None,
-        drop: None,
         individually: Some(each),
-        shades: Vec::new(),
-        dynamic_ratsnest: Vec::new(),
-        axis: AxisLock::default(),
-        api_client: None,
-        net_collision: Default::default(),
-        boxes: None,
-        guides: Guides::default(), preview: None,
-        pivot: Some(origin),
         held,
-        turns: Vec::new(),
+        ..Move::new(moving.ids, moving.handles, origin)
     }));
     if let Some(point) = s.ui.pointer.or(cursor.map(|(at, _)| screen(s, at))) {
         moved(s, point, Mods::default());

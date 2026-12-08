@@ -10,12 +10,24 @@ Order from the orchestrator: cuts 0, 1, 2, then 4 before 3 (cut 3 waits until pf
 
 | Cut | Commit | Change | State |
 | --- | --- | --- | --- |
-| Shape | `060774e02` | large variants of `geom::Shape` boxed | heap read, see below; drc-compare pending |
+| Shape | `060774e02` | large variants of `geom::Shape` boxed | in candidate `2318f3a33` |
 | 0 | `ccbf0dfb2` | the probe no longer counts its own allocations | done |
-| 1 | `5d59e5287` | silk provider indexes only judged layers, one tree | committed, gates pending |
-| 2 | `167840935` | silk carry keeps a 128-bit stamp per text | committed, gates pending |
-| 4 | `47f60febc` | `EdaShape` cold fields boxed, `Drawing` 232 to 104 B | committed, gates pending |
-| 5 (first half) | `d20be68da` | sorted `LayerMap` for padstack copper properties, masks for zone layer overrides, shared via padstacks | committed, type-checks only |
+| 1 | `5d59e5287` | silk provider indexes only judged layers, one tree | in candidate `2318f3a33` |
+| 2 | `167840935` | silk carry keeps a 128-bit stamp per text | in candidate `2318f3a33` |
+| 3 | none | one connectivity for design and scene | Later (agreed): both mutate theirs and build it differently; revisit after pf-drc round 5 |
+| 4 | `47f60febc` | `EdaShape` cold fields boxed, `Drawing` 232 to 104 B | in candidate `2318f3a33` |
+| 5 | `d20be68da`, `cc3007519` | sorted `LayerMap`, override bit masks, shared via padstacks, narrow snap index | in candidate `2318f3a33` |
+| 8 | `dadcd9d16` | triangulation vectors exact size, `u32` flat triangle ids; the outline copy stays (a hash costs time on a hot lookup) | 100 focused tests pass (Mac); heap and gates pending |
+| 7 | `e911c5150` | a chain without arcs stores no shape pairs (`geom/point_shapes.rs`) | 1014 focused tests pass (Mac), comments 0; heap and gates pending |
+
+### Candidate `2318f3a33` against `v02` `cc4ac5bd9` (PC, jetson, 2026-12-08)
+
+| Live heap, MB, 3 runs each | After the check | 45 s rest | Peak |
+| --- | ---: | ---: | ---: |
+| `v02` | 469.9 | 391.3 | 639 to 707 |
+| candidate | 251.9 | 172.2 | 451 to 469 |
+
+Gates: engine tests 666 passed, 0 failed, 4 ignored; the silk marker test passes with `v02`'s provider; `drc-compare` on 12 sample boards 12 equal; `pcb-roundtrip` sample 116 identical, 1 equal to the `kicad-cli` re-save only, 0 different; comments 0. Time, best of 5: check after 45 s idle and an edit 1.10 to 0.72 s, `pcb drc` 1872 to 1642 ms, open and first check 1.19 to 1.31 s, whole-board check 1.27 to 1.38 s. The last two ran on a loaded PC and the medians disagree in direction: measure again.
 
 Two points where the code differs from the report: a silk constraint without a minimum evaluates to a minimum of 0, so the active layer set takes every silk rule that is not ignored, whatever its value; copper layer ids run to 62, so the override masks are 64 bits wide.
 

@@ -7,7 +7,7 @@ use crate::sexpr::{self, FormatMode};
 pub enum Child {
     Text(String),
     Node(XNode),
-    Formatted(String),
+    Formatted(Syntax, String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,7 +54,7 @@ impl XNode {
             Syntax::Xml => child.output_xml(&mut out, LIST_ENTRY_INDENT),
         }
         out.shrink_to_fit();
-        self.children.push(Child::Formatted(out));
+        self.children.push(Child::Formatted(syntax, out));
     }
 
     pub fn text(&mut self, text: &str) {
@@ -76,7 +76,8 @@ impl XNode {
                     }
                     node.format(out, i + 1 < count);
                 }
-                Child::Formatted(done) => {
+                Child::Formatted(syntax, done) => {
+                    debug_assert_eq!(syntax, Syntax::Sexpr, "an entry formatted for XML in an S-expression");
                     if i == 0 {
                         out.push('\n');
                     }
@@ -120,7 +121,7 @@ impl XNode {
             return;
         }
         out.push('>');
-        let ends_with_a_node = matches!(self.children.last(), Some(Child::Node(_) | Child::Formatted(_)));
+        let ends_with_a_node = matches!(self.children.last(), Some(Child::Node(_) | Child::Formatted(..)));
         for child in self.children {
             match child {
                 Child::Text(text) => escape_xml(out, &text, false),
@@ -129,7 +130,9 @@ impl XNode {
                     out.push_str(&" ".repeat(indent + 2));
                     node.output_xml(out, indent + 2);
                 }
-                Child::Formatted(done) => {
+                Child::Formatted(syntax, done) => {
+                    debug_assert_eq!(syntax, Syntax::Xml, "an entry formatted for an S-expression in XML");
+                    debug_assert_eq!(indent + 2, LIST_ENTRY_INDENT, "an entry formatted for another depth");
                     out.push('\n');
                     out.push_str(&" ".repeat(indent + 2));
                     out.push_str(&done);
@@ -175,4 +178,40 @@ pub fn quotes(text: &str) -> String {
     }
     out.push('"');
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Syntax, XNode};
+
+    fn entry() -> XNode {
+        let mut entry = XNode::new("comp", "");
+        entry.attr("ref", "R<1>");
+        entry.add(XNode::new("value", "a \"b\" & c"));
+        entry.add(XNode::new("fields", "")).add(XNode::new("field", "line\nbreak")).attr("name", "n");
+        entry
+    }
+
+    fn document(count: usize, add: impl Fn(&mut XNode, XNode)) -> XNode {
+        let mut root = XNode::new("export", "");
+        root.attr("version", "E");
+        let list = root.add(XNode::new("components", ""));
+        for _ in 0..count {
+            add(list, entry());
+        }
+        root.add(XNode::new("nets", ""));
+        root
+    }
+
+    #[test]
+    fn an_entry_formatted_early_writes_the_text_of_the_tree() {
+        for count in [0, 1, 3] {
+            let tree = |list: &mut XNode, entry: XNode| {
+                list.add(entry);
+            };
+            let early = |syntax| move |list: &mut XNode, entry: XNode| list.add_formatted(entry, syntax);
+            assert_eq!(document(count, early(Syntax::Xml)).to_xml(), document(count, tree).to_xml());
+            assert_eq!(document(count, early(Syntax::Sexpr)).to_sexpr(), document(count, tree).to_sexpr());
+        }
+    }
 }

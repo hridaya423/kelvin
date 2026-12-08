@@ -2034,7 +2034,16 @@ impl State {
                     self.ui.focus_properties = true;
                 }
             }
-            Action::ToggleChecks => self.ui.checks_open = !self.ui.checks_open,
+            Action::ToggleChecks => {
+                self.ui.checks_open = !self.ui.checks_open;
+                if self.ui.checks_open && self.checks.running.is_none() {
+                    match self.ui.view {
+                        View::Board => self.show_checker(checks::Checker::Design),
+                        View::Schematic => self.show_checker(checks::Checker::Electrical),
+                        _ => {}
+                    }
+                }
+            }
             Action::RunErc => self.run_erc(),
             Action::CancelCheck => self.cancel_check(),
             Action::CancelAutoplace => self.cancel_autoplace(),

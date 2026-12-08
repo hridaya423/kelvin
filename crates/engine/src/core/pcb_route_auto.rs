@@ -31,7 +31,7 @@ use super::pcb_route_connect::{field_leg, field_route, FieldStats};
 use super::pcb_route_pairs::{match_pairs, route_leg, skew_of};
 use super::pcb_route_explain::explain;
 use super::pcb_route_limits::{Limit, ViaBan, apart, apply_to_board, limit, narrowed, refuse};
-use super::pcb_route_verify::{Remedy, breaches};
+use super::pcb_route_verify::{BaseFills, Remedy, breaches};
 use super::pcb_route::{apply, command_tool, RouterInputs};
 use super::CommandError;
 
@@ -643,8 +643,9 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     let windows = length_windows(plan, base_board, inputs);
     let mut laid = lay(plan, base_board, inputs, tool, &limits, None, Some(job), job)?;
     close_lengths(plan, base_board, inputs, &windows, &mut laid.log, &mut laid.failed, job);
+    let mut fills = BaseFills::default();
     loop {
-        let found = breaches(plan, base_board, inputs, &laid.log);
+        let found = breaches(plan, base_board, inputs, &laid.log, &mut fills);
         let Some(first) = found.iter().map(|&(at, _)| at).min() else { break };
         laid.tool = None;
         if job.cancelled() {

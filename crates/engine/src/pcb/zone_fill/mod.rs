@@ -51,7 +51,7 @@ use super::pad::ZoneLayerOverride;
 use super::polyline::LineChain;
 use super::teardrop::update_teardrops;
 use super::track::BoardTrack;
-use super::zone::{CornerSmoothing, IslandRemovalMode, Zone};
+use super::zone::{CornerSmoothing, IslandRemovalMode, Zone, ZoneFillMode};
 
 pub use memo::{enabled as fill_memo_policy, for_board as fill_memo_for_board, Owner as FillMemoOwner, owned_stats as fill_memo_stats, release as release_fill_memo, release_all as release_all_fill_memos, release_idle as release_idle_fill_memos, set_enabled as set_fill_memo_enabled, set_min_vertices as set_fill_memo_min_vertices};
 
@@ -578,6 +578,9 @@ fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity
         for layer in zone.layers.seq() {
             to_fill.push((z as usize, layer));
             islands_map.entry(z).or_default().insert(layer, IsolatedIslands::default());
+            if zone.fill_mode == ZoneFillMode::HatchPattern {
+                board.design.zone_layer_properties.entry(layer).or_default();
+            }
         }
         zone.un_fill();
     }

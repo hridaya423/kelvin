@@ -216,6 +216,9 @@ fn reported(outcome: &Outcome, shown: fn(&Value, &mut Map<String, Value>)) -> Va
     if !outcome.diff.is_empty() {
         out.insert("changes".into(), changes(&outcome.diff));
     }
+    if !outcome.outputs.changed.is_empty() {
+        out.insert("changed".into(), json!(outcome.outputs.changed));
+    }
     if !outcome.outputs.files.is_empty() {
         out.insert("files".into(), json!(outcome.outputs.files));
     }

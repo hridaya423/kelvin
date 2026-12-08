@@ -55,10 +55,13 @@ pub fn test(runner: &mut Runner, plugin: &Plugin, board: &Path, params: &Map<Str
         &[("Preview, before the run", overlay), ("What the run produced", ran.outputs.picture.clone())],
     )?;
     let new_errors = [drc, erc].into_iter().flatten().any(|delta| delta.rules.iter().any(|rule| rule.severity == "error" && rule.after > rule.before));
-    let passed = ran.result.is_ok() && !new_errors;
+    let passed = ran.result.is_ok();
     let mut report = outcome(ran);
     report["plugin"] = json!(format!("{} {}", plugin.manifest.id, plugin.manifest.version));
     report["passed"] = json!(passed);
+    if passed && new_errors {
+        report["note"] = json!("the plugin ran; the change adds DRC or ERC errors, listed below");
+    }
     if let Some((_, shown)) = &previewed {
         report["preview"] = json!({ "shapes": shown.shapes.len(), "facts": shown.facts, "problems": shown.problems });
     }

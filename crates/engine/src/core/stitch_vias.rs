@@ -1,7 +1,11 @@
-use serde_json::json;
+use std::collections::BTreeMap;
+
+use serde_json::{Value, json};
 
 use crate::fab::stitch::{self, Along, Request, Setting};
-use crate::pcb::track::BoardTrack;
+use crate::pcb::board::Board;
+use crate::pcb::layer::Lset;
+use crate::pcb::track::{BoardTrack, Via};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::{CommandDef, merge_filled};
@@ -18,8 +22,9 @@ pub(super) const STITCH_VIAS: CommandDef = CommandDef {
                   outline, in one undo step. A via is placed only where the net has zone copper outline on two or more \
                   layers. Places that would break a clearance, hole, keepout or edge rule are skipped: the board is \
                   checked with the full DRC and refilled zones, and a via behind a new violation is taken out again. \
-                  Zones are refilled. The output counts the places tried, skipped and filled, and the violations \
-                  before and after. After 8 rounds that still find a new violation, nothing is placed and gave_up is true.",
+                  Zones are refilled. The output counts the places tried, skipped and filled, the violations \
+                  before and after (equal or fewer: no placed via broke a rule), how many placed vias the filled zones \
+                  of the net reach on each layer (connected), and the vias reached on fewer than two layers (isolated). After 8 rounds that still find a new violation, nothing is placed and gave_up is true.",
     args: &[
         ArgDef::new("net", ArgKind::Text, "The net of the vias. Required along the edge; along a zone it picks the zone when no zone is given."),
         ArgDef::new("along", ArgKind::Text, "Where the vias go.").values(&["edge", "zone"]).default("\"edge\""),
@@ -38,6 +43,23 @@ fn length(args: &Args, name: &str) -> Result<Option<i32>, CommandError> {
     args.opt_int(name)
         .map(|value| i32::try_from(value).ok().filter(|value| *value >= 0).ok_or_else(|| CommandError::argument(name, format!("{value} is out of range"))))
         .transpose()
+}
+
+fn connections(board: &Board, net: i32, vias: &[Via]) -> (Value, Value) {
+    let zones: Vec<_> = board.zones.iter().filter(|zone| !zone.is_rule_area && zone.net == net).collect();
+    let mut counted: BTreeMap<String, usize> = BTreeMap::new();
+    let mut reached = vec![0usize; vias.len()];
+    for layer in zones.iter().fold(Lset::EMPTY, |all, zone| all.or(zone.layers)).copper_only().seq() {
+        let count = counted.entry(layer.standard_name()).or_default();
+        for (via, layers) in vias.iter().zip(&mut reached) {
+            if zones.iter().any(|zone| zone.layers.contains(layer) && zone.hit_test_filled_area(layer, via.pos, 0)) {
+                *count += 1;
+                *layers += 1;
+            }
+        }
+    }
+    let alone: Vec<[f64; 2]> = vias.iter().zip(&reached).filter(|(_, layers)| **layers < 2).take(10).map(|(via, _)| [f64::from(via.pos.x) / 1e6, f64::from(via.pos.y) / 1e6]).collect();
+    (json!(counted), json!(alone))
 }
 
 fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -83,6 +105,9 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         report["warnings"] = stitched.refused.iter().map(|&zone| crate::pcb::zone_fill::refused_zone_warning(zone)).collect::<Vec<_>>().into();
     }
     if let Some(filled) = &stitched.filled {
+        let (connected, isolated) = connections(filled, net, &stitched.vias);
+        report["connected"] = connected;
+        report["isolated"] = isolated;
         merge_filled(commit, filled)?;
         for via in stitched.vias {
             commit.add(DocId::Board, Item::Board(BoardItem::Track(BoardTrack::Via(via))))?;

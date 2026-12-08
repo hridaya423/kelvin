@@ -113,7 +113,7 @@ fn render_schema() -> Value {
             "violation": { "type": "integer" },
             "box": mm_box(),
             "sheet": { "type": "string", "description": "Page number." },
-            "annotate": { "type": "array", "items": { "enum": ["refs", "nets", "drc", "ratsnest"] } },
+            "annotate": { "type": "array", "items": { "enum": ["refs", "nets", "drc", "ratsnest", "pads"] } },
             "size": { "type": "integer", "description": "Long side in px, at most 1000. Default 800." },
         }),
         &[],

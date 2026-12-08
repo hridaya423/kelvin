@@ -90,7 +90,7 @@ fn same_project(one: &Path, other: &Path) -> bool {
 }
 
 fn open_local(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
-    let unsaved = session.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty());
+    let unsaved = session.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.project_modified() || engine.drc_rules_modified());
     let digest = if unsaved && args["discard"] != true {
         let same = session.opened.as_deref().zip(args["path"].as_str()).is_some_and(|(opened, asked)| same_project(opened, Path::new(asked)));
         if !same {
@@ -132,15 +132,9 @@ fn output_of(answer: Answer) -> ToolOutput {
 }
 
 fn do_local(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
-    let mut baseline = session.baseline.take();
-    let answer = do_tool::run_with(session, |session, tool, args| local_call(session, tool, args).map(answer_of), &mut baseline, args);
-    session.baseline = baseline;
-    answer.map(output_of)
+    do_tool::run(session, |session, tool, args| local_call(session, tool, args).map(answer_of), args).map(output_of)
 }
 
 fn do_remote(remote: &mut Remote, _: &str, args: Value) -> Result<ToolOutput, String> {
-    let mut baseline = remote.baseline.take();
-    let answer = do_tool::run_with(remote, |remote, tool, args| forward(remote, tool, args).map(answer_of), &mut baseline, args);
-    remote.baseline = baseline;
-    answer.map(output_of)
+    do_tool::run(remote, |remote, tool, args| forward(remote, tool, args).map(answer_of), args).map(output_of)
 }

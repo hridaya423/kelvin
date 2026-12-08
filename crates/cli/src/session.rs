@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use kelvin_ax::attach::{MAX_LINE_BYTES, TOKEN_VAR, token_file};
 use kelvin_ax::ax::{self, SCRIPTED, Syntax, TOOLS, Views};
 use kelvin_ax::codemode;
-use kelvin_ax::do_tool::Baseline;
 use kelvin_engine::ax::Doc;
 use kelvin_engine::core::{COMMANDS, Call, Engine, PROJECT_OPS, QUERIES, ROUTE_STEPS, VCS_COMMANDS, VCS_QUERIES, args, project_op, vcs_command as run_vcs_command};
 use serde_json::{Value, json};
@@ -19,7 +18,6 @@ pub struct Session {
     pub(crate) views: Views,
     docs: Vec<Doc>,
     pub(crate) plugins: kelvin_ax::codemode::Plugins,
-    pub(crate) baseline: Option<Baseline>,
     pub(crate) opened: Option<PathBuf>,
 }
 
@@ -31,7 +29,7 @@ pub const EXTENSIONS: &[Extension] = &[Extension { tools: plugin_tools::tools }]
 
 impl Session {
     pub(crate) fn new(engine: Option<Engine>) -> Session {
-        Session { engine, views: Views::default(), docs: kelvin_ax::codemode::docs(), plugins: Default::default(), baseline: None, opened: None }
+        Session { engine, views: Views::default(), docs: kelvin_ax::codemode::docs(), plugins: Default::default(), opened: None }
     }
 }
 
@@ -83,7 +81,6 @@ pub(crate) fn agent_open(session: &mut Session, _: &str, args: Value) -> Result<
     let (engine, reply) = ax::open(args, Syntax::Mcp)?;
     session.engine = Some(engine);
     session.opened = path;
-    session.baseline = None;
     session.views = Views::default();
     Ok(output_of(reply))
 }
@@ -105,19 +102,15 @@ fn attached_note(tool: &str) -> &'static str {
 pub(crate) struct Remote {
     reader: BufReader<TcpStream>,
     writer: TcpStream,
-    pub(crate) baseline: Option<Baseline>,
 }
 
 impl mcp::Recover for Remote {
-    fn recover(&mut self) {
-        self.baseline = None;
-    }
+    fn recover(&mut self) {}
 }
 
 impl mcp::Recover for Session {
     fn recover(&mut self) {
         self.engine = None;
-        self.baseline = None;
         self.opened = None;
         self.views = Views::default();
         self.plugins = Default::default();
@@ -144,7 +137,7 @@ pub fn attach(port: Option<&str>) -> i32 {
     };
     let name = std::env::var("KELVIN_AGENT_NAME").unwrap_or_else(|_| "Agent".to_string());
     let mut remote = match stream.try_clone() {
-        Ok(writer) => Remote { reader: BufReader::new(stream), writer, baseline: None },
+        Ok(writer) => Remote { reader: BufReader::new(stream), writer },
         Err(error) => {
             eprintln!("{error}");
             return 1;

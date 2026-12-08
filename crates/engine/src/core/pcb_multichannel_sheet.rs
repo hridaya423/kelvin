@@ -53,12 +53,15 @@ fn repeat_sheet(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::argument("to_sheet", "a sheet cannot be placed like itself".to_owned()));
     }
     let [dx, dy] = args.point("offset");
-    let disp = V2::new(i32::try_from(dx).map_err(|_| CommandError::argument("offset", "the offset is too large".to_owned()))?, i32::try_from(dy).map_err(|_| CommandError::argument("offset", "the offset is too large".to_owned()))?);
+    let too_large = || CommandError::argument("offset", "the offset puts a footprint past the coordinates a board can hold".to_owned());
+    let disp = V2::new(i32::try_from(dx).map_err(|_| too_large())?, i32::try_from(dy).map_err(|_| too_large())?);
+    let reaches = |from: i32, by: i32| (i64::from(from) + i64::from(by)).unsigned_abs() <= u64::from(i32::MAX.unsigned_abs() / 2);
     let board = commit.design().pcb();
     let file = commit.project().map(|project| &project.file);
     let mut plan = Plan::default();
     let mut skipped: Vec<String> = Vec::new();
     let mut placed = 0;
+    let mut off_the_board = false;
     with_expr(board, file, |expr| {
         let max_error = expr.design.max_error;
         let mut sources: BTreeMap<(String, String), usize> = BTreeMap::new();
@@ -71,6 +74,7 @@ fn repeat_sheet(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             let Some(inside) = sheet_of(footprint, to) else { continue };
             match sources.get(&(inside, symbol_of(footprint).to_owned())) {
                 Some(_) if footprint.locked && !args.bool("include_locked") => skipped.push(format!("{} is locked", board.footprints[at].reference())),
+                Some(&source) if !(reaches(board.footprints[source].pos.x, disp.x) && reaches(board.footprints[source].pos.y, disp.y)) => off_the_board = true,
                 Some(&source) => {
                     plan.footprints.insert(at, placed_footprint(board, max_error, &board.footprints[source], footprint, ANGLE_0, disp));
                     placed += 1;
@@ -79,6 +83,9 @@ fn repeat_sheet(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             }
         }
     });
+    if off_the_board {
+        return Err(too_large());
+    }
     if placed == 0 {
         let mut sheets: Vec<&str> = board.footprints.iter().map(|footprint| footprint.sheetname.as_str()).filter(|name| !name.is_empty()).collect();
         sheets.sort_unstable();

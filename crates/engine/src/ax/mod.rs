@@ -9,6 +9,7 @@ mod names;
 mod narrow;
 mod reference;
 mod region;
+mod saved;
 pub mod review;
 mod scene;
 mod sought;
@@ -49,6 +50,7 @@ struct Slots {
     committed: Verdicts,
     drafted: Verdicts,
     scenes: scene::Scenes,
+    baselines: saved::Baselines,
 }
 
 #[derive(Debug, Default)]

@@ -210,12 +210,20 @@ pub fn summary(engine: &Engine, names: &Names) -> Summary {
     Summary {
         project: engine.project.as_ref().map_or_else(|| design.dir.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned()), |project| project.name.clone()),
         revision,
-        unsaved: engine.modified().iter().map(|&doc| design.name(doc)).collect(),
+        unsaved: unsaved(engine),
         board,
         schematic,
         load_errors: engine.load_errors(),
         next,
     }
+}
+
+fn unsaved(engine: &Engine) -> Vec<String> {
+    let design = engine.design();
+    let file_name = |path: std::path::PathBuf| path.file_name().map(|name| name.to_string_lossy().into_owned());
+    let project = engine.project_modified().then(|| engine.project.as_ref().and_then(|project| file_name(project.path.clone())).unwrap_or_else(|| "project.kicad_pro".to_owned()));
+    let rules = engine.drc_rules_modified().then(|| design.drc_rules_file().and_then(file_name).unwrap_or_else(|| "rules.kicad_dru".to_owned()));
+    engine.modified().iter().map(|&doc| design.name(doc)).chain(project).chain(rules).collect()
 }
 
 fn largest_part(engine: &Engine, names: &Names) -> Option<String> {

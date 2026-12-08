@@ -17,6 +17,9 @@ use crate::pcb::component_class::ComponentClassSettings;
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
+use crate::pcb::footprint::FP_BOARD_ONLY;
+use crate::pcb::pad::PadProp;
+use crate::pcb::padstack::ZONE_CONNECTION_INHERITED;
 use crate::pcb::drc::cache::{MaxClearances, RunCaches};
 use crate::pcb::expr::ExprBoard;
 use crate::pcb::drc::code::DrcCode;
@@ -111,7 +114,7 @@ fn project_file(engine: &Engine) -> Option<ProjectFile> {
 
 pub(crate) fn rules_fingerprint(engine: &Engine, erc: bool) -> String {
     use std::hash::{Hash, Hasher};
-    let sections: &[&str] = if erc { &["erc"] } else { &["board.design_settings.rule_severities", "board.design_settings.drc_exclusions", "board.design_settings.rules", "net_settings"] };
+    let sections: &[&str] = if erc { &["erc", "schematic.connection_grid_size"] } else { &["net_settings", "component_class_settings"] };
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let project = project_file(engine);
     for section in sections {
@@ -119,8 +122,39 @@ pub(crate) fn rules_fingerprint(engine: &Engine, erc: bool) -> String {
     }
     if !erc {
         engine.design().drc_rules.hash(&mut hasher);
+        if let Some((_, board)) = &engine.design().board {
+            format!("{:?}", BoardDesignSettings::load(project.as_ref(), board)).hash(&mut hasher);
+            let design = &board.design;
+            (design.allow_soldermask_bridges_in_fps, design.tent_vias_front, design.tent_vias_back, format!("{:?}", board.enabled_layers)).hash(&mut hasher);
+            check_overrides(board).hash(&mut hasher);
+        }
     }
     format!("{:016x}", hasher.finish())
+}
+
+fn check_overrides(board: &Board) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for footprint in &board.footprints {
+        let own = (footprint.clearance, footprint.solder_mask_margin, (footprint.zone_connection != ZONE_CONNECTION_INHERITED).then_some(footprint.zone_connection));
+        let allowed = (footprint.allow_solder_mask_bridges, footprint.allow_missing_courtyard, footprint.attributes & FP_BOARD_ONLY != 0);
+        let tied = (&footprint.net_tie_pad_groups, footprint.duplicate_pad_numbers_are_jumpers, &footprint.jumper_pad_groups);
+        if own != (None, None, None) || allowed != (false, false, false) || !tied.0.is_empty() || tied.1 || !tied.2.is_empty() {
+            found.insert(format!("{} {own:?} {allowed:?} {tied:?}", footprint.uuid));
+        }
+        for pad in &footprint.pads {
+            let layers: Vec<_> = pad.padstack.copper_props.iter().map(|(layer, props)| (layer, props.clearance, props.zone_connection.filter(|&to| to != ZONE_CONNECTION_INHERITED))).filter(|(_, clearance, to)| clearance.is_some() || to.is_some()).collect();
+            let masks = (pad.padstack.solder_mask_margin, pad.padstack.back_solder_mask_margin);
+            if !layers.is_empty() || masks != (None, None) || pad.property != PadProp::None {
+                found.insert(format!("{} {layers:?} {masks:?} {:?}", pad.uuid, pad.property));
+            }
+        }
+    }
+    let rule_areas = board.zones.iter().chain(board.footprints.iter().flat_map(|footprint| &footprint.zones)).filter(|zone| zone.is_rule_area);
+    for zone in rule_areas {
+        let allowed = (zone.do_not_allow_tracks, zone.do_not_allow_vias, zone.do_not_allow_pads, zone.do_not_allow_zone_fills, zone.do_not_allow_footprints);
+        found.insert(format!("{} {} {:?} {allowed:?} {:?}", zone.uuid, zone.name, zone.layers, zone.outline));
+    }
+    found
 }
 
 fn edit_checks(commit: &mut Commit, change: impl FnOnce(&mut CheckSettings)) -> Result<(), CommandError> {
@@ -346,7 +380,15 @@ impl DrcInput {
         Some(self.board.clone())
     }
 
-    pub fn run<T>(self, mut options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {
+    pub fn run<T>(self, options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {
+        self.run_codes(None, options, progress, use_run)
+    }
+
+    pub fn run_only<T>(self, codes: &[DrcCode], options: RunOptions, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {
+        self.run_codes(Some(codes), options, None, use_run)
+    }
+
+    fn run_codes<T>(self, only: Option<&[DrcCode]>, mut options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {
         let DrcInput { path, mut board, project, rules, rules_file, netlist } = self;
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
@@ -363,8 +405,14 @@ impl DrcInput {
             }
         }
         drc.finish_connectivity();
+        for code in DrcCode::ALL.into_iter().filter(|code| only.is_some_and(|only| !only.contains(code))) {
+            drc.design.set_severity(code, Severity::Ignore);
+        }
         let expr = drc.expr_board();
-        let (checker, _) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
+        let (mut checker, _) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
+        if only.is_some() {
+            checker.skip_ignored_providers();
+        }
         let exclusions = effective_exclusions(&expr);
         let mut violations = run_tests(&checker, &expr, &drc.state, options, progress);
         resolve_exclusions(&mut violations, &exclusions);

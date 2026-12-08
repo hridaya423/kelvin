@@ -9,13 +9,8 @@ pub struct Answer {
     pub png_base64: Vec<String>,
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct Baseline {
-    drc: Option<Result<Value, String>>,
-    erc: Option<Result<Value, String>>,
-}
-
 const LISTED: usize = 1_000;
+const CHECKED_FILES: [&str; 4] = [".kicad_pcb", ".kicad_sch", ".kicad_pro", ".kicad_dru"];
 const SAME_PLACE_MM: f64 = 1.0;
 
 pub type Inner<S> = fn(&mut S, &str, Value) -> Result<Answer, String>;
@@ -45,12 +40,6 @@ enum Action {
     Plan(Vec<Value>),
     Plugin(Map<String, Value>),
     Undo { redo: bool },
-}
-
-impl Action {
-    fn changes(&self) -> bool {
-        !matches!(self, Action::Plugin(plugin) if plugin.get("action").and_then(Value::as_str) != Some("run"))
-    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -127,7 +116,7 @@ struct Facts {
 }
 
 fn unchecked_files(unsaved: &[String]) -> Vec<&str> {
-    unsaved.iter().map(String::as_str).filter(|file| !file.ends_with(".kicad_pcb") && !file.ends_with(".kicad_sch")).collect()
+    unsaved.iter().map(String::as_str).filter(|file| !CHECKED_FILES.iter().any(|kind| file.ends_with(kind))).collect()
 }
 
 fn facts_of<S>(state: &mut S, inner: Inner<S>) -> Result<Facts, String> {
@@ -137,8 +126,16 @@ fn facts_of<S>(state: &mut S, inner: Inner<S>) -> Result<Facts, String> {
     Ok(Facts { board: board || unknown, schematic: schematic || unknown, unsaved: summary["unsaved"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect() })
 }
 
-fn check<S>(state: &mut S, inner: Inner<S>, erc: bool) -> Result<Value, String> {
-    inner(state, "check", with_json(json!({ "erc": erc, "per_rule": LISTED, "identities": true }))).and_then(as_json)
+fn check<S>(state: &mut S, inner: Inner<S>, erc: bool, saved: bool) -> Result<Value, String> {
+    let mut args = json!({ "erc": erc, "per_rule": LISTED, "identities": true });
+    if saved {
+        args["saved"] = json!(true);
+    }
+    inner(state, "check", with_json(args)).and_then(as_json)
+}
+
+fn breaks_parity(verdict: &Value, unsaved: &[String]) -> bool {
+    unsaved.iter().any(|file| file.ends_with(".kicad_pcb")) && verdict["worse"].as_array().into_iter().flatten().any(|row| row["rule"] == "net_conflict")
 }
 
 type Counts = BTreeMap<(String, String), (usize, bool, Vec<Value>)>;
@@ -257,28 +254,11 @@ const NEW_ERROR: &str = "an error is new";
 const UNCOUNTED: &str = "a rule has more errors than are listed, so a new one cannot be ruled out";
 const RULES_CHANGED: &str = "the design rules changed too";
 const NOT_CHECKED: &str = "a check did not run";
-const NO_BASELINE: &str = "unsaved changes were there before this session checked the design";
+const PARITY: &str = "a pad's net no longer matches the schematic";
 const NO_CHECK_FOR_THE_FILE: &str = "the save would write a file that no check covers";
 
 pub fn run<S>(state: &mut S, inner: Inner<S>, args: Value) -> Result<Answer, String> {
-    run_with(state, inner, &mut None, args)
-}
-
-pub fn run_with<S>(state: &mut S, inner: Inner<S>, baseline: &mut Option<Baseline>, args: Value) -> Result<Answer, String> {
     let Request { action, preview, verify, save } = parse(&args)?;
-    let changes = action.as_ref().is_some_and(Action::changes);
-    let unchecked_save = save && verify == Verify::Off;
-    let facts = if preview || unchecked_save || !(changes || save) { None } else { Some(facts_of(state, inner)) };
-    if let Some(Ok(facts)) = &facts
-        && facts.unsaved.is_empty()
-    {
-        let mut clean = Baseline::default();
-        if changes {
-            clean.drc = facts.board.then(|| check(state, inner, false));
-            clean.erc = facts.schematic.then(|| check(state, inner, true));
-        }
-        *baseline = changes.then_some(clean);
-    }
     let output = match &action {
         None => None,
         Some(Action::Code(code)) => Some(inner(state, "execute", with_json(json!({ "code": code, "preview": preview })))?),
@@ -301,63 +281,57 @@ pub fn run_with<S>(state: &mut S, inner: Inner<S>, baseline: &mut Option<Baselin
         object.remove("ok");
     }
     let applied = !preview && (reply["applied"] == true || matches!(action, Some(Action::Undo { .. })));
-    let unsaved_after = match &facts {
-        Some(Ok(_)) if save && action.is_some() => Some(facts_of(state, inner).map(|after| after.unsaved)),
-        Some(Ok(before)) => Some(Ok(before.unsaved.clone())),
-        _ => None,
-    };
-    let dirty = match &unsaved_after {
-        Some(Ok(files)) => !files.is_empty(),
-        Some(Err(_)) => true,
-        None => false,
-    };
+    let checks = !preview && if save { verify != Verify::Off } else { applied && verify != Verify::Off };
+    let facts = checks.then(|| facts_of(state, inner));
     let mut verified = Map::new();
     let mut held: Vec<&str> = Vec::new();
     let mut unchecked = Vec::new();
-    if save && let Some(Ok(files)) = &unsaved_after {
-        unchecked = unchecked_files(files).into_iter().map(str::to_owned).collect();
+    if save && let Some(Ok(facts)) = &facts {
+        unchecked = unchecked_files(&facts.unsaved).into_iter().map(str::to_owned).collect();
         if !unchecked.is_empty() {
             held.push(NO_CHECK_FOR_THE_FILE);
         }
     }
     match &facts {
         Some(Err(_)) => held.push(NOT_CHECKED),
-        Some(Ok(facts)) if applied || (save && dirty) => {
+        Some(Ok(facts)) if applied || !facts.unsaved.is_empty() => {
             for (name, erc, present, asked) in [("drc", false, facts.board, Verify::Drc), ("erc", true, facts.schematic, Verify::Erc)] {
                 let gated = save && present;
                 if !gated && !(verify == asked || (verify == Verify::All && present)) {
                     continue;
                 }
-                let before = baseline.as_ref().and_then(|baseline| if erc { baseline.erc.as_ref() } else { baseline.drc.as_ref() });
-                let Some(before) = before else {
-                    held.push(NO_BASELINE);
-                    continue;
-                };
-                let verdict = match (before, check(state, inner, erc)) {
-                    (Ok(before), Ok(after)) => {
-                        let (mut verdict, new_errors) = delta(before, &after);
+                let before = check(state, inner, erc, true).and_then(|report| match report["unread"].as_str() {
+                    Some(why) => Err(format!("the saved files could not be read: {why}")),
+                    None => Ok(report),
+                });
+                let verdict = match before.map(|before| (before, check(state, inner, erc, false))) {
+                    Ok((before, Ok(after))) => {
+                        let (mut verdict, new_errors) = delta(&before, &after);
                         if verdict.get("not_countable").is_some() {
                             held.push(UNCOUNTED);
                         } else if new_errors {
                             held.push(NEW_ERROR);
                         }
+                        if breaks_parity(&verdict, &facts.unsaved) {
+                            held.push(PARITY);
+                        }
                         if before["not_checked"].is_null() && !after["not_checked"].is_null() {
                             held.push(NOT_CHECKED);
                             verdict["not_checked"] = after["not_checked"].clone();
                         }
-                        if before["ruleset"] != after["ruleset"] {
+                        if !before["ruleset"].is_null() && before["ruleset"] != after["ruleset"] {
                             held.push(RULES_CHANGED);
                             verdict["rules_changed"] = json!(true);
                         }
                         verdict
                     }
-                    (Err(why), _) => {
-                        held.push(NOT_CHECKED);
-                        json!({ "skipped": why.lines().next().unwrap_or_default() })
-                    }
-                    (Ok(_), Err(why)) => {
+                    Ok((_, Err(why))) => {
                         held.push(NOT_CHECKED);
                         json!({ "failed_after_the_change": why.lines().next().unwrap_or_default() })
+                    }
+                    Err(why) => {
+                        held.push(NOT_CHECKED);
+                        json!({ "skipped": why.lines().next().unwrap_or_default() })
                     }
                 };
                 verified.insert(name.to_owned(), verdict);
@@ -373,9 +347,7 @@ pub fn run_with<S>(state: &mut S, inner: Inner<S>, baseline: &mut Option<Baselin
         held.dedup();
         Some(json!({ "no": format!("{}. Nothing was written; fix it, or save with verify none to write as it is", held.join("; ")) }))
     } else {
-        let saved = as_json(inner(state, "save", with_json(json!({})))?)?;
-        *baseline = None;
-        Some(saved)
+        Some(as_json(inner(state, "save", with_json(json!({})))?)?)
     };
     if let Some(object) = reply.as_object_mut() {
         if !verified.is_empty() {
@@ -398,10 +370,11 @@ mod tests {
     type Log = Vec<(String, Value)>;
 
     fn recorded(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
+        let saved_files = args["saved"] == true;
         log.push((tool.to_owned(), args));
         let text = match tool {
             "check" => {
-                let more = log.iter().filter(|(name, _)| name == "execute").count();
+                let more = if saved_files { 0 } else { log.iter().filter(|(name, _)| name == "execute").count() };
                 json!({ "errors": more, "warnings": 0, "rules": if more > 0 { json!([{ "rule": "clearance", "severity": "error", "count": more, "violations": [{ "items": "#abc123", "detail": "x" }] }]) } else { json!([]) } }).to_string()
             }
             "execute" => json!({ "applied": log.last().is_some_and(|(_, args)| args["preview"] != true), "changed": 1 }).to_string(),
@@ -460,7 +433,7 @@ mod tests {
     }
 
     fn breaks(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
-        if tool == "check" && log.iter().any(|call| call.0 == "execute") {
+        if tool == "check" && args["saved"] != true {
             log.push((tool.to_owned(), args));
             return Err("error: the check could not run".to_owned());
         }
@@ -632,5 +605,77 @@ mod attack {
                 assert!(outcome.is_ok(), "plugin {plugin} preview {preview} panics");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod attack2 {
+    use super::*;
+
+    type Log = Vec<(String, Value)>;
+
+    fn clean(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
+        log.push((tool.to_owned(), args.clone()));
+        Ok(said(match tool {
+            "check" => json!({ "errors": 0, "warnings": 0, "rules": [] }).to_string(),
+            "execute" => json!({ "applied": args["preview"] != true }).to_string(),
+            "save" => json!({ "written": ["a.kicad_pcb"] }).to_string(),
+            _ => "{}".to_owned(),
+        }))
+    }
+
+    #[test]
+    fn gate2_every_flag_of_do_refuses_other_types_and_unknown_fields_reach_no_tool() {
+        let odd = [json!("true"), json!("false"), json!(""), json!(0), json!(1), json!([]), json!([true]), json!({}), json!("none ")];
+        for name in ["preview", "save", "verify", "undo", "code", "plan", "plugin"] {
+            for value in &odd {
+                if (name == "code" && value.is_string()) || (name == "plugin" && value.is_object()) {
+                    continue;
+                }
+                let mut args = json!({});
+                if !["code", "plan", "plugin", "undo"].contains(&name) {
+                    args["code"] = json!("x");
+                }
+                args[name] = value.clone();
+                let mut log = Log::new();
+                let answer = run(&mut log, clean, args.clone()).map(|answer| answer.text);
+                assert!(answer.is_err() && log.is_empty(), "{args} was taken: {answer:?} {log:?}");
+            }
+        }
+        for args in [json!({ "code": "x", "Save": true }), json!({ "code": "x", "verify_": "none" }), json!([1]), json!("save"), json!(null), json!({ "save": null })] {
+            let mut log = Log::new();
+            assert!(run(&mut log, clean, args.clone()).is_err() && log.is_empty(), "{args}");
+        }
+    }
+
+    fn pairs(rows: &[(&str, [&str; 2], f64)]) -> Value {
+        let violations: Vec<Value> = rows.iter().map(|(items, uuids, x)| json!({ "items": items, "uuids": uuids, "x": x, "y": 1.0, "detail": "d" })).collect();
+        json!({ "errors": rows.len(), "warnings": 0, "rules": [{ "rule": "clearance", "severity": "error", "count": rows.len(), "violations": violations }] })
+    }
+
+    #[test]
+    fn gate2_two_errors_that_swap_partners_are_new() {
+        let before = pairs(&[("A, B", ["a", "b"], 1.0), ("C, D", ["c", "d"], 50.0)]);
+        let after = pairs(&[("A, D", ["a", "d"], 1.0), ("C, B", ["c", "b"], 50.0)]);
+        let (verdict, new_errors) = delta(&before, &after);
+        assert!(new_errors, "{verdict}");
+    }
+
+    fn reads(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
+        if tool == "execute" {
+            log.push((tool.to_owned(), args));
+            return Ok(said(json!({ "result": 1 }).to_string()));
+        }
+        clean(log, tool, args)
+    }
+
+    #[test]
+    fn attack2_a_script_that_only_reads_runs_no_full_check() {
+        let mut log = Log::new();
+        for _ in 0..3 {
+            run(&mut log, reads, json!({ "code": "return 1;" })).unwrap();
+        }
+        let checks = log.iter().filter(|call| call.0 == "check").count();
+        assert_eq!(checks, 0, "three reads ran {checks} full DRC and ERC runs");
     }
 }

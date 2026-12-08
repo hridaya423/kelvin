@@ -124,10 +124,9 @@ const SHORT: &str = "const rows = kelvin.find({kind: 'pad', ref: 'U2', limit: 60
 fn an_accepted_change_that_adds_an_error_is_not_saved_by_that_call_or_the_next() {
     let mut new = driven("held-do", true);
     let untouched = board(&new);
-    let mut baseline = None;
-    let first = do_tool::run_with(&mut new, through, &mut baseline, json!({ "code": SHORT, "save": true })).unwrap().text;
+    let first = do_tool::run(&mut new, through, json!({ "code": SHORT, "save": true })).unwrap().text;
     assert!(first.contains("an error is new"), "{first}");
-    let second = do_tool::run_with(&mut new, through, &mut baseline, json!({ "save": true })).unwrap().text;
+    let second = do_tool::run(&mut new, through, json!({ "save": true })).unwrap().text;
     assert!(second.contains("an error is new"), "{second}");
     assert!(!new.tools.iter().any(|tool| tool == "save"), "{:?}", new.tools);
     assert_eq!(board(&new), untouched);

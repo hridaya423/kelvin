@@ -202,17 +202,18 @@ pub fn unzip(bytes: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
     Some(entries)
 }
 
-fn tar_header(name: &str, size: usize, directory: bool, mtime: i64) -> [u8; 512] {
+fn tar_header(prefix: &[u8], name: &[u8], size: usize, kind: u8, mtime: i64) -> [u8; 512] {
     let mut header = [0u8; 512];
     let put = |header: &mut [u8; 512], at: usize, text: &[u8]| header[at..at + text.len()].copy_from_slice(text);
-    put(&mut header, 0, name.as_bytes());
-    put(&mut header, 100, if directory { b"0000755\0" } else { b"0000644\0" });
+    put(&mut header, 0, name);
+    put(&mut header, 345, prefix);
+    put(&mut header, 100, if kind == b'5' { b"0000755\0" } else { b"0000644\0" });
     put(&mut header, 108, b"0000000\0");
     put(&mut header, 116, b"0000000\0");
     put(&mut header, 124, format!("{size:011o}\0").as_bytes());
     put(&mut header, 136, format!("{mtime:011o}\0").as_bytes());
     put(&mut header, 148, b"        ");
-    header[156] = if directory { b'5' } else { b'0' };
+    header[156] = kind;
     put(&mut header, 257, b"ustar\0");
     put(&mut header, 263, b"00");
     let sum: u32 = header.iter().map(|&b| b as u32).sum();
@@ -220,13 +221,34 @@ fn tar_header(name: &str, size: usize, directory: bool, mtime: i64) -> [u8; 512]
     header
 }
 
+fn append_tar_entry(tar: &mut Vec<u8>, name: &str, data: &[u8], kind: u8, mtime: i64) {
+    let name = name.as_bytes();
+    let mut prefix: &[u8] = b"";
+    let mut tail = name;
+    if name.len() > 100 {
+        let split = (1..name.len().min(156)).find(|&at| name[at] == b'/' && (1..=100).contains(&(name.len() - at - 1)));
+        match split {
+            Some(at) => (prefix, tail) = (&name[..at], &name[at + 1..]),
+            None => {
+                let mut long = name.to_vec();
+                long.push(0);
+                tar.extend_from_slice(&tar_header(b"", b"././@LongLink", long.len(), b'L', mtime));
+                tar.extend_from_slice(&long);
+                tar.resize(tar.len().div_ceil(512) * 512, 0);
+                tail = &name[..100];
+            }
+        }
+    }
+    tar.extend_from_slice(&tar_header(prefix, tail, data.len(), kind, mtime));
+    tar.extend_from_slice(data);
+    tar.resize(tar.len().div_ceil(512) * 512, 0);
+}
+
 pub fn tgz(entries: &[(&str, &[u8])], mtime: i64) -> Vec<u8> {
     let mut tar = Vec::new();
     for (name, data) in entries {
-        let directory = name.ends_with('/');
-        tar.extend_from_slice(&tar_header(name.trim_end_matches('/'), data.len(), directory, mtime));
-        tar.extend_from_slice(data);
-        tar.resize(tar.len().div_ceil(512) * 512, 0);
+        let kind = if name.ends_with('/') { b'5' } else { b'0' };
+        append_tar_entry(&mut tar, name.trim_end_matches('/'), data, kind, mtime);
     }
     tar.resize(tar.len() + 1024, 0);
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
@@ -280,6 +302,19 @@ pub fn untgz(bytes: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
         }
     }
     Some(entries)
+}
+
+#[cfg(test)]
+mod tar_tests {
+    use super::*;
+
+    #[test]
+    fn an_entry_path_over_100_bytes_survives_the_tgz() {
+        let split = format!("odb/steps/pcb/layers/{}/features", "l".repeat(90));
+        let unsplit = format!("odb/{}", "n".repeat(600));
+        let bytes = tgz(&[(split.as_str(), b"ok"), (unsplit.as_str(), b"long"), ("odb/short", b"s")], 0);
+        assert_eq!(untgz(&bytes).unwrap(), vec![(split, b"ok".to_vec()), (unsplit, b"long".to_vec()), ("odb/short".to_string(), b"s".to_vec())]);
+    }
 }
 
 #[cfg(test)]

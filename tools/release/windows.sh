@@ -12,7 +12,7 @@ git log --oneline -1
 t build cargo build --release --locked --bin kelvin-app --bin kelvin --bin xtask
 rm -rf "$out/Kelvin" "$out/$exe" "$scratch"
 mkdir -p "$out" "$scratch"
-t package cargo run -q --release --locked --bin xtask -- package "$out/Kelvin" --stock-from D:/KiCad/share/kicad
+t package cargo run -q --release --locked --bin xtask -- package "$out/Kelvin" --stock-from C:/kelvin-build/kicad-stock/share/kicad
 printf '@echo off\r\nstart "" "%%~dp0bin\\kelvin-app.exe"\r\n' > "$out/Kelvin/Start Kelvin.cmd"
 t package-check cargo run -q --release --locked --bin xtask -- package-check "$out/Kelvin"
 

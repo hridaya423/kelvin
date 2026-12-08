@@ -3,15 +3,18 @@
 # usage: see docs/release/0.2.0.md
 set -euo pipefail
 export PATH=$HOME/.cargo/bin:$PATH
-export CARGO_TARGET_DIR=$HOME/kelvin-target CARGO_INCREMENTAL=0
+work=/dev/shm/kelvin-rel
+export CARGO_HOME=$work/cargo-home CARGO_TARGET_DIR=$work/target CARGO_INCREMENTAL=0
 export OPENSSL_STATIC=1 OPENSSL_LIB_DIR=$HOME/kelvin-sysroot/usr/lib/x86_64-linux-gnu OPENSSL_INCLUDE_DIR=$HOME/kelvin-sysroot/usr/include
 export KELVIN_OFFLINE=1 KELVIN_REF=/mnt/d/kelvin/ref KELVIN_KICAD_CONFIG=$HOME/kelvin-rel-config
-src=$HOME/kelvin-rel
-pkg=$HOME/kelvin-pkg-0.2.0
+src=$work/src
+pkg=$work/pkg
 out=/mnt/c/kelvin-build/release-0.2.0
 archive=Kelvin-linux-x86_64.tar.xz
 t() { local name=$1 s; shift; s=$(date +%s); "$@"; echo "== $name: $(($(date +%s) - s)) s"; }
 
+mkdir -p "$work"
+df -h /dev/shm | tail -1
 [ -d "$src/.git" ] || git init -q "$src"
 cd "$src"
 t source git -c safe.directory='*' fetch -q --depth 1 file:///mnt/c/kelvin-build/v02.git refs/snap/rel-linux
@@ -23,7 +26,7 @@ t build cargo build --release --locked --bin kelvin-app --bin kelvin --bin xtask
 
 rm -rf "$pkg"
 mkdir -p "$pkg" "$out"
-t package cargo run -q --release --locked --bin xtask -- package "$pkg/Kelvin" --stock-from /mnt/d/KiCad/share/kicad
+t package cargo run -q --release --locked --bin xtask -- package "$pkg/Kelvin" --stock-from /mnt/c/kelvin-build/kicad-stock/share/kicad
 printf '#!/bin/sh\nexec "$(dirname "$0")/bin/kelvin-app" "$@"\n' > "$pkg/Kelvin/kelvin.sh"
 chmod +x "$pkg/Kelvin/kelvin.sh"
 t package-check cargo run -q --release --locked --bin xtask -- package-check "$pkg/Kelvin" || echo "== package-check FAILED"
@@ -49,3 +52,4 @@ cp "$archive" linux-wizard.png linux-board.png "$out/"
 du -sm Kelvin
 ls -l "$archive"
 sha256sum "$archive"
+du -sm "$CARGO_TARGET_DIR" "$CARGO_HOME"

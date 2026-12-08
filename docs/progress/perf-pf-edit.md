@@ -86,12 +86,34 @@ Version number: none yet. I will add one `u32` constant next to the image type w
 | F2 `Scene::query` sees a joined run as one box | confirmed | `query` tests each primitive of a run (`46d2169ef`). The critic's tests are `pcb/run_tests.rs`: two of the three fail without the fix (`only new [Some(Drawing(0))]`), all pass with it. The critic's app test of snap anchors is not ported: `board_anchors` is `query` plus the item's anchors, and the render test compares `query` |
 | F2b the connectivity read joins the ratsnest before the carry | confirmed, and worse than read for a large footprint | read after the carry, bounded (`9d4f192bc`): command and carry on jetson 523 and 792 ms against 1,219 and 1,628 ms for the largest footprint when it only moved into the thread, 445 and 430 ms with the 50 ms bound; small edits 12 to 41 ms against 13 to 145 ms (PC under load; compare within one run) |
 | pf-mem: the ratsnest lags a placement by 0.25 to 0.5 s | confirmed | the carry redraws the shown ratsnest when the engine's is ready within 50 ms (`9d4f192bc`). `the_frame_of_an_edit_shows_the_ratsnest_that_the_rebuild_will_show`: after a footprint move the new lines are in the frame (192, 41, 86 ms) where they came with the rebuild (241 to 288, 97 to 131, 136 to 153 ms); fails with the redraw off. A ratsnest slower than 50 ms (the largest footprint: 446 to 632 ms) arrives with the rebuild, as on `v02`. The deleted-item path (hand over) redraws too, but the test cannot read it: the app holds no `Pcb` between that frame and the rebuild |
+| F9 the in-place rebuild keeps the old highlight (open on `bd519ab84`) | confirmed | `Shown::patched` clears the emphasis before `caught_up` (`f89c0f9da`). `a_selection_dropped_before_the_deferred_refresh_leaves_nothing_lit` (pic_programmer, footprint rotate and track move, warm-up first, asserts that the in-place path ran): without the fix 336 slots stay lit, with it 0. The critic's second point is fixed too: the in-place path applies the view it is given (colours, opacity, page); `a_scene_caught_up_in_place_shows_the_view_that_it_is_given` |
 | F3 duplicate handles and a partly lit menu candidate | confirmed | a candidate lights every painted handle of its item, as KiCad brightens the whole item (`PCB_SELECTION_TOOL::highlightInternal`) (`3729260dd`). No other place takes emphasis from hit handles: selection, net highlight, hide and drag use `pcb.handles(item)` |
 | F4 a lone `Polyline` slot would read as a run | confirmed (latent) | a board painter that emits a polyline panics in `paint_into`; which shapes are one primitive is an exhaustive `match` (`encode.rs`), tested against `encode` for all 14 variants (`46d2169ef`) |
 | F5 the equality test is narrow | partly fixed | the digest now includes each entry's layer read sets; net steps have their own test. Still not covered: text, outline and zone-net edits, a flipped board, high contrast, a layer toggle between in-place edits, the hit index |
 | F6 the progress file contradicted itself on `KELVIN_AWAY` | confirmed | fixed under "What remains" |
 | F7 a test allocator in every app test run | confirmed | installed only with `--features count-allocs` (`046601a77`); the counting tests refuse to run without it |
 | F8 `scene.rs` over 1,000 lines | confirmed | hit and query code in `scene/query.rs`, drag code in `scene/moving.rs`, tests in `scene/tests.rs`: 988 lines |
+
+Found after the candidate, by my own gates:
+- No render run had followed `046601a77`, and `bd519ab84` had 3 failing render tests. Two compared a digest index that had moved. The third was a real gap in the layer-toggle tracking: a footprint field forced visible by a selection read no layer, so after a deselection a layer toggle could skip its repaint (`0b4a110e3`).
+- The F1 test's track steps never changed a net, because KiCad's commit propagates a connected track's net back (the critic saw the same). The test now adds a via away from the board, changes its net and asserts the net (`f89c0f9da`).
+- No app run had followed `9d4f192bc`: `a_move_drop_carried_on_the_command_thread_...` failed (6 ratsnest lines in the carry of the command thread against 0 on the frame). The test now states that difference and checks that the early lines are those of the rebuilt board (`5efeec16c`).
+
+### Gates on `5efeec16c` (merge of `v02` `0b9bac3a4` is `51b45eb9f`; PC, perf profile)
+
+| Gate | Result |
+| --- | --- |
+| `cargo xtask comments` | 0 forbidden |
+| render tests (at `51b45eb9f`; render is unchanged since) | 142 passed, 0 failed, 5 ignored; shader cache 1 passed |
+| app tests | 1931 passed, 1 failed, 45 ignored. The failure is `saving::tests::a_save_that_finds_the_backup_still_running_...`, whose 20 s limit a loaded machine exceeds |
+| pixels, 39 scenes against a build of `v02` `0b9bac3a4` made in the same batch | 39 identical, 0 different |
+| pick digests | `0xf80f084932fd317d`, `0x278bacdae5ad6075`, `0xc4e408dd49b51a5d`: the pinned three |
+| GPU buffers of the jetson board scene (`the_gpu_buffers_of_the_jetson_board_scene`) | 158.7 MB on `v02`, 148.7 MB here; coverage 128.5 MB on both |
+| F1 net test (Mac, debug, jetson; a via and a pad whose nets really change, 7 steps) | passes; with the patch off it fails: `first-via-net net 2: 637 lit against 638, bounds equal false`, `pad-net net 3: 101 lit against 100` |
+| `an_edited_jetson_scene_equals_a_scene_built_from_scratch` | 12 of 12 steps equal inline (PC) and with `KELVIN_AWAY=1` (Mac, debug) |
+| ratsnest test on the merged head | queued on the PC; the numbers in the F2b rows are from `9d4f192bc`, before the merge |
+
+Clarification menu, one scene on pic_programmer (`--scene clarify-highlight`): `~/kelvin-build/perf/pf-edit/clarify-v02.png` lights the one stroke of the D11 reference under the pointer, `clarify-head.png` lights the whole text, as KiCad does.
 
 The two `shell::saving` backup tests: 2 passed on `v02` (`559459be7`, 36 s) and 2 passed on this head (16 s), same PC and profile. The earlier "the backup did not end" is their 20 s limit on a loaded machine.
 
@@ -113,11 +135,11 @@ Done in `pcb/mod.rs` (`paint_into`, `runs_on`), `scene.rs` (`Encoded::extend_run
 | gate: render tests | 131 | 133 passed (two added this lane) |
 | gate: `an_edited_jetson_scene_equals_a_scene_built_from_scratch` | 12 steps equal | 12 steps equal, inline and with `KELVIN_AWAY=1` |
 
-Verdict on the design's falsifier: slots under 500,000: confirmed (460,956). CPU saving: 53.7 MB measured on the CPU scene; the GPU side (slot-indexed tables `look_of`, `emphasis`, `slots`, `owners`) is 1.86 M fewer slots of about 9 to 13 bytes, about 17 to 24 MB, not measured on a GPU here. The design's falsifier of 60 MB across CPU and GPU is met by the estimate (71 to 78 MB) and not by a measurement of the GPU half; I did not measure the GPU half. The design's own "76 MB" and "`HitIndex::build` 190 to 35 ms": confirmed for the index (179 to 46 ms).
+Verdict on the design's falsifier: slots under 500,000: confirmed (460,956). Saving of at least 60 MB: confirmed, 53.7 MB on the CPU scene and 10.0 MB of GPU buffers, 63.7 MB. My earlier estimate of 17 to 24 MB for the GPU half was wrong. The design's "`HitIndex::build` 190 to 35 ms": confirmed (179 to 46 ms).
 
 What changed from the design's text (all three exactness points):
 - **Pick and hover.** `Scene::hit_test` still returns one entry per slot. A coalesced slot would have changed two answers of the app: the union box of the hit shapes that `gather_under` uses for `Hit.bounds`, and the area that `hover.rs` uses to break ties between two items at the same pixel distance (one stroke's box against the whole text's box). `Scene::hit_test_by_prim` answers per primitive for a slot that is a run (several primitives, no triangles, no polygon edge): the distance and box of the primitive, as the old one-primitive handle did. `board::under` returns the box; `Hit.scene_box` joins them; `hover.rs` ranks by the box it is given. The three pick digests (PC, run from pf-mem's `pick_pin_tests`, copied in and not committed) match, and the whole app test run at `a77450b8e` gives 1889 passed, 3 failed, 38 ignored (1,321 s): `board_display_tests::the_board_draws_the_drawing_sheet_...` (a `remove_dir_all` of its temp directory; passes alone), and two `shell::saving::tests` (`a_quit_without_edits_waits_for_a_running_backup_in_a_live_window`, `a_save_that_finds_the_backup_still_running_...`: "the backup did not end" within 20 s, also alone; a git history backup, no scene code; I did not run them on `v02`, so I cannot say they are not mine). An earlier run at `79c174a7c` had two other failures (`edits_made_while_a_rebuild_runs...`, `a_third_edit_key...`): the bounds fault of `caught_up` described below, fixed at `56fbc9e64`; both pass.
-- **Candidate menu.** The handles of a `Candidate` (the lit shapes of a clarification menu) are now the coalesced slots, so a text lights as a whole where it lit only the strokes under the pointer. Cosmetic, in a menu; not covered by a snapshot.
+- **Candidate menu.** The handles of a `Candidate` (the lit shapes of a clarification menu) are now the coalesced slots, so a text lights as a whole where it lit only the strokes under the pointer. Cosmetic, in a menu; the snapshots are listed with the gates above.
 - **`Scene::clear_emphasis`** visits `lit_words` (the words that turned non-zero since the last clear) in place of every word: O(lit), as the design says. `lit_words` is a superset of the non-zero words by construction (`write_emphasis` and `set_moving` record a word when it leaves zero); `Scene::clone` copies it.
 - Two tests needed a change: `a_board_scene_patched_on_a_thread_...` hid handles 0..400 and 400..800 by number; with 461 k slots on the preview board the numbers are out of range, so it hides the first and the second half of the slots (`Scene::slot_count`).
 
@@ -140,22 +162,23 @@ Also fixed on the way (not in the design): `BoardScene::caught_up` left the scen
 - Scene step 6c (`PickGeometry::carried`) already takes `old` and `new` boards and uses `kept_places` (uuid map of the whole list) to decide which footprints are kept: with the diff and `ItemIndex` it takes the changed indices directly and the O(footprints) hash maps of `kept_places` go away.
 - Not asked, but a reader of the diff in my lane: `Pcb::carry` (app) compares `same_lists`, `same_footprint_parts` and the track uuid per id. With the diff it needs no comparison of its own.
 
-### Select-all frame (pf-mem: 72 ms in `Pcb::on_board` and `picked()`): not done
+### Branches on top of this head
 
-`shown_selection()` (`shell/stage.rs:188`) calls `Pcb::on_board(&self.selected)` every frame, which does one `picks` lookup per selected id, then sorts. A cache needs a version of `State.selected`, which is a plain `HashSet<Kiid>` with 326 writes in the app; a hash of the set costs as much as the lookups. The cheap, correct fix is a `Selection` type with a counter bumped by its mutators; I did not start it because of the 326 sites. Cheaper first step if pf-mem wants it now: `on_board` returns early when `self.selected.len()` equals the cached length and the cache was built with the same `tables` revision and `selected` is unchanged since, which needs the same version. So: not done, with the reason.
+- `t3/pf-edit-selection` (`8fec08402`): the select-all cache. `State.selected` is an `Arc<HashSet<Kiid>>` and the pick table keeps its last answer for that set; 92 lines in 31 files. App type-checks with all targets and 58 related tests pass in debug; the whole suite and the jetson timing have not run.
+- `t3/pf-edit-first-move`: a Move pressed while the board is rebuilt does not wait for the rebuild (pf-mem: 328 to 563 ms). 121 related tests pass in debug; the first-move frame time is not measured yet.
 
 ## What remains
 
 - `KELVIN_AWAY=1` is a switch of this lane's own ignored tests (`edit_counts_tests.rs`, `sent_away`): it sends the edit through the engine thread as the app does. No product code reads it. The run that the disk floor refused on 2026-12-06 has run since (12 of 12 steps equal).
 - The 0.3 ms and 1 MB edit target is not reached; the floor is not proven. Measured pieces of it: 1.0 to 1.2 GB per edit, of which the pick tables carried for the new board (Clipper hulls of every footprint), the full connectivity build and the engine's lookups (`SnapIndex`, `board_item_map`) are most; the scene pools about 100 MB.
-- The layer toggle is at 27 ms, not 0.5 ms (see the table).
+- The layer toggle is at 27 ms (see the table): over the 16 ms felt bar, so open.
+- Later (the orchestrator's rule of 2026-12-07: under 16 ms is done): the 0.3 ms and 1 MB edit target; paged slabs (scene step 3, a change of the scene pools, the renderer upload and a new `layout.rs`; its gain is memory of about 100 MB per edit and not measured as frame time); a layer toggle at 0.05 ms (a visibility mask in `Look` and `coverage.wgsl`).
 - Select a footprint costs 24 ms median (hit-test ranges and 1.2 M allocations of other threads); not sampled yet (the sampler exists: `KELVIN_SITES=1`).
 - Built-when-visible text and shape-id coalescing: not started.
-- `cargo xtask comments` ran clean at `446ad053d` (0 forbidden); run again after the last edits.
 
 ## What a reviewer should attack first
 
 1. `Entry.anys` and the flip test in `BoardScene::set_visibility`: a pad or via whose flash set is empty never repaints; check that `any_flash_visible` records the set before it returns, in every path of `paint_pad` and `paint_via` (the equality test `layers_hidden_and_shown_one_at_a_time_draw_the_content_of_a_whole_build` covers the preview board only, not blind vias or a locked pad).
 2. `BoardScene::caught_up`: it repaints only zones, the outline and the items repainted since the last patch; an edit whose ids include a footprint zone or a table drawing relies on `Pcb::carry` refusing what it cannot repaint in place (`same_footprint_parts`).
-3. `Shown::patched`'s in-place path skips `restyle()`; `update_items` restyles only when the layer count changes.
+3. `BoardScene::caught_up` now applies the view and restyles, as `patched` does; check a colour or opacity change between the engine's edit and the deferred refresh in the app, which only a render test covers.
 4. The connectivity read on the engine thread (`engine.design().connectivity()` blocks until the ratsnest thread is ready): check it cannot wait on the thread that holds the engine.

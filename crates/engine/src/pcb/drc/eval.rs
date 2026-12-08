@@ -14,14 +14,16 @@ use crate::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
 use crate::properties::units::message_text_from_value;
 use crate::properties::ItemRef;
 
+use std::sync::Arc;
 use super::super::expr::functions::{via_is_blind, via_is_buried};
 use super::super::expr::item::ItemId;
-use super::super::expr::{evaluate_for, evaluate_for_report, ExprBoard};
+use super::super::expr::{evaluate_for, evaluate_for_report, ExprBoard, Proxy};
+use crate::geom::shape::Shape;
 use super::describe::item_description;
 use crate::font::strings::escape_html;
 use super::eval_report::{message_text, print_zone_connection};
 use super::super::item::*;
-use super::super::layer::{Lset, PcbLayerId, B_CRTYD, F_CRTYD, PCB_LAYER_ID_COUNT};
+use super::super::layer::{Lset, PcbLayerId, B_CRTYD, F_CRTYD, PCB_LAYER_ID_COUNT, UNDEFINED_LAYER};
 use super::super::pad::PadAttrib;
 use super::super::track::ViaType;
 use super::super::units::{ki_round, mm_to_iu};
@@ -65,7 +67,7 @@ struct Eval<'e, 'b, 'r> {
     a: Option<ItemId>,
     b: Option<ItemId>,
     layer: PcbLayerId,
-    hole_proxy: Option<ItemId>,
+    proxy: Option<Proxy>,
     a_is_non_copper: bool,
     b_is_non_copper: bool,
     condition_cache: HashMap<&'e str, bool>,
@@ -83,14 +85,14 @@ impl<'e> Eval<'e, '_, '_> {
         let ty = self.engine.source_constraint(c).ty as i32;
         if reporting {
             if let Some(sink) = self.report.as_deref_mut() {
-                return evaluate_for_report(condition, self.board, self.a, self.b, ty, self.layer, self.hole_proxy, sink);
+                return evaluate_for_report(condition, self.board, self.a, self.b, ty, self.layer, self.proxy.as_ref(), sink);
             }
         }
         let expression = condition.expression();
         if let Some(&matched) = self.condition_cache.get(expression) {
             return matched;
         }
-        let matched = evaluate_for(condition, self.board, self.a, self.b, ty, self.layer, self.hole_proxy);
+        let matched = evaluate_for(condition, self.board, self.a, self.b, ty, self.layer, self.proxy.as_ref());
         self.condition_cache.insert(expression, matched);
         matched
     }
@@ -100,7 +102,7 @@ impl<'e> Eval<'e, '_, '_> {
         report!(self.report, "Checking assertion '{}'.", escape_html(test.expression()));
         let ty = self.engine.source_constraint(c).ty as i32;
         let Some(sink) = self.report.as_deref_mut() else { return };
-        if evaluate_for_report(test, self.board, self.a, self.b, ty, self.layer, self.hole_proxy, sink) {
+        if evaluate_for_report(test, self.board, self.a, self.b, ty, self.layer, self.proxy.as_ref(), sink) {
             sink.push("Assertion passed.".to_string());
         } else {
             sink.push(escape_html("--> Assertion failed. <--"));
@@ -138,7 +140,7 @@ impl<'e> Eval<'e, '_, '_> {
                 return false;
             }
         }
-        let mask = if self.hole_proxy == Some(a) {
+        let mask = if matches!(self.proxy, Some(Proxy::Hole(hole)) if hole == a) {
             DRC_DISALLOW_HOLES
         } else if let ItemRef::Via(via) = a.view(board) {
             if via.via_type == ViaType::Micro {
@@ -370,7 +372,11 @@ impl DrcEngine {
     }
 
     pub fn eval_hole_proxy_rules(&self, board: &ExprBoard, ty: DrcConstraintType, a: ItemId, layer: PcbLayerId) -> Constraint {
-        self.eval(board, ty, Some(a), None, layer, Some(a), None)
+        self.eval(board, ty, Some(a), None, layer, Some(Proxy::Hole(a)), None)
+    }
+
+    pub fn eval_thin_edge_rules(&self, board: &ExprBoard, ty: DrcConstraintType, edge: ItemId, item: ItemId, shape: Arc<Shape>) -> Constraint {
+        self.eval(board, ty, Some(edge), Some(item), UNDEFINED_LAYER, Some(Proxy::ThinEdge(edge, shape)), None)
     }
 
     fn eval(
@@ -380,7 +386,7 @@ impl DrcEngine {
         a: Option<ItemId>,
         b: Option<ItemId>,
         layer: PcbLayerId,
-        hole_proxy: Option<ItemId>,
+        proxy: Option<Proxy>,
         mut report: Option<&mut Vec<String>>,
     ) -> Constraint {
         use DrcConstraintType::*;
@@ -553,7 +559,7 @@ impl DrcEngine {
             a,
             b,
             layer,
-            hole_proxy,
+            proxy: proxy.clone(),
             a_is_non_copper,
             b_is_non_copper,
             condition_cache: HashMap::new(),
@@ -580,7 +586,7 @@ impl DrcEngine {
                 eval.constraint.implicit_min = true;
             }
         } else {
-            let key = (eval.report.is_none() && hole_proxy.is_none() && self.memoises(ty) && eval.constraint == Constraint::new(ty))
+            let key = (eval.report.is_none() && proxy.is_none() && self.memoises(ty) && eval.constraint == Constraint::new(ty))
                 .then(|| RuleMemoKey::of(board, ty, a, b, layer, a_is_non_copper, b_is_non_copper));
             match key.as_ref().and_then(|key| self.rule_memo.get(key)) {
                 Some(constraint) => eval.constraint = constraint,

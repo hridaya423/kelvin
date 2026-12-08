@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::font::strings::{expand_text_vars, ExpandFlags};
+use super::pcbplot::expanded_revision;
 use crate::libeval::units::ui_double_2_str;
 use crate::pcb::board::Board;
 use crate::pcb::board_bbox::board_edges_bbox;
@@ -73,7 +73,7 @@ impl<'a> GerberJobfileWriter<'a> {
         let board = self.board;
         let mut project_id = Json::object();
         let guid = gbr_make_project_guid_from_string(&self.file.full_name());
-        let mut rev = self.expand_project_vars(&board.title_block.revision);
+        let mut rev = expanded_revision(board);
         if rev.is_empty() {
             rev = "rev?".to_string();
         }
@@ -110,18 +110,6 @@ impl<'a> GerberJobfileWriter<'a> {
             specs.set("EdgeConnectorBevelled", Json::Bool(stackup.edge_connector_constraints == BS_EDGE_CONNECTOR_BEVELLED));
         }
         specs
-    }
-
-    fn expand_project_vars(&self, text: &str) -> String {
-        let variables = self.project.map(ProjectFile::text_variables).unwrap_or_default();
-        let resolver = |token: &mut String| match variables.get(token.as_str()) {
-            Some(value) => {
-                *token = value.clone();
-                true
-            }
-            None => false,
-        };
-        expand_text_vars(text, Some(&resolver), ExpandFlags::default(), 0)
     }
 
     fn pad_count_with_property(&self, property: PadProp) -> usize {

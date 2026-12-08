@@ -75,7 +75,7 @@ impl Screens {
         for screen in 0..self.trees.len() {
             let mut cursor = self.of_type(screen, SCH_MARKER_T);
             while let Some(data) = self.trees[screen].current(&cursor) {
-                order.push(data - self.item_counts[screen]);
+                order.extend(data.checked_sub(self.item_counts[screen]).filter(|&marker| marker < self.markers.len()));
                 self.advance(screen, &mut cursor);
             }
         }

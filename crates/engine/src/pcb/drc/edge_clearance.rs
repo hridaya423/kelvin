@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_edge_clearance.cpp.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::geom::box2::Box2I;
 use crate::geom::rtree::RTree;
@@ -231,7 +231,11 @@ impl EdgeClearance<'_, '_> {
         let pcb = board.board;
         let source = self.tree.edges[edge].source;
         let shape = self.edge_shape(edge);
-        let constraint = self.run.engine.eval_rules(board, ty, Some(source), Some(item), UNDEFINED_LAYER);
+        let constraint = if source.kicad_type(pcb) == PCB_PAD_T {
+            self.run.engine.eval_rules(board, ty, Some(source), Some(item), UNDEFINED_LAYER)
+        } else {
+            self.run.engine.eval_thin_edge_rules(board, ty, source, item, Arc::new(shape.clone()))
+        };
         let min_clearance = constraint.value.min();
         let is_track = matches!(item.kicad_type(pcb), PCB_TRACE_T | PCB_ARC_T);
         if constraint.severity(self.run.engine) != Severity::Ignore && min_clearance >= 0 {

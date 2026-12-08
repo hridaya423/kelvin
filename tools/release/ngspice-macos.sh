@@ -20,8 +20,11 @@ tar -xzf ngspice-47.tar.gz
 mkdir -p stage/lib/ngspice
 cp root/usr/local/lib/libngspice.0.dylib stage/lib/libngspice.dylib
 install_name_tool -id @rpath/libngspice.dylib stage/lib/libngspice.dylib
-codesign --force --sign - stage/lib/libngspice.dylib
 cp root/usr/local/lib/ngspice/*.cm stage/lib/ngspice/
+for file in stage/lib/libngspice.dylib stage/lib/ngspice/*.cm; do
+  strip -S "$file"
+  codesign --force --sign - "$file"
+done
 cp -R "$HOME/kelvin-build/stock/lib/ngspice/scripts" stage/lib/ngspice/
 chmod -R u+w stage
 rm -rf ngspice-47 root

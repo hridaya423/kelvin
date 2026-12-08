@@ -2,6 +2,7 @@
 # usage, from the Mac: ~/kelvin-build/pc-sh <lane> 'bash tools/release/windows.sh'
 set -euo pipefail
 export CARGO_INCREMENTAL=0
+export RUSTFLAGS="--remap-path-prefix=$USERPROFILE=~"
 out=C:/kelvin-build/release-0.2.0
 scratch=$TMP/release
 exe=Kelvin-windows-x64.exe

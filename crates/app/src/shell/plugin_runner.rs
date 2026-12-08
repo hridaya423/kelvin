@@ -163,7 +163,7 @@ pub(super) fn package_folder() -> Option<PathBuf> {
     let candidates = [
         std::env::var_os("KELVIN_PCBNEW_PATH").map(PathBuf::from),
         executable_folder().map(|folder| folder.join("python")),
-        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("api").join("python")),
+        cfg!(debug_assertions).then(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("api").join("python")),
     ];
     candidates.into_iter().flatten().find(|folder| folder.join("pcbnew").is_dir())
 }

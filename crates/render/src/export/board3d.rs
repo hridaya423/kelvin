@@ -64,6 +64,14 @@ impl BoardShape {
 }
 
 pub fn adapter(board: &Board, project: Option<&Project>, include_dnp: bool, reporter: &mut Reporter) -> Result<BoardAdapter, ExportError> {
+    prepared(board, project, include_dnp, true, reporter)
+}
+
+pub fn viewer_adapter(board: &Board, project: Option<&Project>, include_dnp: bool, reporter: &mut Reporter) -> Result<BoardAdapter, ExportError> {
+    prepared(board, project, include_dnp, false, reporter)
+}
+
+fn prepared(board: &Board, project: Option<&Project>, include_dnp: bool, outer_polygons_only: bool, reporter: &mut Reporter) -> Result<BoardAdapter, ExportError> {
     let (board, connectivity) = loaded_board(board, project.map(|project| &project.file));
     let cfg = Eda3dViewerSettings {
         render_engine: 0,
@@ -80,7 +88,7 @@ pub fn adapter(board: &Board, project: Option<&Project>, include_dnp: bool, repo
         ..Eda3dViewerSettings::default()
     };
     let mut adapter = BoardAdapter::new(Arc::new(board), Arc::new(connectivity), dimension_shapes, cfg);
-    adapter.outer_polygons_only = true;
+    adapter.outer_polygons_only = outer_polygons_only;
     let mut visible = adapter.visible_layers();
     for layer in [LAYER_3D_BOARD, LAYER_3D_SILKSCREEN_TOP, LAYER_3D_SILKSCREEN_BOTTOM, LAYER_3D_SOLDERMASK_TOP, LAYER_3D_SOLDERMASK_BOTTOM, LAYER_3D_SOLDERPASTE] {
         visible.set(layer, true);

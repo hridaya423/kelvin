@@ -9,7 +9,7 @@ The setup step "Connect your agents" draws the mark of each program next to its 
 | Droid | Factory's site icon, `https://factory.com/favicon.svg`, read on 2026-12-08; the background square is left out |
 | Cursor | `@lobehub/icons-static-svg` 1.107.0, `icons/cursor.svg` |
 | Claude Desktop | `@lobehub/icons-static-svg` 1.107.0, `icons/claude.svg` |
-| VS Code | `simple-icons` 11.0.0, `icons/visualstudiocode.svg` |
+| VS Code | no mark: a plain code glyph drawn for Kelvin (simple-icons removed Microsoft's marks at Microsoft's request) |
 | Windsurf | `@lobehub/icons-static-svg` 1.107.0, `icons/windsurf.svg` |
 | Gemini CLI | `@lobehub/icons-static-svg` 1.107.0, `icons/geminicli.svg` |
 | Zed | `simple-icons` 16.40.0, `icons/zedindustries.svg` |

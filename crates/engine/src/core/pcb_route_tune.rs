@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
-use crate::libeval::drc_rule::{ConstraintOption, DrcConstraintType, Severity};
+use crate::libeval::drc_rule::Severity;
 use crate::libeval::units::EdaUnits;
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::ConnectivityData;
@@ -59,6 +59,11 @@ pub(super) enum Tuned {
     Long { length: i64, reason: String },
 }
 
+struct Measured {
+    length: i64,
+    items: HashSet<Kiid>,
+}
+
 struct Sheet<'a> {
     file: &'a Path,
     project: Option<&'a ProjectFile>,
@@ -73,9 +78,9 @@ impl Sheet<'_> {
         DrcBoard::new(self.file, board, self.project.cloned())
     }
 
-    fn length(&self, board: &Board, net: i32, rule: Option<&str>) -> Option<i64> {
+    fn lengths(&self, board: &Board, net: i32, windows: &[Window]) -> Result<Vec<Measured>, String> {
         if !board.tracks.iter().any(|track| track.net() == net) {
-            return None;
+            return Err("the net has no copper to measure".to_string());
         }
         let drc = self.load(&of_net(board, net));
         let expr = drc.expr_board();
@@ -95,17 +100,22 @@ impl Sheet<'_> {
                 by_rule.entry(matched).or_default().insert(item);
             }
         }
-        let tests_length = |index: usize| {
-            let found = &engine.rules[index];
-            found.severity != Severity::Ignore && found.find_constraint(DrcConstraintType::Length).is_some_and(|c| c.options() >> ConstraintOption::TimeDomain as u8 & 1 == 0)
-        };
-        let ruled = by_rule.iter().find(|&(&index, _)| match rule {
-            Some(name) => engine.rules[index].name == name,
-            None => tests_length(index),
-        });
-        let measured: Vec<ItemId> = ruled.map_or(items, |(_, found)| found.iter().copied().collect());
-        let records = length_records(&expr, measured.iter());
-        Some(connection(&expr, &drc.state.length_calculation, &records, net, measured).total as i64)
+        windows
+            .iter()
+            .map(|window| {
+                let ruled = by_rule.iter().find(|&(&index, _)| engine.rules[index].name == window.rule);
+                let Some((_, found)) = ruled else { return Err(format!("rule '{}' matches no copper of the net", window.rule)) };
+                let measured: Vec<ItemId> = found.iter().copied().collect();
+                let records = length_records(&expr, measured.iter());
+                let items = measured.iter().filter_map(|&item| match item {
+                    ItemId::Track(index) => Some(drc.board.tracks[index as usize].uuid()),
+                    _ => None,
+                });
+                let items = items.collect();
+                let length = connection(&expr, &drc.state.length_calculation, &records, net, measured).total as i64;
+                Ok(Measured { length, items })
+            })
+            .collect()
     }
 
     fn violations(&self, board: &Board, new: &HashSet<Kiid>) -> BTreeMap<DrcCode, usize> {
@@ -162,9 +172,10 @@ fn around(board: &Board, new: &HashSet<Kiid>) -> Board {
     near
 }
 
-pub(super) fn measure(board: &Board, file: &Path, project: Option<&ProjectFile>, net: i32) -> Option<i64> {
+pub(super) fn measure(board: &Board, file: &Path, project: Option<&ProjectFile>, net: i32, window: &Window) -> Option<i64> {
     let rules = file.with_extension("kicad_dru");
-    Sheet { file, project, rules: rules.is_file().then_some(rules.as_path()) }.length(board, net, None)
+    let sheet = Sheet { file, project, rules: rules.is_file().then_some(rules.as_path()) };
+    sheet.lengths(board, net, std::slice::from_ref(window)).ok()?.first().map(|found| found.length)
 }
 
 fn added(change: &BoardChange) -> Option<&BoardTrack> {
@@ -192,12 +203,12 @@ fn run_of(track: &Track) -> i64 {
     f64::from(track.end.x - track.start.x).hypot(f64::from(track.end.y - track.start.y)) as i64
 }
 
-fn stretches(changes: &[BoardChange], net: i32) -> Vec<Track> {
+fn stretches(changes: &[BoardChange], net: i32, measured: &HashSet<Kiid>) -> Vec<Track> {
     let mut found: Vec<Track> = changes
         .iter()
         .filter_map(added)
         .filter_map(|item| match item {
-            BoardTrack::Track(track) if track.net == net && track.mid.is_none() && run_of(track) >= MIN_STRETCH => Some(track.clone()),
+            BoardTrack::Track(track) if track.net == net && track.mid.is_none() && run_of(track) >= MIN_STRETCH && measured.contains(&track.uuid) => Some(track.clone()),
             _ => None,
         })
         .collect();
@@ -226,7 +237,7 @@ struct Attempt<'a> {
 }
 
 impl Attempt<'_> {
-    fn place(&self, current: &[BoardChange], ask: i64) -> Result<Vec<BoardChange>, String> {
+    fn place(&self, current: &[BoardChange], ask: i64) -> Result<(Vec<BoardChange>, i64), String> {
         let mut scratch = self.board.clone();
         let existing: Vec<BoardTrack> = scratch.tracks.iter().cloned().collect();
         scratch.tracks.clear();
@@ -251,9 +262,7 @@ impl Attempt<'_> {
             along(length - END_INSET, self.side * SIDE_OFFSET),
             &options,
         )?;
-        if placed.changes.is_empty() {
-            return Err("no meander fits".to_string());
-        }
+        let reported = placed.generator.pattern.tuning_length;
 
         let mut next = current.to_vec();
         let mut taken = Vec::new();
@@ -278,7 +287,7 @@ impl Attempt<'_> {
                 None => return Err("the meander would change a track that was there".to_string()),
             }
         }
-        Ok(next)
+        Ok((next, reported))
     }
 }
 
@@ -286,23 +295,34 @@ fn mm(length: i64) -> String {
     format!("{:.3} mm", length as f64 / 1e6)
 }
 
-pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], net: i32, window: &Window) -> Result<Tuned, String> {
+fn too_long<'a>(windows: &'a [Window], found: &[Measured]) -> Option<(&'a Window, i64, i64)> {
+    windows.iter().zip(found).find_map(|(window, found)| window.max.filter(|&max| found.length > max).map(|max| (window, found.length, max)))
+}
+
+fn too_short(windows: &[Window], found: &[Measured]) -> Option<(usize, i64)> {
+    windows.iter().zip(found).enumerate().find_map(|(at, (window, found))| window.min.filter(|&min| found.length < min).map(|min| (at, min)))
+}
+
+pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], net: i32, windows: &[Window]) -> Result<Tuned, String> {
     if laid.iter().any(|change| added(change).is_none()) {
         return Err("tuning takes only the copper that the run added".to_string());
+    }
+    if windows.is_empty() {
+        return Err("tuning needs a length window".to_string());
     }
     let _deterministic = time_limit::deterministic();
     let file = inputs.rules_path().map_or_else(|| PathBuf::from("untitled.kicad_pcb"), |rules| rules.with_extension("kicad_pcb"));
     let sheet = Sheet { file: &file, project: inputs.project_file(), rules: inputs.rules_path() };
-    let rule = Some(window.rule.as_str());
-    let measured = |changes: &[BoardChange]| sheet.length(&applied(board, changes), net, rule).ok_or_else(|| "the net has no copper to tune".to_string());
+    let measured = |changes: &[BoardChange]| sheet.lengths(&applied(board, changes), net, windows);
 
     let mut current = laid.to_vec();
-    let mut length = measured(&current)?;
-    if let Some(max) = window.max.filter(|&max| length > max) {
+    let mut found = measured(&current)?;
+    if let Some((window, length, max)) = too_long(windows, &found) {
         return Ok(Tuned::Long { length, reason: format!("the routed length is {} and rule '{}' allows at most {}", mm(length), window.rule, mm(max)) });
     }
-    let Some(min) = window.min.filter(|&min| length < min) else { return Ok(Tuned::Reached { changes: current, length }) };
-    let aim = window.max.map_or(min + MIN_GAIN, |max| min + (max - min) / 2);
+    if too_short(windows, &found).is_none() {
+        return Ok(Tuned::Reached { changes: current, length: found[0].length });
+    }
 
     let start = applied(board, &current);
     let open = open_edges(&start, net);
@@ -319,29 +339,49 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
         }
     };
 
-    for _ in 0..PATTERNS {
-        let mut best: Option<(i64, Vec<BoardChange>)> = None;
-        'search: for stretch in stretches(&current, net) {
+    for _ in 0..PATTERNS * windows.len() {
+        let Some((target, min)) = too_short(windows, &found) else { break };
+        let window = &windows[target];
+        let aim = window.max.map_or(min + MIN_GAIN, |max| min + (max - min) / 2);
+        let length = found[target].length;
+        let mut best: Option<(Vec<BoardChange>, Vec<Measured>)> = None;
+        'search: for stretch in stretches(&current, net, &found[target].items) {
             for side in [1.0, -1.0] {
                 for amplitude in AMPLITUDES {
                     let attempt = Attempt { board, inputs, stretch: &stretch, side, amplitude };
                     let mut ask = aim;
                     for _ in 0..AIMS {
-                        let next = match attempt.place(&current, ask) {
-                            Ok(next) => next,
+                        let (next, reported) = match attempt.place(&current, ask) {
+                            Ok(placed) => placed,
                             Err(why) => {
                                 reason = why;
                                 break;
                             }
                         };
-                        let reached = measured(&next)?;
-                        if window.max.is_some_and(|max| reached > max) {
-                            reason = format!("the shortest meander that fits makes {}", mm(reached));
-                            ask -= reached - aim;
+                        let after = match measured(&next) {
+                            Ok(after) => after,
+                            Err(why) => {
+                                reason = why;
+                                break;
+                            }
+                        };
+                        let reached = after[target].length;
+                        let corrected = aim + reported - reached;
+                        let over = window.max.is_some_and(|max| reached > max);
+                        if over || reached < length + MIN_GAIN {
+                            reason = if over { format!("the shortest meander that fits makes {}", mm(reached)) } else { format!("a meander adds under {}", mm(MIN_GAIN)) };
+                            if (corrected - ask).abs() < MIN_GAIN {
+                                break;
+                            }
+                            ask = corrected;
                             continue;
                         }
-                        if reached < length + MIN_GAIN {
-                            reason = format!("a meander adds under {}", mm(MIN_GAIN));
+                        if let Some((other, ..)) = too_long(windows, &after) {
+                            reason = format!("the meander would make rule '{}' too long", other.rule);
+                            break;
+                        }
+                        if let Some((other, ..)) = windows.iter().zip(found.iter().zip(&after)).find(|(_, (was, is))| is.length + MIN_GAIN < was.length) {
+                            reason = format!("the meander would take length from rule '{}'", other.rule);
                             break;
                         }
                         if let Err(why) = clean(&next) {
@@ -349,16 +389,17 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
                             break;
                         }
                         if reached >= min {
-                            return Ok(Tuned::Reached { changes: next, length: reached });
+                            best = Some((next, after));
+                            break 'search;
                         }
                         let nearly = min - reached <= CLOSE;
-                        if best.as_ref().is_none_or(|(found, _)| reached > *found) {
-                            best = Some((reached, next));
+                        if best.as_ref().is_none_or(|(_, kept)| reached > kept[target].length) {
+                            best = Some((next, after));
                         }
                         if !nearly {
                             break;
                         }
-                        ask += aim - reached;
+                        ask = corrected;
                     }
                 }
                 if best.is_some() {
@@ -366,11 +407,17 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
                 }
             }
         }
-        let Some((reached, next)) = best else { break };
-        length = reached;
+        let Some((next, after)) = best else { break };
         current = next;
+        found = after;
     }
-    Ok(Tuned::Short { length, reason: format!("{} short of rule '{}': {reason}", mm(min - length), window.rule) })
+    Ok(match too_short(windows, &found) {
+        None => Tuned::Reached { changes: current, length: found[0].length },
+        Some((target, min)) => {
+            let length = found[target].length;
+            Tuned::Short { length, reason: format!("{} short of rule '{}': {reason}", mm(min - length), windows[target].rule) }
+        }
+    })
 }
 
 #[cfg(test)]

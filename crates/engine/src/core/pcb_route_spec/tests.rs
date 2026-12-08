@@ -45,8 +45,8 @@ impl Corpus {
     }
 }
 
-fn limits(min: i64, max: i64, rule: &str) -> Option<Window> {
-    Some(Window { min: Some(min), max: Some(max), rule: rule.to_string() })
+fn limits(min: i64, max: i64, rule: &str) -> Window {
+    Window { min: Some(min), max: Some(max), rule: rule.to_string() }
 }
 
 const VME: &str = "demos/vme-wren/vme-wren.kicad_pcb";
@@ -60,10 +60,11 @@ fn a_from_to_length_rule_applies_to_a_net_that_has_no_copper_yet() {
     let spec = corpus.spec(&nets);
     let byte = spec.net(byte).unwrap();
     assert_eq!(byte.class, "DDR4_BYTE0");
-    assert_eq!(byte.length, limits(29_500_000, 30_500_000, "length_DDR_Byte0"));
+    assert_eq!(byte.length, [limits(29_500_000, 30_500_000, "length_DDR_Byte0")]);
     assert_eq!((byte.partner, byte.skew.clone(), byte.via_count_max, byte.uncoupled_max), (None, None, None, None));
     let command = spec.net(command).unwrap();
-    assert_eq!(command.length, limits(42_500_000, 43_500_000, "length_DDR_CMD_FPGA_To_IC13"), "the first of the two segment rules of a command net");
+    let segments = [limits(42_500_000, 43_500_000, "length_DDR_CMD_FPGA_To_IC13"), limits(16_500_000, 17_500_000, "length_DDR_CMD_IC13_To_IC5")];
+    assert_eq!(command.length, segments, "a command net has one window per fromTo rule, in file order");
     let strobe = spec.net(strobe).unwrap();
     assert_eq!(strobe.partner, Some(corpus.net("/DDR4-PS.DQS_N0")));
     assert_eq!(strobe.uncoupled_max, Some(5_000_000));
@@ -95,9 +96,9 @@ fn planned_from_to_paths_name_the_rules_that_drc_finds_on_the_routed_board() {
             real.entry(net).or_default().extend(constraint.parent_rule);
         }
     }
-    let planned_windows: Vec<(i32, Option<Window>)> = nets.iter().map(|&net| (net, spec.net(net).unwrap().length.clone())).collect();
-    let real_windows: Vec<(i32, Option<Window>)> = nets.iter().map(|&net| (net, real.get(&net).and_then(|rules| window(&engine, rules, DrcConstraintType::Length, false)))).collect();
-    let constrained = real_windows.iter().filter(|(_, window)| window.is_some()).count();
+    let planned_windows: Vec<(i32, Vec<Window>)> = nets.iter().map(|&net| (net, spec.net(net).unwrap().length.clone())).collect();
+    let real_windows: Vec<(i32, Vec<Window>)> = nets.iter().map(|&net| (net, real.get(&net).map_or_else(Vec::new, |rules| windows(&engine, rules, DrcConstraintType::Length, false).map(|(window, _)| window).collect()))).collect();
+    let constrained = real_windows.iter().filter(|(_, windows)| !windows.is_empty()).count();
     assert!(constrained >= 40, "only {constrained} nets of the routed board match a length rule");
     assert_eq!(planned_windows, real_windows);
     println!("{} DDR4 nets, {constrained} with a length window, planned equals routed", nets.len());
@@ -129,15 +130,16 @@ fn skew_rules_and_partners_are_read_from_the_corpus_boards() {
     let spec = corpus.spec(&BTreeSet::from([p, n, other]));
     let first = spec.net(p).unwrap();
     assert_eq!(first.partner, Some(n));
-    assert_eq!(first.skew, limits(-1_000_000, 1_000_000, "Skew"));
-    assert_eq!(first.length, limits(40_000_000, 50_000_000, "Length"));
-    assert_eq!(spec.net(other).unwrap().length, None);
+    assert_eq!(first.skew.as_ref().map(|skew| &skew.window), Some(&limits(-1_000_000, 1_000_000, "Skew")));
+    assert_eq!(first.length, [limits(40_000_000, 50_000_000, "Length")]);
+    assert_eq!(spec.net(other).unwrap().length, []);
 
     let corpus = Corpus::read("qa/data/pcbnew/skew_within_diff_pairs_drc.kicad_pcb");
     let spec = corpus.spec(&corpus.all_nets());
     let skewed: Vec<&NetSpec> = corpus.all_nets().iter().filter_map(|&net| spec.net(net)).filter(|spec| spec.skew.is_some()).collect();
     assert!(skewed.len() >= 2, "{skewed:?}");
-    assert!(skewed.iter().all(|spec| spec.skew == Some(Window { min: None, max: Some(76_200), rule: "diff_skew".to_string() }) && spec.partner.is_some()), "{skewed:?}");
+    let within = Skew { window: Window { min: None, max: Some(76_200), rule: "diff_skew".to_string() }, within_pair: true };
+    assert!(skewed.iter().all(|spec| spec.skew.as_ref() == Some(&within) && spec.partner.is_some()), "{skewed:?}");
     let alone = spec.net(corpus.net("/NET_1")).unwrap();
     assert_eq!((alone.partner, &alone.skew), (None, &None), "a skew rule within pairs does not time a net without a partner");
 
@@ -294,7 +296,7 @@ fn connection(net: i32, length: i64) -> Connection {
 }
 
 fn spec_of(net: i32, partner: Option<i32>, rule: Option<&str>) -> (i32, NetSpec) {
-    let length = rule.map(|rule| Window { min: Some(1), max: Some(2), rule: rule.to_string() });
+    let length = rule.into_iter().map(|rule| Window { min: Some(1), max: Some(2), rule: rule.to_string() }).collect();
     (net, NetSpec { net, class: String::new(), partner, length, skew: None, uncoupled_max: None, via_count_max: None })
 }
 
@@ -328,7 +330,9 @@ fn the_order_and_the_json_name_what_was_understood() {
     let json = spec.json();
     assert_eq!(json["order"].as_array().unwrap().len(), 4);
     let entry = json["nets"].as_array().unwrap().iter().find(|entry| entry["net"] == "/DDR4-PS.DQ0").unwrap();
-    assert_eq!(*entry, json!({ "net": "/DDR4-PS.DQ0", "class": "DDR4_BYTE0", "length": { "min": 29_500_000, "max": 30_500_000, "rule": "length_DDR_Byte0" } }));
+    assert_eq!(*entry, json!({ "net": "/DDR4-PS.DQ0", "class": "DDR4_BYTE0", "length": [{ "min": 29_500_000, "max": 30_500_000, "rule": "length_DDR_Byte0" }] }));
+    let segmented = json["nets"].as_array().unwrap().iter().find(|entry| entry["net"] == "/DDR4-PS.A0").unwrap();
+    assert_eq!(segmented["length"].as_array().unwrap().len(), 2);
     assert_eq!(json, corpus.spec(&BTreeSet::from([byte, command, strobe, strobe_n])).json(), "the same input gives the same output");
 }
 
@@ -348,7 +352,7 @@ fn the_timed_nets_of_the_corpus_all_read() {
         let nets = corpus.all_nets();
         let spec = corpus.spec(&nets);
         let of = |read: fn(&NetSpec) -> bool| nets.iter().filter_map(|&net| spec.net(net)).filter(|spec| read(spec)).count();
-        let counts = (nets.len(), of(|spec| spec.length.is_some()), of(|spec| spec.skew.is_some()), of(|spec| spec.partner.is_some()), of(|spec| spec.uncoupled_max.is_some()));
+        let counts = (nets.len(), of(|spec| !spec.length.is_empty()), of(|spec| spec.skew.is_some()), of(|spec| spec.partner.is_some()), of(|spec| spec.uncoupled_max.is_some()));
         println!("{relative}: nets, length, skew, partner, uncoupled = {counts:?}");
         match relative {
             "qa/data/pcbnew/diff_pair_uncoupled_tuning_drc.kicad_pcb" => assert!(counts.4 >= 2),
@@ -356,6 +360,10 @@ fn the_timed_nets_of_the_corpus_all_read() {
             "qa/data/pcbnew/issue17967/issue17967.kicad_pcb" => assert!(counts.3 >= 2 && counts.4 >= 2),
             "qa/data/pcbnew/drc_skew/drc_skew.kicad_pcb" | "qa/data/pcbnew/skew_group_matched_drc.kicad_pcb" => assert!(counts.2 >= 2),
             _ => assert!(counts.1 >= 1),
+        }
+        let skew_kinds: BTreeSet<bool> = nets.iter().filter_map(|&net| spec.net(net)?.skew.as_ref().map(|skew| skew.within_pair)).collect();
+        if relative.contains("skew_group_matched") {
+            assert!(skew_kinds.contains(&false), "{relative}: {skew_kinds:?}");
         }
         assert!(nets.iter().all(|&net| spec.net(net).is_some_and(|spec| spec.net == net)));
     }

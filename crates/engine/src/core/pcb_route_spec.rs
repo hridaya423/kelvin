@@ -40,12 +40,18 @@ pub(super) struct Window {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Skew {
+    pub(super) window: Window,
+    pub(super) within_pair: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct NetSpec {
     pub(super) net: i32,
     pub(super) class: String,
     pub(super) partner: Option<i32>,
-    pub(super) length: Option<Window>,
-    pub(super) skew: Option<Window>,
+    pub(super) length: Vec<Window>,
+    pub(super) skew: Option<Skew>,
     pub(super) uncoupled_max: Option<i64>,
     pub(super) via_count_max: Option<u32>,
 }
@@ -157,26 +163,27 @@ fn expression_board<'a>(board: &'a Board, design: &'a BoardDesignSettings, net_s
     expr
 }
 
-fn window(engine: &DrcEngine, rules: &BTreeSet<usize>, ty: DrcConstraintType, paired: bool) -> Option<Window> {
-    rules.iter().find_map(|&index| {
+fn windows<'a>(engine: &'a DrcEngine, rules: &'a BTreeSet<usize>, ty: DrcConstraintType, paired: bool) -> impl Iterator<Item = (Window, bool)> + 'a {
+    rules.iter().filter_map(move |&index| {
         let rule = &engine.rules[index];
         let constraint = rule.find_constraint(ty)?;
         let set = |option: ConstraintOption| constraint.options() >> option as u8 & 1 == 1;
-        let alone = ty == DrcConstraintType::Skew && set(ConstraintOption::SkewWithinDiffPairs) && !paired;
-        if rule.severity == Severity::Ignore || set(ConstraintOption::TimeDomain) || alone {
+        let within_pair = ty == DrcConstraintType::Skew && set(ConstraintOption::SkewWithinDiffPairs);
+        if rule.severity == Severity::Ignore || set(ConstraintOption::TimeDomain) || (within_pair && !paired) {
             return None;
         }
         let value = constraint.value;
-        Some(Window { min: value.has_min().then(|| i64::from(value.min())), max: value.has_max().then(|| i64::from(value.max())), rule: rule.name.clone() })
+        let window = Window { min: value.has_min().then(|| i64::from(value.min())), max: value.has_max().then(|| i64::from(value.max())), rule: rule.name.clone() };
+        Some((window, within_pair))
     })
 }
 
 fn net_spec(engine: &DrcEngine, expr: &ExprBoard, net: i32, pads: &[ItemId], tracks: &[ItemId], dummies: &[ItemId]) -> NetSpec {
-    use DrcConstraintType::*;
+    use DrcConstraintType::{Length, MaxUncoupled, Skew as SkewConstraint, ViaCount};
     let pcb = expr.board;
     let mut matched = BTreeSet::new();
     for &item in pads.iter().chain(tracks).chain(dummies) {
-        for ty in [Length, Skew, ViaCount] {
+        for ty in [Length, SkewConstraint, ViaCount] {
             let constraint = engine.eval_rules(expr, ty, Some(item), None, item.layer(pcb));
             if !constraint.is_null() {
                 matched.extend(constraint.parent_rule);
@@ -196,8 +203,10 @@ fn net_spec(engine: &DrcEngine, expr: &ExprBoard, net: i32, pads: &[ItemId], tra
     });
     let class = dummies.first().map_or_else(String::new, |&item| expr.effective_net_class(item).name());
     let paired = partner.is_some();
-    let via_count_max = window(engine, &matched, ViaCount, paired).and_then(|found| found.max).and_then(|max| u32::try_from(max).ok());
-    NetSpec { net, class, partner, length: window(engine, &matched, Length, paired), skew: window(engine, &matched, Skew, paired), uncoupled_max, via_count_max }
+    let via_count_max = windows(engine, &matched, ViaCount, paired).filter_map(|(window, _)| u32::try_from(window.max?).ok()).min();
+    let length = windows(engine, &matched, Length, paired).map(|(window, _)| window).collect();
+    let skew = windows(engine, &matched, SkewConstraint, paired).next().map(|(window, within_pair)| Skew { window, within_pair });
+    NetSpec { net, class, partner, length, skew, uncoupled_max, via_count_max }
 }
 
 fn read_nets(planned: &Board, design: &BoardDesignSettings, net_settings: &NetSettings, project: Option<&ProjectFile>, engine: &DrcEngine, nets: &BTreeSet<i32>, first_dummy: usize) -> BTreeMap<i32, NetSpec> {
@@ -323,8 +332,8 @@ fn span(board: &Board, net: i32) -> i64 {
 
 fn rank(nets: &BTreeMap<i32, NetSpec>, ways: &[(i32, i64)]) -> Vec<usize> {
     let pair_of = |net: i32| nets.get(&net).and_then(|spec| spec.partner).map(|partner| net.min(partner));
-    let group_of = |net: i32| nets.get(&net).and_then(|spec| spec.length.as_ref().or(spec.skew.as_ref())).map(|window| window.rule.as_str());
-    let timed: BTreeSet<i32> = nets.values().filter(|spec| spec.length.is_some()).filter_map(|spec| pair_of(spec.net)).collect();
+    let group_of = |net: i32| nets.get(&net).and_then(|spec| spec.length.first().or(spec.skew.as_ref().map(|skew| &skew.window))).map(|window| window.rule.as_str());
+    let timed: BTreeSet<i32> = nets.values().filter(|spec| !spec.length.is_empty()).filter_map(|spec| pair_of(spec.net)).collect();
     let mut pair_way: BTreeMap<i32, i64> = BTreeMap::new();
     let mut group_way: BTreeMap<&str, i64> = BTreeMap::new();
     for &(net, way) in ways {
@@ -551,11 +560,13 @@ impl Spec {
                 if let Some(partner) = spec.partner {
                     entry.insert("partner".into(), json!(name(partner)));
                 }
-                if let Some(length) = &spec.length {
-                    entry.insert("length".into(), window_json(length));
+                if !spec.length.is_empty() {
+                    entry.insert("length".into(), spec.length.iter().map(window_json).collect());
                 }
                 if let Some(skew) = &spec.skew {
-                    entry.insert("skew".into(), window_json(skew));
+                    let mut window = window_json(&skew.window);
+                    window["within_pair"] = json!(skew.within_pair);
+                    entry.insert("skew".into(), window);
                 }
                 if let Some(max) = spec.via_count_max {
                     entry.insert("via_count_max".into(), json!(max));

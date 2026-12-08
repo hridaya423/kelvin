@@ -290,6 +290,22 @@ fn extend(add: &mut impl FnMut(ItemId), items: impl Iterator<Item = ItemId>) {
     items.for_each(add);
 }
 
+pub fn each_footprint_item(board: &Board, index: usize, add: &mut impl FnMut(ItemId)) {
+    let (footprint, fp) = (index as u32, &board.footprints[index]);
+    add(ItemId::Footprint(footprint));
+    extend(&mut *add, (0..fp.fields.len() as u32).map(|field| ItemId::Field { footprint, field }));
+    extend(&mut *add, (0..fp.pads.len() as u32).map(|pad| ItemId::Pad { footprint, pad }));
+    for (d, drawing) in fp.drawings.iter().enumerate() {
+        add(ItemId::FpDrawing { footprint, drawing: d as u32 });
+        if let Drawing::Table(table) = drawing {
+            extend(&mut *add, (0..table.cells.len() as u32).map(|cell| ItemId::FpTableCell { footprint, table: d as u32, cell }));
+        }
+    }
+    extend(&mut *add, (0..fp.zones.len() as u32).map(|zone| ItemId::FpZone { footprint, zone }));
+    extend(&mut *add, (0..fp.points.len() as u32).map(|point| ItemId::FpPoint { footprint, point }));
+    extend(&mut *add, (0..fp.groups.len() as u32).map(|group| ItemId::FpGroup { footprint, group }));
+}
+
 pub fn each_item(board: &Board, add: &mut impl FnMut(ItemId)) {
     (0..board.tracks.len() as u32).map(ItemId::Track).for_each(&mut *add);
     for (i, drawing) in board.drawings.iter().enumerate() {
@@ -299,20 +315,8 @@ pub fn each_item(board: &Board, add: &mut impl FnMut(ItemId)) {
         }
     }
     extend(&mut *add, (0..board.zones.len() as u32).map(ItemId::Zone));
-    for (i, fp) in board.footprints.iter().enumerate() {
-        let footprint = i as u32;
-        add(ItemId::Footprint(footprint));
-        extend(&mut *add, (0..fp.fields.len() as u32).map(|field| ItemId::Field { footprint, field }));
-        extend(&mut *add, (0..fp.pads.len() as u32).map(|pad| ItemId::Pad { footprint, pad }));
-        for (d, drawing) in fp.drawings.iter().enumerate() {
-            add(ItemId::FpDrawing { footprint, drawing: d as u32 });
-            if let Drawing::Table(table) = drawing {
-                extend(&mut *add, (0..table.cells.len() as u32).map(|cell| ItemId::FpTableCell { footprint, table: d as u32, cell }));
-            }
-        }
-        extend(&mut *add, (0..fp.zones.len() as u32).map(|zone| ItemId::FpZone { footprint, zone }));
-        extend(&mut *add, (0..fp.points.len() as u32).map(|point| ItemId::FpPoint { footprint, point }));
-        extend(&mut *add, (0..fp.groups.len() as u32).map(|group| ItemId::FpGroup { footprint, group }));
+    for i in 0..board.footprints.len() {
+        each_footprint_item(board, i, add);
     }
     extend(&mut *add, (0..board.groups.len() as u32).map(ItemId::Group));
     extend(&mut *add, (0..board.generators.len() as u32).map(ItemId::Generator));

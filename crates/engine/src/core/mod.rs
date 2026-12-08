@@ -73,6 +73,9 @@ mod pcb_origin;
 mod pcb_properties;
 mod pcb_page;
 mod pcb_snap;
+mod lookup_carry;
+#[cfg(test)]
+mod lookup_carry_tests;
 pub use pcb_snap::snap_board;
 mod pcb_inspect;
 mod pcb_shape_edit;
@@ -648,6 +651,7 @@ pub struct Engine {
     courtyard_facts: std::sync::Arc<std::sync::Mutex<Option<(u64, Arc<CourtyardFacts>)>>>,
     snap_index: std::sync::Arc<revision_cache::RevisionCache<pcb_snap::SnapIndex>>,
     board_items: std::sync::Arc<revision_cache::RevisionCache<BoardItems>>,
+    board_lineage: lookup_carry::Lineage,
     board_children: Arc<revision_cache::RevisionCache<rustc_hash::FxHashMap<Kiid, u32>>>,
     app_host: Option<fn(&str) -> bool>,
     app_requests: Vec<AppRequest>,
@@ -700,6 +704,7 @@ impl Engine {
             courtyard_facts: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
+            board_lineage: Default::default(),
             board_children: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
@@ -862,6 +867,7 @@ impl Engine {
             courtyard_facts: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
+            board_lineage: Default::default(),
             board_children: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
@@ -931,7 +937,7 @@ impl Engine {
 
     pub(crate) fn board_items(&self) -> std::sync::Arc<BoardItems> {
         let board = self.design.pcb();
-        self.board_items.get(self.revision, || board_item_map(board))
+        self.board_items.get_from(self.revision, |previous| self.board_lineage.items(previous, board, self.revision))
     }
 
     pub fn prepare_board_lookups(&self) {
@@ -976,6 +982,7 @@ impl Engine {
         let Some(board) = self.design.board_snapshot() else { return };
         let revision = self.revision;
         let (items, snap) = (self.board_items.clone(), self.snap_index.clone());
+        let lineage = self.board_lineage.clone();
         let children = (!self.design.knows_board_children()).then(|| self.board_children.clone());
         std::thread::Builder::new()
             .name("kelvin-board-lookups".into())
@@ -984,9 +991,11 @@ impl Engine {
                     children.prepare(revision, || design::board_child_counts(&board));
                 }
                 crate::trace::mark("board lookups: start");
-                items.prepare(revision, || board_item_map(&board));
+                items.prepare_from(revision, |previous| lineage.items(previous, &board, revision));
                 crate::trace::mark("board lookups: item table");
-                snap.prepare(revision, || pcb_snap::SnapIndex::build(&board));
+                if let Some(table) = items.peek(revision) {
+                    snap.prepare_from(revision, |previous| lineage.snap(previous, &board, &table, revision));
+                }
                 crate::trace::mark("board lookups: snap index");
             })
             .expect("the board lookup thread starts");
@@ -1153,7 +1162,7 @@ impl Engine {
             return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default(), output });
         }
         let diff = self.diff(&pickers);
-        self.record(&pickers);
+        self.record(&pickers, &diff);
         if !tx.calls.iter().all(|call| pcb_zone_damage::FILL_COMMANDS.contains(&call.command.as_str())) {
             pcb_zone_damage::mark_dirty(&self.design, &pickers, &mut self.dirty_zones);
         }
@@ -1444,7 +1453,7 @@ impl Engine {
         let Finished { pickers, outputs: output, .. } = commit.finish();
         let label = "Routing".to_string();
         let diff = self.diff(&pickers);
-        self.record(&pickers);
+        self.record(&pickers, &diff);
         self.undo.push(Entry { label: label.clone(), author: Author::Human, pickers, named: Named::default() });
         self.redo.clear();
         Ok(Applied { revision: self.revision, description: label, diff, output })
@@ -1503,7 +1512,7 @@ impl Engine {
     fn restore(&mut self, entry: Entry, verb: &str, redo: bool) -> Applied {
         let pickers = self.put_back(entry.pickers);
         let diff = self.diff(&pickers);
-        self.record(&pickers);
+        self.record(&pickers, &diff);
         let description = format!("{verb} {}", entry.label);
         let entry = Entry { label: entry.label, author: entry.author, pickers, named: entry.named };
         if redo { self.undo.push(entry) } else { self.redo.push(entry) }
@@ -1515,8 +1524,13 @@ impl Engine {
         self.revision = self.newest_revision;
     }
 
-    fn record(&mut self, pickers: &[Picker]) {
+    fn record(&mut self, pickers: &[Picker], diff: &Diff) {
+        let from = self.revision;
         self.next_revision();
+        let board = self.design.board.is_some().then(|| self.design.name(DocId::Board));
+        let project = self.project.as_ref().and_then(|p| p.path.file_name().and_then(|n| n.to_str()));
+        let touch = lookup_carry::touch_of(diff, board.as_deref(), project);
+        self.board_lineage.note(from, self.revision, touch);
         let loaded = |picker: &&Picker| {
             matches!(picker, Picker::New { doc: DocId::Footprint(index), .. } if self.design.library_footprints[*index].on_disk.is_some())
         };
@@ -1605,6 +1619,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
             courtyard_facts: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
+            board_lineage: Default::default(),
             board_children: Default::default(),
             app_host: None,
             app_requests: Vec::new(),

@@ -23,6 +23,28 @@ impl<T> RevisionCache<T> {
         *guard = Some((revision, Arc::new(build())));
     }
 
+    pub(super) fn prepare_from(&self, revision: u64, build: impl FnOnce(Option<(u64, Arc<T>)>) -> Arc<T>) {
+        let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if guard.as_ref().is_some_and(|(built_at, _)| *built_at >= revision) {
+            return;
+        }
+        let previous = guard.take();
+        *guard = Some((revision, build(previous)));
+    }
+
+    pub(super) fn get_from(&self, revision: u64, build: impl FnOnce(Option<(u64, Arc<T>)>) -> Arc<T>) -> Arc<T> {
+        let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((built_at, value)) = guard.as_ref()
+            && *built_at == revision
+        {
+            return value.clone();
+        }
+        let previous = guard.take();
+        let value = build(previous);
+        *guard = Some((revision, value.clone()));
+        value
+    }
+
     pub(super) fn take(&self, revision: u64) -> Option<Arc<T>> {
         let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if guard.as_ref().is_some_and(|(built_at, _)| *built_at == revision) {

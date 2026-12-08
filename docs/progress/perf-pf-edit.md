@@ -162,22 +162,55 @@ Also fixed on the way (not in the design): `BoardScene::caught_up` left the scen
 - Scene step 6c (`PickGeometry::carried`) already takes `old` and `new` boards and uses `kept_places` (uuid map of the whole list) to decide which footprints are kept: with the diff and `ItemIndex` it takes the changed indices directly and the O(footprints) hash maps of `kept_places` go away.
 - Not asked, but a reader of the diff in my lane: `Pcb::carry` (app) compares `same_lists`, `same_footprint_parts` and the track uuid per id. With the diff it needs no comparison of its own.
 
-### Branches on top of this head
+## Last items (2026-12-08, closed under the wind-down)
 
-- `t3/pf-edit-selection` (`8fec08402`): the select-all cache. `State.selected` is an `Arc<HashSet<Kiid>>` and the pick table keeps its last answer for that set; 92 lines in 31 files. App type-checks with all targets and 58 related tests pass in debug; the whole suite and the jetson timing have not run.
-- `t3/pf-edit-first-move`: a Move pressed while the board is rebuilt does not wait for the rebuild (pf-mem: 328 to 563 ms). 121 related tests pass in debug; the first-move frame time is not measured yet.
+| Item | State | Number |
+| --- | --- | --- |
+| Ratsnest in the edit frame, rerun on the merged head `0d98cddaf` | done | footprint moves show the new lines in the edit frame at 31, 18 and 18 ms; the rebuild comes at 63, 56 and 54 ms |
+| `a_pick_cache_carried_over_...` failed on `v02` after the 512-entry cache cap | merged (`8147b8891`) | no wrong value; the test compared which entries a capped cache holds |
+| Select all: the shown selection was looked up on every call (`t3/pf-edit-selection`) | merged (`095a3004e`) | jetson, 28,093 selected: 30.8 ms per call to 0.022 ms |
+| The first pointer move of a move tool started right after a placement (`t3/pf-edit-lookups`) | last candidate | jetson, `tools/mem/first_drag.py`, 5 before and 5 after on the loaded PC, `v02` `4a7ffb4e7` against the candidate: median 205 ms to 93 ms (before 187, 179, 586, 205, 227; after 73, 82, 93, 298, 101) |
+
+### The carried item table and snap index
+
+The engine rebuilt both from nothing after every edit (`kelvin-board-lookups` thread), and the first pointer move of a tool waited for them. `core/lookup_carry.rs` now carries them:
+
+- `touch_of` is the one place that reads an edit's `Diff`: a changed board or project setting, an added or removed board item, or an id that is no uuid means a rebuild; otherwise the modified ids.
+- `Lineage` holds that answer for each revision step (the last 64). A revision that no step leads to (a rewound draft) means a rebuild.
+- `BoardItems::still_holds` keeps the item table only when the board has the same ids in the same places: all board-level lists, and the children of each touched footprint.
+- `SnapIndex::patch` rewrites the boxes of the touched items, and of every item whose box reads the board (a text that names another item, a dimension, a table, a text box, a barcode, a group), then the tree above them. A changed key means a rebuild.
+- In a test or debug build each carried value is compared with a fresh one, and a difference panics.
+
+Memory: the carried state is the same two values that were held before. On jetson: item table 376,771 entries, 12.1 MB; snap index 19.2 MB (6.2 MB of tree boxes, 13.0 MB the rest). New: a list of the boxes that read the board (41 numbers on jetson) and at most 64 revision steps. While a patch runs on an index that another reader still holds, its tree boxes are copied.
+
+Each rule has a test in `core/lookup_carry_tests.rs` that was seen to fail with the rule switched off (debug test build): added, removed, board settings, project settings, unreadable id, untracked revision, table shape, snap keys, footprint boxes that read the board, group boxes. With the added, removed, untracked, footprint or group rule off, the cross-check itself panics (`the carried snap index differs from a fresh one`). For the settings reasons the shape check or the always-recomputed set still gives a right answer, so only the test of the reason fails.
+
+| Gate (PC, perf profile) | Result |
+| --- | --- |
+| `core::lookup_carry`, `core::pcb_snap`, `core::board_items`, `core::effects`, ignored ones included, on `800a10f0a` | 23 passed |
+| carried against fresh after every edit on seven demo boards, jetson among them | equal on all. 46 of 48 edits carried. On `complex_hierarchy` the diff of the footprint move and rotate lists added items, so both rebuild. `interf_u` refuses the rotate (duplicate uuid), which the test skips |
+| engine `core::` and `ax::` (head before the last two merges of `v02`) | 987 passed, 1 failed: the writer census on `save.rs`, fixed on `v02` by `c76038495`; it passes in the run of the first row |
+| app tests matching `snap`, `move`, `undo` (same head) | 220 passed |
+| `cargo xtask comments` | 0 forbidden |
 
 ## What remains
 
-- `KELVIN_AWAY=1` is a switch of this lane's own ignored tests (`edit_counts_tests.rs`, `sent_away`): it sends the edit through the engine thread as the app does. No product code reads it. The run that the disk floor refused on 2026-12-06 has run since (12 of 12 steps equal).
-- The 0.3 ms and 1 MB edit target is not reached; the floor is not proven. Measured pieces of it: 1.0 to 1.2 GB per edit, of which the pick tables carried for the new board (Clipper hulls of every footprint), the full connectivity build and the engine's lookups (`SnapIndex`, `board_item_map`) are most; the scene pools about 100 MB.
-- The layer toggle is at 27 ms (see the table): over the 16 ms felt bar, so open.
-- Later (the orchestrator's rule of 2026-12-07: under 16 ms is done): the 0.3 ms and 1 MB edit target; paged slabs (scene step 3, a change of the scene pools, the renderer upload and a new `layout.rs`; its gain is memory of about 100 MB per edit and not measured as frame time); a layer toggle at 0.05 ms (a visibility mask in `Look` and `coverage.wgsl`).
-- Select a footprint costs 24 ms median (hit-test ranges and 1.2 M allocations of other threads); not sampled yet (the sampler exists: `KELVIN_SITES=1`).
-- Built-when-visible text and shape-id coalescing: not started.
+Nothing is in progress after the last candidate; see "Later". `KELVIN_AWAY=1` is a switch of this lane's own ignored tests (`edit_counts_tests.rs`, `sent_away`): it sends the edit through the engine thread as the app does. No product code reads it.
+
+## Later
+
+Measured or read, not done, under the wind-down of 2026-12-08.
+
+- The first pointer move after a placement is still 73 to 298 ms (median 93), over the 16 ms interaction budget. In the trace of the lookup thread `board_child_counts` runs before the lookups (about 27 ms), then the item table check takes 22 to 28 ms and the snap index 19 to 43 ms (traced before pf-mem's snap layout was merged). `still_holds` runs twice for one edit, once for the table and once for the index: a small change.
+- An edit that adds or removes a board item rebuilds both lookups, as before, so a move right after a delete or a routed track still waits for the full build. The same holds where a move itself adds items (`complex_hierarchy`; teardrop regeneration is the likely cause, not checked).
+- `t3/pf-edit-first-move` (`8ea3a0245`): a Move pressed while the board is rebuilt does not wait for the rebuild. Not sent: 5 before and 5 after runs of `tools/mem/first_drag.py` showed no gain (median worst frame 227 ms against 230 ms), because the slow frame of that script is the first pointer move, not the key. App suite on it: 1928 passed, 6 failed (version-control job timeouts, backup timing, a Windows file lock), none in code it changes.
+- Layer toggle 27 ms (a visibility mask in `Look` and `coverage.wgsl` is the way down).
+- Select a footprint, 24 ms median; not sampled.
+- The 0.3 ms and 1 MB edit target; paged slabs (scene step 3); text built when visible. No paged layout lands from this lane, so "Layout for pf-open" above is final for it.
 
 ## What a reviewer should attack first
 
+0. `core/lookup_carry.rs`: a change to the board that no `Diff` names, or that bumps no revision, now survives a carry where the full rebuild used to repair it. Connectivity writes net codes without a commit (no box reads them). The other place is `box_reads_the_board` in `pcb_snap.rs`: a box that depends on something outside its own item and is not in that set.
 1. `Entry.anys` and the flip test in `BoardScene::set_visibility`: a pad or via whose flash set is empty never repaints; check that `any_flash_visible` records the set before it returns, in every path of `paint_pad` and `paint_via` (the equality test `layers_hidden_and_shown_one_at_a_time_draw_the_content_of_a_whole_build` covers the preview board only, not blind vias or a locked pad).
 2. `BoardScene::caught_up`: it repaints only zones, the outline and the items repainted since the last patch; an edit whose ids include a footprint zone or a table drawing relies on `Pcb::carry` refusing what it cannot repaint in place (`same_footprint_parts`).
 3. `BoardScene::caught_up` now applies the view and restyles, as `patched` does; check a colour or opacity change between the engine's edit and the deferred refresh in the app, which only a render test covers.

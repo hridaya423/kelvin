@@ -17,25 +17,26 @@ use crate::router::pns_topology_dp::TuningBoardItems;
 
 use super::super::board_connected_item::ItemRef as CnItemRef;
 use super::super::expr::item::ItemId;
+use super::super::expr::ExprBoard;
 use super::super::item::{PCB_ARC_T, PCB_PAD_T, PCB_TRACE_T, PCB_VIA_T};
 use super::super::layer::Lset;
-use super::super::length_delay::length_delay_calculation::{LengthDelayDomainOpt, LengthDelayLayerOpt, PathOptimisations};
+use super::super::length_delay::length_delay_calculation::{LengthDelayCalculation, LengthDelayDomainOpt, LengthDelayLayerOpt, PathOptimisations};
 use super::super::length_delay::length_delay_calculation_item::{ItemType, LengthPad, LengthVia};
 use super::super::track::Via;
 use super::geometry::flash_layer;
 use super::code::DrcCode;
 use super::describe::item_position;
 use super::dp_suffix::match_dp_suffix;
-use super::engine::Constraint;
+use super::engine::{Constraint, DrcEngine};
 use super::provider::{cn_item, DrcRun};
 
 #[derive(Clone)]
-struct Connection {
-    netcode: i32,
+pub(crate) struct Connection {
+    pub(crate) netcode: i32,
     netname: String,
     items: Vec<ItemId>,
     via_count: i32,
-    total: f64,
+    pub(crate) total: f64,
     total_delay: f64,
 }
 
@@ -57,21 +58,21 @@ fn file_order(item: &ItemId) -> (u8, u32, u32) {
     }
 }
 
-fn length_pad(run: &DrcRun, footprint: u32, pad: u32) -> LengthPad {
-    let pcb = run.board.board;
+fn length_pad(board: &ExprBoard, footprint: u32, pad: u32) -> LengthPad {
+    let pcb = board.board;
     let fp = &pcb.footprints[footprint as usize];
     let data = &fp.pads[pad as usize];
     let item = ItemId::Pad { footprint, pad };
     let copper = pcb.enabled_layers.cu_stack();
     let polygon = |layer| {
         let mut poly = ShapePolySet::new();
-        data.transform_shape_to_polygon(&mut poly, layer, 0, run.board.design.max_error, ErrorLoc::Inside, run.board.design.max_error);
+        data.transform_shape_to_polygon(&mut poly, layer, 0, board.design.max_error, ErrorLoc::Inside, board.design.max_error);
         poly
     };
     LengthPad {
         position: data.pos,
         effective_polygons: copper.iter().map(|&layer| (layer, polygon(layer))).collect(),
-        flashed_layers: Lset::of(&copper.iter().copied().filter(|&layer| flash_layer(run.board, item, layer)).collect::<Vec<_>>()),
+        flashed_layers: Lset::of(&copper.iter().copied().filter(|&layer| flash_layer(board, item, layer)).collect::<Vec<_>>()),
         layer_set: data.padstack.layer_set,
         attribute: data.attribute,
         footprint_layer: fp.layer,
@@ -80,10 +81,10 @@ fn length_pad(run: &DrcRun, footprint: u32, pad: u32) -> LengthPad {
     }
 }
 
-fn length_via(run: &DrcRun, index: u32, via: &Via) -> LengthVia {
-    let pcb = run.board.board;
-    let connected_pad = run.board.connectivity.connected_pads(CnItemRef::Track(index)).into_iter().find_map(|pad| match pad {
-        CnItemRef::Pad { footprint, pad } => Some(length_pad(run, footprint, pad)),
+fn length_via(board: &ExprBoard, index: u32, via: &Via) -> LengthVia {
+    let pcb = board.board;
+    let connected_pad = board.connectivity.connected_pads(CnItemRef::Track(index)).into_iter().find_map(|pad| match pad {
+        CnItemRef::Pad { footprint, pad } => Some(length_pad(board, footprint, pad)),
         _ => None,
     });
     let (start, end) = (via.padstack.drill.start, via.padstack.drill.end);
@@ -101,16 +102,16 @@ fn length_via(run: &DrcRun, index: u32, via: &Via) -> LengthVia {
     }
 }
 
-fn length_records(run: &DrcRun, item_sets: &BTreeMap<usize, BTreeSet<ItemId>>) -> TuningBoardItems {
-    let pcb = run.board.board;
+pub(crate) fn length_records<'i>(board: &ExprBoard, items: impl Iterator<Item = &'i ItemId>) -> TuningBoardItems {
+    let pcb = board.board;
     let mut records = TuningBoardItems { pads: BTreeMap::new(), vias: BTreeMap::new() };
-    for &item in item_sets.values().flatten() {
+    for &item in items {
         match (item, item.view(pcb)) {
             (ItemId::Pad { footprint, pad }, ItemRef::Pad(data)) => {
-                records.pads.entry(data.uuid).or_insert_with(|| length_pad(run, footprint, pad));
+                records.pads.entry(data.uuid).or_insert_with(|| length_pad(board, footprint, pad));
             }
             (ItemId::Track(index), ItemRef::Via(via)) => {
-                records.vias.entry(via.uuid).or_insert_with(|| length_via(run, index, via));
+                records.vias.entry(via.uuid).or_insert_with(|| length_via(board, index, via));
             }
             _ => {}
         }
@@ -254,6 +255,44 @@ fn check_via_counts(run: &mut DrcRun, constraint: &Constraint, connections: &[Co
     }
 }
 
+pub(crate) fn connection(board: &ExprBoard, calc: &LengthDelayCalculation, tuning_items: &TuningBoardItems, netcode: i32, mut net_items: Vec<ItemId>) -> Connection {
+    let pcb = board.board;
+    let optimisations = PathOptimisations { optimise_vias: true, merge_tracks: true, optimise_traces_in_pads: true, infer_via_in_pad: false };
+    net_items.sort_by_key(file_order);
+    let effective = board.effective_net_class(net_items[0]);
+    let net_class = ProjectNetClass {
+        name: effective.name(),
+        tuning_profile: effective.has_tuning_profile().then(|| effective.tuning_profile.clone()),
+        ..ProjectNetClass::default()
+    };
+    let mut length_items: Vec<_> = net_items
+        .iter()
+        .filter_map(|&item| cn_item(item))
+        .map(|item| length_calculation_item(pcb, tuning_items, board.connectivity, item, Some(&net_class)))
+        .filter(|item| item.type_() != ItemType::Unknown)
+        .collect();
+    let details = calc.calculate_length_details(
+        &mut length_items,
+        optimisations,
+        None,
+        None,
+        LengthDelayLayerOpt::NoLayerDetail,
+        LengthDelayDomainOpt::WithDelayDetail,
+    );
+    let total = details.track_length as f64 + details.via_length as f64 + details.pad_to_die_length as f64;
+    let total_delay = details.track_delay as f64 + details.via_delay as f64 + details.pad_to_die_delay as f64;
+    Connection { netcode, netname: pcb.net_name(netcode).to_string(), items: net_items, via_count: details.num_vias, total, total_delay }
+}
+
+pub(crate) fn matched_rules(engine: &DrcEngine, board: &ExprBoard, item: ItemId) -> Vec<usize> {
+    [DrcConstraintType::Length, DrcConstraintType::Skew, DrcConstraintType::ViaCount]
+        .into_iter()
+        .map(|ty| engine.eval_rules(board, ty, Some(item), None, item.layer(board.board)))
+        .filter(|constraint| !constraint.is_null())
+        .filter_map(|constraint| constraint.parent_rule)
+        .collect()
+}
+
 pub fn run(run: &mut DrcRun) -> bool {
     let pcb = run.board.board;
     let copper = Lset::all_cu_mask(pcb.copper_layer_count);
@@ -265,17 +304,7 @@ pub fn run(run: &mut DrcRun) -> bool {
         true
     });
     let shared = &*run;
-    let item_rules: Vec<Vec<usize>> = items
-        .par_iter()
-        .map(|&item| {
-            [DrcConstraintType::Length, DrcConstraintType::Skew, DrcConstraintType::ViaCount]
-                .into_iter()
-                .map(|ty| shared.engine.eval_rules(shared.board, ty, Some(item), None, item.layer(pcb)))
-                .filter(|constraint| !constraint.is_null())
-                .filter_map(|constraint| constraint.parent_rule)
-                .collect()
-        })
-        .collect();
+    let item_rules: Vec<Vec<usize>> = items.par_iter().map(|&item| matched_rules(shared.engine, shared.board, item)).collect();
     for (index, (&item, rules)) in items.iter().zip(item_rules).enumerate() {
         if !run.report_progress_every(index, items.len(), 100) {
             return false;
@@ -284,41 +313,16 @@ pub fn run(run: &mut DrcRun) -> bool {
             item_sets.entry(rule).or_default().insert(item);
         }
     }
-    let tuning_items = length_records(run, &item_sets);
+    let tuning_items = length_records(run.board, item_sets.values().flatten());
     let calc = &run.state.length_calculation;
-    let optimisations = PathOptimisations { optimise_vias: true, merge_tracks: true, optimise_traces_in_pads: true, infer_via_in_pad: false };
     let mut matches: BTreeMap<usize, Vec<Connection>> = BTreeMap::new();
     for (&rule, rule_items) in &item_sets {
         let mut net_map: BTreeMap<i32, Vec<ItemId>> = BTreeMap::new();
         for &item in rule_items {
             net_map.entry(item.net(pcb).unwrap_or(0)).or_default().push(item);
         }
-        for (netcode, mut net_items) in net_map {
-            net_items.sort_by_key(file_order);
-            let effective = run.board.effective_net_class(net_items[0]);
-            let net_class = ProjectNetClass {
-                name: effective.name(),
-                tuning_profile: effective.has_tuning_profile().then(|| effective.tuning_profile.clone()),
-                ..ProjectNetClass::default()
-            };
-            let mut length_items: Vec<_> = net_items
-                .iter()
-                .filter_map(|&item| cn_item(item))
-                .map(|item| length_calculation_item(pcb, &tuning_items, run.board.connectivity, item, Some(&net_class)))
-                .filter(|item| item.type_() != ItemType::Unknown)
-                .collect();
-            let details = calc.calculate_length_details(
-                &mut length_items,
-                optimisations,
-                None,
-                None,
-                LengthDelayLayerOpt::NoLayerDetail,
-                LengthDelayDomainOpt::WithDelayDetail,
-            );
-            let total = details.track_length as f64 + details.via_length as f64 + details.pad_to_die_length as f64;
-            let total_delay = details.track_delay as f64 + details.via_delay as f64 + details.pad_to_die_delay as f64;
-            let ent = Connection { netcode, netname: pcb.net_name(netcode).to_string(), items: net_items, via_count: details.num_vias, total, total_delay };
-            matches.entry(rule).or_default().push(ent);
+        for (netcode, net_items) in net_map {
+            matches.entry(rule).or_default().push(connection(run.board, calc, &tuning_items, netcode, net_items));
         }
     }
     let rule_count = matches.len();

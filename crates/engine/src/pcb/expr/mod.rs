@@ -264,6 +264,13 @@ impl<'a> ExprBoard<'a> {
         *self.from_to.lock().expect("the lock is not poisoned") = Some(cache);
     }
 
+    pub fn plan_from_to_paths(&self) {
+        let mut cache = FromToCache::default();
+        cache.rebuild(self.board);
+        cache.take_nets_as_routed();
+        *self.from_to.lock().expect("the lock is not poisoned") = Some(cache);
+    }
+
     pub fn is_on_from_to_path(&self, item: ItemId, from: &str, to: &str) -> bool {
         let Some(item) = cn_item(item) else { return false };
         match self.from_to.lock().expect("the lock is not poisoned").as_mut() {

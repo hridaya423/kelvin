@@ -30,7 +30,7 @@ mod action_tests;
 #[cfg(test)]
 mod worker_tests;
 
-pub use autoroute::{AutorouteRun, autoroute_selected, finish_by_hand, forget as forget_autoroute, hand_over, stop as stop_autoroute, take as take_autoroute};
+pub use autoroute::{AutorouteRun, autoroute_selected, finish_by_hand, forget as forget_autoroute, hand_over, route_again, stop as stop_autoroute, take as take_autoroute};
 pub use loan::{give_back_now, keep_warm, run_pending_move, take_moved};
 use loan::{Waiting, cancel_lent, deferred, fix_lent, forget_ended, lent, send_move, start_lent, wait};
 pub use scenes::{pair_dimensions_scene, scene, settings_scene, unrouted_pad};

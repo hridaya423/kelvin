@@ -13,16 +13,16 @@ use crate::router::router_tool::{FieldProbe, RouterTool};
 pub(super) const ATTEMPTS: [(i32, bool); 4] = [(50_000, false), (50_000, true), (25_000, false), (12_500, false)];
 const TILE: i32 = 32;
 const CELLS: usize = (TILE * TILE) as usize;
-const CAP: i32 = 250_000;
+const CAP: i32 = 60_000;
 const STEP: u32 = 100;
 const DIAGONAL: u32 = 141;
 const TURN: u32 = 80;
 const SHARP: u32 = 500;
-const VIA_LENGTH: i64 = 12_000_000;
 const MAYBE: u32 = 600;
 const VIA_NEAR_END: i32 = 200_000;
 const REACH: i32 = 12_000_000;
 const BUDGET: usize = 3_000_000;
+const EFFORTS: [(u32, usize); 2] = [(4, BUDGET), (12, BUDGET)];
 const DX: [i32; 8] = [1, 1, 0, -1, -1, -1, 0, 1];
 const DY: [i32; 8] = [0, 1, 1, 1, 0, -1, -1, -1];
 const START: u8 = 255;
@@ -31,6 +31,7 @@ const UNSEEN: u8 = 254;
 pub(super) struct Request<'r> {
     pub(super) no_via: &'r dyn Fn(V2) -> bool,
     pub(super) net: NetHandle,
+    pub(super) partner: Option<NetHandle>,
     pub(super) from: V2,
     pub(super) to: V2,
     pub(super) source: Vec<PcbLayerId>,
@@ -40,6 +41,7 @@ pub(super) struct Request<'r> {
     pub(super) diameter: i32,
     pub(super) drill: i32,
     pub(super) vias: bool,
+    pub(super) via_cost: i64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +100,7 @@ pub(super) struct Neck {
 pub(super) struct Blocked {
     pub(super) reason: String,
     pub(super) neck: Option<Neck>,
+    pub(super) spent: bool,
     pub(super) work: Work,
 }
 
@@ -169,7 +172,7 @@ impl Field<'_> {
         let mut cells = vec![CAP; CELLS].into_boxed_slice();
         let (mut obstacles, mut stamped) = (0, 0);
         let started = std::time::Instant::now();
-        self.tool.visit_obstacles(self.request.net, probe, V2::new(corner.x + half, corner.y + half), radius, &mut |shape, reach, _| {
+        self.tool.visit_obstacles(self.request.net, self.request.partner, probe, V2::new(corner.x + half, corner.y + half), radius, &mut |shape, reach, _| {
             obstacles += 1;
             stamped += stamp(&mut cells, corner, pitch, &shape, reach);
         });
@@ -327,7 +330,7 @@ fn widest(field: &mut Field<'_>, goal: (i32, i32), is_target: &[bool], window: (
 fn witness(field: &mut Field<'_>, probe: FieldProbe, at: V2) -> Option<Blocker> {
     let mut worst: Option<(i32, Blocker)> = None;
     let radius = field.request.width.max(field.request.diameter) + CAP;
-    field.tool.visit_obstacles(field.request.net, probe, at, radius, &mut |shape, reach, net| {
+    field.tool.visit_obstacles(field.request.net, field.request.partner, probe, at, radius, &mut |shape, reach, net| {
         let mut gap = 0;
         if shape.collide_seg(&Seg::new(at, at), reach + CAP, Some(&mut gap), None) && worst.is_none_or(|(slack, _)| gap - reach < slack) {
             worst = Some((gap - reach, Blocker { net, gap, needed: reach }));
@@ -338,22 +341,30 @@ fn witness(field: &mut Field<'_>, probe: FieldProbe, at: V2) -> Option<Blocker> 
 
 pub(super) fn search(tool: &mut RouterTool, request: &Request<'_>, pitch: i32, strict: bool) -> Result<Found, Blocked> {
     let started = std::time::Instant::now();
-    let mut outcome = search_at(tool, request, pitch, strict);
+    let mut before = Work::default();
+    let mut outcome = search_at(tool, request, pitch, strict, EFFORTS[0], false);
+    if matches!(&outcome, Err(blocked) if blocked.spent) {
+        if let Err(blocked) = &outcome {
+            before = blocked.work;
+        }
+        outcome = search_at(tool, request, pitch, strict, EFFORTS[1], true);
+    }
     let work = match &mut outcome {
         Ok(found) => &mut found.work,
         Err(blocked) => &mut blocked.work,
     };
+    work.add(before);
     work.search_ns = started.elapsed().as_nanos() as u64;
     outcome
 }
 
-fn search_at(tool: &mut RouterTool, request: &Request<'_>, pitch: i32, strict: bool) -> Result<Found, Blocked> {
+fn search_at(tool: &mut RouterTool, request: &Request<'_>, pitch: i32, strict: bool, (greed, budget): (u32, usize), last: bool) -> Result<Found, Blocked> {
     let margin = pitch / 10;
     let floor = if strict { margin } else { -(f64::from(pitch) * std::f64::consts::FRAC_1_SQRT_2) as i32 };
     let tight = |slack: i32| if slack < margin { MAYBE } else { 0 };
     let cell = |point: V2| ((f64::from(point.x - request.from.x) / f64::from(pitch)).round() as i32, (f64::from(point.y - request.from.y) / f64::from(pitch)).round() as i32);
     let goal = cell(request.to);
-    let via_cost = (VIA_LENGTH / i64::from(pitch)) as u32 * STEP;
+    let via_cost = (request.via_cost / i64::from(pitch)) as u32 * STEP;
     let near = VIA_NEAR_END / pitch;
     let layer_index = |layer: PcbLayerId| request.layers.iter().position(|&known| known == layer).map(|index| index as u8);
     let is_target: Vec<bool> = request.layers.iter().map(|layer| request.target.contains(layer)).collect();
@@ -361,6 +372,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, pitch: i32, strict: b
     let (min_x, max_x) = (0.min(goal.0) - reach, 0.max(goal.0) + reach);
     let (min_y, max_y) = (0.min(goal.1) - reach, 0.max(goal.1) + reach);
     let estimate = |layer: u8, x: i32, y: i32| octile(goal.0 - x, goal.1 - y) + if is_target[layer as usize] { 0 } else { via_cost };
+    let priority = |cost: u32, layer: u8, x: i32, y: i32| cost + octile(goal.0 - x, goal.1 - y) * greed / 4 + if is_target[layer as usize] { 0 } else { via_cost };
 
     let mut field = Field { tool, request, pitch, tiles: Vec::new(), index: FxHashMap::default(), last: ((u8::MAX, 0, 0), 0), via_tiles: FxHashMap::default(), work: Work::default() };
     let mut open: BinaryHeap<Reverse<(u32, u32, u8, i32, i32, u32)>> = BinaryHeap::new();
@@ -378,7 +390,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, pitch: i32, strict: b
         started = true;
     }
     if !started {
-        return Err(Blocked { reason: "the start point has no room for a track of this width on its layers".to_string(), neck: None, work: field.work });
+        return Err(Blocked { reason: "the start point has no room for a track of this width on its layers".to_string(), neck: None, spent: false, work: field.work });
     }
 
     let mut reached = None;
@@ -392,7 +404,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, pitch: i32, strict: b
             break;
         }
         field.work.expanded += 1;
-        if field.work.expanded > BUDGET {
+        if field.work.expanded > budget {
             break;
         }
         let arrived = field.tiles[tile].from[slot];
@@ -411,7 +423,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, pitch: i32, strict: b
             if next_cost < next.cost[next_slot] {
                 next.cost[next_slot] = next_cost;
                 next.from[next_slot] = direction;
-                open.push(Reverse((next_cost + estimate(layer, nx, ny), estimate(layer, nx, ny), layer, nx, ny, next_cost)));
+                open.push(Reverse((priority(next_cost, layer, nx, ny), estimate(layer, nx, ny), layer, nx, ny, next_cost)));
             }
         }
         let far_from_ends = x.abs().max(y.abs()) >= near && (x - goal.0).abs().max((y - goal.1).abs()) >= near;
@@ -431,21 +443,24 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, pitch: i32, strict: b
                 if next_cost < next.cost[next_slot] {
                     next.cost[next_slot] = next_cost;
                     next.from[next_slot] = 8 + layer;
-                    open.push(Reverse((next_cost + estimate(other, x, y), estimate(other, x, y), other, x, y, next_cost)));
+                    open.push(Reverse((priority(next_cost, other, x, y), estimate(other, x, y), other, x, y, next_cost)));
                 }
             }
         }
     }
 
     let Some(mut layer) = reached else {
-        let spent = field.work.expanded > BUDGET;
+        let spent = field.work.expanded > budget;
+        if spent && !last {
+            return Err(Blocked { reason: String::new(), neck: None, spent, work: field.work });
+        }
         let neck = widest(&mut field, goal, &is_target, (min_x, max_x, min_y, max_y));
         let reason = match (spent, neck) {
             (_, Some(_)) => String::new(),
-            (true, None) => format!("no path within {BUDGET} cells of search"),
+            (true, None) => format!("no path within {budget} cells of search"),
             (false, None) => format!("no path within {} mm of the connection", REACH / 1_000_000),
         };
-        return Err(Blocked { reason, neck, work: field.work });
+        return Err(Blocked { reason, neck, spent, work: field.work });
     };
 
     let (mut x, mut y) = goal;

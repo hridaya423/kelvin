@@ -21,10 +21,18 @@ pub enum FieldProbe {
 }
 
 impl RouterTool {
-    pub fn visit_obstacles(&mut self, net: NetHandle, probe: FieldProbe, centre: V2, radius: i32, visit: &mut dyn FnMut(ShapeRef<'_>, i32, i32)) {
+    pub fn pair_sizes(&mut self) -> (i32, i32, i32) {
+        self.with(|_, router, _| {
+            let sizes = router.sizes();
+            (sizes.diff_pair_width, sizes.diff_pair_gap, sizes.diff_pair_via_gap())
+        })
+    }
+
+    pub fn visit_obstacles(&mut self, net: NetHandle, partner: Option<NetHandle>, probe: FieldProbe, centre: V2, radius: i32, visit: &mut dyn FnMut(ShapeRef<'_>, i32, i32)) {
         self.with(|iface, router, _| {
             let world = router.get_world();
-            let options = CollisionSearchOptions::default();
+            let foreign = |item: ItemRef<'_>| partner != Some(item.net());
+            let options = CollisionSearchOptions { filter: Some(&foreign), ..CollisionSearchOptions::default() };
             let mut found = BTreeSet::new();
             match probe {
                 FieldProbe::Track { layer, width } => {

@@ -115,7 +115,7 @@ fn report(name: &str, run: &Run) {
 #[ignore = "routes corpus boards: minutes in a debug build"]
 fn the_field_search_routes_the_bench_boards_without_moving_existing_copper() {
     let only = std::env::var("FIELD_BOARD").unwrap_or_default();
-    let field_only = json!({ "variants": std::env::var("FIELD_VARIANTS").is_ok(), "field": std::env::var("FIELD_OFF").is_err() });
+    let field_only = json!({ "variants": std::env::var("FIELD_VARIANTS").is_ok(), "field": std::env::var("FIELD_OFF").is_err(), "pairs": std::env::var("FIELD_PAIRS").is_ok(), "via_cost": std::env::var("FIELD_VIA").ok().and_then(|text| text.parse::<i64>().ok()).unwrap_or(12_000_000) });
     let cases: [(&str, &str, &str, Result<usize, &[&str]>); 6] = [
         ("ecc83", "kicad/demos/ecc83", "ecc83-pp.kicad_pro", Ok(8)),
         ("pic", "kicad/demos/pic_programmer", "pic_programmer.kicad_pro", Ok(8)),
@@ -131,7 +131,7 @@ fn the_field_search_routes_the_bench_boards_without_moving_existing_copper() {
         let started = std::time::Instant::now();
         let result = run(folder, project, pick, field_only.clone());
         report(name, &result);
-        println!("FIELD {name}: {:.1} s", started.elapsed().as_secs_f64());
+        println!("FIELD {name}: {:.1} s passes {}", started.elapsed().as_secs_f64(), result.output["passes"]);
         assert_eq!(result.existing_changed, 0, "{name}");
         if matches!(name, "pic" | "multichannel" | "cm5") {
             assert_eq!(result.left, 0, "{name}");

@@ -1196,20 +1196,21 @@ impl State {
         }
         let now = self.ui.now;
         let zoom = self.canvases[SHEET].points_per_nm;
+        let scale = self.canvases[SHEET].pixels_per_point;
         let Some(sheets) = self.sheets.as_mut() else { return false };
         if (zoom / sheets.zoom_seen).ln().abs() > 1e-9 {
             sheets.zoom_seen = zoom;
             sheets.zoom_moved_at = now;
         }
         let first = sheets.zoom <= 0.0;
-        let stale = first || (zoom / sheets.zoom).ln().abs() >= sheets::REPAINT_ZOOM_STEP;
+        let stale = first || scale != sheets.pixels_per_point || (zoom / sheets.zoom).ln().abs() >= sheets::REPAINT_ZOOM_STEP;
         if !stale || !self.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).is_some_and(|schematic| sheets.zoom_dependent(schematic)) {
             return false;
         }
         if !first && now - sheets.zoom_moved_at < sheets::ZOOM_SETTLE {
             return true;
         }
-        self.rebuild_sheet();
+        self.paint_sheet();
         true
     }
 
@@ -1528,9 +1529,18 @@ impl State {
     }
 
     pub(crate) fn rebuild_sheet(&mut self) {
+        let mut displaced = false;
         if let Some(sheets) = self.sheets.as_mut() {
             sheets.forget_visits();
+            displaced = std::mem::take(&mut sheets.displaced);
         }
+        if displaced {
+            self.restore_sheet_view();
+        }
+        self.paint_sheet();
+    }
+
+    fn paint_sheet(&mut self) {
         if self.ghost() {
             return;
         }
@@ -2872,7 +2882,9 @@ fn built_document(engine: &Engine, paths: &[String], shown: Option<&kelvin_engin
 fn fresh_sheets(old: &mut Sheets, schematic: &kelvin_engine::sch::hierarchy::Schematic, project: Option<&kelvin_engine::project::Project>) -> Sheets {
     let mut fresh = Sheets::new(schematic, project);
     let path = &old.entries[old.current].path;
-    fresh.current = fresh.entries.iter().position(|e| e.path == *path).unwrap_or(0);
+    let kept = fresh.entries.iter().position(|e| e.path == *path);
+    fresh.current = kept.unwrap_or(0);
+    fresh.displaced = old.displaced || kept.is_none();
     if fresh.entries == old.entries {
         fresh.back = std::mem::take(&mut old.back);
         fresh.forward = std::mem::take(&mut old.forward);

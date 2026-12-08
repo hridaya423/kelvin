@@ -315,6 +315,7 @@ struct RuleSide {
     ty: i32,
     net: Option<i32>,
     layer: PcbLayerId,
+    footprint_layer: Option<PcbLayerId>,
     connected: bool,
     non_copper: bool,
 }
@@ -335,6 +336,7 @@ impl RuleMemoKey {
                 ty: if item.kicad_type(pcb) == PCB_ZONE_T && is_teardrop_area(pcb, item) { PCB_TRACE_T } else { item.kicad_type(pcb) },
                 net: item.net(pcb),
                 layer: item.layer(pcb),
+                footprint_layer: item.parent_footprint().map(|footprint| pcb.footprints[footprint].layer),
                 connected: is_connected(pcb, item),
                 non_copper,
             })

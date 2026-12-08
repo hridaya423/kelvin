@@ -8,7 +8,6 @@ try:
 except FileNotFoundError:
     sys.exit(0)
 known = set(re.findall(UUID, open(sys.argv[2], encoding="utf-8", errors="replace").read()))
-text = re.sub(r'"ids":\[[^\]]*\],', "", text)
 text = re.sub(r'"took_ms":\d+', '"took_ms":0', text)
 text = re.sub(r'"date": *"[^"]*"', '"date":""', text)
 text = re.sub(r"\*\* Created on [^*]*\*\*", "** Created on **", text)

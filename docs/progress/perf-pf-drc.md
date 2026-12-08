@@ -185,6 +185,20 @@ A finding of a restricted provider is carried when none of its uuids is in `exam
 
 Rules whose conditions read other items (`intersectsCourtyard`, `insideArea`, ...) make `reads_places()` true, which forces a full run when a footprint or zone moves (`forces_full`); `RuleReach::local` is false for any function the walks cannot place.
 
+## Second critic (c-drc2, `~/kelvin-build/critic/pf-drc-2.md`, on `650f484dd`): fixes
+
+Verdict: merge after fixes; B1, B2, B5, I1, I2 of the first round hold. Each test below fails without its fix (run on the Mac, 2026-12-08), N5's by the critic's run.
+
+| Finding | Cause | Fix | Test |
+| --- | --- | --- | --- |
+| N1 (was B4, whose retraction was wrong) | the clearance memo key did not hold the layer of a pad's footprint, which `A.Layer` reads on a pad: findings lost or invented, by thread order, and other zone fills | `RuleSide::footprint_layer` | `a_memoised_clearance_tells_apart_pads_of_front_and_back_footprints` |
+| N2 (regression of the I1 fix) | `condition_texts` read conditions, not constraint assertions | it reads both | `the_functions_of_a_constraint_assertion_reach_the_update_guard`, `an_assertion_that_reads_a_courtyard_follows_the_courtyard` |
+| N3 | the custom component class conditions of the project did not reach `RuleReach` | `RuleReach::read(component_class_conditions)` | `a_component_class_from_a_courtyard_condition_follows_the_courtyard` (updated equals full at every step) |
+| N4 | `${R2{colon}VALUE}` | `names_another_footprint` unescapes first | `a_cross_reference_written_with_an_escaped_colon_gives_the_findings_of_a_full_run` |
+| N5 | `requires_a_zone` split `&&` at any depth | it splits outside parentheses and strings | `only_a_conjunction_with_a_zone_term_needs_a_zone` |
+| ax rows | full uuids in every `check` row | removed; lane pf-ax adds short handles for items without a name on its own branch (`t3/pf-ax-agent-surface-perf`) | `a_find_row_carries_the_angle_and_side_by_name` |
+| memo memory | cap 4,000,000 entries, memory unmeasured. Measured (Mac, perf profile, key 64 B, value 64 B): +21 MB at 100,000 entries, +75 MB at 250,000, +206 MB at 500,000, +466 MB at 1,000,000, +853 MB at 2,000,000. jetson holds between 40,000 and 50,000 | cap 250,000 | |
+
 ## Tried and reverted
 
 - Silk and mask checks in the local pass (sub-board) instead of the whole pass: the property test (`a_chain_of_edits_with_every_check_reporting...`, pic_programmer edit 11, turn a footprint) found a `silk_overlap` marker at a different position (y 74449190 against 75687285, same two items). The position that the silk check reports depends on the traversal order of the R-tree over all items, and a sub-board holds a different tree. The silk pass stays whole-board (with its carry); its cost must come down inside the provider.
@@ -228,20 +242,9 @@ The scene never mutates a structure that it did not build, never stores a refere
 - Duplicate uuids exist in corpus files (tested: `a_board_with_one_uuid_on_two_tracks...`); the index must return all items of a uuid or say that the board is not unique (`Scene.unique`: then I do a full run).
 - Memory: entries are `Copy` boxes and `Lset`s except the per-footprint `Arc<FootprintLayers>`; the structure is released with the rest of the scene.
 
-## State on 2026-12-07 06:00: both machines at their disk floor (PC C 18,578 MB of 20,000; Mac 11,989 MB of 12,000)
+## State on 2026-12-08
 
-Branches: `t3/drc-candidate` (the merge candidate with the critic fixes; keep it checked out for PC runs) and `t3/drc-maintained` (maintained-state work, has the candidate fixes merged and the pf-mem interface contract).
-
-Gates on the candidate:
-- PC `pcb::drc:: ax::` (perf): 310 passed, 0 failed, 3 ignored.
-- jetson profile: 379 markers, full scene 18,888 ms (one thread, loaded).
-- `cargo xtask drc-compare`: not run on this head (3,400 s timeout while compiling the perf xtask). Last green: 301 equal on `ce6746e77`.
-
-Left before the candidate goes to the second critic:
-1. `bash scripts/pf-drc-message-compare.sh C:/kelvin-build/perf-bin/kelvin.exe $CARGO_TARGET_DIR/perf/kelvin.exe <fresh scratch> C:/kelvin-build/perf-boards pic_programmer stickhub video kit-dev-coldfire-xilinx_5213 cm5_minima complex_hierarchy royalblue54L_feather openair-max multichannel tiny_tapeout vme-wren`, then the same with `RULESETS="existing zoneonly"` for `jetson-agx-thor-baseboard`. One instance per scratch folder. A `kill` of the `pc-sh` wrapper leaves the script running: stop it with `taskkill //F //T //PID`.
-2. `cargo xtask drc-compare` with a timeout above one hour.
-
-Seen so far in the comparison (unmasked script): jetson report and JSON identical (8 of 8), its 2 `ax check` outputs differ; the three crafted boards' report texts identical (6 of 6), their JSON and `ax check` outputs differ. Inspected differences: `took_ms`, the outline marker's random uuid, the `ids` field of `20e7eed7a`. The masked rerun has not run.
+Branches: `t3/drc-candidate` (the merge candidate with the fixes of both critic rounds) and `t3/drc-maintained` (maintained-state work, candidate merged in; the pf-mem interface contract above). `cargo xtask drc-compare` on `51614541f`: 301 equal, 0 different, 6 without oracle, 0 errors.
 
 ### Mac measurements of 2026-12-07 night (jetson, one track moved, perf, one thread, loaded Mac; indicative)
 | Part | Before | After | Commit |

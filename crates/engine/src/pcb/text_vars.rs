@@ -117,6 +117,8 @@ impl Board {
 }
 
 fn names_another_footprint(text: &str) -> bool {
+    let unescaped = unescape_string(text);
+    let text = unescaped.as_str();
     if !text.contains("${") {
         return false;
     }

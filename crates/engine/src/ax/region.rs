@@ -82,22 +82,25 @@ impl RuleReach {
     pub fn of(rules: Option<&str>) -> RuleReach {
         let mut reach = RuleReach { local: true, ..RuleReach::default() };
         let Some(rules) = rules else { return reach };
-        let conditions = condition_texts(rules);
-        for name in conditions.iter().flat_map(|condition| Compiler::<PcbExpr>::without_units().called_functions(condition)) {
-            let name = name.to_ascii_lowercase();
-            if AREA_FUNCTIONS.contains(&name.as_str()) {
-                reach.areas = true;
-            } else if COURTYARD_FUNCTIONS.contains(&name.as_str()) {
-                reach.courtyards = true;
-            } else if !LOCAL_FUNCTIONS.contains(&name.as_str()) {
-                reach.local = false;
-            }
-        }
+        reach.read(&condition_texts(rules));
         if rules.contains("solder_mask_expansion") {
             reach.local = false;
         }
-        reach.literals = conditions.iter().flat_map(|condition| condition.split('\'').skip(1).step_by(2).map(str::to_owned).collect::<Vec<_>>()).collect();
         reach
+    }
+
+    pub fn read(&mut self, conditions: &[String]) {
+        for name in conditions.iter().flat_map(|condition| Compiler::<PcbExpr>::without_units().called_functions(condition)) {
+            let name = name.to_ascii_lowercase();
+            if AREA_FUNCTIONS.contains(&name.as_str()) {
+                self.areas = true;
+            } else if COURTYARD_FUNCTIONS.contains(&name.as_str()) {
+                self.courtyards = true;
+            } else if !LOCAL_FUNCTIONS.contains(&name.as_str()) {
+                self.local = false;
+            }
+        }
+        self.literals.extend(conditions.iter().flat_map(|condition| condition.split('\'').skip(1).step_by(2).map(str::to_owned)));
     }
 
     pub fn reads_places(&self) -> bool {
@@ -238,6 +241,7 @@ impl Region {
         }
     }
 
+    #[cfg(test)]
     pub fn sub_board(&self, board: &Board, frame: &Board, named: &Named, names: &Names, margin: i32) -> (Board, Vec<bool>) {
         let members = self.members(board, named, names, margin);
         (self.build(board, frame, &members), members.hidden)

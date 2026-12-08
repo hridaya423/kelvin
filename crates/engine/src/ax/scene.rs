@@ -200,13 +200,14 @@ impl Scene {
 
     fn build(input: Input, base: Option<&Scene>, board_uuid: Option<Kiid>) -> Scene {
         let Input { template, board, names, items, .. } = input;
-        let reach = RuleReach::of(template.rules_text());
         let scoping = phase("build: scoped");
         let (mut scoped, prepared) = template.scoped();
         drop(scoping);
         if let Some(board_uuid) = board_uuid {
             scoped.keep_board_uuid(board_uuid);
         }
+        let mut reach = RuleReach::of(scoped.rules_text());
+        reach.read(&scoped.component_class_conditions());
         if let Some(base) = base {
             scoped.share_run_caches(base.scoped.run_caches());
         }

@@ -216,8 +216,111 @@ Pairs: before (`set-baseline`, the exe of 2026-12-06 13:28 before the first edit
 
 ## Later pass (orchestrator, 2026-12-07)
 
-- While the jobs card is open, show the fill text and bar once, not in the card and the status bar.
-- The quit notice takes "Close the open dialog first, then quit" as its title.
+Both done on `t3/pf-ux-round3`: while the jobs card is open the status item keeps its place and is invisible, so the fill text and bar show once; the quit notice is titled "Close the open dialog first, then quit". Judged light and dark: `~/kelvin-build/tmp-pf-ux/judge/notices/{jobs,toasts}.png`.
+
+## Second round (2026-12-07)
+
+Jetson, PC perf profile, `what_the_frame_thread_waits_for_on_the_jetson_board`; before at 41ed01c13, after with both fixes. Loaded machine.
+
+| Action | Before | After | What |
+| --- | --- | --- | --- |
+| click one footprint, best of five | 0.855 ms | 0.564 ms | the hidden sheet is highlighted when it is shown (a8aa1c278) |
+| Find Next again, best of five | 0.989 ms | 0.562 ms | same |
+| the input of a check or its report, best of five | 0.371 ms (1.5 cold) | 0.065 ms | the input shares the board, the check thread copies it (47dd2fbf4) |
+| Run DRC, the frame of the key | 0.421 ms | 0.117 ms | same |
+| select every footprint (1,125), best of three | 436.8 ms | 171.2 ms | fb13fef2a, below |
+| clear every footprint, one sample | 246.1 ms | 171.9 ms | same |
+| the frame that takes a DRC result | 25.9 ms | 31.4 ms | one sample; not touched |
+| frames while the engine merges fills / the frame that applies them | 16.0 / 13.1 ms | 19.0 / 14.5 ms | one sample; not touched |
+
+Select every footprint, split in the perf profile before the fix (1,125 footprints = 350,752 painted items, 1,364,144 scene handles): writing the highlight 220 ms (clear 200), collecting the items for the property panel about 200 (`Surroundings::of_board` copied the net list and the legacy settings and walked every pad, once for each selected item), the highlight list 45 to 56, the property rows 23 to 32. Now the surroundings are built once (`of_whole_board`, `for_item`), a change of 4,096 items or more is written into the scene in one pass (`Scene::set_emphasis_of_many`, equal to one write at a time by test; it asks for a full redraw, which the redraw list did anyway past 65,536 boxes), and the second item set is skipped when nothing was lit. The debug sample showed the tree inserts and missed the property half; only the perf split showed it.
+
+Later (split on 2026-12-08, see "Select all and clear on v02" below): 171 ms remain, over the 100 ms line. What is left visits 1.36 million handles and 350,000 items one at a time. Under 16 ms needs the scene to hold "this whole footprint is lit" instead of a flag per handle, a change of the renderer's data and shaders.
+
+The last PC run after the fix was slow everywhere (the harness took 209 s against 87 s); in it one click read 0.861 ms against 0.564 before the fix. A rerun on the merged head is to confirm.
+
+Edits outside the lane in this round: `render/src/scene.rs`, `render/src/pcb/mod.rs`, `engine/src/properties/single.rs`, `engine/src/core/checks.rs`.
+
+The layer section rows ship option D (the owner's pick, relayed by the orchestrator): count in its own column, full muted colour, its right edge on the right edge of the opacity column and the chevron under the eyes. The row is shared with the net list, the 3D and the Gerber panels, which get the same. In the checks panel, which pads the row itself, the chevron sits 6 pt further in. Judged pictures of option D, in `~/kelvin-build/tmp-pf-ux/judge/d/`: `default-light.png`, `default-dark.png`, `nets-light.png`, `nets-dark.png`, `layer-presets-light.png`, `layer-presets-dark.png`, `multi-light.png`, `multi-dark.png`, `overview.png`, `crops.png`, `crops2.png`, `cross-section.png`. The Gerber, 3D and checks panels were not pictured.
+
+## Third round (branch `t3/pf-ux-round3` from the candidate 754aa9ec8, 2026-12-08)
+
+| Item | Before | After | Commit |
+| --- | --- | --- | --- |
+| the frame that takes a DRC result (jetson, 610 markers) | 32.9 ms (of it 28.3 building the schematic scene again, 3.9 board markers, 0.6 the list) | 4.8 ms | 539538cd4: the sheet is built again only when the sheet markers differ |
+| the fill text and bar while the jobs card is open | shown twice | once | 6f61a9be8 |
+| the notice of a quit with a dialog open | "Kelvin is still open" | titled "Close the open dialog first, then quit" | 6f61a9be8 |
+
+One click on one footprint, measured again: 0.538 ms best of five, 0.541 best of forty (0.855 before the click fix); the footprint has 569 painted items, under the 4,096 of the bulk path. The 0.86 and 0.97 ms readings were load.
+
+PC perf at 539538cd4: every row of the harness is under 16 ms except select and clear of every footprint (117 and 147 ms). The fill rows also read lower than in the round before (merge frames 19.0 to 0.8 ms, applying 14.5 to 2.1); I did not trace why, and this round did not touch them.
+
+The substrate of the layer list's cross-section is a strip of 8 pt under the copper bars, the user's pick of "thin strip", relayed by the orchestrator. Judged on 2 and 4 copper layers, with copper shown and hidden, light and dark: `~/kelvin-build/tmp-pf-ux/judge/strip/strip.png`.
+
+The merge with pf-edit's scene (`t3/pf-ux-candidate-v02` e476d15ff): `Scene::set_emphasis_of_many` calls `note_lit` for each word that it lights, or `clear_emphasis` leaves it lit.
+
+`pc-sh <lane>` always snapshots `~/Honey/kelvin-wt/<lane>`, whatever directory it is called from.
+
+## Select all and clear on v02 with pf-edit's joined slots (2026-12-08), and the renderer design
+
+PC perf, jetson (1,125 footprints, 350,752 painted items), tree 34ba1f6aa (v02 a9afdd215 + t3/pf-ux-round3 at 56681c82e), temporary timers, five rounds, other lanes building on the PC. The items now take 390,514 scene handles (1,364,144 before the joined slots).
+
+| step | select all (ms) | clear (ms) |
+| --- | --- | --- |
+| `select_footprints` (field repaint; on clear it first writes the old highlight again) | 1.4 to 1.7 | 26.5 to 28.1 |
+| build the item list | 30.6 to 35.2 | 22.7 to 26.1 |
+| write the highlight into the scene | 42.5 to 46.6 | 35.8 to 41.0 |
+| describe the selection (property panel) | 26.1 to 27.5 | under 0.1 |
+| total | 106.8 to 110.1 | 85.3 to 94.6 |
+
+Select all is 7 to 10 ms over the 100 ms line. Clear is under it.
+
+### Design: a lit footprint is one bit (Later; decided by the orchestrator, 2026-12-08)
+
+- A footprint selection lights every item of the footprint (`shell/pcb/tables.rs` `picks` gives it every `footprint_items` entry), so one bit per footprint draws the same set.
+- Shader (`coverage.wgsl`): the high 16 bits of `look_of[shape]` hold a group number (0 = none); the five reads of `look_of` mask them off. `emphasis_of` returns Highlight when the shape's own code is Normal and its group's bit is set; Dim, Keep, Hidden, FORCE_VISIBLE and MOVING of the shape keep their meaning.
+- The bits go in a uniform (`array<vec4<u32>, 512>`, 8 KB, 65,536 footprints), binding 6 of group 0. Not a storage buffer: the cull stage already binds 8, which is wgpu's default limit (`headless.rs` asks for the default limits).
+- `scene.rs`, `scene/query.rs`, `renderer/`: `Scene::set_group_lit`; each group keeps its slots per layer, which `highlighted_ranges` (the lit pass) and the damage list read.
+- `pcb/mod.rs`: every insert path (`commit_all`, `commit`) tags the slot with its footprint's group, so a repainted field keeps it. The group number is allocated per footprint and is not the board index: indices move on delete and undo.
+- `shell/pcb.rs`: `emphasize` keeps lit footprints as groups and everything else (nets, tracks, single pads) as items, as now.
+- Expected, from the split (not measured): select all about 30 to 35 ms (the property panel remains), clear under 10 ms.
+- Risk to settled pixels: a repaint path that forgets the tag leaves part of a footprint unlit; a stale group after a delete lights another footprint (the same class as the pick-cache failure that pf-edit has now); the lit pass's merged ranges must come out equal; the `look_of` packing needs fewer than 65,536 distinct looks, with a check. Proof before merge: byte-equal PNGs of the old and new path for select all, one footprint, a footprint with hidden items, net highlight over a selection, delete then undo, a drag, high contrast.
+- Not measured: the cost of the lit pass per redraw with everything selected (`highlighted_ranges` walks every lit slot).
+
+Decision (orchestrator, 2026-12-08): the whole-footprint emphasis goes to Later; select all 107 to 110 ms, clear 85 to 95 ms. The command is rare, it is 7 to 10 ms over the line, and the change touches the shader and the settled frame of every board. A smaller step for clear only, no renderer change: do not write the old highlight again in `with` when the closure repainted nothing (about 26 ms of 85); clear is under the line already, so not done.
+
+## Review of critic `c-ux` on c76038495 (2026-12-08): merge after fixes
+
+Report `~/kelvin-build/critic/pf-ux.md`; its tests are in the tree (`kux_`), two of them ignored for their length (the sheet highlight fuzz, over a minute in a debug build; the differential against `git`, about a thousand starts). All of them passed on the Mac before the two were ignored.
+
+| Item | Fix | Seen failing first |
+| --- | --- | --- |
+| B1 a waiting sheet proposal repainted on every poll | `catch_up_sheet_emphasis` does nothing while the sheet ghost is shown | 20 of 20 polls |
+| I1 a check that ended under a sheet tool preview wrote the live sheet's highlight into it | `show_markers` builds the sheet again when the canvas is not the sheet's own | 6,021 lit handles, then 0 |
+| the same with a sheet drag, which draws into the sheet's own scene (not in the report) | also while a tool runs, as v02 did | `a_board_check_that_ends_under_a_sheet_drag_leaves_the_drag_or_the_sheet` |
+| M1 a bulk highlight that changes nothing dropped the damage list | the list is dropped only when a word changes | by the critic's test |
+| M2 the sheet kept the old highlight until the next poll after the split toggle or a full-width change | both handlers catch up | by the critic's fuzz (prints only) |
+| M3 the dialog column of `docs/deviations.md`, and no test of `d:trailing.` | column says SSH; row added | read |
+| M4 the text said A ships; option D pictures not listed | corrected above | read |
+| M5 "only the app's save thread reaches the queue" leaves one way out | a KiCad API client can run `common.Control.save` (`RunAction`), which is the app's Save and writes through the queue, only for the open project, as KiCad's RunAction does. No Effect is missing. The message of c76038495 stays as it is | the critic's test |
+| M6 `render/src/scene.rs` is over 1,000 lines | not done: it was over before the lane (1,015 on v02), and moving the emphasis code to its own file is not a line or two while other lanes edit the file | |
+
+### Settled frames against v02, and the gates of the closing head (2026-12-08)
+
+Two builds of `kelvin-app` on the Mac, v02 6b93e7a06 and the same tree with the lane merged (33657eb33), both with the same three temporary scenes (`pfux-select-all`, `pfux-select-clear`, `pfux-sheet-catch-up`; not committed). 25 scene pairs on pic_programmer and video, light and dark, 2880 x 1800: `default`, `checks`, `checks-drc`, `checks-sheet`, `sheet-markers`, `sheet-exclusions`, `sheet-net-highlight`, `sheet-group-selected`, `sheet-pin-selected`, `sheet-tool-wire-start`, `sheet-tool-symbol`, `find-schematic`, `agent-ghost-dark`, `plugin-proposal-dark`, `highlight-two-nets`, `net-colors-highlight` and the three temporary ones. All 25 are identical outside these, which differ by intent or by run:
+
+- the layer panel: the 8 pt strip behind the copper swatches and the section rows of option D;
+- the chevron of the Options row in the checks panel, 6 pt further in (option D, above);
+- the "Completed in ... s." line of the checks panel (a time);
+- in `video net-colors-highlight`, the notice "Checking the board against the schematic..." is there or not from run to run, on v02 too (2 of 3 runs on each build had it); compared on a pair that both have it.
+
+Judged: `~/kelvin-build/tmp-pf-ux/judge/final/` (`contact.png`, `crops-panels.png`, `crops-chevron.png`, `crops-netcolors.png`, `crop-c1.png`; the pairs in `v02/` and `cand/`).
+
+v02 moved the check input code (pf-drc's phases in `DrcInput::scoped`): `t3/pf-ux-final-v02` holds the resolution, which keeps the phases and the copy on the check thread.
+
+Gates: at 19669a80b, `-p kelvin-app` 22 + 1,935 + 5 passed, 0 failed, 36 ignored; render lib 148 passed, 5 ignored; engine `vcs checks effects:: properties` 204 passed, 3 ignored (the differential against `git` ran and passed there before it was ignored). At 33657eb33, engine `checks drc:: effects:: threads::` 273 passed; app tests of the touched areas 78 passed, 2 ignored; comments 0 forbidden. No whole-corpus gate: the lane writes no file format code in this round.
+
+The lane closes with this head.
 
 ## For the owner
 
@@ -225,6 +328,15 @@ First minute with a project (audit item, nothing built): the audit measured 34 t
 
 Contrast: the table of Part 4 is on `t3/pf-ux-contrast`, not on the candidate. The two light-look changes are listed there for a choice.
 
+
+The section rows at the foot of the layers panel, four looks in both themes: `~/kelvin-build/tmp-pf-ux/judge/owner/layer-sections-options.png` (variant code was throwaway, not committed). The owner picked D, which ships.
+
+| Option | What changes | What the lane sees |
+| --- | --- | --- |
+| A | nothing | the count is hard to read in light (2.31:1) |
+| B | count at full muted colour (5.28:1, part of `t3/pf-ux-contrast`) | readable; name and count become one level |
+| C | name in ink, count muted | two clear levels; the section names then compete with the layer names above |
+| D | count in its own column before the chevron, full muted colour | one quiet level, counts line up; the lane's choice |
 
 Three collisions inside KiCad's own hotkey table (`shell/keymap.rs`). The port keeps them; a Kelvin preset could move one side.
 
@@ -257,7 +369,7 @@ Run: `~/kelvin-build/lane-cargo pf-ux test -p kelvin-engine --lib -- two_blockin
 
 - For pf-route: `tools/route/autoroute.rs` `autoroute_continue` runs `engine.query("board.route_selected_anchors")` and `engine_apply_with` per anchor on the frame (1.1 s per connection). Same shape as `zone_fill.rs`: snapshot job, `ProgressReporter::mirrored_to(job)`, revision check on hand-over.
 - For pf-exports: `palette/form_export.rs`: `Runner::Now` and `spec.job == None` run on the frame; the `Running { done }` receiver dies with the form, so a closed dialog loses the success or failure toast. Keep the receiver on the palette state and register the export in `background_jobs` with `set_cancel`.
-- For the engine lane: `zone.merge_filled` takes 8.9 s in a debug build on jetson (comparison of every zone and the commit); the engine is away for that time. `DrcInput::new` deep-clones the board on the frame when a check starts.
+- For the engine lane: `zone.merge_filled` takes 8.9 s in a debug build on jetson (comparison of every zone and the commit); the engine is away for that time.
 
 - Selection path (`shell/stage.rs` `set_selection`: `describe_selection` 23 to 49 ms and `emphasize` 3 to 4.4 ms on jetson): see "What sets the floor". Proof of the split: the jetson harness rows "selection: select one footprint".
 - The panel hide buttons listed under Part 3.

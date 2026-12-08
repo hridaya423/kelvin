@@ -102,9 +102,13 @@ impl ConnType {
 }
 
 pub fn address_conn_type(address: &str) -> ConnType {
+    conn_type_where(address, cfg!(windows))
+}
+
+pub(super) fn conn_type_where(address: &str, windows: bool) -> ConnType {
     let address = address.trim();
-    let dos_drive_path = matches!(address.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic());
-    let scp_like = !dos_drive_path && address.find(':').is_some_and(|colon| address.find('/').is_none_or(|slash| colon < slash));
+    let colon_first = address.find(':').is_some_and(|colon| address.find('/').is_none_or(|slash| colon < slash));
+    let scp_like = colon_first && !(windows && is_drive_path_git_accepts(address));
     match address.split_once("://").map(|(scheme, _)| scheme) {
         Some("https" | "http") => ConnType::Https,
         Some("ssh" | "git+ssh") => ConnType::Ssh,
@@ -112,6 +116,30 @@ pub fn address_conn_type(address: &str) -> ConnType {
         None if address.starts_with("git@") || scp_like => ConnType::Ssh,
         None => ConnType::Local,
     }
+}
+
+// Forced by git: Git for Windows reads `x:...` as a path on drive x, not as host x, only when every part of it is a name Windows accepts.
+fn is_drive_path_git_accepts(address: &str) -> bool {
+    let mut chars = address.chars();
+    if chars.next().is_none() || chars.next() != Some(':') {
+        return false;
+    }
+    chars.as_str().split(['/', '\\']).all(|part| {
+        let legal = part.chars().all(|c| !matches!(c, '\u{1}'..='\u{1f}' | ':' | '<' | '>' | '"' | '|' | '?' | '*'));
+        let bad_end = part.ends_with([' ', '.']) && part != "." && part != "..";
+        legal && !bad_end && !starts_with_device_name(part)
+    })
+}
+
+fn starts_with_device_name(part: &str) -> bool {
+    let upper = part.to_ascii_uppercase();
+    let numbered = |stem: &str, digits: std::ops::RangeInclusive<char>| upper.strip_prefix(stem).and_then(|rest| rest.strip_prefix(|c| digits.contains(&c)));
+    ["AUX", "CONIN$", "CONOUT$", "CON", "NUL", "PRN"]
+        .iter()
+        .filter_map(|name| upper.strip_prefix(name))
+        .chain(numbered("COM", '1'..='9'))
+        .chain(numbered("LPT", '0'..='9'))
+        .any(|rest| matches!(rest.trim_start_matches(' ').chars().next(), None | Some('.' | ':')))
 }
 
 pub fn remote_url(url: &str, username: &str, conn_type: ConnType) -> String {

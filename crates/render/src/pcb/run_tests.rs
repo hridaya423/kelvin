@@ -196,3 +196,72 @@ fn a_scene_caught_up_in_place_shows_the_view_that_it_is_given() {
     assert_ne!(before, whole.drawn_digest(), "the two views draw differently");
     assert_eq!(caught.drawn_digest(), whole.drawn_digest());
 }
+
+fn kux_all_lit_out(scene: &BoardScene) -> (usize, bool) {
+    (scene.scene.emphasis_words().iter().filter(|&&word| word != 0).count(), scene.scene.layers.iter().all(|layer| layer.highlighted.is_empty()))
+}
+
+#[test]
+fn kux_every_item_selected_in_bulk_and_then_cleared_leaves_no_slot_lit() {
+    let path = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/video/video.kicad_pcb");
+    let board = kelvin_engine::pcb::parse_board(&std::fs::read_to_string(path).unwrap()).expect("the video board parses");
+    let mut scene = build(&board, 2e-5, true);
+    let items: Vec<ItemId> = super::board_items(&board);
+    assert!(items.len() >= super::MANY_ITEMS, "{} items take the single path", items.len());
+    let all: Vec<(ItemId, Emphasis)> = items.iter().map(|&item| (item, Emphasis::Highlight)).collect();
+    let none: Vec<(ItemId, Emphasis)> = items.iter().map(|&item| (item, Emphasis::Normal)).collect();
+    let slots = scene.scene.slot_count();
+    for round in 0..3 {
+        scene.set_emphasis_all(&all);
+        assert!(scene.scene.lit_words_cover_the_lit(), "round {round}: bulk select");
+        assert!(kux_all_lit_out(&scene).0 > slots / 8, "round {round}: the board is lit");
+        if round == 1 {
+            let moved: Vec<Handle> = items.iter().step_by(11).flat_map(|&i| scene.handles(i).to_vec()).collect();
+            scene.scene.translate_all(&moved, V2::new(1000, 2000));
+        }
+        if round == 2 {
+            scene.set_emphasis_all(&none);
+            assert_eq!(kux_all_lit_out(&scene), (0, true), "round {round}: bulk clear");
+            scene.set_emphasis_all(&all);
+        }
+        scene.scene.clear_emphasis();
+        assert_eq!(kux_all_lit_out(&scene), (0, true), "round {round}: clear_emphasis after a bulk select");
+    }
+    eprintln!("KUX video board: {} items, {slots} slots, bulk select then clear leaves 0 lit words", items.len());
+}
+
+#[test]
+fn kux_a_bulk_highlight_of_joined_slots_draws_the_pixels_of_one_slot_for_each_shape() {
+    let (_, board, zoom) = boards().remove(0);
+    let (mut joined, mut single) = (build(&board, zoom, true), build(&board, zoom, false));
+    let items: Vec<ItemId> = super::board_items(&board);
+    let picked: Vec<ItemId> = items.iter().copied().step_by(3).collect();
+    let shared = picked.iter().filter(|&&i| joined.handles(i).len() < single.handles(i).len()).count();
+    assert!(shared > 0, "no picked item has a slot of several primitives");
+    let boxes = items.iter().flat_map(|&i| single.handles(i).to_vec()).filter_map(|h| single.scene.bounds(h));
+    let (lo, hi) = boxes.reduce(|a, b| (V2::new(a.0.x.min(b.0.x), a.0.y.min(b.0.y)), V2::new(a.1.x.max(b.1.x), a.1.y.max(b.1.y)))).unwrap();
+    let size = (900, 600);
+    let camera = crate::camera::Camera { center: [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], pixels_per_nm: (900.0 / f64::from(hi.x - lo.x)).min(600.0 / f64::from(hi.y - lo.y)) };
+    let draw = |scene: &BoardScene| crate::headless::render_rgba(&scene.scene, &camera, size);
+    let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+    let plain = draw(&joined);
+    assert_eq!(differ(&plain, &draw(&single)), 0, "joined and single slots draw the same board");
+    let bulk: Vec<(ItemId, Emphasis)> = picked.iter().copied().cycle().take(super::MANY_ITEMS + picked.len()).map(|item| (item, Emphasis::Highlight)).collect();
+    joined.set_emphasis_all(&bulk);
+    picked.iter().for_each(|&item| single.set_emphasis(item, Emphasis::Highlight));
+    joined.scene.dim_normal = true;
+    single.scene.dim_normal = true;
+    let lit = draw(&joined);
+    let changed = differ(&lit, &plain);
+    let wrong = differ(&lit, &draw(&single));
+    eprintln!("KUX joined slots: {shared} picked items share slots; the highlight changes {changed} pixels; {wrong} differ from single slots");
+    assert!(changed > 100);
+    assert_eq!(wrong, 0);
+    for &item in &items {
+        let expected = picked.contains(&item);
+        assert!(joined.handles(item).iter().all(|&h| (joined.scene.emphasis(h) == Emphasis::Highlight) == expected), "{item:?}: a neighbour in the same word changed");
+    }
+    joined.scene.clear_emphasis();
+    assert_eq!(kux_all_lit_out(&joined), (0, true));
+    assert_eq!(differ(&draw(&joined), &plain), 0, "cleared, the board is drawn as before");
+}

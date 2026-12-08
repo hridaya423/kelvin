@@ -183,6 +183,30 @@ mod incremental {
         assert!(hits > 0);
         assert!(memo.size().1 <= memo.budget());
     }
+    #[test]
+    fn the_connectivity_triangulation_of_an_unchanged_fill_comes_from_the_fill_memo() {
+        use crate::pcb::connectivity::algo::{zone_fill_poly_set, ZoneTriangulations};
+        let path = board_path("zone_filler");
+        let mut board = load(&path);
+        fill_with(&mut board, &path, None);
+        let (zone, layer) = board.zones.iter().enumerate().find_map(|(at, zone)| zone.fills.iter().find(|(_, fill)| !fill.outlines.is_empty()).map(|(&layer, _)| (at, layer))).expect("a filled zone");
+        let memo = std::sync::Arc::new(Memo::new(crate::geom::memo::DEFAULT_BUDGET_BYTES, 1));
+        let triangles = |board: &mut Board, with: bool| {
+            board.zone_triangulations = ZoneTriangulations::default();
+            if with {
+                board.zone_triangulations.fill_memo = std::sync::Arc::downgrade(&memo);
+            }
+            let poly = zone_fill_poly_set(board, zone, layer);
+            (0..poly.triangulated_poly_count()).map(|at| format!("{:?}", poly.triangulated_polygon(at as i32))).collect::<Vec<_>>()
+        };
+        let plain = triangles(&mut board, false);
+        assert!(!plain.is_empty());
+        assert_eq!(triangles(&mut board, true), plain);
+        let before = memo.stats().0;
+        assert_eq!(triangles(&mut board, true), plain);
+        assert_eq!(memo.stats().0, before + 1);
+    }
+
     #[cfg(feature = "kernel-oracle")]
     #[test]
     fn the_oracle_kernel_agrees_on_every_clipper_call_of_a_fill() {

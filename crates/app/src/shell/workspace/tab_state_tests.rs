@@ -21,7 +21,7 @@ fn the_classes_name_what_follows_the_window_and_what_stays_in_the_tab() {
 
 fn tab_values(s: &mut State, tag: &str, view: View) {
     s.doc.project = tag.to_owned();
-    s.selected = std::iter::once(Kiid::from_name(tag)).collect();
+    s.selected = std::sync::Arc::new(std::iter::once(Kiid::from_name(tag)).collect());
     s.net = Some(tag.len() as i32);
     s.also_nets = vec![tag.len() as i32 + 1];
     s.ui.view = view;
@@ -34,7 +34,7 @@ fn tab_values(s: &mut State, tag: &str, view: View) {
 
 fn assert_tab_values(s: &State, tag: &str, view: View) {
     assert_eq!(s.doc.project, tag);
-    assert_eq!(s.selected, std::iter::once(Kiid::from_name(tag)).collect());
+    assert_eq!(*s.selected, std::iter::once(Kiid::from_name(tag)).collect());
     assert_eq!(s.net, Some(tag.len() as i32));
     assert_eq!(s.also_nets, vec![tag.len() as i32 + 1]);
     assert_eq!(s.ui.view, view);

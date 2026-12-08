@@ -85,7 +85,7 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
             ..ct::TextBox::default()
         };
         let boxed = cmd::TextOrTextBox { inner: Some(cmd::text_or_text_box::Inner::Textbox(textbox)) };
-        let mut dummy: kelvin_engine::pcb::text::Text = (**text).clone();
+        let mut dummy = kelvin_engine::pcb::text::Text::clone(text);
         dummy.base.pos = V2::new(0, 0);
         dummy.base.stroke_width = width as i32;
         let mut shapes: Vec<ct::GraphicShape> = effective_text_shape(&board, None, &dummy)

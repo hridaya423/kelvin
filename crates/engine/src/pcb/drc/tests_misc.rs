@@ -182,6 +182,42 @@ fn run_with_rules(drc: &mut DrcBoard, rules: &Path) -> Vec<Violation> {
     run_tests(&engine, &board, &drc.state, RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false }, None)
 }
 
+fn silk_markers(rule: &str, subdir: &str) -> usize {
+    let dir = std::env::temp_dir().join(subdir);
+    std::fs::create_dir_all(&dir).expect("create the rule directory");
+    let rules = dir.join("silk.kicad_dru");
+    std::fs::write(&rules, format!("(version 1)\n{rule}\n")).expect("write the rule file");
+    let mut drc = qa_board("multinetclasses_drc");
+    ignore(&mut drc, &DrcCode::ALL);
+    drc.design.set_severity(DrcCode::SilkClearance, Severity::Error);
+    let violations = run_with_rules(&mut drc, &rules);
+    let _ = std::fs::remove_file(&rules);
+    violations.iter().filter(|v| v.code == DrcCode::SilkClearance).count()
+}
+
+#[test]
+fn a_silk_clearance_rule_on_a_copper_layer_still_tests_silk_against_copper() {
+    let plain = silk_markers("", "kelvin-silk-plain");
+    let copper = silk_markers("(rule \"silk_cu\" (layer \"F.Cu\") (constraint silk_clearance (min 2mm)))", "kelvin-silk-cu");
+    let ignored = silk_markers("(rule \"silk_cu\" (layer \"F.Cu\") (severity ignore) (constraint silk_clearance (min 2mm)))", "kelvin-silk-ignored");
+    assert_eq!((plain, copper, ignored), (0, 36, 0));
+}
+
+#[test]
+fn the_silk_stamp_of_a_text_changes_with_each_input_of_its_shape() {
+    use crate::pcb::text::Text;
+    use super::silk_clearance::shape_stamp;
+    let text = Text::new_on_board();
+    let base = shape_stamp(&text, "R1", true, 5000);
+    assert_eq!(base, shape_stamp(&text.clone(), "R1", true, 5000));
+    let mut moved = text.clone();
+    moved.base.pos.x += 1;
+    let mut knocked = text.clone();
+    knocked.knockout = true;
+    let others = [shape_stamp(&moved, "R1", true, 5000), shape_stamp(&knocked, "R1", true, 5000), shape_stamp(&text, "R2", true, 5000), shape_stamp(&text, "R1", false, 5000), shape_stamp(&text, "R1", true, 5001)];
+    assert!(others.iter().all(|&other| other != base), "{base} {others:?}");
+}
+
 #[test]
 fn skew_minimum_not_tested_against_reference_net() {
     assert_eq!(inline_skew_rule("0.05", "0.55", "kicad_drc_skew_min_ref"), 0);

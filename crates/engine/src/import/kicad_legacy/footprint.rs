@@ -110,7 +110,7 @@ impl LegacyBoard {
                     TextSlot::Text if !text.base.visible => {
                         fp.fields.push(Field { text, id: FieldId::User, ordinal: FieldId::User as i32, name: String::new() })
                     }
-                    TextSlot::Text => fp.drawings.push(Drawing::Text(text)),
+                    TextSlot::Text => fp.drawings.push(Drawing::Text(Box::new(text))),
                 }
             } else if line.testline("Po") {
                 let (pos_x, end) = self.biu_parse(&line, 2)?;

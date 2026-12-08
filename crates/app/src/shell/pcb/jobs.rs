@@ -39,7 +39,7 @@ pub fn spawn_connectivity(snapshot: Arc<Board>, waker: Option<Waker>) -> Receive
 }
 
 pub struct BoardEmphasis {
-    pub selected: HashSet<Kiid>,
+    pub selected: Arc<HashSet<Kiid>>,
     pub brightened: HashSet<Kiid>,
     pub nets: Vec<i32>,
 }

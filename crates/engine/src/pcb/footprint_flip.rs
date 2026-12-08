@@ -2,8 +2,6 @@
 // (FlipLayers), pcbnew/pcb_shape.cpp (Flip), common/eda_shape.cpp (flip), pcbnew/pcb_text.cpp (Flip) and
 // pcbnew/pcb_textbox.cpp (Flip), for FLIP_DIRECTION::TOP_BOTTOM.
 
-use std::collections::BTreeMap;
-
 use crate::geom::V2;
 use crate::settings::layer_id;
 
@@ -111,7 +109,7 @@ fn flip_padstack_layers(board: &Board, padstack: &mut Padstack) {
         }
         PadstackMode::Custom => {
             let old = std::mem::take(&mut padstack.copper_props);
-            padstack.copper_props = old.into_iter().map(|(layer, props)| (flip_layer(board, layer), props)).collect::<BTreeMap<_, _>>();
+            padstack.copper_props = old.into_iter().map(|(layer, props)| (flip_layer(board, layer), props)).collect();
         }
         PadstackMode::Normal => {}
     }

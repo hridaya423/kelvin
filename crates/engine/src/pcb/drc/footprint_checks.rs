@@ -271,7 +271,7 @@ pub(crate) fn check_net_ties(board: &ExprBoard, footprint: u32) -> Vec<(Vec<Item
         for pad in 0..fp.pads.len() {
             let shape = board.effective_shape(pad_item(pad), layer);
             for outline in 0..outlines.outline_count() {
-                let chain = Shape::LineChain(outlines.coutline(outline as i32).clone());
+                let chain = Shape::LineChain(Box::new(outlines.coutline(outline as i32).clone()));
                 if shape.as_ref().collide(&chain.as_ref(), 0, None, None) {
                     by_outline.entry(outline).or_default().push(pad);
                 }

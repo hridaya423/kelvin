@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
 use std::time::Instant;
@@ -572,9 +572,7 @@ impl Pcb {
     fn with(&mut self, scene: &mut Scene, change: impl FnOnce(&mut BoardScene, &Inputs)) {
         std::mem::swap(scene, &mut self.builder.scene);
         change(&mut self.builder, &self.inputs);
-        for &(item, emphasis) in &self.highlighted {
-            self.builder.set_emphasis(item, emphasis);
-        }
+        self.builder.set_emphasis_all(&self.highlighted);
         for &item in &self.hidden {
             self.builder.set_emphasis(item, Emphasis::Hidden);
         }
@@ -826,10 +824,8 @@ impl Pcb {
         self.picked(ids).filter_map(|item| box_of(scene, self.builder.handles(item))).reduce(join)
     }
 
-    pub fn on_board(&self, ids: &HashSet<Kiid>) -> Vec<Kiid> {
-        let mut found: Vec<(usize, Kiid)> = ids.iter().filter_map(|&id| Some((self.tables.get().picks.get(&id)?.0, id))).collect();
-        found.sort_unstable();
-        found.into_iter().map(|(_, id)| id).collect()
+    pub fn on_board(&self, ids: &Arc<HashSet<Kiid>>) -> Vec<Kiid> {
+        self.tables.get().picks.held(ids)
     }
 
     pub fn net_at(&self, scene: &Scene, board: &Board, at: V2, slop: i32) -> Option<i32> {
@@ -859,12 +855,9 @@ impl Pcb {
         let any = !lit.is_empty();
         let lit_nets: HashSet<i32> = nets.iter().copied().collect();
         let dark = std::mem::replace(&mut self.highlighted, lit);
-        let still_lit: HashSet<ItemId> = self.highlighted.iter().map(|&(item, _)| item).collect();
-        self.with(scene, |b, _| {
-            for (item, _) in dark.into_iter().filter(|(item, _)| !still_lit.contains(item)) {
-                b.set_emphasis(item, Emphasis::Normal);
-            }
-        });
+        let still_lit: HashSet<ItemId> = if dark.is_empty() { HashSet::new() } else { self.highlighted.iter().map(|&(item, _)| item).collect() };
+        let darkened: Vec<(ItemId, Emphasis)> = dark.into_iter().filter(|(item, _)| !still_lit.contains(item)).map(|(item, _)| (item, Emphasis::Normal)).collect();
+        self.with(scene, |b, _| b.set_emphasis_all(&darkened));
         scene.dim_normal = any;
         if lit_nets != self.lit_nets {
             self.lit_nets = lit_nets;

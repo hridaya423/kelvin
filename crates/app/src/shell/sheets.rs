@@ -99,6 +99,7 @@ pub struct Sheets {
     pub(super) displaced: bool,
     pub zoom_seen: f64,
     pub zoom_moved_at: f64,
+    pub emphasis_stale: bool,
     hover_dangling: std::sync::Mutex<Option<(u64, usize, std::sync::Arc<Dangling>)>>,
     visits: Visits,
 }
@@ -155,6 +156,7 @@ impl Sheets {
             displaced: false,
             zoom_seen: 0.0,
             zoom_moved_at: 0.0,
+            emphasis_stale: false,
             hover_dangling: std::sync::Mutex::default(),
             visits: Visits::default(),
         }
@@ -227,6 +229,7 @@ impl Sheets {
             displaced: false,
             zoom_seen: 0.0,
             zoom_moved_at: 0.0,
+            emphasis_stale: false,
             hover_dangling: std::sync::Mutex::default(),
             visits: Visits::default(),
         }

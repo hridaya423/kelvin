@@ -299,7 +299,7 @@ pub fn unpack_drawing(any: &Any, frame: Option<(V2, PcbLayerId)>, nets: &mut Net
             Some((pos, layer)) => Text::new_in_footprint(pos, layer),
             None => Text::new_on_board(),
         };
-        return Some(Drawing::Text(unpack_board_text(&msg, base)));
+        return Some(Drawing::Text(Box::new(unpack_board_text(&msg, base))));
     }
     if let Some(msg) = unpack_any::<bt::BoardTextBox>(any) {
         return Some(Drawing::TextBox(Box::new(unpack_board_text_box(&msg, TextBox::default()))));
@@ -311,7 +311,7 @@ pub fn unpack_drawing(any: &Any, frame: Option<(V2, PcbLayerId)>, nets: &mut Net
         return unpack_dimension(&msg, new_dimension(&msg)?).map(|dimension| Drawing::Dimension(Box::new(dimension)));
     }
     if let Some(msg) = unpack_any::<bt::Table>(any) {
-        return unpack_table(&msg).map(Drawing::Table);
+        return unpack_table(&msg).map(|table| Drawing::Table(Box::new(table)));
     }
     if let Some(msg) = unpack_any::<bt::Barcode>(any) {
         return Some(Drawing::Barcode(unpack_barcode(&msg)));

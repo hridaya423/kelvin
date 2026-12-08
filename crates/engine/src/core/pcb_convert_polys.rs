@@ -159,7 +159,7 @@ fn child_source(footprint: &Footprint, id: Kiid, pads: bool) -> Option<Selected>
     }
     footprint.drawings.iter().find(|drawing| drawing.uuid() == id).and_then(|drawing| match drawing {
         Drawing::Shape(shape) => Some(Selected::Shape(shape.clone())),
-        Drawing::Text(text) => Some(Selected::Text(text.clone())),
+        Drawing::Text(text) => Some(Selected::Text(Text::clone(text))),
         Drawing::Barcode(barcode) => Some(Selected::Barcode(barcode.clone())),
         _ => None,
     })
@@ -196,7 +196,7 @@ fn selection(commit: &Commit, ids: &[Kiid]) -> (Vec<Selected>, Parents, Option<D
         }
         let drawing = board.drawings.iter().find_map(|drawing| match drawing {
             Drawing::Shape(shape) if shape.uuid == id => Some(Selected::Shape(shape.clone())),
-            Drawing::Text(text) if text.uuid == id => Some(Selected::Text(text.clone())),
+            Drawing::Text(text) if text.uuid == id => Some(Selected::Text(Text::clone(text))),
             Drawing::Barcode(barcode) if barcode.uuid == id => Some(Selected::Barcode(barcode.clone())),
             _ => None,
         });

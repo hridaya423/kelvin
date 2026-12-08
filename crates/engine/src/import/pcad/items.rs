@@ -349,7 +349,7 @@ impl PcadText {
         let rotation = self.base.rotation;
         text.base.set_text_angle(if name.mirror { ANGLE_360 - rotation } else { rotation });
         text.layer = self.base.kicad_layer;
-        board.drawings.push(Drawing::Text(text));
+        board.drawings.push(Drawing::Text(Box::new(text)));
     }
 }
 

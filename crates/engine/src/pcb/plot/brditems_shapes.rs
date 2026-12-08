@@ -286,7 +286,7 @@ impl BrdItemsPlotter<'_> {
             }
         } else {
             let shapes = if eda.shape == ShapeType::Bezier {
-                vec![GeomShape::LineChain(ShapeLineChain::from_points(&eda.bezier_points(board.design.max_error), false))]
+                vec![GeomShape::LineChain(Box::new(ShapeLineChain::from_points(&eda.bezier_points(board.design.max_error), false)))]
             } else {
                 eda.make_effective_shapes(true, false, board.design.max_error)
             };

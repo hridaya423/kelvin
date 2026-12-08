@@ -16,7 +16,7 @@ use serde_json::json;
 
 use super::super::keymap::Action;
 use super::super::palette::menu::{Menu, Pick, Row};
-use super::super::{State, View};
+use super::super::{SHEET, State, View};
 use crate::theme::space;
 use super::Checker;
 use super::run::PROGRESS_REPAINT;
@@ -394,10 +394,18 @@ impl State {
     pub(in crate::shell) fn show_markers(&mut self) {
         self.sync_checks();
         self.mark_board();
+        let mut sheet_changed = false;
         if let Some(sheets) = self.sheets.as_mut() {
-            sheets.markers = self.checks.erc_screen();
+            let markers = self.checks.erc_screen();
+            sheet_changed = sheets.markers != markers;
+            sheets.markers = markers;
         }
-        self.rebuild_sheet();
+        let preview_on_the_sheet = self.sheets.as_ref().is_some_and(|sheets| self.tools.active.is_some() || !sheets.owns(&self.canvases[SHEET].scene));
+        if sheet_changed || preview_on_the_sheet {
+            self.rebuild_sheet();
+        } else {
+            self.emphasize();
+        }
     }
 
     pub(in crate::shell) fn sync_check_settings(&mut self) {

@@ -713,7 +713,7 @@ pub fn parse_footprint(project: &Value, fp_uuid: &str, lines: &[Value]) -> Resul
         ref_text.base.set_text_size(V2::new(mm_to_iu(0.5), mm_to_iu(0.5)));
         ref_text.base.stroke_width = mm_to_iu(0.1);
         ref_text.base.text = "${REFERENCE}".to_string();
-        footprint.drawings.push(Drawing::Text(ref_text));
+        footprint.drawings.push(Drawing::Text(Box::new(ref_text)));
     }
     Ok(footprint)
 }

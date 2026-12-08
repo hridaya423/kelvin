@@ -1241,4 +1241,53 @@ mod tests {
         assert!(edited != first, "the new circle is drawn");
         assert_eq!(edited, render_rgba(&scene, &camera, size));
     }
+
+    #[test]
+    fn kux_batched_highlights_draw_the_pixels_of_single_writes_and_of_a_whole_draw() {
+        use crate::scene::{Emphasis, Handle};
+        let size = (160, 100);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 160.0 / 1_300_000.0 };
+        let build = |mirror: bool| {
+            let mut scene = busy_scene(mirror);
+            let layers = [[0.9, 0.9, 0.2], [0.2, 0.9, 0.9]].map(|color| scene.add_layer(LayerStyle { color, opacity: 0.9, visible: true }));
+            let handles: Vec<Handle> = (0..30).map(|k| scene.insert(layers[k % 2], &Shape::Circle { center: V2::new(-550_000 + (k as i32 % 10) * 120_000, -250_000 + (k as i32 / 10) * 220_000), radius: 35_000 })).collect();
+            (scene, handles)
+        };
+        let step = |frame: usize, scene: &mut Scene, handles: &[Handle], batched: bool| {
+            let all = |e: Emphasis| handles.iter().map(|&h| (h, e)).collect::<Vec<_>>();
+            let (changes, dim, batch): (Vec<(Handle, Emphasis)>, bool, bool) = match frame {
+                1 => (all(Emphasis::Highlight), true, true),
+                2 => (all(Emphasis::Normal), false, true),
+                3 => (vec![(handles[7], Emphasis::Highlight)], true, false),
+                4 => (handles.iter().step_by(3).map(|&h| (h, Emphasis::Highlight)).collect(), true, true),
+                5 => (vec![(handles[7], Emphasis::Normal), (handles[8], Emphasis::Highlight)], true, false),
+                6 => (all(Emphasis::Hidden), true, true),
+                7 => (all(Emphasis::Normal), false, true),
+                8 => (vec![(handles[2], Emphasis::Highlight)], true, false),
+                _ => return,
+            };
+            scene.dim_normal = dim;
+            if batched && batch {
+                scene.set_emphasis_of_many(changes.into_iter());
+            } else {
+                changes.into_iter().for_each(|(h, e)| scene.set_emphasis(h, e));
+            }
+        };
+        for mirror in [false, true] {
+            for split in [None, Some((2, 40.0))] {
+                for last in 1..=8usize {
+                    let run = |batched: bool| {
+                        let (mut scene, handles) = build(mirror);
+                        let drawn = render_rgba_cameras(Frames::Edited(&mut scene, &mut |f, s| step(f, s, &handles, batched)), &vec![camera; last + 1], size, false, split, true);
+                        (drawn, render_rgba(&scene, &camera, size))
+                    };
+                    let (batched, whole) = run(true);
+                    let (single, _) = run(false);
+                    let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+                    assert_eq!(differ(&batched, &whole), 0, "batched against a whole draw, mirror {mirror}, split {split:?}, after step {last}");
+                    assert_eq!(differ(&batched, &single), 0, "batched against single writes, mirror {mirror}, split {split:?}, after step {last}");
+                }
+            }
+        }
+    }
 }

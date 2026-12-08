@@ -57,7 +57,21 @@ back-side pads 3 mm apart, then unequal F.Cu ends. 4 of 4 connections, skew with
 0.5, no two tracks of the pair closer than 0.1 mm on one layer.
 
 Near placement, MCP server on a copy of demos/pic_programmer: one `do` places C50 near U2.14, routes both pads and
-saves; `kicad-cli pcb drc` 0 violations, 0 unconnected. The orientation rule has its own test.
+saves; `kicad-cli pcb drc` 0 violations, 0 unconnected.
+
+Orientation bug, reproduced on pic_programmer with `side:"back"`: without the fix the supply pad of C50 was 4.15 mm
+from U2.14 and the ground pad 2.65 mm; with it 1.95 and 2.17 mm.
+
+Tests added since rule 41, each seen to fail with its code broken:
+
+| Broken | Test that failed |
+| --- | --- |
+| no neck feedback in the pair router | StickHub pair: 3 of 4 connections |
+| no zone refill | StickHub pair: zones not filled again |
+| tuner measures arcs as chords | split-pair board: skew over the limit |
+| `faces` always true | capacitor orientation |
+| `net` ignored on a bare point | add_via |
+| shortfall left out of the refusal | add_via |
 
 ## Does not work / limits
 

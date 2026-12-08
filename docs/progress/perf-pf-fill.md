@@ -345,6 +345,17 @@ Gates on `50b33b79d` (third critic's fixes and both changes above), PC, 2026-12-
 - `zones-attack gate`: 349 steps, 61,561 hits, 0 mismatches, 0 undo without hit.
 - `roundtrip`: the 3 failures of the base. `comments`: 0. `cargo check -p kelvin-engine -p xtask --all-targets`: exit 0. No file under the reference corpus was written.
 
+## After step C (branch `t3/pf-fill-wild2`, merged into `v02` as `ea3b72263`)
+
+- Wildcard match of rule conditions without allocation (`b69730534`): jetson warm refill about 7 % less (Mac, indicative).
+- Fourth critic's follow-ups (`3dd7e6aed`): parallel-search test, order assertion on `insert_after_vertices`, `geom/clipper/engine.rs` under 1,000 lines, "about 2^53" in `docs/clipper-kernel.md`.
+- Sample gate on `0c49b0299`: 103 focused tests; `zones-compare` jetson, video, issue5093, vme-wren equal with the memo off and on; `drc-compare` 8 boards with custom rules equal; `comments` 0.
+
+## "vertex is linked" panics (fourth critic)
+
+- Triangulation: a port fault, fixed. When `remove_null_triangles` empties a list, KiCad compares `p == p->next` (false on a removed vertex), leaves the loop and returns success with no triangles. Any ring that the 50 nm simplification makes collinear reaches it, for example a sliver a few nanometres wide.
+- Known KiCad crash path, ported as it is (no deviation entry, orchestrator's ruling of 2026-12-08): `connect_nearby_polys` in the post-knockout prune. `VERTEX_SET::createList` returns the vertex that it removed when the first outline keeps one vertex after the 50 nm filter, and the next `createList` or `updateList` dereferences null. The closing-duplicate test of `createList` can also remove the head vertex, which `FindResults` starts from. In the first fill pass the island extent filter deletes such outlines before the connector. The post-knockout prune has no filter: it takes a leftover about (min_thickness - 0.002 mm) square, within 50 nm, to reach it. No board was built that reaches it and no corpus board does. A user report of a fill panic with "vertex is linked" in `VertexConnector` points here.
+
 ## Later
 
 | item | measured gain | size of change |

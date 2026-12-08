@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use crate::geom::V2;
 use crate::font::strings::{ExpandFlags, expand_text_vars, resolve_text_vars, restore_escaped_markers, unescape_string};
 use crate::sch::common::KiidPath;
 use crate::sch::field::{Field, FieldId, SHEET_MANDATORY_FIELDS};
@@ -31,6 +32,7 @@ pub struct ProjectInfo {
     pub subpart_id_separator: u32,
     pub subpart_first_id: u32,
     pub top_level_names: Vec<String>,
+    pub erc_markers: Vec<(usize, V2)>,
 }
 
 impl Default for ProjectInfo {
@@ -42,6 +44,7 @@ impl Default for ProjectInfo {
             subpart_id_separator: 0,
             subpart_first_id: 'A' as u32,
             top_level_names: Vec::new(),
+            erc_markers: Vec::new(),
         }
     }
 }

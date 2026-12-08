@@ -221,6 +221,8 @@ mod pcb_route_close;
 mod pcb_route_connect;
 mod pcb_route_explain;
 mod pcb_route_field;
+mod pcb_place_near;
+mod pcb_route_why;
 mod pcb_route_pairs;
 mod pcb_route_limits;
 mod pcb_route_spec;
@@ -419,6 +421,8 @@ mod pcb_group_members_tests;
 mod pcb_table_edit_tests;
 #[cfg(test)]
 mod pcb_inspect_tests;
+#[cfg(test)]
+mod pcb_place_near_tests;
 #[cfg(test)]
 mod route_command_tests;
 #[cfg(test)]

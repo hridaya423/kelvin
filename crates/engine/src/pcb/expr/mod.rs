@@ -17,6 +17,7 @@ use rayon::prelude::*;
 use crate::libeval::drc_rule::{DrcRuleCondition, ExprHost};
 use crate::libeval::units::wild_compare_string;
 use crate::geom::rtree::RTree;
+use crate::geom::shape::Shape;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::kiid::Kiid;
 use crate::libeval::vm::{Context, EnvFamily, Resolver};
@@ -385,18 +386,35 @@ impl EnvFamily for PcbExpr {
     type Env<'a> = PcbExprEnv<'a>;
 }
 
+#[derive(Clone)]
+pub enum Proxy {
+    Hole(ItemId),
+    ThinEdge(ItemId, Arc<Shape>),
+}
+
 pub struct PcbExprEnv<'a> {
     pub board: Option<&'a ExprBoard<'a>>,
     pub items: [Option<ItemId>; 2],
     pub layer: PcbLayerId,
     pub constraint: i32,
     pub type_overrides: [Option<(ItemId, i32)>; 2],
-    pub hole_proxy: Option<ItemId>,
+    pub proxy: Option<Proxy>,
 }
 
 impl<'a> PcbExprEnv<'a> {
     pub fn new(board: Option<&'a ExprBoard<'a>>, constraint: i32, layer: PcbLayerId) -> PcbExprEnv<'a> {
-        PcbExprEnv { board, items: [None, None], layer, constraint, type_overrides: [None, None], hole_proxy: None }
+        PcbExprEnv { board, items: [None, None], layer, constraint, type_overrides: [None, None], proxy: None }
+    }
+
+    pub fn is_hole_proxy(&self, item: ItemId) -> bool {
+        matches!(self.proxy, Some(Proxy::Hole(hole)) if hole == item)
+    }
+
+    pub fn thin_edge(&self, item: ItemId) -> Option<Arc<Shape>> {
+        match &self.proxy {
+            Some(Proxy::ThinEdge(edge, shape)) if *edge == item => Some(shape.clone()),
+            _ => None,
+        }
     }
 
     pub fn item(&self, index: usize) -> Option<ItemId> {
@@ -440,9 +458,9 @@ pub fn evaluate_for(
     b: Option<ItemId>,
     constraint: i32,
     layer: PcbLayerId,
-    hole_proxy: Option<ItemId>,
+    proxy: Option<&Proxy>,
 ) -> bool {
-    evaluate_condition(condition, board, a, b, constraint, layer, hole_proxy, None)
+    evaluate_condition(condition, board, a, b, constraint, layer, proxy, None)
 }
 
 pub fn evaluate_for_report(
@@ -452,7 +470,7 @@ pub fn evaluate_for_report(
     b: Option<ItemId>,
     constraint: i32,
     layer: PcbLayerId,
-    hole_proxy: Option<ItemId>,
+    proxy: Option<&Proxy>,
     report: &mut Vec<String>,
 ) -> bool {
     if condition.expression().is_empty() {
@@ -463,7 +481,7 @@ pub fn evaluate_for_report(
         return false;
     }
     let errors = Arc::new(Mutex::new(Vec::new()));
-    let matched = evaluate_condition(condition, board, a, b, constraint, layer, hole_proxy, Some(errors.clone()));
+    let matched = evaluate_condition(condition, board, a, b, constraint, layer, proxy, Some(errors.clone()));
     report.append(&mut errors.lock().expect("the lock is not poisoned"));
     matched
 }
@@ -475,7 +493,7 @@ fn evaluate_condition(
     b: Option<ItemId>,
     constraint: i32,
     layer: PcbLayerId,
-    hole_proxy: Option<ItemId>,
+    proxy: Option<&Proxy>,
     errors: Option<Arc<Mutex<Vec<String>>>>,
 ) -> bool {
     if condition.expression().is_empty() {
@@ -489,7 +507,7 @@ fn evaluate_condition(
         }
     }
     env.items = [a, b];
-    env.hole_proxy = hole_proxy;
+    env.proxy = proxy.cloned();
     let mut ctx = Context::new(env);
     if let Some(errors) = errors {
         ctx.set_error_callback(Box::new(move |message, _| errors.lock().expect("the lock is not poisoned").push(format!("ERROR: {message}"))));

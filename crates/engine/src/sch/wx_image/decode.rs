@@ -23,11 +23,39 @@ pub fn decode(bytes: &[u8]) -> Option<WxImage> {
     None
 }
 
-fn libjpeg_samples(bytes: &[u8]) -> Option<(usize, usize, Vec<u8>, bool)> {
+pub fn decodes(bytes: &[u8]) -> bool {
+    if bytes.starts_with(&PNG_SIGNATURE) {
+        return png_decodes(bytes);
+    }
+    if bytes.starts_with(&JPEG_SIGNATURE) {
+        return jpeg_decodes(bytes);
+    }
+    decode(bytes).is_some()
+}
+
+fn libjpeg_start(bytes: &[u8]) -> Option<(mozjpeg::decompress::DecompressStarted<&[u8]>, bool)> {
     use mozjpeg::ColorSpace::{JCS_CMYK, JCS_RGB, JCS_YCCK};
     let header = mozjpeg::Decompress::new_mem(bytes).ok()?;
     let cmyk = matches!(header.color_space(), JCS_CMYK | JCS_YCCK);
-    let mut started = header.to_colorspace(if cmyk { JCS_CMYK } else { JCS_RGB }).ok()?;
+    let started = header.to_colorspace(if cmyk { JCS_CMYK } else { JCS_RGB }).ok()?;
+    Some((started, cmyk))
+}
+
+fn jpeg_decodes(bytes: &[u8]) -> bool {
+    let rows = || {
+        let (mut started, cmyk) = libjpeg_start(bytes)?;
+        let mut row = vec![0u8; started.width() * if cmyk { 4 } else { 3 }];
+        for _ in 0..started.height() {
+            started.read_scanlines_into(&mut row[..]).ok()?;
+        }
+        started.finish().ok()
+    };
+    // Forced by libjpeg: a fatal decoding error leaves mozjpeg as an unwind.
+    std::panic::catch_unwind(rows).is_ok_and(|read| read.is_some())
+}
+
+fn libjpeg_samples(bytes: &[u8]) -> Option<(usize, usize, Vec<u8>, bool)> {
+    let (mut started, cmyk) = libjpeg_start(bytes)?;
     let samples = started.read_scanlines::<u8>().ok()?;
     let (width, height) = (started.width(), started.height());
     started.finish().ok()?;
@@ -78,11 +106,36 @@ fn index(row: &[u8], depth: png::BitDepth, at: usize) -> usize {
     }
 }
 
-fn decode_png(bytes: &[u8]) -> Option<WxImage> {
+fn png_reader(bytes: &[u8]) -> Option<png::Reader<Cursor<&[u8]>>> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::IDENTITY);
     decoder.ignore_checksums(false);
-    let mut reader = decoder.read_info().ok()?;
+    decoder.read_info().ok()
+}
+
+fn png_decodes(bytes: &[u8]) -> bool {
+    let Some(mut reader) = png_reader(bytes) else { return false };
+    let info = reader.info();
+    let (width, height) = info.size();
+    if width == 0 || height == 0 || reader.output_buffer_size().is_none() {
+        return false;
+    }
+    let every_index_has_a_colour = info.color_type != png::ColorType::Indexed
+        || info.palette.as_deref().is_some_and(|palette| palette.len() / 3 >= 1 << info.bit_depth as u8);
+    if !every_index_has_a_colour {
+        return decode_png(bytes).is_some();
+    }
+    loop {
+        match reader.next_row() {
+            Ok(Some(_)) => {}
+            Ok(None) => return true,
+            Err(_) => return false,
+        }
+    }
+}
+
+fn decode_png(bytes: &[u8]) -> Option<WxImage> {
+    let mut reader = png_reader(bytes)?;
     let mut buffer = vec![0u8; reader.output_buffer_size()?];
     let frame = reader.next_frame(&mut buffer).ok()?;
     let info = reader.info();

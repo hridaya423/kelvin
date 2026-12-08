@@ -29,20 +29,58 @@ Branch `t3/weird`. Brief: orchestrator thread 51be4910-d1a1-4111-ac00-0935b89705
 | 44a9c9a58 | gerber job file wrote 0.2 clearance for an old board's net classes (1BitSy) | `crates/engine/tests/weird.rs` |
 | 7889a7b3e | nearly straight arc: DRC text gave the wrong length | `crates/engine/tests/weird.rs` |
 | d0f4e0294 | bus alias that reaches itself: stack overflow (deviation decided by the orchestrator) | `crates/engine/tests/weird_bus_alias.rs` |
+| 3295826a7 | nearly straight arc track: render overflow | render lib tests |
+| 9e74bc965 | rules file naming a layer by the board's own name refused | `tests/weird.rs` |
+| 35fc741df | board PDF link targets kept their variables | `tests/weird.rs` |
+| 7fa45f8e2 | board plot ignored an old board's stored layer visibility | `tests/weird.rs` |
+| 2730bf87b | sheet file name that names no file | `tests/weird_sheets.rs` |
+| 02a8a04ec, 4e689b5c8 | symbol `extends` cycle stays a root | `tests/weird.rs`, `core/symbol_edit/tests.rs` |
+| 650097f10 | plot order after a removed recursive sheet | `tests/weird_sheets.rs` |
+| 55594de78 | edge clearance missed with a very wide edge arc | `pcb/drc/tests_clearance.rs` |
+| 65a98cba9 | non-UTF-8 byte in a board (deviation) | `jobs/upgrade.rs` |
+| 0b88a5b7c | `embedded_fonts` boards saved without the font files | richio and upgrade tests |
+| ba282b91e | old project net class lists lost their nets | `tests/weird.rs` |
+| a09ba17ef | hatched zone fill: default offset and `zone_defaults` | `tests/weird.rs` |
+| 82d7f2a71 | netlist root `Sheetfile` without a project file | netlist test |
+| 05f12daf0 | integer overflow panics near the coordinate limits | `tests/weird.rs` |
+| a545f242e | old project mask and paste margins not taken into the board | `jobs/upgrade.rs` |
+| 2167c2dbe | `pcb upgrade` overwrote board properties with project variables | `jobs/upgrade.rs` |
+| 0a06e6f28 | `gr_rect` wider than int32: KiCad's wrapping normalise | `tests/weird.rs` |
+| this head | NPTH pad with no copper took a numbered net | `tests/weird.rs` |
+| this head | `(mirror y)` or `(at)` after a symbol's fields did not turn them | `tests/weird.rs` |
+| this head | Gerber `ProjectId` and job file revision not expanded | `tests/weird.rs` |
+| this head | custom edge-clearance rules saw the edge with its line width (2 errors missed on Twonkie) | `pcb/drc/tests_clearance.rs` |
+| this head | drawing sheet `pngdata` bitmap used the PNG's resolution; KiCad keeps 300 | `drawing_sheet/tests.rs` |
+| this head | library footprint save wrote the stored outline-font cache; KiCad draws it again | `tests/weird.rs` |
+| this head | ERC exclusions are marker items on the screen in KiCad; without them schematic plots, netlists and ERC visited items in another order | `tests/weird.rs` |
+| this head | ERC ignored exclusions written in the old form without sheet paths; KiCad migrates them | `tests/weird.rs` |
+
+## Results after the fixes
+
+- Limit and degenerate boards (12), against kicad-cli: 109 jobs equal, 5 differ, 0 Kelvin crash, 0 hang, 5 where KiCad crashes or hits the time limit.
+- Real projects, first run: 502 cases; 5005 jobs equal, 219 differ, 2 crash, 1 hang (KiCad hits the limit too), 58 KiCad crash, 1 KiCad refuses.
+- Real projects, rerun of the 127 differing cases (programs of a545f242e): 980 jobs equal, 103 differ (upgrade 17, fill 4, gerbers 4, ipcd356 2, drc 14, erc 14, pdf 29, svg 19), 0 crash, 0 hang, 34 KiCad crash, 1 KiCad refuses. The fixes of this head are not in those programs.
+
+## Judged: not a Kelvin fault
+
+- ERC (Cobra-XP, PS2-Portable) and DRC (1bitsy-rr hole clearance, OpenHT connection width, PS2 flex and OpenESC mask bridges): KiCad differs between its own runs on the same files.
+- LuxDMX pin order: KiCad creates missing pins from a `std::set<SCH_PIN*>`, so the order is by memory address.
+- marzipan, Djinn Rev1 and Rev2a, uCM4, Ghoul upgrades: same lines in another order; KiCad differs between its own two runs.
 
 ## Open
 
-- Missing sheet files: netlist `(source "kelvin")` where KiCad writes `(source)`; svg and pdf differ.
-- Symbol `extends` cycle and self-extends: `sym upgrade` order and output differ.
-- `pcb_latin1` (a byte that is not UTF-8): KiCad loads and writes the text as `""`; Kelvin refuses on upgrade. For the orchestrator: KiCad loses the text.
-- `arc_edge_08`: one copper edge clearance violation missing.
-- Limits (coordinates near the integer range): 28 crashes are integer overflow panics in the debug build (`pad_geom.rs:364`, `font/text.rs:120`, `font/stroke.rs:132`, `geom/seg.rs:108`, `plot/brditems_shapes.rs:269`, `track_geom.rs:84`, `render/src/pcb/paint/misc.rs:262`, `render/src/pcb/mod.rs:284`). The shipped build wraps instead; its output against KiCad is not checked yet.
-- Real projects: run in progress (first pass stopped at 253 cases to switch to the new programs).
-- Thread counts (`RAYON_NUM_THREADS` 2, 1, 4) and the 4 GB run: not run yet.
+- IDE-Flex: one TrueType glyph curve of the render cache differs by up to 0.2 um (Comic Sans MS bold italic).
+- Not confirmed by two KiCad runs: IWR-AOP-MODULE ERC (looks like the other nondeterministic ERC cases), Lily58 top plate (items with no id in a KiCad 5 file would sort by random ids).
+- The about 11 projects with another schematic drawing order: rerun after the ERC marker fix.
+- An excluded `unresolved_variable` or generic ERC marker with a text field, whose violation is gone, is missing from Kelvin's ERC report (`sch/erc/report.rs` `deserialize` returns nothing for it).
+- 1BitSy and ESP32-PoE board PDF: the bookmark box of a footprint leaves out the value text where the old board's visibility hides values; KiCad serves a box cached before it applies that setting.
+- Not judged yet: Zynq-SoM and rmap schematic plot contents, oresat-c3 SVG file name, launch PDF datasheet links, marzipan board PDF bookmark boxes, KiTherm PDF font ascent, ESP32-PoE schematic PDF outlines, Cobra-XP board parity (capped violation set), `spans_everything` DRC unconnected items.
+- `limits/bus_vector_huge`: both programs hit the 300 s limit.
+- Thread-count pass (`--threads 2,1`) over the real projects and the 4 GB job-object runs: not run yet.
 
 ## KiCad fails where Kelvin does not (no change)
 
-Most malformed boards on `pcb upgrade` end KiCad with an access violation (Kelvin refuses with exit 3); deeply nested project JSON overflows KiCad's stack; a zone with hatch gap 0 hangs KiCad; DRC of both 1BitSy boards ends KiCad.
+Most malformed boards on `pcb upgrade` end KiCad with an access violation (Kelvin refuses with exit 3); deeply nested project JSON overflows KiCad's stack; a zone with hatch gap 0 hangs KiCad; DRC of the 1BitSy and ESP32-PoE boards ends KiCad.
 
 ## Real projects (source, pinned commit, licence)
 

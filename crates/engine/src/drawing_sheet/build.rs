@@ -4,7 +4,6 @@ use std::collections::HashMap;
 use super::draw_item::{DrawBitmap, DrawItem, DrawLine, DrawPolygons, DrawRect, DrawText, Peer};
 use super::increment::increment_string;
 use super::page_info::PageInfo;
-use super::png::PngHeader;
 use super::title_block::{Clock, ProjectVars, TitleBlock};
 use crate::font::geometry::{ki_round, rotate_point_d, rotate_point_i};
 use crate::font::strings::{expand_text_vars, ExpandFlags};
@@ -320,7 +319,7 @@ impl Builder<'_> {
     }
 
     fn bitmap(&self, item_index: usize, item: &DsItem, bitmap: &DsBitmap, out: &mut Vec<DrawItem>) {
-        let Some(header) = PngHeader::read(&bitmap.image) else { return };
+        let Some(header) = bitmap.header() else { return };
         let pixel_size_iu = mils_to_iu(self.context) * 1000.0 / f64::from(header.ppi);
         let scaling_factor = pixel_size_iu * bitmap.scale;
         let size = V2::new(ki_round(f64::from(header.width) * scaling_factor), ki_round(f64::from(header.height) * scaling_factor));

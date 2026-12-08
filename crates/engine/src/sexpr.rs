@@ -63,8 +63,14 @@ pub fn parse_without_comments(src: &str) -> Result<List<'_>, ParseError> {
     parse_with(src, false)
 }
 
+#[derive(Default)]
+struct Unclosed<'a> {
+    lists: Vec<(usize, usize)>,
+    items: Vec<Node<'a>>,
+}
+
 fn parse_with(src: &str, comments: bool) -> Result<List<'_>, ParseError> {
-    let (list, end) = read(src, &mut Vec::new(), comments)?;
+    let (list, end) = read(src, &mut Unclosed::default(), comments)?;
     match trailing_content(src, end, comments) {
         Some(error) => Err(error),
         None => Ok(list),
@@ -72,13 +78,17 @@ fn parse_with(src: &str, comments: bool) -> Result<List<'_>, ParseError> {
 }
 
 pub fn parse_partial(src: &str) -> Result<Partial<'_>, ParseError> {
-    let mut open = Vec::new();
+    let mut open = Unclosed::default();
     match read(src, &mut open, true) {
         Ok((root, end)) => Ok(Partial { root, unfinished: None, error: trailing_content(src, end, true) }),
         Err(error) => {
-            let mut lists = open.into_iter().map(|(start, items)| List { items, span: start..src.len() });
-            match lists.next() {
-                Some(root) => Ok(Partial { root, unfinished: lists.next(), error: Some(error) }),
+            let Unclosed { lists, mut items } = open;
+            if let Some(&(_, deeper)) = lists.get(2) {
+                items.truncate(deeper);
+            }
+            let unfinished = lists.get(1).map(|&(start, first)| List { items: items.split_off(first), span: start..src.len() });
+            match lists.first() {
+                Some(&(start, _)) => Ok(Partial { root: List { items, span: start..src.len() }, unfinished, error: Some(error) }),
                 None => Err(error),
             }
         }
@@ -90,7 +100,7 @@ fn trailing_content(src: &str, end: usize, comments: bool) -> Option<ParseError>
     (rest != src.len()).then_some(ParseError { offset: rest, kind: ParseErrorKind::TrailingContent })
 }
 
-fn read<'a>(src: &'a str, open: &mut Vec<(usize, Vec<Node<'a>>)>, comments: bool) -> Result<(List<'a>, usize), ParseError> {
+fn read<'a>(src: &'a str, open: &mut Unclosed<'a>, comments: bool) -> Result<(List<'a>, usize), ParseError> {
     let bytes = src.as_bytes();
     let mut pos = skip_blank(bytes, 0, comments);
     if bytes.get(pos) != Some(&b'(') {
@@ -103,31 +113,31 @@ fn read<'a>(src: &'a str, open: &mut Vec<(usize, Vec<Node<'a>>)>, comments: bool
         };
         match byte {
             b'(' => {
-                if open.len() == MAX_OPEN_LISTS {
+                if open.lists.len() == MAX_OPEN_LISTS {
                     return Err(ParseError { offset: pos, kind: ParseErrorKind::TooDeep });
                 }
-                open.push((pos, Vec::new()));
+                open.lists.push((pos, open.items.len()));
                 pos += 1;
             }
             b')' => {
-                let (start, items) = open.pop().ok_or(ParseError { offset: pos, kind: ParseErrorKind::UnexpectedClose })?;
+                let (start, first) = open.lists.pop().ok_or(ParseError { offset: pos, kind: ParseErrorKind::UnexpectedClose })?;
                 pos += 1;
-                let list = List { items, span: start..pos };
-                match open.last_mut() {
-                    Some((_, parent)) => parent.push(Node::List(list)),
-                    None => return Ok((list, pos)),
+                let list = List { items: open.items.drain(first..).collect(), span: start..pos };
+                if open.lists.is_empty() {
+                    return Ok((list, pos));
                 }
+                open.items.push(Node::List(list));
             }
             b'"' => {
                 let end = string_end(bytes, pos + 1).ok_or(ParseError { offset: pos, kind: ParseErrorKind::UnterminatedString })?;
                 let atom = Atom { raw: &src[pos + 1..end], quoted: true, start: pos };
-                open.last_mut().expect("the root list is open").1.push(Node::Atom(atom));
+                open.items.push(Node::Atom(atom));
                 pos = end + 1;
             }
             _ => {
                 let end = bytes[pos..].iter().position(|b| is_whitespace(*b) || *b == b'(' || *b == b')').map_or(bytes.len(), |n| pos + n);
                 let atom = Atom { raw: &src[pos..end], quoted: false, start: pos };
-                open.last_mut().expect("the root list is open").1.push(Node::Atom(atom));
+                open.items.push(Node::Atom(atom));
                 pos = end;
             }
         }
@@ -625,6 +635,17 @@ mod tests {
         assert_eq!(parse("(a \"b)").unwrap_err().kind, ParseErrorKind::UnterminatedString);
         assert_eq!(parse("(a) (b)").unwrap_err().kind, ParseErrorKind::TrailingContent);
         assert_eq!(parse("a").unwrap_err().kind, ParseErrorKind::NoRootList);
+    }
+
+    #[test]
+    fn a_cut_file_keeps_the_complete_items_of_the_root_and_of_the_list_that_was_open_in_it() {
+        let partial = parse_partial("(a (b 1) (c (d 2) (e (f 3) (g").unwrap();
+        assert_eq!(partial.error.unwrap().kind, ParseErrorKind::UnexpectedEnd);
+        assert_eq!((partial.root.items.len(), partial.root.child("b").is_some()), (2, true));
+        let unfinished = partial.unfinished.unwrap();
+        assert_eq!((unfinished.name(), unfinished.items.len(), unfinished.child("d").is_some()), ("c", 2, true));
+        let shallow = parse_partial("(a (b 1) 2").unwrap();
+        assert_eq!((shallow.root.items.len(), shallow.unfinished.is_none()), (3, true));
     }
 
     #[test]

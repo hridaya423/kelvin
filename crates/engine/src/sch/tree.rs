@@ -1,23 +1,96 @@
 // Port of KiCad 10.0.8 eeschema/sch_rtree.h (EE_RTREE insert, remove, iteration and Overlapping) and the steps of
 // eeschema/sch_io/kicad_sexpr/sch_io_kicad_sexpr_parser.cpp (ParseSchematic), eeschema/eeschema_helpers.cpp
 // (LoadSchematic), eeschema/sch_sheet_path.cpp (UpdateAllScreenReferences) and eeschema/sch_plotter.cpp that insert or
-// re-insert screen items.
+// re-insert screen items, with eeschema/schematic.cpp (ResolveERCExclusions, ResolveERCExclusionsPostUpdate),
+// eeschema/sch_marker.cpp (DeserializeFromString) and common/marker_base.cpp (GetBoundingBoxMarker).
 
 use std::borrow::{Borrow, Cow};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
+use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::geom::rtree::RTree;
+use crate::kiid::Kiid;
 use crate::sch::common::EdaText;
+use crate::sch::erc::item::ErcCode;
 use crate::sch::field::FieldId;
+use crate::sch::hierarchy::Schematic;
+use crate::sch::lib_symbol::LibItem;
 use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
 
 use crate::sch::plot::{PlotContext, SchPlotOpts};
-use crate::sch::bbox::{SCH_SYMBOL_T, item_bbox, kicad_type, load_pen_width, text_bbox};
+use crate::sch::bbox::{SCH_MARKER_T, SCH_SYMBOL_T, item_bbox, kicad_type, load_pen_width, text_bbox};
 
 const FULL_MIN: [i32; 3] = [i32::MIN; 3];
 const FULL_MAX: [i32; 3] = [i32::MAX; 3];
+const MARKER_SIZE: i32 = 13 * 1500;
+const FIRST_MARKER_INDEX: usize = usize::MAX / 2;
+
+fn owns(item: &SchItem, uuid: Kiid) -> bool {
+    item.uuid() == uuid
+        || match item {
+            SchItem::Symbol(symbol) => symbol.pins.iter().any(|pin| pin.uuid == uuid),
+            SchItem::Sheet(sheet) => sheet.pins.iter().any(|pin| pin.uuid == uuid),
+            SchItem::Table(table) => table.cells.iter().any(|cell| cell.uuid == uuid),
+            _ => false,
+        }
+}
+
+fn child_texts(item: &SchItem) -> Vec<&str> {
+    match item {
+        SchItem::Symbol(symbol) => symbol.fields.iter().map(|field| field.text.text.as_str()).collect(),
+        SchItem::Label(label) => label.fields.iter().map(|field| field.text.text.as_str()).collect(),
+        SchItem::Sheet(sheet) => {
+            let fields = sheet.fields.iter().map(|field| field.text.text.as_str());
+            fields.chain(sheet.pins.iter().map(|pin| pin.text.text.as_str())).collect()
+        }
+        SchItem::Table(table) => table.cells.iter().map(|cell| cell.text.text.as_str()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+pub fn exclusion_markers(schematic: &Schematic, exclusions: &BTreeSet<String>) -> Vec<(usize, V2)> {
+    if exclusions.is_empty() || schematic.hierarchy.is_empty() {
+        return Vec::new();
+    }
+    let screens = || schematic.hierarchy.iter().map(|sheet| sheet.screen);
+    let resolve = |uuid: &str| {
+        let uuid = Kiid::parse(uuid)?;
+        screens().find_map(|screen| schematic.screens[screen].screen.items.iter().find(|item| owns(item, uuid)).map(|item| (screen, item)))
+    };
+    let mut markers = Vec::new();
+    for serialized in exclusions {
+        let props: Vec<&str> = serialized.split('|').collect();
+        if props.len() < 5 {
+            continue;
+        }
+        let Some(code) = ErcCode::from_key(props[0]) else { continue };
+        let mut found = resolve(props[3]);
+        let generic = matches!(code, ErcCode::GenericWarning | ErcCode::GenericError | ErcCode::UnresolvedVariable);
+        if generic && !props[4].is_empty() {
+            let Some((screen, parent)) = found else { continue };
+            if !child_texts(parent).contains(&props[4]) {
+                let SchItem::Symbol(symbol) = parent else { continue };
+                let lib_symbol = schematic.screens[screen].screen.lib_symbols.get(&symbol.sch_symbol_library_name());
+                let named = |item: &LibItem| match item {
+                    LibItem::Text(text) => text.text.text == props[4],
+                    LibItem::TextBox(text_box) => text_box.text.text == props[4],
+                    _ => false,
+                };
+                if !lib_symbol.is_some_and(|lib_symbol| lib_symbol.items.iter().any(named)) {
+                    continue;
+                }
+                found = None;
+            }
+        }
+        let screen = found.map_or(schematic.hierarchy[0].screen, |(screen, _)| screen);
+        let coordinate = |text: &str| text.parse::<i64>().map_or(0, |value| value as i32);
+        let position = V2::new(coordinate(props[1]), coordinate(props[2]));
+        markers.push((screen, position));
+    }
+    markers
+}
 
 #[derive(Clone)]
 struct SymbolState {
@@ -164,7 +237,7 @@ impl ScreenTree {
     }
 
     fn fixup_embedded_data(&mut self, items: &[Cow<SchItem>], ctx: &PlotContext) {
-        let resolved: Vec<usize> = self.tree.items().into_iter().filter(|&index| as_parsed(&items[index]).is_some()).collect();
+        let resolved: Vec<usize> = self.items().into_iter().filter(|&index| as_parsed(&items[index]).is_some()).collect();
         for index in resolved {
             self.remove(index);
             match items[index].as_ref() {
@@ -175,7 +248,7 @@ impl ScreenTree {
     }
 
     fn update_all_screen_references(&mut self, items: &[impl Borrow<SchItem>], sheet: &PlotContext, current: usize) {
-        for index in self.tree.items() {
+        for index in self.items() {
             let SchItem::Symbol(symbol) = items[index].borrow() else { continue };
             let state = SymbolState { unit: sheet.symbol_unit(symbol), reference: sheet.symbol_ref(symbol, false) };
             self.symbols.insert(index, state);
@@ -221,6 +294,11 @@ impl ScreenTree {
             tree.fixup_embedded_data(&loading, ctx);
         }
         tree.update_local_lib_symbol_links(&loading, true, ctx);
+        for (n, &(screen, p)) in ctx.project.erc_markers.iter().enumerate() {
+            if screen == screen_index {
+                tree.tree.insert([SCH_MARKER_T, p.x, p.y], [SCH_MARKER_T, p.x.saturating_add(MARKER_SIZE), p.y.saturating_add(MARKER_SIZE)], FIRST_MARKER_INDEX + n);
+            }
+        }
         for sheet in 0..ctx.schematic.hierarchy.len() {
             if ctx.schematic.hierarchy[sheet].screen == screen_index {
                 tree.update_all_screen_references(&stored, &ctx.with_sheet(sheet), 0);
@@ -258,7 +336,7 @@ impl ScreenTree {
     }
 
     pub fn items(&self) -> Vec<usize> {
-        self.tree.items()
+        self.tree.items().into_iter().filter(|&index| index < FIRST_MARKER_INDEX).collect()
     }
 
     pub fn into_rtree(self) -> RTree<usize, i32, 3> {

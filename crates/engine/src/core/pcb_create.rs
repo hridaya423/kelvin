@@ -5,6 +5,7 @@ use serde_json::json;
 
 use crate::geom::V2;
 use crate::geom::shape::FlipDirection;
+use crate::kiid::Kiid;
 use crate::library::footprint::FOOTPRINT_EXTENSION;
 use crate::library::{LibraryError, LibraryKind};
 use crate::pcb::footprint::{Footprint, LibId};
@@ -18,6 +19,7 @@ use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::pcb_edit::reset_uuids;
 use super::pcb_item::{BoardItem, move_item};
+use super::pcb_place_near;
 use super::pcb_style::{apply_default_settings, style_flags};
 use super::pcb_transform::{FlipContext, flip_item, set_footprint_orientation};
 use super::CommandError;
@@ -28,13 +30,16 @@ pub(super) const PLACE_FOOTPRINT: CommandDef = CommandDef {
     title: "Place a footprint",
     description: "Places a footprint from a library of the footprint library tables, as KiCad's Place Footprint does: \
                   new ids for the footprint and everything in it, no nets, on the front side, at orientation 0, at the \
-                  given position. The footprint is named Nickname:Name; a name without a nickname takes the first \
+                  given position. With `near` in place of `at`, Kelvin first picks the free position nearest to a pad, a \
+                  part or a point on a 0.25 mm grid: no courtyard overlap, pads clear of other nets, inside the board \
+                  outline. The footprint is named Nickname:Name; a name without a nickname takes the first \
                   library, in nickname order, that holds it. The reference stays as the library has it, such as REF**, \
                   unless given. Reference, value, pad nets, orientation and side are then set as the footprint's and \
                   pads' properties panels set them, in the same undo step.",
     args: &[
         ArgDef::new("footprint", ArgKind::Text, "The library footprint, as Nickname:Name.").required(),
-        ArgDef::new("at", ArgKind::Point, "The position of the footprint's anchor, [x, y] in nanometres.").required(),
+        ArgDef::new("at", ArgKind::Point, "The position of the footprint's anchor, [x, y] in nanometres; give `at` or `near`."),
+        ArgDef::new("near", ArgKind::Json, "Instead of `at`: a pad such as \"U2.14\", a part such as \"U2\", or [x, y] in mm. The footprint goes to the nearest free spot there, on the part's side unless `side` is given; without `orientation`, a footprint that shares two nets with that part is also turned to face them."),
         ArgDef::new("reference", ArgKind::Text, "The reference designator, such as C12."),
         ArgDef::new("value", ArgKind::Text, "The value, such as 100nF."),
         ArgDef::new("nets", ArgKind::Json, "Pad nets, {\"pad number\": \"net name\"}; each net is on the board already."),
@@ -83,10 +88,58 @@ pub(super) fn coordinate(value: i64) -> Result<i32, CommandError> {
     i32::try_from(value).map_err(|_| CommandError::argument("at", format!("{value} is outside the board's coordinate range")))
 }
 
+fn footprint_of<'a>(commit: &'a Commit<'_>, id: Kiid) -> Result<&'a Footprint, CommandError> {
+    commit.design().pcb().footprints.iter().find(|footprint| footprint.uuid == id).map(|footprint| &**footprint).ok_or(CommandError::UnknownItem(id))
+}
+
+fn turn_to(commit: &mut Commit, id: Kiid, angle: f64) -> Result<(), CommandError> {
+    let flipped = footprint_of(commit, id)?.is_flipped();
+    if flipped {
+        set_item_property(commit, id, None, "Layer", &json!("F.Cu"))?;
+    }
+    set_item_property(commit, id, None, "Orientation", &json!(angle))?;
+    if flipped {
+        set_item_property(commit, id, None, "Layer", &json!("B.Cu"))?;
+    }
+    Ok(())
+}
+
+fn move_near(commit: &mut Commit, id: Kiid, target: &pcb_place_near::Target, turn: bool) -> Result<(), CommandError> {
+    let angles: &[f64] = if turn { &[0.0, 180.0, 90.0, -90.0] } else { &[] };
+    let mut best: Option<(Option<f64>, pcb_place_near::Spot)> = None;
+    let mut refused = None;
+    for angle in angles.iter().copied().map(Some).chain(angles.is_empty().then_some(None)) {
+        if let Some(angle) = angle {
+            turn_to(commit, id, angle)?;
+        }
+        match pcb_place_near::spot(commit.design(), commit.project(), id, target) {
+            Ok(found) if best.as_ref().is_none_or(|(_, best)| found.cost < best.cost) => best = Some((angle, found)),
+            Ok(_) => {}
+            Err(error) => refused = Some(error),
+        }
+    }
+    let Some((angle, found)) = best else { return Err(refused.expect("each angle gives a spot or a refusal")) };
+    if let Some(angle) = angle {
+        turn_to(commit, id, angle)?;
+    }
+    commit.modify(DocId::Board, id, |slot| slot.move_by(found.by))?;
+    let placed = footprint_of(commit, id)?;
+    let side = if placed.is_flipped() { "back" } else { "front" };
+    let output = json!({ "placed": placed.reference(), "at_mm": [f64::from(placed.pos.x) / 1e6, f64::from(placed.pos.y) / 1e6], "orientation": placed.orient.degrees(), "side": side });
+    commit.output(output);
+    Ok(())
+}
+
 fn place_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let [x, y] = args.point("at");
-    let at = V2::new(coordinate(x)?, coordinate(y)?);
     let design = commit.design();
+    let (at, near) = match (args.opt_point("at"), args.opt_json("near").filter(|near| !near.is_null())) {
+        (Some([x, y]), None) => (V2::new(coordinate(x)?, coordinate(y)?), None),
+        (None, Some(near)) => {
+            let target = pcb_place_near::target(design.pcb(), near)?;
+            (V2::ZERO, Some((target.on_back(design.pcb()), target)))
+        }
+        _ => return Err(CommandError::argument("at", "give one of `at` and `near`".to_string())),
+    };
     let footprint = load_footprint(design, &LibId::parse(args.text("footprint")))?;
     let context = FlipContext::new(design.pcb());
     let mut item = BoardItem::Footprint(footprint);
@@ -120,14 +173,20 @@ fn place_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     let BoardItem::Footprint(footprint) = &mut item else { unreachable!("the item is a footprint") };
     set_footprint_orientation(footprint, ANGLE_0, context.max_error);
     let id = footprint.uuid;
+    let nets: Vec<i32> = footprint.pads.iter().map(|pad| pad.net).collect();
     let delta = at - footprint.pos;
     move_item(&mut item, delta);
     commit.add(DocId::Board, Item::Board(item))?;
     if let Some(angle) = args.opt_number("orientation") {
         set_item_property(commit, id, None, "Orientation", &json!(angle))?;
     }
-    if args.opt_text("side") == Some("back") {
+    let back = args.opt_text("side").map_or_else(|| near.as_ref().is_some_and(|(back, _)| *back), |side| side == "back");
+    if back {
         set_item_property(commit, id, None, "Layer", &json!("B.Cu"))?;
+    }
+    if let Some((_, target)) = near {
+        let turn = args.opt_number("orientation").is_none() && target.turns(commit.design().pcb(), &nets);
+        move_near(commit, id, &target, turn)?;
     }
     Ok(())
 }

@@ -61,6 +61,14 @@ impl Default for ErcSettings {
     }
 }
 
+fn migrated_exclusion(serialized: String) -> Option<String> {
+    let props: Vec<&str> = serialized.split('|').collect();
+    if props.len() == 8 || props.len() < 5 {
+        return Some(serialized);
+    }
+    (!matches!(props[0], "pin_to_pin" | "hier_label_mismatch" | "different_unit_net")).then(|| format!("{}|||", props[..5].join("|")))
+}
+
 impl ErcSettings {
     pub fn from_project(project: Option<&ProjectFile>) -> ErcSettings {
         let mut settings = ErcSettings::default();
@@ -87,6 +95,7 @@ impl ErcSettings {
                 }
             }
         }
+        settings.exclusions = std::mem::take(&mut settings.exclusions).into_iter().filter_map(migrated_exclusion).collect();
         if let Some(Value::Array(rows)) = project.get("erc.pin_map")
             && rows.len() == 12
         {

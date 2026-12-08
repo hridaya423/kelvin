@@ -107,6 +107,25 @@ fn a_legacy_pngdata_bitmap_reads_its_hex_bytes_and_writes_them_as_base64_data() 
 }
 
 #[test]
+fn a_pngdata_bitmap_keeps_300_dpi_because_kicads_legacy_loader_never_reads_the_resolution() {
+    let mut png: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    for (kind, body) in [(b"IHDR", vec![0, 0, 0, 40, 0, 0, 0, 20, 8, 6, 0, 0, 0]), (b"pHYs", vec![0, 0, 0x0a, 0xf0, 0, 0, 0x0a, 0xf0, 1]), (b"IEND", Vec::new())] {
+        png.extend((body.len() as u32).to_be_bytes());
+        png.extend(kind);
+        png.extend(body);
+        png.extend([0; 4]);
+    }
+    let hex: String = png.iter().map(|byte| format!("{byte:02X} ")).collect();
+    let sheet = sheet_with(&format!("(bitmap (name \"logo\") (pos 5 5) (scale 1) (pngdata (data \"{hex}\")))"));
+    let ppi = |sheet: &DrawingSheet| match &sheet.items.last().unwrap().kind {
+        crate::project::drawing_sheet::DsItemKind::Bitmap(bitmap) => bitmap.header().unwrap().ppi,
+        _ => panic!("the item is a bitmap"),
+    };
+    assert_eq!(ppi(&sheet), 300);
+    assert_eq!(ppi(&DrawingSheet::parse(&sheet.write()).unwrap()), 71);
+}
+
+#[test]
 fn a_keyword_without_its_opening_parenthesis_reads_as_the_parenthesised_item_as_kicads_parser_does() {
     let bare = sheet_with("(line (name \"a\") (start 20 20) end 100 20) (linewidth 0.5))\n");
     let plain = sheet_with("(line (name \"a\") (start 20 20) (end 100 20) (linewidth 0.5))\n");

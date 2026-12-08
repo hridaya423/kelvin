@@ -122,7 +122,8 @@ fn item_orders_of(trees: &[RTree<usize, i32, 3>], loaded: &LoadedSchematic) -> V
         .iter()
         .zip(&loaded.schematic.screens)
         .map(|(tree, screen)| {
-            let order = tree.items();
+            let mut order = tree.items();
+            order.retain(|&index| index < screen.screen.items.len());
             if order.is_empty() { (0..screen.screen.items.len()).collect() } else { order }
         })
         .collect()

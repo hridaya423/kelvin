@@ -2,7 +2,6 @@
 
 use serde_json::{Value, json};
 
-use crate::drawing_sheet::PngHeader;
 use crate::project::drawing_sheet::{Color, CornerAnchor, DrawingSheet, DsItem, DsItemKind, HAlign, PageOption, VAlign, Xy, DS_MAX_REPEAT_COUNT, TB_DEFAULT_TEXTSIZE};
 
 use super::geometry::quantize;
@@ -120,7 +119,7 @@ fn corner_from_index(index: usize) -> CornerAnchor {
 
 fn image_ppi(item: &DsItem) -> i64 {
     let DsItemKind::Bitmap(bitmap) = &item.kind else { return 300 };
-    let ppi = PngHeader::read(&bitmap.image).map_or(300, |header| header.ppi);
+    let ppi = bitmap.header().map_or(300, |header| header.ppi);
     (f64::from(ppi) / bitmap.scale) as i64
 }
 
@@ -309,7 +308,7 @@ pub fn set_item_property(item: &mut DsItem, name: &str, value: &Value) -> Result
             if ppi < 1 {
                 return Err(out_of_range(name, "the resolution is at least 1".to_string()));
             }
-            let image_ppi = PngHeader::read(&bitmap.image).map_or(300, |header| header.ppi);
+            let image_ppi = bitmap.header().map_or(300, |header| header.ppi);
             bitmap.scale = f64::from(image_ppi) / ppi as f64;
         }
         _ => {

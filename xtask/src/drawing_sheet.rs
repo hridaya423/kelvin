@@ -130,7 +130,7 @@ fn bitmap_sheet() -> Option<String> {
     let png = fs::read(PathBuf::from(env::var("KELVIN_REF").ok()?).join("kicad/resources/bitmaps_png/png/about_32.png")).ok()?;
     let mut sheet = DrawingSheet::default();
     for (x, y, scale, repeat) in [(60.0, 60.0, 1.0, 1), (100.0, 60.0, 2.5, 1), (150.0, 100.0, 0.7, 3)] {
-        let mut item = DsItem::new(DsItemKind::Bitmap(DsBitmap { scale, image: png.clone() }));
+        let mut item = DsItem::new(DsItemKind::Bitmap(DsBitmap { scale, image: png.clone(), from_pngdata: false }));
         item.pos = PointCoord { pos: Xy { x, y }, anchor: CornerAnchor::LtCorner };
         item.repeat_count = repeat;
         item.increment = Xy { x: 30.0, y: 12.0 };

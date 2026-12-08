@@ -22,6 +22,8 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::pcb_item::BoardItem;
+use super::pcb_route_why::{self, Request};
+use super::pcb_route_pair::anchor_point;
 use super::CommandError;
 
 pub(super) const ROUTE: CommandDef = CommandDef {
@@ -34,10 +36,10 @@ pub(super) const ROUTE: CommandDef = CommandDef {
                   may move other tracks and vias. Without a width, the width is the start track's width, or the width \
                   of the narrowest track at the start via or pad, when the project's automatic track width is on (the \
                   default); else the track width of the net class. A route that does not reach `to` is refused with \
-                  the point where it stops and the item that blocks it.",
+                  the point where it stops in mm, the item that blocks it by name, and what to try next.",
     args: &[
-        ArgDef::new("from", ArgKind::Point, "The start point, [x, y] in nanometres.").required(),
-        ArgDef::new("to", ArgKind::Point, "The end point, [x, y] in nanometres.").required(),
+        ArgDef::new("from", ArgKind::Anchor, "The start: a pad name such as C50.1, or [x, y] in nanometres on a pad, via or track.").required(),
+        ArgDef::new("to", ArgKind::Anchor, "The end: a pad name such as U2.14, or [x, y] in nanometres on a pad, via or track.").required(),
         ArgDef::new("net", ArgKind::Text, "A net name: only an item of this net starts the route."),
         ArgDef::new(
             "layer",
@@ -211,20 +213,20 @@ impl Warm {
 
 fn route(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let board = commit.design().pcb();
-    let from = point(args, "from")?;
-    let to = point(args, "to")?;
-    let layer = copper_layer(board, args.text("layer"))?;
-    let net = net(board, args.opt_text("net"))?;
-    let width = size(args, "width")?;
+    let request = Request {
+        from: anchor_point(board, "from", args.anchor("from"))?,
+        to: anchor_point(board, "to", args.anchor("to"))?,
+        layer: copper_layer(board, args.text("layer"))?,
+        net: net(board, args.opt_text("net"))?,
+        width: size(args, "width")?,
+        mode: mode(args.text("mode")),
+        ends: [args.anchor("from").clone(), args.anchor("to").clone()],
+    };
 
     let mut tool = command_tool(commit)?;
-    tool.set_mode(mode(args.text("mode")));
-    tool.set_active_layer(layer);
-    tool.start(from, net).map_err(refusal)?;
-    if let Some(width) = width {
-        tool.change_sizes(|choice| choice.use_custom_sizes(Some(width), None, None));
+    if let Err(failure) = request.run(&mut tool) {
+        return Err(pcb_route_why::route(commit.design(), commit.project(), &mut tool, &request, failure));
     }
-    tool.route_to(to).map_err(refusal)?;
     let changes = tool.take_changes();
     finish_command(commit, tool, changes)
 }

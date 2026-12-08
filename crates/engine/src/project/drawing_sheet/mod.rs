@@ -92,6 +92,14 @@ pub struct DsPolygons {
 pub struct DsBitmap {
     pub scale: f64,
     pub image: Vec<u8>,
+    pub from_pngdata: bool,
+}
+
+impl DsBitmap {
+    pub fn header(&self) -> Option<crate::drawing_sheet::PngHeader> {
+        let header = crate::drawing_sheet::PngHeader::read(&self.image)?;
+        Some(if self.from_pngdata { crate::drawing_sheet::PngHeader { ppi: 300, ..header } } else { header })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -121,7 +121,7 @@ Without t06 the ideal total is 11,401 tokens in 47 calls against 77,868 tokens i
 
 ### For the orchestrator
 
-- 2026-12-06 round 2 start: `pc-sh` exit 75 (C 18.3 GB of 20, D 19.2 GB). C reached 21.2 GB at 20:17, then the cold build of `kelvin-engine` stopped at its own build guard (C 19.0 GB under 20). A cold build of the lane's target dir on C needs more than the margin. No build ran. Needs: C at 25 GB or more, or the ruling that pf-ax builds on D (D is under the 25 GB floor of rule 33 at 19 GB).
+- The disk stop of 2026-12-06 is over: the lane builds on drive D since the order of 2026-12-07.
 - `v02` merged (fast-forward to `5b8971ed2`). The design `neon2/ax.md` is read completely.
 
 ### Findings of the design (confirmed / refuted / changed)
@@ -150,6 +150,8 @@ Filled in per step as each is measured; nothing is marked confirmed before a rep
 #### Finding 4 (step 4): top and bottom copper pictures, `export.render3d` — **confirmed, one cost remains**
 
 - `kelvin.export.fab` now writes a top and a bottom board PNG next to the preflight picture (`Shot.bottom` in `crates/render/src/export/picture.rs`); `kelvin.export.render3d({side, file, width})` writes a studio view of one side from the board model (`crates/plugins/src/export/render3d.rs`, listed in the policy like `export.fab`: file write, board read).
+- **Changed by the checkers**: the fab pictures are now top and bottom copper pictures drawn from the bundle's own Gerbers (`-top.png`, `-bottom.png`; they were 3D views). `export.render3d` does not satisfy t12: its studio picture shares 0.10 of its colours with KiCad's render and the checker needs 0.4. t12 passes only with the shell command `kelvin pcb render`; the instructions say so.
+- **t07**: `export.fab` writes the house formats (the JLC BOM has no value or quantity column and its placement file uses part centres; the PCBWay column "Description / Value" mixes both). The task asks for a plain BOM and placement list, and passes only with `kelvin sch export bom` and `kelvin pcb export pos --format csv` from the shell; the instructions say so.
 - The time limit of 30 s per script is a real cost on a loaded machine: the replay of t07 (fab, three pictures) stopped at the limit once while four other lanes built on the PC (the files were written; the run is reported as failed). Alone, 15.5 s in the debug build. Not a design fault; a release build or the app's cached scene shortens it.
 
 #### Finding 5 (step 5): `board.repeat_sheet` — **confirmed (3 uses), one narrower than the design**
@@ -159,15 +161,17 @@ Filled in per step as each is measured; nothing is marked confirmed before a rep
 #### Finding 6 (step 6): `design.audit` — **confirmed (2 checks), not 3**
 
 - `design.audit {check}`: `rail_mismatch {net}` lists pins whose schematic net and board net differ, `missing_3d` lists footprints without a model (with the reason). It is a query (reads both documents; policy class `Both`). Two checks serve the benchmark (t05, t12). A third and fourth real job (a floating-input list, a decoupling-capacitor list) are not written: the verb stays as a family with two checks and is not claimed to serve three jobs beyond the benchmark.
-- `find` additions: `rule_area` and `keepout` now name the zone kind (alias; test `a_rule_area_or_a_keepout_is_a_zone_kind`). Not done: `sheet_path`, `models` and `courtyard` columns, and the `at` alias.
+- `find` additions: `rule_area` and `keepout` now name the zone kind (alias; test `a_rule_area_or_a_keepout_is_a_zone_kind`). Part rows also give `sheet_path`, `models` and `courtyard` on request, and `at` means `x`,`y` (commit `a9a53be14`).
 
 #### Wave 2: the surface `open`, `do`, `render`, `search` — **built; gate unchanged**
 
 - `crates/cli/src/surface.rs`. Default tool list of `kelvin mcp` and of the attached session: `open` (path; digest, with `focus` and `check`), `do`, `render`, `search`. `KELVIN_MCP_TOOLS=legacy` brings the ten tools back (tested).
-- `do` takes one of `code` (an `execute` body), `plan` (engine commands in order, run as one script with `kelvin.apply`), `plugin`, `undo`/`redo`; `preview`, `verify` (`drc`, `erc`, `both`, `none`), `save`. It runs a DRC before and after the change and returns only the rules that got worse or better, with the ids of new violations, and writes the files only when no new error appeared. Every inner call is the existing tool (`check`, `execute`, `edit`, `plugin`, `undo`, `save`) through the same table (local) or the same `forward` to the app (attached), so `propose()`, review and the refusal while unaccepted mutations exist are the app's, unchanged.
+- `do` takes one of `code` (an `execute` body), `plan` (engine commands in order, run as one script with `kelvin.apply`), `plugin`, `undo`/`redo`; `preview`, `verify` (`drc`, `erc`, `both`, `none`), `save`. It runs a DRC before and after the change and returns only the rules that got worse or better, with the ids of new violations, and writes the files only when the change added no error: two violations are the same one when they name the same set of items, so an error that replaces another of the same rule holds the save back (commit `7a5d07a82`). A check that ran before and not after also holds it back. Above 1,000 violations of one rule only the counts are compared. The logic is in `crates/ax/src/do_tool.rs` (9 tests). Every inner call is the existing tool (`check`, `execute`, `edit`, `plugin`, `undo`, `save`) through the same table (local) or the same `forward` to the app (attached), so `propose()`, review and the refusal while unaccepted mutations exist are the app's, unchanged.
 - Tests (`surface::tests`): `do` sends the inner calls the tools would receive one by one (same `code`, `save` with `{format: json}` only); the refusal of the gate comes back unchanged and no `save` follows; a new error stops the save and names rule and handle; a preview runs no check and no save; wrong arguments say what `do` takes. Replay: `do {plan: [board.stitch_vias], save: true}` is 2 calls in all (`open`, `do`), 337 tokens, with DRC before and after (12 errors → 12) and the files saved; the same job through `edit` and `save` was 3 calls, 366 tokens, without any DRC delta.
 - Sizes (`tools/list`): 2,951 B local, 2,798 B attached against 5,712 B for the ten tools. Instructions grew with the new verbs; the sum is asserted at 5,200 B or less (`the_default_surface_and_its_instructions_are_sized`).
-- First-guess aliases (`zone.fill_all` → `zone.fill`): **refuted as aliases, kept as a hint.** An alias resolved before the gate would make the gate see a name it did not classify; the nearest-name hint costs one more call and keeps `policy.rs` as the only list. Not done: `at` → x,y, `symbol.set_fields` Reference delegation, `board.add_via` net tolerance.
+- The security test on the app's real tool table is `crates/app/src/shell/attach/do_tests.rs` (5 tests): `do` and the legacy tools give the same review card and the same refusal, an export after an unaccepted change is refused, a write outside the project is refused, and an accepted change is saved only after the yes.
+- The agent bar of the app stays on the legacy ten tools (`KELVIN_MCP_TOOLS=legacy` in its three agent configurations), because its brief names them. Which surface is the default stays the owner's decision.
+- First-guess aliases (`zone.fill_all` → `zone.fill`): **refuted as aliases, kept as a hint.** An alias resolved before the gate would make the gate see a name it did not classify; the nearest-name hint costs one more call and keeps `policy.rs` as the only list. Done after the first notes: `at` → x,y; `symbol.set_fields` with a Reference now names the `field.set` call; `board.add_via` accepts the net that it would give anyway.
 
 #### Design Finding 6 (the bench checkers), read in `xtask/src/bench_ax`; no rule changed
 
@@ -181,24 +185,59 @@ Filled in per step as each is measured; nothing is marked confirmed before a rep
 
 #### Pad notation `REF.PIN` and `REF:PIN` (pf-router's request)
 
-- In commit `649c2568b` (it also holds handles, the digest and `render3d`; the notation part is `Names::dotted` in `names.rs` and its callers in `edit.rs`, `find.rs`, `mod.rs`). Tests: engine `a_pad_is_named_with_a_dot_or_a_colon_on_every_surface_that_takes_one`, MCP `a_pad_is_named_with_a_dot_or_a_colon_in_every_tool` (`summary`, `find` through `execute`, `check`, `edit`).
-- Where it is ambiguous: every parser splits at the **last** dot. `R1.A.2` is pad 2 of `R1.A`, which is right. `U1.2` where one footprint is named `U1.2` and another `U1` is read as pad 2 of `U1`. `REF:PIN` has no such case, except that anchors read the colon first.
+- In commit `a9a53be14` (it also holds handles and the digest; the notation part is `Names::dotted` in `names.rs` and its callers in `edit.rs`, `find.rs`, `mod.rs`). Tests: engine `a_pad_is_named_with_a_dot_or_a_colon_on_every_surface_that_takes_one`, MCP `a_pad_is_named_with_a_dot_or_a_colon_in_every_tool` (`summary`, `find` through `execute`, `check`, `edit`).
+- Where it is ambiguous: every parser splits at the **last** dot. `R1.A.2` is pad 2 of `R1.A`, which is right. The pad anchors of board commands read `U1.2` as pad 2 of `U1` even when a footprint is named `U1.2`; `open`, `find`, `near` and the other edits try the whole name as a footprint first. `REF:PIN` has no such case, except that anchors read the colon first.
 
-### Gates (round 2), what ran and what did not
+### Gates (round 2)
 
-- Ran green at `78110af0b`: `cargo test -p kelvin-engine -p kelvin-ax -p kelvin-plugins -p kelvin-cli -- nearest replay session surface policy`: kelvin-cli 25 passed, kelvin-engine 88 passed by that filter, 0 failed in any binary.
-- Checker verdicts (`docs/ax/bench-replay.sh`): task 2 **pass** (4 calls), task 4 **pass** (3 calls).
-- **Not verified**: task 5 (first run: the script stopped at the 5 s limit "outside engine calls" on a loaded PC; the second run waited two hours on cargo's package-cache lock and the local wait was stopped), tasks 7, 11 and 12 (never reached). Their replay tests return early without `KELVIN_BENCH_RUN`, so "ok" in a plain test run proves nothing for them.
-- **Not run**: the commit `81e6d3b41` (`rule_area`/`keepout` alias and its test) was never compiled; `cargo xtask comments` (a local grep of the added lines finds no comment); `cargo check --workspace --all-targets` (no changed struct has a user in `crates/app` or `xtask` by grep); the corpus gates.
-- A run of this lane is still alive on the PC (bash pid 86891, `bench-replay.sh 5`, log `D:/kelvin/build/tmp-v02-pf-ax/bench5.out`) and holds the lane's `pc-sh` lock until it ends.
+**Not finished: the batch on tree `31d787fa0`** (one `pc-sh` call, started 2026-12-08 00:04, logs in `D:/kelvin/build/tmp-v02-pf-ax/gate3/`; the file `steps` ends in `done` when it is over). State at 02:06:
+
+| Step | State |
+| --- | --- |
+| `cargo xtask comments` | exit 0, 0 forbidden |
+| `cargo xtask kicad-cli-check` | exit 0, 0 places |
+| `cargo test -p kelvin-app -- attach:: agentbar::tests::each_agent_runs` | compiling |
+| `cargo test --no-fail-fast -p kelvin-ax -p kelvin-cli` | not started |
+| `sh docs/ax/bench-replay.sh 3 12` | not started |
+| `cargo test -p kelvin-plugins -- --test-threads=1 a_stepped_run a_heavy_step` | not started |
+
+**The security tests of `do` are therefore not proven on this head.** They last passed at `78432e70c` (39 app attach and agent-bar tests, 5 of them `do_tests`), before `7a5d07a82` changed when `do` saves. On the Mac at `31d787fa0`: `do_tool` 9 passed, the `a_do_` replays 2 passed, the failing-plan replay 1 passed. At `f343ba40a`: the three handle tests passed.
+
+On the PC at tree `a6fa12e58` (2026-12-07), before the two later commits:
+
+| Gate | Result |
+| --- | --- |
+| `cargo xtask comments`, `cargo xtask kicad-cli-check` | both pass |
+| `cargo xtask roundtrip` | 767 byte-identical, 349 legacy, 3 failed (the 3 known ones: a royalblue54L `.kicad_mod`, `fakeboard`, `teardrop_offcenter`). The run of 10:10 had 768 identical; I do not know why one fewer, and no corpus file changed that day |
+| zones compare | 159 boards equal, 0 different (6,769 zones) |
+| replay tests | 16 passed |
+| `cargo test -p` engine, ax, plugins, cli | 3,396 passed, 2 failed (`a_heavy_step_returns_while_the_script_keeps_calling`, `a_stepped_run_blocks_nothing_and_can_be_cancelled`, both timing), 25 ignored. An earlier loaded run also failed 10 python tests and 1 model fetch; alone with one thread, python, `a_heavy_step` and the model fetch gave 14 passed, 0 failed |
+| `cargo check --workspace --all-targets` | passed (run before the order that lanes no longer run it) |
+
+### Replays: calls and bytes per task
+
+Measured on the **legacy** ten tools, except the last row. Tokens are bytes of requests and replies over four; images are not counted. No live agent ran, so these are floors of the surface, not what an agent does.
+
+| Task | Calls | Request B | Reply B | Tokens | Checker |
+| --- | ---: | ---: | ---: | ---: | --- |
+| t01 part, route | 3 | 498 | 1,611 | 527 | fail: the replay leaves out the zone fill and the silk fix |
+| t02 DRC cluster | 4 | 1,024 | 2,559 | 895 | pass |
+| t03 swap footprint | 2 | 377 | 895 | 318 | fail in that run: it did not save. The replay saves since `31d787fa0`; not re-checked, and the sizes are without the save |
+| t04 stitching | 3 | 193 | 1,267 | 365 | pass |
+| t05 rail audit | 2 | 196 | 898 | 273 | pass |
+| t06 pair | 2 | 189 | 1,124 | 328 | not checked (pf-router's) |
+| t07 fab | 2 + 1 shell | 160 | 1,584 | 436 | pass, with the shell CSVs |
+| t11 channel | 3 | 230 | 3,094 | 831 | pass |
+| t12 3D models | 3 + 1 shell | 280 | 1,771 | 512 | fail in that run: the studio picture. The check renders from the shell since `31d787fa0`; not re-checked |
+| `do {plan, save}` on t04's job, **default** tools | 2 | 210 | 1,138 | 337 | covered by `a_do_` tests |
+
+t08, t09 and t10 have no replay.
 
 ### For the orchestrator: the live benchmark run
 
-**Do not start it before** (1) tasks 5, 7, 11, 12 pass `sh docs/ax/bench-replay.sh 5 7 11 12`, and (2) the gates above ran.
+The prompt of the Kelvin arm now names the save call of the surface that it serves, and `run.json` records `mcp_tools`. Set `KELVIN_MCP_TOOLS=legacy` for a legacy pass; without it the pass measures the four default tools. Say with each number which one it was.
 
-One harness fact first: the Kelvin arm's prompt (`Arm::tools_note`, `xtask/src/bench_ax/agent.rs`) says "`open` the project first; `save` writes it". The default surface has no `save` tool; it is `do {save: true}`. I did not change the harness. Either change that sentence, or run with `KELVIN_MCP_TOOLS=legacy` to measure the ten old tools with the new verbs.
-
-Command, from this head on the PC, one task at a time (release `kelvin` built first):
+Command, from this head on the PC, one task at a time:
 
 ```
 cargo build --release -p kelvin-cli
@@ -235,26 +274,6 @@ Predictions (guesses to be tested, not measurements; tokens are the bench's tota
 
 **The target of 24 calls is not predicted.** 24 is two calls per task (`open`, one `do`), which needs every script to be right the first time. Replays reach 2 to 4 calls for the tasks that have one; no replay exists for t08, t09, t10, and t06 depends on pf-router. The target of 5,000 tokens counts tool traffic only (bytes/4): the replays measure 265 to 895 per task, so the traffic is near that range, while the bench's own total is dominated by turns and cache reads.
 
-### Not done in round 2
-
-- Wave 3: `board.reflow_silk`, `board.resolve_collisions`.
-- `find` columns `sheet_path`, `models`, `courtyard`; aliases `at`, `symbol.set_fields` Reference, `board.add_via` net.
-- Per-step commits: steps 2 to 6 and wave 2 are in `wip:` commits (`649c2568b` .. `81e6d3b41`); squash on merge.
-- No policy-equality test through the app's `propose()` itself: the `do` tests use a recording stand-in for the tool table. The attached path forwards the same tool names, but no test drives a real app.
-
-### For another lane
-
-- pf-router: merge `649c2568b` for the pad notation (see above).
-- Whoever owns `xtask/src/bench_ax`: the `save` sentence in the Kelvin prompt.
-
-### What a reviewer should attack first (round 2)
-
-1. `surface.rs::run_do`: `save` runs when no rule of severity error got a higher count. An error that replaces another of the same rule passes.
-2. `do` runs DRC before and after every change; on a large board that is seconds twice per call.
-3. `surface.rs::script_of` runs a `plan` as separate `kelvin.apply` calls in one script: check that a failure at step N leaves nothing applied, as the `execute` transaction promises. No test does.
-4. `export.render3d` and the two new fab pictures against the 30 s script limit.
-5. `handles.rs`: a 6-digit prefix on a board with many ids; the ambiguous case has no test.
-
 ### Where the calls go, and what takes each task to its floor (default surface; t06 aside)
 
 The floor is two tool calls (`open`, one `do`), plus one for a file the agent must write itself (scripts have no file system) or a picture it must look at. "Expected" is the prediction above, a guess. Nothing here was run with a model.
@@ -274,3 +293,36 @@ The floor is two tool calls (`open`, one `do`), plus one for a file the agent mu
 | t12 3D models | 4 | `open`, `do` audit and `render3d`, `Write` the list, a look at the picture | 3 | as t05 |
 
 Floors add to 31 today (2+2+2+2+3+3+5+2+2+2+3 = 28 without t06, plus 3 for t06 with a working pair command). With `reflow_silk`, `resolve_collisions`, placement by "near", `create_test_run` and the picture passed through, the sum without t06 is 24, plus 2 for t06: **26**. The target of 24 for all twelve is below the floor of this surface as long as t05 and t12 must write a file with a second tool: 24 exactly needs those two to be written by the query itself.
+
+### Later (the gain is small or the change is large; gains are estimates from the table above, not measured)
+
+| Item | Estimated gain | Size of the change |
+| --- | --- | --- |
+| A query that writes its own report file (t05, t12) | 1 call each | a new file effect for a query: policy class, gate and tests |
+| `do` passes on the pictures that a script wrote (t07) | 1 to 2 calls | pictures through the script host |
+| `plugin {action: "create_test_run"}` (t08) | up to 3 calls | one verb over three existing ones, plus its policy class |
+| Placement "near this pad" (t01) | 1 to 3 calls | a placement search in the engine |
+| `board.reflow_silk`, `board.resolve_collisions` (t01, t02, t03) | 1 to 3 calls each | two new engine commands with no KiCad file to port |
+
+### Open correctness notes (not "Later")
+
+- In a pad anchor of a board command (the `from`/`to` of a route), `U1.2` is pad 2 of `U1` even when a footprint is named `U1.2`. The other surfaces try the whole name first.
+- `do` does not flag an error that moves while the same items and the same count stay.
+- Above 1,000 violations of one rule, `do` compares counts only.
+
+### Commits of round 2
+
+`3a36824e1`, `2e3821a10`, `a9a53be14`, `2ea4fef12`, `a77d838a5`, `cedda2c9d`, `a6fa12e58`, `7a5d07a82`, `31d787fa0`, `f343ba40a`, then these notes. Not pushed, not merged.
+
+### For another lane
+
+- pf-router: merge `a9a53be14` for the pad notation (see above). Older hashes in earlier messages no longer exist.
+- Whoever owns the two script-limit tests: `a_heavy_step_returns_while_the_script_keeps_calling` and `a_stepped_run_blocks_nothing_and_can_be_cancelled` fail on a loaded PC.
+
+### What a reviewer should attack first (round 2)
+
+1. `do_tool.rs` `delta`: what counts as a new violation, since `save` depends on it.
+2. `do_tests.rs`: whether the five cases cover every way a `do` can reach a write.
+3. `do` runs DRC before and after every change; on a large board that is seconds twice per call, and no time was measured on one.
+4. `export.render3d` and the fab pictures against the 30 s script limit.
+5. `anchors.rs` and `Names::dotted`: a name with a dot in it.

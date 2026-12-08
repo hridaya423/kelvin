@@ -29,6 +29,10 @@ Order from the orchestrator: cuts 0, 1, 2, then 4 before 3 (cut 3 waits until pf
 
 Merged into `v02` as `e7bd886b6`.
 
+Live heap at rest by step, one run each, before the `v02` merge, MB: after the Shape change 329.8, silk judged layers 240.5, silk text stamp 237.8, `EdaShape` 196.0, maps, overrides, via padstacks and snap index 184.3. The silk stamp saved 2.7 MB where the report expected 26.
+
+Pictures of `pcb_snap`, `v02` against the candidate: the same on all 8 sample boards. GPU time of a steady full redraw on jetson with and without `9a6c7049e` (Rune keeps no segments in the replay cache), 3 runs of 900 frames, p50: Intel UHD 770 4.40 to 4.52 ms without, 5.33 to 5.43 with; NVIDIA RTX 4070 Ti 1.14 ms both. Under the 1 ms line of the ruling.
+
 Gates: engine tests 666 passed, 0 failed, 4 ignored; the silk marker test passes with `v02`'s provider; `drc-compare` on 12 sample boards 12 equal; `pcb-roundtrip` sample 116 identical, 1 equal to the `kicad-cli` re-save only, 0 different; comments 0. Time, best of 5: check after 45 s idle and an edit 1.10 to 0.72 s, `pcb drc` 1872 to 1642 ms, open and first check 1.19 to 1.31 s, whole-board check 1.27 to 1.38 s. The last two ran on a loaded PC and the medians disagree in direction: measure again.
 
 Two points where the code differs from the report: a silk constraint without a minimum evaluates to a minimum of 0, so the active layer set takes every silk rule that is not ignored, whatever its value; copper layer ids run to 62, so the override masks are 64 bits wide.

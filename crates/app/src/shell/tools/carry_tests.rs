@@ -156,8 +156,9 @@ fn redo_and_a_history_scrub_do_nothing_while_items_follow_the_pointer() {
     let start = depth(&s);
     duplicate_u1(&mut s);
     s.scrub_to(start);
-    s.run(Action::Redo);
     assert_eq!(footprints(&s).len(), before.len() + 1, "the copy still follows the pointer");
+    s.run(Action::Redo);
+    assert_eq!(footprints(&s).len(), before.len() + 1);
     click_at(&mut s, [820.0, 470.0]);
     assert_eq!(added(&before, &s).len(), 1);
     assert_eq!(depth(&s), start + 1);

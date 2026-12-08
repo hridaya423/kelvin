@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -14,6 +14,7 @@ const HOT_FOR: Duration = Duration::from_secs(120);
 struct Alarm {
     woken: Mutex<bool>,
     rung: Condvar,
+    scans: AtomicU64,
 }
 
 impl Alarm {
@@ -67,6 +68,7 @@ impl Watch {
                     if stopped.load(Ordering::Relaxed) {
                         break;
                     }
+                    sleeper.scans.fetch_add(1, Ordering::Relaxed);
                     let changes = registry.refresh();
                     if changes.is_empty() {
                         continue;
@@ -84,6 +86,11 @@ impl Watch {
 
     pub fn wake(&self) {
         self.alarm.ring();
+    }
+
+    #[allow(dead_code)]
+    pub fn scans(&self) -> u64 {
+        self.alarm.scans.load(Ordering::Relaxed)
     }
 }
 

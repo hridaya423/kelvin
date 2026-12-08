@@ -371,10 +371,11 @@ impl Painter<'_> {
     }
 
     fn text_lod(&self, text: &Text, fp: Option<&Footprint>, layer: i32, field: Option<FieldId>) -> f64 {
+        let unforced = self.unforced_text_lod(text, fp, layer, field);
         if field.is_some() && fp.is_some_and(|fp| self.st.display.force_show_fields_when_fp_selected && self.st.selected_footprints.contains(&fp.uuid)) {
             return LOD_SHOW;
         }
-        self.unforced_text_lod(text, fp, layer, field)
+        unforced
     }
 
     pub fn selection_changes_field(&self, text: &Text, fp: &Footprint, field: FieldId) -> bool {

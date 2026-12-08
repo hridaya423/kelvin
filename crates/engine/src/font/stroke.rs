@@ -118,7 +118,7 @@ impl StrokeFont {
                 }
                 cursor.x = new_cursor;
             } else if c == ' ' {
-                cursor.x += ki_round(glyph_size.x * space_width);
+                cursor.x = cursor.x.wrapping_add(ki_round(glyph_size.x * space_width));
             } else {
                 let mut dd = c as i64 - ' ' as i64;
                 if dd < 0 || dd >= self.entries.len() as i64 {
@@ -129,13 +129,13 @@ impl StrokeFont {
                     sink.push(Glyph::Stroke(source.transform(glyph_size, cursor, tilt, angle, mirror, origin)));
                 }
                 let extents = source.bounding_box.end();
-                cursor.x += ki_round(extents.x * glyph_size.x);
+                cursor.x = cursor.x.wrapping_add(ki_round(extents.x * glyph_size.x));
             }
             char_count += 1;
         }
         let mut bounding_box = Box2I::default();
         bounding_box.set_origin(position);
-        bounding_box.set_end(V2::new(cursor.x - ki_round(glyph_size.x * INTER_CHAR), (cursor.y as f64 - glyph_size.y) as i32));
+        bounding_box.set_end(V2::new(cursor.x.wrapping_sub(ki_round(glyph_size.x * INTER_CHAR)), (cursor.y as f64 - glyph_size.y) as i32));
         bounding_box.normalize();
         TextRun { next: V2::new(cursor.x, position.y), bounding_box }
     }

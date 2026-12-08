@@ -1,0 +1,459 @@
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use super::install::{self, MCP_SERVERS, Shape};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Os {
+    Mac,
+    Windows,
+    Linux,
+}
+
+impl Os {
+    pub fn current() -> Os {
+        if cfg!(windows) {
+            Os::Windows
+        } else if cfg!(target_os = "macos") {
+            Os::Mac
+        } else {
+            Os::Linux
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Machine {
+    pub os: Os,
+    pub home: PathBuf,
+    pub app_data: PathBuf,
+    pub claude_config: Option<PathBuf>,
+    pub codex_home: Option<PathBuf>,
+    pub programs: Vec<PathBuf>,
+    pub applications: Option<PathBuf>,
+}
+
+fn app_data_of(os: Os, home: &Path) -> PathBuf {
+    match os {
+        Os::Mac => home.join("Library/Application Support"),
+        Os::Windows => home.join("AppData/Roaming"),
+        Os::Linux => home.join(".config"),
+    }
+}
+
+impl Machine {
+    pub fn at(home: &Path) -> Machine {
+        let os = Os::current();
+        Machine { os, home: home.to_path_buf(), app_data: app_data_of(os, home), claude_config: None, codex_home: None, programs: Vec::new(), applications: None }
+    }
+
+    pub fn here() -> Option<Machine> {
+        let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+        let home = var("HOME").or_else(|| var("USERPROFILE"))?;
+        let mut machine = Machine::at(&home);
+        match machine.os {
+            Os::Windows => machine.app_data = var("APPDATA").unwrap_or(machine.app_data),
+            Os::Linux => machine.app_data = var("XDG_CONFIG_HOME").unwrap_or(machine.app_data),
+            Os::Mac => {}
+        }
+        machine.claude_config = var("CLAUDE_CONFIG_DIR");
+        machine.codex_home = var("CODEX_HOME");
+        machine.programs = search_dirs(std::env::var_os("PATH").as_deref(), Some(&home));
+        machine.applications = (machine.os == Os::Mac).then(|| PathBuf::from("/Applications"));
+        Some(machine)
+    }
+
+    pub fn shown(&self, path: &Path) -> String {
+        match path.strip_prefix(&self.home) {
+            Ok(rest) => format!("~/{}", rest.display()).replace('\\', "/"),
+            Err(_) => path.display().to_string(),
+        }
+    }
+}
+
+fn executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        path.metadata().is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        path.is_file()
+    }
+}
+
+fn names_of(program: &str) -> Vec<String> {
+    if cfg!(windows) { ["exe", "cmd", "bat"].iter().map(|ext| format!("{program}.{ext}")).collect() } else { vec![program.to_owned()] }
+}
+
+pub fn search_dirs(path: Option<&OsStr>, home: Option<&Path>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = path.map(|path| std::env::split_paths(path).collect()).unwrap_or_default();
+    if let Some(home) = home {
+        dirs.extend([".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin", ".factory/bin"].iter().map(|dir| home.join(dir)));
+    }
+    if cfg!(unix) {
+        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].iter().map(PathBuf::from));
+    }
+    dirs
+}
+
+pub fn find_program(program: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    if program.contains(std::path::MAIN_SEPARATOR) || program.contains('/') {
+        let path = PathBuf::from(program);
+        return executable(&path).then_some(path);
+    }
+    dirs.iter().flat_map(|dir| names_of(program).into_iter().map(move |name| dir.join(name))).find(|candidate| executable(candidate))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Client {
+    ClaudeCode,
+    Codex,
+    Droid,
+    Cursor,
+    ClaudeDesktop,
+    VsCode,
+    Windsurf,
+    Gemini,
+    Zed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Link {
+    Absent,
+    Connected,
+    Different(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seen {
+    pub client: Client,
+    pub found: bool,
+    pub link: Link,
+    pub writes: Vec<PathBuf>,
+}
+
+impl Client {
+    pub const ALL: [Client; 9] = [Client::ClaudeCode, Client::Codex, Client::Droid, Client::Cursor, Client::ClaudeDesktop, Client::VsCode, Client::Windsurf, Client::Gemini, Client::Zed];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Client::ClaudeCode => "claude-code",
+            Client::Codex => "codex",
+            Client::Droid => "droid",
+            Client::Cursor => "cursor",
+            Client::ClaudeDesktop => "claude-desktop",
+            Client::VsCode => "vscode",
+            Client::Windsurf => "windsurf",
+            Client::Gemini => "gemini",
+            Client::Zed => "zed",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Client::ClaudeCode => "Claude Code",
+            Client::Codex => "Codex",
+            Client::Droid => "Droid",
+            Client::Cursor => "Cursor",
+            Client::ClaudeDesktop => "Claude Desktop",
+            Client::VsCode => "VS Code",
+            Client::Windsurf => "Windsurf",
+            Client::Gemini => "Gemini CLI",
+            Client::Zed => "Zed",
+        }
+    }
+
+    pub fn named(id: &str) -> Option<Client> {
+        Client::ALL.into_iter().find(|client| client.id() == id)
+    }
+
+    fn command(self) -> Option<&'static str> {
+        match self {
+            Client::ClaudeCode => Some("claude"),
+            Client::Codex => Some("codex"),
+            Client::Droid => Some("droid"),
+            Client::Cursor => Some("cursor"),
+            Client::ClaudeDesktop => None,
+            Client::VsCode => Some("code"),
+            Client::Windsurf => Some("windsurf"),
+            Client::Gemini => Some("gemini"),
+            Client::Zed => Some("zed"),
+        }
+    }
+
+    fn application(self) -> Option<&'static str> {
+        match self {
+            Client::Cursor => Some("Cursor.app"),
+            Client::ClaudeDesktop => Some("Claude.app"),
+            Client::VsCode => Some("Visual Studio Code.app"),
+            Client::Windsurf => Some("Windsurf.app"),
+            Client::Zed => Some("Zed.app"),
+            Client::ClaudeCode | Client::Codex | Client::Droid | Client::Gemini => None,
+        }
+    }
+
+    pub fn program(self, machine: &Machine) -> Option<PathBuf> {
+        find_program(self.command()?, &machine.programs)
+    }
+
+    pub fn config(self, machine: &Machine) -> PathBuf {
+        let home = &machine.home;
+        match self {
+            Client::ClaudeCode => machine.claude_config.as_ref().unwrap_or(home).join(".claude.json"),
+            Client::Codex => machine.codex_home.clone().unwrap_or_else(|| home.join(".codex")).join("config.toml"),
+            Client::Droid => home.join(".factory/mcp.json"),
+            Client::Cursor => home.join(".cursor/mcp.json"),
+            Client::ClaudeDesktop => machine.app_data.join("Claude/claude_desktop_config.json"),
+            Client::VsCode => machine.app_data.join("Code/User/mcp.json"),
+            Client::Windsurf => home.join(".codeium/windsurf/mcp_config.json"),
+            Client::Gemini => home.join(".gemini/settings.json"),
+            Client::Zed => match machine.os {
+                Os::Windows => machine.app_data.join("Zed/settings.json"),
+                Os::Mac | Os::Linux => home.join(".config/zed/settings.json"),
+            },
+        }
+    }
+
+    pub fn skill(self, machine: &Machine) -> Option<PathBuf> {
+        let home = &machine.home;
+        Some(match self {
+            Client::ClaudeCode => match &machine.claude_config {
+                Some(folder) => folder.join("skills/kelvin/SKILL.md"),
+                None => home.join(".claude/skills/kelvin/SKILL.md"),
+            },
+            Client::Codex => home.join(".agents/skills/kelvin/SKILL.md"),
+            Client::Droid => home.join(".factory/skills/kelvin/SKILL.md"),
+            _ => return None,
+        })
+    }
+
+    fn folder(self, machine: &Machine) -> PathBuf {
+        match self {
+            Client::ClaudeCode => machine.claude_config.clone().unwrap_or_else(|| machine.home.join(".claude")),
+            _ => self.config(machine).parent().map(Path::to_path_buf).unwrap_or_default(),
+        }
+    }
+
+    pub(super) fn shape(self) -> Shape {
+        match self {
+            Client::VsCode => Shape { servers: "servers", stdio_type: true, comments: true },
+            Client::Zed => Shape { servers: "context_servers", stdio_type: false, comments: true },
+            _ => MCP_SERVERS,
+        }
+    }
+
+    pub fn found(self, machine: &Machine) -> bool {
+        self.program(machine).is_some()
+            || self.folder(machine).is_dir()
+            || self.application().zip(machine.applications.as_ref()).is_some_and(|(name, applications)| applications.join(name).exists())
+    }
+
+    pub fn entry_link(self, machine: &Machine, exe: &str) -> Link {
+        let Ok(text) = std::fs::read_to_string(self.config(machine)) else { return Link::Absent };
+        let entry = match self {
+            Client::Codex => codex_entry(&text),
+            _ => {
+                let shape = self.shape();
+                install::parsed(&text, shape).ok().and_then(|config| {
+                    let entry = config.get(shape.servers)?.get("kelvin")?;
+                    let command = entry.get("command").and_then(Value::as_str).unwrap_or_default().to_owned();
+                    let args = entry.get("args").and_then(Value::as_array).map(|args| args.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+                    Some((command, args))
+                })
+            }
+        };
+        match entry {
+            None => Link::Absent,
+            Some((command, args)) if command == exe && args == ["mcp"] => Link::Connected,
+            Some((command, args)) => Link::Different(std::iter::once(command).chain(args).collect::<Vec<_>>().join(" ")),
+        }
+    }
+
+    pub fn see(self, machine: &Machine, exe: &str, skill: &str) -> Seen {
+        let entry = self.entry_link(machine, exe);
+        let theirs = self.skill(machine).filter(|path| std::fs::read_to_string(path).is_ok_and(|held| held != skill));
+        let link = match (entry, theirs) {
+            (Link::Absent, Some(path)) => Link::Different(format!("your own {}", machine.shown(&path))),
+            (entry, _) => entry,
+        };
+        let mut writes = vec![self.config(machine)];
+        writes.extend(self.skill(machine));
+        Seen { client: self, found: self.found(machine), link, writes }
+    }
+}
+
+fn codex_entry(text: &str) -> Option<(String, Vec<String>)> {
+    let mut lines = text.lines().map(str::trim);
+    lines.find(|line| matches!(*line, "[mcp_servers.kelvin]" | "[mcp_servers.\"kelvin\"]"))?;
+    let (mut command, mut args) = (String::new(), Vec::new());
+    for line in lines.take_while(|line| !line.starts_with('[')) {
+        let Some((key, value)) = line.split_once('=') else { continue };
+        let value = value.trim();
+        match key.trim() {
+            "command" => command = value.trim_matches('\'').trim_matches('"').replace("\\\\", "\\"),
+            "args" => args = value.trim_start_matches('[').trim_end_matches(']').split(',').map(|arg| arg.trim().trim_matches(|c| c == '"' || c == '\'').to_owned()).filter(|arg| !arg.is_empty()).collect(),
+            _ => {}
+        }
+    }
+    Some((command, args))
+}
+
+pub fn names() -> String {
+    let ids: Vec<&str> = Client::ALL.into_iter().map(Client::id).collect();
+    let (last, rest) = ids.split_last().expect("there are clients");
+    format!("{} or {last}", rest.join(", "))
+}
+
+pub fn survey(machine: &Machine, exe: &str, skill: &str) -> Vec<Seen> {
+    Client::ALL.into_iter().map(|client| client.see(machine, exe, skill)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::ax::install::{connect, install_in};
+
+    const EXE: &str = "/Applications/Kelvin.app/Contents/MacOS/kelvin";
+
+    fn home(name: &str) -> Machine {
+        let dir = std::env::temp_dir().join(format!("kelvin-clients-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Machine::at(&dir)
+    }
+
+    fn put(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn read(path: &Path) -> String {
+        std::fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn an_empty_home_has_no_agent_and_a_config_folder_or_a_program_finds_one() {
+        let mut machine = home("detect");
+        assert!(survey(&machine, EXE, "skill").iter().all(|seen| !seen.found && seen.link == Link::Absent));
+        for client in Client::ALL {
+            std::fs::create_dir_all(client.folder(&machine)).unwrap();
+            assert!(client.found(&machine), "{}: its config folder", client.id());
+        }
+        let bin = machine.home.join("bin");
+        machine = home("detect-program");
+        let name = if cfg!(windows) { "codex.cmd" } else { "codex" };
+        put(&bin.join(name), "");
+        #[cfg(unix)]
+        std::fs::set_permissions(bin.join(name), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        machine.programs = vec![bin];
+        let found: Vec<Client> = survey(&machine, EXE, "skill").into_iter().filter(|seen| seen.found).map(|seen| seen.client).collect();
+        assert_eq!(found, [Client::Codex]);
+    }
+
+    fn file_client(client: Client, servers: &str, stdio_type: bool) {
+        let machine = home(client.id());
+        let config = client.config(&machine);
+        let mut entry = json!({ "command": EXE, "args": ["mcp"] });
+        if stdio_type {
+            entry["type"] = json!("stdio");
+        }
+        connect(&machine, client, EXE, "skill", false).unwrap();
+        let written: Value = serde_json::from_str(&read(&config)).unwrap();
+        assert_eq!(written, json!({ (servers): { "kelvin": entry } }), "a new file");
+        assert_eq!(client.entry_link(&machine, EXE), Link::Connected);
+
+        let before = format!("{{\n  \"theme\": \"dark\",\n  \"{servers}\": {{\n    \"other\": {{ \"command\": \"x\" }}\n  }}\n}}\n");
+        put(&config, &before);
+        assert_eq!(client.entry_link(&machine, EXE), Link::Absent);
+        connect(&machine, client, EXE, "skill", false).unwrap();
+        let written: Value = serde_json::from_str(&read(&config)).unwrap();
+        assert_eq!(written[servers]["other"], json!({ "command": "x" }), "another server stays");
+        assert_eq!(written[servers]["kelvin"], entry);
+        assert_eq!(written["theme"], "dark");
+        assert_eq!(read(&config.with_extension("json.bak")), before);
+
+        let theirs = format!("{{ \"{servers}\": {{ \"kelvin\": {{ \"command\": \"/theirs\", \"args\": [\"serve\"] }} }} }}");
+        put(&config, &theirs);
+        assert_eq!(client.entry_link(&machine, EXE), Link::Different("/theirs serve".to_owned()));
+        let refused = connect(&machine, client, EXE, "skill", false).unwrap_err();
+        assert!(refused.cause.contains("nothing was installed"), "{}", refused.cause);
+        assert_eq!(read(&config), theirs, "a different entry is never replaced without asking");
+        connect(&machine, client, EXE, "skill", true).unwrap();
+        assert_eq!(client.entry_link(&machine, EXE), Link::Connected);
+        assert_eq!(read(&config.with_extension("json.bak2")), theirs);
+    }
+
+    #[test]
+    fn claude_desktop_gets_its_config_file() {
+        file_client(Client::ClaudeDesktop, "mcpServers", false);
+    }
+
+    #[test]
+    fn vs_code_gets_a_stdio_server_in_its_user_mcp_file() {
+        file_client(Client::VsCode, "servers", true);
+    }
+
+    #[test]
+    fn windsurf_gets_its_config_file() {
+        file_client(Client::Windsurf, "mcpServers", false);
+    }
+
+    #[test]
+    fn gemini_gets_its_settings_file() {
+        file_client(Client::Gemini, "mcpServers", false);
+    }
+
+    #[test]
+    fn zed_gets_a_context_server() {
+        file_client(Client::Zed, "context_servers", false);
+    }
+
+    #[test]
+    fn zed_settings_keep_their_comments_and_trailing_commas() {
+        let machine = home("zed-comments");
+        let config = Client::Zed.config(&machine);
+        let before = "// Zed settings\n{\n  /* the { look } */\n  \"theme\": \"One\", // mine\n  \"context_servers\": {\n    \"other\": { \"command\": \"x\", },\n  },\n}\n";
+        put(&config, before);
+        connect(&machine, Client::Zed, EXE, "skill", false).unwrap();
+        let after = read(&config);
+        for kept in ["// Zed settings", "/* the { look } */", "// mine", "\"other\": { \"command\": \"x\", },"] {
+            assert!(after.contains(kept), "{kept} in {after}");
+        }
+        assert_eq!(Client::Zed.entry_link(&machine, EXE), Link::Connected, "{after}");
+        assert_eq!(read(&config.with_extension("json.bak")), before);
+        put(&config, "{\n  // nothing yet\n}\n");
+        connect(&machine, Client::Zed, EXE, "skill", false).unwrap();
+        assert!(read(&config).contains("// nothing yet"));
+        assert_eq!(Client::Zed.entry_link(&machine, EXE), Link::Connected);
+    }
+
+    #[test]
+    fn claude_code_without_its_program_gets_the_user_scope_file_and_the_skill() {
+        let machine = home("claude-file");
+        put(&Client::ClaudeCode.config(&machine), "{ \"numStartups\": 4 }");
+        install_in(&machine, "claude-code", EXE, "generated", false).unwrap();
+        let written: Value = serde_json::from_str(&read(&Client::ClaudeCode.config(&machine))).unwrap();
+        assert_eq!(written["mcpServers"]["kelvin"], json!({ "command": EXE, "args": ["mcp"] }));
+        assert_eq!(written["numStartups"], 4);
+        assert_eq!(read(&machine.home.join(".claude/skills/kelvin/SKILL.md")), "generated");
+        assert_eq!(Client::ClaudeCode.see(&machine, EXE, "generated").link, Link::Connected);
+    }
+
+    #[test]
+    fn codex_reads_its_toml_entry_and_a_skill_of_your_own_counts_as_different() {
+        let machine = home("codex-toml");
+        let config = Client::Codex.config(&machine);
+        put(&config, &format!("model = \"x\"\n\n[mcp_servers.kelvin]\ncommand = \"{EXE}\"\nargs = [\"mcp\"]\n\n[mcp_servers.other]\ncommand = \"y\"\n"));
+        assert_eq!(Client::Codex.entry_link(&machine, EXE), Link::Connected);
+        assert!(matches!(Client::Codex.entry_link(&machine, "/elsewhere"), Link::Different(_)));
+        put(&config, "model = \"x\"\n");
+        put(&Client::Codex.skill(&machine).unwrap(), "my own notes");
+        assert!(matches!(Client::Codex.see(&machine, EXE, "generated").link, Link::Different(_)));
+    }
+}

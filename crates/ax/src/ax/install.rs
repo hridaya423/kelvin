@@ -4,18 +4,64 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::ax::{AxError, Fault};
 use serde_json::{Value, json};
 
-pub fn install(client: &str, exe: &str, skill: &str, force: bool) -> Result<Vec<String>, AxError> {
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).ok_or_else(|| AxError::new(Fault::Refused, None, "HOME is not set", "set HOME and run again"))?;
-    install_in(&home, client, exe, skill, force)
+use super::clients::{self, Client, Link, Machine};
+
+#[derive(Clone, Copy)]
+pub(super) struct Shape {
+    pub servers: &'static str,
+    pub stdio_type: bool,
+    pub comments: bool,
 }
 
-fn install_in(home: &Path, client: &str, exe: &str, skill: &str, force: bool) -> Result<Vec<String>, AxError> {
-    match client {
-        "claude-code" => with_skill(&home.join(".claude/skills/kelvin/SKILL.md"), skill, force, || register(&["claude", "mcp", "add", "--scope", "user", "kelvin", "--", exe, "mcp"])),
-        "codex" => with_skill(&home.join(".agents/skills/kelvin/SKILL.md"), skill, force, || register(&["codex", "mcp", "add", "kelvin", "--", exe, "mcp"])),
-        "droid" => with_skill(&home.join(".factory/skills/kelvin/SKILL.md"), skill, force, || mcp_json(&home.join(".factory/mcp.json"), exe)),
-        "cursor" => Ok(vec![mcp_json(&home.join(".cursor/mcp.json"), exe)?]),
-        other => Err(AxError::argument("--install", format!("no client is named {other}"), "pass claude-code, codex, droid or cursor")),
+pub(super) const MCP_SERVERS: Shape = Shape { servers: "mcpServers", stdio_type: false, comments: false };
+
+pub fn install(client: &str, exe: &str, skill: &str, force: bool) -> Result<Vec<String>, AxError> {
+    let machine = Machine::here().ok_or_else(|| AxError::new(Fault::Refused, None, "HOME is not set", "set HOME and run again"))?;
+    install_in(&machine, client, exe, skill, force)
+}
+
+pub(super) fn install_in(machine: &Machine, client: &str, exe: &str, skill: &str, force: bool) -> Result<Vec<String>, AxError> {
+    let Some(client) = Client::named(client) else {
+        return Err(AxError::argument("--install", format!("no client is named {client}"), format!("pass {}", clients::names())));
+    };
+    connect(machine, client, exe, skill, force)
+}
+
+pub fn connect(machine: &Machine, client: Client, exe: &str, skill: &str, replace: bool) -> Result<Vec<String>, AxError> {
+    let config = client.config(machine);
+    let link = client.entry_link(machine, exe);
+    if let Link::Different(command) = &link
+        && !replace
+    {
+        return Err(AxError::new(
+            Fault::Refused,
+            Some(&config.to_string_lossy()),
+            format!("a different kelvin server is already there ({command}); nothing was installed"),
+            "keep it, or run again with --force to replace it (the old file is kept beside it as a .bak file)",
+        ));
+    }
+    let register_server = || match client {
+        Client::ClaudeCode | Client::Codex => match (client.program(machine), &link) {
+            (_, Link::Connected) => Ok(format!("kept {}, already current", config.display())),
+            (Some(_), Link::Different(_)) if client == Client::ClaudeCode => mcp_file(&config, exe, client.shape()),
+            (Some(program), _) => {
+                if matches!(link, Link::Different(_)) {
+                    let text = std::fs::read_to_string(&config).map_err(|error| io_error(&config, &error, "nothing was installed"))?;
+                    backed_up(&config, &text)?;
+                }
+                let program = program.to_string_lossy().into_owned();
+                let line: &[&str] = if client == Client::ClaudeCode { &["mcp", "add", "--scope", "user", "kelvin", "--", exe, "mcp"] } else { &["mcp", "add", "kelvin", "--", exe, "mcp"] };
+                let command: Vec<&str> = std::iter::once(program.as_str()).chain(line.iter().copied()).collect();
+                register(&command, &machine.programs)
+            }
+            (None, _) if client == Client::ClaudeCode => mcp_file(&config, exe, client.shape()),
+            (None, _) => Err(AxError::new(Fault::Refused, Some("codex"), "could not find the codex program; nothing was installed", format!("install Codex, or run `codex mcp add kelvin -- {exe} mcp` where it is"))),
+        },
+        _ => mcp_file(&config, exe, client.shape()),
+    };
+    match client.skill(machine) {
+        Some(path) => with_skill(&path, skill, replace, register_server),
+        None => Ok(vec![register_server()?]),
     }
 }
 
@@ -131,9 +177,13 @@ fn io_error(path: &Path, error: &std::io::Error, outcome: &str) -> AxError {
     AxError::new(Fault::Refused, Some(&path.to_string_lossy()), format!("{error}; {outcome}"), "check that the folder can be written, then run again")
 }
 
-fn register(command: &[&str]) -> Result<String, AxError> {
+fn register(command: &[&str], programs: &[PathBuf]) -> Result<String, AxError> {
     let line = command.join(" ");
-    match std::process::Command::new(command[0]).args(&command[1..]).output() {
+    let mut run = std::process::Command::new(command[0]);
+    if let Ok(path) = std::env::join_paths(Path::new(command[0]).parent().map(Path::to_path_buf).into_iter().filter(|dir| !dir.as_os_str().is_empty()).chain(programs.iter().cloned())) {
+        run.env("PATH", path);
+    }
+    match run.args(&command[1..]).output() {
         Ok(output) if output.status.success() => Ok(format!("ran {line}")),
         Ok(output) => {
             let told = String::from_utf8_lossy(if output.stderr.is_empty() { &output.stdout } else { &output.stderr }).trim().to_owned();
@@ -143,39 +193,102 @@ fn register(command: &[&str]) -> Result<String, AxError> {
     }
 }
 
+#[cfg(test)]
 fn mcp_json(path: &Path, exe: &str) -> Result<String, AxError> {
-    let failed = |cause: String| AxError::new(Fault::Refused, Some(&path.to_string_lossy()), format!("{cause}; nothing was written"), "fix or move the file, then run again");
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::create_dir_all(path.parent().expect("a config path has a folder")).map_err(|error| failed(error.to_string()))?;
-            replace(path, &format!("{{\n  \"mcpServers\": {{\n    \"kelvin\": {}\n  }}\n}}\n", entry_text(exe, "    ")))?;
-            return Ok(format!("wrote {}", path.display()));
+    mcp_file(path, exe, MCP_SERVERS)
+}
+
+fn wanted_fields(exe: &str, shape: Shape) -> Vec<(&'static str, Value)> {
+    let mut fields = Vec::new();
+    if shape.stdio_type {
+        fields.push(("type", json!("stdio")));
+    }
+    fields.push(("command", json!(exe)));
+    fields.push(("args", json!(["mcp"])));
+    fields
+}
+
+pub(super) fn parsed(text: &str, shape: Shape) -> Result<Value, serde_json::Error> {
+    if shape.comments { serde_json::from_str(&without_comments(text)) } else { serde_json::from_str(text) }
+}
+
+fn without_comments(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let (mut at, mut in_string) = (0, false);
+    while at < bytes.len() {
+        let byte = bytes[at];
+        if in_string {
+            out.push(byte);
+            if byte == b'\\' && at + 1 < bytes.len() {
+                out.push(bytes[at + 1]);
+                at += 1;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+        } else if let Some(end) = comment_end(bytes, at) {
+            out.push(b' ');
+            at = end;
+            continue;
+        } else {
+            if matches!(byte, b'}' | b']')
+                && let Some(last) = out.iter().rposition(|byte| !byte.is_ascii_whitespace())
+                && out[last] == b','
+            {
+                out[last] = b' ';
+            }
+            in_string = byte == b'"';
+            out.push(byte);
         }
+        at += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn comment_end(bytes: &[u8], at: usize) -> Option<usize> {
+    match bytes.get(at..at + 2)? {
+        b"//" => Some(bytes[at..].iter().position(|byte| *byte == b'\n').map_or(bytes.len(), |end| at + end)),
+        b"/*" => Some(bytes[at + 2..].windows(2).position(|pair| pair == b"*/").map_or(bytes.len(), |end| at + 2 + end + 2)),
+        _ => None,
+    }
+}
+
+pub(super) fn mcp_file(path: &Path, exe: &str, shape: Shape) -> Result<String, AxError> {
+    let failed = |cause: String| AxError::new(Fault::Refused, Some(&path.to_string_lossy()), format!("{cause}; nothing was written"), "fix or move the file, then run again");
+    let held = match std::fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(failed(error.to_string())),
     };
-    let config: Value = serde_json::from_str(&text).map_err(|error| failed(format!("the file is not JSON: {error}")))?;
+    let Some(text) = held.as_deref().filter(|text| !text.trim().is_empty()) else {
+        std::fs::create_dir_all(path.parent().expect("a config path has a folder")).map_err(|error| failed(error.to_string()))?;
+        replace(path, &format!("{{\n  {}: {{\n    \"kelvin\": {}\n  }}\n}}\n", json!(shape.servers), entry_text(exe, "    ", shape)))?;
+        return Ok(format!("wrote {}", path.display()));
+    };
+    let config = parsed(text, shape).map_err(|error| failed(format!("the file is not JSON: {error}")))?;
     let mut wanted = config.clone();
-    let servers = wanted.as_object_mut().ok_or_else(|| failed("the file is not a JSON object".to_owned()))?.entry("mcpServers").or_insert_with(|| json!({}));
-    let servers = servers.as_object_mut().ok_or_else(|| failed("mcpServers is not an object".to_owned()))?;
+    let servers = wanted.as_object_mut().ok_or_else(|| failed("the file is not a JSON object".to_owned()))?.entry(shape.servers).or_insert_with(|| json!({}));
+    let servers = servers.as_object_mut().ok_or_else(|| failed(format!("{} is not an object", shape.servers)))?;
     let kelvin = servers.entry("kelvin").or_insert_with(|| json!({}));
-    let kelvin = kelvin.as_object_mut().ok_or_else(|| failed("mcpServers.kelvin is not an object".to_owned()))?;
-    kelvin.insert("command".to_owned(), json!(exe));
-    kelvin.insert("args".to_owned(), json!(["mcp"]));
+    let kelvin = kelvin.as_object_mut().ok_or_else(|| failed(format!("{}.kelvin is not an object", shape.servers)))?;
+    for (key, value) in wanted_fields(exe, shape) {
+        kelvin.insert(key.to_owned(), value);
+    }
     if wanted == config {
         return Ok(format!("kept {}, already current", path.display()));
     }
-    let patched = merged(&text, exe).ok_or_else(|| failed("the file could not be read as one JSON object".to_owned()))?;
-    if serde_json::from_str::<Value>(&patched).ok().as_ref() != Some(&wanted) {
+    let patched = merged(text, exe, shape).ok_or_else(|| failed("the file could not be read as one JSON object".to_owned()))?;
+    if parsed(&patched, shape).ok().as_ref() != Some(&wanted) {
         return Err(failed("the merge would not give the expected configuration".to_owned()));
     }
-    let backup = backed_up(path, &text)?;
+    let backup = backed_up(path, text)?;
     replace(path, &patched)?;
     Ok(format!("updated {}, the old one is {}", path.display(), backup.display()))
 }
 
-fn entry_text(exe: &str, indent: &str) -> String {
-    format!("{{\n{indent}  \"command\": {},\n{indent}  \"args\": [\"mcp\"]\n{indent}}}", json!(exe))
+fn entry_text(exe: &str, indent: &str, shape: Shape) -> String {
+    let fields: Vec<String> = wanted_fields(exe, shape).iter().map(|(key, value)| format!("{indent}  {}: {value}", json!(key))).collect();
+    format!("{{\n{}\n{indent}}}", fields.join(",\n"))
 }
 
 struct Member {
@@ -189,19 +302,19 @@ struct Object {
     members: Vec<Member>,
 }
 
-fn merged(text: &str, exe: &str) -> Option<String> {
-    let root = object_at(text, skip_space(text, 0))?;
-    let Some(servers) = root.members.iter().find(|member| member.key == "mcpServers") else {
-        return Some(insert(text, &root, "mcpServers", |indent| format!("{{\n{indent}  \"kelvin\": {}\n{indent}}}", entry_text(exe, &format!("{indent}  ")))));
+fn merged(text: &str, exe: &str, shape: Shape) -> Option<String> {
+    let root = object_at(text, skip_space(text, 0, shape), shape)?;
+    let Some(servers) = root.members.iter().find(|member| member.key == shape.servers) else {
+        return Some(insert(text, &root, shape.servers, |indent| format!("{{\n{indent}  \"kelvin\": {}\n{indent}}}", entry_text(exe, &format!("{indent}  "), shape))));
     };
-    let servers = object_at(text, servers.value.start)?;
+    let servers = object_at(text, servers.value.start, shape)?;
     let Some(kelvin) = servers.members.iter().find(|member| member.key == "kelvin") else {
-        return Some(insert(text, &servers, "kelvin", |indent| entry_text(exe, indent)));
+        return Some(insert(text, &servers, "kelvin", |indent| entry_text(exe, indent, shape)));
     };
-    let kelvin = object_at(text, kelvin.value.start)?;
+    let kelvin = object_at(text, kelvin.value.start, shape)?;
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     let mut missing: Vec<(&str, Value)> = Vec::new();
-    for (key, value) in [("command", json!(exe)), ("args", json!(["mcp"]))] {
+    for (key, value) in wanted_fields(exe, shape) {
         match kelvin.members.iter().find(|member| member.key == key) {
             Some(member) => edits.push((member.value.clone(), value.to_string())),
             None => missing.push((key, value)),
@@ -210,8 +323,10 @@ fn merged(text: &str, exe: &str) -> Option<String> {
     let mut out = text.to_owned();
     if !missing.is_empty() {
         let added: Vec<String> = missing.iter().map(|(key, value)| format!("{}: {value}", json!(key))).collect();
-        let separator = if kelvin.members.is_empty() { "" } else { ", " };
-        edits.push((kelvin.close..kelvin.close, format!("{separator}{}", added.join(", "))));
+        match kelvin.members.last() {
+            Some(last) => edits.push((last.value.end..last.value.end, format!(", {}", added.join(", ")))),
+            None => edits.push((kelvin.close..kelvin.close, added.join(", "))),
+        }
     }
     edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
     for (range, value) in edits {
@@ -228,7 +343,8 @@ fn insert(text: &str, object: &Object, key: &str, value: impl Fn(&str) -> String
     let mut out = text.to_owned();
     match object.members.last() {
         Some(last) => out.insert_str(last.value.end, &format!(",\n{indent}{body}")),
-        None => out.replace_range(object.open + 1..object.close, &format!("\n{indent}{body}\n{closing_indent}")),
+        None if text[object.open + 1..object.close].trim().is_empty() => out.replace_range(object.open + 1..object.close, &format!("\n{indent}{body}\n{closing_indent}")),
+        None => out.insert_str(object.close, &format!("{indent}{body}\n{closing_indent}")),
     }
     out
 }
@@ -238,44 +354,54 @@ fn line_indent(text: &str, at: usize) -> String {
     text[line_start..].chars().take_while(|c| c.is_whitespace()).collect()
 }
 
-fn skip_space(text: &str, mut at: usize) -> usize {
+fn skip_space(text: &str, mut at: usize, shape: Shape) -> usize {
     let bytes = text.as_bytes();
-    while at < bytes.len() && bytes[at].is_ascii_whitespace() {
-        at += 1;
+    loop {
+        while at < bytes.len() && bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        match comment_end(bytes, at).filter(|_| shape.comments) {
+            Some(end) => at = end,
+            None => return at,
+        }
     }
-    at
 }
 
-fn object_at(text: &str, open: usize) -> Option<Object> {
+fn object_at(text: &str, open: usize, shape: Shape) -> Option<Object> {
     let bytes = text.as_bytes();
     if bytes.get(open) != Some(&b'{') {
         return None;
     }
     let mut members = Vec::new();
-    let mut at = skip_space(text, open + 1);
+    let mut at = skip_space(text, open + 1, shape);
     if bytes.get(at) == Some(&b'}') {
         return Some(Object { open, close: at, members });
     }
     loop {
-        let key_end = value_end(text, at)?;
+        let key_end = value_end(text, at, shape)?;
         let key: String = serde_json::from_str(&text[at..key_end]).ok()?;
-        at = skip_space(text, key_end);
+        at = skip_space(text, key_end, shape);
         if bytes.get(at) != Some(&b':') {
             return None;
         }
-        let start = skip_space(text, at + 1);
-        let end = value_end(text, start)?;
+        let start = skip_space(text, at + 1, shape);
+        let end = value_end(text, start, shape)?;
         members.push(Member { key, value: start..end });
-        at = skip_space(text, end);
+        at = skip_space(text, end, shape);
         match bytes.get(at) {
-            Some(b',') => at = skip_space(text, at + 1),
+            Some(b',') => {
+                at = skip_space(text, at + 1, shape);
+                if shape.comments && bytes.get(at) == Some(&b'}') {
+                    return Some(Object { open, close: at, members });
+                }
+            }
             Some(b'}') => return Some(Object { open, close: at, members }),
             _ => return None,
         }
     }
 }
 
-fn value_end(text: &str, start: usize) -> Option<usize> {
+fn value_end(text: &str, start: usize, shape: Shape) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut depth = 0usize;
     let mut at = start;
@@ -293,6 +419,12 @@ fn value_end(text: &str, start: usize) -> Option<usize> {
                 }
                 _ => {}
             }
+        } else if let Some(end) = comment_end(bytes, at).filter(|_| shape.comments) {
+            if depth == 0 {
+                return Some(at);
+            }
+            at = end;
+            continue;
         } else {
             match byte {
                 b'"' => in_string = true,
@@ -358,10 +490,10 @@ mod tests {
         let path = dir.join("kelvin/SKILL.md");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "my own notes").unwrap();
-        let refused = with_skill(&path, "generated", false, || register(&["kelvin-no-such-client"])).unwrap_err();
+        let refused = with_skill(&path, "generated", false, || register(&["kelvin-no-such-client"], &[])).unwrap_err();
         assert!(refused.cause.contains("nothing was installed"), "{}", refused.cause);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "my own notes");
-        let unregistered = with_skill(&path, "generated", true, || register(&["kelvin-no-such-client"])).unwrap_err();
+        let unregistered = with_skill(&path, "generated", true, || register(&["kelvin-no-such-client"], &[])).unwrap_err();
         assert!(unregistered.cause.contains("could not run kelvin-no-such-client") && unregistered.cause.contains("nothing was installed"), "{}", unregistered.cause);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "my own notes");
         assert!(!path.with_extension("md.bak").exists());
@@ -421,7 +553,8 @@ mod tests {
     fn droid_gets_its_config_file_and_its_skill_and_a_path_with_spaces_stays_one_command() {
         let home = scratch("droid");
         let exe = "C:\\Program Files\\Kelvin\\kelvin.exe";
-        let done = install_in(&home, "droid", exe, "generated", false).unwrap();
+        let machine = Machine::at(&home);
+        let done = install_in(&machine, "droid", exe, "generated", false).unwrap();
         let (config, skill) = (home.join(".factory/mcp.json"), home.join(".factory/skills/kelvin/SKILL.md"));
         assert_eq!(done, [format!("wrote {}", config.display()), format!("wrote {}", skill.display())]);
         let written: Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
@@ -429,16 +562,16 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&skill).unwrap(), "generated");
         std::fs::write(&skill, "my own notes").unwrap();
         std::fs::remove_file(&config).unwrap();
-        let refused = install_in(&home, "droid", exe, "generated", false).unwrap_err();
+        let refused = install_in(&machine, "droid", exe, "generated", false).unwrap_err();
         assert!(refused.cause.contains("nothing was installed") && !config.exists(), "{}", refused.cause);
-        let unknown = install_in(&home, "droids", exe, "generated", false).unwrap_err();
-        assert_eq!(unknown.hint, "pass claude-code, codex, droid or cursor");
+        let unknown = install_in(&machine, "droids", exe, "generated", false).unwrap_err();
+        assert_eq!(unknown.hint, "pass claude-code, codex, droid, cursor, claude-desktop, vscode, windsurf, gemini or zed");
         std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
     fn a_client_that_refuses_reports_its_own_words() {
-        let failed = register(&["sh", "-c", "echo 'MCP server kelvin already exists' >&2; exit 1"]).unwrap_err();
+        let failed = register(&["sh", "-c", "echo 'MCP server kelvin already exists' >&2; exit 1"], &[PathBuf::from("/bin"), PathBuf::from("/usr/bin")]).unwrap_err();
         assert!(failed.cause.contains("MCP server kelvin already exists") && failed.cause.contains("nothing was installed"), "{}", failed.cause);
     }
 }

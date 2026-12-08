@@ -67,6 +67,7 @@ pub struct Stitched {
     pub diameter: i32,
     pub drill: i32,
     pub offset: i32,
+    pub refused: Vec<Kiid>,
 }
 
 pub fn zone_for(board: &Board, net: Option<&str>, zone: Option<Kiid>) -> Result<(i32, Kiid), FabError> {
@@ -117,11 +118,11 @@ fn default_size(design: &BoardDesignSettings, class: (i32, i32), predefined: &[(
     predefined.iter().copied().find(|&size| meets_minimums(design, size)).unwrap_or_else(|| within_board_minimums(design, class))
 }
 
-fn refill(board: &mut Board, setting: &Setting) {
+fn refill(board: &mut Board, setting: &Setting) -> Vec<Kiid> {
     if setting.teardrops {
-        crate::pcb::zone_fill::fill_board_zones(board, setting.path);
+        crate::pcb::zone_fill::fill_board_zones(board, setting.path).refused
     } else {
-        crate::pcb::zone_fill::fill_board_zones_without_teardrops(board, setting.path);
+        crate::pcb::zone_fill::fill_board_zones_without_teardrops(board, setting.path).refused
     }
 }
 
@@ -316,7 +317,7 @@ pub fn stitch(board: &Board, setting: &Setting, request: &Request) -> Result<Sti
     let sized = Shaped::of(board, setting, request)?;
     let (diameter, drill, offset) = (sized.diameter, sized.drill, sized.offset);
     let mut original = board.clone();
-    refill(&mut original, setting);
+    let refused = refill(&mut original, setting);
     let (places, _) = sized.places(&original, request);
     let mut vias: Vec<Via> = places.iter().filter(|(_, fits)| *fits).map(|&(place, _)| through_via(place, request.net, diameter, drill)).collect();
     let mut counts = Counts { candidates: places.len(), no_room: places.len() - vias.len(), ..Counts::default() };
@@ -329,7 +330,7 @@ pub fn stitch(board: &Board, setting: &Setting, request: &Request) -> Result<Sti
     counts.violations_before = before.len();
     counts.violations_after = before.len();
     let filled = settle(&mut vias, &before, diameter + BLAME_MARGIN, &mut counts, first, examine);
-    Ok(Stitched { vias, filled, counts, diameter, drill, offset })
+    Ok(Stitched { vias, filled, counts, diameter, drill, offset, refused })
 }
 
 #[cfg(test)]

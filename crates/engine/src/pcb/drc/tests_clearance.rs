@@ -804,3 +804,9 @@ fn a_memoised_clearance_tells_apart_pads_of_front_and_back_footprints() {
         assert_eq!(clearances(true), plain, "{first} then {second}");
     }
 }
+
+#[test]
+fn a_zone_fill_far_from_a_nearly_straight_edge_arc_collides_as_kicad_does() {
+    let mut drc = DrcBoard::from_board(crate::pcb::parse_board(include_str!("../../../tests/data/weird/wide_edge_arc.kicad_pcb")).unwrap());
+    assert_eq!(only(&mut drc, DrcCode::EdgeClearance).len(), 1);
+}

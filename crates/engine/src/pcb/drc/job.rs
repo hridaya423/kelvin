@@ -177,7 +177,7 @@ impl DrcBoard {
         let full = absolute(path);
         let ((project, settings), ()) = rayon::join(
             || {
-                let project = fs::read_to_string(full.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+                let project = fs::read_to_string(full.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::load(&text).ok());
                 let settings = BoardSettings::load(project.as_ref(), &board, &full);
                 (project, settings)
             },
@@ -216,8 +216,9 @@ impl DrcBoard {
         DrcBoard::with_connectivity(path, board, project, settings, connectivity)
     }
 
-    fn with_connectivity(path: &Path, board: Board, project: Option<ProjectFile>, settings: BoardSettings, connectivity: ConnectivityData) -> DrcBoard {
+    fn with_connectivity(path: &Path, mut board: Board, project: Option<ProjectFile>, settings: BoardSettings, connectivity: ConnectivityData) -> DrcBoard {
         let BoardSettings { design, net_settings, visible_layers, footprint_libraries } = settings;
+        design.write_margins_to(&mut board);
         let profiles = project.as_ref().map(read_tuning_profiles).unwrap_or_default();
         let mut length_calculation = LengthDelayCalculation::new(length_board(&board, &design));
         length_calculation.synchronize_tuning_profile_properties(&profiles);
@@ -319,7 +320,7 @@ fn read_schematic_from_file(file: &Path) -> Result<LoadedSchematic, LoadError> {
     let sch_file = std::path::absolute(file).map_err(|error| LoadError::Io { file: file.to_path_buf(), error })?;
     let pro = sch_file.with_extension("kicad_pro");
     let project_text = fs::read_to_string(&pro).ok();
-    let project = project_text.as_deref().and_then(|text| ProjectFile::parse(text).ok());
+    let project = project_text.as_deref().and_then(|text| ProjectFile::load(text).ok());
     let project_dir = sch_file.parent().map(Path::to_path_buf).unwrap_or_default();
     let stem = |path: &Path| path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let project_name = if project.is_some() { stem(&pro) } else { String::new() };

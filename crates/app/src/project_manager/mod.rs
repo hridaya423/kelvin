@@ -9,7 +9,7 @@ mod jobset_tests;
 #[cfg(test)]
 mod lock_tests;
 mod new;
-mod plate;
+pub(crate) mod plate;
 mod template_list;
 #[cfg(test)]
 mod template_list_tests;
@@ -17,7 +17,7 @@ pub(crate) mod repository;
 pub mod tree_ops;
 mod view;
 pub mod welcome;
-mod wordmark;
+pub(crate) mod wordmark;
 
 use std::path::{Path, PathBuf};
 

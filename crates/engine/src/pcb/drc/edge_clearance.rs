@@ -48,6 +48,7 @@ pub const ALL_BASIC_ITEMS: [i32; 14] = [
 const CLEARANCE_FORMAT: &str = "(%s clearance %s; actual %s)";
 
 const REACH_MARGIN: i32 = 10_000;
+const HALF_INT_MAX: i64 = i32::MAX as i64 / 2;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SilkDisposition {
@@ -79,13 +80,16 @@ fn collide_item(item_shape: ShapeRef, edge: ShapeRef, clearance: i32, actual: Op
 
 fn collide_fill_triangles(fill: &ShapePolySet, edge: ShapeRef, clearance: i32, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
     let mut reach = edge.bbox(0);
+    let mut extent = reach;
+    extent.merge(&ShapeRef::PolySet(fill).bbox(0));
+    let may_wrap = i64::from(extent.right()) - i64::from(extent.left()) > HALF_INT_MAX || i64::from(extent.bottom()) - i64::from(extent.top()) > HALF_INT_MAX;
     reach.inflate_by(clearance.max(0) + REACH_MARGIN);
     let wants_nearest = actual.is_some() || location.is_some();
     let mut best_actual = i32::MAX;
     let mut best_location = V2::ZERO;
     for index in 0..fill.triangulated_poly_count() as i32 {
         for tri in fill.triangulated_polygon(index).tri_refs() {
-            if !reach.intersects(&tri.bbox(0)) {
+            if !may_wrap && !reach.intersects(&tri.bbox(0)) {
                 continue;
             }
             let tri = ShapeRef::Tri(tri);

@@ -46,6 +46,7 @@ mod package_window_tests;
 mod interactive_bench;
 mod simulator;
 mod start_wizard;
+mod support;
 mod intro;
 mod theme;
 mod vcs;

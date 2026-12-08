@@ -285,9 +285,9 @@ pub(crate) fn shape_bounds(shape: &Shape) -> (V2, V2) {
         }
         Shape::Arc { center, radius, width, .. } => add(*center, radius.saturating_add(width / 2)),
         Shape::HairlineArc { center, radius, .. } | Shape::Circle { center, radius } => add(*center, *radius),
-        Shape::Ring { center, radius, width } => add(*center, radius + width / 2),
+        Shape::Ring { center, radius, width } => add(*center, radius.saturating_add(width / 2)),
         Shape::Rect { center, size, .. } | Shape::RoundRect { center, size, .. } | Shape::Oval { center, size, .. } | Shape::ChamferRect { center, size, .. } => {
-            add(*center, size.x.max(size.y) / 2 + 1)
+            add(*center, (size.x.max(size.y) / 2).saturating_add(1))
         }
         Shape::Polygon { outline, .. } => outline.iter().for_each(|&p| add(p, 0)),
         Shape::Polyline { points, width } => points.iter().for_each(|&p| add(p, width / 2)),

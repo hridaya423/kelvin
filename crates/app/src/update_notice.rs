@@ -22,15 +22,23 @@ fn read(dir: &Path) -> Value {
     std::fs::read_to_string(dir.join(FILE)).ok().and_then(|text| serde_json::from_str(&text).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}))
 }
 
-fn remember(dir: &Path, key: &str, value: Value) {
+pub fn section(dir: &Path, name: &str) -> serde_json::Map<String, Value> {
+    read(dir).get(name).and_then(Value::as_object).cloned().unwrap_or_default()
+}
+
+pub fn remember_in(dir: &Path, name: &str, key: &str, value: Value) {
     let mut settings = read(dir);
-    let mut update = settings.get("update").and_then(Value::as_object).cloned().unwrap_or_default();
-    update.insert(key.to_owned(), value);
-    settings["update"] = Value::Object(update);
+    let mut held = settings.get(name).and_then(Value::as_object).cloned().unwrap_or_default();
+    held.insert(key.to_owned(), value);
+    settings[name] = Value::Object(held);
     let text = serde_json::to_string_pretty(&settings).expect("a JSON value serializes");
     if let Err(error) = std::fs::create_dir_all(dir).and_then(|()| kelvin_engine::atomic_file::write(&dir.join(FILE), text.as_bytes())) {
-        eprintln!("kelvin: the update check could not be saved to {FILE}: {error}");
+        eprintln!("kelvin: the {name} setting could not be saved to {FILE}: {error}");
     }
+}
+
+fn remember(dir: &Path, key: &str, value: Value) {
+    remember_in(dir, "update", key, value);
 }
 
 fn remembered(settings: &Value) -> Option<Release> {
@@ -40,6 +48,10 @@ fn remembered(settings: &Value) -> Option<Release> {
 
 pub fn answer(dir: &Path) -> Option<bool> {
     read(dir).pointer("/update/enabled").and_then(Value::as_bool)
+}
+
+pub fn allowed(dir: &Path) -> bool {
+    answer(dir) != Some(false)
 }
 
 pub fn set_answer(dir: &Path, allowed: bool) {
@@ -56,7 +68,7 @@ pub fn start(updates: &mut Updates, waker: Waker) {
 }
 
 fn check(updates: &mut Updates, dir: &Path, now: u64, waker: Waker, ask: impl FnOnce() -> Result<Release, String> + Send + 'static) {
-    if answer(dir) != Some(true) {
+    if !allowed(dir) {
         return;
     }
     let settings = read(dir);
@@ -165,8 +177,8 @@ mod tests {
     }
 
     #[test]
-    fn no_request_goes_out_before_the_question_of_the_first_run_is_answered_with_yes() {
-        let dir = std::env::temp_dir().join(format!("kelvin-update-consent-{}", std::process::id()));
+    fn a_fresh_settings_folder_checks_and_only_an_explicit_no_stops_it() {
+        let dir = std::env::temp_dir().join(format!("kelvin-update-default-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let asked = Arc::new(AtomicUsize::new(0));
@@ -183,20 +195,12 @@ mod tests {
             settle(&mut updates);
             asked.load(Ordering::SeqCst)
         };
-        assert_eq!(requests(&dir), 0, "nothing is asked of the network on a first start");
-        assert!(!dir.join(FILE).exists(), "and nothing is recorded as checked");
-
-        let mut s = State::blank();
-        let wizard = crate::start_wizard::StartWizard::new(dir.clone(), kelvin_engine::project::env_vars::Environment::new(), vec![], crate::theme::kit(&s.theme.c)).unwrap();
-        s.open_start_wizard(wizard);
-        assert_eq!(requests(&dir), 0, "not while the wizard is open");
-        for _ in 0..3 {
-            s.start_wizard_next();
-        }
-        s.start_wizard_finish();
-        assert_eq!(requests(&dir), 1, "yes was answered");
-        let kicad: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("kicad.json")).unwrap()).unwrap();
-        assert_eq!(kicad.pointer("/system/check_for_kicad_updates"), Some(&Value::Bool(true)), "the switch of KiCad keeps its default");
+        assert_eq!(answer(&dir), None);
+        assert_eq!(requests(&dir), 1, "no answer means yes");
+        set_answer(&dir, false);
+        assert_eq!(requests(&dir), 1, "the switch is off");
+        set_answer(&dir, true);
+        assert_eq!(requests(&dir), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

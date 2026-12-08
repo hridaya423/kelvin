@@ -76,9 +76,8 @@ pub fn get_board_in(cache: Option<&BoardCache>, path: &str, reporter: &mut Repor
     let file = Path::new(path);
     crate::jobs::project_files::load_project(path);
     let loaded = parse_cached(cache, file, || {
-        fs::read(file)
+        crate::richio::read_utf8_text(file)
             .map_err(|_| format!("Unable to open {path} for reading."))
-            .and_then(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
             .and_then(|text| crate::pcb::parse_board(&text).map(|board| (board, true)).map_err(|error| error.to_string()))
     });
     match loaded {
@@ -96,8 +95,10 @@ pub fn get_board_in(cache: Option<&BoardCache>, path: &str, reporter: &mut Repor
 }
 
 fn load_project_design_settings(board: &mut Board, board_path: &Path) {
-    let project = fs::read_to_string(board_path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
-    board.design.max_error = BoardDesignSettings::load(project.as_ref(), board).max_error;
+    let project = fs::read_to_string(board_path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::load(&text).ok());
+    let settings = BoardDesignSettings::load(project.as_ref(), board);
+    board.design.max_error = settings.max_error;
+    settings.write_margins_to(board);
 }
 
 pub(crate) fn absolute(path: &Path) -> PathBuf {
@@ -244,7 +245,7 @@ fn ipc2581_bom_rev(job: &ExportPcbIpc2581, board_file: &BoardFile) -> String {
     if !job.bom_rev.is_empty() {
         return job.bom_rev.clone();
     }
-    let project = fs::read_to_string(board_file.path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+    let project = fs::read_to_string(board_file.path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::load(&text).ok());
     let setting = |key: &str| {
         project.as_ref().and_then(|p| p.get(&format!("board.ipc2581.{key}"))).and_then(|v| v.as_str()).unwrap_or_default().to_string()
     };

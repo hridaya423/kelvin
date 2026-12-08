@@ -80,10 +80,10 @@ impl Track {
             ymin = self.start.y.min(self.end.y);
             xmin = self.start.x.min(self.end.x);
         }
-        ymax += radius;
-        xmax += radius;
-        ymin -= radius;
-        xmin -= radius;
+        ymax = ymax.wrapping_add(radius);
+        xmax = xmax.wrapping_add(radius);
+        ymin = ymin.wrapping_sub(radius);
+        xmin = xmin.wrapping_sub(radius);
         box2i_safe(V2::new(xmin, ymin), V2L::new(xmax as i64 - xmin as i64 + 1, ymax as i64 - ymin as i64 + 1))
     }
 
@@ -211,8 +211,8 @@ impl Via {
     pub fn bounding_box(&self) -> Box2I {
         let widest = self.padstack.unique_layers().into_iter().map(|l| self.width(l)).fold(0, i32::max);
         let radius = (widest + 1) / 2;
-        let (xmin, ymin) = (self.pos.x - radius, self.pos.y - radius);
-        let (xmax, ymax) = (self.pos.x + radius, self.pos.y + radius);
+        let (xmin, ymin) = (self.pos.x.wrapping_sub(radius), self.pos.y.wrapping_sub(radius));
+        let (xmax, ymax) = (self.pos.x.wrapping_add(radius), self.pos.y.wrapping_add(radius));
         box2i_safe(V2::new(xmin, ymin), V2L::new(xmax as i64 - xmin as i64 + 1, ymax as i64 - ymin as i64 + 1))
     }
 

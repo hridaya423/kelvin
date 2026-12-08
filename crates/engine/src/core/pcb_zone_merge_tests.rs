@@ -54,7 +54,7 @@ fn refilled_zones_are_kept_when_ids_repeat_in_the_board_or_in_the_teardrops_and_
         let (dir, mut engine) = copy_of(relative);
         let before = filled_parts(engine.design().pcb());
         let mut input = DrcInput::new(&engine).unwrap();
-        let filled = input.refill_zones(&ProgressReporter::new(0)).unwrap();
+        let filled = input.refill_zones(&ProgressReporter::new(0)).unwrap().0;
         let of = engine.stamp();
         assert!(engine.hand_over_filled_board(filled.clone(), &of));
 
@@ -82,7 +82,7 @@ fn the_merge_of_a_background_fill_marks_no_zone_for_a_refill() {
     engine.apply_batch(&[call("zone.unfill", json!({}))]).unwrap();
     let input = engine.zone_fill_input().unwrap();
     let of = input.stamp().clone();
-    let filled = input.run(&ProgressReporter::new(0)).unwrap();
+    let filled = input.run(&ProgressReporter::new(0)).unwrap().0;
     assert!(engine.hand_over_filled_board(filled, &of));
     engine.apply_batch(&[call("zone.merge_filled", json!({}))]).unwrap();
     assert!(engine.dirty_zones().is_empty(), "the zones were just filled: {:?}", engine.dirty_zones());

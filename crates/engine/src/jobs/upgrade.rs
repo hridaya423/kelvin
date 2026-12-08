@@ -148,7 +148,7 @@ fn fp_upgrade(job: &FpUpgrade, reporter: &mut Reporter) -> i32 {
 fn load_footprints(library: &Path) -> Option<Vec<(String, crate::pcb::footprint::Footprint)>> {
     let mut footprints = Vec::new();
     for file in footprint_files(library)? {
-        let text = String::from_utf8(fs::read(&file).ok()?).ok()?;
+        let text = crate::richio::read_utf8_text(&file).ok()?;
         let mut footprint = crate::pcb::parse_footprint(&text).ok()?;
         let name = stem(&file);
         footprint.fpid = LibId { library: String::new(), item: name };
@@ -248,6 +248,35 @@ mod tests {
         assert_eq!(outcome.code, ERR_INVALID_INPUT_FILE, "KiCad 10.0.8 dereferences a null board here and the process crashes");
         assert!(outcome.reporter.messages.iter().any(|(severity, message)| *severity == Severity::Error && message.starts_with("Failed to load board")), "{:?}", outcome.reporter.messages);
         assert_eq!(fs::read_to_string(&broken).unwrap(), "(kicad_pcb (version 20241229) (general", "the file is not touched");
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_board_byte_that_is_not_utf8_is_read_as_latin1_and_saved_as_utf8() {
+        let folder = std::env::temp_dir().join(format!("kelvin-upgrade-latin1-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let board = folder.join("latin1.kicad_pcb");
+        fs::write(&board, b"(kicad_pcb (version 20241229) (generator \"pcbnew\") (gr_text \"h\xe9llo \xc3\xa9\" (at 1 1) (layer \"F.SilkS\")))").unwrap();
+        let job = Job::PcbUpgrade(PcbUpgrade { filename: board.to_string_lossy().into_owned(), force: true, ..PcbUpgrade::default() });
+        assert_eq!(run(&job).expect("the upgrade job has a handler").code, OK);
+        let saved = fs::read_to_string(&board).unwrap();
+        assert!(saved.contains("(gr_text \"h\u{e9}llo \u{e9}\""), "{saved}");
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn upgrading_a_board_takes_the_mask_margins_of_an_old_project_into_the_board() {
+        let folder = std::env::temp_dir().join(format!("kelvin-upgrade-margins-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let board = folder.join("old.kicad_pcb");
+        fs::write(&board, "(kicad_pcb (version 20210126) (generator pcbnew))").unwrap();
+        fs::write(folder.join("old.kicad_pro"), r#"{"board":{"design_settings":{"meta":{"version":1},"rules":{"solder_mask_clearance":0.0508}}}}"#).unwrap();
+        let job = Job::PcbUpgrade(PcbUpgrade { filename: board.to_string_lossy().into_owned(), force: true, ..PcbUpgrade::default() });
+        assert_eq!(run(&job).expect("the upgrade job has a handler").code, OK);
+        let saved = fs::read_to_string(&board).unwrap();
+        assert!(saved.contains("(pad_to_mask_clearance 0.0508)"), "{saved}");
         let _ = fs::remove_dir_all(&folder);
     }
 

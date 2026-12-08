@@ -172,6 +172,13 @@ impl BoardDesignSettings {
         bds
     }
 
+    pub fn write_margins_to(&self, board: &mut Board) {
+        board.design.solder_mask_expansion = self.solder_mask_expansion;
+        board.design.solder_mask_min_width = self.solder_mask_min_width;
+        board.design.solder_paste_margin = self.solder_paste_margin;
+        board.design.solder_paste_margin_ratio = self.solder_paste_margin_ratio;
+    }
+
     fn migrate_schema_1_to_2(&mut self, json: &Map<String, Value>) {
         let rule = |key: &str| json.get("rules").and_then(|rules| rules.get(key)).and_then(Value::as_f64);
         if let Some(value) = rule("solder_mask_clearance") {

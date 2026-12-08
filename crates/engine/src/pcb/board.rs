@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::kiid::Kiid;
 
 use super::board_pieces::is_piece_item;
-use super::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
+use super::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles, drawing_text, fonts_to_embed};
 use super::footprint::Footprint;
 use super::shared::Shared;
 use super::generator::Generator;
@@ -779,7 +779,8 @@ impl Out<'_> {
         self.format_generators(&board.generators, &items);
         let mut files_to_write: BTreeMap<&str, &EmbeddedFile> = BTreeMap::new();
         let board_files = board.embedded_files.values().filter(|file| board.embedded_fonts || file.file_type != EmbeddedFileType::Font);
-        for file in board_files.chain(footprints.iter().flat_map(|fp| fp.embedded_files.values())) {
+        let fonts = if board.embedded_fonts { fonts_to_embed(&board.embedded_files, board.drawings.iter().filter_map(drawing_text)) } else { EmbeddedFiles::new() };
+        for file in board_files.chain(fonts.values()).chain(footprints.iter().flat_map(|fp| fp.embedded_files.values())) {
             files_to_write.entry(&file.name).or_insert(file);
         }
         self.print(&format!("(embedded_fonts {})", super::out::yes_no(board.embedded_fonts)));

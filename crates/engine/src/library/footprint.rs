@@ -242,7 +242,7 @@ fn pad_info(pad: &Pad) -> PadInfo {
 }
 
 pub(crate) fn read_footprint(nickname: &str, name: &str, path: &Path) -> Result<Footprint, String> {
-    let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let text = crate::richio::read_utf8_text(path).map_err(|error| error.to_string())?;
     let mut footprint = parse_footprint(&text).map_err(|error| error.to_string())?;
     footprint.fpid = LibId { library: nickname.to_string(), item: name.to_string() };
     Ok(footprint)

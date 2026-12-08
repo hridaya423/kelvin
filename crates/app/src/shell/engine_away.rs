@@ -110,7 +110,7 @@ pub(super) struct SheetJob {
 
 struct First {
     send: Sender<Scene>,
-    selected: HashSet<Kiid>,
+    selected: Arc<HashSet<Kiid>>,
     brightened: Vec<Kiid>,
 }
 

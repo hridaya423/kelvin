@@ -537,3 +537,25 @@ CM5 added 1 or 2 DRC clearance violations (first seen on the h2 bench, tree 2091
 - **The result card follows undo** (`4dee3749b`): the card holds the undo depth of its run and closes with its neck marks when the history goes below it. App route tests on the PC: 73 passed.
 - **Speed cut (2)** (`ce40fdb66`): the post-run check keeps the base board's unconnected counts per zone set, so the search for the offending route fills the base board once, not at every step.
 - Engine route tests on the Mac: 256 passed, 0 failed, 2 ignored.
+
+## Third critic (`~/kelvin-build/critic/pf-router-4.md`, MERGE AFTER FIXES) and v02 merge
+
+Its tests are in `core/route_run_tests.rs` and `shell/route_autoroute_tests.rs` under plain names.
+
+| Finding | What changed |
+| --- | --- |
+| I1 from-to race | v02's `is_on_from_to_path` (answer from the paths just found), with `nets_taken_as_routed` kept |
+| I2 vias below the board minimum | The autorouter sets `keep_vias_at_board_minimum`: a layer switch takes max(board minimum, net class), as `ImportSizes` does in `pns_kicad_iface.cpp`. KiCad's `handleLayerSwitch` (`router_tool.cpp:1326`) takes the class value alone; hand routing keeps that. The post-run check now counts implicit size rules on new items; a via size violation turns the connection's vias off and names the rule |
+| I3 card in the next project | `forget` closes the card |
+| I4 merge | v02 merged; its changes to `core/mod.rs` carried into `engine_apply.rs`, `engine_open.rs`, `engine_route.rs`; lookups moved to `engine_lookups.rs` (`mod.rs` under 1,000 lines) |
+| M1 via moved onto a pad | A laid path with a via on a place that takes none is dropped and the world rebuilt |
+| M2 stale neck | The shove pass drops the neck with the failure |
+| M3 neck after undo | The neck is kept and hidden while its connection is complete |
+| M4 pinch layer at a via waypoint | Later, below |
+| walk: autoroute on the frame | The Autoroute button already routes on a worker (`6e7a7e727`, not in v02 at the walk). The plan is now read on the worker too. Frame test: `the_press_of_autoroute_and_the_frames_beside_the_route_stay_under_a_frame_of_work` |
+
+Later:
+
+- **M4.** No case built. With one clearance for all items and a via wider than the track, the via probe is shorter than either track probe at the same point, so the report names the via and no layer. A wrong layer needs a track wider than the via, or a rule that gives tracks on the far layer more clearance than vias.
+- c-router3 under M2: a net that broke no rule is refused with another net's length rule when it had shoved that net, and is not tried again without it (`shove` only).
+- M5: the specification reader and the tuner are wired in since `0cddfe834` and need a critic.

@@ -225,7 +225,7 @@ What remains exact and copy-free is a rectangle anchored at the top left (today'
 
 ## 522 MB, step (b): the anchored trim (`t3/p014-trim`, measured at `e7d403cc9`)
 
-Slices whose layers all end above and left of one smaller size go to a third array. One trimmed size is used, only where it saves at least two full slices. Six-image gate against `v02` `3270d3098`: 0 differing pixels in 12 of 12.
+Slices whose layers all end above and left of one smaller size go to a third array. One trimmed size is used, only where it saves at least two full slices. Six-image gate against `v02` `3270d3098`: 0 differing pixels in 12 of 12. Lockstep tests at `a74bdcacf` (test-only commit on top): pass on the UHD 770 and the RTX 4070 Ti; both require the two sides to come to rest and to agree there. In the 200 ms split case the trimmed side rests after 14 still frames on the RTX and 7 on the UHD 770, the whole-slice side after 1.
 
 Coverage MB on the PC, jetson and pic_programmer, 2880x1744, identical on both adapters:
 

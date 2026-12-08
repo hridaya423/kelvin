@@ -54,3 +54,10 @@ fn a_project_from_before_netclass_patterns_keeps_its_net_classes_in_the_netlist(
     let class: Vec<&str> = netlist.lines().map(str::trim).filter(|line| line.starts_with("(class ")).collect();
     assert_eq!(class, ["(class \"Power,Default\")"]);
 }
+
+#[test]
+fn a_schematic_without_a_project_file_names_its_root_sheet_file_relative_to_its_folder() {
+    let netlist = export_file(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/no_project/alone.kicad_sch"), SchNetlistFormat::KicadSexpr, &[]).unwrap();
+    let values: Vec<&str> = netlist.lines().map(str::trim).filter(|line| line.contains("alone.kicad_sch") && line.starts_with("(value")).collect();
+    assert_eq!(values, ["(value \"alone.kicad_sch\")"]);
+}

@@ -131,10 +131,10 @@ pub fn transform_oval_to_polygon(
     let mut bbox = ShapePolySet::new();
     bbox.new_outline();
     let halfwidth = width / 2;
-    bbox.append_xy(-radius - 2, halfwidth, -1, -1, false);
-    bbox.append_xy(-radius - 2, -halfwidth, -1, -1, false);
-    bbox.append_xy(radius + seg_len + 2, -halfwidth, -1, -1, false);
-    bbox.append_xy(radius + seg_len + 2, halfwidth, -1, -1, false);
+    bbox.append_xy((-radius).wrapping_sub(2), halfwidth, -1, -1, false);
+    bbox.append_xy((-radius).wrapping_sub(2), -halfwidth, -1, -1, false);
+    bbox.append_xy(radius.wrapping_add(seg_len).wrapping_add(2), -halfwidth, -1, -1, false);
+    bbox.append_xy(radius.wrapping_add(seg_len).wrapping_add(2), halfwidth, -1, -1, false);
     polyshape.boolean_intersection(&bbox);
     polyshape.rotate(-delta_angle, V2::ZERO);
     polyshape.move_by(startp);

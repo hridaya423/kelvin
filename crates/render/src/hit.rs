@@ -70,7 +70,7 @@ pub(crate) fn prim_bounds(prim: &GpuPrim) -> (V2, V2) {
         KIND_SEGMENT => grow(prim.p0, prim.p1, prim.i0 / 2),
         KIND_DISC => grow(prim.p0, prim.p0, prim.i0),
         KIND_CROSS => grow(prim.p0, prim.p0, 0),
-        KIND_ARC => grow(prim.p2, prim.p2, prim.i1 + prim.i0 / 2),
+        KIND_ARC => grow(prim.p2, prim.p2, prim.i1.saturating_add(prim.i0 / 2)),
         KIND_RECT => {
             let (cos, sin) = prim.rotation();
             let (cos, sin) = (f64::from(cos).abs(), f64::from(sin).abs());

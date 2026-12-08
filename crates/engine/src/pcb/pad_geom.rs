@@ -360,8 +360,8 @@ impl Pad {
                         && ((c(0).y == c(1).y && c(1).x == c(2).x && c(2).y == c(3).y && c(3).x == c(0).x)
                             || (c(0).x == c(1).x && c(1).y == c(2).y && c(2).x == c(3).x && c(3).y == c(0).y));
                     if is_rect {
-                        let width = (c(2).x - c(0).x).abs();
-                        let height = (c(2).y - c(0).y).abs();
+                        let width = c(2).x.wrapping_sub(c(0).x).wrapping_abs();
+                        let height = c(2).y.wrapping_sub(c(0).y).wrapping_abs();
                         let pos = V2::new(c(2).x.min(c(0).x), c(2).y.min(c(0).y));
                         compound.add_shape(GeomShape::Rect(ShapeRect::from_pos_size(pos, width, height)));
                     } else {

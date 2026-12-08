@@ -217,7 +217,7 @@ impl BrdItemsPlotter<'_> {
                         }
                         self.out.p().filled_circle(eda.start, diameter, md);
                     } else {
-                        self.out.p().thick_circle(eda.start, eda.radius() * 2, thickness, md);
+                        self.out.p().thick_circle(eda.start, eda.radius().wrapping_mul(2), thickness, md);
                     }
                 }
                 ShapeType::Arc => {
@@ -266,7 +266,7 @@ impl BrdItemsPlotter<'_> {
                         let pts = eda.rect_corners();
                         self.out.p().thick_rect(pts[0], pts[2], thickness, md);
                     } else {
-                        let mut bbox = Box2I::from_size(eda.start, V2::new(eda.end.x - eda.start.x, eda.end.y - eda.start.y));
+                        let mut bbox = Box2I::from_size(eda.start, eda.end - eda.start);
                         bbox.normalize();
                         if margin < 0 {
                             bbox.inflate_by(margin);

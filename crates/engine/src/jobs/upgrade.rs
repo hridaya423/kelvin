@@ -265,6 +265,21 @@ mod tests {
         let _ = fs::remove_dir_all(&folder);
     }
 
+    #[test]
+    fn upgrading_a_board_takes_the_mask_margins_of_an_old_project_into_the_board() {
+        let folder = std::env::temp_dir().join(format!("kelvin-upgrade-margins-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let board = folder.join("old.kicad_pcb");
+        fs::write(&board, "(kicad_pcb (version 20210126) (generator pcbnew))").unwrap();
+        fs::write(folder.join("old.kicad_pro"), r#"{"board":{"design_settings":{"meta":{"version":1},"rules":{"solder_mask_clearance":0.0508}}}}"#).unwrap();
+        let job = Job::PcbUpgrade(PcbUpgrade { filename: board.to_string_lossy().into_owned(), force: true, ..PcbUpgrade::default() });
+        assert_eq!(run(&job).expect("the upgrade job has a handler").code, OK);
+        let saved = fs::read_to_string(&board).unwrap();
+        assert!(saved.contains("(pad_to_mask_clearance 0.0508)"), "{saved}");
+        let _ = fs::remove_dir_all(&folder);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_forced_upgrade_of_a_read_only_file_is_refused_and_leaves_the_file() {

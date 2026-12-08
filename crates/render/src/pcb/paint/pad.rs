@@ -81,7 +81,7 @@ pub fn pad_effective_parts(pad: &Pad, layer: PcbLayerId, max_error: i32) -> Vec<
                 || (c[0].x == c[1].x && c[1].y == c[2].y && c[2].x == c[3].x && c[3].y == c[0].y);
             if axis_aligned {
                 let p = V2::new(c[2].x.min(c[0].x), c[2].y.min(c[0].y));
-                out.push(Part::Rect { pos: p, size: V2::new((c[2].x - c[0].x).abs(), (c[2].y - c[0].y).abs()) });
+                out.push(Part::Rect { pos: p, size: V2::new(c[2].x.wrapping_sub(c[0].x).wrapping_abs(), c[2].y.wrapping_sub(c[0].y).wrapping_abs()) });
             } else {
                 out.push(Part::Simple(corners.clone()));
             }
@@ -655,8 +655,9 @@ impl Painter<'_> {
             return;
         }
         let props = &pad.padstack.copper_layer(layer).shape;
-        let mut position = (f64::from(bbox.0.x) + f64::from(bbox.1.x - bbox.0.x) / 2.0, f64::from(bbox.0.y) + f64::from(bbox.1.y - bbox.0.y) / 2.0);
-        let mut padsize = (f64::from(bbox.1.x - bbox.0.x), f64::from(bbox.1.y - bbox.0.y));
+        let spread = (f64::from(bbox.1.x) - f64::from(bbox.0.x), f64::from(bbox.1.y) - f64::from(bbox.0.y));
+        let mut position = (f64::from(bbox.0.x) + spread.0 / 2.0, f64::from(bbox.0.y) + spread.1 / 2.0);
+        let mut padsize = spread;
         if props.shape == PadShape::Custom {
             let proxy = pad.padstack.copper_layer(layer).custom_shapes.iter().find(|p| p.proxy && p.shape.base.shape == ShapeType::Rectangle);
             if let Some(prim) = proxy {

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use kelvin_engine::pcb::connectivity::ConnectivityData;
+use kelvin_engine::pcb::connectivity::{ConnectivityData, build_connectivity};
 use kelvin_engine::pcb::design_settings::BoardDesignSettings;
 use kelvin_engine::pcb::drc::engine::DrcEngine;
 use kelvin_engine::pcb::export::{BoardFile, DateTime};
@@ -95,4 +95,13 @@ fn filling_a_hatched_zone_gives_its_layer_a_zone_default_as_the_filler_does() {
     assert!(!write_board(&board).contains("(zone_defaults)"));
     fill_zones_with_project(&mut board, Path::new("hatch_zone.kicad_pcb"), &ProjectFile::parse("{}").unwrap());
     assert!(write_board(&board).contains("(zone_defaults)"));
+}
+
+#[test]
+fn boards_that_reach_the_coordinate_limits_load_and_save_without_a_panic() {
+    for text in [include_str!("data/weird/limits/spans_everything.kicad_pcb"), include_str!("data/weird/limits/tracks_and_vias.kicad_pcb"), include_str!("data/weird/limits/footprints.kicad_pcb")] {
+        let mut board = parse_board(text).unwrap();
+        build_connectivity(&mut board);
+        assert!(write_board(&board).ends_with(")\n"));
+    }
 }

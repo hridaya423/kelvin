@@ -2,12 +2,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rayon::prelude::*;
+
 use crate::geom::box2::Box2I;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::vertex_set::VertexSet;
 use crate::geom::V2;
 
 const TRIANGULATE_SIMPLIFICATION_LEVEL: i32 = 50;
+const PARALLEL_SEARCH_VERTICES: usize = 16_384;
 
 type Connection = (i32, i32, i32, i32);
 
@@ -91,32 +94,37 @@ impl VertexConnector {
             return;
         }
         let front = 0;
-        let mut visited = vec![false; self.set.vertices.len()];
+        let mut order = Vec::with_capacity(self.set.vertices.len());
         let mut p = self.set.next(front);
         while p != front {
-            if !self.set.is_ear(p) {
-                p = self.set.next(p);
+            order.push(p);
+            p = self.set.next(p);
+        }
+        let candidate = |&p: &usize| if self.set.is_ear(p) { self.get_point(p).map(|q| (p, q)) } else { None };
+        let candidates: Vec<(usize, usize)> = if order.len() < PARALLEL_SEARCH_VERTICES {
+            order.iter().filter_map(candidate).collect()
+        } else {
+            super::inner_pool().install(|| order.par_iter().with_min_len(512).filter_map(candidate).collect())
+        };
+        let mut visited = vec![false; self.set.vertices.len()];
+        for (p, q) in candidates {
+            if visited[p] {
                 continue;
             }
-            if !visited[p] {
-                if let Some(q) = self.get_point(p) {
-                    visited[p] = true;
-                    let (vp, vq) = (self.set.v(p), self.set.v(q));
-                    let connection = (vp.user_data as i32, vq.user_data as i32, vp.i, vq.i);
-                    if !visited[q] && self.results.insert(connection) {
-                        for r in [p, q] {
-                            let prev = self.set.prev(r);
-                            let next = self.set.next(r);
-                            visited[prev] = true;
-                            visited[self.set.prev(prev)] = true;
-                            visited[next] = true;
-                            visited[self.set.next(next)] = true;
-                        }
-                        visited[q] = true;
-                    }
+            visited[p] = true;
+            let (vp, vq) = (self.set.v(p), self.set.v(q));
+            let connection = (vp.user_data as i32, vq.user_data as i32, vp.i, vq.i);
+            if !visited[q] && self.results.insert(connection) {
+                for r in [p, q] {
+                    let prev = self.set.prev(r);
+                    let next = self.set.next(r);
+                    visited[prev] = true;
+                    visited[self.set.prev(prev)] = true;
+                    visited[next] = true;
+                    visited[self.set.next(next)] = true;
                 }
+                visited[q] = true;
             }
-            p = self.set.next(p);
         }
     }
 }
@@ -127,19 +135,16 @@ pub(super) fn connect_nearby_polys(polys: &mut ShapePolySet, distance: i32) {
     }
     let mut connector = VertexConnector::new(polys.bbox_from_caches(), polys, distance);
     connector.find_results();
-    let mut insertion_points: BTreeMap<i32, Vec<(i32, V2)>> = BTreeMap::new();
+    let mut insertion_points: BTreeMap<i32, Vec<(usize, V2)>> = BTreeMap::new();
     for &(outline1, outline2, vertex1, vertex2) in &connector.results {
         let pt1 = polys.coutline(outline1).cpoint(vertex1);
         let pt2 = polys.coutline(outline2).cpoint(vertex2);
         let points = insertion_points.entry(outline1).or_default();
-        points.push((vertex1, pt1));
-        points.push((vertex1, pt2));
+        points.push((vertex1 as usize, pt1));
+        points.push((vertex1 as usize, pt2));
     }
     for (outline, mut vertices) in insertion_points {
         vertices.sort_by(|a, b| b.0.cmp(&a.0));
-        let line = polys.outline_mut(outline);
-        for (vertex, pt) in vertices {
-            line.insert((vertex + 1) as usize, pt);
-        }
+        polys.outline_mut(outline).insert_after_vertices(&vertices);
     }
 }

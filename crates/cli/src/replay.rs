@@ -537,3 +537,33 @@ fn attack_a_schematic_only_project_is_not_saved_unchecked() {
     println!("{answer}");
     assert!(!saved_it(&answer), "no check ran and the files were written: {answer}");
 }
+
+#[test]
+fn a_part_that_leaves_the_board_is_reported_as_a_parity_fault_by_do() {
+    let Some(mut replay) = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "parity") else { return };
+    let code = "kelvin.apply('item.delete', {ids: [kelvin.footprint('R1').id]}); return 1;";
+    let answer = do_call(&mut replay, json!({ "code": code }));
+    println!("{answer}");
+    assert!(answer.contains("missing_footprint"), "{answer}");
+}
+
+#[test]
+#[ignore = "timing on the largest demo board; run with an optimised build"]
+fn time_a_do_on_the_jetson_board() {
+    let Some(mut replay) = Replay::on("jetson-agx-thor-baseboard", "jetson-agx-thor-baseboard.kicad_pro", "jetson") else { return };
+    let timed = |replay: &mut Replay, label: &str, tool: Option<&str>, args: Value| {
+        let started = std::time::Instant::now();
+        let answer = match tool {
+            Some(tool) => replay.call(tool, args),
+            None => do_call(replay, args),
+        };
+        println!("jetson {label}: {:.1} s", started.elapsed().as_secs_f64());
+        println!("{}", answer.chars().take(500).collect::<String>());
+    };
+    timed(&mut replay, "check drc", Some("check"), json!({}));
+    timed(&mut replay, "check drc as do asks it", Some("check"), json!({ "identities": true, "per_rule": 1000, "format": "json" }));
+    timed(&mut replay, "check erc", Some("check"), json!({ "erc": true }));
+    let title = |text: &str| json!({ "plan": [{ "command": "board.set_page_settings", "args": { "title": text } }] });
+    timed(&mut replay, "first do (checks before and after)", None, title("one"));
+    timed(&mut replay, "second do (checks after only)", None, title("two"));
+}

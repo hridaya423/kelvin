@@ -546,9 +546,7 @@ impl Pcb {
     fn with(&mut self, scene: &mut Scene, change: impl FnOnce(&mut BoardScene, &Inputs)) {
         std::mem::swap(scene, &mut self.builder.scene);
         change(&mut self.builder, &self.inputs);
-        for &(item, emphasis) in &self.highlighted {
-            self.builder.set_emphasis(item, emphasis);
-        }
+        self.builder.set_emphasis_all(&self.highlighted);
         for &item in &self.hidden {
             self.builder.set_emphasis(item, Emphasis::Hidden);
         }
@@ -821,12 +819,9 @@ impl Pcb {
         let any = !lit.is_empty();
         let lit_nets: HashSet<i32> = nets.iter().copied().collect();
         let dark = std::mem::replace(&mut self.highlighted, lit);
-        let still_lit: HashSet<ItemId> = self.highlighted.iter().map(|&(item, _)| item).collect();
-        self.with(scene, |b, _| {
-            for (item, _) in dark.into_iter().filter(|(item, _)| !still_lit.contains(item)) {
-                b.set_emphasis(item, Emphasis::Normal);
-            }
-        });
+        let still_lit: HashSet<ItemId> = if dark.is_empty() { HashSet::new() } else { self.highlighted.iter().map(|&(item, _)| item).collect() };
+        let darkened: Vec<(ItemId, Emphasis)> = dark.into_iter().filter(|(item, _)| !still_lit.contains(item)).map(|(item, _)| (item, Emphasis::Normal)).collect();
+        self.with(scene, |b, _| b.set_emphasis_all(&darkened));
         scene.dim_normal = any;
         if lit_nets != self.lit_nets {
             self.lit_nets = lit_nets;

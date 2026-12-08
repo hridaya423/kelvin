@@ -276,6 +276,16 @@ impl Placed {
     }
 }
 
+fn emphasis_code(emphasis: Emphasis) -> u32 {
+    match emphasis {
+        Emphasis::Normal => 0,
+        Emphasis::Highlight => 1,
+        Emphasis::Dim => 2,
+        Emphasis::Keep => 3,
+        Emphasis::Hidden => 4,
+    }
+}
+
 #[cfg(test)]
 impl Scene {
     pub(crate) fn set_look_pred(&mut self, handle: Handle, pred: u32) {
@@ -782,6 +792,36 @@ impl Scene {
         self.write_emphasis(handle.0, emphasis);
     }
 
+    pub fn set_emphasis_of_many(&mut self, changes: impl Iterator<Item = (Handle, Emphasis)>) {
+        self.damage = None;
+        let words = Arc::make_mut(&mut self.emphasis.items);
+        let mut touched: Vec<Vec<u32>> = vec![Vec::new(); self.layers.len()];
+        let mut span: Option<(u32, u32)> = None;
+        for (Handle(id), emphasis) in changes {
+            let (word, shift) = (id / 4, (id % 4) * 8);
+            let old = words[word as usize];
+            let was = (old >> shift) & 0xFF;
+            let code = emphasis_code(emphasis);
+            let value = (old & !(0xFF << shift)) | ((code | (was & MOVING)) << shift);
+            if (was & !MOVING == 1) != (code == 1) {
+                touched[self.slots[id as usize].layer() as usize].push(id);
+            }
+            if value != old {
+                words[word as usize] = value;
+                span = Some(span.map_or((word, word), |(lo, hi)| (lo.min(word), hi.max(word))));
+            }
+        }
+        if let Some((lo, hi)) = span {
+            self.emphasis.mark(lo..hi + 1);
+        }
+        let words = &self.emphasis.items;
+        let lit = |id: u32| (words[(id / 4) as usize] >> ((id % 4) * 8)) & 0xFF & !MOVING == 1;
+        for (layer, ids) in self.layers.iter_mut().zip(touched).filter(|(_, ids)| !ids.is_empty()) {
+            layer.highlighted.retain(|&id| lit(id));
+            layer.highlighted.append(&mut ids.into_iter().filter(|&id| lit(id)).collect());
+        }
+    }
+
     pub fn translate(&mut self, handle: Handle, by: V2) {
         self.settle();
         self.damage_slot(handle.0);
@@ -1019,13 +1059,7 @@ impl Scene {
     }
 
     fn write_emphasis(&mut self, id: u32, emphasis: Emphasis) {
-        let code = match emphasis {
-            Emphasis::Normal => 0,
-            Emphasis::Highlight => 1,
-            Emphasis::Dim => 2,
-            Emphasis::Keep => 3,
-            Emphasis::Hidden => 4,
-        };
+        let code = emphasis_code(emphasis);
         let word = id / 4;
         let shift = (id % 4) * 8;
         let was = (self.emphasis.items[word as usize] >> shift) & 0xFF;
@@ -1208,6 +1242,32 @@ impl Clone for Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn many_highlights_at_once_leave_the_scene_as_one_at_a_time_does() {
+        let build = || {
+            let mut scene = Scene::new([0.0; 3]);
+            let layers = [(); 2].map(|()| scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true }));
+            let handles: Vec<Handle> = (0..23).map(|k| scene.insert(layers[k % 2], &Shape::Circle { center: V2::new(k as i32 * 50_000, 0), radius: 21_000 })).collect();
+            (scene, handles)
+        };
+        let (mut one, handles) = build();
+        let (mut many, _) = build();
+        let kinds = [Emphasis::Highlight, Emphasis::Keep, Emphasis::Hidden, Emphasis::Dim, Emphasis::Normal];
+        let rounds: [Vec<(Handle, Emphasis)>; 3] = [
+            handles.iter().map(|&h| (h, Emphasis::Highlight)).collect(),
+            handles.iter().enumerate().step_by(2).map(|(k, &h)| (h, kinds[k % 5])).chain([(handles[1], Emphasis::Normal), (handles[1], Emphasis::Highlight), (handles[3], Emphasis::Normal)]).collect(),
+            handles.iter().map(|&h| (h, Emphasis::Normal)).collect(),
+        ];
+        for round in rounds {
+            round.iter().for_each(|&(h, e)| one.set_emphasis(h, e));
+            many.set_emphasis_of_many(round.iter().copied());
+            assert_eq!(one.emphasis.items, many.emphasis.items);
+            for (a, b) in one.layers.iter().zip(&many.layers) {
+                assert_eq!(a.highlighted, b.highlighted);
+            }
+        }
+    }
 
     #[test]
     fn a_hit_test_finds_the_shapes_that_a_test_of_every_shape_finds() {

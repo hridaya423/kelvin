@@ -422,6 +422,8 @@ mod pcb_table_edit_tests;
 #[cfg(test)]
 mod pcb_inspect_tests;
 #[cfg(test)]
+mod pcb_place_near_tests;
+#[cfg(test)]
 mod route_command_tests;
 #[cfg(test)]
 mod route_tests;

@@ -8,7 +8,7 @@ use super::pcb_tests::{board, call};
 use super::*;
 
 
-use super::route_tests::{footprint, SMD_FRONT, SMD_BACK, mm, step, tracks, pair_pad, pair_board, pair_segments};
+use super::route_tests::{footprint, SMD_FRONT, SMD_BACK, THT, mm, step, tracks, pair_pad, pair_board, pair_segments};
 
 #[test]
 fn a_differential_pair_is_routed_in_one_call_through_its_waypoints() {
@@ -33,7 +33,7 @@ fn a_differential_pair_that_ends_off_its_nets_is_refused_and_changes_nothing() {
     assert!(message.contains("ends on no pad, via or track of its two nets"), "{message}");
     let bent = engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "P1:1", "to": "P3:1", "waypoints": [mm(18.0, 13.0), mm(26.0, 13.0)] }))]);
     let message = format!("{:?}", bent.expect_err("KiCad's placer offers no turn to a pair fixed heading down-right"));
-    assert!(message.contains("from [18000000, 13000000] to [26000000, 13000000]") && message.contains("heading diagonally down-right or up-left"), "{message}");
+    assert!(message.contains("from [18, 13] mm to [26, 13] mm") && message.contains("heading diagonally down-right or up-left"), "{message}");
     assert_eq!((engine.revision(), tracks(&engine)), (revision, (0, 0)));
     assert_eq!((engine.revision(), tracks(&engine)), (revision, (0, 0)));
     let alone = engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "P9:1", "to": "P3:1" }))]);
@@ -78,7 +78,7 @@ fn stickhubs_usb_pair_is_routed_again_from_the_usb_plug_to_the_esd_diodes_with_a
     let via = mm(146.7, 108.6);
     let into_the_hub = engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "D23:2", "to": "U1:30", "layer": "B.Cu", "waypoints": [via, mm(145.0, 105.0)], "vias": [via] }))]);
     let message = format!("{:?}", into_the_hub.expect_err("the via pair does not fit beside the diodes"));
-    assert!(message.contains("does not fit from [146250000, 107650000] to [146700000, 108600000]"), "a waypoint the head cannot reach stops the route: {message}");
+    assert!(message.contains("does not fit from [146.25, 107.65] mm to [146.7, 108.6] mm"), "a waypoint the head cannot reach stops the route: {message}");
     assert_eq!(engine.revision(), revision);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -371,4 +371,23 @@ fn the_routing_world_equals_a_fresh_world_after_routes_rollbacks_edits_undo_and_
     agree(&mut engine, "after a footprint moved");
     engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
     agree(&mut engine, "after an autoroute that follows the move");
+}
+
+#[test]
+fn a_route_takes_pad_names_and_a_refusal_names_the_blocking_item_in_mm_with_a_next_step() {
+    let pad = |number: u32, net: &str, at: (f64, f64)| footprint(number, at, &pair_pad(number, net));
+    let tht = |number: u32, at: (f64, f64)| footprint(number, at, THT);
+    let mut engine = board("route-names", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), SMD_FRONT)));
+    engine.apply_batch(&[call("board.route", json!({ "from": "P1:1", "to": "P2:1" }))]).unwrap();
+    assert!(tracks(&engine).0 > 0);
+
+    let mut covered = board("route-covered", &format!("{} {} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), SMD_FRONT), pad(3, "N2", (10.3, 10.0))));
+    let message = covered.apply_batch(&[call("board.route", json!({ "from": "P1:1", "to": "P2:1" }))]).unwrap_err().error.to_string();
+    assert!(message.contains("violates DRC") && message.contains("pad P3.3 (net N2) at [10.3, 10] mm") && message.contains("stops at [10, 10] mm") && message.contains("next: "), "{message}");
+
+    let wall = "(segment (start 20 -20) (end 20 50) (width 0.5) (layer \"F.Cu\") (net \"N2\") (uuid \"dddddddd-0000-4000-8000-000000000301\"))";
+    let mut walled = board("route-walled", &format!("{} {} {wall}", tht(1, (10.0, 10.0)), tht(2, (30.0, 10.0))));
+    let message = walled.apply_batch(&[call("board.route", json!({ "from": "P1:1", "to": "P2:1" }))]).unwrap_err().error.to_string();
+    assert!(message.contains("track of net N2 on F.Cu") && message.contains("next: pass layer:\"B.Cu\", tried and it routes"), "{message}");
+    walled.apply_batch(&[call("board.route", json!({ "from": "P1:1", "to": "P2:1", "layer": "B.Cu" }))]).unwrap();
 }

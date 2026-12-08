@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 
 use rayon::prelude::*;
 
@@ -20,6 +20,10 @@ use crate::pcb::polyline::LineChain;
 use crate::pcb::zone::{TeardropType, Zone};
 
 use super::items::{CnCluster, CnItem, CnList, ItemId, Renumbered, ZoneLayer};
+
+mod stored;
+use stored::with_stored_triangulations;
+pub use stored::zone_triangulation_text;
 
 const SEQUENTIAL_BELOW: usize = 64;
 
@@ -190,7 +194,10 @@ pub struct ConnectivityAlgo {
 type ZoneLayers = Arc<OnceLock<(bool, Vec<Arc<ZoneLayer>>)>>;
 
 #[derive(Default)]
-pub struct ZoneTriangulations(RwLock<HashMap<(usize, PcbLayerId), (Arc<Vec<(Vec<V2>, bool)>>, Arc<ShapePolySet>, ZoneLayers)>>);
+pub struct ZoneTriangulations {
+    entries: RwLock<HashMap<(usize, PcbLayerId), (Arc<Vec<(Vec<V2>, bool)>>, Arc<ShapePolySet>, ZoneLayers)>>,
+    pub fill_memo: Weak<crate::geom::memo::Memo>,
+}
 
 fn same_outlines(source: &[(Vec<V2>, bool)], outlines: &[LineChain]) -> bool {
     source.len() == outlines.len() && source.iter().zip(outlines).all(|((points, closed), outline)| *closed == outline.closed && *points == outline.points)
@@ -200,9 +207,18 @@ fn outline_points(outlines: &[LineChain]) -> Arc<Vec<(Vec<V2>, bool)>> {
     Arc::new(outlines.iter().map(|outline| (outline.points.clone(), outline.closed)).collect())
 }
 
+impl ZoneTriangulations {
+    #[cfg(test)]
+    pub(crate) fn entries(&self) -> Vec<((usize, i32), Arc<Vec<(Vec<V2>, bool)>>, Arc<ShapePolySet>)> {
+        let mut entries: Vec<_> = self.entries.read().expect("no thread panics while it holds the zone triangulations").iter().map(|(&(zone, layer), (source, poly, _))| ((zone, layer.0), source.clone(), poly.clone())).collect();
+        entries.sort_by_key(|entry| entry.0);
+        entries
+    }
+}
+
 impl Clone for ZoneTriangulations {
     fn clone(&self) -> ZoneTriangulations {
-        ZoneTriangulations(RwLock::new(self.0.read().expect("no thread panics while it holds the zone triangulations").clone()))
+        ZoneTriangulations { entries: RwLock::new(self.entries.read().expect("no thread panics while it holds the zone triangulations").clone()), fill_memo: self.fill_memo.clone() }
     }
 }
 
@@ -218,7 +234,7 @@ pub(crate) fn zone_fill_poly_set(board: &Board, zone: usize, layer: PcbLayerId) 
 
 fn zone_fill_entry(board: &Board, zone: usize, layer: PcbLayerId, threads: Threads) -> (Arc<ShapePolySet>, ZoneLayers) {
     let outlines = board.zones[zone].fills.get(&layer).map_or(&[][..], |fill| &fill.outlines[..]);
-    let cache = &board.zone_triangulations.0;
+    let cache = &board.zone_triangulations.entries;
     let cached = cache
         .read()
         .expect("no thread panics while it holds the zone triangulations")
@@ -229,7 +245,7 @@ fn zone_fill_entry(board: &Board, zone: usize, layer: PcbLayerId, threads: Threa
         return entry;
     }
     let mut poly = board.zones[zone].fill_poly_set(layer);
-    poly.cache_triangulation_with(true, false, threads);
+    poly.cache_triangulation_memo(true, false, threads, board.zone_triangulations.fill_memo.upgrade().as_deref());
     let entry = (Arc::new(poly), ZoneLayers::default());
     cache.write().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(outlines), entry.0.clone(), entry.1.clone()));
     entry
@@ -244,7 +260,7 @@ fn zone_layer_items(board: &Board, zone: usize, layer: PcbLayerId) -> Vec<Arc<Zo
 }
 
 pub fn cache_zone_fill_triangulation(board: &Board, zone: usize, layer: PcbLayerId, outlines: Vec<LineChain>, memo: Option<&crate::geom::memo::Memo>) {
-    let cache = &board.zone_triangulations.0;
+    let cache = &board.zone_triangulations.entries;
     if cache.read().expect("no thread panics while it holds the zone triangulations").get(&(zone, layer)).is_some_and(|(source, _, _)| same_outlines(source, &outlines)) {
         return;
     }
@@ -289,8 +305,15 @@ fn largest_first<T: Send>(board: &Board, jobs: &[(usize, PcbLayerId)], job: impl
 }
 
 pub fn cache_zone_triangulations(board: &Board) {
-    largest_first(board, &zone_layer_jobs(board), |zi, layer| {
-        zone_layer_items(board, zi, layer);
+    cache_zone_triangulations_with(board, crate::cache::Cache::open());
+}
+
+pub fn cache_zone_triangulations_with(board: &Board, cache: Option<crate::cache::Cache>) {
+    let jobs = zone_layer_jobs(board);
+    with_stored_triangulations(board, &jobs, cache, || {
+        largest_first(board, &jobs, |zi, layer| {
+            zone_layer_items(board, zi, layer);
+        });
     });
 }
 
@@ -397,7 +420,7 @@ impl ConnectivityAlgo {
             self.mark_net_as_dirty(zone.net);
         }
         let jobs = zone_layer_jobs(board);
-        let (slots, zone_layers) = rayon::join(|| self.build_items(board, &jobs), || zone_layers_in_parallel(board, &jobs));
+        let (slots, zone_layers) = with_stored_triangulations(board, &jobs, crate::cache::Cache::open(), || rayon::join(|| self.build_items(board, &jobs), || zone_layers_in_parallel(board, &jobs)));
         for (slots, zitems) in slots.into_iter().zip(zone_layers) {
             assert_eq!(slots.len(), zitems.len(), "a zone layer has one item for each outline of its fill");
             for (id, zitem) in slots.zip(zitems) {

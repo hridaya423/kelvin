@@ -68,22 +68,28 @@ impl Touch {
 pub(super) struct Narrowed {
     pub(super) skipped: Vec<DrcCode>,
     pub(super) tracks: Option<Arc<HashSet<Kiid>>>,
+    pub(super) nets: Option<Arc<HashSet<i32>>>,
     pub(super) zones_hidden: (usize, usize),
 }
 
 impl Narrowed {
     pub(super) fn narrowing(&self) -> Narrowing {
-        Narrowing { ignored: self.skipped.clone(), tracks: self.tracks.clone(), hidden_zones: Vec::new() }
+        Narrowing { ignored: self.skipped.clone(), tracks: self.tracks.clone(), nets: self.nets.clone(), items: None, hidden_zones: Vec::new() }
     }
 
     pub(super) fn skips(&self, code: DrcCode) -> bool {
         self.skipped.contains(&code)
     }
 
-    pub(super) fn carries(&self, found: &Found) -> bool {
+    pub(super) fn carries(&self, found: &Found, net_of: impl Fn(&Kiid) -> Option<i32>) -> bool {
         let is = |code: &DrcCode| code.settings_key() == found.code;
         let unexamined = |tracks: &Arc<HashSet<Kiid>>| found.uuids.first().is_some_and(|track| !tracks.contains(track));
-        self.skipped.iter().any(is) || (TRACK_CODES.iter().any(is) && self.tracks.as_ref().is_some_and(unexamined))
+        let unaffected = |nets: &Arc<HashSet<i32>>| found.uuids.first().and_then(&net_of).is_some_and(|net| !nets.contains(&net));
+        self.skipped.iter().any(is) || (TRACK_CODES.iter().any(is) && self.tracks.as_ref().is_some_and(unexamined)) || (COPPER_CODES.iter().any(is) && self.nets.as_ref().is_some_and(unaffected))
+    }
+
+    pub(super) fn needs_nets(&self) -> bool {
+        self.nets.is_some()
     }
 }
 
@@ -92,14 +98,16 @@ pub(super) struct Edit<'a> {
     pub(super) items: &'a HashSet<Kiid>,
     pub(super) renetted: &'a [&'a (Kiid, Box2I)],
     pub(super) touch: Touch,
+    pub(super) nets: Option<HashSet<i32>>,
     pub(super) margin: i32,
     pub(super) base: &'a [Found],
     pub(super) board_uuid: Kiid,
 }
 
 pub(super) fn narrowed(edit: Edit, board: &Board, names: &Names) -> Narrowed {
-    let Edit { mut boxes, items, renetted, mut touch, margin, base, board_uuid } = edit;
+    let Edit { mut boxes, items, renetted, mut touch, nets, margin, base, board_uuid } = edit;
     let renetted_ids: HashSet<Kiid> = renetted.iter().map(|(id, _)| *id).collect();
+    let renets = !renetted_ids.is_empty();
     if !renetted_ids.is_empty() {
         let tracks: Vec<&BoardTrack> = board.tracks.iter().filter(|track| renetted_ids.contains(&track.uuid())).collect();
         if tracks.len() < renetted_ids.len() {
@@ -133,7 +141,8 @@ pub(super) fn narrowed(edit: Edit, board: &Board, names: &Names) -> Narrowed {
     if silk_and_mask_unreached {
         skipped.extend(SILK_AND_MASK_CODES);
     }
-    Narrowed { skipped, tracks: within_limit.then(|| Arc::new(tracks)), zones_hidden: (0, board.zones.len()) }
+    let nets = nets.filter(|_| touch.copper && !renets).map(Arc::new);
+    Narrowed { skipped, tracks: within_limit.then(|| Arc::new(tracks)), nets, zones_hidden: (0, board.zones.len()) }
 }
 
 fn meets(reach: &[Box2I], bbox: &Box2I) -> bool {

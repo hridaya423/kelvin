@@ -529,6 +529,22 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs the jetson demo under KELVIN_REF: reports the GPU buffer bytes of its board scene"]
+    fn the_gpu_buffers_of_the_jetson_board_scene() {
+        let path = std::path::PathBuf::from(std::env::var_os("KELVIN_REF").expect("KELVIN_REF names the reference folder")).join("kicad/demos/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb");
+        let board = kelvin_engine::pcb::parse_board(&std::fs::read_to_string(path).expect("the board is read")).expect("the board parses");
+        let built = crate::pcb::BoardScene::build(&board, &crate::pcb::Inputs::default(), crate::pcb::ViewOptions::default(), 2e-5);
+        let (lo, hi) = built.bounds().expect("the board has bounds");
+        let size = (1440, 900);
+        let camera = Camera { center: [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], pixels_per_nm: f64::from(size.0) / f64::from(hi.x - lo.x).max(f64::from(hi.y - lo.y) * 1.6) };
+        let mut headless = Headless::new().expect("a GPU");
+        let mut scene = built.scene.clone();
+        headless.rgba(&mut scene, &camera, size, false);
+        let held = headless.renderers[0].1.memory();
+        eprintln!("kcount gpu: {} slots, buffers {:.1} MB, coverage {:.1} MB, targets {:.1} MB", scene.slot_count(), held.buffers as f64 / 1048576.0, held.coverage_bytes() as f64 / 1048576.0, held.targets as f64 / 1048576.0);
+    }
+
+    #[test]
     fn released_targets_keep_only_the_shown_picture_which_stays_up_until_a_redraw_with_the_same_pixels() {
         let size = (120, 80);
         let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
@@ -858,7 +874,7 @@ mod tests {
                 if let (3, Some(new)) = (frame, waiting.take()) {
                     let uploaded = std::mem::replace(shown, new);
                     shown.inherit_upload(uploaded);
-                    (0..400).for_each(|h| shown.set_emphasis(Handle(h), Emphasis::Hidden));
+                    (0..shown.slot_count() as u32 / 2).for_each(|h| shown.set_emphasis(Handle(h), Emphasis::Hidden));
                 }
                 let k = match frame {
                     1 => 0,
@@ -876,7 +892,7 @@ mod tests {
                 let new_scene = std::mem::replace(&mut patched.scene, Scene::new([0.0; 3]));
                 builder = patched;
                 if frame == 2 {
-                    (400..800).for_each(|h| shown.set_emphasis(Handle(h), Emphasis::Hidden));
+                    (shown.slot_count() as u32 / 2..shown.slot_count() as u32).for_each(|h| shown.set_emphasis(Handle(h), Emphasis::Hidden));
                     waiting = Some(new_scene);
                 } else {
                     let uploaded = std::mem::replace(shown, new_scene);
@@ -1224,5 +1240,54 @@ mod tests {
         assert_eq!(renderer.memory().cull_allocations, made, "one more prim fits the room");
         assert!(edited != first, "the new circle is drawn");
         assert_eq!(edited, render_rgba(&scene, &camera, size));
+    }
+
+    #[test]
+    fn kux_batched_highlights_draw_the_pixels_of_single_writes_and_of_a_whole_draw() {
+        use crate::scene::{Emphasis, Handle};
+        let size = (160, 100);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 160.0 / 1_300_000.0 };
+        let build = |mirror: bool| {
+            let mut scene = busy_scene(mirror);
+            let layers = [[0.9, 0.9, 0.2], [0.2, 0.9, 0.9]].map(|color| scene.add_layer(LayerStyle { color, opacity: 0.9, visible: true }));
+            let handles: Vec<Handle> = (0..30).map(|k| scene.insert(layers[k % 2], &Shape::Circle { center: V2::new(-550_000 + (k as i32 % 10) * 120_000, -250_000 + (k as i32 / 10) * 220_000), radius: 35_000 })).collect();
+            (scene, handles)
+        };
+        let step = |frame: usize, scene: &mut Scene, handles: &[Handle], batched: bool| {
+            let all = |e: Emphasis| handles.iter().map(|&h| (h, e)).collect::<Vec<_>>();
+            let (changes, dim, batch): (Vec<(Handle, Emphasis)>, bool, bool) = match frame {
+                1 => (all(Emphasis::Highlight), true, true),
+                2 => (all(Emphasis::Normal), false, true),
+                3 => (vec![(handles[7], Emphasis::Highlight)], true, false),
+                4 => (handles.iter().step_by(3).map(|&h| (h, Emphasis::Highlight)).collect(), true, true),
+                5 => (vec![(handles[7], Emphasis::Normal), (handles[8], Emphasis::Highlight)], true, false),
+                6 => (all(Emphasis::Hidden), true, true),
+                7 => (all(Emphasis::Normal), false, true),
+                8 => (vec![(handles[2], Emphasis::Highlight)], true, false),
+                _ => return,
+            };
+            scene.dim_normal = dim;
+            if batched && batch {
+                scene.set_emphasis_of_many(changes.into_iter());
+            } else {
+                changes.into_iter().for_each(|(h, e)| scene.set_emphasis(h, e));
+            }
+        };
+        for mirror in [false, true] {
+            for split in [None, Some((2, 40.0))] {
+                for last in 1..=8usize {
+                    let run = |batched: bool| {
+                        let (mut scene, handles) = build(mirror);
+                        let drawn = render_rgba_cameras(Frames::Edited(&mut scene, &mut |f, s| step(f, s, &handles, batched)), &vec![camera; last + 1], size, false, split, true);
+                        (drawn, render_rgba(&scene, &camera, size))
+                    };
+                    let (batched, whole) = run(true);
+                    let (single, _) = run(false);
+                    let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+                    assert_eq!(differ(&batched, &whole), 0, "batched against a whole draw, mirror {mirror}, split {split:?}, after step {last}");
+                    assert_eq!(differ(&batched, &single), 0, "batched against single writes, mirror {mirror}, split {split:?}, after step {last}");
+                }
+            }
+        }
     }
 }

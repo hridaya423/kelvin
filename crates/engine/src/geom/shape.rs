@@ -66,14 +66,16 @@ impl ShapeType {
 pub enum Shape {
     Rect(ShapeRect),
     Segment(ShapeSegment),
-    LineChain(ShapeLineChain),
+    LineChain(Box<ShapeLineChain>),
     Circle(ShapeCircle),
-    Simple(ShapeSimple),
-    PolySet(ShapePolySet),
+    Simple(Box<ShapeSimple>),
+    PolySet(Box<ShapePolySet>),
     Compound(ShapeCompound),
-    Arc(ShapeArc),
+    Arc(Box<ShapeArc>),
     Null,
 }
+
+const _: () = assert!(std::mem::size_of::<Shape>() <= 32);
 
 #[derive(Clone, Copy, Debug)]
 pub enum ShapeRef<'a> {

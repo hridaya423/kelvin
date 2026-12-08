@@ -10,7 +10,9 @@ use crate::encode::{self, GpuPrim, GpuTri, KIND_ARC, KIND_EDGE, KIND_SEGMENT};
 use crate::hit::{self, HitIndex, join};
 
 mod digest;
+mod moving;
 mod pool;
+mod query;
 
 pub(crate) use pool::Pool;
 use pool::merge_dirty;
@@ -68,9 +70,20 @@ pub struct Encoded {
 
 impl Encoded {
     pub fn extend<'a>(&mut self, shapes: impl ExactSizeIterator<Item = &'a Shape> + Clone) {
+        self.extend_runs(shapes, &[]);
+    }
+
+    pub fn extend_runs<'a>(&mut self, shapes: impl ExactSizeIterator<Item = &'a Shape> + Clone, joined: &[bool]) {
+        let len = shapes.len();
+        let ends_here = |k: usize| k + 1 == len || !joined.get(k + 1).copied().unwrap_or(false);
         let points: usize = shapes.clone().map(|shape| if let Shape::Polygon { outline, holes } = shape { outline.len() + holes.iter().map(Vec::len).sum::<usize>() } else { 1 }).sum();
-        if points < PARALLEL_ENCODE_POINTS || shapes.len() < 2 {
-            shapes.for_each(|shape| self.push(shape));
+        if points < PARALLEL_ENCODE_POINTS || len < 2 {
+            for (k, shape) in shapes.enumerate() {
+                encode::encode(shape, 0, &mut self.prims, &mut self.tris);
+                if ends_here(k) {
+                    self.ends.push((self.prims.len(), self.tris.len()));
+                }
+            }
             return;
         }
         let shapes: Vec<&Shape> = shapes.collect();
@@ -82,10 +95,12 @@ impl Encoded {
                 part
             })
             .collect();
-        for part in parts {
+        for (k, part) in parts.into_iter().enumerate() {
             self.prims.extend_from_slice(&part.prims);
             self.tris.extend_from_slice(&part.tris);
-            self.ends.push((self.prims.len(), self.tris.len()));
+            if ends_here(k) {
+                self.ends.push((self.prims.len(), self.tris.len()));
+            }
         }
     }
 
@@ -186,6 +201,7 @@ pub struct Scene {
     big_bounds: Arc<HashMap<u32, (V2, V2)>>,
     free_slots: Vec<u32>,
     pub(crate) emphasis: Pool<u32>,
+    lit_words: Vec<u32>,
     pub(crate) looks: Pool<Look>,
     pub(crate) look_of: Pool<u32>,
     look_ids: HashMap<[u32; 3], u32>,
@@ -276,6 +292,16 @@ impl Placed {
     }
 }
 
+fn emphasis_code(emphasis: Emphasis) -> u32 {
+    match emphasis {
+        Emphasis::Normal => 0,
+        Emphasis::Highlight => 1,
+        Emphasis::Dim => 2,
+        Emphasis::Keep => 3,
+        Emphasis::Hidden => 4,
+    }
+}
+
 #[cfg(test)]
 impl Scene {
     pub(crate) fn set_look_pred(&mut self, handle: Handle, pred: u32) {
@@ -313,6 +339,7 @@ impl Scene {
             big_bounds: Arc::default(),
             free_slots: Vec::new(),
             emphasis: Pool::default(),
+            lit_words: Vec::new(),
             looks: Pool::default(),
             look_of: Pool::default(),
             look_ids: HashMap::new(),
@@ -782,108 +809,62 @@ impl Scene {
         self.write_emphasis(handle.0, emphasis);
     }
 
-    pub fn translate(&mut self, handle: Handle, by: V2) {
-        self.settle();
-        self.damage_slot(handle.0);
-        self.shift_slot(handle.0, by);
-        self.damage_slot(handle.0);
-    }
-
-    pub fn translate_all(&mut self, handles: &[Handle], by: V2) {
-        if by == V2::ZERO {
-            return;
-        }
-        let same = self.moving.as_ref().is_some_and(|m| m.ids.len() == handles.len() && m.ids.iter().zip(handles).all(|(&id, h)| id == h.0));
-        if !same {
-            self.settle();
-            if !self.start_moving(handles) {
-                handles.iter().for_each(|&h| self.translate(h, by));
-                return;
+    pub fn set_emphasis_of_many(&mut self, changes: impl Iterator<Item = (Handle, Emphasis)>) {
+        let words = Arc::make_mut(&mut self.emphasis.items);
+        let mut touched: Vec<Vec<u32>> = vec![Vec::new(); self.layers.len()];
+        let mut span: Option<(u32, u32)> = None;
+        let mut newly_lit: Vec<u32> = Vec::new();
+        for (Handle(id), emphasis) in changes {
+            let (word, shift) = (id / 4, (id % 4) * 8);
+            let old = words[word as usize];
+            let was = (old >> shift) & 0xFF;
+            let code = emphasis_code(emphasis);
+            let value = (old & !(0xFF << shift)) | ((code | (was & MOVING)) << shift);
+            if (was & !MOVING == 1) != (code == 1) {
+                touched[self.slots[id as usize].layer() as usize].push(id);
+            }
+            if value != old {
+                if old == 0 {
+                    newly_lit.push(word);
+                }
+                words[word as usize] = value;
+                span = Some(span.map_or((word, word), |(lo, hi)| (lo.min(word), hi.max(word))));
             }
         }
-        let moving = self.moving.as_mut().expect("a moving set exists here");
-        let before = moving.by;
-        moving.by += by;
-        self.damage_moving(before);
-    }
-
-    fn start_moving(&mut self, handles: &[Handle]) -> bool {
-        for (k, h) in handles.iter().enumerate() {
-            if self.is_moving(h.0) {
-                handles[..k].iter().for_each(|h| self.set_moving(h.0, false));
-                return false;
-            }
-            self.set_moving(h.0, true);
-        }
-        if self.layers.iter().flat_map(|l| &l.images).any(|placed| self.is_moving(placed.handle)) {
-            handles.iter().for_each(|h| self.set_moving(h.0, false));
-            return false;
-        }
-        let mut boxes: Vec<Option<(V2, V2)>> = vec![None; self.layers.len()];
-        let mut points: Vec<Option<(V2, V2)>> = vec![None; self.layers.len()];
-        let mut chunks = Vec::new();
-        for h in handles {
-            let layer = self.slots[h.0 as usize].layer() as usize;
-            if let Some(b) = self.slot_bounds(h.0) {
-                boxes[layer] = Some(boxes[layer].map_or(b, |known| join(known, b)));
-            }
-            let (prims, tris) = self.elements(h.0);
-            let firsts = prims.iter().filter(|p| p.kind & 0xFF != 0).map(|p| p.p0).chain(tris.iter().map(|t| t.v[0])).map(|p| (V2::new(p[0], p[1]), V2::new(p[0], p[1])));
-            if let Some(b) = firsts.reduce(join) {
-                points[layer] = Some(points[layer].map_or(b, |known| join(known, b)));
-            }
-            chunks.extend(self.chunk_boxes(h.0).map(|(chunk, b)| (h.0, chunk, b)));
-        }
-        let listed = |all: Vec<Option<(V2, V2)>>| all.into_iter().enumerate().filter_map(|(layer, b)| Some((layer as u32, b?))).collect();
-        self.moving = Some(Moving { ids: handles.iter().map(|h| h.0).collect(), by: V2::ZERO, boxes: listed(boxes), points: listed(points), chunks });
-        true
-    }
-
-    pub fn settle(&mut self) {
-        let Some(moving) = self.moving.take() else { return };
-        for &id in &moving.ids {
-            self.set_moving(id, false);
-            self.shift_slot(id, moving.by);
-        }
-    }
-
-    fn damage_moving(&mut self, before: V2) {
-        let (Some(moving), Some(_)) = (&self.moving, &self.damage) else { return };
-        let shift = |(lo, hi): (V2, V2), by: V2| (lo + by, hi + by);
-        let few: Vec<(u32, (V2, V2))> = if moving.ids.len() <= FEW_MOVING { moving.ids.iter().filter_map(|&id| Some((self.slots[id as usize].layer(), self.slot_bounds(id)?))).collect() } else { Vec::new() };
-        let list = self.damage.as_mut().expect("damage is listed here");
-        if moving.ids.len() <= FEW_MOVING {
-            for (layer, b) in few {
-                list.push((layer, shift(b, before)));
-                list.push((layer, shift(b, moving.by)));
-            }
-        } else if let Some(all) = moving.boxes.iter().map(|&(_, b)| b).reduce(join) {
-            let union = join(shift(all, before), shift(all, moving.by));
-            list.extend(moving.boxes.iter().map(|&(layer, _)| (layer, union)));
-        }
-        if list.len() > DAMAGE_LIMIT {
+        if let Some((lo, hi)) = span {
             self.damage = None;
+            self.emphasis.mark(lo..hi + 1);
+        }
+        newly_lit.into_iter().for_each(|word| self.note_lit(word));
+        let words = &self.emphasis.items;
+        let lit = |id: u32| (words[(id / 4) as usize] >> ((id % 4) * 8)) & 0xFF & !MOVING == 1;
+        for (layer, ids) in self.layers.iter_mut().zip(touched).filter(|(_, ids)| !ids.is_empty()) {
+            layer.highlighted.retain(|&id| lit(id));
+            layer.highlighted.append(&mut ids.into_iter().filter(|&id| lit(id)).collect());
         }
     }
 
-    pub fn moved(&self) -> V2 {
-        self.moving.as_ref().map_or(V2::ZERO, |m| m.by)
+    #[cfg(test)]
+    pub(crate) fn emphasis_words(&self) -> &[u32] {
+        &self.emphasis.items
     }
 
-    pub fn moving_handles(&self) -> &[u32] {
-        self.moving.as_ref().map_or(&[], |m| &m.ids)
+    #[cfg(test)]
+    pub(crate) fn lit_words_cover_the_lit(&self) -> bool {
+        let lit: std::collections::HashSet<u32> = self.lit_words.iter().copied().collect();
+        self.emphasis.items.iter().enumerate().all(|(k, &word)| word == 0 || lit.contains(&(k as u32)))
     }
 
-    pub fn handle_moves(&self, handle: Handle) -> bool {
-        self.is_moving(handle.0)
+    pub fn slot_count(&self) -> usize {
+        self.slots.len()
     }
 
-    pub fn slots_stamp(&self) -> SlotsStamp {
-        SlotsStamp(self.slots.clone())
-    }
-
-    pub(crate) fn moving_points(&self) -> impl Iterator<Item = (u32, (V2, V2))> + '_ {
-        self.moving.iter().flat_map(|m| m.points.iter().map(move |&(layer, (lo, hi))| (layer, (lo + m.by, hi + m.by))))
+    fn note_lit(&mut self, word: u32) {
+        self.lit_words.push(word);
+        if self.lit_words.len() > self.emphasis.items.len() {
+            self.lit_words.sort_unstable();
+            self.lit_words.dedup();
+        }
     }
 
     fn is_moving(&self, id: u32) -> bool {
@@ -894,118 +875,11 @@ impl Scene {
         let (word, bit) = ((id / 4) as usize, MOVING << ((id % 4) * 8));
         let value = if on { self.emphasis.items[word] | bit } else { self.emphasis.items[word] & !bit };
         if value != self.emphasis.items[word] {
+            if self.emphasis.items[word] == 0 {
+                self.note_lit(word as u32);
+            }
             self.emphasis.write(word as u32, value);
         }
-    }
-
-    fn shift_slot(&mut self, id: u32, by: V2) {
-        let slot = self.slot(id);
-        let layer = &mut self.layers[slot.layer as usize];
-        let shift = |p: &mut [i32; 2]| {
-            p[0] = p[0].saturating_add(by.x);
-            p[1] = p[1].saturating_add(by.y);
-        };
-        for prim in &mut Arc::make_mut(&mut layer.prims.items)[slot.prims.start as usize..slot.prims.end as usize] {
-            match prim.kind & 0xFF {
-                KIND_SEGMENT | KIND_EDGE => [&mut prim.p0, &mut prim.p1].into_iter().for_each(shift),
-                KIND_ARC => [&mut prim.p0, &mut prim.p1, &mut prim.p2].into_iter().for_each(shift),
-                _ => shift(&mut prim.p0),
-            }
-        }
-        for tri in &mut Arc::make_mut(&mut layer.tris.items)[slot.tris.start as usize..slot.tris.end as usize] {
-            tri.v.iter_mut().for_each(shift);
-        }
-        if !slot.prims.is_empty() {
-            layer.prims.mark(slot.prims.clone());
-        }
-        if !slot.tris.is_empty() {
-            layer.tris.mark(slot.tris.clone());
-        }
-        for placed in layer.images.iter_mut().filter(|p| p.handle == id) {
-            placed.min += by;
-            placed.max += by;
-            layer.images_dirty = true;
-        }
-        self.place_box(id);
-    }
-
-    fn entries(&self, lo: V2, hi: V2) -> Vec<(u32, u32)> {
-        let index = self.index();
-        let mut entries = index.query(lo, hi);
-        if let Some(m) = &self.moving {
-            entries.retain(|&(id, _)| !self.is_moving(id));
-            entries.extend(m.chunks.iter().filter(|&&(_, _, (a, b))| index.admits((a + m.by, b + m.by), lo, hi)).map(|&(id, chunk, _)| (id, chunk)));
-            entries.sort_unstable();
-        }
-        entries
-    }
-
-    fn index(&self) -> &HitIndex {
-        assert!(self.slots.len() <= TRIS as usize, "a slot id leaves the top bit free");
-        if let Some(index) = self.index.get() {
-            return index;
-        }
-        let built = HitIndex::build((0..self.slots.len() as u32).into_par_iter().flat_map_iter(|id| self.chunk_boxes(id).map(move |(chunk, b)| ((id, chunk), b))).collect());
-        self.index.get_or_init(|| built)
-    }
-
-    pub fn build_hit_index(&self) {
-        self.index();
-    }
-
-    pub fn adopt_hit_index(&mut self, built: Scene) {
-        let same = Arc::ptr_eq(&self.slots, &built.slots)
-            && self.layers.len() == built.layers.len()
-            && self.layers.iter().zip(&built.layers).all(|(a, b)| Arc::ptr_eq(&a.prims.items, &b.prims.items) && Arc::ptr_eq(&a.tris.items, &b.tris.items));
-        if same && let Some(index) = built.index.into_inner() {
-            let _ = self.index.set(index);
-        }
-    }
-
-    pub fn hit_test(&self, at: V2, slop: i32) -> Vec<(Handle, f64)> {
-        self.hits(at, slop, &|_| true, false)
-    }
-
-    pub fn first_hit(&self, at: V2, slop: i32, accept: &dyn Fn(Handle) -> bool) -> Option<Handle> {
-        self.hits(at, slop, accept, true).first().map(|&(handle, _)| handle)
-    }
-
-    fn hits(&self, at: V2, slop: i32, accept: &dyn Fn(Handle) -> bool, first: bool) -> Vec<(Handle, f64)> {
-        let reach = (f64::from(slop) * std::f64::consts::SQRT_2).ceil() as i32;
-        let (lo, hi) = (V2::new(at.x.saturating_sub(reach), at.y.saturating_sub(reach)), V2::new(at.x.saturating_add(reach), at.y.saturating_add(reach)));
-        let slop = f64::from(slop);
-        let mut found = Vec::new();
-        let moved = self.moved();
-        let target = at;
-        let margin = reach.saturating_add(BOUNDS_SLACK);
-        let near = |(lo, hi): (V2, V2)| lo.x.saturating_sub(margin) <= target.x && target.x <= hi.x.saturating_add(margin) && lo.y.saturating_sub(margin) <= target.y && target.y <= hi.y.saturating_add(margin);
-        for run in self.entries(lo, hi).chunk_by(|a, b| a.0 == b.0) {
-            let id = run[0].0;
-            if !self.layers[self.slots[id as usize].layer() as usize].style.visible || self.zoomed_out(id) || !self.bounds(Handle(id)).is_some_and(near) || !accept(Handle(id)) {
-                continue;
-            }
-            let at = if self.is_moving(id) { target - moved } else { target };
-            let chunks = || run.iter().map(|&(_, chunk)| self.chunk(id, chunk));
-            if !chunks().any(|(prims, tris)| prims.iter().any(|p| hit::prim_hit(p, at, slop)) || tris.iter().any(|t| hit::tri_hit(t, at))) {
-                continue;
-            }
-            let distances = chunks().flat_map(|(prims, tris)| prims.iter().map(|p| hit::prim_distance(p, at)).chain(tris.iter().map(|t| hit::tri_distance(t, at))));
-            found.push((Handle(id), distances.fold(f64::INFINITY, f64::min)));
-            if first {
-                break;
-            }
-        }
-        found
-    }
-
-    pub fn query(&self, lo: V2, hi: V2) -> Vec<Handle> {
-        let meets = |id: u32| {
-            let visible = self.layers[self.slots[id as usize].layer() as usize].style.visible;
-            visible && !self.zoomed_out(id) && self.bounds(Handle(id)).is_some_and(|(a, b)| a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y)
-        };
-        let mut ids: Vec<u32> = self.entries(lo, hi).into_iter().map(|(id, _)| id).collect();
-        ids.dedup();
-        ids.into_iter().filter(|&id| meets(id)).map(Handle).collect()
     }
 
     pub(crate) fn lod_of(&self, handle: Handle) -> f32 {
@@ -1019,13 +893,7 @@ impl Scene {
     }
 
     fn write_emphasis(&mut self, id: u32, emphasis: Emphasis) {
-        let code = match emphasis {
-            Emphasis::Normal => 0,
-            Emphasis::Highlight => 1,
-            Emphasis::Dim => 2,
-            Emphasis::Keep => 3,
-            Emphasis::Hidden => 4,
-        };
+        let code = emphasis_code(emphasis);
         let word = id / 4;
         let shift = (id % 4) * 8;
         let was = (self.emphasis.items[word as usize] >> shift) & 0xFF;
@@ -1039,22 +907,12 @@ impl Scene {
             }
         }
         if value != self.emphasis.items[word as usize] {
+            if self.emphasis.items[word as usize] == 0 {
+                self.note_lit(word);
+            }
             self.emphasis.write(word, value);
             self.damage_slot(id);
         }
-    }
-
-    pub(crate) fn highlighted_ranges(&self, layer: usize) -> [Vec<Range<u32>>; 2] {
-        let mut kinds = [Vec::new(), Vec::new()];
-        for &id in &self.layers[layer].highlighted {
-            let slot = self.slot(id);
-            for (ranges, range) in kinds.iter_mut().zip([&slot.prims, &slot.tris]) {
-                if !range.is_empty() {
-                    ranges.push(range.clone());
-                }
-            }
-        }
-        kinds.map(merge_lit_ranges)
     }
 
     fn damage_slot(&mut self, id: u32) {
@@ -1073,7 +931,9 @@ impl Scene {
 
     pub fn clear_emphasis(&mut self) {
         self.settle();
-        let lit: Vec<(u32, u32)> = self.emphasis.items.par_iter().enumerate().filter(|(_, word)| **word != 0).map(|(k, &word)| (k as u32, word)).collect();
+        let mut lit: Vec<(u32, u32)> = std::mem::take(&mut self.lit_words).into_iter().map(|k| (k, self.emphasis.items[k as usize])).filter(|&(_, word)| word != 0).collect();
+        lit.sort_unstable_by_key(|&(k, _)| k);
+        lit.dedup_by_key(|&mut (k, _)| k);
         for (k, word) in lit {
             self.emphasis.write(k, 0);
             (0..4).filter(|byte| (word >> (byte * 8)) & 0xFF != 0).for_each(|byte| self.damage_slot(k * 4 + byte));
@@ -1158,22 +1018,6 @@ fn bounds_of(prims: &[GpuPrim], tris: &[GpuTri]) -> Option<(V2, V2)> {
     prims.iter().map(hit::prim_bounds).chain(tris.iter().map(hit::tri_bounds)).reduce(join)
 }
 
-fn merge_lit_ranges(mut ranges: Vec<Range<u32>>) -> Vec<Range<u32>> {
-    ranges.sort_by_key(|r| r.start);
-    let mut merged: Vec<Range<u32>> = Vec::new();
-    for range in ranges {
-        match merged.last_mut() {
-            Some(last) if range.start <= last.end.saturating_add(LIT_RANGE_GAP) => last.end = last.end.max(range.end),
-            _ => merged.push(range),
-        }
-    }
-    if merged.len() > LIT_RANGES {
-        let (start, end) = (merged[0].start, merged[merged.len() - 1].end);
-        return vec![start..end];
-    }
-    merged
-}
-
 impl Clone for Scene {
     fn clone(&self) -> Scene {
         Scene {
@@ -1190,6 +1034,7 @@ impl Clone for Scene {
             big_bounds: self.big_bounds.clone(),
             free_slots: self.free_slots.clone(),
             emphasis: self.emphasis.clone(),
+            lit_words: self.lit_words.clone(),
             looks: self.looks.clone(),
             look_of: self.look_of.clone(),
             look_ids: self.look_ids.clone(),
@@ -1206,73 +1051,4 @@ impl Clone for Scene {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_hit_test_finds_the_shapes_that_a_test_of_every_shape_finds() {
-        let mut scene = Scene::new([0.0; 3]);
-        let layer = scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true });
-        for (k, (x, y)) in (-8..8).flat_map(|x| (-6..6).map(move |y| (x, y))).enumerate() {
-            let c = V2::new(x * 50_000, y * 47_000);
-            let shape = match k % 5 {
-                0 => Shape::Circle { center: c, radius: 21_000 },
-                1 => Shape::Segment { a: c, b: c + V2::new(61_000, 33_000), width: 9_000 },
-                2 => Shape::Rect { center: c, size: V2::new(30_000, 12_000), rotation: 0.4 * k as f64 },
-                3 => Shape::Arc { center: c, radius: 18_000, start: c + V2::new(18_000, 0), end: c + V2::new(0, 18_000), width: 4_000 },
-                _ => Shape::Polygon { outline: vec![c, c + V2::new(40_000, 5_000), c + V2::new(10_000, 37_000)], holes: Vec::new() },
-            };
-            scene.insert(layer, &shape);
-        }
-        for at in (-90..90).flat_map(|x| (-60..60).map(move |y| V2::new(x * 4_999 + 7, y * 4_001 - 3))) {
-            for slop in [0, 2_500, 14_000] {
-                let brute: Vec<u32> = (0..scene.slots.len() as u32)
-                    .filter(|&id| {
-                        let (prims, tris) = scene.elements(id);
-                        prims.iter().any(|p| hit::prim_hit(p, at, f64::from(slop))) || tris.iter().any(|t| hit::tri_hit(t, at))
-                    })
-                    .collect();
-                let found: Vec<u32> = scene.hit_test(at, slop).iter().map(|(h, _)| h.0).collect();
-                assert_eq!(found, brute, "hits at {at:?}, slop {slop}");
-                let first = scene.first_hit(at, slop, &|h| h.0 % 3 == 1).map(|h| h.0);
-                assert_eq!(first, brute.iter().copied().find(|id| id % 3 == 1), "first accepted hit at {at:?}, slop {slop}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_hit_index_built_while_every_rayon_worker_waits_on_it_needs_no_worker() {
-        let mut scene = Scene::new([0.0; 3]);
-        let layer = scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true });
-        for k in 0..4_096 {
-            scene.insert(layer, &Shape::Circle { center: V2::new((k % 64) * 50_000, (k / 64) * 50_000), radius: 21_000 });
-        }
-        let (sender, receiver) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            rayon::in_place_scope(|scope| {
-                for _ in 0..rayon::current_num_threads() {
-                    scope.spawn(|_| {
-                        std::thread::sleep(std::time::Duration::from_millis(200));
-                        scene.hit_test(V2::new(0, 0), 10);
-                    });
-                }
-                scene.build_hit_index();
-            });
-            sender.send(()).unwrap();
-        });
-        assert!(receiver.recv_timeout(std::time::Duration::from_secs(120)).is_ok(), "the hit index's initializer waits for a rayon worker while every worker waits on its cell");
-    }
-
-    #[test]
-    fn zoomed_out_shapes_are_not_hit_until_the_scale_passes_their_threshold() {
-        let mut scene = Scene::new([0.0; 3]);
-        let layer = scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true });
-        let shape = Shape::Circle { center: V2::new(0, 0), radius: 1000 };
-        let shown = scene.insert_lod(layer, &shape, 0.0, 0.0);
-        let late = scene.insert_lod(layer, &shape, 2.0, 0.0);
-        scene.lod_scale = 1.0;
-        assert_eq!(scene.hit_test(V2::new(0, 0), 10).iter().map(|h| h.0).collect::<Vec<_>>(), vec![shown]);
-        scene.lod_scale = 3.0;
-        assert_eq!(scene.hit_test(V2::new(0, 0), 10).iter().map(|h| h.0).collect::<Vec<_>>(), vec![shown, late]);
-    }
-}
+mod tests;

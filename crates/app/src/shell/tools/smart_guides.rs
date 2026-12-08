@@ -196,7 +196,7 @@ fn words<'a>(b: &'a Board, layers: &'a [PcbLayerId], shown: Lset, skip: &'a std:
     let of_parts = b.footprints.iter().filter(move |fp| !skip.contains(&fp.uuid)).flat_map(move |fp| {
         let fields = fp.fields.iter().map(|field| &field.text);
         let drawn = fp.drawings.iter().filter_map(|drawing| match drawing {
-            Drawing::Text(words) => Some(words),
+            Drawing::Text(words) => Some(&**words),
             _ => None,
         });
         fields.chain(drawn).filter(move |words| seen(words)).map(move |words| text_extent(b, Some(fp), words))

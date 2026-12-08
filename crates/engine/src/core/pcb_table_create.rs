@@ -47,7 +47,7 @@ pub fn table_preview(design: &Design, project: Option<&Project>, json: &serde_js
 
 fn add_table(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let table = build_table(commit.design(), commit.project(), args)?;
-    add_drawing(commit, args, Drawing::Table(table))
+    add_drawing(commit, args, Drawing::Table(Box::new(table)))
 }
 
 pub(super) fn empty_table(col_count: i32, width: i32, layer: PcbLayerId) -> Table {

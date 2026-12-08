@@ -13,6 +13,7 @@ name = "canvas_spike"
 path = "src/bin/canvas_spike.rs"
 
 [features]
+count-allocs = []
 mem-probe = ["kelvin-engine/mem-probe"]
 
 [dependencies]
@@ -35,6 +36,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 wry = "=0.57.2"
 rfd = { version = "0.17", default-features = false }
 windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Memory"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { workspace = true, features = ["vulkan"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

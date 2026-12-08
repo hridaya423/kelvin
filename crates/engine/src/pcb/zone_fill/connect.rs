@@ -2,12 +2,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rayon::prelude::*;
+
 use crate::geom::box2::Box2I;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::vertex_set::VertexSet;
 use crate::geom::V2;
 
 const TRIANGULATE_SIMPLIFICATION_LEVEL: i32 = 50;
+const PARALLEL_SEARCH_VERTICES: usize = 16_384;
 
 type Connection = (i32, i32, i32, i32);
 
@@ -91,32 +94,37 @@ impl VertexConnector {
             return;
         }
         let front = 0;
-        let mut visited = vec![false; self.set.vertices.len()];
+        let mut order = Vec::with_capacity(self.set.vertices.len());
         let mut p = self.set.next(front);
         while p != front {
-            if !self.set.is_ear(p) {
-                p = self.set.next(p);
+            order.push(p);
+            p = self.set.next(p);
+        }
+        let candidate = |&p: &usize| if self.set.is_ear(p) { self.get_point(p).map(|q| (p, q)) } else { None };
+        let candidates: Vec<(usize, usize)> = if order.len() < PARALLEL_SEARCH_VERTICES {
+            order.iter().filter_map(candidate).collect()
+        } else {
+            super::inner_pool().install(|| order.par_iter().with_min_len(512).filter_map(candidate).collect())
+        };
+        let mut visited = vec![false; self.set.vertices.len()];
+        for (p, q) in candidates {
+            if visited[p] {
                 continue;
             }
-            if !visited[p] {
-                if let Some(q) = self.get_point(p) {
-                    visited[p] = true;
-                    let (vp, vq) = (self.set.v(p), self.set.v(q));
-                    let connection = (vp.user_data as i32, vq.user_data as i32, vp.i, vq.i);
-                    if !visited[q] && self.results.insert(connection) {
-                        for r in [p, q] {
-                            let prev = self.set.prev(r);
-                            let next = self.set.next(r);
-                            visited[prev] = true;
-                            visited[self.set.prev(prev)] = true;
-                            visited[next] = true;
-                            visited[self.set.next(next)] = true;
-                        }
-                        visited[q] = true;
-                    }
+            visited[p] = true;
+            let (vp, vq) = (self.set.v(p), self.set.v(q));
+            let connection = (vp.user_data as i32, vq.user_data as i32, vp.i, vq.i);
+            if !visited[q] && self.results.insert(connection) {
+                for r in [p, q] {
+                    let prev = self.set.prev(r);
+                    let next = self.set.next(r);
+                    visited[prev] = true;
+                    visited[self.set.prev(prev)] = true;
+                    visited[next] = true;
+                    visited[self.set.next(next)] = true;
                 }
+                visited[q] = true;
             }
-            p = self.set.next(p);
         }
     }
 }
@@ -127,19 +135,80 @@ pub(super) fn connect_nearby_polys(polys: &mut ShapePolySet, distance: i32) {
     }
     let mut connector = VertexConnector::new(polys.bbox_from_caches(), polys, distance);
     connector.find_results();
-    let mut insertion_points: BTreeMap<i32, Vec<(i32, V2)>> = BTreeMap::new();
+    let mut insertion_points: BTreeMap<i32, Vec<(usize, V2)>> = BTreeMap::new();
     for &(outline1, outline2, vertex1, vertex2) in &connector.results {
         let pt1 = polys.coutline(outline1).cpoint(vertex1);
         let pt2 = polys.coutline(outline2).cpoint(vertex2);
         let points = insertion_points.entry(outline1).or_default();
-        points.push((vertex1, pt1));
-        points.push((vertex1, pt2));
+        points.push((vertex1 as usize, pt1));
+        points.push((vertex1 as usize, pt2));
     }
     for (outline, mut vertices) in insertion_points {
         vertices.sort_by(|a, b| b.0.cmp(&a.0));
-        let line = polys.outline_mut(outline);
-        for (vertex, pt) in vertices {
-            line.insert((vertex + 1) as usize, pt);
+        polys.outline_mut(outline).insert_after_vertices(&vertices);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::shape_line_chain::ShapeLineChain;
+
+    fn one_vertex_after_another(connector: &mut VertexConnector) -> usize {
+        let mut visited = vec![false; connector.set.vertices.len()];
+        let mut p = connector.set.next(0);
+        let mut walked = 0;
+        while p != 0 {
+            walked += 1;
+            if connector.set.is_ear(p)
+                && !visited[p]
+                && let Some(q) = connector.get_point(p)
+            {
+                visited[p] = true;
+                let (vp, vq) = (connector.set.v(p), connector.set.v(q));
+                let connection = (vp.user_data as i32, vq.user_data as i32, vp.i, vq.i);
+                if !visited[q] && connector.results.insert(connection) {
+                    for r in [p, q] {
+                        let (prev, next) = (connector.set.prev(r), connector.set.next(r));
+                        for near in [prev, connector.set.prev(prev), next, connector.set.next(next)] {
+                            visited[near] = true;
+                        }
+                    }
+                    visited[q] = true;
+                }
+            }
+            p = connector.set.next(p);
+        }
+        walked
+    }
+
+    #[test]
+    fn the_parallel_search_finds_what_the_walk_over_one_vertex_after_another_finds() {
+        let mut state = 0x0DDB_1A5E_5BAD_5EEDu64;
+        let mut below = move |bound: i32| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % bound as u64) as i32
+        };
+        for unit in [100, 1000, 20_000] {
+            let pitch = unit * (7 + below(4));
+            let mut polys = ShapePolySet::new();
+            for k in 0..3600 {
+                let (x, y) = ((k % 64) * pitch, (k / 64) * pitch);
+                let mut points: Vec<V2> = (0..3 + below(10)).map(|_| V2::new(x + below(8) * unit, y + below(8) * unit)).collect();
+                let angle = |p: &V2| f64::from(p.y - y - 4 * unit).atan2(f64::from(p.x - x - 4 * unit));
+                points.sort_by(|a, b| angle(a).total_cmp(&angle(b)));
+                polys.add_outline(&ShapeLineChain::from_points(&points, true));
+            }
+            let distance = unit * (2 + below(8));
+            let mut one_by_one = VertexConnector::new(polys.bbox_from_caches(), &polys, distance);
+            let walked = one_vertex_after_another(&mut one_by_one);
+            let mut at_once = VertexConnector::new(polys.bbox_from_caches(), &polys, distance);
+            at_once.find_results();
+            assert!(walked >= PARALLEL_SEARCH_VERTICES, "{walked}");
+            assert!(one_by_one.results.len() > 100, "{}", one_by_one.results.len());
+            assert_eq!(at_once.results, one_by_one.results);
         }
     }
 }

@@ -202,7 +202,7 @@ fn add_text(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     base.text = escape_string(&convert_cross_references_to_kiids(board, &input), EscapeContext::QuotedStr);
     text_options(base, args)?;
     text.locked = args.opt_bool("locked").unwrap_or(false);
-    add_drawing(commit, args, Drawing::Text(text))
+    add_drawing(commit, args, Drawing::Text(Box::new(text)))
 }
 
 fn add_text_box(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

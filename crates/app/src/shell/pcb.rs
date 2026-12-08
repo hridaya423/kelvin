@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
 use std::time::Instant;
@@ -25,7 +25,7 @@ use kelvin_engine::project::read_drawing_sheet;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_EXCLUSION, LAYER_DRC_SHAPES, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_PCB_BACKGROUND, LAYER_RATSNEST};
 use kelvin_render::pcb::paint::board_outline_loops;
-use kelvin_render::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, ItemClass, ItemId, Opacities, Paint, Palette, ViewOptions, Visibility, board_items, flash_reads_connectivity, footprint_items};
+use kelvin_render::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, ItemClass, ItemId, Opacities, Paint, Palette, ViewOptions, Visibility, board_item_iter, flash_reads_connectivity, footprint_items};
 use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape, Stager};
 use rune::Waker;
 
@@ -94,14 +94,32 @@ impl Pcb {
             } else if let Some(z) = board.zones.iter().position(|zone| zone.uuid == *id) {
                 (old.zones[z].uuid == *id && old.zones[z].net == board.zones[z].net).then_some(())?;
             } else if let Some(t) = board.tracks.iter().position(|track| track.uuid() == *id) {
-                (old.tracks[t].uuid() == *id && net_of(old, ItemId::Track(t)) == net_of(board, ItemId::Track(t))).then_some(())?;
+                (old.tracks[t].uuid() == *id).then_some(())?;
             } else {
                 return None;
             }
         }
+        let renetted: Vec<(ItemId, Option<i32>, Option<i32>)> =
+            ids.iter().flat_map(|id| self.painted(id)).map(|&item| (item, net_of(old, item), net_of(board, item))).filter(|(_, was, now)| was != now).collect();
         self.repaint(scene, board, ids);
         let shown_board = self.board().clone();
         let tables = self.tables.get_mut();
+        if !renetted.is_empty() {
+            let nets = Arc::make_mut(&mut tables.nets);
+            for (item, was, now) in renetted {
+                if let Some(code) = was
+                    && let Some(listed) = nets.get_mut(&code)
+                {
+                    listed.retain(|&other| other != item);
+                    if listed.is_empty() {
+                        nets.remove(&code);
+                    }
+                }
+                if let Some(code) = now {
+                    nets.entry(code).or_default().push(item);
+                }
+            }
+        }
         for f in footprints {
             tables.footprint_boxes[f] = (footprint_bbox(board, &board.footprints[f], false), footprint_bbox(board, &board.footprints[f], true));
         }
@@ -174,13 +192,13 @@ impl Pcb {
         let fresh = snapshot.clone();
         let (tables, shown) = match carry {
             None => (Tables::Coming(Coming::spawn(move || Carried::fresh(&fresh, Arc::new(PickGeometry::new(&fresh))))), None),
-            Some(Carry::Picks { picks, shown }) => (Tables::Ready(picks), Some(shown)),
+            Some(Carry::Picks { picks, shown }) => (Tables::Ready(picks), Some((shown, true))),
             Some(Carry::Shown { geometry, shown }) => {
                 let old = shown.board.clone();
-                (Tables::Coming(Coming::spawn(move || Carried::fresh(&fresh, Arc::new(PickGeometry::carried(geometry, &old, &fresh))))), Some(shown))
+                (Tables::Coming(Coming::spawn(move || Carried::fresh(&fresh, Arc::new(PickGeometry::carried(geometry, &old, &fresh))))), Some((shown, false)))
             }
         };
-        let (mut builder, inputs, kept) = match shown.and_then(|shown| shown.patched(board, view.clone(), zoom)) {
+        let (mut builder, inputs, kept) = match shown.and_then(|(shown, in_place)| shown.patched(board, view.clone(), zoom, in_place)) {
             Some((builder, inputs, layers)) => (builder, inputs, Some(layers)),
             None => (BoardScene::build(board, &Inputs::default(), view, zoom), Inputs::default(), None),
         };
@@ -333,13 +351,21 @@ impl Pcb {
     pub fn connect(&mut self, scene: &mut Scene, board: &Board, connected: Connected) {
         let before = std::mem::replace(&mut self.inputs, connected.inputs);
         let stripped: HashSet<Kiid> = self.inputs.unconnected.symmetric_difference(&before.unconnected).map(|&(uuid, _)| uuid).collect();
-        let items: Vec<ItemId> = board_items(board)
-            .into_iter()
-            .filter(|&item| flashed(board, item).is_some_and(|uuid| stripped.contains(&uuid)) && flash_reads_connectivity(board, item))
-            .collect();
+        let items: Vec<ItemId> = if stripped.is_empty() {
+            Vec::new()
+        } else {
+            board_item_iter(board).filter(|&item| flashed(board, item).is_some_and(|uuid| stripped.contains(&uuid)) && flash_reads_connectivity(board, item)).collect()
+        };
         self.with(scene, |b, inputs| b.update_items(board, inputs, &items));
-        self.edges = connected
-            .edges
+        self.set_edges(scene, board, &connected.edges);
+    }
+
+    pub fn follow_ratsnest(&mut self, scene: &mut Scene, connected: &Connected) {
+        self.set_edges(scene, &connected.board, &connected.edges);
+    }
+
+    fn set_edges(&mut self, scene: &mut Scene, board: &Board, edges: &[UnconnectedEdge]) {
+        self.edges = edges
             .iter()
             .map(|edge| Edge::new(edge, board.item_uuid(edge.source), board.item_uuid(edge.target), board.item_layer_set(edge.source), board.item_layer_set(edge.target)))
             .collect();
@@ -546,9 +572,7 @@ impl Pcb {
     fn with(&mut self, scene: &mut Scene, change: impl FnOnce(&mut BoardScene, &Inputs)) {
         std::mem::swap(scene, &mut self.builder.scene);
         change(&mut self.builder, &self.inputs);
-        for &(item, emphasis) in &self.highlighted {
-            self.builder.set_emphasis(item, emphasis);
-        }
+        self.builder.set_emphasis_all(&self.highlighted);
         for &item in &self.hidden {
             self.builder.set_emphasis(item, Emphasis::Hidden);
         }
@@ -556,6 +580,11 @@ impl Pcb {
     }
 
     #[cfg(test)]
+    #[cfg(test)]
+    pub fn catch_ups(&self) -> u32 {
+        self.builder.catch_ups()
+    }
+
     pub fn builder_zoom(&self) -> f64 {
         self.builder.pixels_per_nm()
     }
@@ -776,6 +805,13 @@ impl Pcb {
         (digest, self.ratsnest_shapes.len(), self.marker_shapes.len())
     }
 
+    #[cfg(test)]
+    pub fn ratsnest_boxes(&self, scene: &Scene) -> Vec<(V2, V2)> {
+        let mut boxes: Vec<(V2, V2)> = self.ratsnest_shapes.iter().filter_map(|&(h, _)| scene.bounds(h)).collect();
+        boxes.sort();
+        boxes
+    }
+
     pub fn painted(&self, id: &Kiid) -> &[ItemId] {
         self.tables.get().picks.get(id).map_or(&[], |(_, items)| items)
     }
@@ -788,10 +824,8 @@ impl Pcb {
         self.picked(ids).filter_map(|item| box_of(scene, self.builder.handles(item))).reduce(join)
     }
 
-    pub fn on_board(&self, ids: &HashSet<Kiid>) -> Vec<Kiid> {
-        let mut found: Vec<(usize, Kiid)> = ids.iter().filter_map(|&id| Some((self.tables.get().picks.get(&id)?.0, id))).collect();
-        found.sort_unstable();
-        found.into_iter().map(|(_, id)| id).collect()
+    pub fn on_board(&self, ids: &Arc<HashSet<Kiid>>) -> Vec<Kiid> {
+        self.tables.get().picks.held(ids)
     }
 
     pub fn net_at(&self, scene: &Scene, board: &Board, at: V2, slop: i32) -> Option<i32> {
@@ -821,12 +855,9 @@ impl Pcb {
         let any = !lit.is_empty();
         let lit_nets: HashSet<i32> = nets.iter().copied().collect();
         let dark = std::mem::replace(&mut self.highlighted, lit);
-        let still_lit: HashSet<ItemId> = self.highlighted.iter().map(|&(item, _)| item).collect();
-        self.with(scene, |b, _| {
-            for (item, _) in dark.into_iter().filter(|(item, _)| !still_lit.contains(item)) {
-                b.set_emphasis(item, Emphasis::Normal);
-            }
-        });
+        let still_lit: HashSet<ItemId> = if dark.is_empty() { HashSet::new() } else { self.highlighted.iter().map(|&(item, _)| item).collect() };
+        let darkened: Vec<(ItemId, Emphasis)> = dark.into_iter().filter(|(item, _)| !still_lit.contains(item)).map(|(item, _)| (item, Emphasis::Normal)).collect();
+        self.with(scene, |b, _| b.set_emphasis_all(&darkened));
         scene.dim_normal = any;
         if lit_nets != self.lit_nets {
             self.lit_nets = lit_nets;
@@ -903,7 +934,7 @@ fn owner(board: &Board, item: ItemId) -> Option<Kiid> {
 
 fn nets(board: &Board) -> HashMap<i32, Vec<ItemId>> {
     let mut nets: HashMap<i32, Vec<ItemId>> = HashMap::new();
-    for item in board_items(board) {
+    for item in board_item_iter(board) {
         if let Some(code) = net_of(board, item) {
             nets.entry(code).or_default().push(item);
         }

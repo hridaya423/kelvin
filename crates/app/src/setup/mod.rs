@@ -380,8 +380,8 @@ impl State {
                     descriptions,
                     move |s, index| {
                         if let Some(&id) = ids.get(index) {
-                            s.selected.clear();
-                            s.selected.insert(id);
+                            std::sync::Arc::make_mut(&mut s.selected).clear();
+                            std::sync::Arc::make_mut(&mut s.selected).insert(id);
                         }
                     },
                     |s, answer| {

@@ -250,7 +250,7 @@ pub(super) fn load_fixed(root: &Path) -> Result<sch::Schematic, LoadError> {
     sch::eeschema_helpers::load_schematic(root).map(|loaded| loaded.schematic)
 }
 
-pub(super) fn board_item_map(board: &Board) -> BoardItems {
+pub(crate) fn board_item_map(board: &Board) -> BoardItems {
     let all = crate::pcb::expr::item::all_items(board);
     let mut pairs: Vec<(Kiid, crate::pcb::expr::item::ItemId)> = all.iter().map(|&item| (item.uuid(board), item)).collect();
     drop(all);

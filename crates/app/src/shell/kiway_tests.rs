@@ -326,7 +326,7 @@ fn a_pad_mail_and_a_p_entry_select_the_pin_and_the_status_line_says_what_was_fou
     let mut probe = format!(r#"$PART: "{}" $PAD: "{number}""#, component.reference);
     s.express_mail(Frame::Schematic, Mail::CrossProbe, &mut probe);
     assert_eq!(s.sheets.as_ref().unwrap().current, sheet);
-    assert_eq!(s.selected, std::iter::once(pin).collect());
+    assert_eq!(*s.selected, std::iter::once(pin).collect());
     assert_eq!(status(&s), format!("{} pin {number} found", component.reference));
 
     let mut missing = format!(r#"$PART: "{}" $PAD: "no such pin""#, component.reference);
@@ -346,7 +346,7 @@ fn a_pad_mail_and_a_p_entry_select_the_pin_and_the_status_line_says_what_was_fou
     s.set_selection(std::collections::HashSet::new());
     let mut selection = format!("$SELECT: 0,P{}/{number}", component.reference);
     s.express_mail(Frame::Schematic, Mail::Selection, &mut selection);
-    assert_eq!(s.selected, std::iter::once(pin).collect());
+    assert_eq!(*s.selected, std::iter::once(pin).collect());
 }
 
 #[test]

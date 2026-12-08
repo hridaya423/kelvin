@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use kelvin_engine::core::Call;
+use kelvin_engine::core::checks::DrcInput;
 use serde_json::json;
 
 use super::keymap::Action;
@@ -80,6 +81,10 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     s.set_selection(one.clone());
     clock.best_of(&mut s, 5, "selection: focus on it", |s| s.focus_on_selection(), |_| {});
     s.set_selection(Default::default());
+    let every: std::collections::HashSet<_> = s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.uuid).collect();
+    clock.best_of(&mut s, 3, "selection: select every footprint", |s| s.set_selection(every.clone()), |s| s.set_selection(Default::default()));
+    s.set_selection(every.clone());
+    clock.on_the_frame("selection: clear every footprint", || s.set_selection(Default::default()));
     clock.on_the_frame("find: open the bar", || find_bar::open(&mut s));
     s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
     clock.on_the_frame("find: first Find Next (the search starts)", || find_bar::search(&mut s, true));
@@ -137,6 +142,23 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     let mut next = revision + 1_000_000;
     clock.best_of(&mut next, 5, "schematic hover: the first move after an edit (every move before)", |next| drop(sheets.dangling_at(*next, schematic)), |next| *next += 1);
     clock.on_the_frame("schematic hover: every later move", || sheets.dangling_at(next - 1, schematic));
+
+    let mut inputs = Vec::new();
+    clock.best_of(&mut s, 5, "checks: the copy of the board for the check or its report", |s| inputs.push(DrcInput::new(s.engine.as_ref().unwrap())), |_| {});
+    drop(inputs);
+    s.checks.refill_zones = false;
+    clock.on_the_frame("checks: Run DRC, the frame of the key", || s.run_drc());
+    let checking = Instant::now();
+    let mut worst = 0.0_f64;
+    while s.checks.running.is_some() {
+        let call = Instant::now();
+        s.take_check(&mut rune::Tx::default());
+        worst = worst.max(call.elapsed().as_secs_f64() * 1000.0);
+        assert!(checking.elapsed().as_secs() < 1800, "the check did not end");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    eprintln!("FRAME-BLOCK checks: the frame that takes the result: {worst:.3} ms (the check took {:.1} s)", checking.elapsed().as_secs_f64());
+    clock.rows.push(("checks: the frame that takes the result".to_owned(), worst));
 
     clock.on_the_frame("zone fill: the key B (the fill runs beside the frame)", || s.fill_all_zones());
     let filling = Instant::now();
@@ -249,7 +271,7 @@ fn a_search_runs_beside_the_frame_and_an_outdated_result_is_dropped() {
     poll_until(&mut s, |s| !s.selected.is_empty());
     assert!(matches!(s.find_bar.as_ref().unwrap().status, find_bar::Status::Found { .. }));
 
-    s.selected.clear();
+    std::sync::Arc::make_mut(&mut s.selected).clear();
     s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("C1");
     find_bar::search(&mut s, true);
     move_first_footprint(&mut s, 1_270_000);
@@ -259,5 +281,19 @@ fn a_search_runs_beside_the_frame_and_an_outdated_result_is_dropped() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(s.selected.is_empty(), "the result of a search that the edit outdated is dropped");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_click_on_the_board_leaves_the_sheet_highlight_for_when_the_sheet_is_shown() {
+    let (directory, mut s) = board_copy("pf-ux-emphasis");
+    s.set_view(super::View::Board);
+    let footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
+    s.set_selection(std::collections::HashSet::from([footprint]));
+    assert!(s.sheets.as_ref().unwrap().emphasis_stale, "the hidden sheet was not repainted");
+    assert!(!s.catch_up_sheet_emphasis(), "nor is it while the board stays");
+    s.set_view(super::View::Schematic);
+    s.catch_up_sheet_emphasis();
+    assert!(!s.sheets.as_ref().unwrap().emphasis_stale, "showing the sheet repaints it");
     let _ = std::fs::remove_dir_all(&directory);
 }

@@ -157,11 +157,14 @@ pub fn painted_board_items<'a, 'p>(board: &'a Board, ids: &HashSet<Kiid>, painte
         }
     }
     found.sort_by_key(|&(key, ..)| key);
-    found.into_iter().map(|(_, item, id)| Picked { item, around: Surroundings::of_board(board, Vec::new(), id), owner: Owner::default() }).collect()
+    let around = Surroundings::of_whole_board(board, Vec::new());
+    found.into_iter().map(|(_, item, id)| Picked { item, around: around.for_item(board, id), owner: Owner::default() }).collect()
 }
 
 pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>> {
     let few: Vec<Kiid> = if ids.len() <= LINEAR_IDS { ids.iter().copied().collect() } else { Vec::new() };
+    let shared = std::cell::LazyCell::new(|| Surroundings::of_whole_board(board, Vec::new()));
+    let shared = &shared;
     let wanted = |id: &Kiid| if few.is_empty() { ids.contains(id) } else { few.contains(id) };
     let footprints = board.footprints.iter().filter(|f| wanted(&f.uuid)).map(|f| (ItemRef::Footprint(f), f.uuid));
     let drawings = board.drawings.iter().chain(board.footprints.iter().flat_map(|f| f.drawings.iter())).filter(|d| wanted(&d.uuid())).map(|d| (drawing_ref(d), d.uuid()));
@@ -173,7 +176,7 @@ pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>>
         let columns = usize::try_from(table.col_count).unwrap_or(1).max(1);
         table.cells.iter().enumerate().filter(|(_, cell)| wanted(&cell.textbox.uuid)).map(move |(index, cell)| Picked {
             item: ItemRef::PcbTableCell(cell),
-            around: Surroundings::of_board(board, Vec::new(), cell.textbox.uuid).with_cell(table.col_width(index % columns), table.row_height(index / columns)),
+            around: shared.for_item(board, cell.textbox.uuid).with_cell(table.col_width(index % columns), table.row_height(index / columns)),
             owner: Owner::default(),
         })
     });
@@ -183,7 +186,7 @@ pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>>
         .chain(zones)
         .chain(points)
         .chain(pads)
-        .map(|(item, id)| Picked { item, around: Surroundings::of_board(board, Vec::new(), id), owner: Owner::default() })
+        .map(|(item, id)| Picked { item, around: shared.for_item(board, id), owner: Owner::default() })
         .chain(cells)
         .collect()
 }

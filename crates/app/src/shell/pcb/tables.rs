@@ -128,6 +128,7 @@ pub(super) struct Picks {
     by_key: Vec<u32>,
     starts: Vec<u32>,
     items: Vec<ItemId>,
+    held: Mutex<Option<(Weak<HashSet<Kiid>>, Vec<Kiid>)>>,
 }
 
 impl Picks {
@@ -135,6 +136,20 @@ impl Picks {
         let at = self.by_key.binary_search_by(|&order| self.keys[order as usize].cmp(id)).ok()?;
         let order = self.by_key[at] as usize;
         Some((order, &self.items[self.starts[order] as usize..self.starts[order + 1] as usize]))
+    }
+
+    pub(super) fn held(&self, ids: &Arc<HashSet<Kiid>>) -> Vec<Kiid> {
+        let mut last = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((of, found)) = &*last
+            && of.as_ptr() == Arc::as_ptr(ids)
+        {
+            return found.clone();
+        }
+        let mut found: Vec<(usize, Kiid)> = ids.iter().filter_map(|&id| Some((self.get(&id)?.0, id))).collect();
+        found.sort_unstable();
+        let found: Vec<Kiid> = found.into_iter().map(|(_, id)| id).collect();
+        *last = Some((Arc::downgrade(ids), found.clone()));
+        found
     }
 
     fn packed(building: Building) -> Picks {
@@ -148,7 +163,7 @@ impl Picks {
         let keys = building.keys;
         let mut by_key: Vec<u32> = (0..keys.len() as u32).collect();
         by_key.sort_unstable_by_key(|&order| keys[order as usize]);
-        Picks { keys, by_key, starts, items }
+        Picks { keys, by_key, starts, items, held: Mutex::default() }
     }
 }
 
@@ -213,7 +228,7 @@ pub(super) fn picks(board: &Board) -> Picks {
             }
         }
     }
-    for item in board_items(board) {
+    for item in board_item_iter(board) {
         let own = engine_item(item).map(|i| i.uuid(board));
         let by = owner(board, item);
         for id in by.into_iter().chain(own.filter(|&id| Some(id) != by)) {
@@ -260,7 +275,7 @@ mod tests {
                 }
             }
         }
-        for item in board_items(board) {
+        for item in board_item_iter(board) {
             let own = engine_item(item).map(|i| i.uuid(board));
             let by = owner(board, item);
             for id in by.into_iter().chain(own.filter(|&id| Some(id) != by)) {
@@ -295,5 +310,27 @@ mod tests {
                 assert_eq!(new.get(id), Some((*order, items.as_slice())), "{project}: the entry of {id}");
             }
         }
+    }
+
+    #[test]
+    fn the_held_selection_follows_every_write_to_the_set() {
+        let [first, second, unknown] = ["first", "second", "unknown"].map(Kiid::from_name);
+        let mut building = Building::default();
+        building.order(second);
+        building.order(first);
+        let picks = Picks::packed(building);
+        let mut selected = Arc::new(HashSet::from([first]));
+        assert_eq!(picks.held(&selected), [first]);
+        assert_eq!(picks.held(&selected), [first]);
+        let set = Arc::make_mut(&mut selected);
+        set.remove(&first);
+        set.insert(second);
+        assert_eq!(picks.held(&selected), [second], "a write that keeps the length");
+        Arc::make_mut(&mut selected).extend([first, unknown]);
+        assert_eq!(picks.held(&selected), [second, first], "pick order, without the ids that the board does not hold");
+        let kept = selected.clone();
+        Arc::make_mut(&mut selected).remove(&second);
+        assert_eq!(picks.held(&selected), [first]);
+        assert_eq!(picks.held(&kept), [second, first]);
     }
 }

@@ -17,7 +17,7 @@ use crate::sch::symbol::Symbol;
 
 use super::{EESCHEMA_TOOL, Netlist};
 use super::base::{SymbolRef, field_text};
-use super::xnode::XNode;
+use super::xnode::{Syntax, XNode};
 
 pub const GNL_LIBRARIES: u32 = 1 << 0;
 pub const GNL_SYMBOLS: u32 = 1 << 1;
@@ -34,6 +34,7 @@ pub struct XmlExporter<'n, 'a> {
     lib_parts: BTreeMap<(String, String), (usize, String)>,
     sheet_classes: Vec<(Vec<Kiid>, Vec<String>)>,
     symbols_by_reference: HashMap<String, Vec<(usize, SymbolRef<'a>)>>,
+    syntax: Syntax,
 }
 
 impl<'n, 'a> XmlExporter<'n, 'a> {
@@ -45,7 +46,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
             }
         }
         let mut exporter =
-            XmlExporter { n, references_found: HashSet::new(), lib_parts: BTreeMap::new(), sheet_classes: Vec::new(), symbols_by_reference };
+            XmlExporter { n, references_found: HashSet::new(), lib_parts: BTreeMap::new(), sheet_classes: Vec::new(), symbols_by_reference, syntax: Syntax::Sexpr };
         exporter.sheet_classes = exporter.sheet_component_classes();
         exporter
     }
@@ -58,7 +59,8 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         &self.n.graph
     }
 
-    pub fn make_root(&mut self, ctl: u32) -> XNode {
+    pub fn make_root(&mut self, ctl: u32, syntax: Syntax) -> XNode {
+        self.syntax = syntax;
         let mut root = XNode::new("export", "");
         root.attr("version", "E");
         if ctl & GNL_HEADER != 0 {
@@ -203,7 +205,8 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                     continue;
                 }
                 let lib = self.lib_symbol(s);
-                let comp = components.add(XNode::new("comp", ""));
+                let mut entry = XNode::new("comp", "");
+                let comp = &mut entry;
                 comp.attr("ref", &d.symbol_ref(s.0, symbol, sheet, false));
                 self.add_symbol_fields(comp, s, sheet);
                 let (lib_name, part_name) = (symbol.lib_id.lib_nickname.clone(), symbol.lib_id.item_name.clone());
@@ -304,6 +307,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                         }
                     }
                 }
+                components.add_formatted(entry, self.syntax);
             }
         }
         components
@@ -567,7 +571,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
             if !nickname.is_empty() {
                 libraries.insert(nickname.clone());
             }
-            let part = parts.add(XNode::new("libpart", ""));
+            let mut part = XNode::new("libpart", "");
             part.attr("lib", nickname).attr("part", &lib.name);
             let text = |id: FieldId| lib.field(id).map_or(String::new(), |f| f.text.text.clone());
             let description = text(FieldId::Description);
@@ -592,6 +596,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
             std_sort::sort_by(&mut pins, |a, b| str_num_cmp_ignore_case(&a.number, &b.number).is_lt());
             pins.dedup_by(|b, a| a.number == b.number);
             if pins.is_empty() {
+                parts.add_formatted(part, self.syntax);
                 continue;
             }
             let xpins = part.add(XNode::new("pins", ""));
@@ -602,6 +607,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                     xpins.add(XNode::new("pin", "")).attr("num", &number).attr("name", &pin.name).attr("type", pin_type_token(pin.kind));
                 }
             }
+            parts.add_formatted(part, self.syntax);
         }
         (parts, libraries)
     }
@@ -668,20 +674,17 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                         && g.pin.as_ref().map(|p| &p.shown_name) == first.pin.as_ref().map(|p| &p.shown_name)
                 })
             };
-            let mut xnet: Option<&mut XNode> = None;
+            let mut xnet: Option<XNode> = None;
             for node in &record.nodes {
                 let reference = pin_ref(node);
                 if reference.starts_with('#') {
                     continue;
                 }
-                let net = match xnet {
-                    Some(net) => net,
-                    None => {
-                        let net = xnets.add(XNode::new("net", ""));
-                        net.attr("code", &(i + 1).to_string()).attr("name", &record.name).attr("class", &record.class);
-                        net
-                    }
-                };
+                let net = xnet.get_or_insert_with(|| {
+                    let mut net = XNode::new("net", "");
+                    net.attr("code", &(i + 1).to_string()).attr("name", &record.name).attr("class", &record.class);
+                    net
+                });
                 let pin = graph.item(node.0).pin.as_ref().expect("a pin item has pin data");
                 let numbers = expand_stacked_pin_notation(&pin.number).0;
                 let mut pin_type = pin_type_token(pin.electrical).to_string();
@@ -697,7 +700,9 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                     }
                     xnode.attr("pintype", &pin_type);
                 }
-                xnet = Some(net);
+            }
+            if let Some(net) = xnet {
+                xnets.add_formatted(net, self.syntax);
             }
         }
         xnets

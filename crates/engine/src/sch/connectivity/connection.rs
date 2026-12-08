@@ -57,6 +57,15 @@ pub struct Connections {
     pub sheet_paths: Vec<String>,
     pub aliases: HashMap<String, Vec<String>>,
     pub scratch: String,
+    pub no_net: Arc<str>,
+}
+
+pub const NO_NET: &str = "<NO NET>";
+
+fn share(slot: &mut Arc<str>, from: &Arc<str>) {
+    if !Arc::ptr_eq(slot, from) {
+        *slot = from.clone();
+    }
 }
 
 fn keep(slot: &mut Arc<str>, value: &str) {
@@ -213,21 +222,21 @@ impl Connections {
                 c.driver = o.driver;
                 c.driver_kind = o.driver_kind;
                 c.sheet = o.sheet;
-                c.name = o.name.clone();
+                share(&mut c.name, &o.name);
                 c.kind = o.kind;
                 if take_local {
-                    c.local_name = o.local_name.clone();
-                    c.local_prefix = o.prefix.clone();
+                    share(&mut c.local_name, &o.local_name);
+                    share(&mut c.local_prefix, &o.prefix);
                 }
-                c.prefix = o.prefix.clone();
-                c.suffix = o.suffix.clone();
+                share(&mut c.prefix, &o.prefix);
+                share(&mut c.suffix, &o.suffix);
                 c.net_code = o.net_code;
                 c.bus_code = o.bus_code;
                 c.vector_start = o.vector_start;
                 c.vector_end = o.vector_end;
-                c.vector_prefix = o.vector_prefix.clone();
-                c.cached_name = o.cached_name.clone();
-                c.cached_name_with_path = o.cached_name_with_path.clone();
+                share(&mut c.vector_prefix, &o.vector_prefix);
+                share(&mut c.cached_name, &o.cached_name);
+                share(&mut c.cached_name_with_path, &o.cached_name_with_path);
             }
             Err(_) => {
                 if take_local {
@@ -277,7 +286,7 @@ impl Connections {
     }
 
     fn recache_name(&mut self, id: ConnId) {
-        let Connections { list, sheet_paths, scratch, .. } = self;
+        let Connections { list, sheet_paths, scratch, no_net, .. } = self;
         let c = &mut list[id];
         let mut prepend_path = c.parent.is_some() && c.kind != ConnectionType::None;
         if c.driver.is_some() {
@@ -288,10 +297,17 @@ impl Connections {
             }
         }
         let path = if prepend_path { sheet_paths[c.sheet].as_str() } else { "" };
+        if c.name.is_empty() && path.is_empty() {
+            if !Arc::ptr_eq(&c.cached_name_with_path, no_net) {
+                c.cached_name_with_path = no_net.clone();
+                c.cached_name = no_net.clone();
+            }
+            return;
+        }
         scratch.clear();
         scratch.push_str(path);
         if c.name.is_empty() {
-            scratch.push_str("<NO NET>");
+            scratch.push_str(NO_NET);
         } else {
             scratch.push_str(&c.prefix);
             scratch.push_str(&c.name);
@@ -346,6 +362,9 @@ fn to_long(digits: &str) -> i64 {
 }
 
 pub fn parse_bus_vector(bus: &str) -> Option<(String, Vec<String>)> {
+    if !bus.contains('[') {
+        return None;
+    }
     let s: Vec<char> = bus.chars().collect();
     let len = s.len();
     let mut i = 0;
@@ -467,6 +486,9 @@ pub fn parse_bus_vector(bus: &str) -> Option<(String, Vec<String>)> {
 }
 
 pub fn parse_bus_group(group: &str) -> Option<(String, Vec<String>)> {
+    if !group.contains('{') {
+        return None;
+    }
     let s: Vec<char> = group.chars().collect();
     let len = s.len();
     let mut i = 0;

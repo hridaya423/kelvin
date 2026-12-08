@@ -43,18 +43,91 @@ impl Renderer {
             })
             .filter(|&(i, _)| !(hidden[i] && scene.layers[i].knockout.is_none() && !painted(i)))
             .collect();
+        let capacity = target_capacity(self.coverage.as_ref().map(|c| c.size), size);
+        self.used = size;
+        new_targets |= self.coverage.as_ref().is_none_or(|c| c.size != capacity);
+        self.painted = visible.iter().map(|&(i, _)| i).filter(|&i| painted(i)).collect();
+        let paint_size = if self.painted.is_empty() { (1, 1) } else { capacity };
+        let paint_slices = self.painted.len().max(1) as u32;
+        if self.paint.as_ref().is_none_or(|p| p.size != paint_size || (p.slices.len() as u32) < paint_slices) {
+            self.paint = Some(Coverage::new(device, paint_size, paint_slices, PAINT_FORMAT, "kelvin paint"));
+            self.composite_bind = None;
+            new_targets = true;
+        }
+        let (toward, amount) = if scene.light_ground() { (0.0, HIGHLIGHT_SINK) } else { (1.0, HIGHLIGHT_LIFT) };
+        let tinted: Vec<bool> = self.layers.iter().map(|l| l.tinted).collect();
+        let painted_layers = self.painted.clone();
+        let tone = |channel: usize, i: usize, last: bool, slot: i32| {
+            let channel = channel as u32;
+            let style = scene.layers[i].style;
+            let lift = |c: f32| c + (toward - c) * amount;
+            let [r, g, b] = style.color;
+            let paint = painted_layers.iter().position(|&p| p == i).map_or(-1, |k| k as i32);
+            let mode = scene.layers[i].knockout.map_or(0, |k| if k.clear { 2 } else { 1 });
+            let (slice, lane) = ((channel / 4) as i32, (channel % 4) as i32);
+            Tone {
+                head: [slice, lane, slot, mode],
+                run: [0; 4],
+                color: [r, g, b, style.opacity.clamp(0.0, 1.0)],
+                bright: [lift(r), lift(g), lift(b), 1.0],
+                paint: [paint, i32::from(tinted[i]), i32::from(last), i32::from(scene.layers[i].diff)],
+            }
+        };
+        let mut key = bytemuck::bytes_of(&view).to_vec();
+        for (channel, &(i, last)) in visible.iter().enumerate() {
+            key.extend_from_slice(bytemuck::bytes_of(&tone(channel, i, last, 0)));
+        }
+        key.extend_from_slice(bytemuck::cast_slice(&scene.background));
+        key.extend_from_slice(bytemuck::cast_slice(&[u32::from(scene.mirror), size.0, size.1]));
+        key.extend(visible.iter().map(|&(i, _)| u8::from(hidden[i])));
+        let view_bytes = std::mem::size_of::<View>();
+        let same_rest = key.len() == self.key.len() && key[view_bytes..] == self.key[view_bytes..];
+        let edited = std::mem::take(&mut self.changed);
+        let damage = self.damage.replace(Vec::new());
+        let changed = edited || exact || new_targets;
+        let unchanged = !changed && key == self.key;
+        self.key = key;
+        let same_frame = self.pending.as_ref().is_some_and(|p| p.key == self.key);
+        let continuing = self.pending.as_ref().is_some_and(|p| only_panned(&p.view, &view)) && !exact && !new_targets && same_rest && shift.is_some() && (!edited || (damage.is_some() && same_frame));
+        if !continuing {
+            self.pending = None;
+        }
+        if let (true, Some(pending), Some(damage)) = (edited, self.pending.as_mut(), &damage) {
+            pending.damage.extend_from_slice(damage);
+        }
+        let same_scale = self.camera.is_some_and(|c| c.pixels_per_nm == camera.pixels_per_nm);
+        let channels = match &self.pending {
+            Some(pending) => pending.channels.clone(),
+            None => {
+                let reach = chunks::Reach::new(camera, size, &view, self.moved_by);
+                let forced: Vec<bool> = visible.iter().map(|&(i, _)| scene.layers[i].knockout.is_some() || painted(i) || self.keeps_every_channel()).collect();
+                let held = std::mem::take(&mut self.channels);
+                let mut reaches = |k: usize, i: usize| {
+                    let (shown, layer) = (&scene.layers[i], &mut self.layers[i]);
+                    forced[k] || layer.chunks.reaches(&shown.prims.items, &shown.tris.items, &reach)
+                };
+                let keep = !exact && same_scale && visible.iter().enumerate().all(|(k, &(i, _))| held.contains(&i) || !reaches(k, i));
+                let channels = match keep {
+                    true => held.clone(),
+                    false => visible.iter().enumerate().filter(|&(k, &(i, _))| reaches(k, i)).map(|(_, &(i, _))| i).collect(),
+                };
+                self.channels = held;
+                channels
+            }
+        };
+        let all_slices = (visible.len() as u32).div_ceil(4).max(1);
+        let visible: Vec<(usize, bool)> = visible.into_iter().filter(|(i, _)| channels.contains(i)).collect();
+        let channels: Vec<usize> = visible.iter().map(|&(i, _)| i).collect();
+        if channels != self.channels {
+            self.slices_key = None;
+            self.channels = channels;
+        }
         let slices = (visible.len() as u32).div_ceil(4).max(1);
+        self.fit_coverage(device, capacity, slices, all_slices, same_scale, exact);
         let lit_layers: Vec<usize> = visible.iter().map(|&(i, _)| i).filter(|&i| !scene.layers[i].highlighted.is_empty()).collect();
         let had_lit = self.lit_slots.iter().any(Option::is_some);
         let fresh = assign_lit_slots(&mut self.lit_slots, &lit_layers);
         let lit_slots: Vec<(usize, u32)> = self.lit_slots.iter().enumerate().filter_map(|(slot, layer)| layer.map(|i| (i, slot as u32))).collect();
-        let capacity = target_capacity(self.coverage.as_ref().map(|c| c.size), size);
-        self.used = size;
-        if self.coverage.as_ref().is_none_or(|c| c.size != capacity || (c.slices.len() as u32) < slices) {
-            self.coverage = Some(Coverage::new(device, capacity, slices, COVERAGE_FORMAT, "kelvin coverage"));
-            self.composite_bind = None;
-            new_targets = true;
-        }
         let lit_need = (self.lit_slots.len() as u32).div_ceil(4);
         let lit_size = (!lit_slots.is_empty()).then_some(capacity);
         let remake_lit = match (&self.lit, lit_size) {
@@ -82,35 +155,10 @@ impl Renderer {
             }
         }
         self.clear_lanes(encoder, &fresh);
-        self.painted = visible.iter().map(|&(i, _)| i).filter(|&i| painted(i)).collect();
-        let paint_size = if self.painted.is_empty() { (1, 1) } else { capacity };
-        let paint_slices = self.painted.len().max(1) as u32;
-        if self.paint.as_ref().is_none_or(|p| p.size != paint_size || (p.slices.len() as u32) < paint_slices) {
-            self.paint = Some(Coverage::new(device, paint_size, paint_slices, PAINT_FORMAT, "kelvin paint"));
-            self.composite_bind = None;
-            new_targets = true;
-        }
-        let (toward, amount) = if scene.light_ground() { (0.0, HIGHLIGHT_SINK) } else { (1.0, HIGHLIGHT_LIFT) };
         let mut tones: Vec<Tone> = visible
             .iter()
             .enumerate()
-            .map(|(channel, &(i, last))| {
-                let channel = channel as u32;
-                let slot = lit_slots.iter().find(|l| l.0 == i).map_or(-1, |l| l.1 as i32);
-                let style = scene.layers[i].style;
-                let lift = |c: f32| c + (toward - c) * amount;
-                let [r, g, b] = style.color;
-                let paint = self.painted.iter().position(|&p| p == i).map_or(-1, |k| k as i32);
-                let mode = scene.layers[i].knockout.map_or(0, |k| if k.clear { 2 } else { 1 });
-                let (slice, lane) = ((channel / 4) as i32, (channel % 4) as i32);
-                Tone {
-                    head: [slice, lane, slot, mode],
-                    run: [0; 4],
-                    color: [r, g, b, style.opacity.clamp(0.0, 1.0)],
-                    bright: [lift(r), lift(g), lift(b), 1.0],
-                    paint: [paint, i32::from(self.layers[i].tinted), i32::from(last), i32::from(scene.layers[i].diff)],
-                }
-            })
+            .map(|(channel, &(i, last))| tone(channel, i, last, lit_slots.iter().find(|l| l.0 == i).map_or(-1, |l| l.1 as i32)))
             .collect();
         let mut first = 0;
         while first < tones.len() {
@@ -120,6 +168,12 @@ impl Renderer {
             tones[first].run = [count as i32, i32::from(plain), 0, 0];
             first += count;
         }
+        let main = self.coverage.as_ref().map_or(0, |c| c.slices.len() as i32);
+        for tone in &mut tones {
+            if tone.head[0] >= main {
+                tone.head[0] = main - 1 - tone.head[0];
+            }
+        }
         if self.tones.write(device, queue, &tones, None) {
             self.composite_bind = None;
         }
@@ -127,27 +181,6 @@ impl Renderer {
         self.background = scene.background;
         self.mirror = scene.mirror;
         self.placement_cursor = 0;
-        let mut key = bytemuck::bytes_of(&view).to_vec();
-        let unlit: Vec<Tone> = tones.iter().map(|t| Tone { head: [t.head[0], t.head[1], 0, t.head[3]], ..*t }).collect();
-        key.extend_from_slice(bytemuck::cast_slice(&unlit));
-        key.extend_from_slice(bytemuck::cast_slice(&scene.background));
-        key.extend_from_slice(bytemuck::cast_slice(&[u32::from(scene.mirror), size.0, size.1]));
-        key.extend(visible.iter().map(|&(i, _)| u8::from(hidden[i])));
-        let view_bytes = std::mem::size_of::<View>();
-        let same_rest = key.len() == self.key.len() && key[view_bytes..] == self.key[view_bytes..];
-        let edited = std::mem::take(&mut self.changed);
-        let damage = self.damage.replace(Vec::new());
-        let changed = edited || exact || new_targets;
-        let unchanged = !changed && key == self.key;
-        self.key = key;
-        let same_frame = self.pending.as_ref().is_some_and(|p| p.key == self.key);
-        let continuing = self.pending.as_ref().is_some_and(|p| only_panned(&p.view, &view)) && !exact && !new_targets && same_rest && shift.is_some() && (!edited || (damage.is_some() && same_frame));
-        if !continuing {
-            self.pending = None;
-        }
-        if let (true, Some(pending), Some(damage)) = (edited, self.pending.as_mut(), &damage) {
-            pending.damage.extend_from_slice(damage);
-        }
         let previous = self.base.as_ref().map(|b| b.shift);
         match (&mut self.base, shift) {
             (Some(_), Some(_)) if continuing => {}
@@ -189,7 +222,7 @@ impl Renderer {
             self.overview = None;
         }
         self.overview_outdated |= edited;
-        let extent = visible.iter().filter(|&&(i, _)| !hidden[i]).fold(Extent::EMPTY, |e, &(i, _)| e.join(self.layers[i].extent));
+        let extent = order.iter().filter(|&&i| !hidden[i]).fold(Extent::EMPTY, |e, &i| e.join(self.layers[i].extent));
         let mut units: Vec<f64> = vec![CLEAR_UNITS; slices as usize];
         for (channel, &(i, _)) in visible.iter().enumerate() {
             if !hidden[i] {
@@ -262,7 +295,7 @@ impl Renderer {
                 self.exact_due = false;
                 let budget = total / f64::from(parts);
                 let bands = (composite_units / budget).ceil().clamp(1.0, f64::from(size.1)) as u32;
-                self.pending = Some(Pending { key: self.key.clone(), view, camera: *camera, culled: culled.clone(), damage: Vec::new(), left: total, total, bands, slices_done: 0, bands_done: 0 });
+                self.pending = Some(Pending { key: self.key.clone(), view, camera: *camera, channels: self.channels.clone(), culled: culled.clone(), damage: Vec::new(), left: total, total, bands, slices_done: 0, bands_done: 0 });
                 self.slices_key = None;
                 queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
                 if !culling.is_empty() {
@@ -306,7 +339,7 @@ impl Renderer {
                 board.camera = pending.camera;
                 board.used = size;
             }
-            self.exact_due = pending.camera != *camera;
+            self.exact_due = pending.camera != *camera || self.holds_spare_slices(slices);
             self.slices_key = Some(pending.key);
             if !pending.damage.is_empty() {
                 self.damage = Some(pending.damage);
@@ -356,11 +389,58 @@ impl Renderer {
         }
         self.lit_whole &= reuse.is_some();
         self.share = if reuse.is_some() { 0.0 } else { 1.0 };
-        self.exact_due = reuse.is_some();
+        self.exact_due = reuse.is_some() || self.holds_spare_slices(slices);
         self.slices_key = reuse.is_none().then(|| self.key.clone());
         if reuse.is_none() {
             self.keep_overview(device, queue, encoder, camera, size, extent, rest);
         }
+    }
+}
+
+impl Renderer {
+    fn fit_coverage(&mut self, device: &wgpu::Device, capacity: (u32, u32), slices: u32, all_slices: u32, same_scale: bool, exact: bool) {
+        let array = |count| Coverage::new(device, capacity, count, COVERAGE_FORMAT, "kelvin coverage");
+        let main = self.coverage.as_ref().filter(|c| c.size == capacity).map(|c| c.slices.len() as u32);
+        let held = self.coverage_slices();
+        match main {
+            None => {
+                self.coverage = Some(array(slices));
+                self.more_coverage = None;
+            }
+            Some(main) if held < slices => {
+                let wanted = if same_scale { slices + 1 } else { all_slices };
+                self.more_coverage = Some(array(wanted.min(all_slices) - main));
+            }
+            Some(main) if exact && held >= slices + SPARE_SLICES => {
+                if main >= slices + SPARE_SLICES {
+                    self.coverage = Some(array(slices));
+                    self.more_coverage = None;
+                } else {
+                    self.more_coverage = (slices > main).then(|| array(slices - main));
+                }
+            }
+            Some(_) => return,
+        }
+        self.composite_bind = None;
+        self.slices_key = None;
+    }
+
+    pub(super) fn coverage_slices(&self) -> u32 {
+        [&self.coverage, &self.more_coverage].into_iter().flatten().map(|c| c.slices.len() as u32).sum()
+    }
+
+    fn holds_spare_slices(&self, slices: u32) -> bool {
+        self.coverage_slices() >= slices + SPARE_SLICES
+    }
+
+    #[cfg(not(test))]
+    fn keeps_every_channel(&self) -> bool {
+        false
+    }
+
+    #[cfg(test)]
+    fn keeps_every_channel(&self) -> bool {
+        self.keep_all
     }
 }
 

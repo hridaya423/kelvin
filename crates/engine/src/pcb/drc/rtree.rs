@@ -74,13 +74,6 @@ impl ItemWithShape {
         self.parent_shape.as_ref()
     }
 
-    pub fn parent_arc(&self) -> Option<&Arc<Shape>> {
-        match &self.parent_shape {
-            ParentShape::Shape(shape) => Some(shape),
-            ParentShape::Poly(_) => None,
-        }
-    }
-
     pub fn subshape_key(&self) -> (u8, i32, u32) {
         match &self.subshape {
             Subshape::Whole => (0, 0, 0),

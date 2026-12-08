@@ -183,15 +183,19 @@ impl PdfPlotter {
         true
     }
 
+    pub(super) fn reset_page_state(&mut self) {
+        let mils = self.base.page_info.size_mils;
+        let factor = 10.0 / self.base.iu_per_device_unit;
+        self.base.paper_size = V2::new((clamp_to_i32(mils.x) as f64 * factor) as i32, (clamp_to_i32(mils.y) as f64 * factor) as i32);
+        self.base.current_pen_width = 0;
+    }
+
     pub fn start_page(&mut self, page_number: &str, page_name: &str, parent_page_number: &str, parent_page_name: &str) {
         self.page_numbers.push(page_number.to_string());
         let name = |name: &str, number: &str| if name.is_empty() { format!("Page {number}") } else { format!("{name} (Page {number})") };
         self.page_name = name(page_name, page_number);
         self.parent_page_name = name(parent_page_name, parent_page_number);
-        let mils = self.base.page_info.size_mils;
-        let factor = 10.0 / self.base.iu_per_device_unit;
-        self.base.paper_size = V2::new((clamp_to_i32(mils.x) as f64 * factor) as i32, (clamp_to_i32(mils.y) as f64 * factor) as i32);
-        self.base.current_pen_width = 0;
+        self.reset_page_state();
         if !self.export_3d_mode {
             self.page_stream_handle = self.start_pdf_stream(-1);
             let line = format!(

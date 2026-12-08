@@ -453,7 +453,7 @@ fn select_node_selects_the_connection_item_under_the_pointer_and_no_other_kind()
     };
     s.ui.pointer = Some(super::tools::screen(&s, middle));
     s.run(Action::SelectNode);
-    assert_eq!(s.selected, [wire].into_iter().collect(), "the wire under the pointer");
+    assert_eq!(*s.selected, [wire].into_iter().collect(), "the wire under the pointer");
     s.set_selection(std::collections::HashSet::new());
     s.ui.pointer = Some(super::tools::screen(&s, V2::new(-50_000_000, -50_000_000)));
     s.run(Action::SelectNode);

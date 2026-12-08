@@ -273,13 +273,45 @@ impl PickGeometry {
     }
 
     #[cfg(test)]
-    pub(super) fn differing_content(&self, other: &PickGeometry) -> Vec<String> {
-        fn entries<K: Ord + Clone + Hash + Eq, T: std::fmt::Debug>(cache: &Mutex<(i32, HashMap<K, T>)>) -> (i32, Vec<(K, String)>) {
+    pub(super) fn wrong_entries(&self, board: &Board) -> Vec<String> {
+        fn held<K: Clone, T: Clone>(cache: &Mutex<(i32, HashMap<K, T>)>) -> (i32, Vec<(K, T)>) {
             let held = cache.lock().unwrap_or_else(PoisonError::into_inner);
-            let mut listed: Vec<(K, String)> = held.1.iter().map(|(key, value)| (key.clone(), format!("{value:?}"))).collect();
-            listed.sort_by(|a, b| a.0.cmp(&b.0));
-            (held.0, listed)
+            (held.0, held.1.iter().map(|(key, value)| (key.clone(), value.clone())).collect())
         }
+        let truth = PickGeometry::new(board);
+        let mut wrong = Vec::new();
+        for ((item, outside), value) in held(&self.rendered).1 {
+            let error_loc = if outside { ErrorLoc::Outside } else { ErrorLoc::Inside };
+            let right = text_of(board, item).map(|(footprint, text)| truth.rendered(board, footprint, text, item, error_loc));
+            if right.map(|right| format!("{right:?}")) != Some(format!("{value:?}")) {
+                wrong.push(format!("rendered {item:?} {outside}"));
+            }
+        }
+        for (item, value) in held(&self.text_covers).1 {
+            let right = text_of(board, item).map(|(footprint, text)| truth.text_cover(board, footprint, text, item));
+            if right.map(|right| format!("{right:?}")) != Some(format!("{value:?}")) {
+                wrong.push(format!("text cover {item:?}"));
+            }
+        }
+        let (margin, areas) = held(&self.text_areas);
+        for (item, value) in areas {
+            let right = text_of(board, item).map(|(footprint, text)| truth.text_area(board, footprint, text, item, margin));
+            if right.map(f64::to_bits) != Some(value.to_bits()) {
+                wrong.push(format!("text area {item:?}"));
+            }
+        }
+        let (margin, covers) = held(&self.own_covers);
+        for (f, value) in covers {
+            if f >= board.footprints.len() || format!("{:?}", truth.own_cover(board, f, margin)) != format!("{value:?}") {
+                wrong.push(format!("own cover {f}"));
+            }
+        }
+        wrong.sort();
+        wrong
+    }
+
+    #[cfg(test)]
+    pub(super) fn differing_content(&self, other: &PickGeometry) -> Vec<String> {
         let cells = |hulls: &[OnceLock<Option<ShapePolySet>>]| hulls.iter().map(|cell| format!("{:?}", cell.get())).collect::<Vec<_>>();
         let areas = |zones: &[OnceLock<f64>]| zones.iter().map(|cell| cell.get().map(|area| area.to_bits())).collect::<Vec<_>>();
         let mut differing = Vec::new();
@@ -290,23 +322,6 @@ impl PickGeometry {
         }
         let (a, b) = (self.texts.get().map(Vec::as_slice).unwrap_or_default(), other.texts.get().map(Vec::as_slice).unwrap_or_default());
         differing.extend((0..a.len().max(b.len())).filter(|&k| a.get(k) != b.get(k)).map(|k| format!("text box {k}: {:?} / {:?}", a.get(k).map(|t| t.0), b.get(k).map(|t| t.0))));
-        let keyed = |name: &str, a: (i32, Vec<(String, String)>), b: (i32, Vec<(String, String)>)| -> Vec<String> {
-            if a.0 != b.0 && !(a.1.is_empty() && b.1.is_empty()) {
-                return vec![format!("{name} margin {} / {}", a.0, b.0)];
-            }
-            let (a, b): (HashMap<String, String>, HashMap<String, String>) = (a.1.into_iter().collect(), b.1.into_iter().collect());
-            let mut keys: Vec<&String> = a.keys().chain(b.keys()).collect();
-            keys.sort();
-            keys.dedup();
-            keys.into_iter().filter(|key| a.get(*key) != b.get(*key)).map(|key| format!("{name} {key}")).collect()
-        };
-        let text = |cache: (i32, Vec<(ItemId, String)>)| (cache.0, cache.1.into_iter().map(|(key, value)| (format!("{key:?}"), value)).collect::<Vec<_>>());
-        let pair = |cache: (i32, Vec<((ItemId, bool), String)>)| (cache.0, cache.1.into_iter().map(|(key, value)| (format!("{key:?}"), value)).collect::<Vec<_>>());
-        let index = |cache: (i32, Vec<(usize, String)>)| (cache.0, cache.1.into_iter().map(|(key, value)| (format!("{key}"), value)).collect::<Vec<_>>());
-        differing.extend(keyed("rendered", pair(entries(&self.rendered)), pair(entries(&other.rendered))));
-        differing.extend(keyed("text cover", text(entries(&self.text_covers)), text(entries(&other.text_covers))));
-        differing.extend(keyed("text area", text(entries(&self.text_areas)), text(entries(&other.text_areas))));
-        differing.extend(keyed("own cover", index(entries(&self.own_covers)), index(entries(&other.own_covers))));
         differing
     }
 
@@ -838,14 +853,14 @@ fn hit_test_distance(scope: &Scope, guide: &Guide, candidate: Candidate, positio
                 } else if zone_hit_for_edge(zone, position, max_distance) {
                     max_distance / 2
                 } else if zone.is_rule_area {
-                    collide(&Shape::PolySet(zone_outline_poly_set(zone)), position, max_distance)
+                    collide(&Shape::PolySet(Box::new(zone_outline_poly_set(zone))), position, max_distance)
                 } else {
                     i32::MAX
                 }
             }
             BoardRef::Footprint(footprint) => {
                 let bbox = footprint_bbox(board, footprint, false)?;
-                let distance = collide(&Shape::PolySet(guide.geometry.hull_of(board, footprint)?), position, max_distance);
+                let distance = collide(&Shape::PolySet(Box::new(guide.geometry.hull_of(board, footprint)?)), position, max_distance);
                 match guide.viewport {
                     Some(viewport) if bbox.height() > viewport.height() || bbox.width() > viewport.width() => i32::MAX / 2,
                     _ => distance,

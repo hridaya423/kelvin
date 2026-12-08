@@ -156,7 +156,7 @@ impl GraphicsImporter for PcbImporter {
         item.base.v_align = v_justify;
         item.base.h_align = h_justify;
         item.base.text = text.to_string();
-        self.items.push(Drawing::Text(item));
+        self.items.push(Drawing::Text(Box::new(item)));
     }
 
     fn add_polygon(&mut self, vertices: &[V2D], stroke: ImportedStroke, filled: bool, _fill_color: Color4) {

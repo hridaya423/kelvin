@@ -103,6 +103,7 @@ mod kernel_fuzz;
 mod zones;
 mod zones_attack;
 mod api;
+mod cache_compare;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
@@ -144,6 +145,11 @@ fn main() -> ExitCode {
     zones::memo_from_env();
     let code = run();
     eprintln!("{}", oracle_run::child_process_line());
+    kelvin_engine::cache::finish_writes();
+    let (hits, misses, writes) = kelvin_engine::cache::counters();
+    if hits + misses + writes > 0 {
+        eprintln!("cache: {hits} hits, {misses} misses, {writes} writes");
+    }
     for path in PRIVATE_WORK.lock().expect("the work list is not poisoned").drain(..) {
         let _ = fs::remove_dir_all(path);
     }
@@ -222,6 +228,8 @@ fn run() -> ExitCode {
         ["pcbnew-compare", rest @ ..] => pcbnew_compare::gate(rest),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
+        ["cache-compare"] => cache_compare::compare(),
+        ["cache-compare-run", work] => cache_compare::run_boards(work.as_ref()),
         ["drc-proof", rest @ ..] => drc::proof(rest),
         ["drc-rules", rest @ ..] => drc_rules::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),

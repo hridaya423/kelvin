@@ -18,6 +18,22 @@ pub const DRC_RULE_FILE_VERSION: i32 = 20200610;
 
 type Fallible<T> = Result<T, DsnParseError>;
 
+pub fn condition_texts(source: &str) -> Vec<String> {
+    let mut lexer = DsnLexer::new(source, "");
+    let mut conditions = Vec::new();
+    let mut after_condition = false;
+    while let Ok(token) = lexer.next_tok() {
+        if token == Tok::Eof {
+            break;
+        }
+        if after_condition && token.is_symbol() {
+            conditions.push(lexer.cur_str());
+        }
+        after_condition = token == Tok::Keyword(Kw::Condition) || token == Tok::Keyword(Kw::Assertion);
+    }
+    conditions
+}
+
 pub struct DrcRulesParser<'h, F: EnvFamily> {
     lexer: DsnLexer,
     host: &'h dyn ExprHost<F>,

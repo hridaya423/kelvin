@@ -179,7 +179,7 @@ pub fn scene(s: &mut State) {
     if let Some(engine) = s.engine.as_mut() {
         let _ = engine.apply_batch(&[Call { command: "net_classes.set".into(), args: classes }]);
     }
-    s.selected = first_label_on_sheet(s).into_iter().collect();
+    s.selected = std::sync::Arc::new(first_label_on_sheet(s).into_iter().collect());
     open(s);
 }
 
@@ -196,6 +196,6 @@ pub fn scene_board(s: &mut State) {
             BoardTrack::Via(_) => None,
         })
     });
-    s.selected = track.into_iter().collect();
+    s.selected = std::sync::Arc::new(track.into_iter().collect());
     open(s);
 }

@@ -126,7 +126,7 @@ fn own_footprint(footprint: &mut Footprint, number: usize) {
             text.base.render_cache = None;
         }
     }
-    footprint.drawings.extend(silk.map(Drawing::Text));
+    footprint.drawings.extend(silk.map(|text| Drawing::Text(Box::new(text))));
 }
 
 fn clipped(zone: Zone, area: &ShapePolySet) -> Vec<Zone> {

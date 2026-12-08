@@ -107,6 +107,7 @@ fn main() {
     #[cfg(feature = "mem-probe")]
     kprobe::start();
     let _ = shell::STARTED.set(Instant::now());
+    kelvin_engine::cache::hold_writes();
     kelvin_engine::trace::mark("main");
     #[cfg(windows)]
     if let Some(base) = kelvin_engine::project::pcm::user_cache_base() {
@@ -117,6 +118,8 @@ fn main() {
     }
     if std::env::args().any(|argument| argument == "--scene") {
         kelvin_engine::offline::forbid_network();
+    } else if std::env::args().any(|argument| argument == "--snap") {
+        kelvin_engine::cache::turn_off();
     }
     let spec = AppSpec {
         min_size: Some((960.0, 640.0)),

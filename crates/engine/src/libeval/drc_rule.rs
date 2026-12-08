@@ -256,6 +256,10 @@ impl<F: EnvFamily> DrcRuleCondition<F> {
     pub fn has_geometry_dependent_functions(&self) -> bool {
         self.ucode.as_ref().is_some_and(|ucode| ucode.resolver().has_geometry_dependent_functions())
     }
+
+    pub fn reads_only_item_classes(&self) -> bool {
+        self.ucode.as_ref().is_some_and(|ucode| ucode.resolver().reads_only_item_classes())
+    }
 }
 
 pub struct DrcConstraint<F: EnvFamily> {

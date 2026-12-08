@@ -17,6 +17,7 @@ impl Memory {
 impl Renderer {
     pub fn release_targets(&mut self) {
         self.coverage = None;
+        self.more_coverage = None;
         self.lit = None;
         self.lit_slots.clear();
         self.lit_whole = false;
@@ -28,6 +29,7 @@ impl Renderer {
         self.base = None;
         self.pending = None;
         self.slices_key = None;
+        self.channels.clear();
         self.exact_due = false;
         self.changed = true;
     }
@@ -42,7 +44,7 @@ impl Renderer {
             let lists: u64 = c.caps.iter().flatten().map(|&n| u64::from(n) * 4).sum();
             lists + c.start.size() + c.draws.size() + c.copied.as_ref().map_or(0, wgpu::Buffer::size) + c.near.size()
         });
-        let coverage = self.coverage.as_ref().map_or([0; 3], |c| [c.size.0, c.size.1, c.slices.len() as u32]);
+        let coverage = self.coverage.as_ref().map_or([0; 3], |c| [c.size.0, c.size.1, self.coverage_slices()]);
         Memory { coverage, targets, buffers: layers + shared + culls, cull_allocations: self.cull_allocations }
     }
 }

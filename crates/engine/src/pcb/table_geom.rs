@@ -81,7 +81,7 @@ pub fn table_effective_shape(board: &Board, table: &Table) -> ShapeCompound {
     for point in [top_left[3], top_right[2], bottom_right[2], bottom_left[3]] {
         outline.append(point);
     }
-    compound.add_shape(Shape::Simple(outline));
+    compound.add_shape(Shape::Simple(Box::new(outline)));
     for (a, b, stroke) in draw_borders(board, table) {
         compound.add_shape(Shape::Segment(ShapeSegment::new(a, b, stroke.width)));
     }

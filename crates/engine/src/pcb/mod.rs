@@ -3,6 +3,7 @@
 pub mod barcode;
 pub mod barcode_geom;
 pub mod board;
+pub mod board_cache;
 mod board_pieces;
 pub mod board_bbox;
 pub mod board_connected_item;
@@ -38,6 +39,7 @@ pub mod item_bbox;
 pub mod item_hit;
 pub mod item_polygons;
 pub mod layer;
+pub mod layer_map;
 pub mod legacy_settings;
 pub mod length_delay;
 pub mod lexer;
@@ -100,6 +102,7 @@ pub mod variants;
 pub mod zone;
 pub mod zone_fill;
 pub mod zone_utils;
+pub mod zone_layer_overrides;
 
 use crate::sexpr::FormatMode;
 
@@ -157,7 +160,9 @@ pub(crate) fn parse_board_from(source: &str, board: board::Board, piece_bytes: u
     if !parser.is("kicad_pcb") {
         return Err(parser.lx.error(format!("Unknown token '{}'", parser.lx.text())));
     }
-    parser.parse_board_file(board, piece_bytes)
+    let mut board = parser.parse_board_file(board, piece_bytes)?;
+    track::share_via_padstacks(&mut board);
+    Ok(board)
 }
 
 pub fn is_valid_board_header(source: &str) -> bool {

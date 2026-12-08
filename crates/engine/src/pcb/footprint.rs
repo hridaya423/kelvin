@@ -483,7 +483,7 @@ impl Parser<'_> {
                             fp.fields[index] = Field { text: field.text, id: field.id, ordinal, name: String::new() };
                         }
                         FpText::Field(field) => fp.fields.push(field),
-                        FpText::Text(text) => fp.drawings.push(Drawing::Text(text)),
+                        FpText::Text(text) => fp.drawings.push(Drawing::Text(Box::new(text))),
                     }
                 }
                 "fp_arc" | "fp_circle" | "fp_curve" | "fp_rect" | "fp_line" | "fp_poly" => {
@@ -504,7 +504,7 @@ impl Parser<'_> {
                 "table" => {
                     let frame = fp.frame();
                     let table = self.parse_table(Some(&frame))?;
-                    fp.drawings.push(Drawing::Table(table));
+                    fp.drawings.push(Drawing::Table(Box::new(table)));
                 }
                 "pad" => {
                     let frame = fp.frame();

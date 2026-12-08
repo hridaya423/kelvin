@@ -1,0 +1,140 @@
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use crate::kiid::Kiid;
+use crate::libeval::units::EdaUnits;
+
+use super::engine::DrcEngine;
+use super::job::DrcBoard;
+use super::provider::RunOptions;
+use super::registry::PROVIDERS;
+use super::report::Violation;
+use super::run::run_tests;
+
+fn id(number: usize) -> Kiid {
+    Kiid::parse(&format!("dddddddd-0000-4000-8000-{number:012}")).expect("a uuid")
+}
+
+pub(crate) fn fixture() -> (String, Vec<Kiid>) {
+    let mut items = Vec::new();
+    let next = |items: &mut Vec<Kiid>| {
+        let uuid = id(items.len() + 1);
+        items.push(uuid);
+        uuid
+    };
+    let mut body = String::new();
+    let tracks = [
+        ((100.0, 100.0), (101.0, 100.0), 0.1, "F.Cu", 1),
+        ((101.0, 100.0), (101.0, 100.5), 0.3, "F.Cu", 1),
+        ((101.0, 100.5), (103.0, 101.5), 0.3, "F.Cu", 1),
+        ((110.0, 100.0), (110.2, 100.0), 0.25, "F.Cu", 2),
+        ((110.2, 100.0), (112.0, 100.0), 0.1, "B.Cu", 2),
+        ((100.0, 105.0), (108.0, 105.0), 0.25, "B.Cu", 3),
+    ];
+    for ((x1, y1), (x2, y2), width, layer, net) in tracks {
+        let uuid = next(&mut items);
+        body += &format!("  (segment (start {x1} {y1}) (end {x2} {y2}) (width {width}) (layer \"{layer}\") (net {net}) (uuid \"{uuid}\"))\n");
+    }
+    for (x, y, size, drill, net) in [(101.0, 100.0, 0.5, 0.3, 1), (104.0, 108.0, 0.6, 0.45, 2), (120.0, 100.0, 0.9, 0.3, 3)] {
+        let uuid = next(&mut items);
+        body += &format!("  (via (at {x} {y}) (size {size}) (drill {drill}) (layers \"F.Cu\" \"B.Cu\") (net {net}) (uuid \"{uuid}\"))\n");
+    }
+    for (reference, x, y) in [("R1", 120.0, 110.0), ("R2", 125.0, 110.0)] {
+        let footprint = next(&mut items);
+        let field = next(&mut items);
+        let first = next(&mut items);
+        let second = next(&mut items);
+        body += &format!(
+            "  (footprint \"X\" (layer \"F.Cu\") (uuid \"{footprint}\") (at {x} {y})\n    (property \"Reference\" \"{reference}\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"{field}\") (effects (font (size 0.5 0.5) (thickness 0.05))))\n    (pad \"1\" thru_hole circle (at 0 0) (size 0.7 0.7) (drill 0.35) (layers \"*.Cu\" \"*.Mask\") (net 1 \"A\") (uuid \"{first}\"))\n    (pad \"2\" thru_hole circle (at 2 0) (size 1.6 1.6) (drill 1.0) (layers \"*.Cu\" \"*.Mask\") (net 2 \"B\") (uuid \"{second}\"))\n  )\n"
+        );
+    }
+    for (x, y, size) in [(100.0, 115.0, 0.4), (105.0, 115.0, 1.0)] {
+        let uuid = next(&mut items);
+        body += &format!("  (gr_text \"T\" (at {x} {y} 0) (layer \"F.SilkS\") (uuid \"{uuid}\") (effects (font (size {size} {size}) (thickness 0.05))))\n");
+    }
+    let uuid = next(&mut items);
+    body += &format!("  (gr_text \"M\" (at 110.0 115.0 0) (layer \"F.SilkS\") (uuid \"{uuid}\") (effects (font (size 1 1) (thickness 0.15)) (justify mirror)))\n");
+    let text = format!(
+        "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n  (general (thickness 1.6))\n  (paper \"A4\")\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (1 \"F.Mask\" user) (25 \"Edge.Cuts\" user))\n  (setup (pad_to_mask_clearance 0))\n  (net 0 \"\")\n  (net 1 \"A\")\n  (net 2 \"B\")\n  (net 3 \"C\")\n{body})\n"
+    );
+    (text, items)
+}
+
+pub(crate) const RULES: &str = "(version 1)\n\
+    (rule width (constraint track_width (min 0.2mm)))\n\
+    (rule length (constraint track_segment_length (min 0.5mm)))\n\
+    (rule angle (constraint track_angle (min 120)))\n\
+    (rule via (constraint via_diameter (min 0.7mm)))\n\
+    (rule hole (constraint hole_size (min 0.4mm)))\n\
+    (rule ring (constraint annular_width (min 0.2mm)))\n\
+    (rule height (constraint text_height (min 0.8mm)))\n\
+    (rule thickness (constraint text_thickness (min 0.1mm)))\n";
+
+fn violations(text: &str, examined: Option<&HashSet<Kiid>>) -> Vec<Violation> {
+    let drc = DrcBoard::from_board(crate::pcb::parse_board(text).expect("the fixture parses"));
+    let expr = drc.expr_board();
+    let (mut engine, error) = DrcEngine::with_rules_text(&expr, Some(RULES), "");
+    assert!(error.is_none(), "{error:?}");
+    engine.report_every_error();
+    if let Some(items) = examined {
+        engine.examine_items(Arc::new(items.clone()));
+    }
+    run_tests(&engine, &expr, &drc.state, RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false }, None)
+}
+
+fn subsets(items: &[Kiid]) -> Vec<HashSet<Kiid>> {
+    let mut subsets: Vec<HashSet<Kiid>> = vec![HashSet::new(), items.iter().copied().collect()];
+    subsets.extend(items.iter().map(|&item| HashSet::from([item])));
+    subsets.push(items.iter().step_by(2).copied().collect());
+    subsets.push(items.iter().skip(1).step_by(3).copied().collect());
+    subsets
+}
+
+fn provider_index(name: &str) -> u8 {
+    PROVIDERS.iter().position(|entry| entry.name == name).expect("a provider of the registry") as u8
+}
+
+fn restricted_providers_equal_the_full_run_for_the_examined_items(names: &[&str]) {
+    let (text, items) = fixture();
+    let full = violations(&text, None);
+    for &name in names {
+        let index = provider_index(name);
+        let ours: Vec<&Violation> = full.iter().filter(|violation| violation.provider == index).collect();
+        assert!(!ours.is_empty(), "{name}: the fixture raises nothing, so the test proves nothing");
+        for examined in subsets(&items) {
+            let wanted: Vec<&Violation> = ours.iter().copied().filter(|violation| examined.contains(&violation.items[0])).collect();
+            let restricted = violations(&text, Some(&examined));
+            let got: Vec<&Violation> = restricted.iter().filter(|violation| violation.provider == index).collect();
+            assert_eq!(got, wanted, "{name}: examining {} items", examined.len());
+        }
+    }
+}
+
+#[test]
+fn the_per_item_providers_examine_only_the_items_they_are_given() {
+    restricted_providers_equal_the_full_run_for_the_examined_items(&["track_width", "track_segment_length", "via_diameter", "hole_size", "annular_width", "text_dims", "text_mirroring"]);
+}
+
+fn clearance_text(rules: Option<&str>) -> Vec<(String, Option<String>)> {
+    let text = "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n  (general (thickness 1.6))\n  (paper \"A4\")\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n  (setup (pad_to_mask_clearance 0))\n  (net 0 \"\")\n  (net 1 \"A\")\n  (net 2 \"B\")\n  (segment (start 100 100) (end 110 100) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"bbbbbbbb-0000-4000-8000-000000000901\"))\n  (segment (start 100 100.35) (end 110 100.35) (width 0.25) (layer \"F.Cu\") (net 2) (uuid \"bbbbbbbb-0000-4000-8000-000000000902\"))\n)\n";
+    let drc = DrcBoard::from_board(crate::pcb::parse_board(text).expect("the board parses"));
+    let expr = drc.expr_board();
+    let (mut engine, error) = DrcEngine::with_rules_text(&expr, rules, "");
+    assert!(error.is_none(), "{error:?}");
+    engine.report_every_error();
+    let found = run_tests(&engine, &expr, &drc.state, RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false }, None);
+    found
+        .into_iter()
+        .filter(|violation| violation.code == super::code::DrcCode::Clearance)
+        .map(|violation| (violation.message, violation.rule.map(|rule| rule.name)))
+        .collect()
+}
+
+#[test]
+fn a_zone_only_clearance_rule_leaves_the_text_of_a_netclass_clearance_violation_to_the_rule_machine() {
+    let machine = clearance_text(Some("(version 1)\n(rule vias (condition \"A.Type == 'Via' && B.Type == 'Via'\") (constraint clearance (min 0.5mm)))\n"));
+    assert_eq!(machine.len(), 1);
+    assert_eq!(machine[0].1.as_deref(), Some("netclass 'Default'"), "{machine:?}");
+    let zone_only = clearance_text(Some("(version 1)\n(rule zoneonly (condition \"B.Type == 'Zone'\") (constraint clearance (min 0.8mm)))\n"));
+    assert_eq!(zone_only, machine, "a rule that needs a zone must not change the text of a pair with no zone");
+}

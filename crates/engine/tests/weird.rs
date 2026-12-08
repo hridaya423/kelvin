@@ -105,3 +105,10 @@ fn boards_that_reach_the_coordinate_limits_load_and_save_without_a_panic() {
         assert!(write_board(&board).ends_with(")\n"));
     }
 }
+
+#[test]
+fn a_board_rectangle_wider_than_the_integer_range_is_normalised_with_kicads_wrap() {
+    let board = parse_board(include_str!("data/weird/limits/spans_everything.kicad_pcb")).unwrap();
+    let text = write_board(&board);
+    assert!(text.contains("(gr_rect\n\t\t(start -2147.483648 -2147.483648)\n\t\t(end -852.516352 -852.516352)\n"), "{text}");
+}

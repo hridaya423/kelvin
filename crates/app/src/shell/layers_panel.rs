@@ -22,6 +22,7 @@ pub use appearance::{Appearance, local_settings, local_text, save_local, sync_vi
 
 pub const WIDTH: f32 = 240.0;
 const SECTION_W: f32 = 24.0;
+const CORE_W: f32 = 8.0;
 const CHOICE_W: f32 = WIDTH - 8.0 - 16.0;
 
 fn swatch(color: Color, copper: bool, visible: bool) -> El {
@@ -42,7 +43,8 @@ fn section(c: &Colors, color: Color, index: usize, core: &std::ops::RangeInclusi
         let half = space::ROW_H / 2.0;
         let top = if index == *core.start() { half } else { 0.0 };
         let bottom = if index == *core.end() { half } else { 0.0 };
-        el().pin(Some(0.0), Some(top), Some(0.0), Some(bottom)).fill(c.ink.alpha(0.06))
+        let side = (SECTION_W - CORE_W) / 2.0;
+        el().pin(Some(side), Some(top), Some(side), Some(bottom)).fill(c.ink.alpha(0.06))
     });
     let bar = el().w(SECTION_W).h(if copper { 4.0 } else { 2.0 }).radius(radius::MARK).fill(color);
     el().size(SECTION_W, space::ROW_H).items_center().children(core).child(bar.opacity(if visible { 1.0 } else { 0.3 }).motion(motion::FAST))

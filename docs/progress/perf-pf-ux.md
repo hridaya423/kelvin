@@ -255,6 +255,10 @@ One click on one footprint, measured again: 0.538 ms best of five, 0.541 best of
 
 PC perf at 539538cd4: every row of the harness is under 16 ms except select and clear of every footprint (117 and 147 ms). The fill rows also read lower than in the round before (merge frames 19.0 to 0.8 ms, applying 14.5 to 2.1); I did not trace why, and this round did not touch them.
 
+The substrate of the layer list's cross-section is a strip of 8 pt under the copper bars, the user's pick of "thin strip", relayed by the orchestrator. Judged on 2 and 4 copper layers, with copper shown and hidden, light and dark: `~/kelvin-build/tmp-pf-ux/judge/strip/strip.png`.
+
+The merge with pf-edit's scene (`t3/pf-ux-candidate-v02` e476d15ff): `Scene::set_emphasis_of_many` calls `note_lit` for each word that it lights, or `clear_emphasis` leaves it lit.
+
 `pc-sh <lane>` always snapshots `~/Honey/kelvin-wt/<lane>`, whatever directory it is called from.
 
 ## For the owner

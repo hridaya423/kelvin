@@ -651,14 +651,14 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 
 ## Lane rv-fix
 
-### A hatched zone without a positive grid pitch is not filled
+### A hatched zone whose hole grid does not end is not filled
 
 - Lane: rv-fix
 - Reason class: crashes
-- KiCad source: `pcbnew/zone_filler.cpp`, `ZONE_FILLER::addHatchFillTypeOnZone`, lines 3892 to 3897 and 3992 to 3996.
-- KiCad does: `gridsize = thickness + aZone->GetHatchGap()` is used as a divisor (`bbox.GetX() % gridsize`) and as a loop step (`xx += gridsize`) without a check. A pitch of zero divides by zero; a negative pitch steps away from the end of the loop. KiCad's dialog does not make such a zone; a file can hold one.
-- Kelvin does: it leaves the zone out of the fill, keeps its previous fill, fills the other zones, and names the zone in the reply of `zone.fill`, `zone.fill_selected` and `zone.fill_dirty`, in the report of the plot, export and DRC jobs, and in the app after Fill All Zones (`has_no_hatch_pitch`, `refused_zone_warning` in `crates/engine/src/pcb/zone_fill/hatch.rs`).
-- Why: the fill takes the program and the unsaved work with it.
-- Test: `a_hatched_zone_without_a_positive_pitch_keeps_its_fill_and_the_other_zones_are_filled` (`crates/engine/src/pcb/drc/tests_zone_filler.rs`).
-- Outputs: no change for any file KiCad can process.
-- Decided: 2026-12-08, the orchestrator (release review rv-astra, B5).
+- KiCad source: `pcbnew/zone_filler.cpp`, `ZONE_FILLER::addHatchFillTypeOnZone`, lines 3892 to 3897 and 3992 to 4012.
+- KiCad does: `gridsize = thickness + aZone->GetHatchGap()` is a divisor and the step of two `int` loops, with no check. KiCad's dialog does not make a pitch of zero or less; a file can hold one. Measured with `kicad-cli` 10.0.8 on Windows, 2026-12-08, `pcb drc --refill-zones`, an 8 or 10 mm zone: pitch 0 does not finish (stopped at 90 s). A negative pitch walks away from the end of the loop until the counter wraps: -20 mm gives a fill in 0.5 s, -5 mm (186 thousand holes) in 4 s, -3 mm (515 thousand) in 16 s, -2 mm (1.16 million) in 63 s, -0.7 mm (9.4 million) is not done at 90 s.
+- Kelvin does: the same loops with the same wrap, so a negative pitch gives KiCad's fill. It does not fill a zone whose pitch is zero, or whose negative pitch makes more than 2,000,000 holes: that zone keeps its previous fill, the other zones are filled, and the zone is named in the reply of the fill and stitch commands, in the report of the plot, export and DRC jobs, in the fab bundle and panel reports, and in the app (`add_hatch_fill_type_on_zone`, `MAX_WRAPPED_HOLES` in `crates/engine/src/pcb/zone_fill/hatch.rs`).
+- Why: the fill takes the memory of the machine, or never returns, and the unsaved work goes with the program.
+- Test: `a_hatched_zone_whose_hole_grid_does_not_end_keeps_its_fill_and_the_other_zones_are_filled`, `a_negative_hatch_pitch_that_kicad_finishes_gives_the_fill_of_kicad` (`crates/engine/src/pcb/drc/tests_zone_filler.rs`).
+- Outputs: no change for any file for which KiCad's fill ends in a few minutes. The bound lies between the grid KiCad finished in 63 s (1.16 million holes) and the one it had not finished at 90 s (9.4 million): a grid just over 2,000,000 holes, which KiCad would still finish after some minutes, is refused.
+- Decided: 2026-12-08, the orchestrator (release review rv-astra, B5 and its follow-up).

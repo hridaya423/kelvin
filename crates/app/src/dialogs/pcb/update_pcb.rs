@@ -3,7 +3,7 @@
 use kelvin_engine::core::{ArgDef, ArgKind, Call};
 use serde_json::Value;
 
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_load, title_key, unchanged};
 use crate::shell::State;
 use crate::shell::palette::form::{self, Form};
 
@@ -37,8 +37,12 @@ pub static UPDATE_PCB: Dialog = Dialog {
     modeless: true,
     selection: false,
     load: no_load,
-    closed: no_close,
+    closed: place_new_footprints,
 };
+
+fn place_new_footprints(s: &mut State, _: &Values) {
+    s.place_updated_footprints();
+}
 
 pub fn changed_options(values: &Values) -> Vec<String> {
     CONTROLS

@@ -189,6 +189,10 @@ fn candidate_line(s: &State, index: usize) -> El {
         .label(candidate.id.clone())
         .on_key(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| list_keys(s, ev, tx, false))
         .on_press(move |s: &mut State| s.fp_choose(index))
+        .on_double_press(move |s: &mut State| {
+            s.fp_choose(index);
+            s.fp_assign();
+        })
         .child(text(candidate.name.clone()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate().min_w(0.0).grow(1.0))
         .child(text(candidate.library.clone()).font(ty::LABEL).color(c.ink_muted).w(150.0).shrink().truncate())
         .child(text(candidate.pads.to_string()).font(ty::FIGURE).color(c.ink_muted).w(28.0).shrink())

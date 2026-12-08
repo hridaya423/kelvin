@@ -44,9 +44,39 @@ pub(super) struct Target {
     net: i32,
 }
 
+pub(super) struct Spot {
+    pub(super) cost: i64,
+    pub(super) by: V2,
+}
+
 impl Target {
+    fn part<'a>(&self, board: &'a Board) -> Option<&'a Footprint> {
+        self.footprint.and_then(|id| board.footprints.iter().find(|footprint| footprint.uuid == id)).map(|footprint| &**footprint)
+    }
+
     pub(super) fn on_back(&self, board: &Board) -> bool {
-        self.footprint.and_then(|id| board.footprints.iter().find(|footprint| footprint.uuid == id)).is_some_and(|footprint| footprint.is_flipped())
+        self.part(board).is_some_and(|footprint| footprint.is_flipped())
+    }
+
+    fn wires(&self, board: &Board, footprint: &Footprint) -> Vec<(V2, Vec<V2>)> {
+        let Some(part) = self.part(board) else { return Vec::new() };
+        footprint
+            .pads
+            .iter()
+            .filter(|pad| pad.net != 0)
+            .filter_map(|pad| {
+                let ends: Vec<V2> = if pad.net == self.net { vec![self.at] } else { part.pads.iter().filter(|end| end.net == pad.net).map(|end| end.pos).collect() };
+                (!ends.is_empty()).then(|| (pad.pos - footprint.pos, ends))
+            })
+            .collect()
+    }
+
+    pub(super) fn turns(&self, board: &Board, nets: &[i32]) -> bool {
+        let Some(part) = self.part(board) else { return false };
+        let mut shared: Vec<i32> = nets.iter().copied().filter(|&net| net != 0 && part.pads.iter().any(|pad| pad.net == net)).collect();
+        shared.sort_unstable();
+        shared.dedup();
+        shared.len() > 1
     }
 }
 
@@ -331,7 +361,7 @@ fn own_geometry(expr: &ExprBoard, index: usize) -> (Vec<Mine>, Vec<Hole>) {
     (pads, holes)
 }
 
-pub(super) fn spot(design: &Design, project: Option<&Project>, id: Kiid, target: &Target) -> Result<V2, CommandError> {
+pub(super) fn spot(design: &Design, project: Option<&Project>, id: Kiid, target: &Target) -> Result<Spot, CommandError> {
     let board = design.pcb();
     let file = project.map(|project| &project.file);
     let mine = board.footprints.iter().position(|footprint| footprint.uuid == id).ok_or_else(|| wrong("the new footprint is not on the board"))?;
@@ -358,9 +388,11 @@ pub(super) fn spot(design: &Design, project: Option<&Project>, id: Kiid, target:
         }
     }
     let extent = extent.ok_or_else(|| wrong("the footprint has no courtyard, pad or outline to place by; give `at`"))?;
-    let connected = footprint.pads.iter().find(|pad| target.net != 0 && pad.net == target.net).map(|pad| pad.pos);
-    let reference_point = connected.unwrap_or_else(|| extent.center());
-    let ideal = target.at - (reference_point - footprint.pos);
+    let mut wires = target.wires(board, footprint);
+    if wires.is_empty() {
+        wires.push((extent.center() - footprint.pos, vec![target.at]));
+    }
+    let ideal = target.at - wires.iter().find(|(_, ends)| ends.as_slice() == [target.at]).unwrap_or(&wires[0]).0;
     let origin = board.design.grid_origin;
     let snap = |value: i32, origin: i32| origin + ((f64::from(value - origin) / f64::from(GRID)).round() as i32) * GRID;
     let start = V2::new(snap(ideal.x, origin.x), snap(ideal.y, origin.y));
@@ -373,20 +405,21 @@ pub(super) fn spot(design: &Design, project: Option<&Project>, id: Kiid, target:
     let courtyard_clearance = worst_courtyard_clearance(&drc).max(0);
     let mut search = Search { mine, courtyards: own, pads, holes, extent, courtyard_clearance, edge_clearance: settings.copper_edge_clearance.max(0), closed: closed && outline.outline_count() > 0, outline, clearances: HashMap::new(), expr, drc };
 
-    let mut steps: Vec<(i64, i32, i32)> = (-REACH_STEPS..=REACH_STEPS)
+    let length = |a: V2, b: V2| f64::from(a.x - b.x).hypot(f64::from(a.y - b.y));
+    let mut steps: Vec<(i64, i64, i32, i32)> = (-REACH_STEPS..=REACH_STEPS)
         .flat_map(|dy| (-REACH_STEPS..=REACH_STEPS).map(move |dx| (dx, dy)))
         .map(|(dx, dy)| {
             let at = V2::new(start.x + dx * GRID, start.y + dy * GRID);
-            let (x, y) = (i64::from(at.x - ideal.x), i64::from(at.y - ideal.y));
-            (x * x + y * y, at.y, at.x)
+            let cost: f64 = wires.iter().map(|(offset, ends)| ends.iter().map(|&end| length(at + *offset, end)).fold(f64::INFINITY, f64::min)).sum();
+            (cost.round() as i64, length(at, ideal).round() as i64, at.y, at.x)
         })
         .collect();
     steps.sort_unstable();
     let home = footprint.pos;
     steps
         .into_iter()
-        .map(|(_, y, x)| V2::new(x, y) - home)
-        .find(|&by| search.fits(&found, by))
+        .map(|(cost, _, y, x)| Spot { cost, by: V2::new(x, y) - home })
+        .find(|spot| search.fits(&found, spot.by))
         .ok_or_else(|| {
             let side = if footprint.is_flipped() { ("back", "front") } else { ("front", "back") };
             CommandError::Refused(format!(

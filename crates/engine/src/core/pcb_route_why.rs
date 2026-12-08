@@ -92,12 +92,12 @@ pub(super) fn item_name(board: &Board, uuid: Kiid) -> String {
 }
 
 pub(super) fn refusal(board: &Board, failure: &RouteFailure, obstacle: Option<BoardItemRef>) -> CommandError {
-    CommandError::Refused(stopped(board, failure, obstacle))
+    CommandError::Refused(stopped(board, failure, obstacle, "the route"))
 }
 
-fn stopped(board: &Board, failure: &RouteFailure, obstacle: Option<BoardItemRef>) -> String {
+fn stopped(board: &Board, failure: &RouteFailure, obstacle: Option<BoardItemRef>, route: &str) -> String {
     let blocked = obstacle.map_or(String::new(), |item| format!(", blocked by {}", item_name(board, item.uuid)));
-    format!("{}: the route stops at {}{blocked}", failure.reason, mm(failure.at))
+    format!("{}: {route} stops at {}{blocked}", failure.reason.trim_end_matches('.'), mm(failure.at))
 }
 
 fn pad_of<'a>(board: &'a Board, end: &Anchor, at: V2) -> Option<(String, &'a crate::pcb::pad::Pad)> {
@@ -141,7 +141,7 @@ pub(super) fn route(design: &Design, project: Option<&Project>, tool: &mut Route
         tool.set_active_layer(request.layer);
         tool.start_obstacle(request.from, request.net)
     });
-    let mut message = format!("{} (on {})", stopped(board, &failure, obstacle), board.layer_name(request.layer));
+    let mut message = stopped(board, &failure, obstacle, &format!("the route on {}", board.layer_name(request.layer)));
     let from = pad_of(board, &request.ends[0], request.from);
     let to = pad_of(board, &request.ends[1], request.to);
     if let (Some((from_name, from)), Some((to_name, to))) = (&from, &to)
@@ -159,15 +159,15 @@ pub(super) fn route(design: &Design, project: Option<&Project>, tool: &mut Route
         return CommandError::Refused(message);
     }
     let part = from.as_ref().map_or_else(|| "the part at `from`".to_string(), |(name, _)| name.split('.').next().unwrap_or(name).to_string());
+    let end = to.map_or_else(|| mm(request.to), |(name, _)| name);
     if at_start {
         let net = from.as_ref().map_or(request.net, |(_, pad)| net_handle(pad.net));
         let width = request.width.unwrap_or_else(|| tool.route_sizes().0);
-        message.push_str(&format!("; next: move {part}, for example place it with board.place_footprint near:, which keeps pads clear"));
+        message.push_str(&format!("; next: move {part} clear, or place it with board.place_footprint near:\"{end}\" in place of `at`, which keeps its pads clear"));
         if let Some(free) = free_point(tool, request.from, request.layer, net, width) {
             message.push_str(&format!("; the nearest point where a track of this net fits is {}", mm(free)));
         }
     } else {
-        let end = to.map_or_else(|| mm(request.to), |(name, _)| name);
         message.push_str(&format!("; next: no other layer, direction or shove mode reaches {end}: move {part} or the blocking item, or route to a free point first and on from there"));
     }
     CommandError::Refused(message)

@@ -80,3 +80,41 @@ fn a_footprint_near_a_corner_stays_inside_the_outline_and_a_full_board_is_refuse
     let message = place(&mut full, json!({ "footprint": "Test:R" })).unwrap_err();
     assert!(message.contains("one of `at` and `near`"), "{message}");
 }
+
+fn two_pads(text: &str) -> Engine {
+    let engine = project_with_library_and(text);
+    let library = engine.design().file(DocId::Board).with_file_name("test.pretty");
+    std::fs::write(
+        library.join("C2.kicad_mod"),
+        "(footprint \"C2\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") \
+         (property \"Reference\" \"REF**\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000021\") (effects (font (size 1 1) (thickness 0.15)))) \
+         (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000022\")) \
+         (pad \"2\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000023\")))",
+    )
+    .unwrap();
+    engine
+}
+
+#[test]
+fn a_footprint_that_shares_two_nets_is_turned_to_face_them_and_equals_one_placed_there() {
+    for layer in ["F.Cu", "B.Cu"] {
+        let text = format!("{}{}", outline(30.0, 30.0), part(layer, layer));
+        let mut engine = two_pads(&text);
+        place(&mut engine, json!({ "footprint": "Test:C2", "reference": "R9", "nets": { "1": "GND", "2": "VCC" }, "near": "U1.1" })).unwrap();
+        let found = placed(&engine).clone();
+        let target = engine.design().pcb().footprints[0].clone();
+        let reach = |a: V2, b: V2| (a - b).euclidean_norm();
+        assert!(reach(found.pads[1].pos, target.pads[0].pos) < reach(found.pads[0].pos, target.pads[0].pos), "{layer}: the VCC pad faces U1.1");
+        assert!(reach(found.pads[0].pos, target.pads[1].pos) < reach(found.pads[1].pos, target.pads[1].pos), "{layer}: the GND pad faces U1.2");
+
+        let side = if layer == "B.Cu" { "back" } else { "front" };
+        let states = |footprint: &Footprint| (footprint.pos, footprint.layer, footprint.orient.degrees(), footprint.pads.iter().map(|pad| pad.pos).collect::<Vec<_>>(), footprint.fields.iter().map(|field| (field.text.base.pos, field.text.base.angle.degrees())).collect::<Vec<_>>());
+        let same = [0.0, 90.0, 180.0, -90.0].into_iter().any(|orientation| {
+            let mut there = two_pads(&text);
+            place(&mut there, json!({ "footprint": "Test:C2", "reference": "R9", "at": [found.pos.x, found.pos.y], "side": side, "orientation": orientation })).unwrap();
+            states(placed(&there)) == states(&found)
+        });
+        assert!(same, "{layer}: the turned footprint is one that Place Footprint gives with some orientation");
+    }
+}
+

@@ -1,0 +1,55 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::pcb::board::Board;
+use crate::router::pns_kicad_iface::BoardChange;
+
+use super::job::Job;
+use super::pcb_route::RouterInputs;
+use super::pcb_route_auto::{Entry, Plan};
+use super::pcb_route_limits::apply_to_board;
+use super::pcb_route_spec::{Spec, Window};
+use super::pcb_route_tune::{Tuned, tune};
+
+pub(super) fn length_windows(plan: &Plan, base_board: &Board, inputs: &RouterInputs) -> BTreeMap<i32, Vec<Window>> {
+    if inputs.rules_path().is_none() {
+        return BTreeMap::new();
+    }
+    let nets: BTreeSet<i32> = plan.connections.iter().map(|connection| connection.net).collect();
+    let spec = Spec::read(base_board, &plan.file, inputs.project_file(), &nets);
+    nets.into_iter().filter_map(|net| Some((net, spec.net(net)?.length.clone())).filter(|(_, windows)| !windows.is_empty())).collect()
+}
+
+pub(super) fn close_lengths(plan: &Plan, base_board: &Board, inputs: &RouterInputs, windows: &BTreeMap<i32, Vec<Window>>, log: &mut Vec<Entry>, failed: &mut BTreeMap<usize, String>, job: &Job) {
+    for (&net, windows) in windows {
+        if job.cancelled() {
+            return;
+        }
+        let of_net = |index: &usize| plan.connections[*index].net == net;
+        let wanted = (0..plan.connections.len()).filter(of_net).count();
+        let slots: Vec<usize> = (0..log.len()).filter(|&slot| log[slot].of.iter().all(of_net)).collect();
+        let Some(&last) = slots.last() else { continue };
+        if slots.iter().map(|&slot| log[slot].of.len()).sum::<usize>() < wanted {
+            continue;
+        }
+        let mut board = base_board.clone();
+        for (_, entry) in log.iter().enumerate().filter(|(slot, _)| !slots.contains(slot)) {
+            apply_to_board(&mut board, &entry.changes);
+        }
+        let laid: Vec<BoardChange> = slots.iter().flat_map(|&slot| log[slot].changes.clone()).collect();
+        match tune(&board, inputs, &laid, net, windows) {
+            Ok(Tuned::Reached { changes, .. }) => {
+                for &slot in &slots {
+                    log[slot].changes.clear();
+                }
+                log[last].changes = changes;
+            }
+            Ok(Tuned::Short { reason, .. } | Tuned::Long { reason, .. }) => {
+                for &slot in slots.iter().rev() {
+                    let entry = log.remove(slot);
+                    failed.extend(entry.of.into_iter().map(|index| (index, format!("the length rule cannot be met: {reason}"))));
+                }
+            }
+            Err(_) => {}
+        }
+    }
+}

@@ -26,6 +26,7 @@ use super::commit::Commit;
 use super::design::{Design, DocId};
 use super::job::Job;
 use super::pcb_autoroute::selected_items;
+use super::pcb_route_close::{close_lengths, length_windows};
 use super::pcb_route_connect::{field_leg, field_route, FieldStats};
 use super::pcb_route_pairs::{match_pairs, route_leg, skew_of};
 use super::pcb_route_explain::explain;
@@ -639,7 +640,9 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     let Plan { connections, layers_for, net_names, explain: explains, .. } = plan;
     job.begin(connections.len());
     let mut limits: BTreeMap<usize, Limit> = BTreeMap::new();
+    let windows = length_windows(plan, base_board, inputs);
     let mut laid = lay(plan, base_board, inputs, tool, &limits, None, Some(job), job)?;
+    close_lengths(plan, base_board, inputs, &windows, &mut laid.log, &mut laid.failed, job);
     loop {
         let found = breaches(plan, base_board, inputs, &laid.log);
         let Some(first) = found.iter().map(|&(at, _)| at).min() else { break };
@@ -664,6 +667,7 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
         laid.stages.retain(|&index, _| index < again);
         laid.necks.retain(|&index, _| index < again);
         laid = lay(plan, base_board, inputs, None, &limits, Some(laid), None, job)?;
+        close_lengths(plan, base_board, inputs, &windows, &mut laid.log, &mut laid.failed, job);
         laid.tool = None;
     }
     let Laid { log, failed, passes, spent, stages, necks, field: field_stats, per_connection, tool } = laid;

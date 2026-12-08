@@ -207,6 +207,7 @@ mod engine_route;
 pub(crate) use engine_open::board_item_map;
 use engine_open::{drawing_sheet_engine, no_libraries, read_project_settings, reload_drawing_sheet};
 mod pcb_route_auto;
+mod pcb_route_close;
 mod pcb_route_connect;
 mod pcb_route_explain;
 mod pcb_route_field;

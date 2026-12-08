@@ -38,6 +38,9 @@ pub fn run(run: &mut DrcRun) -> bool {
             break;
         }
         let Some(text) = text_of(board, item) else { continue };
+        if !run.engine.examines_item(item.uuid(board)) {
+            continue;
+        }
         let layer = item.layer(board);
         if !text.base.visible || !board.is_layer_enabled(layer) || !run.state.visible_layers.contains(layer) {
             continue;

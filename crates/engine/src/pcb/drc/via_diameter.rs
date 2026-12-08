@@ -24,6 +24,9 @@ pub fn run(run: &mut DrcRun) -> bool {
         }
         let item = ItemId::Track(index);
         let ItemRef::Via(via) = item.view(board) else { return };
+        if !run.engine.examines_item(via.uuid) {
+            return;
+        }
         for layer in via.padstack.unique_layers() {
             let constraint = run.engine.eval_rules(run.board, DrcConstraintType::ViaDiameter, Some(item), None, layer);
             let mut fail_min = false;

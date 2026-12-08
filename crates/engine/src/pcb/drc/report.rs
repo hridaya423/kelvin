@@ -3,8 +3,9 @@
 // pcbnew/drc/drc_report.cpp, include/rc_json_schema.h, common/widgets/report_severity.cpp and the exclusion
 // functions of pcbnew/board.cpp (RecordDRCExclusions, ResolveDRCExclusions).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use crate::geom::vector2d::V2;
 use crate::kiid::Kiid;
@@ -17,7 +18,7 @@ use super::super::expr::item::ItemId;
 use super::super::expr::ExprBoard;
 use super::super::layer::{PcbLayerId, F_CU, PCB_LAYER_ID_COUNT, UNDEFINED_LAYER};
 use super::code::DrcCode;
-use super::describe::{item_description, item_map, item_position};
+use super::describe::{item_description, item_map, item_position, items_named};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MarkerType {
@@ -40,6 +41,8 @@ pub struct ViolatingRule {
     pub implicit: bool,
 }
 
+pub const NO_PROVIDER: u8 = u8::MAX;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Violation {
     pub code: DrcCode,
@@ -51,11 +54,12 @@ pub struct Violation {
     pub excluded: bool,
     pub comment: String,
     pub path: Option<(V2, V2)>,
+    pub provider: u8,
 }
 
 impl Violation {
     pub fn new(code: DrcCode, items: Vec<Kiid>, position: V2, layer: MarkerLayer) -> Violation {
-        Violation { code, message: String::new(), items, rule: None, position, layer, excluded: false, comment: String::new(), path: None }
+        Violation { code, message: String::new(), items, rule: None, position, layer, excluded: false, comment: String::new(), path: None, provider: NO_PROVIDER }
     }
 
     pub fn set_error_detail(&mut self, detail: &str) {
@@ -319,7 +323,8 @@ pub struct ReportContext<'a> {
     pub board_uuid: Kiid,
     pub source: String,
     pub date: String,
-    items: HashMap<Kiid, ItemId>,
+    items: OnceLock<HashMap<Kiid, ItemId>>,
+    primed: Mutex<HashMap<Kiid, Option<ItemId>>>,
 }
 
 enum Named {
@@ -329,11 +334,29 @@ enum Named {
 
 impl<'a> ReportContext<'a> {
     pub fn new(board: &'a ExprBoard<'a>, units: EdaUnits, board_uuid: Kiid, source: String, date: String) -> ReportContext<'a> {
-        ReportContext { board, units, board_uuid, source, date, items: item_map(board.board) }
+        ReportContext { board, units, board_uuid, source, date, items: OnceLock::new(), primed: Mutex::new(HashMap::new()) }
+    }
+
+    pub fn prime(&self, violations: &[Violation]) {
+        let wanted: HashSet<Kiid> = violations.iter().flat_map(|violation| [violation.main_item(), violation.aux_item()]).collect();
+        if wanted.is_empty() {
+            return;
+        }
+        let mut found = items_named(self.board.board, &wanted);
+        let mut primed = self.primed.lock().unwrap_or_else(PoisonError::into_inner);
+        for uuid in wanted {
+            primed.insert(uuid, found.remove(&uuid));
+        }
     }
 
     fn lookup(&self, uuid: Kiid) -> Option<Named> {
-        if let Some(&item) = self.items.get(&uuid) {
+        let primed = self.primed.lock().unwrap_or_else(PoisonError::into_inner).get(&uuid).copied();
+        let item = match (primed, self.items.get()) {
+            (Some(item), _) => item,
+            (None, Some(map)) => map.get(&uuid).copied(),
+            (None, None) => self.items.get_or_init(|| item_map(self.board.board)).get(&uuid).copied(),
+        };
+        if let Some(item) = item {
             return Some(Named::Item(item));
         }
         (uuid == self.board_uuid).then_some(Named::Board)

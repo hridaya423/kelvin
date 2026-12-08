@@ -24,7 +24,7 @@ use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::model3d::cache::ModelCache;
 use crate::project::Project;
 
-use super::jobs::{ensure_path_exists, full_output_path, get_board, native, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
+use super::jobs::{ensure_path_exists, full_output_path, get_board_in, native, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use super::vrml::loaded_board_owned;
 use crate::threads::DropLater;
 use super::{Reporter, Severity};
@@ -45,7 +45,7 @@ fn default_extension(format: Export3dFormat) -> &'static str {
 
 pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
     let started = std::time::Instant::now();
-    let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some((board, board_file)) = get_board_in(job.base.board_cache.as_ref(), &job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let mut base = job.base.clone();
     if base.output_path.is_empty() {
         base.working_output_path = format!("{}.{}", board_file.name(), default_extension(job.format));

@@ -272,6 +272,30 @@ mod tests {
     }
 
     #[test]
+    fn a_panicking_destructor_is_printed_and_leaves_the_exit_code_of_the_process() {
+        const CHILD: &str = "KELVIN_PANICKING_DROP_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            struct Panics;
+            impl Drop for Panics {
+                fn drop(&mut self) {
+                    panic!("a drop that panics in a child process");
+                }
+            }
+            drop(DropLater::new(Panics));
+            let dropped = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            drop_later(Counted { dropped: dropped.clone(), on: Arc::default() });
+            wait_for(&dropped, 1);
+            std::process::exit(7);
+        }
+        let name = format!("{}::a_panicking_destructor_is_printed_and_leaves_the_exit_code_of_the_process", module_path!());
+        let name = name.split_once("::").expect("the module path starts with the crate").1;
+        let child = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", name, "--nocapture"]).env(CHILD, "1").output().unwrap();
+        let errors = String::from_utf8_lossy(&child.stderr);
+        assert!(errors.contains("a drop that panics in a child process"), "{errors}");
+        assert_eq!(child.status.code(), Some(7), "{errors}");
+    }
+
+    #[test]
     fn a_started_thread_runs_the_work_and_a_failed_start_gives_it_back() {
         let handle = spawn_or_give_back("kelvin-test", || std::thread::current().name().map(str::to_owned)).ok().expect("a thread starts");
         assert_eq!(handle.join().unwrap().as_deref(), Some("kelvin-test"));

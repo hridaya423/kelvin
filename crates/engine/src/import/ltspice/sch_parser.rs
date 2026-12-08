@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+use crate::import::common::wx_log::WxLog;
 use crate::core::sch_item::move_item;
 use crate::geom::shape::FlipDirection;
 use crate::geom::V2;
@@ -260,7 +261,7 @@ impl SchParser<'_> {
                 let _ = fs::create_dir_all(&out_dir);
                 for name in ["standard.dio", "standard.bjt", "standard.jft", "standard.mos"] {
                     include_text.push_str(&format!(".include ltspice_cmp/{name}\n"));
-                    copy_library(&cmp_dir.join(name), &out_dir.join(name));
+                    copy_library(&cmp_dir.join(name), &out_dir.join(name), self.reports);
                 }
             }
             include_text.push('\n');
@@ -825,7 +826,7 @@ fn power_lib() -> LibSymbol {
     lib
 }
 
-fn copy_library(source: &Path, dest: &Path) {
+fn copy_library(source: &Path, dest: &Path, reports: &mut Vec<String>) {
     if !source.is_file() || dest.is_file() {
         return;
     }
@@ -843,7 +844,9 @@ fn copy_library(source: &Path, dest: &Path) {
     if text.is_empty() {
         text = data.iter().map(|&byte| cp1252(byte)).collect();
     }
-    let _ = fs::write(dest, text);
+    let mut log = WxLog::untimed();
+    log.write_file(dest, text.as_bytes());
+    reports.extend(log.lines.iter().map(|line| line.trim_end().to_string()));
 }
 
 fn cp1252(byte: u8) -> char {

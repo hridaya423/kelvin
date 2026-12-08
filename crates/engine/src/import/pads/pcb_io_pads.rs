@@ -105,7 +105,7 @@ pub fn load_board(path: &Path, log: &mut WxLog) -> Result<Board, String> {
     io.load_dimensions();
     io.load_keepouts();
     io.load_graphic_lines();
-    io.generate_drc_rules(path);
+    io.generate_drc_rules(path, log);
     Ok(io.board)
 }
 
@@ -792,7 +792,7 @@ impl PcbIoPads<'_> {
         }
     }
 
-    fn generate_drc_rules(&self, path: &Path) {
+    fn generate_drc_rules(&self, path: &Path, log: &mut WxLog) {
         let mut custom_rules = String::from("(version 1)\n");
 
         for dp in &self.parser.diff_pairs {
@@ -815,7 +815,7 @@ impl PcbIoPads<'_> {
         }
 
         if custom_rules.chars().count() > 15 {
-            let _ = fs::write(path.with_extension("kicad_dru"), custom_rules);
+            log.write_file(&path.with_extension("kicad_dru"), custom_rules.as_bytes());
         }
     }
 }

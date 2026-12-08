@@ -422,13 +422,16 @@ impl LocalHistory {
         let stamp = format!("{}-{:03}", format_commit_date(now.as_secs() as i64).replace(' ', "T").replace(':', "-"), now.subsec_millis());
         let backup = self.project.join(format!("_restore_backup_{stamp}"));
         if overlay(&temp, &self.project, &backup).is_err() {
+            let _ = crate::fs_retry::remove_dir_all(&temp);
             if backup.is_dir() {
                 let discard = self.project.join("_restore_discard");
-                let _ = overlay(&backup, &self.project, &discard);
+                let rolled_back = overlay(&backup, &self.project, &discard);
                 let _ = crate::fs_retry::remove_dir_all(&discard);
+                if let Err(error) = rolled_back {
+                    return Err(format!("Overlay failed and the rollback failed too ({error}). The replaced files are kept in {}", backup.display()));
+                }
                 let _ = crate::fs_retry::remove_dir_all(&backup);
             }
-            let _ = crate::fs_retry::remove_dir_all(&temp);
             return Err("Overlay failed, rolled back from backup".to_string());
         }
         let _ = crate::fs_retry::remove_dir_all(&temp);

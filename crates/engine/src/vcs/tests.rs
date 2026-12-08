@@ -4,6 +4,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
+use crate::import::common::wx_log::WxLog;
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
@@ -381,17 +382,17 @@ fn a_remote_branch_gets_a_local_branch_with_an_upstream() {
 fn initializing_seeds_the_gitignore_once() {
     let temp = Temp::new();
     let project = temp.path().join("new/project");
-    assert_eq!(initialize_repository(&project).unwrap(), InitResult::Success);
+    assert_eq!(initialize_repository(&project, &mut WxLog::default()).unwrap(), InitResult::Success);
     assert!(is_repository(&project));
     let ignore = std::fs::read_to_string(project.join(".gitignore")).unwrap();
     assert_eq!(ignore, "# KiCad-generated files and directories.\n.history/\n*-backups/\n_autosave-*\nfp-info-cache\n~*.lck\n*.kicad_prl\n");
-    assert_eq!(initialize_repository(&project).unwrap(), InitResult::AlreadyExists);
+    assert_eq!(initialize_repository(&project, &mut WxLog::default()).unwrap(), InitResult::AlreadyExists);
     assert_eq!(std::fs::read_to_string(project.join(".gitignore")).unwrap(), ignore);
     let inside = project.join("inner");
     std::fs::create_dir_all(&inside).unwrap();
     assert!(!is_repository(&inside));
     write(&inside, ".gitignore", "build/\n  fp-info-cache  \n# *.kicad_prl\n*.kicad_prl");
-    assert_eq!(initialize_repository(&inside).unwrap(), InitResult::Success);
+    assert_eq!(initialize_repository(&inside, &mut WxLog::default()).unwrap(), InitResult::Success);
     assert_eq!(
         std::fs::read_to_string(inside.join(".gitignore")).unwrap(),
         "build/\n  fp-info-cache  \n# *.kicad_prl\n*.kicad_prl\n.history/\n*-backups/\n_autosave-*\n~*.lck\n"
@@ -573,4 +574,22 @@ fn removing_the_repository_deletes_only_the_git_directory_when_asked() {
     assert!(!temp.path().join(".git").exists());
     assert!(temp.path().join("a.txt").is_file());
     assert!(!is_repository(temp.path()));
+}
+
+#[test]
+fn a_gitignore_that_cannot_be_written_is_named_and_keeps_its_lines() {
+    let temp = Temp::new();
+    let project = temp.path().join("project");
+    write(&project, ".gitignore", "build/\n");
+    let file = project.join(".gitignore");
+    let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&file, permissions.clone()).unwrap();
+    let mut log = WxLog::untimed();
+    assert_eq!(initialize_repository(&project, &mut log).unwrap(), InitResult::Success);
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&file, permissions).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "build/\n");
+    let said = format!("Error: can't open file '{}' (error ", file.display());
+    assert!(log.lines.len() == 1 && log.lines[0].starts_with(&said), "{:?}", log.lines);
 }

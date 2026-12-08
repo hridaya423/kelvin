@@ -15,9 +15,20 @@ pub struct SaveJournal {
     journal: PathBuf,
     project: PathBuf,
     record: String,
+    failure: Option<String>,
 }
 
 impl SaveJournal {
+    pub fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
+    }
+
+    fn write(&mut self) {
+        if let Err(error) = crate::atomic_file::write(&self.journal, self.record.as_bytes()) {
+            self.failure = Some(format!("{}: {error}", self.journal.display()));
+        }
+    }
+
     pub fn note(&mut self, file: &Path, text: &str) {
         let mut bytes = Vec::with_capacity(text.len());
         if crate::richio::write_text_mode(&mut bytes, text.as_bytes()).is_ok() {
@@ -32,7 +43,7 @@ impl SaveJournal {
             return;
         }
         self.record.push_str(&format!("{}\t{relative}\n", hash256_hex_string(bytes)));
-        let _ = crate::atomic_file::write(&self.journal, self.record.as_bytes());
+        self.write();
     }
 }
 
@@ -100,14 +111,18 @@ impl LocalHistory {
         std::fs::metadata(self.project.join(path)).and_then(|meta| meta.modified()).ok().map(seconds)
     }
 
-    pub fn note_the_files_under_the_autosave(&self, opened: &[String]) {
+    pub fn note_the_files_under_the_autosave(&self, opened: &[String]) -> bool {
         let head = self.head_hash();
-        let Some(held) = self.blobs(&head) else { return };
-        let Some(on_disk) = self.blobs_on_disk(held.keys()) else { return };
+        let Some(held) = self.blobs(&head) else { return true };
+        let Some(on_disk) = self.blobs_on_disk(held.keys()) else { return true };
         let on_disk = on_disk.iter().map(|(path, blob)| format!("{blob}\t{path}\n"));
         let opened = opened.iter().map(|path| format!("{OPENED}\t{path}\n"));
         let record: String = std::iter::once(format!("{head}\n")).chain(on_disk).chain(opened).collect();
-        let _ = crate::atomic_file::write(&self.history.join(DISK_UNDER_AUTOSAVE), record.as_bytes());
+        let file = self.history.join(DISK_UNDER_AUTOSAVE);
+        let Err(error) = crate::atomic_file::write(&file, record.as_bytes()) else { return true };
+        let _ = crate::fs_retry::remove_file(&file);
+        eprintln!("kelvin: local history: {}: {error}", file.display());
+        false
     }
 
     fn under_autosave(&self, head: &str) -> (HashMap<String, String>, HashSet<String>) {
@@ -131,8 +146,8 @@ impl LocalHistory {
         if !self.config.enabled || head.is_empty() {
             return None;
         }
-        let mut journal = SaveJournal { journal: self.history.join(SAVE_JOURNAL), project: self.project.clone(), record: format!("{head}\n") };
-        let _ = crate::atomic_file::write(&journal.journal, journal.record.as_bytes());
+        let mut journal = SaveJournal { journal: self.history.join(SAVE_JOURNAL), project: self.project.clone(), record: format!("{head}\n"), failure: None };
+        journal.write();
         for file in written {
             if let Ok(bytes) = std::fs::read(file) {
                 journal.add(file, &bytes);

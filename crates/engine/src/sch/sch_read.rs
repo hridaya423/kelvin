@@ -23,21 +23,29 @@ use super::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, Symbol, SymbolInstance, SymbolPi
 use super::{SEXPR_SCHEMATIC_FILE_VERSION, SchError};
 
 pub fn parse_schematic(source: &str) -> Result<Screen, SchError> {
+    match parse_root_sheet(source)? {
+        (screen, None) => Ok(screen),
+        (_, Some(error)) => Err(error),
+    }
+}
+
+pub(super) fn parse_root_sheet(source: &str) -> Result<(Screen, Option<SchError>), SchError> {
     let tree = sexpr::parse(source).map_err(SchError::Syntax)?;
     let mut screen = Screen::new();
-    read_into(&tree, None, None, true, &mut screen)?;
-    Ok(screen)
+    let unread = read_into(&tree, None, None, true, &mut screen)?;
+    Ok((screen, unread))
 }
 
 pub(super) fn parse_sub_sheet(source: &str) -> (Screen, Option<SchError>) {
     let mut screen = Screen::new();
-    let error = match sexpr::parse_partial(source) {
-        Ok(partial) => read_into(&partial.root, partial.unfinished.as_ref(), partial.error, false, &mut screen).err(),
-        Err(error) => Some(SchError::Syntax(error)),
+    let read = match sexpr::parse_partial(source) {
+        Ok(partial) => read_into(&partial.root, partial.unfinished.as_ref(), partial.error, false, &mut screen),
+        Err(error) => Err(SchError::Syntax(error)),
     };
-    if error.is_some() {
+    let error = read.unwrap_or_else(|error| {
         update_local_lib_symbol_links(&mut screen);
-    }
+        Some(error)
+    });
     (screen, error)
 }
 
@@ -48,7 +56,7 @@ pub(super) struct SchReader {
     pub groups: Vec<GroupInfo>,
 }
 
-fn read_into(tree: &List, unfinished: Option<&List>, syntax: Option<sexpr::ParseError>, root: bool, screen: &mut Screen) -> Result<(), SchError> {
+fn read_into(tree: &List, unfinished: Option<&List>, syntax: Option<sexpr::ParseError>, root: bool, screen: &mut Screen) -> Result<Option<SchError>, SchError> {
     if tree.name() != "kicad_sch" {
         return Err(parse_err(tree.span.start, "Expecting kicad_sch"));
     }
@@ -69,6 +77,7 @@ fn read_into(tree: &List, unfinished: Option<&List>, syntax: Option<sexpr::Parse
     }
     screen.version = version;
     let mut file_has_uuid = false;
+    let mut unread = None;
     for node in items {
         let item = expect_list(node)?;
         let name = if item.name() == "page" && version <= 20200506 { "paper" } else { item.name() };
@@ -110,9 +119,7 @@ fn read_into(tree: &List, unfinished: Option<&List>, syntax: Option<sexpr::Parse
             "symbol_instances" => s.parse_symbol_instances(item, screen)?,
             "bus_alias" => screen.bus_aliases.push(s.parse_bus_alias(item)?),
             "embedded_fonts" => screen.embedded_fonts = Some(bool_arg(item, 0)?),
-            "embedded_files" => {
-                let _ = parse_embedded(item, &mut screen.embedded_files);
-            }
+            "embedded_files" => unread = parse_embedded(item, &mut screen.embedded_files).err(),
             _ => {
                 return Err(parse_err(
                     item.span.start,
@@ -136,7 +143,7 @@ fn read_into(tree: &List, unfinished: Option<&List>, syntax: Option<sexpr::Parse
     let files = screen.embedded_files.clone();
     fixup_embedded_data(screen, &files);
     s.resolve_groups(screen);
-    Ok(())
+    Ok(unread)
 }
 
 impl SchReader {

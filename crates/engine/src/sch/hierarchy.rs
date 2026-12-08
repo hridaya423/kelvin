@@ -14,7 +14,7 @@ use super::common::KiidPath;
 use super::embedded::EmbeddedFiles;
 use super::lib_symbol::str_num_cmp;
 use super::eeschema_helpers::same_file;
-use super::sch_read::{fixup_embedded_data, parse_schematic, parse_sub_sheet};
+use super::sch_read::{fixup_embedded_data, parse_root_sheet, parse_sub_sheet};
 use super::sch_write::SaveContext;
 use super::screen::{LoadFailure, SchItem, Screen};
 use super::sheet::Sheet;
@@ -180,6 +180,7 @@ fn load_top_level_sheets_with(files: &[(PathBuf, Kiid)], project_name: &str, pre
                 let legacy = is_legacy_file(&file);
                 let reader = if legacy { Reader::Legacy { root_uuid: None } } else { Reader::SExpr { root: true } };
                 let mut screen = read_screen(&file, reader)?;
+                schematic.errors.extend(screen.load_error.as_ref().map(|failure| failure.error.clone()));
                 move_to_schematic(&mut schematic, &mut screen);
                 fixup_embedded_data(&mut screen, &schematic.embedded_files);
                 let legacy_root = legacy.then_some(screen.uuid);
@@ -332,7 +333,13 @@ fn read_screen(file: &Path, reader: Reader) -> Result<Screen, LoadError> {
         screen
     };
     match reader {
-        Reader::SExpr { root: true } => parse_schematic(&std::fs::read_to_string(file).map_err(io)?).map_err(parse),
+        Reader::SExpr { root: true } => {
+            let (screen, error) = parse_root_sheet(&std::fs::read_to_string(file).map_err(io)?).map_err(parse)?;
+            Ok(match error {
+                Some(error) => partial(screen, error),
+                None => screen,
+            })
+        }
         Reader::SExpr { root: false } => {
             let (screen, error) = parse_sub_sheet(&std::fs::read_to_string(file).map_err(io)?);
             Ok(match error {

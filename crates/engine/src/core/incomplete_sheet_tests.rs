@@ -226,3 +226,26 @@ fn the_schematic_upgrade_job_does_not_write_a_sheet_with_an_error() {
         assert_eq!(project.read("sub.kicad_sch"), before, "{file}");
     }
 }
+
+#[test]
+fn an_embedded_files_block_that_does_not_read_is_reported_and_its_sheet_is_never_written_over() {
+    let dir = std::env::temp_dir().join(format!("kelvin-incomplete-embedded-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let project = Project { dir };
+    let file = project.dir.join("t.kicad_sch");
+    let embedded = "(embedded_files (file (name \"a.txt\") (type other) (data |YWJj|) (checksum \"x\")) (file (name \"plan.dxf\") (type drawing) (data |YWJj|) (checksum \"y\")))";
+    fs::write(&file, format!("{HEAD}{}{embedded})\n", text("ROOT", '4'))).unwrap();
+    let mut engine = project.open();
+    let before = project.read("t.kicad_sch");
+    let errors = engine.load_errors();
+    assert!(errors.len() == 1 && errors[0].contains("t.kicad_sch") && errors[0].contains("Expecting datasheet"), "{errors:?}");
+    assert_eq!(words(&engine, "t.kicad_sch"), ["ROOT"]);
+    touch(&mut engine, "t.kicad_sch");
+    let written = engine.save().unwrap();
+    assert!(written.is_empty() && engine.kept_sheets().len() == 1, "{written:?}");
+    let upgrade = crate::jobs::Job::SchUpgrade(crate::jobs::SchUpgrade { filename: file.to_string_lossy().into_owned(), force: true, ..Default::default() });
+    let outcome = crate::jobs::upgrade::run(&upgrade).unwrap();
+    assert_ne!(outcome.code, 0, "{:?}", outcome.reporter.messages);
+    assert_eq!(project.read("t.kicad_sch"), before);
+}

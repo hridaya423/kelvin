@@ -168,3 +168,23 @@ fn the_privacy_page_writes_the_package_choice_and_leaves_what_kicad_asks_for_its
     let _ = common.load_from_file(Some(&settings));
     assert!(!common.values.do_not_show_again_update_check_prompt && !common.values.do_not_show_again_data_collection_prompt);
 }
+
+#[test]
+fn a_library_table_that_the_wizard_cannot_write_is_named() {
+    let environment = stock_environment(&stock_folder("unwritable-stock"));
+    let settings = scratch("unwritable");
+    let table_path = settings.join("sym-lib-table");
+    let old = table(LibraryTableType::Symbol, vec![row("Device", "KiCad", "${KICAD8_SYMBOL_DIR}/Device.kicad_sym")]).write();
+    std::fs::write(&table_path, &old).unwrap();
+    std::fs::create_dir(settings.join("fp-lib-table")).unwrap();
+    let mut permissions = std::fs::metadata(&table_path).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&table_path, permissions.clone()).unwrap();
+    let failures = finish_libraries(&settings, &environment, LibrariesMode::Import, true);
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&table_path, permissions).unwrap();
+    assert_eq!(std::fs::read_to_string(&table_path).unwrap(), old);
+    assert!(failures.len() == 2 && failures[0].contains("sym-lib-table") && failures[1].contains("fp-lib-table"), "{failures:?}");
+    std::fs::remove_dir(settings.join("fp-lib-table")).unwrap();
+    assert_eq!(finish_libraries(&settings, &environment, LibrariesMode::Import, true), Vec::<String>::new());
+}

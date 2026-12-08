@@ -66,6 +66,10 @@ impl ComponentClassSettings {
         settings
     }
 
+    pub fn custom_conditions(&self) -> Vec<String> {
+        self.assignments.iter().flat_map(|assignment| &assignment.conditions).filter(|condition| condition.ty == ConditionType::Custom).map(|condition| condition.primary.clone()).collect()
+    }
+
     pub fn all_assignments(&self, footprints: &[Shared<Footprint>]) -> Vec<ComponentClassAssignment> {
         let mut all = self.assignments.clone();
         if self.enable_sheet_component_classes {

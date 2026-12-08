@@ -17,9 +17,10 @@ use super::cache::DrcCaches;
 use crate::libeval::drc_rule::{DrcConstraintType, DrcRuleCondition};
 
 use super::engine::DrcEngine;
+use super::phase::phase;
 use super::provider::{BoardState, DrcRun, Provider, RunOptions};
 use super::registry::{ProviderEntry, PROVIDERS};
-use super::report::Violation;
+use super::report::{NO_PROVIDER, Violation};
 
 pub fn phase_count() -> i32 {
     1 + PROVIDERS.iter().filter(|provider| provider.run.is_some() && provider.phase.is_some()).count() as i32
@@ -38,6 +39,7 @@ pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, opti
     if engine.has_rules_for_constraint_type(DrcConstraintType::SolderMaskExpansion) {
         board.set_track_mask_margins(track_mask_margins(engine, board));
     }
+    let generating = phase("tests: caches");
     let caches = DrcCaches::generate(engine, board);
     let copper = Lset::all_cu_mask(board.board.copper_layer_count).seq();
     let fills: Vec<(ItemId, PcbLayerId)> = caches
@@ -45,10 +47,15 @@ pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, opti
         .iter()
         .flat_map(|&zone| copper.iter().filter(move |&&layer| zone.is_on_layer(board.board, layer)).map(move |&layer| (zone, layer)))
         .collect();
+    let filling = phase("tests: zone fills");
     board.cache_zone_fills(&fills);
+    drop(filling);
+    drop(generating);
+    let _providers = phase("tests: providers");
     let mut run = DrcRun::new(engine, board, &caches, state, options, progress);
     let providers: Vec<(&ProviderEntry, Provider)> = PROVIDERS.iter().filter(|provider| engine.runs(provider.codes, board.design)).filter_map(|provider| Some((provider, provider.run?))).collect();
     let run_provider = |run: &mut DrcRun, &(provider, func): &(&ProviderEntry, Provider)| {
+        let first = run.violations.len();
         if let Some(phase) = provider.phase
             && !report_phase(phase)
         {
@@ -58,6 +65,10 @@ pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, opti
         let started = std::time::Instant::now();
         if !func(run) {
             run.cancelled = true;
+        }
+        let index = PROVIDERS.iter().position(|entry| entry.name == provider.name).map_or(NO_PROVIDER, |index| index as u8);
+        for violation in &mut run.violations[first..] {
+            violation.provider = index;
         }
         if std::env::var_os("KELVIN_DRC_TRACE").is_some() {
             eprintln!("provider {}: {:.2} s, {} violations", provider.name, started.elapsed().as_secs_f64(), run.violations.len());

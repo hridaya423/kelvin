@@ -249,21 +249,31 @@ fn a_channel_with_no_margin_is_routed_and_a_narrower_one_is_a_proven_neck() {
     assert!((4_400..=5_000).contains(&neck["short_nm"].as_i64().unwrap()), "{output}");
 }
 
-fn tuned(name: &str, extra: &str) -> (Value, Engine, std::path::PathBuf) {
+fn tuned(name: &str, extra: &str) -> (Value, std::path::PathBuf) {
     let pad = |index: u32, at: (f64, f64), net: &str| {
         format!("(footprint \"P\" (layer \"F.Cu\") (uuid \"abababab-0001-4000-8000-{index:012}\") (at {} {}) (pad \"1\" smd circle (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"{net}\") (uuid \"abababab-0002-4000-8000-{index:012}\"))) ", at.0, at.1)
     };
     let items = [pad(1, (100.0, 100.0), "N"), pad(2, (112.0, 100.0), "N"), extra.to_string()].concat();
     let rules = "(version 1)\n(rule len (condition \"A.NetName == 'N'\") (constraint length (min 29.5mm) (max 30.5mm)))\n";
     let (mut engine, path) = on_disk(name, &items, rules, "{}");
+    let before = open_ground(&engine, &path);
     let output = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["N"], "vias": false }))]).unwrap().output.remove(0);
     engine.save().unwrap();
-    (output, engine, path)
+    assert_eq!(open_ground(&engine, &path), before, "{output}");
+    (output, path)
+}
+
+fn open_ground(engine: &Engine, path: &std::path::Path) -> usize {
+    let Some(code) = engine.design().pcb().find_net_by_name("GND") else { return 0 };
+    let mut filled = crate::pcb::drc::job::DrcBoard::load(path).unwrap();
+    filled.refill_zones();
+    filled.rebuild_connectivity();
+    filled.expr_board().connectivity.unconnected_edges().into_iter().filter(|edge| edge.net == code).count()
 }
 
 #[test]
 fn a_net_with_a_length_window_is_tuned_into_it() {
-    let (output, _, path) = tuned("tune-open", "");
+    let (output, path) = tuned("tune-open", "");
     assert_eq!(output["routed"], 1, "{output}");
     let found = drc(&path);
     assert!(!found.contains_key("LengthOutOfRange") && !found.contains_key("Clearance") && !found.contains_key("UnconnectedItems"), "{found:?}");
@@ -277,17 +287,10 @@ fn a_meander_that_would_cut_a_pour_is_not_kept() {
     let strip = |index: u32, y: f64| {
         format!(
             "{}{}(zone (net \"GND\") (layer \"F.Cu\") (uuid \"abababab-0008-4000-8000-{index:012}\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (filled_areas_thickness no) (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts (xy 92 {}) (xy 120 {}) (xy 120 {}) (xy 92 {})))) ",
-            ground(index * 2, (93.0, y)), ground(index * 2 + 1, (119.0, y)), y - 0.6, y - 0.6, y + 0.6, y + 0.6
+            ground(index * 2, (93.0, y)), ground(index * 2 + 1, (119.0, y)), y - 0.15, y - 0.15, y + 0.15, y + 0.15
         )
     };
-    let (output, mut engine, path) = tuned("tune-pour", &[strip(1, 98.0), strip(2, 102.0)].concat());
-    let board = engine.design().pcb();
-    let code = board.find_net_by_name("GND").unwrap();
-    let mut drc_board = crate::pcb::drc::job::DrcBoard::load(&path).unwrap();
-    drc_board.refill_zones();
-    drc_board.rebuild_connectivity();
-    let cut = drc_board.expr_board().connectivity.unconnected_edges().into_iter().filter(|edge| edge.net == code).count();
-    assert_eq!(cut, 0, "{output}");
-    assert!(!drc(&path).contains_key("LengthOutOfRange"), "{output}");
-    let _ = &mut engine;
+    let (output, _) = tuned("tune-pour", &[strip(1, 99.1), strip(2, 100.9)].concat());
+    assert_eq!(output["routed"], 0, "{output}");
+    assert!(output["failed"][0]["reason"].as_str().unwrap().contains("would cut a zone of GND"), "{output}");
 }

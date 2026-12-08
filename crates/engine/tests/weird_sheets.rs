@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use kelvin_engine::jobs::{ExportSchPlot, RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING, SchNetlistFormat, SchPlotFormat};
+use kelvin_engine::pcb::drc::job::schematic_netlist;
 use kelvin_engine::sch::erc::describe::Units;
 use kelvin_engine::sch::erc::json_report_file;
 use kelvin_engine::sch::load_schematic;
@@ -103,4 +104,11 @@ fn an_unresolved_variable_exclusion_restores_only_when_it_names_a_child_text() {
             (true, "Field Note 'plain' / Unresolved text variable".to_string()),
         ]
     );
+}
+
+#[test]
+fn the_parity_netlist_keeps_two_sheets_with_one_page_number_in_position_order() {
+    let netlist = schematic_netlist(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/equal_pages/root.kicad_sch")).unwrap();
+    let references: Vec<&str> = netlist.components.iter().map(|component| component.reference.as_str()).collect();
+    assert_eq!(references, ["R2", "R1"]);
 }

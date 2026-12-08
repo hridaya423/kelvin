@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/router/router_tool.cpp (a single-track route of ROUTER_TOOL::MainLoop and
 // performRouting, as one call) on the board adapter of pcbnew/router/pns_kicad_iface.cpp.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::SystemTime;
@@ -167,6 +167,14 @@ impl RouterInputs {
         self.project_file.as_ref()
     }
 
+    pub(super) fn rules_path(&self) -> Option<&Path> {
+        self.rules.as_ref().map(|(path, ..)| path.as_path())
+    }
+
+    pub(super) fn auto_track_width(&self) -> bool {
+        self.auto_track_width
+    }
+
     pub(super) fn same_rules(&self, other: &RouterInputs) -> bool {
         self.project_file == other.project_file && self.auto_track_width == other.auto_track_width && self.rules == other.rules
     }
@@ -174,8 +182,7 @@ impl RouterInputs {
     pub(super) fn build(&self, board: &Board) -> Result<RouterTool, CommandError> {
         let project_file = self.project_file.as_ref();
         let layer_pairs = self.layer_pairs.clone().unwrap_or_else(|| LayerPairSettings::from_project(project_file));
-        let rules_path = self.rules.as_ref().map(|(path, ..)| path.as_path());
-        RouterTool::new(board, project_file, rules_path, self.auto_track_width, self.size_choice.clone(), layer_pairs)
+        RouterTool::new(board, project_file, self.rules_path(), self.auto_track_width, self.size_choice.clone(), layer_pairs)
             .map_err(|e| CommandError::Refused(e.to_string()))
     }
 }

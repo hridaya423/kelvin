@@ -210,6 +210,7 @@ mod pcb_route_explain;
 mod pcb_route_field;
 mod pcb_route_pairs;
 mod pcb_route_spec;
+mod pcb_route_tune;
 mod pcb_route_verify;
 pub mod pcb_item;
 mod pcb_generators;

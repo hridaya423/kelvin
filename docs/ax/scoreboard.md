@@ -60,6 +60,22 @@ Not the final scoreboard: one repeat, two binaries, and the three repeats have n
 
 The ratios in the second table divide by the totals of `release-0.2.0.md`. The per-task medians add up to 816.8 k (dev) and 202.7 k (held out); against that held-out sum `axeff4` is 0.68x and the latest runs 0.84x. Tool calls of the latest runs: 84 (62 dev, 22 held out) against 86 summed per task (90 in the release totals). Held-out transcripts were not read by the lane; the orchestrator read task 12's failed run and passed on the defect in generic terms.
 
+### Warm pass `axeff6-warm` (source `13a3b7a45`, one repeat, task 6 not run)
+
+One short run went first, so every run read the shared prompt from the cache. 11/11 passed.
+
+| Task | 1 | 2 | 3 | 4 | 5 | 7 | 8 | 9 | 10 | 11 | 12 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cost-weighted, k | 35.0 | 38.2 | 31.4 | 55.9 | 12.3 | 47.8 | 29.2 | 34.1 | 27.1 | 42.1 | 20.8 |
+| / KiCad | 0.83 | 0.53 | 0.74 | 0.41 | 0.60 | 0.35 | 0.37 | 0.81 | 0.66 | 0.70 | 0.35 |
+| Calls (KiCad) | 5 (4) | 4 (5) | 5 (6) | 11 (12) | 2 (3) | 4 (9) | 5 (11) | 4 (4) | 4 (3) | 5 (4) | 3 (8) |
+
+| | Kelvin | KiCad | Ratio |
+| --- | ---: | ---: | ---: |
+| Dev without task 6 | 249.6 k, 36 calls | 529.0 k, 50 calls | 0.47 |
+| Dev with task 6 from `axeff4` | 592.6 k | 823.5 k | 0.72 |
+| Held out 9 to 12 | 124.1 k, 16 calls | 225.7 k, 19 calls | 0.55 (0.61 against the 202.7 k sum of per-task medians) |
+
 ## run1: one run per task and arm (2026-12-04)
 
 Checked with the hardened checks of 2026-12-05, the KiCad arm passes 12 of 12 and the Kelvin arm 5 of 12. Every Kelvin failure is the same fault: Kelvin's save rewrote the older-format schematic sheets on tasks that change only the board (1, 2, 3, 4, 6, 8, 11). pcbnew never writes a sheet, and the old checks did not look. The fix (save writes only the documents that changed, commit `d38596fe9`) postdates run1. The other checks pass on the Kelvin runs: each run did its task.

@@ -86,3 +86,8 @@ What remains, with the evidence:
 Also open: the agent in the Kelvin arm lists Claude Code's own `design`, `doctor` and `plugin-authoring` skills beside `kelvin`; `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1` does not remove them.
 
 Engine `ax::`: the 19 `narrow` walk tests pass alone (1,155 s, 4 threads), including the two that outlasted the 900 s limit.
+
+## Warm pass axeff6-warm (13a3b7a45)
+
+11/11 passed (task 6 not run). Dev without 6: 249.6 k, 0.47x. Held out: 124.1 k, 0.55x (target 112.9 k). Table in `docs/ax/scoreboard.md`. Task 4 took 11 calls: the agent tried the netclass via (0.6/0.3), `board.stitch_vias` placed none and said only `removed_by_drc: 84`; it now returns `removed_for` (rule and count).
+

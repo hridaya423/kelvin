@@ -45,12 +45,12 @@ fn thread_cpu_ms() -> f64 {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Took {
+pub(super) struct Took {
     wall: f64,
     cpu: f64,
 }
 
-fn timed(work: impl FnOnce()) -> Took {
+pub(super) fn timed(work: impl FnOnce()) -> Took {
     let (wall, cpu) = (Instant::now(), thread_cpu_ms());
     work();
     Took { cpu: thread_cpu_ms() - cpu, wall: wall.elapsed().as_secs_f64() * 1000.0 }
@@ -353,7 +353,7 @@ fn frames_of(rt: &mut rune::Runtime<State>, case: &Case, directory: &Path, edit_
     Run { press, running, result }
 }
 
-fn held(what: &str, took: Took) -> Option<String> {
+pub(super) fn held(what: &str, took: Took) -> Option<String> {
     (took.cpu >= FRAME_MS || took.wall >= HELD_MS).then(|| format!("{what}: {:.2} ms of work, {:.2} ms of time", took.cpu, took.wall))
 }
 
@@ -380,7 +380,7 @@ fn fields_table_press(s: &mut State, output: &Path) -> Option<String> {
     held("fields-table press", press)
 }
 
-fn open_in_runtime(project: &str) -> rune::Runtime<State> {
+pub(super) fn open_in_runtime(project: &str) -> rune::Runtime<State> {
     let mut rt = super::layout_tests::runtime(1440.0, 900.0);
     rt.update(|s: &mut State, _| {
         s.open_for_test(Path::new(project));

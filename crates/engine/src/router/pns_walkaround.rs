@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/router/pns_walkaround.h and pns_walkaround.cpp.
 
 use std::collections::BTreeSet;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::geom::direction45::CornerMode;
 use crate::geom::shape_line_chain::ShapeLineChain;
@@ -141,11 +141,11 @@ impl Walkaround {
     }
 
     fn process_cluster(&self, world: &World<'_>, corner_mode: CornerMode, cluster: &Cluster, line: &mut Line, cw: bool) -> bool {
-        let start_time = Instant::now();
+        let start_time = super::time_limit::Started::now();
         let resolver = world.get_rule_resolver().expect("walkaround needs a rule resolver");
 
         for cl_item in &cluster.items {
-            if start_time.elapsed() > Duration::from_millis(PROCESS_CLUSTER_TIMEOUT_MS) {
+            if super::time_limit::elapsed_over(start_time, Duration::from_millis(PROCESS_CLUSTER_TIMEOUT_MS)) {
                 return false;
             }
 
@@ -274,6 +274,7 @@ impl Walkaround {
     }
 
     pub fn route(&mut self, world: &World<'_>, settings: &RoutingSettings, initial_path: &Line) -> WalkaroundResult {
+        let _phase = super::pns_counters::phase(super::pns_counters::Counter::PairsInWalkaround, super::pns_counters::Counter::NsWalkaround);
         let corner_mode = settings.get_corner_mode();
         self.start(initial_path);
         self.processed_items.clear();

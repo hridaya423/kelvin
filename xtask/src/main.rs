@@ -9,6 +9,9 @@ mod barcode;
 mod bench;
 mod bench_ax;
 
+#[global_allocator]
+static ALLOCATOR: route_bench::Counting = route_bench::Counting;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Mutex;
@@ -87,6 +90,7 @@ mod hyperlynx;
 mod idf;
 mod step;
 mod render3d;
+mod route_bench;
 mod router;
 mod sim;
 mod specctra;
@@ -267,6 +271,7 @@ fn run() -> ExitCode {
         ["render3d-compare-quality", rest @ ..] if rest.len() <= 1 => render3d::compare(render3d::Gate::Quality, rest.first().copied()),
         ["render3d-bench", rest @ ..] if rest.len() <= 1 => render3d::bench(rest.first().copied()),
         ["route-oracle", rest @ ..] if rest.len() <= 2 => router::route_oracle(rest),
+        ["route-bench", rest @ ..] => route_bench::run(rest),
         ["import-cadstar", rest @ ..] => import_cadstar_sch::run(rest),
         ["import-pads", rest @ ..] => import_pads_sch::run(rest),
         ["import-project-sch", rest @ ..] => import_project_sch::run(rest),

@@ -183,6 +183,7 @@ pub struct Tools {
     via_card: Option<&'static str>,
     via_nets: Option<via_net_card::ViaNets>,
     autoroute_card: Option<autoroute_card::AutorouteCard>,
+    autoroute_run: Option<route::AutorouteRun>,
     pub select: select::Select,
     router_mode: route::Mode,
     tuning: Option<Box<serde_json::Value>>,
@@ -461,6 +462,9 @@ fn on_cancel(s: &mut State) {
         Some(Active::PointEdit(_)) => point_edit::cancel(s),
         Some(Active::Probe) => probe::cancel(s),
         Some(_) => s.tools.active = None,
+        None if s.tools.autoroute_run.is_some() => {
+            route::stop_autoroute(s);
+        }
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
         None if in_group => s.leave_group(false),
@@ -1139,8 +1143,13 @@ pub fn tune_scene(s: &mut State, state: &str) {
     meander::scene(s, state);
 }
 
+pub use autoroute_card::follow_board as autoroute_follow_board;
+pub use autoroute_card::running as autoroute_running;
+
 #[cfg(test)]
-pub use autoroute_card::{reach as reach_failed_connection, report as autoroute_card_report, summary as autoroute_summary};
+pub use autoroute_card::{again as autoroute_again, moves as autoroute_moves, necks as autoroute_necks, reach as reach_failed_connection, report as autoroute_card_report, summary as autoroute_summary, toggle_moves as toggle_autoroute_moves};
+
+pub use route::{forget_autoroute, take_autoroute};
 
 #[cfg(test)]
 pub use route::autoroute_selected;
@@ -1555,6 +1564,7 @@ pub fn overlay(s: &State) -> Vec<El> {
     out.extend(super::ghost_diff::overlay(s));
     out.extend(bounding_boxes::overlay(s));
     out.extend(group_frame::overlay(s));
+    out.extend(autoroute_card::overlay(s));
     out.extend(hint::view(s));
     out
 }

@@ -24,6 +24,10 @@ impl Engine {
         self.route.warm(&board, inputs);
     }
 
+    pub fn retire_route_tool(&mut self) {
+        self.end_route();
+    }
+
     pub fn cool_route_tool(&mut self) {
         self.route.cool();
     }

@@ -1400,6 +1400,7 @@ impl State {
         if board != BoardChange::None {
             rebuild = self.prepare_board_rebuild_beside(board, &mut documents);
             self.viewer3d.board_changed();
+            tools::autoroute_follow_board(self);
             if (self.ui.view == View::Board3d || workspace::split::model_beside(self)) && self.ui.pcbnew.pcb_display_live_3d_refresh {
                 self.start_3d_build(false);
             }
@@ -3079,7 +3080,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
-    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.catch_up_sheet_emphasis() | s.poll_stand_in_note() | workspace::poll(s, now);
+    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.catch_up_sheet_emphasis() | tools::take_autoroute(s) | s.poll_stand_in_note() | workspace::poll(s, now);
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
@@ -3110,7 +3111,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     {
         tx.focus_when_shown(inspector::cell_key(&first), true);
     }
-    if toasts_expired || toasts_before != (s.ui.toasts.len(), s.ui.next_toast) {
+    if toasts_expired || toasts_before != (s.ui.toasts.len(), s.ui.next_toast) || tools::autoroute_running(s) {
         tx.animated();
     }
     finished || opened || connected || copied || checked || versioned || asked || built || called || ticked || detailed || tooled || flashed || gerbers || toasts_expired || inspected
@@ -4335,6 +4336,7 @@ Produce PCB")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-selected", |s| tools::route_scene(s, "selected")),
     ("route-autoroute-failed", |s| tools::route_scene(s, "autoroute")),
+    ("route-autoroute-running", |s| tools::route_scene(s, "autoroute-running")),
     ("route-shove", |s| tools::route_scene(s, "shove")),
     ("route-pair", |s| tools::route_scene(s, "pair")),
     ("route-highlight", |s| tools::route_scene(s, "highlight")),

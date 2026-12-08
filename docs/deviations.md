@@ -306,6 +306,20 @@ Each lane edits only its own section, so that merges stay clean.
 - Outputs: none. No file and no command output changes.
 - Decided: the brief of wave 6b, 2026-12-01.
 
+## Lane router
+
+### The router's time limits inside `board.autoroute` count work, not time
+
+- Lane: pf-router
+- Reason class: none of the three; `board.autoroute` is Kelvin's own command (KiCad has no autorouter). The entry exists because the same code serves the interactive router, where KiCad's behaviour is a wall-clock limit.
+- KiCad source: `pcbnew/router/time_limit.cpp`; `pns_shove.cpp` (shove time limit, 1000 ms), `pns_walkaround.cpp` (cluster, 100 ms), `pns_topology.cpp` and `pns_diff_pair` topology (branch following, 500 ms)
+- KiCad does: ends a step of the router when the wall clock passes the limit.
+- Kelvin does: the same in the interactive router. Inside `board.autoroute` only (`time_limit::deterministic()`, set in `route` of `crates/engine/src/core/pcb_route_auto.rs` and nowhere else; the flag is per thread and restored on return), a limit of N ms is N times 500 collision pairs (`router/time_limit.rs`).
+- Why: with a wall clock, the same call on a loaded machine gives other copper.
+- Test: `the_same_autoroute_after_an_undo_gives_the_same_copper` (`core/route_safety_tests.rs`); `pns-regressions` and `route-oracle` run the interactive path with the flag off.
+- Outputs: no output of the interactive router changes. The copper of `board.autoroute` has no KiCad counterpart.
+- Decided: 2026-12-08, the orchestrator.
+
 ## Results that KiCad itself does not repeat
 
 These are not choices of Kelvin. KiCad orders some results by the heap addresses of its objects, so two runs of KiCad can give different results, and no program outside KiCad can give the same order. Kelvin uses a fixed order. A gate may take such a result as equal apart from order only with the proof of rule 28 (f) of `docs/briefs/lanes.md`: two runs of KiCad that differ on the same input. This part of the file is the one place where an order in an output can differ; each entry names the proof.

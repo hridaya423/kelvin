@@ -59,7 +59,7 @@ fn length_pad(board: &Board, footprint: &Footprint, pad: &Pad, max_error: i32) -
     }
 }
 
-fn length_via(board: &Board, via: &PcbVia, connected_pad: Option<LengthPad>) -> LengthVia {
+pub(super) fn length_via(board: &Board, via: &PcbVia, connected_pad: Option<LengthPad>) -> LengthVia {
     let start = via.padstack.drill.start;
     let end = via.padstack.drill.end;
     let diameter = via.padstack.copper_layer(F_CU).shape.size.x;
@@ -79,6 +79,7 @@ fn length_via(board: &Board, via: &PcbVia, connected_pad: Option<LengthPad>) -> 
 }
 
 pub fn tuning_board_items(board: &Board, connectivity: Option<&ConnectivityData>, max_error: i32) -> TuningBoardItems {
+    crate::router::pns_counters::bump(crate::router::pns_counters::Counter::TuningItemsBuilt);
     let mut items = TuningBoardItems { pads: BTreeMap::new(), vias: BTreeMap::new() };
 
     for footprint in &board.footprints {
@@ -106,7 +107,11 @@ impl KicadIface<'_> {
     }
 
     pub fn tuning_items(&self) -> &TuningBoardItems {
-        &self.tuning_items
+        self.tuning_items.get_or_init(|| {
+            let mut items = tuning_board_items(self.board, None, self.rules.design().max_error);
+            self.committed_vias(&mut items);
+            items
+        })
     }
 
     fn project_net_class(&self, name: Option<&str>) -> Option<&ProjectNetClass> {
@@ -157,7 +162,7 @@ impl KicadIface<'_> {
                 let pcb_layer_next = self.board_layer(layer_next);
 
                 if layer_prev != layer_next {
-                    let Some(via) = self.tuning_items.pcb_via(line_item.base().source_item) else { continue };
+                    let Some(via) = self.tuning_items().pcb_via(line_item.base().source_item) else { continue };
                     let mut item = LengthDelayCalculationItem::default();
                     item.set_via(via);
                     item.set_layers(pcb_layer_prev, pcb_layer_next);
@@ -171,7 +176,7 @@ impl KicadIface<'_> {
     }
 
     fn pad_of(&self, solid: Option<&Solid>) -> Option<&LengthPad> {
-        self.tuning_items.pad(solid?.base.parent)
+        self.tuning_items().pad(solid?.base.parent)
     }
 
     pub(super) fn routed_path_length(

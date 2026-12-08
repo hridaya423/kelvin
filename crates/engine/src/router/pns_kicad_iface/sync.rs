@@ -497,6 +497,7 @@ impl KicadIface<'_> {
         self.resolver.clear_caches();
         let mut worst_clearance = self.rules.with(|expr| max_clearance_value(self.rules.engine(), expr));
 
+        let other_span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsSyncOther);
         for drawing in &self.board.drawings {
             self.sync_drawing(world, node, None, drawing);
         }
@@ -504,6 +505,8 @@ impl KicadIface<'_> {
         for zone in &self.board.zones {
             self.sync_zone(world, node, zone);
         }
+        drop(other_span);
+        let pads_span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsSyncPads);
 
         for (f, footprint) in self.board.footprints.iter().enumerate() {
             for (p, pad) in footprint.pads.iter().enumerate() {
@@ -540,6 +543,8 @@ impl KicadIface<'_> {
             }
         }
 
+        drop(pads_span);
+        let tracks_span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsSyncTracks);
         for track in &self.board.tracks {
             match track {
                 BoardTrack::Track(t) => match t.mid {
@@ -556,6 +561,7 @@ impl KicadIface<'_> {
             }
         }
 
+        drop(tracks_span);
         world.set_max_clearance(node, worst_clearance + self.resolver.clearance_epsilon());
     }
 }

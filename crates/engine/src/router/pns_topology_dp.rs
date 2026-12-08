@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/router/pns_topology.cpp (AssembleDiffPair, AssembleTuningPath, walkTuningPath, findLinesFromVia).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::geom::seg::{Ecoord, Seg};
 use crate::geom::V2;
@@ -149,7 +149,7 @@ impl Topology<'_> {
     ) -> WalkResult {
         let mut best = WalkResult { items: ItemSet::new(), end_pad: None, length: -1 };
         let net = start_line.base.net;
-        let start_time = Instant::now();
+        let start_time = super::time_limit::Started::now();
 
         let mut state_stack = vec![WalkState {
             endpoint: if start_from_back { start_line.clast_point() } else { start_line.cpoint(0) },
@@ -159,7 +159,7 @@ impl Topology<'_> {
         }];
 
         while let Some(mut current) = state_stack.pop() {
-            if start_time.elapsed() > Duration::from_millis(FOLLOW_BRANCH_TIMEOUT_MS) {
+            if super::time_limit::elapsed_over(start_time, Duration::from_millis(FOLLOW_BRANCH_TIMEOUT_MS)) {
                 break;
             }
 

@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/router/pns_topology.h and pns_topology.cpp.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::geom::box2::Box2I;
 use crate::geom::shape_line_chain::ShapeLineChain;
@@ -191,7 +191,7 @@ impl<'r> Topology<'r> {
         }
 
         let mut best = PathResult { items: ItemSet::new(), end: Some(start_joint.clone()), length: 0 };
-        let start_time = Instant::now();
+        let start_time = super::time_limit::Started::now();
         let mut state_stack = vec![State {
             joint: start_joint.clone(),
             prev,
@@ -201,7 +201,7 @@ impl<'r> Topology<'r> {
         }];
 
         while let Some(current) = state_stack.pop() {
-            if start_time.elapsed() > Duration::from_millis(FOLLOW_BRANCH_TIMEOUT_MS) {
+            if super::time_limit::elapsed_over(start_time, Duration::from_millis(FOLLOW_BRANCH_TIMEOUT_MS)) {
                 break;
             }
 

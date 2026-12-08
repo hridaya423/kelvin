@@ -4,6 +4,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
+use kelvin_ax::attach::tool_name;
 use kelvin_ax::ax::{Out, Reply, Started, Syntax, TOOLS, Views, base64, format_of};
 use kelvin_engine::ax::{self as facade, AxError, CheckedSave, Doc, Fault, batch_error};
 use kelvin_engine::core::{Applied, Author, COMMANDS, Call, DocId, Editor, Engine, QUERIES, describe};
@@ -169,10 +170,6 @@ fn still_as_checked(engine: &Engine, args: &Value) -> Result<(), String> {
             engine.checked_save_holds(&checked).map_err(|why| format!("nothing was written: {why}"))
         }
     }
-}
-
-fn tool_name(name: &str) -> String {
-    name.replace('.', "_")
 }
 
 fn calls_of(tool: &str, args: &Value) -> Result<Option<Vec<Call>>, String> {

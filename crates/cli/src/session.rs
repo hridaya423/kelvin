@@ -2,7 +2,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 
-use kelvin_ax::attach::{MAX_LINE_BYTES, TOKEN_VAR, token_file};
+use kelvin_ax::attach::{DEFAULT_PORT, MAX_LINE_BYTES, TOKEN_VAR, token_file, tool_name};
 use kelvin_ax::ax::{self, SCRIPTED, Syntax, TOOLS, Views};
 use kelvin_ax::codemode;
 use kelvin_engine::ax::Doc;
@@ -94,7 +94,6 @@ fn output_of(reply: ax::Reply) -> ToolOutput {
     ToolOutput { text: reply.text, png_base64: reply.images.iter().map(|png| ax::base64(png)).collect() }
 }
 
-const ATTACH_PORT: u16 = 47913;
 fn attached_note(tool: &str) -> &'static str {
     match tool {
         "edit" => " Attached: a design change is a proposal, and the call returns when the user accepts or rejects it. A lone export or part import that changes nothing in the design runs without review.",
@@ -124,11 +123,11 @@ impl mcp::Recover for Session {
 
 pub fn attach(port: Option<&str>) -> i32 {
     let port = match port.map(str::to_string).or_else(|| std::env::var("KELVIN_ATTACH_PORT").ok()) {
-        None => ATTACH_PORT,
+        None => DEFAULT_PORT,
         Some(word) => match word.parse::<u16>() {
             Ok(port) => port,
             Err(_) => {
-                eprintln!("{word} is not a port number; pass a port from 1 to 65535 or leave it out for {ATTACH_PORT}");
+                eprintln!("{word} is not a port number; pass a port from 1 to 65535 or leave it out for {DEFAULT_PORT}");
                 return 2;
             }
         },
@@ -222,10 +221,6 @@ pub(crate) fn forward(remote: &mut Remote, tool: &str, args: Value) -> Result<To
         }),
         (None, _) => Ok(ToolOutput::json(reply["ok"].clone())),
     }
-}
-
-fn tool_name(name: &str) -> String {
-    name.replace('.', "_")
 }
 
 pub fn tools() -> Vec<Tool<Session>> {

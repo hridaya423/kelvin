@@ -71,7 +71,7 @@ pub struct PointEdit {
     id: Kiid,
     source: Source,
     target: Target,
-    steps: usize,
+    held: Option<u64>,
     pub(super) snapper: Snapper,
     cursor: Option<grid::Anchor>,
     constrainer: V2,
@@ -174,7 +174,7 @@ pub fn begin(s: &mut State, press: [f32; 2]) -> bool {
         Target::Line(line) if source == Source::Board => polygon::start(s, id, line),
         _ => None,
     };
-    s.tools.active = Some(Active::PointEdit(PointEdit { id, source, target, steps: 0, snapper, cursor: None, constrainer, polygon }));
+    s.tools.active = Some(Active::PointEdit(PointEdit { id, source, target, held: None, snapper, cursor: None, constrainer, polygon }));
     true
 }
 
@@ -183,7 +183,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     if edit.polygon.is_some() {
         return polygon::moved(s, point, mods);
     }
-    let (id, source, target, steps, constrainer) = (edit.id, edit.source.clone(), edit.target, edit.steps, edit.constrainer);
+    let (id, source, target, held, constrainer) = (edit.id, edit.source.clone(), edit.target, edit.held, edit.constrainer);
     let mut snapper = edit.snapper.clone();
     let kind = if source == Source::Board { grid::selection_grid(s, &[id]) } else { GridHelperGrids::Graphics };
     let constraint = angle_constraint(s, &source, constrainer, mods);
@@ -215,13 +215,15 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
         Target::Line(index) => args["line"] = json!(index),
     }
     let call = Call { command: source.move_point().into(), args };
-    let applied = if steps == 0 { s.engine_apply(call) } else { s.engine_apply_with(call, true) };
+    let append = super::on_top(s, held);
+    let applied = s.engine_apply_with(call, append);
     match applied {
-        Ok(_) => {
+        Ok(changed) => {
+            let held = if changed.is_some() { super::revision(s) } else { held };
             if let Some(Active::PointEdit(edit)) = &mut s.tools.active {
                 edit.snapper = snapper;
                 edit.cursor = cursor;
-                edit.steps = steps + 1;
+                edit.held = held;
             }
             true
         }
@@ -319,7 +321,7 @@ pub fn set_arc_edit_mode(s: &mut State, next: i32) {
 
 pub fn cancel(s: &mut State) {
     let Some(Active::PointEdit(edit)) = s.tools.active.take() else { return };
-    if edit.steps > 0 {
+    if super::on_top(s, edit.held) {
         let _ = s.history_apply(false);
     }
 }

@@ -128,6 +128,7 @@ fn ok_with_a_new_interpreter_makes_the_stale_environment_of_a_python_plugin_agai
 ").unwrap();
     let environment = folder.join("environments").join("org.example.python");
     let mut manager = kelvin_api::plugin::PluginManager::new(&schema, std::path::Path::new("C:/old-python/python.exe"), &folder.join("environments")).expect("the schema loads");
+    manager.set_offline(false);
     assert!(manager.reload_plugins(&[folder.join("plugins")]).is_empty());
     std::fs::create_dir_all(&environment).unwrap();
     std::fs::write(environment.join("pyvenv.cfg"), "home = C:/old-python

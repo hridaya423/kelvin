@@ -3,12 +3,13 @@
 
 use std::io::{Read, Write};
 
-use flate2::read::{DeflateDecoder, GzDecoder};
+use flate2::read::GzDecoder;
 use flate2::write::{DeflateEncoder, GzEncoder};
 use flate2::{Compress, Compression, Crc, FlushCompress, Status};
 use rayon::prelude::*;
 
 use super::DateTime;
+use crate::project::zip as project_zip;
 
 const LOCAL_HEADER: u32 = 0x0403_4b50;
 const CENTRAL_HEADER: u32 = 0x0201_4b50;
@@ -163,43 +164,9 @@ fn assemble_zip(entries: &[(&str, usize)], packed: &[(Vec<u8>, u32)], time: &Dat
     Ok(out)
 }
 
-fn u16_at(bytes: &[u8], at: usize) -> Option<usize> {
-    Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?) as usize)
-}
-
-fn u32_at(bytes: &[u8], at: usize) -> Option<usize> {
-    Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize)
-}
-
 pub fn unzip(bytes: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
-    let end = (0..bytes.len().saturating_sub(21)).rev().find(|&i| u32_at(bytes, i) == Some(END_OF_CENTRAL_DIRECTORY as usize))?;
-    let count = u16_at(bytes, end + 10)?;
-    let mut at = u32_at(bytes, end + 16)?;
-    let mut entries = Vec::new();
-    for _ in 0..count {
-        if u32_at(bytes, at)? != CENTRAL_HEADER as usize {
-            return None;
-        }
-        let method = u16_at(bytes, at + 10)?;
-        let compressed_size = u32_at(bytes, at + 20)?;
-        let (name_len, extra_len, comment_len) = (u16_at(bytes, at + 28)?, u16_at(bytes, at + 30)?, u16_at(bytes, at + 32)?);
-        let local = u32_at(bytes, at + 42)?;
-        let name = String::from_utf8_lossy(bytes.get(at + 46..at + 46 + name_len)?).into_owned();
-        let data_start = local + 30 + u16_at(bytes, local + 26)? + u16_at(bytes, local + 28)?;
-        let raw = bytes.get(data_start..data_start + compressed_size)?;
-        let data = match method {
-            0 => raw.to_vec(),
-            8 => {
-                let mut data = Vec::new();
-                DeflateDecoder::new(raw).read_to_end(&mut data).ok()?;
-                data
-            }
-            _ => return None,
-        };
-        entries.push((name, data));
-        at += 46 + name_len + extra_len + comment_len;
-    }
-    Some(entries)
+    let entries = project_zip::entries(bytes).ok()?;
+    entries.into_iter().map(|entry| project_zip::read(bytes, &entry).ok().map(|data| (entry.name, data))).collect()
 }
 
 fn tar_header(name: &str, size: usize, directory: bool, mtime: i64) -> [u8; 512] {
@@ -285,6 +252,7 @@ pub fn untgz(bytes: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
 #[cfg(test)]
 mod deflate_tests {
     use super::*;
+    use flate2::read::DeflateDecoder;
 
     #[test]
     fn a_chunked_entry_inflates_to_its_input() {
@@ -318,6 +286,16 @@ mod deflate_tests {
         assert!(entries[0].1 == data);
         let empty = unzip(&zip_stream("e", &time, |_| {}).unwrap()).unwrap();
         assert!(empty[0].1.is_empty());
+    }
+
+    #[test]
+    fn an_entry_that_inflates_past_its_recorded_size_is_refused() {
+        let time = DateTime { year: 2026, month: 12, day: 6, hour: 1, minute: 2, second: 4 };
+        let mut archive = zip(&[("a", &[b'x'; 4096])], &time).unwrap();
+        let end = archive.len() - 22;
+        let central = u32::from_le_bytes(archive[end + 16..end + 20].try_into().unwrap()) as usize;
+        archive[central + 24..central + 28].copy_from_slice(&16u32.to_le_bytes());
+        assert!(unzip(&archive).is_none());
     }
 
     #[test]

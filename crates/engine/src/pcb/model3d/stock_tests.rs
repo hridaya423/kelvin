@@ -144,7 +144,7 @@ fn offline_a_fetch_writes_nothing_and_says_so() {
     crate::offline::forbid_network();
     let outcome = fetch(&Plan { wanted: vec![wanted("Lib.3dshapes/Cube.step", &["Cube.step"])], unmatched: Vec::new() }, &source, &dir, &[], &AtomicBool::new(false), &|_, _| {});
     assert!(outcome.offline(), "{outcome:?}");
-    assert!(outcome.failed[0].1.contains("Network access is off"), "{outcome:?}");
+    assert!(outcome.failed[0].1.contains(crate::offline::REFUSAL), "{outcome:?}");
     assert!(!dir.exists());
 }
 

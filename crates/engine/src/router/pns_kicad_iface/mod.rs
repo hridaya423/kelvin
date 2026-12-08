@@ -22,7 +22,6 @@ use crate::pcb::expr::item::ItemId as BoardId;
 use crate::pcb::layer::{PcbLayerId, B_CU, F_CU, UNDEFINED_LAYER};
 use crate::pcb::length_delay::length_delay_calculation::LengthDelayCalculation;
 use crate::pcb::length_delay::tuning_profiles::read_tuning_profiles;
-use crate::pcb::track::BoardTrack;
 use crate::project::project_file::{NetClass as ProjectNetClass, ProjectFile};
 
 use super::pns_debug_decorator::DebugDecorator;
@@ -102,7 +101,7 @@ pub struct KicadIface<'b> {
     resolver: PcbnewRuleResolver<'b>,
     start_layer: Cell<i32>,
     length: LengthDelayCalculation,
-    tuning_items: TuningBoardItems,
+    tuning_items: std::cell::OnceCell<TuningBoardItems>,
     project_net_classes: Vec<ProjectNetClass>,
     time_domain_profiles: Vec<String>,
     net_class_names: Vec<String>,
@@ -111,6 +110,7 @@ pub struct KicadIface<'b> {
     changes: RefCell<BoardChanges>,
     generator: Option<RefCell<GeneratorChanges>>,
     preview: RefCell<Preview>,
+    overlay: RefCell<commit::Overlay>,
 }
 
 impl<'b> KicadIface<'b> {
@@ -121,18 +121,22 @@ impl<'b> KicadIface<'b> {
         use_connected_track_width: bool,
     ) -> Result<KicadIface<'b>, KicadIfaceError> {
         let net_class_names = board.nets.iter().map(|name| rules.net_settings().effective_net_class(name).name()).collect();
-        let max_error = rules.design().max_error;
+        let length_span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsLength);
         let mut length = LengthDelayCalculation::new(length::length_board(board, rules.design()));
         if let Some(project) = project {
             length.synchronize_tuning_profile_properties(&read_tuning_profiles(project));
         }
+        drop(length_span);
+        let resolver_span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsResolver);
+        let resolver = PcbnewRuleResolver::new(rules, board);
+        drop(resolver_span);
         Ok(KicadIface {
             board,
             rules,
-            resolver: PcbnewRuleResolver::new(rules, board),
+            resolver,
             start_layer: Cell::new(-1),
             length,
-            tuning_items: length::tuning_board_items(board, None, max_error),
+            tuning_items: std::cell::OnceCell::new(),
             project_net_classes: project.map(|p| p.net_settings().classes.clone()).unwrap_or_default(),
             time_domain_profiles: project
                 .map(|p| read_tuning_profiles(p).into_iter().filter(|profile| profile.enable_time_domain_tuning).map(|profile| profile.profile_name).collect())
@@ -143,6 +147,7 @@ impl<'b> KicadIface<'b> {
             changes: RefCell::default(),
             generator: None,
             preview: RefCell::default(),
+            overlay: RefCell::default(),
         })
     }
 
@@ -209,16 +214,22 @@ impl<'b> KicadIface<'b> {
         self.resolver.item_of(uuid)
     }
 
+    pub fn hole_to_hole_min(&self) -> i32 {
+        self.rules.design().hole_to_hole_min
+    }
+
     fn flashing_parent(&self, item: ItemRef<'_>) -> Option<CnItemRef> {
-        match self.board_id(item.parent()?.uuid)? {
+        let uuid = item.parent()?.uuid;
+        let id = self.rules.appended_track(uuid).map(BoardId::Track).or_else(|| self.board_id(uuid))?;
+        match id {
             BoardId::Pad { footprint, pad } => Some(CnItemRef::Pad { footprint, pad }),
-            BoardId::Track(index) if matches!(self.board.tracks[index as usize], BoardTrack::Via(_)) => Some(CnItemRef::Track(index)),
+            BoardId::Track(index) if self.rules.is_via(index) => Some(CnItemRef::Track(index)),
             _ => None,
         }
     }
 
     fn flash_layer(&self, parent: CnItemRef, layer: i32) -> bool {
-        self.rules.connectivity().flash_layer(self.board, parent, PcbLayerId(layer))
+        self.rules.flash_layer(parent, PcbLayerId(layer))
     }
 }
 
@@ -386,7 +397,7 @@ impl RouterIface for KicadIface<'_> {
     }
 
     fn tuning_board_items(&self) -> &TuningBoardItems {
-        &self.tuning_items
+        self.tuning_items()
     }
 
     fn get_board_layer_from_pns_layer(&self, layer: i32) -> i32 {

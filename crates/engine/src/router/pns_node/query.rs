@@ -270,6 +270,7 @@ impl World<'_> {
     pub fn query_joints(&self, node: NodeId, b: &Box2I, layer_mask: PnsLayerRange, kind_mask: i32) -> Vec<&Joint> {
         let data = self.node(node);
         let mut joints = Vec::new();
+        super::super::pns_counters::add(super::super::pns_counters::Counter::JointScans, data.joints.len() as u64);
         for j in data.joints.values().flatten() {
             if !j.layers.overlaps(&layer_mask) {
                 continue;
@@ -328,6 +329,21 @@ impl World<'_> {
         for id in garbage {
             self.remove(node, id);
         }
+    }
+
+    pub fn digest(&self, node: NodeId) -> u64 {
+        let mut lines: Vec<String> = self
+            .node(node)
+            .index
+            .iter()
+            .map(|id| {
+                let item = self.item(id);
+                let shape = item.shape(item.layers().start()).map(|shape| format!("{:?}", shape.bbox(0))).unwrap_or_default();
+                format!("{}|{}|{:?}|{:?}|{shape}", item.kind(), item.net().0, item.layers(), item.parent().map(|parent| parent.uuid))
+            })
+            .collect();
+        lines.sort();
+        lines.iter().flat_map(|line| line.bytes().chain(std::iter::once(b'\n'))).fold(0xcbf29ce484222325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3))
     }
 
     pub fn find_item_by_parent(&self, node: NodeId, parent: &BoardItemRef) -> Option<ItemId> {

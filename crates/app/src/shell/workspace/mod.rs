@@ -169,7 +169,7 @@ fn title_of(s: &State) -> String {
     }
 }
 
-fn opened_file(s: &State) -> Option<PathBuf> {
+pub(super) fn opened_file(s: &State) -> Option<PathBuf> {
     match (&s.opening, s.engine.as_ref()) {
         (_, Some(engine)) => {
             let design = engine.design();

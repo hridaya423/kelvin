@@ -44,6 +44,7 @@ fn a_scan_loads_what_kicad_loads() {
     write_plugin(&root, "g", &manifest("org.example.odd", "java", "[]").replace("\"runtime\": { \"type\": \"java\" }", "\"runtime\": 5"));
 
     let mut manager = PluginManager::new(&schema, Path::new("python"), &root.join("environments")).expect("the schema loads");
+    manager.set_offline(false);
     let messages = manager.reload_plugins(&[root.clone()]);
     let strip = |message: &String| message.replace(root.to_str().expect("a path"), "<root>").replace('\\', "/");
     let messages: Vec<String> = messages.iter().map(strip).collect();

@@ -8,6 +8,7 @@ use crate::import::common::embedded_files::compress_and_encode;
 use crate::kiid::Kiid;
 use crate::pcb::embedded::{add_file, EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
 use crate::pcb::model3d::resolver::FilenameResolver;
+use crate::project::EMBED_PREFIX;
 use crate::project::env_vars::Environment;
 
 use super::args::Args;
@@ -17,7 +18,6 @@ use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
 use super::CommandError;
 
-const URI_PREFIX: &str = "kicad-embed://";
 const STEP_ALTERNATIVES: [&str; 9] = ["stp", "step", "STP", "STEP", "Stp", "Step", "stpz", "stpZ", "STPZ"];
 
 pub(super) const COLLECT_3D_MODELS: CommandDef = CommandDef {
@@ -51,7 +51,7 @@ fn add_file_from_disk(files: &mut EmbeddedFiles, path: &Path) -> Option<String> 
         let file_type = path.extension().map_or(EmbeddedFileType::Other, |extension| file_type(&extension.to_string_lossy()));
         add_file(files, EmbeddedFile { name: name.clone(), file_type, compressed_encoded_data, data_hash });
     }
-    Some(format!("{URI_PREFIX}{name}"))
+    Some(format!("{EMBED_PREFIX}{name}"))
 }
 
 fn collect_3d_models(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
@@ -65,7 +65,7 @@ fn collect_3d_models(commit: &mut Commit, _args: &Args) -> Result<(), CommandErr
     for footprint in &commit.design().pcb().footprints {
         let mut renamed = Vec::new();
         for (index, model) in footprint.models.iter().enumerate() {
-            if model.filename.starts_with(URI_PREFIX) {
+            if model.filename.starts_with(EMBED_PREFIX) {
                 continue;
             }
             let Some(full_path) = resolver.resolve_path(&model.filename, &working_path) else { continue };

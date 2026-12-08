@@ -103,9 +103,7 @@ impl Worker {
         let dir = std::path::absolute(dir).map_err(failed)?;
         let bytecode = Bytecode::for_plugin(base, &dir).map_err(|error| Failure::new("cannot make Python's cache folder", "the temporary folder", error.to_string(), "free space in the temporary folder, or set TMPDIR (TEMP on Windows) to a folder you can write"))?;
         let mut command = Command::new(&program);
-        if kelvin_engine::offline::network_is_forbidden() {
-            command.env("KELVIN_OFFLINE", "1");
-        }
+        kelvin_engine::offline::tell_child(&mut command);
         let mut child = command
             .env("PYTHONPYCACHEPREFIX", &bytecode.prefix)
             .args(["-u", "-c", WORKER])

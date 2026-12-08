@@ -3,6 +3,8 @@ import json
 import rlcompleter
 import sys
 
+from . import _offline
+
 PROMPT_MARK = "\x01"
 COMPLETE_MARK = "\x02"
 
@@ -23,6 +25,8 @@ def _candidates(completer, text):
 
 def main():
     import pcbnew
+
+    _offline.guard()
 
     namespace = {"__name__": "__console__", "pcbnew": pcbnew}
     exec("from pcbnew import *", namespace)

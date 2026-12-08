@@ -629,6 +629,7 @@ pub(super) fn collide_simple(
     layer: i32,
     ctx: &mut Option<&mut CollisionSearchContext<'_, '_>>,
 ) -> bool {
+    super::pns_counters::bump(super::pns_counters::Counter::CollisionPairs);
     let item = this.item;
     let hitem = head.item;
     let hole_h = head.hole();

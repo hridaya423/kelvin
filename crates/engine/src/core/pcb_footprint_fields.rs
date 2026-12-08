@@ -12,6 +12,7 @@ use crate::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
 use crate::pcb::text::{Field, FieldId, Text};
 use crate::pcb::text_cross_refs::{convert_cross_references_to_kiids, convert_kiids_to_cross_references};
 use crate::pcb::units::mm_to_iu;
+use crate::project::EMBED_PREFIX;
 use crate::properties::units::string_from_value;
 use crate::sch::common::{TEXT_MAX_SIZE_MM, TEXT_MIN_SIZE_MM};
 
@@ -24,7 +25,6 @@ use super::pcb_item::BoardItem;
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
-const EMBEDDED_PREFIX: &str = "kicad-embed://";
 const FIRST_USER_ORDINAL: i32 = 42;
 
 pub(super) const FOOTPRINT_FIELD_TABLE: QueryDef = QueryDef {
@@ -125,13 +125,13 @@ fn edit_footprint_fields(commit: &mut Commit, args: &Args) -> Result<(), Command
     for row in rows {
         validate_row(row)?;
     }
-    let kept: BTreeSet<&str> = rows.iter().filter_map(|row| row["text"].as_str()).filter(|text| text.starts_with(EMBEDDED_PREFIX)).collect();
+    let kept: BTreeSet<&str> = rows.iter().filter_map(|row| row["text"].as_str()).filter(|text| text.starts_with(EMBED_PREFIX)).collect();
     let dropped: Vec<String> = held
         .fields
         .iter()
         .map(|field| field.text.base.text.as_str())
-        .filter(|text| text.starts_with(EMBEDDED_PREFIX) && !kept.contains(text))
-        .map(|text| text[EMBEDDED_PREFIX.len()..].to_string())
+        .filter(|text| text.starts_with(EMBED_PREFIX) && !kept.contains(text))
+        .map(|text| text[EMBED_PREFIX.len()..].to_string())
         .collect();
     let base_values: BTreeMap<String, String> = held.fields.iter().map(|field| (field.name(), field.text.base.text.clone())).collect();
 

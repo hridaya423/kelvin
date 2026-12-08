@@ -102,7 +102,7 @@ pub enum OptConstraint {
     KeepTopology { world: NodeId },
     PreserveVertex { v: V2 },
     RestrictVertexRange,
-    CornerCountLimit { min_corners: i32, angle_mask: i32 },
+    CornerCountLimit,
 }
 
 impl OptConstraint {
@@ -124,16 +124,7 @@ impl OptConstraint {
             }
             OptConstraint::PreserveVertex { v } => preserve_vertex_check(*v, vertex1, vertex2, current_path, replacement),
             OptConstraint::RestrictVertexRange => true,
-            OptConstraint::CornerCountLimit { min_corners, angle_mask } => {
-                let mut new_path = Line::from_base(origin_line, current_path.clone());
-                new_path.line.replace(vertex1, vertex2, replacement);
-                new_path.line.simplify2(true);
-                let cc = new_path.count_corners(*angle_mask);
-                if cc >= *min_corners {
-                    return true;
-                }
-                true
-            }
+            OptConstraint::CornerCountLimit => true,
         }
     }
 }
@@ -328,6 +319,7 @@ impl Optimizer {
     }
 
     pub fn optimize(&mut self, world: &World<'_>, line: &Line, result: Option<&mut Line>, root: Option<&Line>) -> bool {
+        let _phase = super::pns_counters::phase(super::pns_counters::Counter::PairsInOptimizer, super::pns_counters::Counter::NsOptimizer);
         let Some(result) = result else { return false };
 
         *result = line.clone();
@@ -337,10 +329,8 @@ impl Optimizer {
         let mut rv = false;
 
         if self.effort_level & LIMIT_CORNER_COUNT != 0 {
-            if let Some(root) = root {
-                let angle_mask = AngleType::Obtuse as i32;
-                let root_obtuse_corners = root.count_corners(angle_mask);
-                self.add_constraint(OptConstraint::CornerCountLimit { min_corners: root_obtuse_corners, angle_mask });
+            if root.is_some() {
+                self.add_constraint(OptConstraint::CornerCountLimit);
             }
         }
 

@@ -148,7 +148,7 @@ pub(super) const ITEM_NAME: QueryDef = QueryDef {
     scope: ReadScope::Schematic,
     title: "Name of a schematic item",
     description: "Returns the name that the MAIL_SCH_GET_ITEM mail of KiCad's schematic editor answers for the item with the                   given identifier: the reference of a symbol (with the unit letter of a multi-unit symbol), the shown                   name of a sheet, and the friendly name of any other item. The output holds the name, or null when no                   sheet of the hierarchy has the item.",
-    args: &[ArgDef::new("id", ArgKind::Id, "The identifier of the item.")],
+    args: &[ArgDef::new("id", ArgKind::Id, "The identifier of the item.").required()],
     run: item_name,
 };
 

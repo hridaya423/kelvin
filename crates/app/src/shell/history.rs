@@ -59,7 +59,7 @@ pub(super) fn labels(s: &State) -> Vec<String> {
 
 impl State {
     pub(super) fn scrub_to(&mut self, applied: usize) {
-        if self.plugin_locks_board() {
+        if self.plugin_locks_board() || super::tools::moving(self) {
             return;
         }
         let Some(depth) = self.engine.as_ref().map(Engine::undo_depth) else { return };

@@ -2,7 +2,7 @@
 // UpdateItem, modifyBoardItem and Commit), as changes for the caller's transaction, and of
 // pcbnew/tools/generator_tool_pns_proxy.cpp (PNS_KICAD_IFACE_GENERATOR).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
@@ -24,10 +24,18 @@ pub enum BoardChange {
 }
 
 #[derive(Default)]
+pub(super) struct Overlay {
+    pub(super) tracks: BTreeMap<Kiid, BoardTrack>,
+    removed: BTreeSet<Kiid>,
+    groups: BTreeMap<Kiid, Kiid>,
+}
+
+#[derive(Default)]
 pub struct BoardChanges {
     pending: Vec<BoardChange>,
     fp_offsets: BTreeMap<Kiid, (V2, V2)>,
     pub(super) committed: Vec<Vec<BoardChange>>,
+    written: BTreeMap<Kiid, BoardTrack>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -92,15 +100,108 @@ impl KicadIface<'_> {
         PcbLayerId(super::board_layer_from_pns(self.copper_layer_count(), pns_layer))
     }
 
+    pub fn committed(&self, changes: &[BoardChange]) -> bool {
+        if changes.is_empty() {
+            return true;
+        }
+        if self.rules.engine().rules.iter().any(|rule| !rule.is_implicit()) {
+            return false;
+        }
+        let netless = |change: &BoardChange| matches!(change, BoardChange::Add { item, .. } | BoardChange::Modify(item) if item.net() == 0);
+        if changes.iter().any(netless) {
+            return false;
+        }
+        let mut overlay = self.overlay.borrow_mut();
+        let tuning_ready = self.tuning_items.get().is_some();
+        for change in changes {
+            match change {
+                BoardChange::Add { item, group } => {
+                    let uuid = track_uuid(item);
+                    if let Some(group) = group {
+                        if self.board.generators.iter().any(|generator| generator.uuid == *group) {
+                            return false;
+                        }
+                        overlay.groups.insert(uuid, *group);
+                    }
+                    if !self.follows(item, tuning_ready) {
+                        return false;
+                    }
+                    overlay.tracks.insert(uuid, item.clone());
+                }
+                BoardChange::Modify(item) => {
+                    let uuid = track_uuid(item);
+                    let known = overlay.tracks.contains_key(&uuid) || !overlay.removed.contains(&uuid) && matches!(self.board_id(uuid), Some(BoardId::Track(_)));
+                    if !known || !self.follows(item, tuning_ready) {
+                        return false;
+                    }
+                    overlay.tracks.insert(uuid, item.clone());
+                }
+                BoardChange::Remove(uuid) => {
+                    if overlay.tracks.remove(uuid).is_none() {
+                        overlay.removed.insert(*uuid);
+                    }
+                    overlay.groups.remove(uuid);
+                }
+                BoardChange::MoveFootprint { .. } => return false,
+            }
+        }
+        if self.rules.has_connectivity() {
+            self.rules.follow(changes, |uuid| match self.board_id(uuid) {
+                Some(BoardId::Track(index)) => Some(index),
+                _ => None,
+            });
+        }
+        true
+    }
+
+    fn follows(&self, item: &BoardTrack, tuning_ready: bool) -> bool {
+        match item {
+            BoardTrack::Via(via) => !tuning_ready && (self.rules.has_connectivity() || !via.padstack.remove_unconnected()),
+            BoardTrack::Track(_) => true,
+        }
+    }
+
+    pub fn knows_track(&self, uuid: Kiid) -> bool {
+        let overlay = self.overlay.borrow();
+        overlay.tracks.contains_key(&uuid) || !overlay.removed.contains(&uuid) && matches!(self.board_id(uuid), Some(BoardId::Track(_)))
+    }
+
+    pub(super) fn committed_vias(&self, items: &mut crate::router::pns_topology_dp::TuningBoardItems) {
+        let overlay = self.overlay.borrow();
+        for uuid in &overlay.removed {
+            items.vias.remove(uuid);
+        }
+        for (uuid, track) in &overlay.tracks {
+            if let BoardTrack::Via(via) = track {
+                items.vias.insert(*uuid, super::length::length_via(self.board, via, None));
+            }
+        }
+    }
+
     fn parent_group(&self, uuid: Kiid) -> Option<Kiid> {
+        if let Some(group) = self.overlay.borrow().groups.get(&uuid) {
+            return Some(*group);
+        }
         let groups = self.board.groups.iter().map(|g| (g.uuid, &g.members));
         let generators = self.board.generators.iter().map(|g| (g.uuid, &g.members));
         groups.chain(generators).find(|(_, members)| members.contains(&uuid)).map(|(group, _)| group)
     }
 
-    fn board_track(&self, uuid: Kiid) -> Option<&BoardTrack> {
+    fn board_track(&self, uuid: Kiid) -> Option<BoardTrack> {
+        if let Some(track) = self.changes.borrow().written.get(&uuid) {
+            return Some(track.clone());
+        }
+        {
+            let overlay = self.overlay.borrow();
+            if let Some(track) = overlay.tracks.get(&uuid) {
+                return Some(track.clone());
+            }
+            if overlay.removed.contains(&uuid) {
+                return None;
+            }
+        }
         match self.board_id(uuid)? {
-            BoardId::Track(index) => self.board.tracks.get(index as usize),
+            BoardId::Track(index) => self.board.tracks.get(index as usize).cloned(),
             _ => None,
         }
     }
@@ -151,8 +252,8 @@ impl KicadIface<'_> {
             end,
             width: item.width(),
             layer: self.board_layer_id(item.layers().start()),
-            has_solder_mask: source.is_some_and(|t| t.has_solder_mask),
-            local_solder_mask_margin: source.and_then(|t| t.local_solder_mask_margin),
+            has_solder_mask: source.as_ref().is_some_and(|t| t.has_solder_mask),
+            local_solder_mask_margin: source.as_ref().and_then(|t| t.local_solder_mask_margin),
             net: self.router_net_code(item),
             locked: false,
             uuid: Kiid::random(),
@@ -290,6 +391,17 @@ impl KicadIface<'_> {
             }
         }
         commit.append(&mut changes.pending);
+        for change in &commit {
+            match change {
+                BoardChange::Add { item, .. } | BoardChange::Modify(item) => {
+                    changes.written.insert(track_uuid(item), item.clone());
+                }
+                BoardChange::Remove(uuid) => {
+                    changes.written.remove(uuid);
+                }
+                BoardChange::MoveFootprint { .. } => {}
+            }
+        }
         changes.committed.push(commit);
     }
 }

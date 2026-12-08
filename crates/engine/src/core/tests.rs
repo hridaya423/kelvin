@@ -468,3 +468,12 @@ fn field_columns_add_rename_and_remove_the_fields_of_every_symbol() {
     assert!(!apply("symbol.remove_field", json!({ "name": "PartNo" })));
     assert!(fields(&engine).is_empty());
 }
+
+#[test]
+fn a_query_with_an_optional_argument_left_out_answers_and_does_not_panic() {
+    let engine = engine("optional-args");
+    let error = engine.query("schematic.item_name", &json!({})).unwrap_err();
+    assert!(matches!(&error, CommandError::Argument { name, .. } if name == "id"), "{error:?}");
+    let drop = engine.query("sheet.drop_target", &json!({ "ids": [WIRE_A], "dx": 0, "dy": 0, "x": 0, "y": 0 })).unwrap();
+    assert_eq!(drop["sheet"], serde_json::Value::Null);
+}

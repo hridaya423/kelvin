@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use serde_json::json;
 
 use crate::kiid::Kiid;
+use crate::pcb::group::chosen_or_in_chosen;
 use crate::pcb::layer::{F_CU, PcbLayerId};
 use crate::pcb::net_settings::NetSettings;
 use crate::pcb::padstack::UnconnectedLayerMode;
@@ -80,19 +81,6 @@ fn edit_tracks_and_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandE
         None => None,
     };
     let chosen: Option<HashSet<Kiid>> = args.opt_ids("selection").map(|ids| ids.iter().copied().collect());
-    let selected = |id: Kiid, chosen: &HashSet<Kiid>| {
-        let mut member = id;
-        if chosen.contains(&member) {
-            return true;
-        }
-        while let Some(group) = board.groups.iter().find(|group| group.members.contains(&member)) {
-            if chosen.contains(&group.uuid) {
-                return true;
-            }
-            member = group.uuid;
-        }
-        false
-    };
     let settings = commit.project().map(|project| NetSettings::load(Some(&project.file), &board.legacy));
     let class_of = |net: i32| settings.as_ref().map(|settings| settings.effective_net_class(board.net_name(net)));
     let netclass_filter = args.opt_text("filter_netclass").filter(|name| !name.is_empty());
@@ -112,7 +100,7 @@ fn edit_tracks_and_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandE
             Some(ViaType::Buried) => args.bool("buried_vias"),
         };
         if !wanted_kind
-            || chosen.as_ref().is_some_and(|chosen| !selected(id, chosen))
+            || chosen.as_ref().is_some_and(|chosen| !chosen_or_in_chosen(board.groups.iter(), chosen, id))
             || filter_net.is_some_and(|code| code != net)
             || filter_layer.is_some_and(|wanted| layer != Some(wanted))
             || (!is_via && args.opt_int("filter_track_width").is_some_and(|width| i64::from(size) != width))

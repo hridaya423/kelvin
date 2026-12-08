@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/router/router_tool.cpp (a single-track route of ROUTER_TOOL::MainLoop and
 // performRouting, as one call) on the board adapter of pcbnew/router/pns_kicad_iface.cpp.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::SystemTime;
@@ -119,6 +119,28 @@ pub(super) fn router_tool(design: &Design, project: Option<&Project>, size_choic
     RouterInputs::of(design, project, size_choice, layer_pairs).build(design.pcb())
 }
 
+pub(super) const REUSING_COMMANDS: &[&str] = &["board.route", "board.autoroute_selected", "board.autoroute"];
+
+pub(super) fn command_tool(commit: &mut Commit) -> Result<RouterTool, CommandError> {
+    match commit.take_route_tool() {
+        Some(mut tool) => {
+            let project = commit.project();
+            tool.reset_session(default_sizes(project), LayerPairSettings::from_project(project.map(|p| &p.file)), RouterTool::command_settings());
+            Ok(tool)
+        }
+        None => router_tool(commit.design(), commit.project(), None, None),
+    }
+}
+
+pub(super) fn finish_command(commit: &mut Commit, mut tool: RouterTool, changes: Vec<BoardChange>) -> Result<(), CommandError> {
+    let reusable = tool.idle() && tool.committed(&changes);
+    apply(commit, changes)?;
+    if reusable {
+        commit.give_route_tool(tool);
+    }
+    Ok(())
+}
+
 #[derive(Clone, PartialEq)]
 pub(super) struct RouterInputs {
     project_file: Option<ProjectFile>,
@@ -141,11 +163,26 @@ impl RouterInputs {
         }
     }
 
+    pub(super) fn project_file(&self) -> Option<&ProjectFile> {
+        self.project_file.as_ref()
+    }
+
+    pub(super) fn rules_path(&self) -> Option<&Path> {
+        self.rules.as_ref().map(|(path, ..)| path.as_path())
+    }
+
+    pub(super) fn auto_track_width(&self) -> bool {
+        self.auto_track_width
+    }
+
+    pub(super) fn same_rules(&self, other: &RouterInputs) -> bool {
+        self.project_file == other.project_file && self.auto_track_width == other.auto_track_width && self.rules == other.rules
+    }
+
     pub(super) fn build(&self, board: &Board) -> Result<RouterTool, CommandError> {
         let project_file = self.project_file.as_ref();
         let layer_pairs = self.layer_pairs.clone().unwrap_or_else(|| LayerPairSettings::from_project(project_file));
-        let rules_path = self.rules.as_ref().map(|(path, ..)| path.as_path());
-        RouterTool::new(board, project_file, rules_path, self.auto_track_width, self.size_choice.clone(), layer_pairs)
+        RouterTool::new(board, project_file, self.rules_path(), self.auto_track_width, self.size_choice.clone(), layer_pairs)
             .map_err(|e| CommandError::Refused(e.to_string()))
     }
 }
@@ -180,7 +217,7 @@ fn route(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let net = net(board, args.opt_text("net"))?;
     let width = size(args, "width")?;
 
-    let mut tool = router_tool(commit.design(), commit.project(), None, None)?;
+    let mut tool = command_tool(commit)?;
     tool.set_mode(mode(args.text("mode")));
     tool.set_active_layer(layer);
     tool.start(from, net).map_err(refusal)?;
@@ -189,8 +226,7 @@ fn route(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     tool.route_to(to).map_err(refusal)?;
     let changes = tool.take_changes();
-    drop(tool);
-    apply(commit, changes)
+    finish_command(commit, tool, changes)
 }
 
 pub(super) fn apply(commit: &mut Commit, changes: Vec<BoardChange>) -> Result<(), CommandError> {

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::import::common::embedded_files::decompress_and_decode;
 use kelvin_engine::jobs::resolve_uri_by_env_vars;
+use kelvin_engine::project::EMBED_PREFIX;
 use kelvin_engine::project::env_vars::stock_data_dir;
 use rune::{FileDialogOptions, Tx};
 use kelvin_engine::sch::screen::SchItem;
@@ -65,8 +66,6 @@ fn description_url(description: &str) -> Option<String> {
     }
     Some(url)
 }
-
-const EMBED_PREFIX: &str = "kicad-embed://";
 
 pub struct Embedded {
     pub compressed_encoded_data: String,

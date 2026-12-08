@@ -1,7 +1,10 @@
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
 use rustc_hash::FxHashMap;
 
+use crate::geom::shape::ErrorLoc;
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::layer::PcbLayerId;
@@ -21,45 +24,88 @@ pub(super) struct Limit {
     pub(super) because: String,
 }
 
+const SQUARE: i32 = 1_000_000;
+
+struct Soldered<'b> {
+    pad: &'b Pad,
+    reach: i64,
+    shapes: OnceCell<Vec<ShapePolySet>>,
+}
+
+impl Soldered<'_> {
+    fn under(&self, at: V2, accuracy: i32) -> bool {
+        let (dx, dy) = (i64::from(at.x) - i64::from(self.pad.pos.x), i64::from(at.y) - i64::from(self.pad.pos.y));
+        dx * dx + dy * dy <= self.reach * self.reach
+            && self
+                .shapes
+                .get_or_init(|| {
+                    self.pad
+                        .padstack
+                        .unique_layers()
+                        .into_iter()
+                        .map(|layer| {
+                            let mut shape = ShapePolySet::new();
+                            self.pad.transform_shape_to_polygon(&mut shape, layer, 0, PAD_ERROR, ErrorLoc::Inside, PAD_ERROR);
+                            shape
+                        })
+                        .collect()
+                })
+                .iter()
+                .any(|shape| shape.contains(at, -1, accuracy, false))
+    }
+}
+
 pub(super) struct ViaBan<'b> {
-    cells: FxHashMap<(i32, i32), Vec<(V2, i32)>>,
-    smd: FxHashMap<(i32, i32), Vec<&'b Pad>>,
-    pitch: i32,
-    smd_pitch: i32,
-    diameter: i32,
-    drill: i32,
+    holes: FxHashMap<(i32, i32), Vec<(V2, i32)>>,
+    pads: Vec<Soldered<'b>>,
+    on_pads: FxHashMap<(i32, i32), Vec<u32>>,
+    accuracy: i32,
     pub(super) gap: i32,
+}
+
+fn square(at: V2) -> (i32, i32) {
+    (at.x.div_euclid(SQUARE), at.y.div_euclid(SQUARE))
+}
+
+fn covered(at: V2, reach: i32) -> impl Iterator<Item = (i32, i32)> {
+    let (low, high) = (square(V2::new(at.x - reach, at.y - reach)), square(V2::new(at.x + reach, at.y + reach)));
+    (low.0..=high.0).flat_map(move |x| (low.1..=high.1).map(move |y| (x, y)))
 }
 
 impl<'b> ViaBan<'b> {
     pub(super) fn of(board: &'b Board, laid: &[BoardChange], diameter: i32, drill: i32, gap: i32) -> ViaBan<'b> {
-        let pads = board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).map(|pad| (pad.pos, pad.padstack.drill.size));
+        let drilled = board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).map(|pad| (pad.pos, pad.padstack.drill.size));
         let vias = board.tracks.iter().chain(laid.iter().filter_map(written)).filter_map(|track| match track {
             BoardTrack::Via(via) => Some((via.pos, via.padstack.drill.size)),
             BoardTrack::Track(_) => None,
         });
-        let found: Vec<(V2, i32)> = pads.chain(vias).map(|(at, size)| (at, size.x.max(size.y) / 2)).filter(|&(_, radius)| radius > 0).collect();
-        let pitch = drill / 2 + gap + found.iter().map(|&(_, radius)| radius).max().unwrap_or(0) + 1;
-        let mut cells: FxHashMap<(i32, i32), Vec<(V2, i32)>> = FxHashMap::default();
-        for (at, radius) in found {
-            cells.entry((at.x.div_euclid(pitch), at.y.div_euclid(pitch))).or_default().push((at, radius));
+        let mut holes: FxHashMap<(i32, i32), Vec<(V2, i32)>> = FxHashMap::default();
+        for (at, size) in drilled.chain(vias) {
+            let radius = size.x.max(size.y) / 2;
+            if radius > 0 {
+                let keep = drill / 2 + radius + gap;
+                for cell in covered(at, keep) {
+                    holes.entry(cell).or_default().push((at, keep));
+                }
+            }
         }
-        let soldered: Vec<&Pad> = board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).filter(|pad| matches!(pad.attribute, PadAttrib::Smd | PadAttrib::Conn)).collect();
-        let smd_pitch = diameter / 2 + soldered.iter().map(|pad| pad.bounding_radius(PAD_ERROR)).max().unwrap_or(0) + 1;
-        let mut smd: FxHashMap<(i32, i32), Vec<&Pad>> = FxHashMap::default();
-        for pad in soldered {
-            smd.entry((pad.pos.x.div_euclid(smd_pitch), pad.pos.y.div_euclid(smd_pitch))).or_default().push(pad);
+        let accuracy = diameter / 2;
+        let mut pads = Vec::new();
+        let mut on_pads: FxHashMap<(i32, i32), Vec<u32>> = FxHashMap::default();
+        for pad in board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).filter(|pad| matches!(pad.attribute, PadAttrib::Smd | PadAttrib::Conn)) {
+            let reach = pad.bounding_radius(PAD_ERROR) + accuracy;
+            for cell in covered(pad.pos, reach) {
+                on_pads.entry(cell).or_default().push(pads.len() as u32);
+            }
+            pads.push(Soldered { pad, reach: i64::from(reach), shapes: OnceCell::new() });
         }
-        ViaBan { cells, smd, pitch, smd_pitch, diameter, drill, gap }
+        ViaBan { holes, pads, on_pads, accuracy, gap }
     }
 
     pub(super) fn clear(&self, at: V2) -> bool {
-        let around = |pitch: i32| {
-            let (x, y) = (at.x.div_euclid(pitch), at.y.div_euclid(pitch));
-            (-1..=1).flat_map(move |dx| (-1..=1).map(move |dy| (x + dx, y + dy)))
-        };
-        around(self.pitch).all(|cell| self.cells.get(&cell).is_none_or(|found| found.iter().all(|&(other, radius)| apart(at, other) >= f64::from(self.drill / 2 + radius + self.gap))))
-            && around(self.smd_pitch).all(|cell| self.smd.get(&cell).is_none_or(|pads| pads.iter().all(|pad| !pad.hit_test(at, self.diameter / 2, PAD_ERROR))))
+        let cell = square(at);
+        self.holes.get(&cell).is_none_or(|found| found.iter().all(|&(other, keep)| apart(at, other) >= f64::from(keep)))
+            && self.on_pads.get(&cell).is_none_or(|found| found.iter().all(|&index| !self.pads[index as usize].under(at, self.accuracy)))
     }
 }
 

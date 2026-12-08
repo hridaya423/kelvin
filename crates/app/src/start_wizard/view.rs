@@ -7,15 +7,17 @@ use crate::project_manager::wordmark::wordmark;
 use crate::shell::State;
 use crate::theme::{Colors, motion, radius, size, step, stroke, text as ty};
 
-const COLUMN: f32 = 1120.0;
+const COLUMN_MIN: f32 = 1120.0;
+const COLUMN_MAX: f32 = 1360.0;
 const GUTTER: f32 = 48.0;
 const HEADER_H: f32 = 64.0;
 const FOOTER_H: f32 = 72.0;
 const MARK_W: f32 = 112.0;
 const CONTROL_H: f32 = 36.0;
 const BADGE: f32 = 20.0;
+const TICK: f32 = 16.0;
 const PREVIEW_MIN_H: f32 = 200.0;
-const PREVIEW_MAX_H: f32 = 400.0;
+const PREVIEW_MAX_H: f32 = 480.0;
 const PREVIEW_REST_H: f32 = 536.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -74,12 +76,29 @@ pub fn radio_mark(c: &Colors, on: bool) -> El {
     }
 }
 
+pub fn tick(c: &Colors, key: String, label: String, on: bool) -> El {
+    let mark = el().size(TICK, TICK).radius(radius::CHECK).center();
+    let mark = if on { mark.fill(c.primary).child(icon(&glyphs::CHECK_SMALL, step::S3).color(c.primary_ink)) } else { mark.border(stroke::RING, c.ink.alpha(0.28)) };
+    el().key(key)
+        .size(step::S6, step::S6)
+        .center()
+        .radius(radius::KEYCAP)
+        .role("checkbox")
+        .label(label)
+        .checked(on)
+        .press_scale(motion::PRESS_SCALE)
+        .motion(motion::FAST)
+        .cursor(Cursor::Pointer)
+        .focus_ring(2.0, 0.0, c.accent)
+        .child(mark)
+}
+
 fn heading(p: &StartWizard) -> (&'static str, &'static str) {
     match p.page() {
         Page::Welcome => ("Welcome to Kelvin", "An agent-native PCB tool that opens your KiCad projects as they are."),
         Page::Kicad if p.found.is_empty() => ("Your KiCad", "No KiCad settings were found here, so Kelvin starts with its defaults."),
         Page::Kicad => ("Bring your KiCad with you", "Your settings and libraries come along. Your KiCad folder is only read."),
-        Page::Agents => ("Connect your agents", "Let your coding agents read, check and edit boards through Kelvin."),
+        Page::Agents => ("Connect your agents", "Let your coding agents read, check and edit your boards. Nothing is written until you connect."),
         Page::Start => ("Where do you want to start?", "Open a board you know, look around a demo, or begin a new one."),
     }
 }
@@ -231,16 +250,16 @@ fn question(s: &State, p: &StartWizard) -> El {
 
 pub fn view(s: &State, p: &StartWizard, window: [f32; 2]) -> El {
     let c = &s.theme.c;
-    let width = COLUMN.min(window[0] - 2.0 * GUTTER);
+    let width = (window[0] * 0.72).clamp(COLUMN_MIN, COLUMN_MAX).min(window[0] - 2.0 * GUTTER);
     let body_h = window[1] - HEADER_H - FOOTER_H;
-    let top = ((window[1] - 760.0) * 0.35).clamp(step::S6, 128.0);
+    let top = ((window[1] - 760.0) * 0.45).clamp(step::S6, 192.0);
     let page = p.page();
     let (title, lead) = heading(p);
     let content = match page {
         Page::Welcome => welcome(s, p, c, width, window[1]),
-        Page::Kicad => view_kicad::view(p, c, width),
+        Page::Kicad => view_kicad::view(s, p, c, width),
         Page::Agents => view_agents::view(s, p, c, width),
-        Page::Start => view_start::view(p, c, width),
+        Page::Start => view_start::view(p, c, width, window[1]),
     };
     let head = col().gap(step::S2).child(text(title).font(ty::DISPLAY).color(c.ink)).child(text(lead).font(ty::LEAD).color(c.ink_muted).wrap());
     let sheet = col().key(format!("wizard-page-{}", page_name(page))).w(width).pt(top).pb(step::S6).gap(32.0).transition(motion::enter_only(motion::SLOW)).child(head).child(content);

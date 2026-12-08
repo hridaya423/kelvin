@@ -1,9 +1,9 @@
-use kelvin_ax::ax::Link;
+use kelvin_ax::ax::{Client, Link};
 use rune::{Cursor, El, col, el, icon, row, spacer, text};
-use rune_kit::{Checkbox, glyphs};
+use rune_kit::glyphs;
 
 use super::agents::{Progress, Row};
-use super::view::{Weight, button, note, panel, section};
+use super::view::{Weight, button, note, panel, section, tick};
 use super::StartWizard;
 use crate::shell::State;
 use crate::shell::chrome::caps;
@@ -11,11 +11,15 @@ use crate::shell::keymap::Action;
 use crate::theme::{Colors, motion, radius, step, stroke, text as ty};
 
 const ROW_H: f32 = 56.0;
+const HEAD_H: f32 = 36.0;
 const ASIDE_W: f32 = 336.0;
-const MARK_W: f32 = 16.0;
+const MARK_W: f32 = 24.0;
 const QUIET_H: f32 = 28.0;
 
 fn changes(row: &Row) -> String {
+    if row.progress == Progress::Connected && row.seen.client == Client::ClaudeDesktop {
+        return format!("In {}. Restart Claude Desktop to load it.", row.config);
+    }
     let verb = if row.progress == Progress::Connected { "In" } else { "Adds a kelvin server to" };
     match &row.skill {
         Some(skill) => format!("{verb} {} and a skill in {}", row.config, skill.trim_end_matches("/SKILL.md")),
@@ -42,7 +46,7 @@ fn found_row(p: &StartWizard, c: &Colors, entry: &Row, first: bool) -> El {
     let waiting = matches!(entry.progress, Progress::Waiting | Progress::Failed(_));
     let tickable = waiting && p.agents.exe.is_some() && !matches!(entry.seen.link, Link::Different(_));
     let mark = if tickable {
-        el().w(MARK_W).center().child(Checkbox::new(entry.ticked).on_toggle(move |s: &mut State| s.start_wizard_tick(client)).build(&p.kit).key(format!("wizard-tick-{}", client.id())).label(format!("Connect {}", client.name())))
+        tick(c, format!("wizard-tick-{}", client.id()), format!("Connect {}", client.name()), entry.ticked).on_press(move |s: &mut State| s.start_wizard_tick(client))
     } else {
         el().w(MARK_W)
     };
@@ -91,7 +95,7 @@ fn list(p: &StartWizard, c: &Colors) -> El {
         1 => "1 agent found on this computer".to_owned(),
         n => format!("{n} agents found on this computer"),
     };
-    let head = row().min_h(step::S6 + step::S3).items_center().child(section(c, title)).child(spacer()).children(connect);
+    let head = row().h(HEAD_H).items_center().child(section(c, title)).child(spacer()).children(connect);
     let rows = (!found.is_empty()).then(|| panel(c).children(found.iter().enumerate().map(|(at, entry)| found_row(p, c, entry, at == 0))));
     let rest = (!missing.is_empty()).then(|| {
         col().gap(step::S1)
@@ -117,12 +121,11 @@ fn aside(s: &State, p: &StartWizard, c: &Colors) -> El {
             .child(row().gap(step::S2).items_center().child(text("Inside Kelvin").font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(caps(c, &keys)))
             .child(note(c, format!("Ask {names} from the board you have open. Each change arrives as a proposal that you accept or reject.")))
     });
-    let command = match &p.agents.exe {
+    let copied = match &p.agents.exe {
         Some(exe) if exe.contains(' ') => format!("\"{exe}\" mcp --attach"),
         Some(exe) => format!("{exe} mcp --attach"),
         None => "kelvin mcp --attach".to_owned(),
     };
-    let copied = command.clone();
     let copy = row()
         .key("wizard-copy-attach")
         .h(step::S6 + step::HALF * 2.0)
@@ -147,8 +150,9 @@ fn aside(s: &State, p: &StartWizard, c: &Colors) -> El {
         .gap(step::S2)
         .child(row().items_center().child(text("Any other agent").font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(copy))
         .child(note(c, "Add this MCP command to it. It joins the Kelvin window you have open."))
-        .child(el().px(step::S3).py(step::S2).radius(radius::ROW).fill(c.well).child(text(command).font(ty::MONO).color(c.ink).wrap().selectable(true)));
-    col().gap(step::S4).w(ASIDE_W).pt(step::S6 + step::S4).children(inside).child(other)
+        .child(el().px(step::S3).py(step::S2).radius(radius::ROW).fill(c.well).child(text("kelvin mcp --attach").font(ty::MONO).color(c.ink).selectable(true)))
+        .child(note(c, "Copy gives the full path to this copy of Kelvin."));
+    col().gap(step::S4).w(ASIDE_W).pt(HEAD_H + step::S2).children(inside).child(other)
 }
 
 pub fn view(s: &State, p: &StartWizard, c: &Colors, width: f32) -> El {

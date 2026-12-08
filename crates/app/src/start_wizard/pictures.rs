@@ -10,10 +10,10 @@ use crate::project_manager::welcome::demo_project;
 use crate::shell::State;
 use crate::theme::srgb;
 
-const SHOWPIECE: &str = "royalblue54L_feather";
-const PREVIEW: [f32; 2] = [360.0, 440.0];
+const SHOWPIECE: &str = "cm5_minima";
+const PREVIEW: [f32; 2] = [440.0, 520.0];
 const PREVIEW_MARGIN: u32 = 40;
-pub const DEMO_ROOM: [f32; 2] = [288.0, 160.0];
+const DEMO_ROOM: [f32; 2] = [352.0, 208.0];
 const DEMO_MARGIN: f32 = 16.0;
 
 pub struct Picture {
@@ -58,7 +58,7 @@ fn split(light: &plate::Canvas, dark: &plate::Canvas) -> plate::Canvas {
 fn jobs(previews: bool, demos: &[PathBuf]) -> Vec<Box<dyn FnOnce() -> Option<Drawn> + Send>> {
     let mut jobs: Vec<Box<dyn FnOnce() -> Option<Drawn> + Send>> = Vec::new();
     if previews
-        && let Some(project) = demo_project(&std::env::var("KELVIN_SETUP_BOARD").unwrap_or_else(|_| SHOWPIECE.to_owned())) {
+        && let Some(project) = demo_project(SHOWPIECE) {
         let board = project.with_extension("kicad_pcb");
         let size = PREVIEW.map(|side| (side * plate::SCALE) as u32);
         jobs.push(Box::new(move || plate::canvases(&board, &[Palette::Porcelain, Palette::Kelvin], size, PREVIEW_MARGIN).map(Drawn::Preview)));

@@ -1,10 +1,12 @@
 use kelvin_engine::project::start_wizard::{LibrariesMode, SourceContents, source_name};
 use rune::{Cursor, El, col, row, text};
-use rune_kit::{Checkbox, TextInput};
+use rune_kit::TextInput;
 
 use super::StartWizard;
-use super::view::{Weight, button, note, panel, radio_mark, section};
+use super::view::{Weight, button, note, panel, radio_mark, section, tick};
 use crate::shell::State;
+use crate::shell::chrome::caps;
+use crate::shell::keymap::Action;
 use crate::theme::{Colors, motion, step, stroke, text as ty};
 
 const ROW_H: f32 = 64.0;
@@ -113,30 +115,30 @@ fn libraries(p: &StartWizard, c: &Colors) -> El {
         list = list.child(if enabled { face.on_press(move |s: &mut State| s.start_wizard_libraries(choice)) } else { face });
     }
     let migrate = (mode == LibrariesMode::Import).then(|| {
-        let toggle = Checkbox::new(p.migrate_built_in).on_toggle(|s: &mut State| s.start_wizard_toggle_migrate()).build(&p.kit).key("wizard-migrate").label("Update built-in libraries to KiCad 10");
-        row().px(step::S1).gap(step::S2).items_center().child(toggle).child(text("Update built-in libraries to KiCad 10 (recommended)").font(ty::LABEL).color(c.ink))
+        let toggle = tick(c, "wizard-migrate".into(), "Update built-in libraries to KiCad 10".into(), p.migrate_built_in).on_press(|s: &mut State| s.start_wizard_toggle_migrate());
+        row().gap(step::S2).items_center().child(toggle).child(text("Update built-in libraries to KiCad 10 (recommended)").font(ty::LABEL).color(c.ink))
     });
     let warning = p.stock_tables_missing().then(|| note(c, "The standard library tables were not found. Kelvin was installed without the KiCad libraries; install them to use them.").color(c.error));
     col().gap(step::S3).child(section(c, "Symbol and footprint libraries")).child(list).children(migrate).children(warning)
 }
 
-const SAME: [(&str, &str); 3] = [
-    ("The same files", "Kelvin reads and writes your .kicad_pro, .kicad_sch and .kicad_pcb. Nothing is converted."),
-    ("The same keys", "Your KiCad hotkeys work, so your hands already know the editor."),
-    ("KiCad stays", "Keep it installed. Open the same project in either one, one at a time."),
-];
-
-fn same(c: &Colors, width: f32) -> El {
+fn same(s: &State, c: &Colors, width: f32) -> El {
     let column = (width - 2.0 * step::S6) / 3.0;
-    let facts = SAME.into_iter().map(|(title, words)| col().w(column).gap(step::S1).child(text(title).font(ty::BODY_STRONG).color(c.ink)).child(note(c, words)));
-    row().pt(step::S5).gap(step::S6).items_start().border_sides([stroke::HAIRLINE, 0.0, 0.0, 0.0], c.rule).children(facts)
+    let fact = |title: &'static str, words: &'static str, keys: Option<El>| col().w(column).gap(step::S1).child(row().gap(step::S2).items_center().child(text(title).font(ty::BODY_STRONG).color(c.ink)).children(keys)).child(note(c, words));
+    row().pt(step::S5)
+        .gap(step::S6)
+        .items_start()
+        .border_sides([stroke::HAIRLINE, 0.0, 0.0, 0.0], c.rule)
+        .child(fact("The same files", "Kelvin reads and writes your .kicad_pro, .kicad_sch and .kicad_pcb. Nothing is converted.", None))
+        .child(fact("KiCad keys too", "Kelvin has its own keys and KiCad's set built in. Switch between them at any time.", Some(caps(c, &s.keymap.caps(Action::SwitchKeymap)))))
+        .child(fact("KiCad stays", "Keep it installed. Open the same project in either one, one at a time.", None))
 }
 
-pub fn view(p: &StartWizard, c: &Colors, width: f32) -> El {
+pub fn view(s: &State, p: &StartWizard, c: &Colors, width: f32) -> El {
     let column = (width - step::S6) / 2.0;
     let installed = p.installed.as_ref().map(|place| note(c, format!("KiCad is installed at {}. Both programs can open the same projects.", p.shown(place))));
     col().gap(step::S6)
         .child(row().gap(step::S6).items_start().child(sources(p, c).w(column)).child(libraries(p, c).w(column)))
         .children(installed)
-        .child(same(c, width))
+        .child(same(s, c, width))
 }

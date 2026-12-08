@@ -175,9 +175,9 @@ At a via price of 12 mm (the exe's own default): CM5 25 / 25 with 17 vias and 35
 
 No clearance, hole, edge, width or short violation is added on any board, by Kelvin's DRC or by KiCad's. Two things are added, and both are holes in the contract that the old router has too:
 
-**Zones.** A track may cross the fill of a zone of another net; the fill is cut back around it at the next refill, as in KiCad. On CM5 at 12 mm one route cuts the fill that joins two tracks of `M2_3V3`, and on jetson one route cuts `+1V8` (at 12 mm and at 30 mm). The old router cut 3 such connections on CM5 and 1 on jetson, unseen. "It kinda just messes my stuff up" includes this. Plan step 1a.
+**Zones.** A track may cross the fill of a zone of another net; the fill is cut back around it at the next refill, as in KiCad. On CM5 at 12 mm one route cuts the fill that joins two tracks of `M2_3V3`, and on jetson one route cuts `+1V8` (named by KiCad at 12 mm; Kelvin's DRC counts one missing connection outside the selection at 30 mm too). The old router cut 3 such connections on CM5 and 1 on jetson, unseen. "It kinda just messes my stuff up" includes this. Plan step 1a.
 
-**Length rules.** On vme-wren the router lays `/DDR4-PS.DM0` and one more net of the byte lane without reading `length_DDR_Byte0` (29.5 to 30.5 mm), and one of them ends outside it. Plan step 1b stops that; plan steps 3 and 6 make it right.
+**Length rules.** On vme-wren the router lays `/DDR4-PS.DQ6` and `/DDR4-PS.DM0` without reading `length_DDR_Byte0` (29.5 to 30.5 mm), and one of them ends outside it. Plan step 1b stops that; plan steps 3 and 6 make it right.
 
 
 ### What the proof shows

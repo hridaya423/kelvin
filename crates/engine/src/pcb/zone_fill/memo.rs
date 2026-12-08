@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 pub use crate::geom::memo::{Digest, Memo};
@@ -10,9 +10,9 @@ use crate::geom::shape_poly_set::ShapePolySet;
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static MIN_VERTICES: AtomicI32 = AtomicI32::new(DEFAULT_MIN_VERTICES);
 static OWNERS: Mutex<Vec<Slot>> = Mutex::new(Vec::new());
+static SLOT_ADDED: Condvar = Condvar::new();
 
 const IDLE_RELEASE_AFTER: Duration = Duration::from_secs(60);
-const IDLE_POLL: Duration = Duration::from_secs(5);
 const TOTAL_BUDGET_BYTES: usize = DEFAULT_BUDGET_BYTES;
 
 struct Slot {
@@ -51,6 +51,7 @@ fn slot_for(path: &Path) -> Arc<Memo> {
         None => {
             let memo = Arc::new(Memo::new(DEFAULT_BUDGET_BYTES, MIN_VERTICES.load(Ordering::Relaxed)));
             owners.push(Slot { path: path.to_path_buf(), memo: memo.clone() });
+            SLOT_ADDED.notify_all();
             memo
         }
     };
@@ -94,11 +95,23 @@ fn release_idle_from(owners: &mut Vec<Slot>, older_than: Duration) {
 fn start_idle_release() {
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
-        let _ = std::thread::Builder::new().name("fill-memo-idle".into()).spawn(|| loop {
-            std::thread::sleep(IDLE_POLL);
-            release_idle(IDLE_RELEASE_AFTER);
-        });
+        let _ = std::thread::Builder::new().name("fill-memo-idle".into()).spawn(|| release_when_due(&OWNERS, &SLOT_ADDED, IDLE_RELEASE_AFTER));
     });
+}
+
+fn release_when_due(owners: &Mutex<Vec<Slot>>, slot_added: &Condvar, after: Duration) -> ! {
+    let mut held = owners.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    loop {
+        release_idle_from(&mut held, after);
+        held = match next_due(&held, after) {
+            None => slot_added.wait(held).unwrap_or_else(|poisoned| poisoned.into_inner()),
+            Some(wait) => slot_added.wait_timeout(held, wait).unwrap_or_else(|poisoned| poisoned.into_inner()).0,
+        };
+    }
+}
+
+fn next_due(owners: &[Slot], after: Duration) -> Option<Duration> {
+    owners.iter().map(|slot| Some(after.saturating_sub(slot.memo.idle_for())).filter(|left| !left.is_zero()).unwrap_or(after)).min()
 }
 
 #[derive(Debug)]
@@ -258,5 +271,33 @@ mod tests {
         drop(busy);
         release_idle_from(&mut owners, Duration::from_secs(3600));
         assert_eq!(owners.len(), 1);
+    }
+
+    #[test]
+    fn the_idle_thread_waits_for_the_earliest_memo_and_a_full_period_for_one_that_a_fill_holds() {
+        let after = Duration::from_secs(60);
+        assert_eq!(next_due(&[], after), None);
+        let owners = vec![slot("a", 1), slot("b", 1)];
+        std::thread::sleep(Duration::from_millis(20));
+        owners[1].memo.touch();
+        let wait = next_due(&owners, after).expect("two memos wait");
+        assert!(wait < after - Duration::from_millis(19) && wait > after - Duration::from_secs(5), "{wait:?}");
+        assert_eq!(next_due(&owners, Duration::from_nanos(1)), Some(Duration::from_nanos(1)));
+    }
+
+    #[test]
+    fn a_memo_added_while_the_idle_thread_sleeps_without_a_due_time_is_released() {
+        static OWNERS: Mutex<Vec<Slot>> = Mutex::new(Vec::new());
+        static ADDED: Condvar = Condvar::new();
+        std::thread::spawn(|| release_when_due(&OWNERS, &ADDED, Duration::from_millis(30)));
+        std::thread::sleep(Duration::from_millis(60));
+        let added = std::time::Instant::now();
+        OWNERS.lock().unwrap().push(slot("late", 1));
+        ADDED.notify_all();
+        while !OWNERS.lock().unwrap().is_empty() {
+            assert!(added.elapsed() < Duration::from_secs(20), "never released");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(added.elapsed() >= Duration::from_millis(25), "{:?}", added.elapsed());
     }
 }

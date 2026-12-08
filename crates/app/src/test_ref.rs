@@ -30,7 +30,7 @@ pub fn corpus(relative: &str) -> &'static str {
         std::fs::create_dir_all(to).expect("the copy folder is made");
         for entry in std::fs::read_dir(parent).expect("the reference folder is read").flatten() {
             if entry.path().file_stem() == Some(stem) {
-                std::fs::copy(entry.path(), to.join(entry.file_name())).expect("the reference file is copied");
+                copy_writable(&entry.path(), &to.join(entry.file_name()));
             }
         }
     });
@@ -49,7 +49,8 @@ fn private(key: &str, fill: impl FnOnce(&Path)) -> PathBuf {
         .unwrap_or_else(PoisonError::into_inner)
         .entry(key.to_owned())
         .or_insert_with(|| {
-            let to = std::env::temp_dir().join(format!("kelvin-reference-{}", std::process::id())).join(key);
+            remove_at_exit();
+            let to = copies_of_this_process().join(key);
             let _ = std::fs::remove_dir_all(&to);
             fill(&to);
             to
@@ -64,9 +65,48 @@ fn copy_all(from: &Path, to: &Path) {
         if entry.path().is_dir() {
             copy_all(&entry.path(), &target);
         } else {
-            std::fs::copy(entry.path(), target).expect("the reference file is copied");
+            copy_writable(&entry.path(), &target);
         }
     }
+}
+
+fn copy_writable(from: &Path, to: &Path) {
+    std::fs::copy(from, to).expect("the reference file is copied");
+    let mut permissions = std::fs::metadata(to).expect("the copy exists").permissions();
+    if permissions.readonly() {
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        std::fs::set_permissions(to, permissions).expect("the copy is made writable");
+    }
+}
+
+fn copies_of_this_process() -> PathBuf {
+    std::env::temp_dir().join(format!("kelvin-reference-{}", std::process::id()))
+}
+
+extern "C" fn remove_copies() {
+    let _ = std::fs::remove_dir_all(copies_of_this_process());
+    #[cfg(test)]
+    {
+        let suffix = format!("-{}", std::process::id());
+        for entry in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("kelvin") && name.ends_with(&suffix) {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+}
+
+fn remove_at_exit() {
+    static ASKED: std::sync::Once = std::sync::Once::new();
+    ASKED.call_once(|| {
+        // Forced by Rust: a static is never dropped and the test harness has no teardown, so the C exit hook is the one place that runs after the last test, also after a failed one.
+        unsafe extern "C" {
+            fn atexit(callback: extern "C" fn()) -> std::ffi::c_int;
+        }
+        unsafe { atexit(remove_copies) };
+    });
 }
 
 fn present(path: PathBuf) -> PathBuf {

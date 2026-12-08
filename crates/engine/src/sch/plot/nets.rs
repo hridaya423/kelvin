@@ -96,7 +96,7 @@ pub fn plot_connectivity(loaded: &LoadedSchematic) -> Connectivity {
                     (human_readable_name(&constituents), constituents.join(","), style)
                 })
                 .clone();
-            let local_name = connection.map(|conn| graph.conns.get(conn).local_name.clone()).unwrap_or_default();
+            let local_name = connection.map(|conn| graph.conns.get(conn).local_name.to_string()).unwrap_or_default();
             let bus = connection.is_some_and(|conn| graph.conns.is_bus(conn));
             let members = connection
                 .map(|conn| graph.conns.members(conn).into_iter().map(|member| graph.conns.name(member, false).to_string()).collect())

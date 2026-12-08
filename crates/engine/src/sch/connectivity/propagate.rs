@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::sch::label::LabelKind;
 
+use super::candidates::SheetCandidates;
 use super::connection::{ConnId, ConnectionType};
 use super::graph::{ConnectionGraph, Priority, SgId, insert_unique, map_entry, wx_cmp, wx_less};
 use super::items::{ItemId, ItemType, default_net_name};
@@ -32,6 +33,7 @@ impl ConnectionGraph<'_> {
             self.sheet_to_subgraphs.entry(sheet).or_default().push(sg);
         }
         let mut invalidated: Vec<SgId> = Vec::new();
+        let mut sheet_candidates: HashMap<usize, SheetCandidates> = HashMap::new();
         for sg in self.driver_subgraphs.clone() {
             if self.subgraphs[sg].absorbed {
                 continue;
@@ -85,11 +87,8 @@ impl ConnectionGraph<'_> {
             if !self.subgraphs[sg].strong_driver {
                 continue;
             }
-            let candidates: Vec<SgId> = self.sheet_to_subgraphs[&sheet]
-                .iter()
-                .copied()
-                .filter(|&c| !self.subgraphs[c].absorbed && self.subgraphs[c].strong_driver && c != sg)
-                .collect();
+            let mut candidates = sheet_candidates.remove(&sheet).unwrap_or_else(|| self.sheet_candidates(sheet));
+            let mut absorbed_any = false;
             let mut to_check = vec![self.conns.copy(connection)];
             self.add_connections_to_check(sg, &mut to_check);
             let mut checked: HashSet<ConnId> = HashSet::new();
@@ -104,16 +103,13 @@ impl ConnectionGraph<'_> {
                     to_check.extend(self.conns.members(member));
                 }
                 let test_name = self.conns.name(member, true).to_string();
-                for &candidate in &candidates {
-                    if self.subgraphs[candidate].absorbed || candidate == sg {
+                #[cfg(debug_assertions)]
+                self.assert_candidates_match_a_scan(sg, sheet, candidates.named(&test_name), &test_name);
+                for &(_, candidate) in candidates.named(&test_name) {
+                    if self.subgraphs[candidate].absorbed || candidate == sg || !self.candidate_matches(sg, candidate, &test_name) {
                         continue;
                     }
                     let candidate_conn = self.driver_conn(candidate);
-                    let matched = self.conns.name(candidate_conn, true) == test_name
-                        || (self.subgraphs[candidate].multiple_drivers && self.secondary_driver_matches(sg, candidate, &test_name));
-                    if !matched {
-                        continue;
-                    }
                     let connection_is_bus = self.conns.is_bus(connection);
                     if connection_is_bus && self.conns.is_net(candidate_conn) {
                         insert_unique(map_entry(&mut self.subgraphs[sg].bus_neighbors, member), candidate);
@@ -124,9 +120,14 @@ impl ConnectionGraph<'_> {
                         self.add_connections_to_check(candidate, &mut to_check);
                         self.absorb(sg, candidate);
                         insert_unique(&mut invalidated, sg);
+                        absorbed_any = true;
                     }
                 }
             }
+            if absorbed_any {
+                self.add_candidate(&mut candidates, sg);
+            }
+            sheet_candidates.insert(sheet, candidates);
         }
         for sg in invalidated {
             if self.subgraphs[sg].absorbed || !self.resolve_drivers(sg) {
@@ -139,6 +140,23 @@ impl ConnectionGraph<'_> {
                 self.assign_new_net_code(conn);
             }
         }
+    }
+
+    fn candidate_matches(&mut self, sg: SgId, candidate: SgId, test_name: &str) -> bool {
+        self.conns.name(self.driver_conn(candidate), true) == test_name
+            || (self.subgraphs[candidate].multiple_drivers && self.secondary_driver_matches(sg, candidate, test_name))
+    }
+
+    #[cfg(debug_assertions)]
+    fn assert_candidates_match_a_scan(&mut self, sg: SgId, sheet: usize, found: &[(usize, SgId)], test_name: &str) {
+        let matching = |graph: &mut Self, list: Vec<SgId>| -> Vec<SgId> {
+            list.into_iter()
+                .filter(|&c| c != sg && !graph.subgraphs[c].absorbed && graph.subgraphs[c].strong_driver && graph.candidate_matches(sg, c, test_name))
+                .collect()
+        };
+        let scanned = matching(self, self.sheet_to_subgraphs[&sheet].clone());
+        let indexed = matching(self, found.iter().map(|&(_, c)| c).collect());
+        assert_eq!(indexed, scanned, "candidates named {test_name} on sheet {sheet}");
     }
 
     fn secondary_driver_matches(&mut self, sg: SgId, candidate: SgId, test_name: &str) -> bool {
@@ -169,7 +187,7 @@ impl ConnectionGraph<'_> {
     fn create_new_name(&mut self, conn: ConnId, base_name: &str, suffix: &mut u32) -> String {
         if self.conns.kind(conn) == ConnectionType::BusGroup {
             let bus_prefix = self.conns.get(conn).bus_prefix.clone();
-            let prefix = if bus_prefix.is_empty() { "BUS".to_string() } else { bus_prefix.clone() };
+            let prefix = if bus_prefix.is_empty() { "BUS".to_string() } else { bus_prefix.to_string() };
             let members: Vec<u16> = base_name.encode_utf16().skip(bus_prefix.encode_utf16().count()).collect();
             let new_name = format!("{prefix}_{suffix}{}", String::from_utf16_lossy(&members));
             self.conns.configure_from_label(conn, &new_name);

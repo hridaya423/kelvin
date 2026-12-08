@@ -126,6 +126,12 @@ impl State {
     }
 }
 
+impl Running {
+    pub(super) fn cancel(&self) {
+        self.progress.cancel();
+    }
+}
+
 pub(super) fn panel(s: &State) -> Option<El> {
     let running = s.autoplace_run.as_ref()?;
     let c = &s.theme.c;

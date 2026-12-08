@@ -597,6 +597,14 @@ impl ShapePolySet {
         }
     }
 
+    pub fn install_triangulation(&mut self, triangulated_polys: Vec<TriangulatedPolygon>) {
+        self.triangulated_polys = triangulated_polys;
+        self.triangulation_valid = true;
+        self.hash = self.checksum();
+        self.hash_valid = true;
+        self.failed_hash_valid = false;
+    }
+
     pub fn get_hash(&self) -> Hash128 {
         if !self.hash_valid {
             return self.checksum();

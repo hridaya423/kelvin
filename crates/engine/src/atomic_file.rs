@@ -92,6 +92,7 @@ pub fn write_text(path: &Path, text: &str) -> io::Result<()> {
 }
 
 fn write_with(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    crate::frame_guard::touch("file write", || path.display().to_string());
     let target = resolve_symlink_target(path);
     refuse_read_only(&target)?;
     let (mut file, temp) = open_unique_sibling_temp(&target)?;
@@ -103,6 +104,7 @@ fn write_with(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io
 }
 
 pub fn copy(source: &Path, target: &Path) -> io::Result<()> {
+    crate::frame_guard::touch("file read", || source.display().to_string());
     write(target, &fs::read(source)?)
 }
 

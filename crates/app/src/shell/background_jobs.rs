@@ -2,10 +2,11 @@
 
 use kelvin_engine::background_jobs::JobProgress;
 use rune::{Align, Cursor, El, Side, col, el, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use super::State;
 use super::chrome::surface;
-use crate::theme::{Colors, radius, text as ty};
+use crate::theme::{Colors, kit, radius, text as ty};
 
 const ITEM_KEY: &str = "background-jobs";
 const GAUGE_WIDTH: f32 = 96.0;
@@ -36,7 +37,18 @@ fn job_panel(c: &Colors, index: usize, job: &JobProgress) -> El {
         .px(8.0).py(8.0)
         .radius(radius::ROW)
         .fill(c.ink.alpha(0.04))
-        .child(text(job.name.clone()).font(ty::LABEL_STRONG).color(c.ink))
+        .child(
+            row().items_center()
+                .child(text(job.name.clone()).font(ty::LABEL_STRONG).color(c.ink).grow(1.0))
+                .children(job.cancellable.then(|| {
+                    Button::new("Cancel")
+                        .variant(ButtonVariant::Ghost)
+                        .control_size(ControlSize::Regular)
+                        .on_press(move |s: &mut State| s.background_jobs.cancel(index))
+                        .build(&kit(c))
+                        .key(format!("background-job-cancel-{index}"))
+                }))
+        )
         .child(text(job.status.clone()).font(ty::LABEL).color(c.ink_muted).truncate())
         .child(gauge(c, format!("background-job-fill-{index}"), LIST_WIDTH - 32.0, job.fraction()))
 }
@@ -68,6 +80,22 @@ pub fn scene(s: &mut State) {
     plot.report("Plot PDF: Front copper");
     plot.set_current_progress(0.6);
     s.background_list = true;
+}
+
+pub fn fill_scene(s: &mut State) {
+    let fill = s.background_jobs.create("Fill all zones");
+    fill.set_num_phases(4);
+    fill.advance_phase("Filling zones: GND on F.Cu");
+    fill.advance_phase("Filling zones: +3V3 on In1.Cu");
+    fill.set_cancel(std::sync::Arc::new(|| {}));
+    s.background_list = true;
+}
+
+pub fn notices_scene(s: &mut State) {
+    s.toast("Fill all zones", "The board changed during the 8.9 s of the fill, so the new fills were not kept. Fill again.", false);
+    s.toast("Kelvin is still open", "Close the open dialog first, then quit.", false);
+    s.toast("Fill all zones", "The project was left, so the running fill was stopped.", false);
+    s.toast("Saving", "Kelvin saves again as soon as the running save ends.", false);
 }
 
 #[cfg(test)]

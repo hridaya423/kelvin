@@ -112,7 +112,7 @@ fn header(c: &Colors) -> El {
         .gap(12.0)
         .items_center()
         .child(
-            col().gap(2.0)
+            col().gap(crate::theme::step::HALF)
                 .child(text(format!("About {TITLE}")).font(ty::BODY_STRONG).color(c.ink))
                 .child(text(build_version()).font(ty::LABEL).color(c.ink))
                 .child(text(lib_version()).font(ty::LABEL).color(c.ink_muted)),

@@ -269,7 +269,7 @@ Step A numbers on `e6ead1ac3`: `kernel-diff` 159 boards, 353,211 boolean and 57,
 
 ### Memo memory
 
-Policy: an entry unused for three fills is dropped; the budget is twice what stays, from 16 to 192 MB; each open board has its own memo and all of them together hold at most 192 MB (the least recently used board is released); a memo with no fill for 60 s is released by a thread that wakes every 5 s.
+Policy: an entry unused for three fills is dropped; the budget is twice what stays, from 16 to 192 MB; each open board has its own memo and all of them together hold at most 192 MB (the least recently used board is released); a memo with no fill for 60 s is released by a thread that sleeps until the earliest memo is due (without a memo it sleeps until one is added; a memo that a fill holds past its due time gets a further 60 s, and the release still comes 60 s after the fill ends).
 
 PC, `zones-attack profile` (first fill, then ten random edits with a refill each):
 

@@ -27,7 +27,7 @@ use crate::project::embedded_sheet::embedded_sheet_path;
 use crate::font::strings::{ExpandFlags, expand_text_vars};
 use crate::project::env_vars::Environment;
 use crate::project::{Project, user_settings_dir};
-use crate::sch::eeschema_helpers::{LoadedSchematic, changed_symbols, load_schematic};
+use crate::sch::eeschema_helpers::{LoadedSchematic, SymbolsBefore, changed_symbols, load_schematic};
 use crate::kiid::Kiid;
 use crate::sch::bbox::label_text_box;
 use crate::sch::label::LabelKind;
@@ -159,10 +159,12 @@ pub fn screen_load_trees(
     let project_name = project.as_ref().map_or("", |project| project.name.as_str());
     let parsed_symbols = match parsed_symbols {
         Some(parsed_symbols) => parsed_symbols.clone(),
-        None => load_top_level_sheets(&files, project_name).map_or_else(|_| BTreeMap::new(), |parsed| changed_symbols(&parsed, schematic)),
+        None => load_top_level_sheets(&files, project_name).map_or_else(|_| BTreeMap::new(), |parsed| changed_symbols(SymbolsBefore::of(&parsed), schematic)),
     };
+    crate::trace::mark("trees: parsed symbols");
     let mut session = session_for(&job, root_file, project, schematic.clone(), top_level_names);
     session.parsed_symbols = parsed_symbols;
+    crate::trace::mark("trees: session");
     (0..schematic.screens.len())
         .into_par_iter()
         .map(|screen| {

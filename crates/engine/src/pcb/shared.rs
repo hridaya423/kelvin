@@ -9,6 +9,10 @@ impl<T> Shared<T> {
         Shared(Arc::new(value))
     }
 
+    pub fn ptr_eq(a: &Shared<T>, b: &Shared<T>) -> bool {
+        Arc::ptr_eq(&a.0, &b.0)
+    }
+
     pub fn downgrade(this: &Shared<T>) -> std::sync::Weak<T> {
         Arc::downgrade(&this.0)
     }

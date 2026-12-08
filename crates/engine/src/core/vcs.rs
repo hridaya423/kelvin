@@ -394,7 +394,7 @@ fn repository(project: &VcsProject, _: &Args) -> Result<Value, CommandError> {
         "upstream": repo.upstream_shorthand(),
         "remote": remote,
         "remote_url": remote_url,
-        "connection": vcs::conn_type(&remote_url).name(),
+        "connection": vcs::address_conn_type(&remote_url).name(),
         "remote_user": vcs::remote_user(&remote_url),
         "has_password": vcs::stored_password(&remote_url),
         "ssh_key": vcs::repository_ssh_key(&remote_url).unwrap_or_default(),
@@ -568,8 +568,8 @@ fn undo_secrets(written: &[WrittenSecret]) {
 }
 
 fn store_credentials(args: &Args, written: &mut Vec<WrittenSecret>, keep_password: bool) -> Result<(String, Option<(String, String)>), CommandError> {
-    let typed = args.text("url");
-    let conn_type = args.opt_text("type").and_then(vcs::ConnType::from_name).unwrap_or_else(|| vcs::conn_type(typed));
+    let typed = args.text("url").trim();
+    let conn_type = args.opt_text("type").and_then(vcs::ConnType::from_name).unwrap_or_else(|| vcs::address_conn_type(typed));
     let (url, username) = match (conn_type, args.opt_text("username").unwrap_or_default()) {
         (vcs::ConnType::Https, "") => (vcs::address_without_user(typed), vcs::remote_user(typed)),
         (vcs::ConnType::Https, username) => (vcs::address_without_user(typed), username.to_string()),

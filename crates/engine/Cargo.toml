@@ -32,6 +32,7 @@ libz-sys = { version = "1", default-features = false, features = ["static"] }
 rayon = "1"
 pdf-extract = "0.12.1"
 rustc-hash = "2"
+blake3 = { version = "1.8.7", features = ["rayon"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -456,6 +456,16 @@ fn the_facade_refuses_nanometres_and_takes_lengths_with_their_unit() {
 }
 
 #[test]
+fn find_refuses_a_filter_that_is_not_an_object() {
+    let mut engine = engine("find-filter");
+    for source in ["kelvin.find('R1')", "kelvin.find(['R1'])", "kelvin.find(5)"] {
+        let refused = error(go(&mut engine, source, Mode::Apply));
+        assert!(refused.contains("expected an object of filters") && refused.contains("kelvin.find({ref:"), "{source}: {refused}");
+    }
+    assert_eq!(value(go(&mut engine, "return kelvin.find().matches", Mode::Apply)), json!(1));
+}
+
+#[test]
 fn the_facade_answers_in_names_and_millimetres() {
     let mut engine = engine("facade");
     let found = value(go(&mut engine, "const f = kelvin.find({ref: 'R*'}); return [f.matches, f.parts[0].ref, f.parts[0].x]", Mode::Apply));

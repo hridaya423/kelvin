@@ -20,7 +20,7 @@ use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
 
 use crate::sch::plot::{PlotContext, SchPlotOpts};
-use crate::sch::bbox::{SCH_MARKER_T, SCH_SYMBOL_T, item_bbox, kicad_type, load_pen_width, text_bbox};
+use crate::sch::bbox::{SCH_GLOBAL_LABEL_T, SCH_MARKER_T, SCH_SYMBOL_T, item_bbox, kicad_type, load_pen_width, text_bbox};
 
 const FULL_MIN: [i32; 3] = [i32::MIN; 3];
 const FULL_MAX: [i32; 3] = [i32::MAX; 3];
@@ -257,6 +257,21 @@ impl ScreenTree {
         }
     }
 
+    fn recompute_intersheet_refs(&mut self, items: &[Cow<SchItem>], ctx: &PlotContext) {
+        if !ctx.settings.intersheet_refs_show || ctx.sheet().screen != ctx.schematic.hierarchy[0].screen {
+            return;
+        }
+        for index in self.of_type(SCH_GLOBAL_LABEL_T) {
+            let SchItem::Label(label) = items[index].as_ref() else { continue };
+            let mut label = label.clone();
+            for field in label.fields.iter_mut().filter(|field| field.id == FieldId::IntersheetRefs) {
+                field.text.visible = true;
+            }
+            self.remove(index);
+            self.insert(index, &SchItem::Label(label), true, ctx);
+        }
+    }
+
     pub fn at_load(ctx: &PlotContext) -> ScreenTree {
         let opts = SchPlotOpts { variant: String::new(), ..ctx.opts.clone() };
         let ctx = &PlotContext { opts: &opts, ..*ctx };
@@ -294,11 +309,13 @@ impl ScreenTree {
             tree.fixup_embedded_data(&loading, ctx);
         }
         tree.update_local_lib_symbol_links(&loading, true, ctx);
+        tree.recompute_intersheet_refs(&loading, ctx);
         for (n, &(screen, p, _)) in ctx.project.erc_markers.iter().enumerate() {
             if screen == screen_index {
                 tree.tree.insert([SCH_MARKER_T, p.x, p.y], [SCH_MARKER_T, p.x.saturating_add(MARKER_SIZE), p.y.saturating_add(MARKER_SIZE)], FIRST_MARKER_INDEX + n);
             }
         }
+        tree.recompute_intersheet_refs(&loading, ctx);
         for sheet in 0..ctx.schematic.hierarchy.len() {
             if ctx.schematic.hierarchy[sheet].screen == screen_index {
                 tree.update_all_screen_references(&stored, &ctx.with_sheet(sheet), 0);

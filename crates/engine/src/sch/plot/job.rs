@@ -29,6 +29,8 @@ use crate::font::strings::{ExpandFlags, expand_text_vars};
 use crate::project::env_vars::Environment;
 use crate::project::{Project, user_settings_dir};
 use crate::sch::erc::settings::ErcSettings;
+use crate::sch::bounding_box::DrawingSettings;
+use crate::sch::transform::label_autoplace_fields;
 use crate::sch::tree::exclusion_markers;
 use crate::sch::eeschema_helpers::{LoadedSchematic, SymbolsBefore, changed_symbols, load_schematic};
 use crate::kiid::Kiid;
@@ -147,10 +149,12 @@ fn session_of(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>,
     let mut schematic = loaded.schematic;
     let sorted = loaded.hierarchy.iter().enumerate();
     schematic.hierarchy = sorted.map(|(index, &entry)| SheetPath { virtual_page_number: index + 1, ..schematic.hierarchy[entry].clone() }).collect();
+    let drawing = project.as_ref().map_or_else(DrawingSettings::default, |project| DrawingSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_f64())));
     let mut session = session_for(job, root_file, project, schematic, loaded.top_names);
     session.connectivity = connectivity;
     session.parsed_symbols = parsed_symbols;
     session.page_refs = session.recompute_intersheet_refs();
+    session.autoplace_intersheet_refs(&drawing);
     session.label_text_boxes = session.first_label_text_boxes();
     session
 }
@@ -401,6 +405,31 @@ impl SchPlotSession {
             }
         }
         page_refs
+    }
+
+    fn autoplace_intersheet_refs(&mut self, drawing: &DrawingSettings) {
+        if !self.settings.intersheet_refs_show {
+            return;
+        }
+        let ctx = self.context(0);
+        let unplaced: Vec<(usize, String)> = ctx
+            .screen()
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| match item {
+                SchItem::Label(label) if label.kind == LabelKind::Global && matches!(&label.fields[..], [field] if field.text.pos == label.text.pos) => {
+                    Some((index, label_shown_text(label, &ctx)))
+                }
+                _ => None,
+            })
+            .collect();
+        let root = self.schematic.hierarchy[0].screen;
+        for (index, shown) in unplaced {
+            if let SchItem::Label(label) = &mut self.schematic.screens[root].screen.items[index] {
+                label_autoplace_fields(label, &shown, drawing);
+            }
+        }
     }
 
     fn uri_resolver(&self) -> Box<dyn Fn(&str) -> String> {

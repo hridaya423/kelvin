@@ -134,3 +134,26 @@ fn synth_modules_wires_plot_in_kicads_order_when_exclusion_markers_take_part_in_
         .collect();
     assert_eq!(wires, [3, 4, 13, 14, 24, 8, 9, 18, 19, 29, 0, 1, 10, 11, 20, 21, 28, 5, 6, 15, 16, 25, 26, 2, 12, 22, 23, 7, 17, 27]);
 }
+
+fn plot_of(name: &str) -> String {
+    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::create_dir_all(&out).unwrap();
+    let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
+    job.plot.filename = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("tests/data/weird/{name}.kicad_sch")).to_string_lossy().into_owned();
+    job.plot.plot_drawing_sheet = false;
+    job.base.output_path = format!("{}/", out.display());
+    run_export(&job).unwrap();
+    std::fs::read_to_string(out.join(format!("{name}.svg"))).unwrap()
+}
+
+#[test]
+fn librevna_global_labels_plot_in_kicads_order_when_intersheet_references_are_shown() {
+    let svg = plot_of("intersheet_order");
+    let labels: Vec<&str> = svg.split("<desc>n").skip(1).map(|rest| &rest[..2]).collect();
+    assert_eq!(labels, ["07", "10", "02", "03", "06", "11", "05", "08", "00", "01", "04", "09"]);
+}
+
+#[test]
+fn a_root_sheet_global_label_with_no_stored_reference_field_gets_it_placed_beside_the_label_as_kicad_does() {
+    assert!(plot_of("intersheet_order").contains("<text x=\"58.7820\" y=\"26.1258\""));
+}

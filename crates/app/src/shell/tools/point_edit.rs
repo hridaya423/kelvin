@@ -470,7 +470,7 @@ pub fn snap_lines_scene(s: &mut State) {
 
 pub fn extension_snap_scene(s: &mut State) {
     polygon_scene(s);
-    let polygon = s.selected.clone();
+    let polygon = std::collections::HashSet::clone(&s.selected);
     let Some(middle) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.pos)) else { return };
     let Some(layer) = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()) else { return };
     let at = |x: i32, y: i32| V2::new(middle.x + x, middle.y + y);
@@ -1016,7 +1016,7 @@ mod tests {
         let grid = i32::try_from(s.grid()).expect("the grid fits");
         let id = drawn(&mut s, "board.add_rectangle", json!({ "start": [origin.x, origin.y], "end": [origin.x + grid * 32, origin.y + grid * 24] }));
         drag_point_by(&mut s, id, 0, V2::new(grid * 2, grid * 2));
-        assert_eq!(s.selected, HashSet::from([id]), "the drag leaves the edited item as the only selected item");
+        assert_eq!(*s.selected, HashSet::from([id]), "the drag leaves the edited item as the only selected item");
         assert!(!points(&s, id).is_empty(), "the handles of the item stay");
     }
 

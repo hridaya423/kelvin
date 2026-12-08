@@ -14,7 +14,7 @@ pub(super) fn with_stored_triangulations<T>(board: &Board, jobs: &[(usize, PcbLa
     let missed = cache.filter(|_| !all_cached(board, jobs)).and_then(|cache| install_stored(board, jobs, cache));
     let result = work();
     if let Some((cache, key)) = missed {
-        let map = board.zone_triangulations.0.read().expect("no thread panics while it holds the zone triangulations");
+        let map = board.zone_triangulations.entries.read().expect("no thread panics while it holds the zone triangulations");
         let fills: Vec<Option<Arc<ShapePolySet>>> = jobs.iter().map(|job| map.get(job).map(|entry| entry.1.clone()).filter(|poly| poly.is_triangulation_up_to_date())).collect();
         if fills.iter().any(Option::is_some) {
             ktri::store(cache, key, fills);
@@ -28,7 +28,7 @@ fn outlines(board: &Board, (zone, layer): (usize, PcbLayerId)) -> &[LineChain] {
 }
 
 fn all_cached(board: &Board, jobs: &[(usize, PcbLayerId)]) -> bool {
-    let map = board.zone_triangulations.0.read().expect("no thread panics while it holds the zone triangulations");
+    let map = board.zone_triangulations.entries.read().expect("no thread panics while it holds the zone triangulations");
     jobs.iter().all(|&job| map.get(&job).is_some_and(|(source, _, _)| same_outlines(source, outlines(board, job))))
 }
 
@@ -50,7 +50,7 @@ fn install_stored(board: &Board, jobs: &[(usize, PcbLayerId)], cache: Cache) -> 
             Some((outline_points(outlines(board, (zone, layer))), Arc::new(poly)))
         })
         .collect();
-    let mut map = board.zone_triangulations.0.write().expect("no thread panics while it holds the zone triangulations");
+    let mut map = board.zone_triangulations.entries.write().expect("no thread panics while it holds the zone triangulations");
     for (&job, entry) in jobs.iter().zip(built) {
         if let Some((source, poly)) = entry {
             if map.get(&job).is_none_or(|current| current.0 != source) {
@@ -62,7 +62,7 @@ fn install_stored(board: &Board, jobs: &[(usize, PcbLayerId)], cache: Cache) -> 
 }
 
 pub fn zone_triangulation_text(board: &Board) -> String {
-    let map = board.zone_triangulations.0.read().expect("no thread panics while it holds the zone triangulations");
+    let map = board.zone_triangulations.entries.read().expect("no thread panics while it holds the zone triangulations");
     let mut jobs: Vec<(usize, PcbLayerId)> = map.keys().copied().collect();
     jobs.sort_by_key(|&(zone, layer)| (zone, layer.0));
     jobs.iter()

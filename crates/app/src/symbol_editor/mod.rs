@@ -128,7 +128,7 @@ impl State {
         }
         self.symbol_editor.back = Some(self.ui.view);
         self.symbol_editor.focus = true;
-        self.selected.clear();
+        std::sync::Arc::make_mut(&mut self.selected).clear();
         self.set_view(View::Symbol);
         self.symbol_rows();
     }
@@ -396,7 +396,7 @@ impl State {
         editor.open = Some(lib_id);
         editor.reveal = reveal;
         (editor.unit, editor.body_style) = (unit.max(1), body_style.max(1));
-        self.selected.clear();
+        std::sync::Arc::make_mut(&mut self.selected).clear();
         self.symbol_rows();
         self.symbol_cursor_to_open();
         self.rebuild_symbol(true);
@@ -800,7 +800,7 @@ impl State {
         }
         if self.ui.view == View::Symbol {
             let known: HashSet<Kiid> = self.symbol_editor.parts.iter().map(|part| part.id).collect();
-            self.selected.retain(|id| known.contains(id));
+            std::sync::Arc::make_mut(&mut self.selected).retain(|id| known.contains(id));
         }
         self.emphasize();
     }

@@ -234,7 +234,7 @@ impl<'a> Clipper64<'a> {
             self.op[next_next_op as usize].prev = prev_op;
             self.op[prev_op as usize].next = next_next_op;
         } else {
-            let new_op2 = self.new_out_pt(ip, self.op[prev_op as usize].outrec);
+            let new_op2 = self.new_out_pt(ip, outrec);
             self.op[new_op2 as usize].prev = prev_op;
             self.op[new_op2 as usize].next = next_next_op;
             self.op[next_next_op as usize].prev = new_op2;

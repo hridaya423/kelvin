@@ -33,6 +33,11 @@ thread_local! {
 }
 
 #[cfg(any(test, feature = "kernel-oracle"))]
+pub(super) fn thresholds_are_lowered() -> bool {
+    LOWERED_ON_THIS_THREAD.with(std::cell::Cell::get)
+}
+
+#[cfg(any(test, feature = "kernel-oracle"))]
 pub fn take_stripe_builds_on_this_thread() -> u64 {
     BUILDS_ON_THIS_THREAD.with(|cell| cell.replace(0))
 }

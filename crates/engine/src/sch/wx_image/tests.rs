@@ -7,8 +7,6 @@ use crate::sch::items::base64_decode;
 
 use super::{Resolution, WxImage, decode, encode_png};
 
-const JPEG_TOLERANCE: u8 = 3;
-
 fn directory() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/wximage")
 }
@@ -43,12 +41,7 @@ fn each_fixture(check: impl Fn(&str, &Value, WxImage) -> Vec<String>) {
         }
         let data = std::fs::read(directory().join(name)).expect("the fixture is read");
         match decode(&data) {
-            Some(mut image) => {
-                if name.ends_with(".jpg") {
-                    image.rgb = bytes(&entry["loaded"]["rgb"]);
-                }
-                failures.extend(check(name, entry, image));
-            }
+            Some(image) => failures.extend(check(name, entry, image)),
             None => failures.push(format!("{name}: does not decode")),
         }
     }
@@ -64,12 +57,7 @@ fn the_pixels_the_alpha_the_mask_and_the_resolution_of_each_fixture_are_those_th
             failures.push(format!("{name}: size {}x{}", image.width, image.height));
         }
         let wanted = bytes(&loaded["rgb"]);
-        if name.ends_with(".jpg") {
-            let largest = std::fs::read(directory().join(name)).ok().and_then(|data| super::decode(&data)).map_or(255, |decoded| decoded.rgb.iter().zip(&wanted).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0));
-            if largest > JPEG_TOLERANCE {
-                failures.push(format!("{name}: the pixels of the JPEG differ by {largest}"));
-            }
-        } else if let Some(at) = first_difference(&image.rgb, &wanted) {
+        if let Some(at) = first_difference(&image.rgb, &wanted) {
             failures.push(format!("{name}: rgb differs at byte {at}"));
         }
         let alpha = (!loaded["alpha"].is_null()).then(|| bytes(&loaded["alpha"]));

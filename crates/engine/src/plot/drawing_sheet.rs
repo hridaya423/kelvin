@@ -8,7 +8,6 @@ use crate::project::drawing_sheet::{DrawingSheet, DsItemKind};
 use crate::settings::color4d::{Color4d, EdaColor};
 
 use super::plotter::{FillT, Plotter, TextSpec};
-use super::png;
 
 pub fn plot_drawing_sheet(plotter: &mut dyn Plotter, sheet: &DrawingSheet, items: &[DrawItem], color: &Color4d) {
     let mut plot_color = if plotter.color_mode() { color.clone() } else { Color4d::BLACK };
@@ -20,7 +19,7 @@ pub fn plot_drawing_sheet(plotter: &mut dyn Plotter, sheet: &DrawingSheet, items
     for item in items {
         let DrawItem::Bitmap(bitmap) = item else { continue };
         let DsItemKind::Bitmap(data) = &sheet.items[bitmap.peer.item].kind else { continue };
-        let Ok(image) = png::decode(&data.image) else { continue };
+        let Some(image) = crate::sch::wx_image::load_for_plot(&data.image) else { continue };
         plotter.set_color(&plot_color);
         plotter.set_current_line_width(default_pen_width, None);
         plotter.plot_image(&image, bitmap.position, bitmap.scaling_factor);

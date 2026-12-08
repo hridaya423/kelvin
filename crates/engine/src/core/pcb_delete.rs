@@ -8,7 +8,7 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::kiid::Kiid;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
-use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
+use crate::pcb::polyline::LineChain;
 use crate::pcb::zone::Zone;
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -116,7 +116,7 @@ fn remove_cutout(zone: &mut Zone, hole: usize) {
         .flatten()
         .map(|contour| {
             let points = contour.cpoints().to_vec();
-            let mut line = LineChain { shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], points, ..LineChain::default() };
+            let mut line = LineChain { shapes: crate::geom::point_shapes::PointShapes::plain(points.len()), points, ..LineChain::default() };
             line.set_closed(true);
             line
         })

@@ -172,7 +172,7 @@ fn convert_arc(chain: &mut LineChain, arc: isize) {
     if arc as usize >= chain.arcs.len() {
         return;
     }
-    for shape in &mut chain.shapes {
+    for shape in chain.shapes.arc_entries_mut() {
         for index in [&mut shape.0, &mut shape.1] {
             if *index == arc {
                 *index = SHAPE_IS_PT;
@@ -186,6 +186,9 @@ fn convert_arc(chain: &mut LineChain, arc: isize) {
         }
     }
     chain.arcs.remove(arc as usize);
+    if chain.arcs.is_empty() {
+        chain.shapes.compact();
+    }
 }
 
 const SEGMENT_START: usize = 0;

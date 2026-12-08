@@ -18,7 +18,7 @@ use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::net_settings::NetSettings;
 use crate::pcb::netclass::{NetClass, DEFAULT};
-use crate::pcb::polyline::{arc_to_segment_count, LineChain, SHAPE_IS_PT};
+use crate::pcb::polyline::{arc_to_segment_count, LineChain};
 use crate::pcb::shape::{FillType, LineStyle, Shape, ShapeType, Stroke, ARC_HIGH_DEF};
 use crate::pcb::text::{FieldId, Text};
 use crate::pcb::track::{BoardTrack, Track, Via, ViaType};
@@ -986,7 +986,7 @@ pub(super) fn new_hole(zone: &mut Zone) {
 pub(super) fn pcb_chain(chain: &ShapeLineChain) -> LineChain {
     LineChain {
         points: chain.cpoints().to_vec(),
-        shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); chain.cpoints().len()],
+        shapes: crate::geom::point_shapes::PointShapes::plain(chain.cpoints().len()),
         arcs: Vec::new(),
         closed: chain.is_closed(),
     }

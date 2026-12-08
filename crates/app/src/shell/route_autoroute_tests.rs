@@ -111,6 +111,25 @@ fn the_neck_ring_of_a_connection_goes_when_the_connection_is_completed_by_hand()
 }
 
 #[test]
+fn the_card_and_its_marks_go_when_the_run_is_undone_and_stay_when_a_later_edit_is_undone() {
+    let (mut s, at) = board_with_one_open_connection();
+    let neck = json!({ "at": [at.x, at.y], "layer": "F.Cu", "short_nm": 48_000, "blocker_net": "GND" });
+    let text = |index: u32| format!("(segment (start 10 {index}) (end 12 {index}) (width 0.25) (layer \"B.Cu\") (net \"\") (uuid \"eeeeeeee-0000-4000-8000-00000000060{index}\"))");
+    let add = |s: &mut State, index: u32| {
+        s.engine_apply(Call { command: "item.add".into(), args: json!({ "document": "pic_programmer.kicad_pcb", "text": text(index) }) }).unwrap();
+    };
+    add(&mut s, 1);
+    tools::autoroute_card_report(&mut s, 1, &[json!({ "net": "A", "at": [at.x, at.y], "reason": "no way", "neck": neck })]);
+    add(&mut s, 2);
+    s.history_apply(false).unwrap();
+    assert_eq!(tools::autoroute_necks(&s).len(), 1, "the copper of the run is still on the board");
+    s.history_apply(false).unwrap();
+    assert!(tools::autoroute_summary(&s).is_none() && tools::autoroute_necks(&s).is_empty(), "the run is undone");
+    s.history_apply(true).unwrap();
+    assert!(tools::autoroute_summary(&s).is_none());
+}
+
+#[test]
 fn a_real_run_that_fails_shows_the_failed_connection_in_the_card_and_a_run_without_failure_clears_it() {
     let (mut s, _) = board_with_one_open_connection();
     let pad = {

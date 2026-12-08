@@ -1143,7 +1143,7 @@ pub fn tune_scene(s: &mut State, state: &str) {
     meander::scene(s, state);
 }
 
-pub use autoroute_card::forget_completed as forget_completed_necks;
+pub use autoroute_card::follow_board as autoroute_follow_board;
 pub use autoroute_card::running as autoroute_running;
 
 #[cfg(test)]

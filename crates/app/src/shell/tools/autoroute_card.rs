@@ -40,6 +40,7 @@ pub struct AutorouteCard {
     failed: Vec<Failure>,
     items: Vec<Kiid>,
     moves: bool,
+    depth: usize,
 }
 
 fn point(value: &Value) -> Option<V2> {
@@ -60,10 +61,15 @@ pub fn report(s: &mut State, routed: u64, failed: &[Value]) {
         .iter()
         .filter_map(|entry| Some(Failure { net: entry["net"].as_str().unwrap_or_default().to_owned(), reason: entry["reason"].as_str().unwrap_or_default().to_owned(), at: point(&entry["at"])?, to: point(&entry["to"]), neck: neck(&entry["neck"]) }))
         .collect();
-    s.tools.autoroute_card = (!failed.is_empty()).then_some(AutorouteCard { routed, failed, items: Vec::new(), moves: false });
+    let depth = s.engine.as_ref().map_or(0, |engine| engine.undo_depth());
+    s.tools.autoroute_card = (!failed.is_empty()).then_some(AutorouteCard { routed, failed, items: Vec::new(), moves: false, depth });
 }
 
-pub fn forget_completed(s: &mut State) {
+pub fn follow_board(s: &mut State) {
+    let depth = s.engine.as_ref().map_or(0, |engine| engine.undo_depth());
+    if s.tools.autoroute_card.as_ref().is_some_and(|card| depth < card.depth) {
+        return close(s);
+    }
     let Some(card) = s.tools.autoroute_card.as_mut() else { return };
     let Some(design) = s.engine.as_ref().map(|engine| engine.design()) else { return };
     let Some((connectivity, board)) = design.connectivity().zip(design.board.as_ref().map(|(_, board)| &**board)) else { return };

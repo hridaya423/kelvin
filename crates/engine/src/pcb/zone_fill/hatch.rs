@@ -13,6 +13,7 @@ use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_line_chain::{Intersection, ShapeLineChain};
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
+use crate::kiid::Kiid;
 use crate::libeval::drc_rule::DrcConstraintType;
 use crate::properties::ItemRef;
 
@@ -20,7 +21,7 @@ use super::super::expr::item::ItemId;
 use super::super::layer::PcbLayerId;
 use super::super::padstack::PadShape;
 use super::super::units::{ki_round, mm_to_iu};
-use super::super::zone::ZoneFillMode;
+use super::super::zone::{Zone, ZoneFillMode};
 use super::copper::drop_sub_resolution_outlines;
 use super::{FillKey, Filler, Refilled, EXTRA_CLEARANCE};
 
@@ -34,6 +35,18 @@ fn add_hash(hash: &mut Mmh3Hash, poly: &ShapePolySet) {
         hash.add(word as u32 as i32);
         hash.add((word >> 32) as u32 as i32);
     }
+}
+
+fn hatch_line_width(zone: &Zone) -> i32 {
+    zone.hatch_thickness.max(zone.min_thickness + mm_to_iu(0.001))
+}
+
+pub fn has_no_hatch_pitch(zone: &Zone) -> bool {
+    !zone.is_rule_area && zone.fill_mode == ZoneFillMode::HatchPattern && i64::from(hatch_line_width(zone)) + i64::from(zone.hatch_gap) <= 0
+}
+
+pub fn refused_zone_warning(zone: Kiid) -> String {
+    format!("Zone {zone} was not filled: its hatch width plus its hatch gap is not positive. Its previous fill is kept.")
 }
 
 impl Filler<'_> {
@@ -98,7 +111,7 @@ impl Filler<'_> {
 
     pub(super) fn add_hatch_fill_type_on_zone(&self, zone: usize, layer: PcbLayerId, fill: &mut ShapePolySet, thermal_rings: &ShapePolySet) {
         let z = self.zones[zone].zone;
-        let thickness = z.hatch_thickness.max(z.min_thickness + mm_to_iu(0.001));
+        let thickness = hatch_line_width(z);
         let gridsize = thickness + z.hatch_gap;
         let mut max_error = self.max_error;
         let orientation = EdaAngle::degrees(z.hatch_orientation);

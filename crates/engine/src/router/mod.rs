@@ -1,6 +1,7 @@
 pub mod pns_algo_base;
 pub mod pns_arc;
 pub mod pns_component_dragger;
+pub mod pns_counters;
 pub mod pns_debug_decorator;
 pub mod pns_diff_pair;
 pub mod pns_diff_pair_placer;

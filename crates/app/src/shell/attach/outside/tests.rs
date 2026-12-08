@@ -152,6 +152,26 @@ fn an_attached_query_reads_no_file_it_is_given() {
 }
 
 #[test]
+fn an_attached_edit_reads_no_file_it_is_given() {
+    let (mut s, dir) = opened("edit-reads");
+    let secret = dir.with_file_name(format!("kelvin-attach-edit-secret-{}.csv", std::process::id()));
+    std::fs::write(&secret, "SECRET_VALUE,other\n1,2\n").unwrap();
+    std::fs::write(dir.join("pins.csv"), "OWN_COLUMN,other\n1,2\n").unwrap();
+    let import = |path: String| json!({ "calls": [{ "command": "lib_pin.import_table", "args": { "library": "4xxx", "symbol": "4001", "path": path } }] });
+    let up = format!("../{}", secret.file_name().unwrap().to_string_lossy());
+    for path in [secret.display().to_string(), secret.with_extension("missing").display().to_string(), up] {
+        let said = ask(&mut s, "edit", import(path));
+        assert!(said.contains("outside the project folder") && !said.contains("SECRET_VALUE") && !said.contains("os error"), "{said}");
+    }
+    let own = ask(&mut s, "edit", import("pins.csv".to_string()));
+    assert!(own.contains("OWN_COLUMN"), "a file of the project is still read: {own}");
+    let mut calls = vec![kelvin_engine::core::Call { command: "board.append_board".into(), args: json!({ "file": "other.kicad_pcb" }) }];
+    kelvin_plugins::admit(s.engine.as_ref().unwrap(), &mut calls).unwrap();
+    assert!(std::path::Path::new(calls[0].args["file"].as_str().unwrap()).is_absolute(), "this command reads relative names from the working directory: {}", calls[0].args["file"]);
+    std::fs::remove_file(secret).unwrap();
+}
+
+#[test]
 fn a_lone_staged_write_offers_no_undo_of_the_users_own_edit() {
     let (mut s, dir) = opened("undo");
     let board = |s: &State| s.engine.as_ref().unwrap().design().render(kelvin_engine::core::DocId::Board);
@@ -186,7 +206,7 @@ fn an_attached_edit_writes_a_staged_file_only_inside_the_project_and_shows_its_p
         json!({ "calls": [nudge, { "command": "footprint_library.create", "args": { "path": outside.join("made.pretty").display().to_string() } }] }),
     ] {
         let said = ask(&mut s, "edit", call);
-        assert!(said.contains("bad output path"), "{said}");
+        assert!(said.contains("names a file outside the project folder"), "{said}");
         assert!(s.agents.pending.is_none() && s.doc.agent.proposal.is_none());
     }
     assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);

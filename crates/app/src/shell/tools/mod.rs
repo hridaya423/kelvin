@@ -70,6 +70,8 @@ mod offset_tests;
 #[cfg(test)]
 mod paste_tests;
 #[cfg(test)]
+mod carry_tests;
+#[cfg(test)]
 mod symbol_text_tests;
 pub mod pad_tool;
 mod pair_fixture;
@@ -183,6 +185,7 @@ pub struct Tools {
     via_card: Option<&'static str>,
     via_nets: Option<via_net_card::ViaNets>,
     autoroute_card: Option<autoroute_card::AutorouteCard>,
+    autoroute_run: Option<route::AutorouteRun>,
     pub select: select::Select,
     router_mode: route::Mode,
     tuning: Option<Box<serde_json::Value>>,
@@ -461,6 +464,9 @@ fn on_cancel(s: &mut State) {
         Some(Active::PointEdit(_)) => point_edit::cancel(s),
         Some(Active::Probe) => probe::cancel(s),
         Some(_) => s.tools.active = None,
+        None if s.tools.autoroute_run.is_some() => {
+            route::stop_autoroute(s);
+        }
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
         None if in_group => s.leave_group(false),
@@ -479,6 +485,22 @@ fn esc_clears_net_highlight(s: &State) -> bool {
 
 pub fn any_active(s: &State) -> bool {
     s.tools.active.is_some()
+}
+
+pub fn revision(s: &State) -> Option<u64> {
+    s.engine.as_ref().map(|engine| engine.revision())
+}
+
+fn on_top(s: &State, held: Option<u64>) -> bool {
+    held.is_some() && held == revision(s)
+}
+
+pub fn turn(s: &mut State, command: &str, args: serde_json::Value) -> bool {
+    edit::turn(s, command, args)
+}
+
+pub fn delete_moving(s: &mut State) {
+    edit::delete(s);
 }
 
 pub fn moving(s: &State) -> bool {
@@ -1139,8 +1161,13 @@ pub fn tune_scene(s: &mut State, state: &str) {
     meander::scene(s, state);
 }
 
+pub use autoroute_card::follow_board as autoroute_follow_board;
+pub use autoroute_card::running as autoroute_running;
+
 #[cfg(test)]
-pub use autoroute_card::{reach as reach_failed_connection, report as autoroute_card_report, summary as autoroute_summary};
+pub use autoroute_card::{again as autoroute_again, moves as autoroute_moves, necks as autoroute_necks, reach as reach_failed_connection, report as autoroute_card_report, summary as autoroute_summary, toggle_moves as toggle_autoroute_moves};
+
+pub use route::{forget_autoroute, take_autoroute};
 
 #[cfg(test)]
 pub use route::autoroute_selected;
@@ -1555,6 +1582,7 @@ pub fn overlay(s: &State) -> Vec<El> {
     out.extend(super::ghost_diff::overlay(s));
     out.extend(bounding_boxes::overlay(s));
     out.extend(group_frame::overlay(s));
+    out.extend(autoroute_card::overlay(s));
     out.extend(hint::view(s));
     out
 }

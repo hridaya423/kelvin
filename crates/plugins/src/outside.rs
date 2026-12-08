@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use kelvin_engine::core::{COMMANDS, Call, Effect, Engine};
+use kelvin_engine::core::{COMMANDS, Call, Effect, Engine, FileArg};
 use serde_json::Value;
 
 use crate::error::Failure;
@@ -76,8 +76,36 @@ pub fn refused_in_preview(calls: &[Call]) -> Result<(), Failure> {
     }
 }
 
+const READ_FROM_THE_WORKING_DIRECTORY: [&str; 2] = ["board.append_board", "board.add_microwave_polygon"];
+
+fn own_files(engine: &Engine, calls: &mut [Call]) -> Result<(), Failure> {
+    for call in calls.iter_mut().filter(|call| effect(&call.command).is_none()) {
+        let Some(op) = policy::operation(&call.command) else { continue };
+        for def in op.args.iter().filter(|def| matches!(def.file, Some(FileArg::Path | FileArg::Reads))) {
+            let Some(value) = call.args.get_mut(def.name) else { continue };
+            let values = match value {
+                Value::Array(items) => items.iter_mut().collect(),
+                one => vec![one],
+            };
+            for value in values {
+                let Some(named) = value.as_str().filter(|named| !named.is_empty()) else { continue };
+                let named = named.strip_prefix("${KIPRJMOD}/").unwrap_or(named);
+                let inside = (!named.contains(['$', '%'])).then(|| in_project(engine, op.name, named).and_then(|relative| outputs::inside(engine, op.name, &relative)).ok()).flatten();
+                let Some(full) = inside else {
+                    return Err(Failure::new("not allowed for an attached agent", op.name, format!("`{}` names a file outside the project folder", def.name), "name a file inside the project folder"));
+                };
+                if READ_FROM_THE_WORKING_DIRECTORY.contains(&op.name) {
+                    *value = Value::String(full.display().to_string());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn admit(engine: &Engine, calls: &mut [Call]) -> Result<(), Failure> {
     own_worksheets(calls)?;
+    own_files(engine, calls)?;
     let Some((call, effect)) = calls.iter_mut().find_map(|call| effect(&call.command).map(|effect| (call.clone(), effect))) else { return Ok(()) };
     let op = call.command.as_str();
     if calls.len() > 1 {

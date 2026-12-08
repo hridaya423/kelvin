@@ -30,6 +30,7 @@ pub fn scene(s: &mut State, kind: &str) {
         "idle" => {}
         "selected" => scene_selected(s),
         "autoroute" => scene_autoroute(s),
+        "autoroute-running" => scene_autoroute_running(s),
         "pair" => scene_pair(s, &layer, mode),
         "drag" | "drag-free" => scene_drag(s, kind == "drag-free", mode),
         "drag-footprint" => scene_drag_footprint(s, &layer, mode),
@@ -60,13 +61,32 @@ fn scene_autoroute(s: &mut State) {
         let edge = design.connectivity()?.unconnected_edges().into_iter().next()?;
         design.pcb().nets.get(edge.net as usize).cloned()
     });
-    let failed = json!([{ "net": net.unwrap_or_default(), "at": at, "reason": "the track cannot reach the pad" }]);
+    let middle = |axis: usize| (at[axis].as_i64().unwrap_or(0) + other[axis].as_i64().unwrap_or(0)) / 2;
+    let net = net.unwrap_or_default();
+    let neck = json!({ "at": [middle(0), middle(1)], "layer": null, "via": true, "short_nm": 48_000, "proven": true, "blocker_net": "GND", "gap_nm": 351_000, "needed_nm": 399_000 });
+    let failed = json!([
+        { "net": net, "at": at, "reason": "no path: the widest way to the end is 48 um too narrow", "neck": neck },
+        { "net": net, "at": at, "reason": "the track cannot reach the pad" },
+    ]);
     s.last_output = json!({ "routed": 3, "failed": failed });
     super::super::autoroute_card::report(s, 3, failed.as_array().map_or(&[], Vec::as_slice));
+    super::super::autoroute_card::offer_again(s, vec![id], false);
     finish_by_hand(s);
     if other.is_array() {
         step(s, "route.move", json!({ "at": other }));
     }
+}
+
+fn scene_autoroute_running(s: &mut State) {
+    s.tools.active = None;
+    let (id, _) = unrouted_pad(s);
+    s.set_selection(std::collections::HashSet::from([id]));
+    let job = std::sync::Arc::new(kelvin_engine::core::job::Job::default());
+    job.begin(12);
+    for _ in 0..5 {
+        job.step();
+    }
+    s.tools.autoroute_run = Some(super::AutorouteRun::shown(job));
 }
 
 fn scene_selected(s: &mut State) {

@@ -9,6 +9,9 @@ mod barcode;
 mod bench;
 mod bench_ax;
 
+#[global_allocator]
+static ALLOCATOR: route_bench::Counting = route_bench::Counting;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Mutex;
@@ -87,6 +90,7 @@ mod hyperlynx;
 mod idf;
 mod step;
 mod render3d;
+mod route_bench;
 mod router;
 mod sim;
 mod specctra;
@@ -269,6 +273,7 @@ fn run() -> ExitCode {
         ["render3d-compare-quality", rest @ ..] if rest.len() <= 1 => render3d::compare(render3d::Gate::Quality, rest.first().copied()),
         ["render3d-bench", rest @ ..] if rest.len() <= 1 => render3d::bench(rest.first().copied()),
         ["route-oracle", rest @ ..] if rest.len() <= 2 => router::route_oracle(rest),
+        ["route-bench", rest @ ..] => route_bench::run(rest),
         ["import-cadstar", rest @ ..] => import_cadstar_sch::run(rest),
         ["import-pads", rest @ ..] => import_pads_sch::run(rest),
         ["import-project-sch", rest @ ..] => import_project_sch::run(rest),
@@ -360,9 +365,16 @@ fn roundtrip(filter: Option<&str>) -> ExitCode {
             continue;
         };
         let source = if env::var_os("KELVIN_CORPUS_ROOT").is_some() { source.replace("\r\n", "\n") } else { source };
-        if let Err(error) = sexpr::parse(&source) {
-            failed.push((path, error.to_string()));
-            continue;
+        match sexpr::parse(&source) {
+            Ok(_) => {}
+            Err(sexpr::ParseError { kind: sexpr::ParseErrorKind::TrailingContent, .. }) if path.extension().is_some_and(|e| e == "kicad_pcb" || e == "kicad_mod") => {
+                legacy += 1;
+                continue;
+            }
+            Err(error) => {
+                failed.push((path, error.to_string()));
+                continue;
+            }
         }
         let modes = [FormatMode::Normal, FormatMode::CompactTextProperties];
         if modes.iter().any(|mode| sexpr::prettify(&source, *mode) == source) {

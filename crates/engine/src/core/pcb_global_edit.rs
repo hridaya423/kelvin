@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::libeval::units::wild_compare_string;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::footprint_editor::holder_board;
+use crate::pcb::group::chosen_or_in_chosen;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_bbox::footprint_bbox;
 use crate::pcb::layer::PcbLayerId;
@@ -156,22 +157,8 @@ fn collect(board: &crate::pcb::board::Board, args: &Args) -> Vec<Visit> {
 }
 
 fn selected(board: &crate::pcb::board::Board, chosen: &HashSet<Kiid>, visit: &Visit) -> bool {
-    if chosen.contains(&visit.id) {
-        return true;
-    }
-    let candidate = visit.footprint.unwrap_or(visit.id);
-    if chosen.contains(&candidate) {
-        return true;
-    }
-    let groups: Vec<&crate::pcb::group::Group> = board.groups.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.groups.iter())).collect();
-    let mut member = candidate;
-    while let Some(group) = groups.iter().find(|group| group.members.contains(&member)) {
-        if chosen.contains(&group.uuid) {
-            return true;
-        }
-        member = group.uuid;
-    }
-    false
+    let groups = board.groups.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.groups.iter()));
+    chosen.contains(&visit.id) || chosen_or_in_chosen(groups, chosen, visit.footprint.unwrap_or(visit.id))
 }
 
 fn footprint_of<'a>(board: &'a crate::pcb::board::Board, visit: &Visit) -> Option<&'a Footprint> {

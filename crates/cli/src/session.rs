@@ -2,7 +2,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 
-use kelvin_ax::attach::{MAX_LINE_BYTES, TOKEN_VAR, token_file};
+use kelvin_ax::attach::{DEFAULT_PORT, MAX_LINE_BYTES, TOKEN_VAR, token_file, tool_name};
 use kelvin_ax::ax::{self, SCRIPTED, Syntax, TOOLS, Views};
 use kelvin_ax::codemode;
 use kelvin_engine::ax::Doc;
@@ -30,6 +30,13 @@ pub const EXTENSIONS: &[Extension] = &[Extension { tools: plugin_tools::tools }]
 impl Session {
     pub(crate) fn new(engine: Option<Engine>) -> Session {
         Session { engine, views: Views::default(), docs: kelvin_ax::codemode::docs(), plugins: Default::default(), opened: None }
+    }
+
+    fn adopt(&mut self, engine: Engine, path: Option<PathBuf>) {
+        self.engine = Some(engine);
+        self.opened = path;
+        self.views = Views::default();
+        self.plugins = Default::default();
     }
 }
 
@@ -79,9 +86,7 @@ pub(crate) fn agent_call(session: &mut Session, tool: &str, args: Value) -> Resu
 pub(crate) fn agent_open(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
     let path = args["path"].as_str().map(PathBuf::from);
     let (engine, reply) = ax::open(args, Syntax::Mcp)?;
-    session.engine = Some(engine);
-    session.opened = path;
-    session.views = Views::default();
+    session.adopt(engine, path);
     Ok(output_of(reply))
 }
 
@@ -89,7 +94,6 @@ fn output_of(reply: ax::Reply) -> ToolOutput {
     ToolOutput { text: reply.text, png_base64: reply.images.iter().map(|png| ax::base64(png)).collect() }
 }
 
-const ATTACH_PORT: u16 = 47913;
 fn attached_note(tool: &str) -> &'static str {
     match tool {
         "edit" => " Attached: a design change is a proposal, and the call returns when the user accepts or rejects it. A lone export or part import that changes nothing in the design runs without review.",
@@ -119,11 +123,11 @@ impl mcp::Recover for Session {
 
 pub fn attach(port: Option<&str>) -> i32 {
     let port = match port.map(str::to_string).or_else(|| std::env::var("KELVIN_ATTACH_PORT").ok()) {
-        None => ATTACH_PORT,
+        None => DEFAULT_PORT,
         Some(word) => match word.parse::<u16>() {
             Ok(port) => port,
             Err(_) => {
-                eprintln!("{word} is not a port number; pass a port from 1 to 65535 or leave it out for {ATTACH_PORT}");
+                eprintln!("{word} is not a port number; pass a port from 1 to 65535 or leave it out for {DEFAULT_PORT}");
                 return 2;
             }
         },
@@ -219,10 +223,6 @@ pub(crate) fn forward(remote: &mut Remote, tool: &str, args: Value) -> Result<To
     }
 }
 
-fn tool_name(name: &str) -> String {
-    name.replace('.', "_")
-}
-
 pub fn tools() -> Vec<Tool<Session>> {
     let no_args = || args::schema(&[]);
     let calls_schema = json!({
@@ -307,7 +307,7 @@ fn open(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, Strin
     let path = args["path"].as_str().ok_or("argument `path`: expected a string")?;
     let engine = Engine::open(Path::new(path)).map_err(|error| error.to_string())?;
     let summary = engine.query("summary", &json!({})).map_err(|error| error.to_string())?;
-    session.engine = Some(engine);
+    session.adopt(engine, Some(PathBuf::from(path)));
     output(summary)
 }
 
@@ -405,6 +405,20 @@ mod tests {
         let listed: Vec<Value> = tools.iter().map(|tool| json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema })).collect();
         let bytes = serde_json::to_vec(&json!({ "tools": listed })).unwrap().len();
         assert!(bytes <= 6_500, "attached tools/list is {bytes} B");
+    }
+
+    #[test]
+    fn the_full_surface_open_forgets_what_the_session_held_of_the_last_design() {
+        let dir = std::env::temp_dir().join(format!("kelvin-cli-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let board = dir.join("t.kicad_pcb");
+        std::fs::write(&board, "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)))").unwrap();
+        let mut session = super::Session::new(None);
+        session.opened = Some(dir.join("earlier.kicad_pcb"));
+        let open = super::tools().into_iter().find(|tool| tool.name == "open").unwrap();
+        (open.call)(&mut session, "open", json!({ "path": board })).unwrap();
+        assert_eq!(session.opened, Some(board));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

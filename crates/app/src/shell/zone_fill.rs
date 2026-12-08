@@ -5,15 +5,15 @@ use std::time::Instant;
 use kelvin_engine::background_jobs::BackgroundJob;
 use kelvin_engine::core::{Call, Stamp};
 use kelvin_engine::pcb::board::Board;
-use kelvin_engine::pcb::zone_fill::REFILL_PHASES;
+use kelvin_engine::pcb::zone_fill::{REFILL_PHASES, has_no_hatch_pitch};
 use kelvin_engine::progress_reporter::ProgressReporter;
 use serde_json::json;
 
 use super::State;
 
 pub(in crate::shell) struct Run {
-    job: Arc<BackgroundJob>,
-    progress: Arc<ProgressReporter>,
+    pub(super) job: Arc<BackgroundJob>,
+    pub(super) progress: Arc<ProgressReporter>,
     result: Receiver<Option<Board>>,
     of: Stamp,
     started: Instant,
@@ -30,8 +30,12 @@ impl State {
         let Some(Ok(input)) = self.engine.as_ref().map(|engine| engine.zone_fill_input()) else { return };
         let job = self.background_jobs.create("Fill all zones");
         let progress = Arc::new(ProgressReporter::mirrored_to(REFILL_PHASES, job.clone()));
-        let cancel = progress.clone();
-        job.set_cancel(Arc::new(move || cancel.cancel()));
+        let cancel = Arc::downgrade(&progress);
+        job.set_cancel(Arc::new(move || {
+            if let Some(progress) = cancel.upgrade() {
+                progress.cancel();
+            }
+        }));
         job.report("Starting");
         let of = input.stamp().clone();
         let (send, result) = channel();
@@ -53,6 +57,7 @@ impl State {
     }
 
     pub(in crate::shell) fn forget_work_beside_the_frame(&mut self) {
+        super::tools::forget_autoroute(self);
         if let Some(run) = self.checks.fill.take() {
             run.progress.cancel();
             self.background_jobs.remove(&run.job);
@@ -98,8 +103,12 @@ impl State {
     pub(in crate::shell) fn keep_filled_zones(&mut self, filled: Board, of: &Stamp, seconds: f64) {
         let handed = self.engine.as_mut().is_some_and(|engine| engine.hand_over_filled_board(filled, of));
         if handed {
+            let refused = self.engine.as_ref().map_or(0, |engine| engine.design().pcb().zones.iter().filter(|zone| has_no_hatch_pitch(zone)).count());
             self.defer_refresh = true;
             self.engine_call(Call { command: "zone.merge_filled".into(), args: json!({}) });
+            if refused > 0 {
+                self.toast("Hatched zone not filled", format!("{refused} zone(s) have a hatch width plus hatch gap of zero or less. They keep their previous fill."), false);
+            }
         } else {
             self.toast("Fill all zones", format!("The board changed during the {seconds:.1} s of the fill, so the new fills were not kept. Fill again."), false);
         }

@@ -42,7 +42,7 @@ use super::super::netlist_reader::{read_netlist, Netlist};
 use super::super::text_vars;
 use super::super::write_board;
 use super::super::zone::TeardropType;
-use super::super::zone_fill::{fill_board_zones, FillReport, MAX_REFILL_ITERATIONS};
+use super::super::zone_fill::{fill_board_zones, refused_zone_warning, FillReport, MAX_REFILL_ITERATIONS};
 use super::engine::DrcEngine;
 use super::phase::phase;
 use super::library_parity::FootprintLibraries;
@@ -417,8 +417,12 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
     }
 
     if job.refill_zones {
-        if !drc.refill_zones().refill_converged {
+        let report = drc.refill_zones();
+        if !report.refill_converged {
             reporter.report(refill_warning(MAX_REFILL_ITERATIONS), Severity::Warning);
+        }
+        for zone in report.refused {
+            reporter.report(refused_zone_warning(zone), Severity::Warning);
         }
         drc.rebuild_connectivity();
     } else {

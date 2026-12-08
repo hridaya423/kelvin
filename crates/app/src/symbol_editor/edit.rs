@@ -1,3 +1,4 @@
+use kelvin_engine::core::Call;
 use kelvin_engine::kiid::Kiid;
 use serde_json::{Value, json};
 
@@ -31,17 +32,30 @@ impl State {
         }
     }
 
-    pub fn symbol_edit_parts(&mut self, command: &str, ids: &[Kiid], mut extra: Value) -> bool {
+    pub fn symbol_parts_call(&self, command: &str, ids: &[Kiid], extra: Value) -> Option<Call> {
+        let (library, symbol) = self.symbol_editor.open.as_deref()?.split_once(':')?;
+        let mut args = self.symbol_parts_args(ids, extra)?;
+        args["library"] = json!(library);
+        args["symbol"] = json!(symbol);
+        Some(Call { command: command.to_owned(), args })
+    }
+
+    fn symbol_parts_args(&self, ids: &[Kiid], mut extra: Value) -> Option<Value> {
         let parts = &self.symbol_editor.parts;
         let picked = || ids.iter().filter_map(|id| parts.iter().find(|p| p.id == *id));
         let items: Vec<String> = picked().filter(|p| p.field.is_none()).map(|p| p.id.to_string()).collect();
         let fields: Vec<&str> = picked().filter_map(|p| p.field.as_deref()).collect();
         if items.is_empty() && fields.is_empty() {
-            return false;
+            return None;
         }
         extra["ids"] = json!(items);
         extra["fields"] = json!(fields);
-        self.symbol_call(command, extra)
+        Some(extra)
+    }
+
+    pub fn symbol_edit_parts(&mut self, command: &str, ids: &[Kiid], extra: Value) -> bool {
+        let Some(args) = self.symbol_parts_args(ids, extra) else { return false };
+        self.symbol_call(command, args)
     }
 
     pub fn symbol_edit_selection(&mut self, command: &str, extra: Value) -> bool {

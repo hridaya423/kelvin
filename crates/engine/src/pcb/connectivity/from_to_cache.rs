@@ -31,6 +31,7 @@ pub struct FtPath {
 pub struct FromToCache {
     endpoints: Arc<Vec<FtEndpoint>>,
     paths: Vec<FtPath>,
+    nets_taken_as_routed: bool,
 }
 
 #[derive(PartialEq)]
@@ -44,6 +45,18 @@ fn pad_name(board: &Board, pad: ItemRef) -> String {
     let ItemRef::Pad { footprint, pad } = pad else { panic!("a from-to endpoint is a pad") };
     let footprint = &board.footprints[footprint as usize];
     format!("{}-{}", footprint.reference(), footprint.pads[pad as usize].number)
+}
+
+fn pads_of_net(board: &Board, net: i32) -> Vec<ItemRef> {
+    if net <= 0 {
+        return Vec::new();
+    }
+    board
+        .footprints
+        .iter()
+        .enumerate()
+        .flat_map(|(f, footprint)| footprint.pads.iter().enumerate().filter(move |(_, pad)| pad.net == net).map(move |(p, _)| ItemRef::Pad { footprint: f as u32, pad: p as u32 }))
+        .collect()
 }
 
 fn unique_path_between_nodes(list: &CnList, u: ItemId, v: ItemId) -> (PathStatus, Vec<ItemId>) {
@@ -71,7 +84,7 @@ fn unique_path_between_nodes(list: &CnList, u: ItemId, v: ItemId) -> (PathStatus
     (if path_found { PathStatus::Ok } else { PathStatus::NoPath }, out_path)
 }
 
-fn paths_between(endpoints: &[FtEndpoint], board: &Board, connectivity: &ConnectivityData, from: &str, to: &str) -> Vec<FtPath> {
+fn paths_between(endpoints: &[FtEndpoint], nets_taken_as_routed: bool, board: &Board, connectivity: &ConnectivityData, from: &str, to: &str) -> Vec<FtPath> {
     let mut paths: Vec<FtPath> = endpoints
         .iter()
         .filter(|e| wild_compare_string(from, &e.name, false))
@@ -90,7 +103,8 @@ fn paths_between(endpoints: &[FtEndpoint], board: &Board, connectivity: &Connect
     for path in &mut paths {
         let mut count = 0;
         let from_name = pad_name(board, path.from);
-        for pitem in connectivity.connected_items_clean(board, path.from, false, true) {
+        let cluster = if nets_taken_as_routed { pads_of_net(board, path.net) } else { connectivity.connected_items_clean(board, path.from, false, true) };
+        for pitem in cluster {
             if pitem == path.from || !matches!(pitem, ItemRef::Pad { .. }) {
                 continue;
             }
@@ -114,6 +128,12 @@ fn paths_between(endpoints: &[FtEndpoint], board: &Board, connectivity: &Connect
     let mut found = Vec::new();
     for mut path in paths {
         let Some(to) = path.to else { continue };
+        if nets_taken_as_routed {
+            path.path_items.extend([path.from, to]);
+            path.path_items.extend((0..board.tracks.len() as u32).filter(|&index| board.tracks[index as usize].net() == path.net).map(ItemRef::Track));
+            found.push(path);
+            continue;
+        }
         let (cn_from, cn_to) = (algo.item_entry(path.from)[0], algo.item_entry(to)[0]);
         let (result, upath) = unique_path_between_nodes(&algo.list, cn_from, cn_to);
         path.is_unique = result == PathStatus::Ok;
@@ -153,16 +173,16 @@ impl FromToCache {
 
     pub fn is_on_from_to_path(shared: &Mutex<Option<FromToCache>>, board: &Board, connectivity: &ConnectivityData, item: ItemRef, from: &str, to: &str) -> bool {
         let lock = || shared.lock().expect("the lock is not poisoned");
-        let endpoints = {
+        let (endpoints, nets_taken_as_routed) = {
             let guard = lock();
             let Some(cache) = guard.as_ref() else { return false };
             if let Some(on) = cache.known(item, from, to) {
                 return on;
             }
-            Arc::clone(&cache.endpoints)
+            (Arc::clone(&cache.endpoints), cache.nets_taken_as_routed)
         };
         // Forced by rayon: the cluster search runs on the pool, and a worker that waits there may take another job that asks for a path, so no lock is held here.
-        let found = paths_between(&endpoints, board, connectivity, from, to);
+        let found = paths_between(&endpoints, nets_taken_as_routed, board, connectivity, from, to);
         let on = found.iter().any(|path| path.path_items.contains(&item));
         if let Some(cache) = lock().as_mut() {
             cache.keep(from, to, found);
@@ -173,6 +193,10 @@ impl FromToCache {
     pub fn rebuild(&mut self, board: &Board) {
         self.build_endpoint_list(board);
         self.paths.clear();
+    }
+
+    pub fn take_nets_as_routed(&mut self) {
+        self.nets_taken_as_routed = true;
     }
 
     pub fn query_from_to_path(&self, items: &BTreeSet<ItemRef>) -> Option<&FtPath> {

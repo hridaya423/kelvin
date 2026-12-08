@@ -2,6 +2,8 @@ import json
 import sys
 import traceback
 
+from . import _offline
+
 OPTIONS = ("--bundle", "--user", "--thirdparty")
 
 
@@ -94,6 +96,7 @@ def run_plugin(options, rest):
 
 
 def main(argv):
+    _offline.guard()
     options, rest = _parse(argv[1:])
     if not rest:
         print("usage: python -m pcbnew._runner list|run [--bundle DIR] [--user DIR] [--thirdparty DIR] INDEX [BOARD]", file=sys.stderr)

@@ -51,7 +51,10 @@ fn presets_json(s: &State, infos: &[LayerPairInfo]) -> Value {
 fn replace_presets(s: &mut State, infos: &[LayerPairInfo]) -> bool {
     let pairs = presets_json(s, infos);
     match route::session_step(s, "route.set_layer_pairs", json!({ "pairs": pairs }), TITLE) {
-        Ok(()) => true,
+        Ok(()) => {
+            s.doc.dirty = true;
+            true
+        }
         Err(error) => {
             s.toast_refusal(TITLE, "route.set_layer_pair", &error);
             false
@@ -320,5 +323,26 @@ mod tests {
         assert_eq!(stored(&s)[0].name, None, "an empty name clears the name");
         remove(&mut s, 0);
         assert!(stored(&s).is_empty() && s.tools.pair_names.is_empty());
+    }
+
+    #[test]
+    fn a_change_of_the_project_file_alone_is_unsaved_work_and_leaving_asks_first() {
+        let (directory, mut s) = crate::shell::plot_board_tests::board_copy("rv-fix4-project-only");
+        open(&mut s);
+        assert!(!s.unsaved_work() && !s.doc.dirty);
+        pick(&mut s, "F.Cu", "B.Cu", false);
+        add_current(&mut s);
+        let engine = s.engine.as_ref().unwrap();
+        assert!(engine.project_modified() && engine.modified().is_empty(), "only the project file changed");
+        assert!(s.unsaved_work(), "closing must ask");
+        assert!(s.doc.dirty, "the window shows the change");
+        assert!(crate::shell::model::Document::from_engine(engine, &[]).dirty, "and a rebuilt view keeps showing it");
+        let left = std::rc::Rc::new(std::cell::Cell::new(false));
+        let gone = left.clone();
+        s.before_leaving_the_project(move |_| gone.set(true));
+        assert!(!left.get(), "leaving waits for the answer");
+        assert!(s.save_now());
+        assert!(!s.unsaved_work() && !s.doc.dirty, "a save clears it");
+        let _ = std::fs::remove_dir_all(&directory);
     }
 }

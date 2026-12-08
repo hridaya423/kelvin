@@ -246,3 +246,13 @@ fn a_drawing_sheet_without_a_file_starts_empty_and_save_as_names_and_writes_it()
     assert_eq!(engine.design().drawing_sheet_doc().path, path);
     assert_eq!(DrawingSheet::parse(&std::fs::read_to_string(&path).unwrap()).unwrap().items.len(), empty, "the file holds the empty sheet");
 }
+
+#[test]
+fn a_move_or_a_delete_without_indexes_is_an_argument_error_and_does_not_panic() {
+    let mut engine = engine("no-indexes");
+    for (command, args) in [("ds_item.move", json!({ "dx": 1.0, "dy": 1.0 })), ("ds_item.delete", json!({}))] {
+        let error = error_of(&mut engine, command, args);
+        assert!(matches!(&error, CommandError::Argument { name, .. } if name == "indexes"), "{command}: {error:?}");
+        assert!(error.to_string().contains("required"), "{command}: {error}");
+    }
+}

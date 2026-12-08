@@ -10,6 +10,7 @@ pub struct Leaving {
     quit: Option<Rc<dyn Fn()>>,
     discarded: bool,
     after_exports: bool,
+    after_command: bool,
 }
 
 impl Leaving {
@@ -31,8 +32,12 @@ fn a_dialog_is_open(s: &State) -> bool {
     s.confirm.is_open() || (modal_open(s) && !a_window_of_its_own_in_kicad)
 }
 
+fn a_command_is_not_done(s: &State) -> bool {
+    super::holds(s) || super::holds_input(s)
+}
+
 pub fn holds(s: &State) -> bool {
-    !s.palette.exports.is_empty() || s.saving.is_some() || a_dialog_is_open(s) || s.unsaved_work() || s.waits_for_the_backup() || super::workspace::holds(s)
+    a_command_is_not_done(s) || !s.palette.exports.is_empty() || s.saving.is_some() || a_dialog_is_open(s) || s.unsaved_work() || s.waits_for_the_backup() || super::workspace::holds(s)
 }
 
 pub fn asked(s: &mut State, _: &mut Tx) {
@@ -45,7 +50,20 @@ pub fn after_the_exports(s: &mut State) {
     }
 }
 
+pub fn after_the_command(s: &mut State) -> bool {
+    if !s.leaving.after_command || a_command_is_not_done(s) {
+        return false;
+    }
+    s.leaving.after_command = false;
+    ask(s);
+    true
+}
+
 fn ask(s: &mut State) {
+    if a_command_is_not_done(s) {
+        s.leaving.after_command = true;
+        return;
+    }
     if a_dialog_is_open(s) {
         bell::ring();
         s.toast("Close the open dialog first, then quit", "Kelvin is still open.", false);
@@ -67,6 +85,11 @@ fn ask(s: &mut State) {
 }
 
 pub fn left(s: &mut State, _: &mut Tx) {
+    if s.away.is_some() {
+        s.waker = None;
+        s.take_engine_back();
+        s.finish_edit();
+    }
     super::palette::form_export::finish(s);
     s.finish_saving();
     let keep = s.unsaved_work() && !s.leaving.discarded;
@@ -88,7 +111,7 @@ fn library_unsaved(engine: &Engine) -> bool {
 
 impl State {
     pub(crate) fn unsaved_work(&self) -> bool {
-        self.engine.as_ref().is_some_and(|engine| plot::unsaved(engine) || library_unsaved(engine) || engine.drc_rules_modified()) || (self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited)
+        self.engine.as_ref().is_some_and(|engine| plot::unsaved(engine) || library_unsaved(engine) || engine.settings_modified()) || (self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited)
     }
 
     pub(crate) fn before_leaving_the_project(&mut self, then: impl FnOnce(&mut State) + 'static) {
@@ -122,7 +145,9 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
+    use crate::shell::engine_away::{Preview, Returned};
     use crate::shell::palette::form_export;
+    use crate::shell::plot_board_tests::board_copy;
 
     fn counted(s: &mut State) -> Rc<Cell<u32>> {
         let quits = Rc::new(Cell::new(0));
@@ -172,6 +197,61 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "whole");
         assert!(s.palette.exports.is_empty());
         let _ = std::fs::remove_file(file);
+    }
+
+    fn held_command(s: &mut State) -> std::sync::mpsc::Sender<()> {
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        s.send_away(Preview::None, None, move |_| {
+            let _ = wait.recv();
+            Returned::Scrubbed(None)
+        });
+        release
+    }
+
+    fn retitle(s: &mut State) {
+        let call = kelvin_engine::core::Call { command: "schematic.set_page_settings".into(), args: serde_json::json!({ "title": "not saved" }) };
+        s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+    }
+
+    #[test]
+    fn a_window_close_during_a_command_waits_for_the_engine_and_then_asks_about_unsaved_edits() {
+        for edited in [true, false] {
+            let (directory, mut s) = board_copy(if edited { "rv-close-edited" } else { "rv-close-clean" });
+            if edited {
+                retitle(&mut s);
+            }
+            let quits = counted(&mut s);
+            let release = held_command(&mut s);
+            assert!(holds(&s), "a running command holds the window, edited: {edited}");
+            asked(&mut s, &mut Tx::default());
+            assert!(!s.confirm.is_open() && quits.get() == 0, "nothing is decided while the engine is away");
+            release.send(()).unwrap();
+            let started = std::time::Instant::now();
+            let mut quiet = 0;
+            while quiet < 5 {
+                crate::shell::poll(&mut s, started.elapsed().as_secs_f64(), &mut Tx::default());
+                quiet = if s.away.is_none() { quiet + 1 } else { 0 };
+                assert!(started.elapsed().as_secs() < 30, "the command did not end");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert_eq!((s.confirm.is_open(), quits.get()), if edited { (true, 0) } else { (false, 1) }, "edited: {edited}");
+            let _ = std::fs::remove_dir_all(directory);
+        }
+    }
+
+    #[test]
+    fn a_window_that_closes_without_asking_takes_the_engine_back_from_a_running_command() {
+        let (directory, mut s) = board_copy("rv-close-forced");
+        retitle(&mut s);
+        let release = held_command(&mut s);
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let _ = release.send(());
+        });
+        left(&mut s, &mut Tx::default());
+        assert!(s.engine.is_some() && s.away.is_none() && s.unsaved_work(), "the edits are there for the auto-save copy");
+        ends.join().unwrap();
+        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[test]

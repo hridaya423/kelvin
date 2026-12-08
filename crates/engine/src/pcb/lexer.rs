@@ -117,7 +117,7 @@ pub fn from_chars(text: &str) -> Option<f64> {
     }
     let rest = &text[i..];
     for word in ["infinity", "inf", "nan"] {
-        if rest.len() >= word.len() && rest[..word.len()].eq_ignore_ascii_case(word) {
+        if rest.as_bytes().get(..word.len()).is_some_and(|head| head.eq_ignore_ascii_case(word.as_bytes())) {
             let value = if word == "nan" { f64::NAN } else { f64::INFINITY };
             return Some(if bytes[start] == b'-' { -value } else { value });
         }
@@ -524,5 +524,13 @@ mod tests {
         assert_eq!(from_chars("12mm"), Some(12.0));
         assert_eq!(from_chars("+1"), None);
         assert_eq!(from_chars(".5"), Some(0.5));
+    }
+
+    #[test]
+    fn a_number_read_from_non_ascii_text_fails_without_a_panic() {
+        for text in ["\u{e9}\u{e9}", "-\u{e9}\u{e9}", "\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}", "in\u{e9}"] {
+            assert_eq!(from_chars(text), None, "{text}");
+        }
+        assert_eq!(from_chars("-INFINITY"), Some(f64::NEG_INFINITY));
     }
 }

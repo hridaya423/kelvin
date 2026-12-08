@@ -7,7 +7,7 @@ use crate::pcb::drc::job::DrcBoard;
 use crate::pcb::drc::provider::RunOptions;
 use crate::pcb::drc::report::{effective_exclusions, resolve_exclusions, Violation};
 use crate::pcb::drc::run::run_tests;
-use crate::pcb::layer::{B_CU, F_CU};
+use crate::pcb::layer::{copper_stack, PcbLayerId, B_CU, F_CU};
 use crate::pcb::pad::{PadAttrib, PadProp};
 use crate::pcb::track::BoardTrack;
 use crate::pcb::board::Board;
@@ -95,6 +95,10 @@ fn track_checks(copper: Copper, outer: Option<i32>, inner: Option<i32>, limits: 
     vec![minimum("Track width, outer layers", outer, limits.0), minimum("Track width, inner layers", inner, limits.1)]
 }
 
+fn on_copper<'a>(board: &Board, holds: impl Fn(PcbLayerId) -> bool + 'a) -> impl Iterator<Item = PcbLayerId> + 'a {
+    copper_stack(board.copper_layer_count).into_iter().filter(move |layer| holds(*layer))
+}
+
 pub fn board_checks(house: House, board: &Board) -> Vec<Check> {
     let stacked = Copper::of(board);
     let copper = stacked.layers;
@@ -140,7 +144,7 @@ pub fn board_checks(house: House, board: &Board) -> Vec<Check> {
             BoardTrack::Track(_) => {}
             BoardTrack::Via(via) => {
                 let drill = via.padstack.drill.size.x;
-                let diameter = via.padstack.copper_layer(F_CU).shape.size.x;
+                let diameter = on_copper(board, |layer| via.is_on_layer(layer, board)).map(|layer| via.width(layer)).min().unwrap_or_else(|| via.width(F_CU));
                 lower(&mut via_drill, drill);
                 lower(&mut via_diameter, diameter);
                 lower(&mut via_ring, (diameter - drill) / 2);
@@ -157,8 +161,11 @@ pub fn board_checks(house: House, board: &Board) -> Vec<Check> {
             PadAttrib::Npth => lower(&mut npth_drill, narrow),
             _ => {
                 lower(&mut pad_drill, narrow);
-                let size = pad.padstack.copper_layer(F_CU).shape.size;
-                let ring = (size.x - drill.x).min(size.y - if drill.y > 0 { drill.y } else { drill.x }) / 2;
+                let ring_on = |layer| {
+                    let size = pad.padstack.copper_layer(layer).shape.size;
+                    (size.x - drill.x).min(size.y - if drill.y > 0 { drill.y } else { drill.x }) / 2
+                };
+                let ring = on_copper(board, |layer| pad.is_on_layer(layer)).map(ring_on).min().unwrap_or_else(|| ring_on(F_CU));
                 let slot = if pad.property == PadProp::Heatsink { &mut via_ring } else { &mut pad_ring };
                 lower(slot, ring);
             }
@@ -299,6 +306,8 @@ pub fn assembly_checks(house: House, assembly: &Assembly) -> Vec<Check> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geom::V2;
+    use crate::pcb::padstack::{PadstackMode, INNER_LAYERS};
 
     #[test]
     fn pcbway_rings_follow_its_published_rows() {
@@ -330,5 +339,42 @@ mod tests {
         assert_eq!(ring_check("Pad annular ring", Some(100_000), limits.pad_ring).level, Level::Fail);
         assert_eq!(ring_check("Pad annular ring", Some(200_000), limits.pad_ring).level, Level::Warn);
 
+    }
+
+    #[test]
+    fn rings_and_diameters_are_taken_over_every_copper_layer_of_a_padstack() {
+        let via = "(via (at 10 10) (size 0.7) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000001\"))";
+        let footprint = "(footprint \"T\" (layer \"F.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000100\") (at 0 0) (pad \"1\" thru_hole circle (at 20 20) (size 1.2 1.2) (drill 0.8) (layers \"*.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000101\")))";
+        let (_, mut board) = super::super::house_rules::tests::board("padstack-layers", None, &[via, footprint]);
+        let square = |size: i32| V2::new(size, size);
+        for item in board.tracks.iter_mut() {
+            if let BoardTrack::Via(via) = item {
+                via.padstack.mode = PadstackMode::FrontInnerBack;
+                via.padstack.set_size(square(700_000), F_CU);
+                via.padstack.set_size(square(360_000), INNER_LAYERS);
+                via.padstack.set_size(square(700_000), B_CU);
+            }
+        }
+        let found = |board: &Board, title: &str| {
+            let checks = board_checks(House::Jlcpcb, board);
+            checks.into_iter().find(|check| check.title == title).unwrap_or_else(|| panic!("no {title} row"))
+        };
+        assert_eq!(found(&board, "Via annular ring").level, Level::Pass, "a 2 layer board has no inner layer");
+        board.set_copper_layer_count(4);
+        let ring = found(&board, "Via annular ring");
+        assert_eq!((ring.level, ring.detail.contains("0.03 mm")), (Level::Fail, true), "{}", ring.detail);
+        let diameter = found(&board, "Via diameter");
+        assert!(diameter.detail.contains("0.36 mm"), "{}", diameter.detail);
+        for (mode, layer) in [(PadstackMode::FrontInnerBack, B_CU), (PadstackMode::Custom, PcbLayerId(6))] {
+            let mut board = board.clone();
+            let pad = &mut board.footprints[0].pads[0];
+            pad.padstack.mode = mode;
+            pad.padstack.set_size(square(1_200_000), F_CU);
+            pad.padstack.set_size(square(1_200_000), INNER_LAYERS);
+            pad.padstack.set_size(square(1_200_000), B_CU);
+            pad.padstack.set_size(square(850_000), layer);
+            let ring = found(&board, "Pad annular ring");
+            assert_eq!((ring.level, ring.detail.contains("0.025 mm")), (Level::Fail, true), "{mode:?}: {}", ring.detail);
+        }
     }
 }

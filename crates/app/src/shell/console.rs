@@ -79,6 +79,7 @@ fn start(python: PathBuf, socket: Option<String>, waker: Option<rune::Waker>) ->
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    kelvin_engine::offline::tell_child(&mut command);
     if let Some(socket) = socket {
         command.env("KICAD_API_SOCKET", socket);
     }

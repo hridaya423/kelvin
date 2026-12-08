@@ -30,7 +30,7 @@ mod action_tests;
 #[cfg(test)]
 mod worker_tests;
 
-pub use autoroute::{autoroute_selected, finish_by_hand, hand_over};
+pub use autoroute::{AutorouteRun, autoroute_selected, finish_by_hand, forget as forget_autoroute, hand_over, route_again, stop as stop_autoroute, take as take_autoroute};
 pub use loan::{give_back_now, keep_warm, run_pending_move, take_moved};
 use loan::{Waiting, cancel_lent, deferred, fix_lent, forget_ended, lent, send_move, start_lent, wait};
 pub use scenes::{pair_dimensions_scene, scene, settings_scene, unrouted_pad};
@@ -96,7 +96,6 @@ pub struct Route {
     queue: VecDeque<V2>,
     looping: bool,
     from_end: bool,
-    autoroute: Option<Box<autoroute::AutorouteRun>>,
     original_layer: Option<LayerId>,
     preview: Preview,
     pub(super) hud: route_hud::Hud,
@@ -233,11 +232,7 @@ fn advance(s: &mut State) {
         let Some(r) = route(s) else { return };
         let Some(next) = r.queue.pop_front() else {
             r.looping = false;
-            let run = r.autoroute.take();
             s.tools.active = None;
-            if let Some(run) = run {
-                autoroute::autoroute_continue(s, *run);
-            }
             return;
         };
         let (original, from_end) = (r.original_layer, r.from_end);
@@ -850,7 +845,6 @@ pub fn cancel(s: &mut State) {
     }
     if let Some(r) = route(s).filter(|r| r.looping) {
         r.queue.clear();
-        r.autoroute = None;
         r.looping = false;
         if r.routing {
             step(s, "route.cancel", json!({}));

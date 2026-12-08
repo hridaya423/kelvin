@@ -103,8 +103,8 @@ pub(super) fn size(args: &Args, name: &str) -> Result<Option<i32>, CommandError>
 
 pub(super) fn refusal(failure: RouteFailure) -> CommandError {
     let RouteFailure { reason, at, blocking } = failure;
-    let blocked = blocking.map_or(String::new(), |item| format!(", blocked by item {}", item.uuid));
-    CommandError::Refused(format!("{reason}: the route stops at [{}, {}]{blocked}", at.x, at.y))
+    let blocked = blocking.map_or(String::new(), |item| format!(", blocked by item {} (kelvin.item(that id) says what it is)", item.uuid));
+    CommandError::Refused(format!("{reason}: the route stops at {}, {} mm{blocked}; try the other copper layer, mode shove, or board.autoroute", f64::from(at.x) / 1e6, f64::from(at.y) / 1e6))
 }
 
 fn auto_track_width(project: Option<&Project>) -> bool {

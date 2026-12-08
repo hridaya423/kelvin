@@ -170,6 +170,8 @@ pub(super) struct HorzJoin {
     pub op2: u32,
 }
 
+const KINETIC_LIMIT: u64 = 1 << 31;
+
 pub struct Clipper64<'a> {
     pub(super) cliptype: ClipType,
     pub(super) fillrule: FillRule,
@@ -177,6 +179,7 @@ pub struct Clipper64<'a> {
     pub(super) bot_y: i64,
     pub(super) curr_y: i64,
     pub(super) non_monotone: bool,
+    pub(super) wide: bool,
     pub(super) next_gen: u32,
     pub(super) minima_list_sorted: bool,
     pub(super) using_polytree: bool,
@@ -201,7 +204,6 @@ pub struct Clipper64<'a> {
     pub(super) ae_free: Vec<u32>,
     pub(super) sel_order: Vec<SelEntry>,
     pub(super) sel_merged: Vec<SelEntry>,
-    pub(super) sel_order_y: Option<i64>,
     pub(super) top_edges: Vec<u32>,
     pub(super) op: Vec<OutPt>,
     pub(super) outrec_list: Vec<OutRec>,
@@ -282,6 +284,7 @@ impl<'a> Clipper64<'a> {
             bot_y: 0,
             curr_y: 0,
             non_monotone: false,
+            wide: false,
             next_gen: 1,
             minima_list_sorted: false,
             using_polytree: false,
@@ -306,7 +309,6 @@ impl<'a> Clipper64<'a> {
             ae_free: Vec::new(),
             sel_order: Vec::new(),
             sel_merged: Vec::new(),
-            sel_order_y: None,
             top_edges: Vec::new(),
             op: Vec::new(),
             outrec_list: Vec::new(),
@@ -414,6 +416,7 @@ impl<'a> Clipper64<'a> {
         self.current_locmin_iter = 0;
         self.minima_list_sorted = false;
         self.has_open_paths = false;
+        self.wide = false;
     }
 
     pub(super) fn reset(&mut self) {
@@ -518,6 +521,7 @@ impl<'a> Clipper64<'a> {
         if total_vertex_count == 0 {
             return;
         }
+        self.wide |= paths.iter().flatten().any(|p| p.x.unsigned_abs() > KINETIC_LIMIT || p.y.unsigned_abs() > KINETIC_LIMIT);
         let base = self.verts.len() as u32;
         self.verts.resize(
             self.verts.len() + total_vertex_count,

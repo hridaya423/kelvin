@@ -158,12 +158,11 @@ fn make_work(shown: &str, tag: &str) -> Option<(Work, State)> {
 }
 
 fn write_files(work: &Work, state: &State) {
-    let force = std::env::var_os("KELVIN_ATTACK_REWRITE").is_some_and(|value| value == "1");
     for (extension, content) in [("kicad_pro", &state.pro), ("kicad_dru", &state.dru)] {
         let path = work.pcb.with_extension(extension);
         match content {
             Some(text) => {
-                if force || fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+                if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
                     let _ = fs::write(&path, text);
                 }
             }

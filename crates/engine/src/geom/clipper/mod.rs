@@ -8,12 +8,14 @@ pub mod core;
 mod engine;
 mod heap4;
 mod horz_index;
+mod intersect;
 mod minkowski;
 mod msvc_sort;
 mod offset;
 mod polytree;
 mod rectclip;
 mod scanbeam;
+mod schedule;
 mod split_scan;
 mod stripe;
 #[cfg(test)]

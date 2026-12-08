@@ -1,6 +1,3 @@
-// Port of KiCad 10.0.8 thirdparty/clipper2/Clipper2Lib/src/clipper.engine.cpp (active edge list order, intersections and top of scanbeam events).
-// Clipper2 is copyright Angus Johnson 2010-2026 and is under the Boost Software License 1.0 (https://www.boost.org/LICENSE_1_0.txt).
-
 pub(super) struct MaxHeap4<T> {
     data: Vec<T>,
 }

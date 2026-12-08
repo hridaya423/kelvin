@@ -7,6 +7,10 @@ use super::core::{
 use super::msvc_sort;
 use super::engine::*;
 
+fn sort_intersect_nodes(nodes: &mut [IntersectNode]) {
+    msvc_sort::sort(nodes, |a, b| if a.pt.y == b.pt.y { a.pt.x < b.pt.x } else { a.pt.y > b.pt.y });
+}
+
 impl Clipper64<'_> {
     pub(super) fn execute_internal(&mut self, ct: ClipType, fillrule: FillRule, use_polytrees: bool) -> bool {
         self.cliptype = ct;
@@ -65,7 +69,14 @@ impl Clipper64<'_> {
     }
 
     pub(super) fn do_intersections(&mut self, top_y: i64) {
-        if self.build_intersect_list_kinetic(top_y) {
+        let found = if self.wide {
+            let found = self.build_intersect_list(top_y);
+            sort_intersect_nodes(&mut self.intersect_nodes);
+            found
+        } else {
+            self.build_intersect_list_kinetic(top_y)
+        };
+        if found {
             self.process_intersect_list_presorted();
             self.intersect_nodes.clear();
         }
@@ -261,9 +272,7 @@ impl Clipper64<'_> {
 
         self.cluster_stack = stack;
         if self.intersect_nodes.len() > 1 {
-            msvc_sort::sort(&mut self.intersect_nodes, |a, b| {
-                if a.pt.y == b.pt.y { a.pt.x < b.pt.x } else { a.pt.y > b.pt.y }
-            });
+            sort_intersect_nodes(&mut self.intersect_nodes);
             let has_dup_pt = self.intersect_nodes.windows(2).any(|w| w[0].pt == w[1].pt);
             if has_dup_pt {
                 if self.cluster_stack.len() == 1 {
@@ -310,16 +319,13 @@ impl Clipper64<'_> {
                     self.intersect_nodes.clear();
                     self.build_intersect_list(top_y);
                 }
-                msvc_sort::sort(&mut self.intersect_nodes, |a, b| {
-                    if a.pt.y == b.pt.y { a.pt.x < b.pt.x } else { a.pt.y > b.pt.y }
-                });
+                sort_intersect_nodes(&mut self.intersect_nodes);
             }
         }
         !self.intersect_nodes.is_empty()
     }
 
     pub(super) fn build_intersect_list(&mut self, top_y: i64) -> bool {
-        self.sel_order_y = None;
         match self.actives {
             Some(a) if self.ae[a as usize].next_in_ael.is_some() => {}
             _ => return false,

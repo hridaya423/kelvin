@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | rings after the sweep (`ProcessHorzJoins`) | `fix_outrec_pts` relabels every point of a ring on each join, and the containment test walks the whole ring | union-find ring tags, the smaller half of a split is relabelled, and the containment test reads a stripe index of the output edges | `horz_index.rs`, `build.rs` |
 | active edge list order | `curr_x` of every active edge is rewritten at each scanline and the list is sorted by a pass over all edges | the list is a block list with a rank per edge; the x of an edge is computed when it is needed | `ael.rs`, `ael_blocks.rs` |
-| intersections | every scanbeam builds its intersection nodes from a sort of the whole list | a pair of neighbours gets a wake up event at the scanline where its order can first invert, and a scanbeam only builds nodes from the pairs that woke | `scanbeam.rs`, `heap4.rs`, `ael.rs` |
+| intersections | every scanbeam builds its intersection nodes from a sort of the whole list | a pair of neighbours gets a wake up event at the scanline where its order can first invert, and a scanbeam only builds nodes from the pairs that woke | `scanbeam.rs`, `schedule.rs`, `heap4.rs` |
 
 The reference kernel is kept as a frozen copy in `geom/clipper_oracle`. It is compiled for the tests and with the feature `kernel-oracle`, never into the shipped engine, and there is no switch between the kernels at run time.
 
@@ -41,7 +41,9 @@ Why this is complete: inside one phase the list changes only through these steps
 
 So if the scan finds the list ordered at the start of the phase, it is ordered at each insertion of the phase until a skip sets the flag, and the flag then keeps the reference walk for the rest of the phase. The scan costs one pass over the active edges for each scanline that has a local minimum; the first design saved that pass by assuming that nothing between two phases breaks the order, which would need the same argument for the intersection, horizontal and maxima steps, and which the 25 differences already showed to be risky.
 
-The test of the guard is the triangles `(-5,6) (8,-2) (7,-6)`, `(5,-3) (-4,6) (-4,-7)`, `(-10,12) (-13,15) (3,-2)` against the reference over every clip type, fill rule and subject or clip assignment (`geom::clipper::tests`). With the guard disabled it fails; the 400 case fuzz of the unit test does not, so it must not be removed in favour of the fuzz.
+The test of the guard is the triangles `(-5,6) (8,-2) (7,-6)`, `(5,-3) (-4,6) (-4,-7)`, `(-10,12) (-13,15) (3,-2)` against the reference over every clip type, fill rule and subject or clip assignment (`geom::clipper::tests`). It fails when the flag of the skip over a joined edge is removed; the 400 case fuzz of the unit test does not, so it must not be removed in favour of the fuzz.
+
+No input is known on which the scan of step 1 finds a list out of order: it found none in the fuzz, the corpus or the second review's generators. Its test builds such a list by hand and requires the place that the reference walk gives. It fails when the scan is removed.
 
 ## The block list
 
@@ -49,11 +51,17 @@ Blocks hold 64 edges. In tests and with the feature `kernel-oracle`, the lowered
 
 ## Claims that the intersection scheduling relies on
 
+The claims hold while every input coordinate has a magnitude of at most 2^31, which covers every KiCad coordinate. A `Clipper64` that was given a larger one builds each scanbeam's nodes from a sort of the whole list, as the reference does, and schedules no events. Without that rule, intersections are missed above about 2^54 (a test holds such an input).
+
 `schedule_pair` skips a pair of neighbours only when the order of the pair cannot invert before the scanline where the pair would be visited anyway. It uses four facts, all checked against the oracle by the gates above and by nothing else:
 
 - a pair whose x intervals do not overlap (`max(a1.x) <= min(a2.x)`) never inverts;
 - a pair that starts at one point with `dx1 >= dx2` is ordered at every scanline after it, because the rounding of `top_x` is monotone;
-- if the exact difference `g` of the two lines is below `-eps` at both ends of the shared range, it stays below, with `eps = 1e-6 + 1e-11 * scale`, which bounds the rounding error of `dx * dy` in f64 by a factor of 10^5 or more;
+- if the exact difference `g` of the two lines is below `-eps` at both ends of the shared range, it stays below, with `eps = 1e-6 + 1e-11 * scale`: in the range above `abs(dx * dy) < 2^32`, so the rounding of one edge is at most 2.4e-7 and two edges at an end and two between total under 9.6e-7, below `eps`. The margin is thin and this argument does not reach past the range;
 - parallel edges, and identical edges, never change order.
 
 A wrong claim shows as a difference in the corpus run or in the fuzz; none has shown in 4,132,000 fuzz cases at each of the two modes or in `kernel-diff` over the 159 zone boards (353,211 boolean and 57,678 offset calls) with the memo off and on (2026-12-07).
+
+## Crossing heavy unions
+
+On a union of many large random triangles the kinetic list is slower than a sort of the whole list: 1,000 triangles take 1.69 s against 0.56 s before step C (second review, Mac). A scanbeam with equal intersection points in more than one cluster builds its nodes twice. No corpus fill is slowed in a way that shows. The corpus unions have about one crossing per vertex (jetson 251,032 vertices and 239,728 crossings, vme-wren 935,608 and 950,195); the densest have 37 per vertex at 987 vertices. Zone fills of jetson, vme-wren, `issue5093`, `issue14559` and `connect` on the PC, best of 5, boolean operations only, before step C against step C: 7.47 / 5.81 s, 7.87 / 6.28 s, 1.36 / 0.85 s, 0.58 / 0.61 s, 0.023 / 0.024 s. The worst single rows that got slower are an intersection of 137,985 vertices (41 to 59 ms) and unions of `issue14559` (8 to 13 ms).

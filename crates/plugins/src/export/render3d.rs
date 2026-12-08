@@ -48,12 +48,10 @@ fn wide() -> u32 {
     1600
 }
 
-fn flat(engine: &Engine, side: Side, width: u32, angled: bool) -> Result<Image, String> {
+fn picture(engine: &Engine, side: Side, width: u32, angled: bool) -> Result<Image, String> {
     let board = outputs::board_path(engine, OP).map_err(|failure| failure.to_string())?;
-    let outline = engine.ax().outline();
-    let aspect = outline.map_or(0.75, |outline| (outline.height() as f64 / (outline.width() as f64).max(1.0)).clamp(0.2, 3.0));
-    let height = ((f64::from(width) * aspect * 1.2).round() as u32).max(240);
-    let shot = if angled { Shot { size: (width, height), bottom: side == Side::Bottom, ..Shot::default() } } else { Shot { size: (width, height), tilt_degrees: 0.0, turn_degrees: 0.0, bottom: side == Side::Bottom, ..Shot::default() } };
+    let flat = Shot { width, height: None, tilt_degrees: 0.0, turn_degrees: 0.0, bottom: side == Side::Bottom };
+    let shot = if angled { Shot { tilt_degrees: Shot::default().tilt_degrees, turn_degrees: Shot::default().turn_degrees, ..flat } } else { flat };
     super::studio(engine, &board, shot)
 }
 
@@ -66,7 +64,7 @@ pub(crate) fn render3d(engine: &Engine, reach: &Reach, written: &mut Outputs, ar
         return Ok(json!({ "would_write": file }));
     }
     let width = args.width.clamp(200, 4000);
-    let image = flat(engine, args.side, width, args.angled).map_err(|cause| Failure::new("the 3D render failed", OP, cause, ""))?;
+    let image = picture(engine, args.side, width, args.angled).map_err(|cause| Failure::new("the 3D render failed", OP, cause, ""))?;
     let png = crate::picture::stack(&image, &[]).map_err(|cause| Failure::new("the 3D render failed", OP, cause, ""))?;
     outputs::write(OP, &target, &png)?;
     written.record(&target);

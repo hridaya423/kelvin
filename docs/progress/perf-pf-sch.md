@@ -215,6 +215,20 @@ So 10 to 16 % of the cycles. Netlist (`kicadxml`) and ERC (JSON) of 193 corpus r
 
 The target of 20 ms is not reached and is not in reach of this kind of change.
 
+## Review fixes (critic c-sch on `1823a2306`, `f68d108de`)
+
+Review: `~/kelvin-build/critic/pf-sch.md`. Each fix has a test in `sheets/visited_tests.rs`.
+
+| Finding | Fix |
+| --- | --- |
+| Operating-point voltages drawn on short wires when zoomed out | `SCH_LINE::ViewGetLOD` ported: a wire with a height shows only if 5 mm / height < view scale, a horizontal one if 15 mm / width < view scale, a zero length one never, all others when printing. View scale = 1 / (units per pixel x 91 dpi x 1e-7 / 0.0254). KiCad also multiplies by `appearance.zoom_correction_factor` (default 1); no Kelvin canvas applies it, this one neither |
+| A sheet left during a camera flight came back mid-flight | the stored view is the destination of the flight |
+| A display scale change did not repaint a zoom-dependent sheet | the repaint check compares the scale too |
+| Open sheet removed (undo): the root took its view | the root gets its own stored view, or is fitted |
+| A zoom repaint dropped every kept sheet scene | a zoom repaint no longer forgets them; every other rebuild still does |
+
+Snapshot, operating points on pic_programmer root, before above and after below: `~/kelvin-build/tmp-pf-sch/snaps/pair-op-lod.png`.
+
 ## Where the time is now, and what remains
 
 `sch erc` on vme-wren, Mac, quiet: about 340 ms against 351 to 440 ms for the start commit on the same machine; on the PC the stage sum fell from 1,321 to 811 ms (head3). Stages: parse about 47 ms (all files in parallel), load fix-ups 20, graph about 112, ERC checks about 110, report.
@@ -280,6 +294,8 @@ Later heads. `86f6982f9` (merge of `v02`, wave 2 sheet cache) and `418b45c2c` (p
 | comments | 0 forbidden | 0 forbidden |
 | `kelvin-engine` `sim:: sch::` tests | | 263 passed, 0 failed |
 | app suite | 1,932 passed, 0 failed, 40 ignored | at `71498a2a2`: 1,933 passed, 1 failed (`a_save_that_finds_the_backup_still_running_says_so_and_saves_when_it_is_ready`, a timing test; it passed alone) |
+
+`f68d108de` (review fixes), 2026-12-08: app suite 1,935 passed, 4 failed, 40 ignored (PC); the four (two `attach` tests with a Windows file lock at cleanup, two backup timeouts) passed run alone, 4 of 4. plot-compare svg 433 equal; comments 0 forbidden; Mac sheet renders against `1823a2306`, 101 sheets by path, 0 differ, 0 failed, 101 distinct images. The plot gate ran with the `xtask` binary of `418b45c2c`: no source of `engine` or `xtask` changed since. Netlist, ERC, sch-roundtrip and CLI job gates not re-run for the same reason.
 
 Reference tree clean after both. Mac sheet renders, 101 of 101 equal, at `86f6982f9` and again with the hairline page border of `71498a2a2`.
 

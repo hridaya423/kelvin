@@ -588,6 +588,8 @@ pub struct State {
     Handed pub(crate) leaving: leaving::Leaving,
     Window pub(crate) updates: crate::update_notice::Updates,
     Window pub navlib: crate::navlib::Navlib,
+    Window adapter: u64,
+    Window presses_seen: u64,
     Window pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
     Tab pub background_list: bool,
     Tab pending: Option<PathBuf>,
@@ -876,6 +878,8 @@ impl State {
             library_load: None,
             parts_job: None,
             waker: None,
+            adapter: 0,
+            presses_seen: 0,
             updates: Default::default(),
             navlib: crate::navlib::Navlib::default(),
             pending: None,
@@ -1246,7 +1250,7 @@ impl State {
         };
         match received {
             Ok(Ok(opened)) => {
-                let (capture, shown) = (picture.capture(), picture.shown.take());
+                let (capture, shown) = (picture.capture(self.adapter), picture.shown.take());
                 self.install(opened);
                 self.canvases[BOARD].capture = capture;
                 self.canvases[BOARD].drawn_whole = false;
@@ -2749,9 +2753,25 @@ pub fn grid_slot(view: View) -> usize {
     }
 }
 
+pub fn after_frame(rt: &mut rune::Runtime<State>, adapter: u64) {
+    let presses = rt.pressed_and_typed();
+    let adapter_before = std::mem::replace(&mut rt.state.adapter, adapter);
+    let covered = rt.state.cover_picture.is_some();
+    frame_drawn(&mut rt.state, presses);
+    if adapter_before != adapter || (covered && rt.state.cover_picture.is_none()) {
+        rt.invalidate();
+    }
+}
+
 pub fn frame_drawn(s: &mut State, presses: u64) {
-    if !matches!(s.opening, Opening::Ready) {
-        return;
+    let presses_before = std::mem::replace(&mut s.presses_seen, presses);
+    match &mut s.opening {
+        Opening::Ready => {}
+        Opening::Loading { picture, .. } => {
+            picture.presses.get_or_insert(presses);
+            return;
+        }
+        _ => return,
     }
     if let Some(pcb) = s.pcb.as_mut() {
         pcb.start_pick_fill();
@@ -2760,11 +2780,11 @@ pub fn frame_drawn(s: &mut State, presses: u64) {
         s.cover_picture = None;
     }
     let untouched = s.ui.view == View::Board && s.selected.is_empty() && s.engine.as_ref().is_some_and(|engine| engine.modified().is_empty());
-    let connected = s.connecting.is_none();
+    let applied = s.connecting.is_none() && s.rebuilding.is_none() && s.board_waiting.is_none();
     match &mut s.canvases[BOARD].capture {
-        Some(capture) if untouched && capture.presses.is_none_or(|first| first == presses) => {
+        Some(capture) if untouched && capture.presses.unwrap_or(presses_before) == presses => {
             capture.presses = Some(presses);
-            capture.settled = connected;
+            capture.settled = applied;
         }
         capture => *capture = None,
     }
@@ -3208,13 +3228,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return compare;
     }
     let window_h = cx.layout_size("shell").map_or(900.0, |[_, h]| h);
+    let stage_area = cx.layout_size("shell").map(|[w, h]| ([w, h - space::STATUS_H], cx.env().scale));
     let e = space::EDGE;
     let lead = e.max(cx.titlebar_inset() + 8.0);
     let below_top = e + space::CONTROL + 8.0;
     let bottom = space::STATUS_H + e;
     let simulator_over = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded);
     let right_top = if board_strip::crowds_right_column(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w)) || workspace::split::beside_focused(s) > 0.0 { board_strip::BOTTOM + 8.0 } else { below_top };
-    let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).children((!s.manager.shown).then(|| stage::view(s)));
+    let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).children((!s.manager.shown).then(|| stage::view(s, stage_area)));
     let welcome = crate::project_manager::welcome_shown(s);
     let manager = (s.manager.shown && !welcome).then(|| crate::project_manager::view(s, cx.layout_size("shell").unwrap_or([1440.0, 900.0])));
     if welcome {

@@ -6,14 +6,22 @@ fn pictures(cache: &Path) -> Vec<PathBuf> {
     groups.flatten().flat_map(|group| std::fs::read_dir(group.path()).into_iter().flatten().flatten().map(|entry| entry.path())).filter(|path| path.extension().is_some_and(|extension| extension == "kpic")).collect()
 }
 
-fn open(root: &Path, project: &Path, frames: &str) -> (String, Vec<PathBuf>) {
+fn stored(cache: &Path) -> ([u32; 2], Vec<u8>) {
+    let pictures = pictures(cache);
+    assert_eq!(pictures.len(), 1, "one picture is kept: {pictures:?}");
+    let bytes = std::fs::read(&pictures[0]).expect("the picture is read");
+    let side = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes"));
+    ([side(56), side(60)], bytes)
+}
+
+fn open(root: &Path, project: &Path, frames: &str, size: &str) -> (String, Vec<PathBuf>) {
     let out = root.join(frames);
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(&out).expect("the frame folder is made");
     let own = root.join("own");
     std::fs::create_dir_all(&own).expect("the settings folder is made");
     let mut command = Command::new(env!("CARGO_BIN_EXE_kelvin-app"));
-    command.arg(project).args(["--size", "1440x900", "--scale", "1", "--realtime", "--fps", "30", "--frames", "150", "--every", "5", "--out"]).arg(&out);
+    command.arg(project.file_name().expect("a file name")).current_dir(project.parent().expect("a folder")).args(["--size", size, "--scale", "1", "--realtime", "--fps", "30", "--frames", "150", "--every", "5", "--out"]).arg(&out);
     for name in ["APPDATA", "LOCALAPPDATA", "HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "KICAD_CONFIG_HOME", "KICAD_CACHE_HOME", "TMP", "TEMP", "TMPDIR"] {
         command.env(name, &own);
     }
@@ -44,23 +52,27 @@ fn an_open_keeps_the_boards_picture_and_the_next_open_of_the_same_board_shows_it
     let project = copy.join("pic_programmer.kicad_pro");
     let cache = root.join("cache");
 
-    let (log, _) = open(&root, &project, "first");
+    let (log, _) = open(&root, &project, "first", "1440x900");
     assert!(!log.contains("first picture: shown"), "{log}");
-    assert_eq!(pictures(&cache).len(), 1, "the first open keeps one picture:\n{log}");
+    let (size, kept) = stored(&cache);
+    assert_eq!(size, [1440, 872], "the picture is the window without its status bar, from a bare file name:\n{log}");
 
-    let (log, frames) = open(&root, &project, "second");
+    let (log, frames) = open(&root, &project, "second", "1440x900");
     assert!(log.contains("first picture: shown"), "{log}");
-    assert_eq!(pictures(&cache).len(), 1, "the same board adds no picture");
+    assert_eq!(stored(&cache).1, kept, "a picture that fits is not written again");
     let settled = middle_of_the_canvas(frames.last().expect("frames were written"));
     let shown: Vec<bool> = frames.iter().map(|frame| middle_of_the_canvas(frame) == settled).collect();
     let from = shown.iter().position(|same| *same).expect("the last frame equals itself");
     assert!(shown[from..].iter().all(|same| *same), "the board under the picture never changes once shown: {shown:?}");
 
+    open(&root, &project, "smaller", "1100x700");
+    assert_eq!(stored(&cache).0, [1100, 672], "a window of another size replaces the picture");
+
     let board = copy.join("pic_programmer.kicad_pcb");
     let mut bytes = std::fs::read(&board).expect("the board is read");
     bytes.push(b'\n');
     std::fs::write(&board, bytes).expect("the board is changed");
-    let (log, _) = open(&root, &project, "changed");
+    let (log, _) = open(&root, &project, "changed", "1100x700");
     assert!(!log.contains("first picture: shown"), "a changed board shows no stored picture:\n{log}");
     assert_eq!(pictures(&cache).len(), 2, "the changed board keeps its own picture:\n{log}");
     let _ = std::fs::remove_dir_all(&root);

@@ -50,11 +50,12 @@ mod intro;
 mod theme;
 mod vcs;
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Instant;
 
 use kelvin_app::canvas::CanvasCompositor;
 use rune::AppSpec;
-use rune::compose::{Compositor, Frame};
+use rune::compose::{Compositor, DeviceKey, Frame};
 
 use shell::{State, Viewer3dGpu};
 
@@ -66,6 +67,7 @@ struct ShellCompositor {
     canvas: CanvasCompositor<State>,
     viewer3d: Viewer3dGpu,
     drawn: bool,
+    adapter: Option<(DeviceKey, u64)>,
 }
 
 impl Compositor<State> for ShellCompositor {
@@ -95,8 +97,17 @@ impl Compositor<State> for ShellCompositor {
                 kelvin_engine::trace::mark("first frame");
             }
         }
-        let presses = f.rt.pressed_and_typed();
-        shell::frame_drawn(&mut f.rt.state, presses);
+        let key = f.device_key();
+        let adapter = match self.adapter {
+            Some((held, adapter)) if held == key => adapter,
+            _ => {
+                let mut hasher = DefaultHasher::new();
+                format!("{:?}", f.device.adapter_info()).hash(&mut hasher);
+                hasher.finish()
+            }
+        };
+        self.adapter = Some((key, adapter));
+        shell::after_frame(f.rt, adapter);
         #[cfg(feature = "mem-probe")]
         kprobe::frame(f.device);
         #[cfg(windows)]
@@ -142,5 +153,5 @@ fn main() {
         remote_panel::host::connect(std::rc::Rc::new(move || handle.wake()));
         app.on_window(remote_panel::host::on_window)
     };
-    app.compositor(ShellCompositor { canvas: CanvasCompositor::new(shell::canvases, shell::workspace::parked_scenes), viewer3d: Viewer3dGpu::default(), drawn: false }).run();
+    app.compositor(ShellCompositor { canvas: CanvasCompositor::new(shell::canvases, shell::workspace::parked_scenes), viewer3d: Viewer3dGpu::default(), drawn: false, adapter: None }).run();
 }

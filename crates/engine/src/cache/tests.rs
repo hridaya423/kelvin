@@ -610,7 +610,7 @@ fn a_picture_comes_back_for_its_own_inputs_only() {
     let (cache, _scratch) = scratch("picture");
     let inputs: [(&str, &[u8]); 3] = [("board", b"(kicad_pcb)"), ("prl", b"{}"), ("looks", b"dark")];
     let key = kpic::key(&inputs);
-    let picture = || kpic::Picture { size: [3, 2], points: [2, 1], rgba: (0..24).collect() };
+    let picture = || kpic::Picture { size: [3, 2], points: [2, 1], adapter: u64::MAX - 7, rgba: (0..24).collect() };
     kpic::store(cache.clone(), key, picture());
     super::finish_writes();
     assert_eq!(kpic::load(&cache, &key), Ok(picture()));
@@ -628,7 +628,7 @@ fn a_picture_whose_size_does_not_fit_its_pixels_is_refused() {
     let key = kpic::key(&[("board", b"x")]);
     for (width, height, bytes) in [(2u32, 2u32, 15usize), (0, 4, 0), (u32::MAX, u32::MAX, 4), (20_000, 1, 80_000)] {
         let mut payload = [width.to_le_bytes(), height.to_le_bytes(), 1u32.to_le_bytes(), 1u32.to_le_bytes()].concat();
-        payload.resize(16 + bytes, 0);
+        payload.resize(24 + bytes, 0);
         assert!(cache.put(Kind::FirstPicture, &key, &payload));
         assert_eq!(kpic::load(&cache, &key).err(), Some(CacheError::Damaged("picture size")), "{width} by {height}");
     }

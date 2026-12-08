@@ -47,7 +47,8 @@ impl Kind {
 
     fn format(self) -> u32 {
         match self {
-            Kind::ZoneTriangulation | Kind::FirstPicture => 1,
+            Kind::ZoneTriangulation => 1,
+            Kind::FirstPicture => 2,
         }
     }
 

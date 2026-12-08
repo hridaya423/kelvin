@@ -1,10 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::SystemTime;
 
 use kelvin_app::canvas::picture::Capture;
 use kelvin_engine::cache::{Cache, Key, kpic};
+use kelvin_engine::drawing_sheet::Clock;
 use rune::{El, Pixels, Waker, el};
 
 use super::open::{self, Look};
@@ -21,20 +22,40 @@ struct Entry {
 
 type Found = (Entry, Option<kpic::Picture>);
 
+#[derive(Clone, Copy, PartialEq)]
+struct Held {
+    size: [u32; 2],
+    points: [u32; 2],
+    adapter: u64,
+}
+
+impl Held {
+    fn of(picture: &kpic::Picture) -> Held {
+        Held { size: picture.size, points: picture.points, adapter: picture.adapter }
+    }
+}
+
 pub struct Shown {
     pixels: Pixels,
-    points: [f32; 2],
+    held: Held,
 }
 
 impl Shown {
     pub fn new(picture: kpic::Picture) -> Shown {
+        let held = Held::of(&picture);
         let pixels = Pixels::new();
         pixels.set(picture.size[0], picture.size[1], picture.rgba);
-        Shown { pixels, points: [picture.points[0] as f32, picture.points[1] as f32] }
+        Shown { pixels, held }
+    }
+
+    pub fn fits(&self, area: [f32; 2], scale: f32, adapter: u64) -> bool {
+        let size = area.map(|side| (side * scale).round().max(1.0) as u32);
+        let points = size.map(|side| (f64::from(side) / f64::from(scale)).round() as u32);
+        self.held == Held { size, points, adapter }
     }
 
     pub fn view(&self) -> El {
-        let [width, height] = self.points;
+        let [width, height] = self.held.points.map(|side| side as f32);
         el().size(width, height).pixels(&self.pixels).key("first-picture").transition(motion::at_once()).role("img").label("The board as it was drawn when it was last opened")
     }
 }
@@ -42,13 +63,31 @@ impl Shown {
 #[derive(Default)]
 pub struct Lookup {
     found: Option<Receiver<Found>>,
-    missing: Option<Entry>,
+    entry: Option<(Entry, Option<Held>)>,
     pub shown: Option<Shown>,
+    pub presses: Option<u64>,
+}
+
+struct Wanted {
+    known: Option<(Entry, Option<Held>)>,
+    waiting: Option<Receiver<Found>>,
+    adapter: u64,
+}
+
+impl Wanted {
+    fn keep(self, size: [u32; 2], points: [u32; 2], rgba: Vec<u8>) {
+        let Wanted { known, waiting, adapter } = self;
+        let arrived = known.or_else(|| waiting.and_then(|found| found.recv().ok()).map(|(entry, picture)| (entry, picture.as_ref().map(Held::of))));
+        let Some((Entry { cache, key: wanted, project, looks }, held)) = arrived else { return };
+        if held != Some(Held { size, points, adapter }) && key(&project, &looks) == Some(wanted) {
+            kpic::store(cache, wanted, kpic::Picture { size, points, adapter, rgba });
+        }
+    }
 }
 
 fn looks(look: &Look) -> String {
     let theme: Option<BTreeMap<i32, String>> = look.theme.as_ref().map(|theme| theme.iter().map(|(layer, color)| (*layer, format!("{color:?}"))).collect());
-    format!("{:?} {theme:?} {:?} {:?} {:?} {} {}", look.palette, look.display, look.hi_contrast_factor, look.viewport, look.ratsnest_global, look.ratsnest_curved)
+    format!("{:?} {theme:?} {:?} {:?} {} {}", look.palette, look.display, look.hi_contrast_factor, look.ratsnest_global, look.ratsnest_curved)
 }
 
 fn file_identity(path: &Path) -> String {
@@ -57,21 +96,36 @@ fn file_identity(path: &Path) -> String {
     format!("{} {} {modified}", path.display(), meta.map_or(0, |meta| meta.len()))
 }
 
-fn font_inputs(board: &[u8]) -> Vec<(String, Vec<u8>)> {
+fn drawn_inputs<'a>(files: impl Iterator<Item = &'a [u8]>) -> Option<Vec<(String, Vec<u8>)>> {
     const FACE: &str = "(face \"";
-    let text = kelvin_engine::richio::utf8_text(board);
-    let mut names: Vec<&str> = text.match_indices(FACE).filter_map(|(at, _)| text[at + FACE.len()..].split('"').next()).collect();
-    names.sort_unstable();
-    names.dedup();
+    let mut faces = BTreeSet::new();
+    let mut dated = false;
+    for bytes in files {
+        let text = kelvin_engine::richio::utf8_text(bytes);
+        faces.extend(text.match_indices(FACE).filter_map(|(at, _)| text[at + FACE.len()..].split('"').next()).map(str::to_owned));
+        for (at, _) in text.match_indices('{') {
+            if !text[..at].ends_with(['$', '@']) {
+                continue;
+            }
+            let expression = text[at + 1..].split(['"', '\n']).next().unwrap_or_default();
+            if ["CURRENT_TIME", "VCSHASH", "VCSSHORTHASH", "now(", "random("].iter().any(|changing| expression.contains(changing)) {
+                return None;
+            }
+            dated |= expression.contains("CURRENT_DATE") || expression.contains("today(");
+        }
+    }
     let mut inputs = Vec::new();
-    for name in names {
+    if dated {
+        inputs.push(("date".to_owned(), Clock::utc_now().date.into_bytes()));
+    }
+    for name in faces {
         for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
-            let found = kelvin_engine::font::fontconfig::find_font(name, bold, italic, &[]);
+            let found = kelvin_engine::font::fontconfig::find_font(&name, bold, italic, &[]);
             let identity = found.map_or_else(String::new, |font| format!("{} {}", file_identity(&font.file), font.face_index));
             inputs.push((format!("font {name} {bold} {italic}"), identity.into_bytes()));
         }
     }
-    inputs
+    Some(inputs)
 }
 
 fn key(project: &Path, looks: &str) -> Option<Key> {
@@ -87,7 +141,9 @@ fn key(project: &Path, looks: &str) -> Option<Key> {
     if let Some(sheet) = kelvin_engine::project::Project::open(project).ok().and_then(|opened| opened.board_drawing_sheet_file) {
         inputs.push((format!("sheet {}", sheet.display()), std::fs::read(&sheet).unwrap_or_default()));
     }
-    inputs.extend(font_inputs(&board));
+    let drawn = drawn_inputs(inputs.iter().map(|(_, bytes)| bytes.as_slice()).chain([board.as_slice()]))?;
+    inputs.extend(drawn);
+    inputs.push(("project".into(), project.as_os_str().as_encoded_bytes().to_vec()));
     kelvin_engine::trace::mark("first picture: inputs");
     inputs.push(("looks".into(), looks.as_bytes().to_vec()));
     inputs.push(("board".into(), board));
@@ -97,7 +153,7 @@ fn key(project: &Path, looks: &str) -> Option<Key> {
 
 fn find(path: &Path, looks: String) -> Option<Found> {
     let cache = Cache::open()?;
-    let project = open::project_file(path).ok()?;
+    let project = std::path::absolute(open::project_file(path).ok()?).ok()?;
     let key = key(&project, &looks)?;
     kelvin_engine::trace::mark("first picture: key");
     let picture = kpic::load(&cache, &key).ok();
@@ -122,33 +178,90 @@ impl Lookup {
     pub fn poll(&mut self) -> bool {
         let Some((entry, picture)) = self.found.as_ref().and_then(|found| found.try_recv().ok()) else { return false };
         self.found = None;
-        match picture {
-            Some(picture) => {
-                self.shown = Some(Shown::new(picture));
-                kelvin_engine::trace::mark("first picture: shown");
-                true
-            }
-            None => {
-                self.missing = Some(entry);
-                false
-            }
-        }
+        self.entry = Some((entry, picture.as_ref().map(Held::of)));
+        let Some(picture) = picture else { return false };
+        self.shown = Some(Shown::new(picture));
+        kelvin_engine::trace::mark("first picture: shown");
+        true
     }
 
-    pub fn capture(&mut self) -> Option<Capture> {
+    pub fn capture(&mut self, adapter: u64) -> Option<Capture> {
         self.poll();
-        let Entry { cache, key: wanted, project, looks } = self.missing.take()?;
-        Some(Capture::new(move |size, points, rgba| {
-            if key(&project, &looks) == Some(wanted) {
-                kpic::store(cache, wanted, kpic::Picture { size, points, rgba });
-            }
-        }))
+        let (known, waiting) = (self.entry.take(), self.found.take());
+        if known.is_none() && waiting.is_none() {
+            return None;
+        }
+        let held = known.as_ref().and_then(|(_, held)| *held).filter(|held| held.adapter == adapter).map(|held| (held.size, held.points));
+        let wanted = Wanted { known, waiting, adapter };
+        let mut capture = Capture::new(move |size, points, rgba| wanted.keep(size, points, rgba));
+        capture.held = held;
+        capture.presses = self.presses;
+        Some(capture)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::key;
+    use std::sync::mpsc::channel;
+
+    use kelvin_engine::cache::{Cache, finish_writes, kpic};
+
+    use super::{Entry, Wanted, drawn_inputs, key};
+
+    fn project(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("kelvin-first-picture-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("the folder is made");
+        for file in ["p.kicad_pcb", "p.kicad_pro"] {
+            std::fs::write(dir.join(file), "{}").expect("the file is written");
+        }
+        (dir.join("p.kicad_pro"), dir)
+    }
+
+    #[test]
+    fn a_capture_whose_key_comes_late_is_kept_and_one_whose_key_never_comes_stores_nothing() {
+        let (project, dir) = project("late");
+        let cache = Cache::at(dir.join("cache"));
+        let wanted = key(&project, "light").expect("a key");
+        let entry = || Entry { cache: cache.clone(), key: wanted, project: project.clone(), looks: "light".into() };
+
+        let (send, waiting) = channel::<super::Found>();
+        drop(send);
+        Wanted { known: None, waiting: Some(waiting), adapter: 9 }.keep([1, 1], [1, 1], vec![1; 4]);
+        finish_writes();
+        assert!(kpic::load(&cache, &wanted).is_err(), "nothing is stored without a key");
+
+        let (send, waiting) = channel();
+        let late = (entry(), None);
+        let sender = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            send.send(late).expect("the capture waits");
+        });
+        Wanted { known: None, waiting: Some(waiting), adapter: 9 }.keep([1, 1], [1, 1], vec![2; 4]);
+        sender.join().expect("the sender ends");
+        finish_writes();
+        assert_eq!(kpic::load(&cache, &wanted).map(|picture| (picture.adapter, picture.rgba)), Ok((9, vec![2; 4])));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_the_board_draws_from_outside_its_files_is_in_the_key_or_ends_it() {
+        let names = |text: &str| drawn_inputs([text.as_bytes()].into_iter()).map(|inputs| inputs.into_iter().map(|(name, _)| name).collect::<Vec<_>>());
+        assert_eq!(names("{\"a\": {\"b\": \"CURRENT_DATE\"}}"), Some(Vec::new()));
+        assert_eq!(names("(tbtext \"${CURRENT_DATE}\")"), Some(vec!["date".to_owned()]));
+        assert_eq!(names("(gr_text \"@{ today() + 1 }\")"), Some(vec!["date".to_owned()]));
+        for changing in ["${CURRENT_TIME_LOCALE}", "${CURRENT_TIME_HH_MM_SS}", "@{now()}", "@{random()}", "${VCSHASH}", "${VCSSHORTHASH}"] {
+            assert_eq!(names(changing), None, "{changing}");
+        }
+        let faces = drawn_inputs([&b"(kicad_pcb)"[..], &b"(kicad_wks (tbtext \"x\" (font (face \"A Face Of The Sheet\"))))"[..]].into_iter()).expect("inputs");
+        assert!(faces.iter().any(|(name, _)| name.starts_with("font A Face Of The Sheet")), "{faces:?}");
+
+        let (here, first) = project("here");
+        let (there, second) = project("there");
+        assert_ne!(key(&here, "light"), key(&there, "light"), "a text may name the project's path");
+        let _ = std::fs::remove_dir_all(&first);
+        let _ = std::fs::remove_dir_all(&second);
+    }
 
     #[test]
     fn the_picture_key_moves_with_the_board_every_side_file_and_the_looks_and_with_nothing_else() {

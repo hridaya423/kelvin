@@ -520,9 +520,27 @@ Open: the stored pic_programmer picture of this build (debug) differs from that 
 2. A picture of one build is never shown by another: `build_id()` is in every key (`cache/mod.rs`, `Key::builder`). Run on the PC: the `d7c01b1a4` binary shows the picture in its own cache (twice); the `1885d8d2d` binary given that cache shows nothing and writes its own entry.
 3. The 934 pixels: two runs of the new binary store equal pictures; at 925 of the 934 pixels its live canvas equals its own picture and at none the old one. The two binaries draw slightly differently (RGB by 1 to 4 levels) from equal renderer sources; one is a `perf` build and one a debug build. The profile as the cause is an inference: no one commit was built in both.
 
-Not in the picture's key: the GPU adapter and driver, and the display scale factor.
 
 ### Wind-down
 
 No new speed item. `t3/pf-open-join-path` (`68aebcf42`: sheet net graph and history step off the serial part of the open) was never compiled or measured; not to be merged. Its numbers, scene step 4 and the one triangulation stay under Later.
+
+### c-open2's findings (verdict MERGE AFTER FIXES on `8d4845690`)
+
+| Finding | Fix |
+| --- | --- |
+| B1, a picture of another window size or scale shows wrong and is never redrawn | The view draws a picture only when its pixels and points equal those of the area it covers, at the present scale and adapter. A picture that does not fit is replaced by the capture of that open. The viewport left the key, so there is one entry for a project and its looks. |
+| I1, removing the cover asks for no redraw | `shell::after_frame` (what the compositor calls) invalidates when it drops the cover. |
+| I2, a key in the install frame | `frame_drawn` records the press count at every call. A capture counts from the first loading frame of its open, or from the frame before it was armed. Camera baseline unchanged: a wheel event in the install frame has no canvas to reach, and every key is counted. |
+| I3, the capture settles while a restyle runs | `settled` also needs `rebuilding` and `board_waiting` empty. |
+| M1, bare file name | `std::path::absolute` on the project path. |
+| M2, one poll of the lookup | The capture's closure waits for the lookup on the `kelvin-first-picture` readback thread; the sender goes when the lookup thread ends. Census line `shell/first_picture.rs wait 1` (approved). |
+| M3, inputs not in the key | Fonts of the drawing sheet, the date for `${CURRENT_DATE}` and `today()`, no picture for time of day, VCS hash, `now()`, `random()`; the project's path (`${FILEPATH}`). The adapter is in the entry and compared before the picture is drawn: the lookup runs before the device exists. Environment variables do not expand in board text (`pcb/text_vars.rs` resolves title block, project and board variables only). |
+| M5 | The cache section of the design document says that a picture of the board is stored. |
+
+Later, from the same review:
+
+- M4: pictures share the 256 MiB bound with `.ktri` (5 MB for a 1440x900 window, about 33 MB at 4K, one for every changed board). A canvas above about 16.7 million pixels is over the 64 MiB entry limit and is read back at every open for nothing.
+- M6: `pressed_and_typed` does not count IME commits, key repeats or native menu picks. It matters only between the start of an open and its capture.
+- A font named only inside an embedded drawing sheet is not in the key: the sheet is compressed in the board file.
 

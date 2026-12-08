@@ -6,12 +6,13 @@ pub struct Capture {
     pub settled: bool,
     pub camera: Option<Camera>,
     pub presses: Option<u64>,
+    pub held: Option<([u32; 2], [u32; 2])>,
     done: Done,
 }
 
 impl Capture {
     pub fn new(done: impl FnOnce([u32; 2], [u32; 2], Vec<u8>) + Send + 'static) -> Capture {
-        Capture { settled: false, camera: None, presses: None, done: Box::new(done) }
+        Capture { settled: false, camera: None, presses: None, held: None, done: Box::new(done) }
     }
 
     pub(super) fn take(self, device: &wgpu::Device, queue: &wgpu::Queue, renderer: &mut Renderer, (format, linear): (wgpu::TextureFormat, bool), size: (u32, u32), scale: f64) {
@@ -21,6 +22,10 @@ impl Capture {
             _ => return,
         };
         let (width, height) = size;
+        let points = [(f64::from(width) / scale).round() as u32, (f64::from(height) / scale).round() as u32];
+        if self.held == Some(([width, height], points)) {
+            return;
+        }
         let extent = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("kelvin first picture"),
@@ -52,7 +57,6 @@ impl Capture {
             extent,
         );
         queue.submit([encoder.finish()]);
-        let points = [(f64::from(width) / scale).round() as u32, (f64::from(height) / scale).round() as u32];
         let (device, done) = (device.clone(), self.done);
         let _ = std::thread::Builder::new().name("kelvin-first-picture".into()).spawn(move || {
             let slice = buffer.slice(..);

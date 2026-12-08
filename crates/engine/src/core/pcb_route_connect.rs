@@ -84,6 +84,7 @@ pub(super) struct FieldStats {
     pub(super) neck: Option<Value>,
     pub(super) rips: Vec<Value>,
     work: field::Work,
+    tiles: field::TileStore,
 }
 
 impl FieldStats {
@@ -141,7 +142,8 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
     let on_target = |at: V2| target_pad.is_some_and(|pad| pad.hit_test(at, 0, PAD_ERROR));
     let by_the_end = |at: V2| on_target(at) || i64::from(at.x - connection.to.x).abs().max(i64::from(at.y - connection.to.y).abs()) < END_TRIM;
     let at_end = |at: V2| on_source(at) || by_the_end(at);
-    let request = field::Request { no_via: &no_via, partner: None, net: net_handle(connection.net), from: connection.from, to: connection.to, source: layers.source.clone(), target: layers.target.clone(), layers: route_layers, width, diameter, drill, vias: layers.vias, via_cost: plan.via_cost, at_end: &at_end };
+    let world = field::WorldStamp::of(&worlds.kept);
+    let request = field::Request { world, no_via: &no_via, partner: None, net: net_handle(connection.net), from: connection.from, to: connection.to, source: layers.source.clone(), target: layers.target.clone(), layers: route_layers, width, diameter, drill, vias: layers.vias, via_cost: plan.via_cost, at_end: &at_end };
     stats.searched += 1;
     stats.neck = None;
     let mut reasons: Vec<String> = Vec::new();
@@ -149,7 +151,7 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
     let mut widest: Option<field::Neck> = None;
     let (mut strict, mut rounds, mut guessed) = (false, 0, false);
     loop {
-        let found = match field::search(&mut worlds.tool, &request, strict, &closed) {
+        let found = match field::search(&mut worlds.tool, &request, strict, &closed, &mut stats.tiles) {
             Ok(found) => found,
             Err(blocked) if !strict && !guessed => {
                 stats.work.add(blocked.work);
@@ -306,9 +308,10 @@ pub(super) fn field_leg(worlds: &mut Worlds, board: &Board, plan: &Plan, leg: &s
     let pair_via = 2 * via + via_gap;
     let ban = ViaBan::of(board, &worlds.kept, pair_via, via + via_gap + drill, worlds.tool.hole_to_hole_min());
     let no_via = |at: V2| !ban.clear(at) || ends.iter().any(|pad| pad.hit_test(at, pair_via / 2, PAD_ERROR));
-    let request = field::Request { no_via: &no_via, net: net_handle(p.net), partner: Some(net_handle(n.net)), from, to, source: layers.source.clone(), target: layers.target.clone(), layers: route_layers, width: 2 * width + gap, diameter: pair_via, drill: via + via_gap + drill, vias: plan.vias, via_cost: plan.via_cost, at_end: &|_| true };
+    let world = field::WorldStamp::of(&worlds.kept);
+    let request = field::Request { world, no_via: &no_via, net: net_handle(p.net), partner: Some(net_handle(n.net)), from, to, source: layers.source.clone(), target: layers.target.clone(), layers: route_layers, width: 2 * width + gap, diameter: pair_via, drill: via + via_gap + drill, vias: plan.vias, via_cost: plan.via_cost, at_end: &|_| true };
     stats.searched += 1;
-    let found = match field::search(&mut worlds.tool, &request, false, &[]) {
+    let found = match field::search(&mut worlds.tool, &request, false, &[], &mut stats.tiles) {
         Ok(found) => found,
         Err(blocked) => {
             stats.work.add(blocked.work);

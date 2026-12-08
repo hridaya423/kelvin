@@ -10,9 +10,12 @@ use crate::router::router_tool::{FieldProbe, RouterTool};
 
 mod grid;
 mod open;
+mod store;
 
 use grid::{Grid, Window};
 use open::{Entry, Open};
+use store::Key;
+pub(super) use store::{TileStore, WorldStamp};
 
 pub(super) const PITCH: i32 = 50_000;
 const REFINE: [i32; 5] = [6_000, 600, 60, 6, 1];
@@ -48,6 +51,7 @@ pub(super) struct Request<'r> {
     pub(super) drill: i32,
     pub(super) vias: bool,
     pub(super) via_cost: i64,
+    pub(super) world: WorldStamp,
     pub(super) at_end: &'r dyn Fn(V2) -> bool,
 }
 
@@ -147,6 +151,8 @@ struct Field<'t> {
     via_grid: Grid,
     via_tiles: Vec<ViaTile>,
     closed: &'t [Closed],
+    store: &'t mut TileStore,
+    reuse: bool,
     work: Work,
 }
 
@@ -210,6 +216,24 @@ impl Field<'_> {
         cells
     }
 
+    fn board_tile(&mut self, probe: FieldProbe, tx: i32, ty: i32, reach: i32) -> Box<[i32]> {
+        let corner = self.corner(tx, ty);
+        if !self.reuse {
+            return self.raster(probe, corner, self.pitch, reach);
+        }
+        let key = Key { world: self.request.world, net: self.request.net, partner: self.request.partner, probe, corner };
+        if let Some(kept) = self.store.get(&key) {
+            self.work.tiles += 1;
+            self.work.obstacles += kept.obstacles;
+            self.work.stamped += kept.stamped;
+            return kept.cells();
+        }
+        let Work { obstacles, stamped, .. } = self.work;
+        let cells = self.raster(probe, corner, self.pitch, reach);
+        self.store.keep(key, &cells, self.work.obstacles - obstacles, self.work.stamped - stamped);
+        cells
+    }
+
     fn close(&self, cells: &mut [i32], layer: Option<u8>, tx: i32, ty: i32) {
         for closed in self.closed.iter().filter(|closed| closed.layer == layer && closed.x.div_euclid(TILE) == tx && closed.y.div_euclid(TILE) == ty) {
             cells[(closed.y.rem_euclid(TILE) * TILE + closed.x.rem_euclid(TILE)) as usize] = -CAP;
@@ -222,7 +246,7 @@ impl Field<'_> {
             return slot;
         }
         let width = self.request.width;
-        let mut slack = self.raster(FieldProbe::Track { layer: self.request.layers[layer as usize], width }, self.corner(tx, ty), self.pitch, width / 2);
+        let mut slack = self.board_tile(FieldProbe::Track { layer: self.request.layers[layer as usize], width }, tx, ty, width / 2);
         self.close(&mut slack, Some(layer), tx, ty);
         self.tiles.push(slack.iter().map(|&slack| Cell { slack, cost: u32::MAX, from: UNSEEN }).collect());
         self.track_grid.set(place, self.tiles.len() - 1);
@@ -241,7 +265,7 @@ impl Field<'_> {
             Some(tile) => tile,
             None => {
                 let (diameter, drill) = (self.request.diameter, self.request.drill);
-                let mut slack = self.raster(FieldProbe::Via { diameter, drill }, self.corner(tx, ty), self.pitch, diameter / 2);
+                let mut slack = self.board_tile(FieldProbe::Via { diameter, drill }, tx, ty, diameter / 2);
                 self.close(&mut slack, None, tx, ty);
                 self.via_tiles.push(ViaTile { slack, open: vec![UNKNOWN; CELLS].into_boxed_slice() });
                 self.via_grid.set(place, self.via_tiles.len() - 1);
@@ -440,15 +464,15 @@ fn witness(field: &mut Field<'_>, probe: FieldProbe, at: V2) -> Option<Blocker> 
     worst.map(|(_, blocker)| blocker)
 }
 
-pub(super) fn search(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed: &[Closed]) -> Result<Found, Blocked> {
+pub(super) fn search(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed: &[Closed], store: &mut TileStore) -> Result<Found, Blocked> {
     let started = std::time::Instant::now();
     let mut before = Work::default();
-    let mut outcome = search_at(tool, request, strict, closed, EFFORTS[0], false);
+    let mut outcome = search_at(tool, request, strict, closed, store, EFFORTS[0], false);
     if matches!(&outcome, Err(blocked) if blocked.spent) {
         if let Err(blocked) = &outcome {
             before = blocked.work;
         }
-        outcome = search_at(tool, request, strict, closed, EFFORTS[1], true);
+        outcome = search_at(tool, request, strict, closed, store, EFFORTS[1], true);
     }
     let work = match &mut outcome {
         Ok(found) => &mut found.work,
@@ -459,7 +483,7 @@ pub(super) fn search(tool: &mut RouterTool, request: &Request<'_>, strict: bool,
     outcome
 }
 
-fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed: &[Closed], (greed, budget): (u32, usize), last: bool) -> Result<Found, Blocked> {
+fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed: &[Closed], store: &mut TileStore, (greed, budget): (u32, usize), last: bool) -> Result<Found, Blocked> {
     let pitch = PITCH;
     let margin = pitch / 10;
     let floor = if strict { margin } else { -(f64::from(pitch) * std::f64::consts::FRAC_1_SQRT_2) as i32 };
@@ -477,7 +501,8 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
     let priority = |cost: u32, layer: u8, x: i32, y: i32| cost + octile(goal.0 - x, goal.1 - y) * greed / 4 + if is_target[layer as usize] { 0 } else { via_cost };
 
     let window = Window { min_x, max_x, min_y, max_y };
-    let mut field = Field { tool, request, pitch, tiles: Vec::new(), track_grid: Grid::new(window, request.layers.len()), via_grid: Grid::new(window, 1), via_tiles: Vec::new(), closed, work: Work::default() };
+    let reuse = tool.clearances_read_only_item_classes();
+    let mut field = Field { tool, request, pitch, tiles: Vec::new(), track_grid: Grid::new(window, request.layers.len()), via_grid: Grid::new(window, 1), via_tiles: Vec::new(), closed, store, reuse, work: Work::default() };
     let mut open = Open::default();
     let entry = |cost: u32, layer: u8, x: i32, y: i32| Entry { priority: priority(cost, layer, x, y), estimate: estimate(layer, x, y), layer, x, y };
     let mut started = false;

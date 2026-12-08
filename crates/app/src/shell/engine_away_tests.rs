@@ -300,7 +300,10 @@ fn dropped(keep: bool) -> (Shown, Shown) {
 #[test]
 fn a_move_drop_carried_on_the_command_thread_draws_what_a_carry_on_the_frame_draws() {
     let (thread, frame) = (dropped(false), dropped(true));
-    assert_eq!(thread.0, frame.0, "the carried scene and footprint boxes");
+    let ((thread_scene, thread_lines, thread_marks), thread_boxes) = &thread.0;
+    let ((frame_scene, _, frame_marks), frame_boxes) = &frame.0;
+    assert_eq!((thread_scene, thread_marks, thread_boxes), (frame_scene, frame_marks, frame_boxes), "the carried scene and footprint boxes");
+    assert_eq!(*thread_lines, thread.1.0.1, "the command thread draws the ratsnest of the rebuilt board with the carry");
     assert_eq!(thread.1, frame.1, "the rebuilt scene and footprint boxes");
 }
 

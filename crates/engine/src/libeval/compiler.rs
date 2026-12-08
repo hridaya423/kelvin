@@ -298,6 +298,22 @@ impl<F: EnvFamily> Compiler<F> {
         }
     }
 
+    pub fn called_functions(&mut self, source: &str) -> Vec<String> {
+        self.new_string(source);
+        let mut called = Vec::new();
+        let mut previous = None;
+        loop {
+            let token = self.get_token();
+            match token.tok {
+                Tok::Ends => break,
+                Tok::ParenL => called.extend(previous.take()),
+                Tok::Identifier => previous = token.text,
+                _ => previous = None,
+            }
+        }
+        called
+    }
+
     pub(super) fn new_node(&mut self, op: i32, text: Option<String>, num: f64, idx: i32) -> usize {
         self.nodes.push(TreeNode {
             text,

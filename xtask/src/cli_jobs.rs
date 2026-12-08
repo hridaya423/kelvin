@@ -567,19 +567,19 @@ fn run_in_copy(program: Command, case: &Case, work: &Path, before: &BTreeMap<Str
     if let Some(text) = &case.jobset {
         fs::write(work.join(JOBSET_FILE), text).ok()?;
     }
-    let temporary = oracle_root().join("tmp");
+    let temporary = oracle_root().join(own_scratch()).join("tmp");
     let _ = fs::remove_dir_all(&temporary);
     fs::create_dir_all(&temporary).ok()?;
     let own_temporary = env::var("LOCALAPPDATA").map(|directory| PathBuf::from(directory).join("Temp")).ok();
-    let leftovers_before = own_temporary.as_deref().map(identifier_directories).unwrap_or_default();
     let spawned = spawn_with_timeout(program, &case.arguments, work, &temporary);
     let _ = fs::remove_dir_all(&temporary);
+    let (code, stdout, stderr) = spawned?;
     if let Some(directory) = &own_temporary {
-        for leftover in identifier_directories(directory).difference(&leftovers_before) {
-            let _ = fs::remove_dir_all(directory.join(leftover));
+        let said = [String::from_utf8_lossy(&stdout), String::from_utf8_lossy(&stderr)];
+        for named in identifier_directories(directory).iter().filter(|name| said.iter().any(|text| text.contains(name.as_str()))) {
+            let _ = fs::remove_dir_all(directory.join(named));
         }
     }
-    let (code, stdout, stderr) = spawned?;
     let mut after = BTreeMap::new();
     snapshot(work, "", &mut after);
     let changed = after.iter().filter(|(path, bytes)| before.get(*path) != Some(*bytes)).map(|(p, b)| (p.clone(), b.clone())).collect();
@@ -644,6 +644,16 @@ fn store(directory: &Path, run: &Run) {
     let _ = fs::write(directory.join("done"), "");
 }
 
+fn publish(cache: &Path, staged: &Path, run: &Run) {
+    store(staged, run);
+    if !cache.join("done").exists() {
+        let _ = fs::remove_dir_all(cache);
+        let _ = fs::create_dir_all(cache.parent().expect("a cached run has a directory"));
+        let _ = fs::rename(staged, cache);
+    }
+    let _ = fs::remove_dir_all(staged);
+}
+
 fn load(directory: &Path) -> Option<Run> {
     if !directory.join("done").exists() {
         return None;
@@ -685,11 +695,28 @@ fn own_scratch() -> String {
 }
 
 fn same_run_directory(text: &str) -> String {
-    let mut text = text.to_string();
-    for separator in ["\\\\\\\\", "\\\\", "\\", "/"] {
-        text = text.replace(&format!("{}{separator}kelvin", own_scratch()), &format!("scratch{separator}kicad"));
+    let mut pieces = text.split("scratch-");
+    let mut result = pieces.next().unwrap_or_default().to_string();
+    for piece in pieces {
+        let digits = piece.bytes().take_while(u8::is_ascii_digit).count();
+        let rest = &piece[digits..];
+        let replaced = ["\\\\\\\\", "\\\\", "\\", "/"].iter().filter(|_| digits > 0).find_map(|separator| {
+            let name = rest.strip_prefix(separator)?;
+            if let Some(after) = name.strip_prefix("tmp") {
+                return Some(format!("tmp{after}"));
+            }
+            let after = name.strip_prefix("kelvin").or_else(|| name.strip_prefix("kicad"))?;
+            Some(format!("scratch{separator}kicad{after}"))
+        });
+        match replaced {
+            Some(replaced) => result.push_str(&replaced),
+            None => {
+                result.push_str("scratch-");
+                result.push_str(piece);
+            }
+        }
     }
-    text
+    result
 }
 
 fn without_clock(text: &str) -> String {
@@ -943,12 +970,12 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
         let kicad_run = match load(&cache) {
             Some(run) => run,
             None => {
-                let work = root.join("scratch/kicad");
+                let work = root.join(own_scratch()).join("kicad");
                 let Some(run) = run_in_copy(crate::kicad_cli::command(), case, &work, before) else {
                     failures.push(format!("{}: kicad-cli did not finish", case.id));
                     continue;
                 };
-                store(&cache, &run);
+                publish(&cache, &root.join(own_scratch()).join("store"), &run);
                 let _ = fs::remove_dir_all(&work);
                 run
             }
@@ -1028,5 +1055,18 @@ mod pointer_order_tests {
         assert!(same_report_in_other_order("r.json", (&a, &b), (&a, &b)));
         let (c, d) = (erc_report("label_dangling", "#PWR066"), erc_report("label_dangling", "#PWR091"));
         assert!(!same_report_in_other_order("r.json", (&c, &d), (&c, &d)), "a type that is not in pointer order keeps its items");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_run_directory;
+
+    #[test]
+    fn the_folder_of_any_run_reads_as_the_folder_of_the_stored_kicad_run() {
+        assert_eq!(same_run_directory(r"D:\o\cli-jobs\scratch-12\kelvin\a.cad"), r"D:\o\cli-jobs\scratch\kicad\a.cad");
+        assert_eq!(same_run_directory("o/cli-jobs/scratch-7/kicad/a"), "o/cli-jobs/scratch/kicad/a");
+        assert_eq!(same_run_directory(r"cli-jobs\\scratch-345\\tmp\\x"), r"cli-jobs\\tmp\\x");
+        assert_eq!(same_run_directory(r"scratch-pad\kelvin scratch-9\before"), r"scratch-pad\kelvin scratch-9\before");
     }
 }

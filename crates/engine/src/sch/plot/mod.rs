@@ -500,10 +500,19 @@ pub fn plot_screen(plotter: &mut dyn Plotter, ctx: &PlotContext) {
 }
 
 pub fn plot_screen_in_order(plotter: &mut dyn Plotter, ctx: &PlotContext, tree: &tree::ScreenTree, order: &PlotOrder) {
+    plot_screen_bitmaps(plotter, ctx, order);
+    plot_screen_after_bitmaps(plotter, ctx, tree, order);
+}
+
+pub fn plot_screen_bitmaps(plotter: &mut dyn Plotter, ctx: &PlotContext, order: &PlotOrder) {
     let items = &ctx.screen().items;
     for &index in &order.bitmaps {
         plot_screen_item(plotter, &items[index], true, ctx);
     }
+}
+
+pub fn plot_screen_after_bitmaps(plotter: &mut dyn Plotter, ctx: &PlotContext, tree: &tree::ScreenTree, order: &PlotOrder) {
+    let items = &ctx.screen().items;
     for &index in &order.other {
         plot_screen_item(plotter, &items[index], true, ctx);
     }

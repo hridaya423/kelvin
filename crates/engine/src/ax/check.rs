@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::core::BoardItems;
+use super::sought::Sought;
 use crate::core::checks::{DrcInput, erc_input, run_erc};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
@@ -19,6 +20,7 @@ use crate::pcb::drc::code::DrcCode;
 use crate::pcb::drc::engine::DrcEngine;
 use crate::pcb::drc::marker_list::{DrcMarkers, DrcPage};
 use crate::pcb::drc::provider::RunOptions;
+use crate::pcb::drc::registry::PROVIDERS;
 use crate::pcb::drc::report::{ReportContext, Violation as Marked};
 use crate::pcb::expr::item::ItemId;
 use crate::sch::eeschema_helpers::LoadedSchematic;
@@ -150,6 +152,23 @@ pub(super) struct Found {
     pub(super) named: Vec<String>,
     pub(super) frame: Box2I,
     pub(super) detail: String,
+    pub(super) provider: u8,
+}
+
+pub(super) const MAINTAINED: [&str; 7] = ["annular_width", "hole_size", "via_diameter", "track_width", "track_segment_length", "text_dims", "text_mirroring"];
+
+pub(super) fn is_maintained(provider: u8) -> bool {
+    PROVIDERS.get(usize::from(provider)).is_some_and(|entry| MAINTAINED.contains(&entry.name))
+}
+
+pub(super) fn maintained_codes() -> Vec<DrcCode> {
+    PROVIDERS.iter().filter(|entry| MAINTAINED.contains(&entry.name)).flat_map(|entry| entry.codes.iter().copied()).collect()
+}
+
+pub(super) fn canonical_order(found: &mut [Found]) {
+    let outline = DrcCode::InvalidOutline.settings_key();
+    let key = |found: &Found| (found.code, found.position.x, found.position.y, found.detail.clone(), found.severity, found.sheet, if found.code == outline { Vec::new() } else { found.uuids.clone() });
+    found.sort_by_cached_key(key);
 }
 
 pub(super) const REGION_SKIPS: [DrcCode; 18] = [
@@ -280,7 +299,7 @@ impl Ax<'_> {
     pub(super) fn scene_input(&self) -> Result<Input, AxError> {
         let board = self.engine.design().board.as_ref().map(|(_, board)| board.clone()).ok_or_else(AxError::no_board)?;
         let template = DrcInput::new(self.engine).map_err(refused)?;
-        Ok(Input { revision: self.engine.revision(), template, board, names: self.names.clone(), items: self.engine.board_items() })
+        Ok(Input { revision: self.engine.revision(), template, items: Arc::new(Sought::new(board.clone())), board, names: self.names.clone() })
     }
 
     pub fn prepare_check(&self) {
@@ -338,6 +357,7 @@ impl CheckJob {
         let CheckJob { run, per_rule, scope, scope_args, revision, names, slots, drafted, ruleset, unmatched_parity } = self;
         let (check, found, capped) = match run {
             Run::Board { input, board, items } => {
+                let items = Sought::with_map(board.clone(), items);
                 let options = RunOptions { report_all_track_errors: ruleset.is_some(), ..drc_options() };
                 let (found, capped) = input.run(options, None, |context, checker, violations, parity| {
                     let markers = DrcMarkers::new(context, checker, violations, parity);
@@ -385,11 +405,13 @@ fn drc_options() -> RunOptions {
     RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false }
 }
 
-pub(super) fn collect(context: &ReportContext, checker: &DrcEngine, violations: &[Marked], board: &Board, names: &Names, items: &BoardItems) -> Vec<Found> {
+pub(super) fn collect(context: &ReportContext, checker: &DrcEngine, violations: &[Marked], board: &Board, names: &Names, items: &Sought) -> Vec<Found> {
     found(&DrcMarkers::new(context, checker, violations, false), false, board, names, items)
 }
 
-fn found(markers: &DrcMarkers, parity: bool, board: &Board, names: &Names, items: &BoardItems) -> Vec<Found> {
+pub(super) fn found(markers: &DrcMarkers, parity: bool, board: &Board, names: &Names, items: &Sought) -> Vec<Found> {
+    let wanted: Vec<Kiid> = markers.markers.iter().flat_map(|marker| marker.node.items.iter().map(|(uuid, _)| *uuid)).collect();
+    items.prime(&wanted);
     markers
         .markers
         .iter()
@@ -407,16 +429,17 @@ fn found(markers: &DrcMarkers, parity: bool, board: &Board, names: &Names, items
                 frame: spot_frame(board, names, marker.position, &located),
                 detail: marker.node.text.clone(),
                 loose: uuids.iter().zip(&resolved).filter(|(_, item)| !matches!(item, Some(ItemId::Footprint(_) | ItemId::Pad { .. }))).map(|(uuid, _)| *uuid).collect(),
+                provider: marker.provider(),
                 uuids,
             }
         })
         .collect()
 }
 
-fn item_at(items: &BoardItems, uuid: &Kiid, at: V2, board: &Board, names: &Names) -> Option<ItemId> {
-    match items.sharing(uuid) {
-        [] => items.get(uuid).copied(),
-        shared => shared.iter().copied().min_by_key(|&item| names.item_box(board, item).map_or(i64::MAX, |bbox| squared_gap(bbox, at))),
+fn item_at(items: &Sought, uuid: &Kiid, at: V2, board: &Board, names: &Names) -> Option<ItemId> {
+    match items.sharing_or_first(uuid) {
+        (shared, first) if shared.is_empty() => first,
+        (shared, _) => shared.iter().copied().min_by_key(|&item| names.item_box(board, item).map_or(i64::MAX, |bbox| squared_gap(bbox, at))),
     }
 }
 
@@ -470,6 +493,7 @@ fn erc_run(loaded: &LoadedSchematic) -> Vec<Found> {
                     named: items.iter().map(|&uuid| sch_name(schematic, uuid)).collect(),
                     frame: Box2I::by_corners(marker.position, marker.position),
                     detail: marker.node.text.clone(),
+                    provider: crate::pcb::drc::report::NO_PROVIDER,
                 }
             })
             .collect::<Vec<_>>()

@@ -177,6 +177,7 @@ impl<S: 'static> CanvasCompositor<S> {
                 canvas.stager = Some(renderer.stager(device, queue));
             }
             let size = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
+            canvas.pixels_per_point = scale;
             canvas.set_viewport([f64::from(size.0) / scale, f64::from(size.1) / scale]);
             let synced = Instant::now();
             renderer.sync(device, queue, &mut canvas.scene);

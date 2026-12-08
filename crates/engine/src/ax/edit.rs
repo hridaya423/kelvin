@@ -8,11 +8,11 @@ use crate::core::{Applied, ArgDef, ArgKind, Author, BatchError, BoardItems, Call
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
-use crate::pcb::expr::item::{ItemId, all_items};
+use crate::pcb::expr::item::{ItemId, all_items, each_item};
 use crate::sch::screen::SchItem;
 
 use super::error::{AxError, Fault};
-use super::names::{Names, design_uuid_name, id_of, item_name, sch_instance_name, uuid_name};
+use super::names::{Names, lone_box, design_uuid_name, id_of, item_name, sch_instance_name, uuid_name};
 use super::reference::unknown_name;
 use super::units::{Measure, SCH_NM, length, measure, raw_integer};
 use super::{Hint, mm, nm_of};
@@ -385,9 +385,30 @@ fn touched(before: &Before, engine: &Engine, diff: &Diff) -> Option<Box2I> {
         let names = engine.ax().names;
         boxes.extend(diff.modified.iter().chain(&diff.added).filter_map(|change| item_box(board, &names, &items, &change.id)));
     }
+    hull(boxes)
+}
+
+fn hull(boxes: Vec<Box2I>) -> Option<Box2I> {
     let mut all = boxes.into_iter();
     let first = all.next()?;
     Some(all.fold(first, |mut hull, bbox| *hull.merge(&bbox)).inflated_by(TOUCHED_MARGIN_NM))
+}
+
+pub fn touched_box(old: &Board, engine: &Engine, diff: &Diff) -> Option<Box2I> {
+    let (_, board) = engine.design().board.as_ref()?;
+    let items = engine.board_items();
+    let names = engine.ax().names;
+    let gone: HashSet<Kiid> = diff.modified.iter().chain(&diff.removed).filter_map(|change| Kiid::parse(&change.id)).collect();
+    let mut boxes = Vec::new();
+    if !gone.is_empty() {
+        each_item(old, &mut |item| {
+            if gone.contains(&item.uuid(old)) {
+                boxes.extend(lone_box(old, item));
+            }
+        });
+    }
+    boxes.extend(diff.modified.iter().chain(&diff.added).filter_map(|change| item_box(board, &names, &items, &change.id)));
+    hull(boxes)
 }
 
 fn box_json(area: Box2I) -> Value {

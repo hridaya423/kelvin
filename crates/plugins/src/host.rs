@@ -413,7 +413,8 @@ impl Host<'_> {
             });
             Failure::new("command failed", format!("calls[{}] {}", error.index, error.command), cause, hint)
         })?;
-        let warnings = old.map_or_else(Vec::new, |old| kelvin_engine::ax::net_warnings(&old, self.engine, &applied.diff, &calls));
+        let warnings = old.as_ref().map_or_else(Vec::new, |old| kelvin_engine::ax::net_warnings(old, self.engine, &applied.diff, &calls));
+        let touched = old.as_ref().and_then(|old| kelvin_engine::ax::touched_box(old, self.engine, &applied.diff));
         if apply.preview {
             self.engine.rewind_draft(&mut self.state.draft, mark);
         } else if let Err(denied) = self.state.permissions.require_writes(self.engine, "kelvin.apply", &applied.diff) {
@@ -423,6 +424,10 @@ impl Host<'_> {
         let mut value = serde_json::to_value(applied).expect("engine results serialize");
         if !warnings.is_empty() {
             value["warnings"] = json!(warnings);
+        }
+        if let Some(area) = touched {
+            let mm = |nm: i32| kelvin_engine::ax::mm(nm.into());
+            value["touched"] = json!([mm(area.left()), mm(area.top()), mm(area.right()), mm(area.bottom())]);
         }
         Ok(value)
     }

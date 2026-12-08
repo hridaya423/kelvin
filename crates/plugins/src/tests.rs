@@ -665,6 +665,17 @@ fn kelvin_apply_warns_of_a_net_change_that_no_call_named() {
     assert_eq!(applied["warnings"], json!(["via GND (id:cccccccc-0000-4000-8000-0000000000a3) changed net from GND to VCC, though no call named it"]));
 }
 
+#[test]
+fn kelvin_apply_reports_the_box_that_the_change_touched() {
+    let file = scratch("touched").join("t.kicad_pcb");
+    std::fs::write(&file, ZONES).unwrap();
+    let mut engine = Engine::open(&file).unwrap();
+    let moved = value(go(&mut engine, "return kelvin.apply('item.move', {ids: ['cccccccc-0000-4000-8000-0000000000a3'], dx: mm(1)})", Mode::Apply));
+    let touched: Vec<f64> = moved["touched"].as_array().expect("a move reports its touched box").iter().map(|edge| edge.as_f64().unwrap()).collect();
+    let expected = [106.2, 24.2, 108.8, 25.8];
+    assert!(touched.iter().zip(expected).all(|(got, want)| (got - want).abs() < 1e-3), "{touched:?}");
+}
+
 const SIDE_EFFECTS: [&str; 9] = [
     "kelvin.export.fab({house: 'jlcpcb', drc: false, refill: false, view3d: false})",
     "kelvin.export.ibom()",

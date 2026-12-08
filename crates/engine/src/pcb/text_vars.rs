@@ -16,6 +16,7 @@ use crate::text_eval::vcs;
 
 use super::board::Board;
 use super::footprint::Footprint;
+use super::item::Drawing;
 use super::layer::PcbLayerId;
 use super::net_settings::NetSettings;
 use super::netclass::DEFAULT;
@@ -47,11 +48,13 @@ pub fn set_project(board: &mut Board, path: &Path) {
         let (via, uvia) = drills_of(&net_settings.effective_net_class(net));
         Some((net.to_string(), (via?, uvia?)))
     }).collect();
+    let vcs_hash = vcs::current_hash(&project_path, false);
+    let vcs_short_hash = if vcs_hash == "no hash" { vcs_hash.clone() } else { vcs_hash[..8].to_string() };
     let vars = ProjectVars {
         name: project_path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(),
         text_vars: project_text_vars(&path, project_file.as_ref()).into_iter().collect(),
-        vcs_hash: vcs::current_hash(&project_path, false),
-        vcs_short_hash: vcs::current_hash(&project_path, true),
+        vcs_hash,
+        vcs_short_hash,
     };
     board.file_name = path.to_string_lossy().into_owned();
     board.project = Some(BoardProject { vars, net_classes });
@@ -111,6 +114,50 @@ impl Board {
             comments: block.comments.clone(),
         }
     }
+}
+
+fn names_another_footprint(text: &str) -> bool {
+    let unescaped = unescape_string(text);
+    let text = unescaped.as_str();
+    if !text.contains("${") {
+        return false;
+    }
+    let mut open = 0;
+    let mut rest = text;
+    while let Some(next) = rest.chars().next() {
+        if let Some(after) = rest.strip_prefix("${") {
+            open += 1;
+            rest = after;
+            continue;
+        }
+        match next {
+            '}' if open > 0 => open -= 1,
+            ':' if open > 0 => return true,
+            _ => {}
+        }
+        rest = &rest[next.len_utf8()..];
+    }
+    false
+}
+
+pub fn has_cross_references(board: &Board) -> bool {
+    let drawing = |drawing: &Drawing| match drawing {
+        Drawing::Text(text) => names_another_footprint(&text.base.text),
+        Drawing::TextBox(textbox) => names_another_footprint(&textbox.text.text),
+        Drawing::Table(table) => table.cells.iter().any(|cell| names_another_footprint(&cell.textbox.text.text)),
+        Drawing::Dimension(dimension) => [Some(&dimension.prefix), Some(&dimension.suffix), dimension.override_text.as_ref(), Some(&dimension.text.base.text)].into_iter().flatten().any(|text| names_another_footprint(text)),
+        Drawing::Barcode(barcode) => names_another_footprint(&barcode.text),
+        _ => false,
+    };
+    let title = &board.title_block;
+    let project = board.project.iter().flat_map(|project| project.vars.text_vars.values());
+    [&title.title, &title.date, &title.revision, &title.company].into_iter().chain(&title.comments).chain(board.properties.values()).chain(project).any(|text| names_another_footprint(text))
+        || board.drawings.iter().any(drawing)
+        || board.footprints.iter().any(|footprint| {
+            footprint.fields.iter().any(|field| names_another_footprint(&field.text.base.text))
+                || footprint.variants.iter().flat_map(|variant| variant.fields.values()).any(|text| names_another_footprint(text))
+                || footprint.drawings.iter().any(drawing)
+        })
 }
 
 pub fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {

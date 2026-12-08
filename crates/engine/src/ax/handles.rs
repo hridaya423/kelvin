@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 
 use crate::core::Engine;
 use crate::kiid::Kiid;
@@ -61,11 +60,4 @@ pub fn lookup(engine: &Engine, text: &str) -> Result<Option<Kiid>, AxError> {
             Err(AxError::new(Fault::Ambiguous, Some(text), format!("{} items have an id that starts with {text}: {}", many.len(), longer.join(", ")), "pass one of the longer handles, or the full id").choices(longer))
         }
     }
-}
-
-pub fn expanded<'a>(engine: &Engine, text: &'a str) -> Result<Cow<'a, str>, AxError> {
-    Ok(match lookup(engine, text)? {
-        Some(uuid) => Cow::Owned(format!("id:{uuid}")),
-        None => Cow::Borrowed(text),
-    })
 }

@@ -58,9 +58,9 @@ impl Kind {
 
     pub fn fields(self) -> (&'static [&'static str], &'static [&'static str]) {
         match self {
-            Kind::Part => (&["ref", "value", "x", "y", "side"], &["footprint", "rot", "pads", "dnp", "id", "x1", "y1", "x2", "y2", "sheet_path", "models", "courtyard"]),
+            Kind::Part => (&["ref", "value", "x", "y", "side"], &["footprint", "angle", "rot", "pads", "dnp", "id", "x1", "y1", "x2", "y2", "sheet_path", "models", "courtyard"]),
             Kind::Symbol => (&["ref", "value", "sheet"], &["lib", "x", "y", "unit", "dnp", "id"]),
-            Kind::Pad => (&["pad", "net", "x", "y"], &["type", "layers", "id"]),
+            Kind::Pad => (&["pad", "net", "x", "y"], &["side", "type", "layers", "id"]),
             Kind::Net => (&["net", "pads", "unrouted"], &["class", "tracks", "vias", "length"]),
             Kind::Track => (&["id", "net", "layer", "width", "x1", "y1", "x2", "y2", "xm", "ym"], &["length"]),
             Kind::Via => (&["id", "net", "x", "y", "size", "drill"], &["layers"]),
@@ -515,6 +515,7 @@ fn parts(board: &Board, names: &Names, filter: &Filter, with_courtyard: bool) ->
                 ("y", Cell::Number(mm(footprint.pos.y.into()))),
                 ("side", Cell::Text(if footprint.layer == B_CU { "back" } else { "front" }.to_owned())),
                 ("footprint", Cell::Text(footprint.fpid.format())),
+                ("angle", Cell::Number(footprint.orient.degrees())),
                 ("rot", Cell::Number(footprint.orient.degrees())),
                 ("pads", Cell::Count(footprint.pads.len())),
                 ("dnp", Cell::Flag(footprint.is_dnp())),
@@ -559,6 +560,7 @@ fn pads(board: &Board, filter: &Filter) -> Vec<Candidate> {
                 ("net", Cell::Text(net.to_owned())),
                 ("x", Cell::Number(mm(pad.pos.x.into()))),
                 ("y", Cell::Number(mm(pad.pos.y.into()))),
+                ("side", Cell::Text(if footprint.layer == B_CU { "back" } else { "front" }.to_owned())),
                 ("type", Cell::Text(format!("{:?}", pad.attribute).to_lowercase())),
                 ("layers", Cell::Text(copper_layers(board, pad.padstack.layer_set.seq()).join(" "))),
                 ("id", Cell::Text(pad.uuid.to_string())),

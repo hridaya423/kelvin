@@ -96,7 +96,7 @@
   };
 
   const kinds = { footprint: "part", footprints: "part", parts: "part", symbols: "symbol", pads: "pad", nets: "net", tracks: "track", vias: "via", zones: "zone" };
-  const columns = { rotation: "rot", angle: "rot", orientation: "rot", reference: "ref" };
+  const columns = { rotation: "rot", orientation: "rot", reference: "ref" };
   const find = (filter) => {
     const given = filter ?? {};
     const own = (map, key) => typeof key === "string" && Object.prototype.hasOwnProperty.call(map, key);

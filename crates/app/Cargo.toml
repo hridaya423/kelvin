@@ -13,6 +13,7 @@ name = "canvas_spike"
 path = "src/bin/canvas_spike.rs"
 
 [features]
+count-allocs = []
 mem-probe = ["kelvin-engine/mem-probe"]
 
 [dependencies]

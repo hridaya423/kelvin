@@ -293,6 +293,8 @@ mod board_display_tests;
 #[cfg(test)]
 mod board_rebuild_tests;
 #[cfg(test)]
+mod edit_counts_tests;
+#[cfg(test)]
 mod pick_pin_tests;
 #[cfg(test)]
 mod shown_board_tests;
@@ -1196,20 +1198,21 @@ impl State {
         }
         let now = self.ui.now;
         let zoom = self.canvases[SHEET].points_per_nm;
+        let scale = self.canvases[SHEET].pixels_per_point;
         let Some(sheets) = self.sheets.as_mut() else { return false };
         if (zoom / sheets.zoom_seen).ln().abs() > 1e-9 {
             sheets.zoom_seen = zoom;
             sheets.zoom_moved_at = now;
         }
         let first = sheets.zoom <= 0.0;
-        let stale = first || (zoom / sheets.zoom).ln().abs() >= sheets::REPAINT_ZOOM_STEP;
+        let stale = first || scale != sheets.pixels_per_point || (zoom / sheets.zoom).ln().abs() >= sheets::REPAINT_ZOOM_STEP;
         if !stale || !self.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).is_some_and(|schematic| sheets.zoom_dependent(schematic)) {
             return false;
         }
         if !first && now - sheets.zoom_moved_at < sheets::ZOOM_SETTLE {
             return true;
         }
-        self.rebuild_sheet();
+        self.paint_sheet();
         true
     }
 
@@ -1467,18 +1470,20 @@ impl State {
         if in_background {
             let board = board.clone();
             let carried = self.returned.as_mut().and_then(|returned| returned.carried.take()).filter(|carried| carried.change == change && std::sync::Arc::ptr_eq(&carried.board, &board));
+            let mut connected = None;
             let carry = match carried {
                 Some(carried) => {
                     if let Some(beside) = beside.take() {
                         beside(self);
                     }
+                    connected = carried.connected;
                     carried.carry
                 }
                 None => {
                     let mut scene = std::mem::replace(&mut self.canvases[BOARD].scene, Scene::new([0.0; 3]));
                     let pcb = self.pcb.take();
                     let (pcb, carry) = std::thread::scope(|scope| {
-                        let carrying = scope.spawn(|| carry_over(pcb, &mut scene, &board, &change));
+                        let carrying = scope.spawn(|| carry_over(pcb, &mut scene, &board, &change, |_, _| {}));
                         if let Some(beside) = beside.take() {
                             beside(self);
                         }
@@ -1490,7 +1495,7 @@ impl State {
                 }
             };
             let canvas = &mut self.canvases[BOARD];
-            let job = Rebuild { snapshot: board, view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, hidden_nets, emphasis, uploaded: canvas.scene.clone(), stager: canvas.stager.clone() };
+            let job = Rebuild { snapshot: board, view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, connected, rules, hidden_nets, emphasis, uploaded: canvas.scene.clone(), stager: canvas.stager.clone() };
             self.connecting = None;
             return Some(job);
         }
@@ -1528,9 +1533,18 @@ impl State {
     }
 
     pub(crate) fn rebuild_sheet(&mut self) {
+        let mut displaced = false;
         if let Some(sheets) = self.sheets.as_mut() {
             sheets.forget_visits();
+            displaced = std::mem::take(&mut sheets.displaced);
         }
+        if displaced {
+            self.restore_sheet_view();
+        }
+        self.paint_sheet();
+    }
+
+    fn paint_sheet(&mut self) {
         if self.ghost() {
             return;
         }
@@ -1539,6 +1553,7 @@ impl State {
             return;
         }
         let zoom = self.canvases[SHEET].points_per_nm;
+        sheets.pixels_per_point = self.canvases[SHEET].pixels_per_point;
         let prepared = self.returned.as_mut().and_then(|returned| returned.sheet.as_mut()).filter(|sheet| sheet.zoom == zoom).and_then(|sheet| sheet.scene.take());
         self.canvases[SHEET].scene = match prepared {
             Some(scene) => scene,
@@ -1548,22 +1563,23 @@ impl State {
     }
 
     pub fn go_to_sheet(&mut self, index: usize) {
-        if self.sheets.as_mut().is_some_and(|s| s.go(index)) {
-            self.show_sheet();
-        }
+        self.navigate(|sheets| sheets.go(index));
     }
 
     fn show_sheet(&mut self) {
         hierarchy::reveal_current(self);
         self.arrive_at_sheet();
-        self.fit(self.ui.view, false);
         self.doc.selection = None;
         let ids = std::mem::take(&mut self.selected);
         self.set_selection(ids);
     }
 
     fn navigate(&mut self, step: impl FnOnce(&mut Sheets) -> bool) {
+        let left = self.sheet_view();
         if self.sheets.as_mut().is_some_and(step) {
+            if let (Some((file, view)), Some(sheets)) = (left, self.sheets.as_mut()) {
+                sheets.views.insert(file, view);
+            }
             self.show_sheet();
         }
     }
@@ -2871,7 +2887,9 @@ fn built_document(engine: &Engine, paths: &[String], shown: Option<&kelvin_engin
 fn fresh_sheets(old: &mut Sheets, schematic: &kelvin_engine::sch::hierarchy::Schematic, project: Option<&kelvin_engine::project::Project>) -> Sheets {
     let mut fresh = Sheets::new(schematic, project);
     let path = &old.entries[old.current].path;
-    fresh.current = fresh.entries.iter().position(|e| e.path == *path).unwrap_or(0);
+    let kept = fresh.entries.iter().position(|e| e.path == *path);
+    fresh.current = kept.unwrap_or(0);
+    fresh.displaced = old.displaced || kept.is_none();
     if fresh.entries == old.entries {
         fresh.back = std::mem::take(&mut old.back);
         fresh.forward = std::mem::take(&mut old.forward);
@@ -2879,6 +2897,8 @@ fn fresh_sheets(old: &mut Sheets, schematic: &kelvin_engine::sch::hierarchy::Sch
     fresh.markers = std::mem::take(&mut old.markers);
     fresh.status_text = old.status_text.take();
     fresh.bus_members = old.bus_members;
+    fresh.views = std::mem::take(&mut old.views);
+    fresh.pixels_per_point = old.pixels_per_point;
     fresh.highlight(schematic, std::mem::take(&mut old.highlighted));
     fresh.set_operating_points(schematic, std::mem::take(&mut old.op_values));
     fresh
@@ -2894,7 +2914,7 @@ fn sheet_scene(sheets: &mut Sheets, design: &kelvin_engine::core::Design, projec
     sheets.build(design, colors, eeschema)
 }
 
-fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::Arc<kelvin_engine::pcb::board::Board>, change: &BoardChange) -> (Option<Box<Pcb>>, Option<pcb::Carry>) {
+fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::Arc<kelvin_engine::pcb::board::Board>, change: &BoardChange, carried: impl FnOnce(&mut Pcb, &mut Scene)) -> (Option<Box<Pcb>>, Option<pcb::Carry>) {
     if let Some(old) = &pcb {
         old.stop_fill();
     }
@@ -2903,7 +2923,12 @@ fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::A
         _ => None,
     };
     match (carry, pcb) {
-        (Some(carry), old) => (old, Some(carry)),
+        (Some(carry), mut old) => {
+            if let Some(shown) = old.as_mut() {
+                carried(shown, scene);
+            }
+            (old, Some(carry))
+        }
         (None, Some(mut old)) => {
             let carry = match change {
                 BoardChange::Items(ids) => Some(old.hand_over(scene, board, ids)),
@@ -2912,6 +2937,7 @@ fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::A
                     None
                 }
             };
+            carried(&mut old, scene);
             drop_later(old);
             (None, carry)
         }
@@ -4207,6 +4233,7 @@ Produce PCB")),
         let target = tools::screen(s, away);
         tools::moved(s, target, &mut rune::Tx::default());
     }),
+    ("clarify-highlight", tools::clarify_highlight_scene),
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-selected", |s| tools::route_scene(s, "selected")),

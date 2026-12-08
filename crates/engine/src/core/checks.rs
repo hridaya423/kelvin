@@ -13,10 +13,12 @@ use super::{CommandError, Engine};
 use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use crate::libeval::drc_rule::Severity;
 use crate::libeval::units::EdaUnits;
+use crate::pcb::component_class::ComponentClassSettings;
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::cache::{MaxClearances, RunCaches};
+use crate::pcb::expr::ExprBoard;
 use crate::pcb::drc::code::DrcCode;
 use crate::kiid::Kiid;
 use crate::pcb::drc::describe::item_description;
@@ -26,6 +28,7 @@ use crate::pcb::drc::interactive_courtyard_clearance::interactive_courtyard_conf
 use crate::pcb::layer::F_CU;
 use crate::pcb::drc::job::{BoardSettings, DrcBoard, board_drawing_sheet, schematic_netlist};
 use crate::pcb::drc::marker_list::{DrcMarkers, drc_lists};
+use crate::pcb::drc::phase::phase;
 use crate::pcb::drc::provider::RunOptions;
 use crate::pcb::drc::report::{Providers, ReportContext, Violation, effective_exclusions, resolve_exclusions};
 use crate::pcb::drc::silk_clearance::{SilkCarry, SilkHits};
@@ -359,7 +362,7 @@ impl DrcInput {
                 Err(_) => options.test_footprints = false,
             }
         }
-        drc.rebuild_connectivity();
+        drc.finish_connectivity();
         let expr = drc.expr_board();
         let (checker, _) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
         let exclusions = effective_exclusions(&expr);
@@ -374,7 +377,14 @@ impl DrcInput {
 pub struct Narrowing {
     pub ignored: Vec<DrcCode>,
     pub tracks: Option<Arc<HashSet<Kiid>>>,
+    pub nets: Option<Arc<HashSet<i32>>>,
+    pub items: Option<Arc<HashSet<Kiid>>>,
     pub hidden_zones: Vec<bool>,
+}
+
+#[derive(Default)]
+pub struct Examining {
+    pub board_max_clearances: Option<MaxClearances>,
 }
 
 pub struct ScopedDrc {
@@ -395,9 +405,16 @@ impl DrcInput {
 
     pub fn scoped(self) -> (ScopedDrc, Board) {
         let DrcInput { path, mut board, project, rules, rules_file, netlist: _ } = self;
+        let projecting = phase("scoped: project vars");
         text_vars::set_project(&mut board, &path);
+        drop(projecting);
+        let synchronizing = phase("scoped: synchronize properties");
         board.synchronize_properties();
+        drop(synchronizing);
+        let sheeting = phase("scoped: drawing sheet");
         let drawing_sheet = board_drawing_sheet(&path, &board, project.as_ref(), &mut Reporter::default());
+        drop(sheeting);
+        let _settings = phase("scoped: settings");
         let settings = BoardSettings::for_board(&path, &board, project.as_ref());
         (ScopedDrc { path, project, settings, drawing_sheet, rules, rules_file, run_caches: Arc::default(), board_uuid: Kiid::random() }, board)
     }
@@ -420,39 +437,71 @@ impl ScopedDrc {
         self.board_uuid = board_uuid;
     }
 
+    pub fn rules_text(&self) -> Option<&str> {
+        self.rules.as_deref()
+    }
+
+    pub fn component_class_conditions(&self) -> Vec<String> {
+        ComponentClassSettings::load(self.project.as_ref()).custom_conditions()
+    }
+
     pub fn same_source(&self, other: &ScopedDrc) -> bool {
         self.path == other.path && self.project == other.project && self.rules == other.rules && self.rules_file == other.rules_file
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], carried: Option<ConnectivityData>, silk: Option<SilkCarry>, board_max_clearances: Option<MaxClearances>, narrow: impl FnOnce(&Board, &BoardDesignSettings) -> Narrowing, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board, ConnectivityData, Option<Arc<SilkHits>>) {
+    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], carried: Option<ConnectivityData>, silk: Option<SilkCarry>, board_max_clearances: Option<MaxClearances>, narrow: impl FnOnce(&Board, &BoardDesignSettings) -> Narrowing, examine: impl FnOnce(&ExprBoard, &DrcEngine) -> Examining, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board, ConnectivityData, Option<Arc<SilkHits>>) {
+        let loading = phase("run: load and connectivity");
         let mut drc = DrcBoard::with_loaded_settings(&self.path, board, self.project.clone(), self.settings.clone(), !whole, carried);
+        drop(loading);
         drc.state.drawing_sheet = Some(self.drawing_sheet.clone());
         drc.state.board_uuid = self.board_uuid;
         if whole {
+            let _islands = phase("run: isolated islands");
             drc.find_isolated_islands();
         }
-        let narrowing = narrow(&drc.board, &drc.design);
+        let narrowing = {
+            let _narrow = phase("run: narrow");
+            narrow(&drc.board, &drc.design)
+        };
         for &code in ignored.iter().chain(&narrowing.ignored) {
             drc.design.set_severity(code, Severity::Ignore);
         }
         let result = {
+            let building = phase("run: expr board and rules");
             let mut expr = drc.expr_board();
             expr.hide_zones(narrowing.hidden_zones);
+            let ruling = phase("run: rules");
             let (mut checker, _) = DrcEngine::with_rules_text(&expr, self.rules.as_deref(), &self.rules_file);
+            drop(ruling);
             if let Some(tracks) = narrowing.tracks {
                 checker.examine_only(tracks);
+            }
+            if let Some(nets) = narrowing.nets {
+                checker.examine_only_nets(nets);
+            }
+            if let Some(items) = narrowing.items {
+                checker.examine_items(items);
             }
             checker.report_every_error();
             checker.skip_ignored_providers();
             checker.share_run_caches(self.run_caches.clone());
             checker.keep_silk_hits(silk);
-            checker.use_board_max_clearances(board_max_clearances);
+            let examining = examine(&expr, &checker);
+            checker.use_board_max_clearances(board_max_clearances.or(examining.board_max_clearances));
             let exclusions = effective_exclusions(&expr);
             let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
-            let mut violations = run_tests(&checker, &expr, &drc.state, options, None);
+            drop(building);
+            let mut violations = {
+                let _tests = phase("run: tests");
+                run_tests(&checker, &expr, &drc.state, options, None)
+            };
             resolve_exclusions(&mut violations, &exclusions);
+            let reporting = phase("run: report context");
             let context = ReportContext::new(&expr, options.units, drc.state.board_uuid, BoardFile::new(&self.path).full_name(), DateTime::now().iso8601());
+            context.prime(&violations);
+            drop(reporting);
+            let _collecting = phase("run: collect");
             (use_run(&context, &checker, &violations), checker.take_silk_hits())
         };
         (result.0, drc.board, drc.connectivity, result.1)
@@ -479,7 +528,7 @@ impl DrcInput {
         board.synchronize_properties();
         let moving: Vec<usize> = board.footprints.iter().enumerate().filter(|(_, footprint)| moved.contains(&footprint.uuid)).map(|(index, _)| index).collect();
         let mut drc = DrcBoard::new(&path, board, project);
-        drc.rebuild_connectivity();
+        drc.finish_connectivity();
         let expr = drc.expr_board();
         let (engine, _) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
         interactive_courtyard_conflicts(&engine, &expr, &moving).into_iter().map(|item| item.uuid(expr.board)).collect()
@@ -490,7 +539,7 @@ impl DrcInput {
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let mut drc = DrcBoard::new(&path, board, project);
-        drc.rebuild_connectivity();
+        drc.finish_connectivity();
         let expr = drc.expr_board();
         let (engine, error) = match text {
             Some(draft) => DrcEngine::with_unexpanded_rules_text(&expr, Some(draft), &rules_file),
@@ -522,7 +571,7 @@ impl DrcInput {
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let mut drc = DrcBoard::new(&path, board, project);
-        drc.rebuild_connectivity();
+        drc.finish_connectivity();
         let expr = drc.expr_board();
         let (engine, error) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
         let courtyard_error = expr.courtyards.iter().any(|courtyard| courtyard.is_malformed());
@@ -536,7 +585,7 @@ impl DrcInput {
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let mut drc = DrcBoard::new(&path, board, project);
-        drc.rebuild_connectivity();
+        drc.finish_connectivity();
         let expr = drc.expr_board();
         let context = ReportContext::new(&expr, units, drc.state.board_uuid, BoardFile::new(&path).full_name(), DateTime::now().iso8601());
         let violations = markers.violations();

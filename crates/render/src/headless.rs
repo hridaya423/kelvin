@@ -529,6 +529,22 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs the jetson demo under KELVIN_REF: reports the GPU buffer bytes of its board scene"]
+    fn the_gpu_buffers_of_the_jetson_board_scene() {
+        let path = std::path::PathBuf::from(std::env::var_os("KELVIN_REF").expect("KELVIN_REF names the reference folder")).join("kicad/demos/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb");
+        let board = kelvin_engine::pcb::parse_board(&std::fs::read_to_string(path).expect("the board is read")).expect("the board parses");
+        let built = crate::pcb::BoardScene::build(&board, &crate::pcb::Inputs::default(), crate::pcb::ViewOptions::default(), 2e-5);
+        let (lo, hi) = built.bounds().expect("the board has bounds");
+        let size = (1440, 900);
+        let camera = Camera { center: [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], pixels_per_nm: f64::from(size.0) / f64::from(hi.x - lo.x).max(f64::from(hi.y - lo.y) * 1.6) };
+        let mut headless = Headless::new().expect("a GPU");
+        let mut scene = built.scene.clone();
+        headless.rgba(&mut scene, &camera, size, false);
+        let held = headless.renderers[0].1.memory();
+        eprintln!("kcount gpu: {} slots, buffers {:.1} MB, coverage {:.1} MB, targets {:.1} MB", scene.slot_count(), held.buffers as f64 / 1048576.0, held.coverage_bytes() as f64 / 1048576.0, held.targets as f64 / 1048576.0);
+    }
+
+    #[test]
     fn released_targets_keep_only_the_shown_picture_which_stays_up_until_a_redraw_with_the_same_pixels() {
         let size = (120, 80);
         let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
@@ -858,7 +874,7 @@ mod tests {
                 if let (3, Some(new)) = (frame, waiting.take()) {
                     let uploaded = std::mem::replace(shown, new);
                     shown.inherit_upload(uploaded);
-                    (0..400).for_each(|h| shown.set_emphasis(Handle(h), Emphasis::Hidden));
+                    (0..shown.slot_count() as u32 / 2).for_each(|h| shown.set_emphasis(Handle(h), Emphasis::Hidden));
                 }
                 let k = match frame {
                     1 => 0,
@@ -876,7 +892,7 @@ mod tests {
                 let new_scene = std::mem::replace(&mut patched.scene, Scene::new([0.0; 3]));
                 builder = patched;
                 if frame == 2 {
-                    (400..800).for_each(|h| shown.set_emphasis(Handle(h), Emphasis::Hidden));
+                    (shown.slot_count() as u32 / 2..shown.slot_count() as u32).for_each(|h| shown.set_emphasis(Handle(h), Emphasis::Hidden));
                     waiting = Some(new_scene);
                 } else {
                     let uploaded = std::mem::replace(shown, new_scene);

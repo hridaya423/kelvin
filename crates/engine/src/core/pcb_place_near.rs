@@ -24,7 +24,7 @@ use crate::pcb::expr::item::{ItemId, each_item};
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item_bbox::footprint_bbox;
 use crate::pcb::item_polygons::pad_effective_polygon;
-use crate::pcb::layer::{B_CRTYD, B_CU, F_CRTYD, F_CU, PcbLayerId};
+use crate::pcb::layer::{B_CRTYD, B_CU, B_SILKS, F_CRTYD, F_CU, F_SILKS, PcbLayerId};
 use crate::pcb::net_settings::NetSettings;
 use crate::project::Project;
 
@@ -36,6 +36,7 @@ use super::pcb_route_pair::{anchor_point, named_footprint};
 const GRID: i32 = 250_000;
 const REACH_STEPS: i32 = 120;
 const LARGEST_MM: f64 = 10_000.0;
+const SILK_DETOUR: i64 = 4_000_000;
 
 pub(super) struct Target {
     pub(super) name: String,
@@ -256,6 +257,7 @@ struct Search<'a> {
     pads: Vec<Mine>,
     holes: Vec<Hole>,
     extent: Box2I,
+    silk: Vec<Box2I>,
     courtyard_clearance: i32,
     edge_clearance: i32,
     closed: bool,
@@ -270,6 +272,11 @@ impl Search<'_> {
             let constraint = drc.eval_rules(expr, DrcConstraintType::Clearance, Some(mine), Some(other), layer);
             if constraint.value.has_min() { constraint.value.min().max(0) } else { 0 }
         })
+    }
+
+    fn silk_clear(&self, found: &Obstacles, side: PcbLayerId, by: V2) -> bool {
+        let pads = || found.copper.iter().filter(|copper| copper.layer == side && matches!(copper.item, ItemId::Pad { .. }));
+        self.silk.iter().all(|&silk| pads().all(|pad| !shifted(silk, by).intersects(&pad.bbox)))
     }
 
     fn fits(&mut self, found: &Obstacles, by: V2) -> bool {
@@ -403,7 +410,14 @@ pub(super) fn spot(design: &Design, project: Option<&Project>, id: Kiid, target:
     let (closed, outline) = board_polygon_outlines(board, false);
     let found = obstacles(&expr, mine, reach, &outline);
     let courtyard_clearance = worst_courtyard_clearance(&drc).max(0);
-    let mut search = Search { mine, courtyards: own, pads, holes, extent, courtyard_clearance, edge_clearance: settings.copper_edge_clearance.max(0), closed: closed && outline.outline_count() > 0, outline, clearances: HashMap::new(), expr, drc };
+    let (silk_layer, side) = if footprint.is_flipped() { (B_SILKS, B_CU) } else { (F_SILKS, F_CU) };
+    let texts = footprint.fields.iter().enumerate().filter(|(_, field)| field.text.base.visible && field.text.layer == silk_layer);
+    let silk = texts
+        .map(|(field, _)| ItemId::Field { footprint: mine as u32, field: field as u32 })
+        .chain((0..footprint.drawings.len() as u32).map(|drawing| ItemId::FpDrawing { footprint: mine as u32, drawing }).filter(|item| item.layer(board) == silk_layer))
+        .map(|item| expr.bounding_box(item))
+        .collect();
+    let mut search = Search { mine, courtyards: own, pads, holes, extent, silk, courtyard_clearance, edge_clearance: settings.copper_edge_clearance.max(0), closed: closed && outline.outline_count() > 0, outline, clearances: HashMap::new(), expr, drc };
 
     let length = |a: V2, b: V2| f64::from(a.x - b.x).hypot(f64::from(a.y - b.y));
     let mut steps: Vec<(i64, i64, i32, i32)> = (-REACH_STEPS..=REACH_STEPS)
@@ -416,18 +430,28 @@ pub(super) fn spot(design: &Design, project: Option<&Project>, id: Kiid, target:
         .collect();
     steps.sort_unstable();
     let home = footprint.pos;
-    steps
-        .into_iter()
-        .map(|(cost, _, y, x)| Spot { cost, by: V2::new(x, y) - home })
-        .find(|spot| search.fits(&found, spot.by))
-        .ok_or_else(|| {
-            let side = if footprint.is_flipped() { ("back", "front") } else { ("front", "back") };
-            CommandError::Refused(format!(
-                "no free spot within {} mm of {} on the {} side: courtyards, copper of other nets or the board edge block every position; next: side:{:?}, or give `at`",
-                radius / 1_000_000,
-                target.name,
-                side.0,
-                side.1
-            ))
-        })
+    let mut covering: Option<Spot> = None;
+    for (cost, _, y, x) in steps {
+        if covering.as_ref().is_some_and(|spot| cost > spot.cost) {
+            break;
+        }
+        let by = V2::new(x, y) - home;
+        if !search.fits(&found, by) {
+            continue;
+        }
+        if search.silk_clear(&found, side, by) {
+            return Ok(Spot { cost, by });
+        }
+        covering.get_or_insert(Spot { cost: cost + SILK_DETOUR, by });
+    }
+    covering.ok_or_else(|| {
+        let side = if side == B_CU { ("back", "front") } else { ("front", "back") };
+        CommandError::Refused(format!(
+            "no free spot within {} mm of {} on the {} side: courtyards, copper of other nets or the board edge block every position; next: side:{:?}, or give `at`",
+            radius / 1_000_000,
+            target.name,
+            side.0,
+            side.1
+        ))
+    })
 }

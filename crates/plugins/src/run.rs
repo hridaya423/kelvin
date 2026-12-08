@@ -127,7 +127,7 @@ pub struct Session {
     label: String,
     author: Author,
     file: String,
-    before: Option<Board>,
+    before: Option<Arc<Board>>,
 }
 
 impl Session {

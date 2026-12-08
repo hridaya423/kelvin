@@ -9,7 +9,14 @@ pub struct Answer {
     pub png_base64: Vec<String>,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct Baseline {
+    drc: Option<Result<Value, String>>,
+    erc: Option<Result<Value, String>>,
+}
+
 const LISTED: usize = 1_000;
+const SAME_PLACE_MM: f64 = 1.0;
 
 pub type Inner<S> = fn(&mut S, &str, Value) -> Result<Answer, String>;
 
@@ -33,50 +40,198 @@ fn script_of(plan: &[Value]) -> Result<String, String> {
     ))
 }
 
-type Counts = BTreeMap<(String, String), (usize, Vec<Value>)>;
+enum Action {
+    Code(String),
+    Plan(Vec<Value>),
+    Plugin(Map<String, Value>),
+    Undo { redo: bool },
+}
+
+impl Action {
+    fn changes(&self) -> bool {
+        !matches!(self, Action::Plugin(plugin) if plugin.get("action").and_then(Value::as_str) != Some("run"))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Verify {
+    All,
+    Drc,
+    Erc,
+    Off,
+}
+
+struct Request {
+    action: Option<Action>,
+    preview: bool,
+    verify: Verify,
+    save: bool,
+}
+
+const TAKES: [&str; 7] = ["code", "plan", "plugin", "undo", "preview", "verify", "save"];
+
+fn flag(given: &Map<String, Value>, name: &str) -> Result<bool, String> {
+    match given.get(name) {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(other) => Err(format!("do: {name} takes true or false, not {other}")),
+    }
+}
+
+fn parse(args: &Value) -> Result<Request, String> {
+    let Some(given) = args.as_object() else { return Err("do takes an object: {code}, {plan}, {plugin} or {undo}".to_owned()) };
+    let unknown: Vec<&str> = given.keys().map(String::as_str).filter(|key| !TAKES.contains(key)).collect();
+    if !unknown.is_empty() {
+        return Err(format!("do has no argument {}; it takes {}", unknown.join(", "), TAKES.join(", ")));
+    }
+    let (preview, save) = (flag(given, "preview")?, flag(given, "save")?);
+    let named: Vec<&str> = TAKES[..4].iter().copied().filter(|key| given.get(*key).is_some_and(|value| !value.is_null())).collect();
+    if named.len() > 1 || (named.is_empty() && !save) {
+        return Err(format!("do takes one of code, plan, plugin or undo{}; got {}. Example: do {{code: \"return kelvin.find({{kind: 'part', ref: 'R1'}})\"}}", if save { "" } else { ", or save alone" }, if named.is_empty() { "none".to_owned() } else { named.join(" and ") }));
+    }
+    let action = match named.first().copied() {
+        None => None,
+        Some("code") => Some(Action::Code(given["code"].as_str().ok_or("do: code is the text of a function body")?.to_owned())),
+        Some("plan") => Some(Action::Plan(given["plan"].as_array().filter(|plan| !plan.is_empty() && plan.iter().all(Value::is_object)).ok_or("do: plan is a list of {command, args}, at least one")?.clone())),
+        Some("plugin") => Some(Action::Plugin(given["plugin"].as_object().ok_or("do: plugin is an object such as {action: \"list\"}")?.clone())),
+        _ => Some(Action::Undo {
+            redo: match given["undo"].as_str() {
+                Some("undo") => false,
+                Some("redo") => true,
+                _ => return Err(format!("do: undo takes \"undo\" or \"redo\", not {}", given["undo"])),
+            },
+        }),
+    };
+    match &action {
+        Some(Action::Undo { .. }) if preview => return Err("do: undo and redo have no preview; do one and take it back with the other".to_owned()),
+        Some(Action::Plugin(plugin)) if preview && !matches!(plugin.get("action").and_then(Value::as_str), Some("run" | "list")) => {
+            return Err("do: preview goes with plugin action run or list; the other actions write files".to_owned());
+        }
+        _ => {}
+    }
+    let verify = match given.get("verify").filter(|value| !value.is_null()).map(|value| value.as_str().ok_or(value)) {
+        None => Verify::All,
+        Some(Ok("both")) => Verify::All,
+        Some(Ok("drc")) => Verify::Drc,
+        Some(Ok("erc")) => Verify::Erc,
+        Some(Ok("none")) => Verify::Off,
+        Some(other) => return Err(format!("do: verify {} is not drc, erc, both or none", other.map_or_else(ToString::to_string, |text| format!("{text:?}")))),
+    };
+    Ok(Request { action, preview, verify, save })
+}
+
+struct Facts {
+    board: bool,
+    schematic: bool,
+    unsaved: bool,
+}
+
+fn facts_of<S>(state: &mut S, inner: Inner<S>) -> Result<Facts, String> {
+    let summary = inner(state, "summary", with_json(json!({}))).and_then(as_json)?;
+    let (board, schematic) = (summary.get("board").is_some(), summary.get("schematic").is_some());
+    let unknown = !board && !schematic;
+    Ok(Facts { board: board || unknown, schematic: schematic || unknown, unsaved: summary["unsaved"].as_array().is_some_and(|files| !files.is_empty()) })
+}
+
+fn check<S>(state: &mut S, inner: Inner<S>, erc: bool) -> Result<Value, String> {
+    inner(state, "check", with_json(json!({ "erc": erc, "per_rule": LISTED, "identities": true }))).and_then(as_json)
+}
+
+type Counts = BTreeMap<(String, String), (usize, bool, Vec<Value>)>;
 
 fn counts(report: &Value) -> (Counts, [u64; 2]) {
     let mut found = Counts::new();
     for group in report["rules"].as_array().into_iter().flatten() {
         let key = (group["rule"].as_str().unwrap_or_default().to_owned(), group["severity"].as_str().unwrap_or_default().to_owned());
-        found.insert(key, (group["count"].as_u64().unwrap_or(0) as usize, group["violations"].as_array().cloned().unwrap_or_default()));
+        found.insert(key, (group["count"].as_u64().unwrap_or(0) as usize, group["capped"] == true, group["violations"].as_array().cloned().unwrap_or_default()));
     }
     (found, [report["errors"].as_u64().unwrap_or(0), report["warnings"].as_u64().unwrap_or(0)])
 }
 
-fn pair(spot: &Value) -> Vec<&str> {
-    let mut names: Vec<&str> = spot["items"].as_str().unwrap_or_default().split(", ").collect();
-    names.sort_unstable();
-    names
+struct Spot<'a> {
+    sheet: &'a str,
+    ids: Vec<&'a str>,
+    names: Vec<&'a str>,
+    at: Option<(f64, f64)>,
+    detail: &'a str,
 }
 
-fn unseen<'a>(spots: &'a [Value], against: &[Value]) -> Vec<&'a Value> {
-    let known: BTreeSet<Vec<&str>> = against.iter().map(pair).collect();
-    spots.iter().filter(|spot| !known.contains(&pair(spot))).collect()
+impl<'a> Spot<'a> {
+    fn of(value: &'a Value) -> Spot<'a> {
+        let mut ids: Vec<&str> = match value["uuids"].as_array() {
+            Some(uuids) => uuids.iter().filter_map(Value::as_str).collect(),
+            None => value["ids"].as_str().unwrap_or_default().split_whitespace().collect(),
+        };
+        let mut names: Vec<&str> = value["items"].as_str().unwrap_or_default().split(", ").collect();
+        ids.sort_unstable();
+        names.sort_unstable();
+        Spot { sheet: value["sheet"].as_str().unwrap_or_default(), ids, names, at: value["x"].as_f64().zip(value["y"].as_f64()), detail: value["detail"].as_str().unwrap_or_default() }
+    }
+
+    fn same_items(&self, other: &Spot) -> bool {
+        !self.ids.is_empty() && self.ids == other.ids
+    }
+
+    fn same_names_here(&self, other: &Spot) -> bool {
+        self.names == other.names
+            && match (self.at, other.at) {
+                (Some((x, y)), Some((u, v))) => (x - u).hypot(y - v) <= SAME_PLACE_MM,
+                (None, None) => true,
+                _ => false,
+            }
+    }
+
+    fn renamed(&self, other: &Spot) -> bool {
+        self.ids.is_empty() && other.ids.is_empty() && self.at.is_some() && self.at == other.at && self.detail == other.detail
+    }
+}
+
+fn unmatched<'a>(before: &[Value], after: &'a [Value]) -> (Vec<&'a Value>, usize) {
+    let old: Vec<Spot> = before.iter().map(Spot::of).collect();
+    let mut taken = vec![false; old.len()];
+    let mut open: Vec<(&Value, Spot)> = after.iter().map(|value| (value, Spot::of(value))).collect();
+    for same in [Spot::same_items, Spot::same_names_here, Spot::renamed] {
+        open.retain(|(_, spot)| {
+            let found = (0..old.len()).find(|&at| !taken[at] && old[at].sheet == spot.sheet && same(&old[at], spot));
+            if let Some(at) = found {
+                taken[at] = true;
+            }
+            found.is_none()
+        });
+    }
+    (open.into_iter().map(|(value, _)| value).collect(), taken.iter().filter(|taken| !**taken).count())
 }
 
 fn delta(before: &Value, after: &Value) -> (Value, bool) {
     let ((was, [errors_before, warnings_before]), (now, [errors_after, warnings_after])) = (counts(before), counts(after));
     let mut worse = Vec::new();
     let mut better = Vec::new();
+    let mut unproven = Vec::new();
     let mut new_errors = false;
-    let none = (0, Vec::new());
+    let none = (0, false, Vec::new());
     let keys: BTreeSet<&(String, String)> = was.keys().chain(now.keys()).collect();
     for key in keys {
-        let ((old, listed_before), (count, listed_after)) = (was.get(key).unwrap_or(&none), now.get(key).unwrap_or(&none));
-        let appeared = unseen(listed_after, listed_before);
-        let complete = listed_before.len() == *old && listed_after.len() == *count;
-        let (mut more, mut fewer) = (count.saturating_sub(*old), old.saturating_sub(*count));
-        if complete {
-            more = more.max(appeared.len());
-            if !appeared.is_empty() {
-                fewer = fewer.max(unseen(listed_before, listed_after).len());
-            }
+        let ((old, capped_before, listed_before), (count, capped_after, listed_after)) = (was.get(key).unwrap_or(&none), now.get(key).unwrap_or(&none));
+        let complete = !capped_before && !capped_after && listed_before.len() == *old && listed_after.len() == *count;
+        let (fresh, gone) = unmatched(listed_before, listed_after);
+        let (more, fewer) = if complete { (fresh.len(), gone) } else { (count.saturating_sub(*old), old.saturating_sub(*count)) };
+        if !complete && key.1 == "error" && *count > 0 {
+            new_errors = true;
+            unproven.push(json!(key.0));
         }
         if more > 0 {
             new_errors |= key.1 == "error";
-            let fresh = if appeared.is_empty() { listed_after.iter().filter(|spot| !listed_before.iter().any(|old| old["ids"] == spot["ids"] && old["items"] == spot["items"])).collect() } else { appeared };
-            let sample: Vec<&Value> = fresh.into_iter().take(3).collect();
+            let sample: Vec<Value> = fresh
+                .into_iter()
+                .take(3)
+                .map(|spot| {
+                    let mut spot = spot.clone();
+                    if let Some(fields) = spot.as_object_mut() {
+                        fields.remove("uuids");
+                    }
+                    spot
+                })
+                .collect();
             worse.push(json!({ "rule": key.0, "severity": key.1, "more": more, "spots": sample }));
         }
         if fewer > 0 {
@@ -86,110 +241,123 @@ fn delta(before: &Value, after: &Value) -> (Value, bool) {
     let mut verify = Map::new();
     verify.insert("errors".into(), json!([errors_before, errors_after]));
     verify.insert("warnings".into(), json!([warnings_before, warnings_after]));
-    if !worse.is_empty() {
-        verify.insert("worse".into(), Value::Array(worse));
-    }
-    if !better.is_empty() {
-        verify.insert("better".into(), Value::Array(better));
+    for (name, rows) in [("worse", worse), ("better", better), ("not_countable", unproven)] {
+        if !rows.is_empty() {
+            verify.insert(name.into(), Value::Array(rows));
+        }
     }
     (Value::Object(verify), new_errors)
 }
 
-fn check_args(erc: bool) -> Value {
-    with_json(json!({ "erc": erc, "per_rule": LISTED }))
-}
+const NEW_ERROR: &str = "an error is new";
+const UNCOUNTED: &str = "a rule has more errors than are listed, so a new one cannot be ruled out";
+const RULES_CHANGED: &str = "the design rules changed too";
+const NOT_CHECKED: &str = "a check did not run";
+const NO_BASELINE: &str = "unsaved changes were there before this session checked the design";
 
 pub fn run<S>(state: &mut S, inner: Inner<S>, args: Value) -> Result<Answer, String> {
-    let Some(given) = args.as_object() else { return Err("do takes an object: {code}, {plan}, {plugin} or {undo}".to_owned()) };
-    let unknown: Vec<&String> = given.keys().filter(|key| !["code", "plan", "plugin", "undo", "preview", "verify", "save"].contains(&key.as_str())).collect();
-    if !unknown.is_empty() {
-        return Err(format!("do has no argument {}; it takes code, plan, plugin, undo, preview, verify, save", unknown.iter().map(|key| key.as_str()).collect::<Vec<_>>().join(", ")));
-    }
-    let actions: Vec<&str> = ["code", "plan", "plugin", "undo"].into_iter().filter(|key| given.contains_key(*key)).collect();
-    let save = given.get("save").and_then(Value::as_bool) == Some(true);
-    let preview = given.get("preview").and_then(Value::as_bool) == Some(true);
-    if actions.len() > 1 || (actions.is_empty() && !save) {
-        return Err(format!("do takes one of code, plan, plugin or undo{}; got {}. Example: do {{code: \"return kelvin.find({{kind: 'part', ref: 'R1'}})\"}}", if save { "" } else { ", or save alone" }, if actions.is_empty() { "none".to_owned() } else { actions.join(" and ") }));
-    }
-    let verify = given.get("verify").and_then(Value::as_str).unwrap_or("drc");
-    if !["drc", "erc", "both", "none"].contains(&verify) {
-        return Err(format!("verify {verify:?} is not drc, erc, both or none"));
-    }
-    let Some(action) = actions.first().copied() else {
-        let saved = as_json(inner(state, "save", with_json(json!({})))?)?;
-        return Ok(said(toon::to_string(&json!({ "saved": saved }))));
-    };
-    let changes = !preview && (action != "plugin" || given["plugin"]["action"] == "run");
-    let checks: Vec<bool> = match verify {
-        "drc" => vec![false],
-        "erc" => vec![true],
-        "both" => vec![false, true],
-        _ => Vec::new(),
-    };
-    let mut before = Vec::new();
-    if changes {
-        for &erc in &checks {
-            before.push(inner(state, "check", check_args(erc)).and_then(as_json));
+    run_with(state, inner, &mut None, args)
+}
+
+pub fn run_with<S>(state: &mut S, inner: Inner<S>, baseline: &mut Option<Baseline>, args: Value) -> Result<Answer, String> {
+    let Request { action, preview, verify, save } = parse(&args)?;
+    let changes = action.as_ref().is_some_and(Action::changes);
+    let unchecked_save = save && verify == Verify::Off;
+    let facts = if preview || unchecked_save || !(changes || save) { None } else { Some(facts_of(state, inner)) };
+    if let Some(Ok(facts)) = &facts
+        && !facts.unsaved
+    {
+        let mut clean = Baseline::default();
+        if changes {
+            clean.drc = facts.board.then(|| check(state, inner, false));
+            clean.erc = facts.schematic.then(|| check(state, inner, true));
         }
+        *baseline = changes.then_some(clean);
     }
-    let output = match action {
-        "code" => inner(state, "execute", with_json(json!({ "code": given["code"], "preview": preview })))?,
-        "plan" => {
-            let plan = given["plan"].as_array().filter(|plan| !plan.is_empty()).ok_or("plan is a list of {command, args}, at least one")?;
-            inner(state, "execute", with_json(json!({ "code": script_of(plan)?, "preview": preview })))?
-        }
-        "plugin" => {
-            let mut plugin = given["plugin"].clone();
+    let output = match &action {
+        None => None,
+        Some(Action::Code(code)) => Some(inner(state, "execute", with_json(json!({ "code": code, "preview": preview })))?),
+        Some(Action::Plan(plan)) => Some(inner(state, "execute", with_json(json!({ "code": script_of(plan)?, "preview": preview })))?),
+        Some(Action::Plugin(plugin)) => {
+            let mut plugin = Value::Object(plugin.clone());
             if preview {
                 plugin["preview"] = json!(true);
             }
-            inner(state, "plugin", with_json(plugin))?
+            Some(inner(state, "plugin", with_json(plugin))?)
         }
-        _ => inner(state, "undo", with_json(json!({ "redo": given["undo"] == "redo" })))?,
+        Some(Action::Undo { redo }) => Some(inner(state, "undo", with_json(json!({ "redo": redo })))?),
     };
-    let png_base64 = output.png_base64.clone();
-    let mut reply = serde_json::from_str(&output.text).unwrap_or_else(|_| json!({ "result": output.text }));
+    let png_base64 = output.as_ref().map(|output| output.png_base64.clone()).unwrap_or_default();
+    let mut reply = match &output {
+        None => json!({}),
+        Some(output) => serde_json::from_str(&output.text).ok().filter(Value::is_object).unwrap_or_else(|| json!({ "result": output.text })),
+    };
     if let Some(object) = reply.as_object_mut() {
         object.remove("ok");
     }
-    let applied = reply["applied"] == true || (action == "undo" && !preview);
+    let applied = !preview && (reply["applied"] == true || matches!(action, Some(Action::Undo { .. })));
+    let left_unsaved = save && action.is_some() && facts.is_some() && !applied && facts_of(state, inner).map_or(true, |after| after.unsaved);
     let mut verified = Map::new();
-    let mut new_errors = false;
-    let mut unchecked = false;
-    if applied {
-        for (&erc, before) in checks.iter().zip(&before) {
-            let name = if erc { "erc" } else { "drc" };
-            let after = inner(state, "check", check_args(erc)).and_then(as_json);
-            match (before, after) {
-                (Ok(before), Ok(after)) => {
-                    let (verdict, errors) = delta(before, &after);
-                    new_errors |= errors;
-                    verified.insert(name.to_owned(), verdict);
+    let mut held: Vec<&str> = Vec::new();
+    match &facts {
+        Some(Err(_)) => held.push(NOT_CHECKED),
+        Some(Ok(facts)) if applied || left_unsaved || (save && facts.unsaved) => {
+            for (name, erc, present, asked) in [("drc", false, facts.board, Verify::Drc), ("erc", true, facts.schematic, Verify::Erc)] {
+                let gated = save && present;
+                if !gated && !(verify == asked || (verify == Verify::All && present)) {
+                    continue;
                 }
-                (Err(why), _) => {
-                    verified.insert(name.to_owned(), json!({ "skipped": why.lines().next().unwrap_or_default() }));
-                }
-                (Ok(_), Err(why)) => {
-                    unchecked = true;
-                    verified.insert(name.to_owned(), json!({ "failed_after_the_change": why.lines().next().unwrap_or_default() }));
-                }
+                let before = baseline.as_ref().and_then(|baseline| if erc { baseline.erc.as_ref() } else { baseline.drc.as_ref() });
+                let Some(before) = before else {
+                    held.push(NO_BASELINE);
+                    continue;
+                };
+                let verdict = match (before, check(state, inner, erc)) {
+                    (Ok(before), Ok(after)) => {
+                        let (mut verdict, new_errors) = delta(before, &after);
+                        if verdict.get("not_countable").is_some() {
+                            held.push(UNCOUNTED);
+                        } else if new_errors {
+                            held.push(NEW_ERROR);
+                        }
+                        if before["ruleset"] != after["ruleset"] {
+                            held.push(RULES_CHANGED);
+                            verdict["rules_changed"] = json!(true);
+                        }
+                        verdict
+                    }
+                    (Err(why), _) => {
+                        held.push(NOT_CHECKED);
+                        json!({ "skipped": why.lines().next().unwrap_or_default() })
+                    }
+                    (Ok(_), Err(why)) => {
+                        held.push(NOT_CHECKED);
+                        json!({ "failed_after_the_change": why.lines().next().unwrap_or_default() })
+                    }
+                };
+                verified.insert(name.to_owned(), verdict);
             }
         }
+        _ => {}
     }
+    let saved = if !save {
+        None
+    } else if preview {
+        Some(json!({ "no": "a preview changes nothing" }))
+    } else if !held.is_empty() {
+        held.dedup();
+        Some(json!({ "no": format!("{}. Nothing was written; fix it, or save with verify none to write as it is", held.join("; ")) }))
+    } else {
+        let saved = as_json(inner(state, "save", with_json(json!({})))?)?;
+        *baseline = None;
+        Some(saved)
+    };
     if let Some(object) = reply.as_object_mut() {
         if !verified.is_empty() {
             object.insert("verify".into(), Value::Object(verified));
         }
-        if save && applied {
-            if unchecked {
-                object.insert("saved".into(), json!({ "no": "the check ran before the change and not after it; run check, or save with verify none" }));
-            } else if new_errors {
-                object.insert("saved".into(), json!({ "no": "an error is new; fix it, or save with verify none" }));
-            } else {
-                object.insert("saved".into(), as_json(inner(state, "save", with_json(json!({})))?)?);
-            }
-        } else if save && preview {
-            object.insert("saved".into(), json!({ "no": "a preview changes nothing" }));
+        if let Some(saved) = saved {
+            object.insert("saved".into(), saved);
         }
     }
     Ok(Answer { text: toon::to_string(&reply), png_base64 })
@@ -291,9 +459,11 @@ mod tests {
     }
 
     #[test]
-    fn another_segment_of_the_same_pair_in_place_of_an_error_is_not_new() {
-        let (verdict, new_errors) = delta(&report(&[("C11.1, track N B.Cu", "x"), ("E, F", "y")]), &report(&[("track N B.Cu, C11.1", "x"), ("C11.1, track N B.Cu", "x")]));
+    fn another_segment_of_the_same_pair_at_the_same_place_is_not_new() {
+        let at = |segment: &str, x: f64| json!({ "errors": 1, "warnings": 0, "rules": [{ "rule": "clearance", "severity": "error", "count": 1, "violations": [{ "items": "C11.1, track N B.Cu", "uuids": ["pad", segment], "x": x, "y": 1.0, "detail": "d" }] }] });
+        let (verdict, new_errors) = delta(&at("one", 5.0), &at("other", 5.0));
         assert!(!new_errors && verdict.get("worse").is_none() && verdict.get("better").is_none(), "{verdict}");
+        assert!(delta(&at("one", 5.0), &at("other", 9.0)).1, "the same names 4 mm away are another error");
     }
 
     #[test]
@@ -301,5 +471,120 @@ mod tests {
         let (verdict, new_errors) = delta(&report(&[("A, B", "actual 0.10 mm"), ("E, F", "x")]), &report(&[("A, B", "actual 0.20 mm")]));
         assert!(!new_errors && verdict.get("worse").is_none(), "{verdict}");
         assert_eq!(verdict["better"][0]["fewer"].as_u64(), Some(1), "{verdict}");
+    }
+}
+
+#[cfg(test)]
+mod attack {
+    use super::*;
+
+    fn spot(items: &str, ids: &str, sheet: &str, x: f64) -> Value {
+        json!({ "items": items, "ids": ids, "sheet": sheet, "x": x, "y": 1.0, "detail": "d" })
+    }
+
+    fn one_rule(spots: Vec<Value>, capped: bool) -> Value {
+        json!({ "errors": spots.len(), "warnings": 0, "rules": [{ "rule": "r", "severity": "error", "count": spots.len(), "capped": capped, "violations": spots }] })
+    }
+
+    #[test]
+    fn attack_an_error_on_two_other_tracks_of_the_same_nets_is_new() {
+        let before = one_rule(vec![spot("track GND F.Cu, track VCC F.Cu", "#aaaaaa #bbbbbb", "", 10.0)], false);
+        let after = one_rule(vec![spot("track GND F.Cu, track VCC F.Cu", "#cccccc #dddddd", "", 90.0)], false);
+        let (verdict, new_errors) = delta(&before, &after);
+        assert!(new_errors, "{verdict}");
+    }
+
+    #[test]
+    fn attack_a_second_error_of_a_known_name_that_replaces_another_is_new() {
+        let x = |id: &str, at: f64| spot("via GND, track VCC F.Cu", id, "", at);
+        let y = spot("R1.1, R2.1", "", "", 5.0);
+        let before = one_rule(vec![x("#a1a1a1 #b1b1b1", 1.0), x("#a2a2a2 #b2b2b2", 2.0), y], false);
+        let after = one_rule(vec![x("#a1a1a1 #b1b1b1", 1.0), x("#a2a2a2 #b2b2b2", 2.0), x("#a3a3a3 #b3b3b3", 3.0)], false);
+        let (verdict, new_errors) = delta(&before, &after);
+        assert!(new_errors, "{verdict}");
+    }
+
+    #[test]
+    fn attack_an_erc_error_that_moves_to_another_sheet_is_new() {
+        let before = one_rule(vec![spot("wire", "#aaaaaa", "/A/", 10.0)], false);
+        let after = one_rule(vec![spot("wire", "#eeeeee", "/B/", 10.0)], false);
+        let (verdict, new_errors) = delta(&before, &after);
+        assert!(new_errors, "{verdict}");
+    }
+
+    #[test]
+    fn attack_a_capped_rule_cannot_prove_that_nothing_is_new() {
+        let held = vec![spot("U1.1, U1.2", "", "", 1.0); 3];
+        let (verdict, new_errors) = delta(&one_rule(held.clone(), true), &one_rule(held, true));
+        assert!(new_errors, "a rule that KiCad stopped counting is reported as unchanged: {verdict}");
+    }
+
+    #[test]
+    fn attack_a_renamed_part_does_not_turn_its_old_errors_into_new_ones() {
+        let before = one_rule(vec![spot("R1.1, R2.1", "", "", 5.0)], false);
+        let after = one_rule(vec![spot("R101.1, R2.1", "", "", 5.0)], false);
+        let (verdict, new_errors) = delta(&before, &after);
+        assert!(!new_errors, "{verdict}");
+    }
+
+    type Log = Vec<(String, Value)>;
+
+    fn clean(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
+        log.push((tool.to_owned(), args.clone()));
+        Ok(said(match tool {
+            "check" => json!({ "errors": 0, "warnings": 0, "rules": [] }).to_string(),
+            "execute" => json!({ "applied": args["preview"] != true }).to_string(),
+            "undo" => json!({ "applied": true }).to_string(),
+            "save" => json!({ "written": ["a.kicad_pcb"] }).to_string(),
+            _ => "{}".to_owned(),
+        }))
+    }
+
+    fn names(log: &Log) -> Vec<&str> {
+        log.iter().map(|call| call.0.as_str()).collect()
+    }
+
+    #[test]
+    fn attack_a_preview_given_as_a_string_never_applies() {
+        let mut log = Log::new();
+        let reply = run(&mut log, clean, json!({ "code": "x", "preview": "true", "save": true }));
+        assert!(reply.is_err() || log.iter().all(|call| call.0 != "save" && (call.0 != "execute" || call.1["preview"] == true)), "{:?}", names(&log));
+    }
+
+    #[test]
+    fn attack_undo_false_or_null_undoes_nothing() {
+        for undo in [json!(false), json!(null), json!("no")] {
+            let mut log = Log::new();
+            let _ = run(&mut log, clean, json!({ "undo": undo, "save": true }));
+            assert!(log.iter().all(|call| call.0 != "undo"), "undo {undo}: {:?}", names(&log));
+        }
+    }
+
+    fn no_board(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
+        if tool == "check" && args["erc"] != true {
+            log.push((tool.to_owned(), args));
+            return Err("error: the project has no board".to_owned());
+        }
+        clean(log, tool, args)
+    }
+
+    #[test]
+    fn attack_a_save_that_no_check_looked_at_is_held_back() {
+        let mut log = Log::new();
+        let reply = run(&mut log, no_board, json!({ "code": "x", "save": true })).unwrap().text;
+        assert!(log.iter().all(|call| call.0 != "save"), "{reply}");
+    }
+
+    #[test]
+    fn attack_a_plugin_that_is_not_an_object_is_an_error_not_a_panic() {
+        for plugin in [json!("list"), json!(["list"]), json!(7), json!(true)] {
+            for preview in [false, true] {
+                let outcome = std::panic::catch_unwind(|| {
+                    let mut log = Log::new();
+                    run(&mut log, clean, json!({ "plugin": plugin, "preview": preview })).map(|answer| answer.text)
+                });
+                assert!(outcome.is_ok(), "plugin {plugin} preview {preview} panics");
+            }
+        }
     }
 }

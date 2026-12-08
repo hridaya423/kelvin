@@ -106,6 +106,20 @@ fn project_file(engine: &Engine) -> Option<ProjectFile> {
     engine.project.as_ref().map(|project| project.file.clone())
 }
 
+pub(crate) fn rules_fingerprint(engine: &Engine, erc: bool) -> String {
+    use std::hash::{Hash, Hasher};
+    let sections: &[&str] = if erc { &["erc"] } else { &["board.design_settings.rule_severities", "board.design_settings.drc_exclusions", "board.design_settings.rules", "net_settings"] };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let project = project_file(engine);
+    for section in sections {
+        project.as_ref().and_then(|file| file.get(section)).map(ToString::to_string).hash(&mut hasher);
+    }
+    if !erc {
+        engine.design().drc_rules.hash(&mut hasher);
+    }
+    format!("{:016x}", hasher.finish())
+}
+
 fn edit_checks(commit: &mut Commit, change: impl FnOnce(&mut CheckSettings)) -> Result<(), CommandError> {
     commit.edit_project(|file| {
         let mut checks = CheckSettings::load(file);

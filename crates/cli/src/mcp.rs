@@ -23,7 +23,19 @@ impl ToolOutput {
     }
 }
 
-pub fn serve<S>(session: &mut S, tools: &[Tool<S>], instructions: &str, input: impl BufRead, mut output: impl Write) -> std::io::Result<()> {
+pub trait Recover {
+    fn recover(&mut self);
+}
+
+fn called<S: Recover>(session: &mut S, tool: &Tool<S>, arguments: Value) -> Result<ToolOutput, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (tool.call)(session, &tool.name, arguments))).unwrap_or_else(|panic| {
+        session.recover();
+        let cause = panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied()).unwrap_or("no message");
+        Err(format!("Kelvin failed inside {}: {cause}. The design that this server held was closed without a save; open it again", tool.name))
+    })
+}
+
+pub fn serve<S: Recover>(session: &mut S, tools: &[Tool<S>], instructions: &str, input: impl BufRead, mut output: impl Write) -> std::io::Result<()> {
     for line in input.lines() {
         let line = line?;
         if line.trim().is_empty() {
@@ -41,7 +53,7 @@ pub fn serve<S>(session: &mut S, tools: &[Tool<S>], instructions: &str, input: i
     Ok(())
 }
 
-fn handle<S>(session: &mut S, tools: &[Tool<S>], instructions: &str, request: &Value) -> Option<Value> {
+fn handle<S: Recover>(session: &mut S, tools: &[Tool<S>], instructions: &str, request: &Value) -> Option<Value> {
     let method = request["method"].as_str().unwrap_or_default();
     let params = &request["params"];
     let id = request.get("id").cloned()?;
@@ -73,7 +85,7 @@ fn handle<S>(session: &mut S, tools: &[Tool<S>], instructions: &str, request: &V
                 return Some(error_response(id, -32602, &format!("unknown tool: {name}")));
             };
             let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            match (tool.call)(session, &tool.name, arguments) {
+            match called(session, tool, arguments) {
                 Ok(out) => tool_result(out),
                 Err(message) => json!({ "content": [{ "type": "text", "text": message }], "isError": true }),
             }
@@ -110,6 +122,29 @@ mod tests {
         let by = arguments["by"].as_i64().ok_or("`by` must be an integer")?;
         *total += by;
         Ok(ToolOutput { text: format!("total: {total}"), png_base64: vec![kelvin_ax::ax::base64(&[1, 2, 3, 4])] })
+    }
+
+    impl Recover for i64 {
+        fn recover(&mut self) {
+            *self = 0;
+        }
+    }
+
+    fn fails(_: &mut i64, _: &str, _: Value) -> Result<ToolOutput, String> {
+        panic!("a broken invariant")
+    }
+
+    #[test]
+    fn a_tool_that_panics_is_an_error_reply_and_the_server_goes_on() {
+        let tool = |name: &str, call| Tool { name: name.to_string(), description: String::new(), input_schema: add_schema(), call };
+        let tools = [tool("fails", fails), tool("add", add)];
+        let input = [r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"fails"}}"#, r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"add","arguments":{"by":5}}}"#].join("\n");
+        let (mut total, mut output) = (7, Vec::new());
+        serve(&mut total, &tools, "", input.as_bytes(), &mut output).unwrap();
+        let replies: Vec<Value> = String::from_utf8(output).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+        assert_eq!(replies[0]["result"]["isError"], true);
+        assert!(replies[0]["result"]["content"][0]["text"].as_str().unwrap().contains("a broken invariant"));
+        assert_eq!(replies[1]["result"]["content"][0]["text"], "total: 5");
     }
 
     #[test]

@@ -87,7 +87,7 @@ impl Names {
     }
 
     pub fn dotted<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
-        if ["id:", "pcb:", "sch:", "#"].iter().any(|prefix| text.starts_with(prefix)) {
+        if ["id:", "pcb:", "sch:", "#"].iter().any(|prefix| text.starts_with(prefix)) || self.is_part(text) || self.is_symbol(text) {
             return std::borrow::Cow::Borrowed(text);
         }
         match text.rsplit_once(':') {

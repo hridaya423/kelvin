@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use kelvin_ax::do_tool::{self, Answer};
 use serde_json::{Value, json};
 
@@ -5,7 +7,7 @@ use crate::mcp::{Tool, ToolOutput};
 use crate::session::{Remote, Session, agent_open, agent_tools, forward};
 
 pub(crate) const INSTRUCTIONS: &str = "Kelvin edits KiCad 10 designs: open the file (the digest names the board, layers, counts, pours, net classes, reference ranges and sheets), then do one job per call, then save in the same call.\n\
-do takes code (a JavaScript body: read, change, return a short answer), or plan (engine commands in order), or undo. It returns what changed and the DRC rules that got worse or better; save: true writes the files when no new error appeared; preview: true changes nothing.\n\
+do takes code (a JavaScript body: read, change, return a short answer), or plan (engine commands in order), or undo. It returns what changed and the DRC and ERC rules that got worse or better; save: true writes the files when no new error appeared; preview: true changes nothing.\n\
 In code every kelvin.* call is synchronous and returns plain data (no await, .then or .catch). find kinds: part, symbol, pad, net, track, via, zone. Names: R1, U3.14 (or U3:14), +3V3, F.Cu, or a #handle from a result (any item, also an unnamed track). find, summary and drc take mm; apply and query whole nm or mm(1.27). Names in one apply are read before it runs: place in one apply, route in the next. A hint that names find, summary or check means kelvin.find, kelvin.summary or kelvin.drc in code.\n\
 One call does each of these jobs (search \"name\" shows the arguments); do not write your own algorithm for them:\n\
 - place: board.place_footprint {footprint, at, reference, value, nets:{\"1\":\"VCC\"}, side:\"back\"}; route: board.route {from:\"C50.1\", to:\"U2.14\", net}; pair: board.route_diff_pair {from:\"J1:2\", to:\"U1:30\", gap}; then zone.fill\n\
@@ -18,7 +20,7 @@ type Inner<S> = fn(&mut S, &str, Value) -> Result<ToolOutput, String>;
 
 const OPEN: &str = "Opens a .kicad_pro, .kicad_sch or .kicad_pcb and returns its digest: board, layers, counts, pours, net classes, reference ranges, sheets, unrouted. `focus` adds one part, pad, net or symbol; `check` adds the violations (DRC, or ERC with `erc`). Lengths are mm.";
 
-const DO: &str = "Changes the design in one call; give one of code, plan, plugin or undo. `code` is a JavaScript body that runs with the kelvin.* API (synchronous; `search` finds calls; return a short answer). `plan` is engine commands in order, each one seeing the names the earlier ones made. After a change it runs DRC (ERC with verify erc, both, or none) and returns the rules that got worse or better, with the ids of new violations as #handles that any name argument takes. `save: true` writes the documents when no new error appeared. `preview: true` changes nothing.";
+const DO: &str = "Changes the design in one call; give one of code, plan, plugin or undo. `code` is a JavaScript body that runs with the kelvin.* API (synchronous; `search` finds calls; return a short answer). `plan` is engine commands in order, each one seeing the names the earlier ones made. After a change it runs DRC and ERC (verify narrows the report, none skips) and returns the rules that got worse or better, with new violations as #handles that any name argument takes. `save: true` writes only when the unsaved changes add no error and leave the design rules as they were; verify none writes unchecked. `preview: true` changes nothing.";
 
 fn object(properties: Value, required: &[&str]) -> Value {
     let mut schema = json!({ "type": "object", "properties": properties });
@@ -35,6 +37,7 @@ fn open_schema() -> Value {
             "focus": { "type": "string", "description": "A part, pad, net or symbol to detail." },
             "check": { "type": "boolean", "description": "Add the violations." },
             "erc": { "type": "boolean", "description": "With check: the schematic." },
+            "discard": { "type": "boolean", "description": "Lose unsaved changes and read the files again." },
         }),
         &["path"],
     )
@@ -48,7 +51,7 @@ fn do_schema() -> Value {
             "plugin": { "type": "object", "description": "Arguments of the plugin tool: action list, scaffold, test, run, reload; id, params." },
             "undo": { "enum": ["undo", "redo"] },
             "preview": { "type": "boolean" },
-            "verify": { "enum": ["drc", "erc", "both", "none"], "description": "Default drc." },
+            "verify": { "enum": ["drc", "erc", "both", "none"], "description": "Default both." },
             "save": { "type": "boolean" },
         }),
         &[],
@@ -81,8 +84,24 @@ fn local_call(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutp
     (def.call)(session, tool, args)
 }
 
+fn same_project(one: &Path, other: &Path) -> bool {
+    let stem = |path: &Path| std::fs::canonicalize(path).ok().map(|path| path.with_extension(""));
+    stem(one).is_some_and(|one| stem(other) == Some(one))
+}
+
 fn open_local(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
-    let digest = agent_open(session, "open", json!({ "path": args["path"] }))?;
+    let unsaved = session.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty());
+    let digest = if unsaved && args["discard"] != true {
+        let same = session.opened.as_deref().zip(args["path"].as_str()).is_some_and(|(opened, asked)| same_project(opened, Path::new(asked)));
+        if !same {
+            return Err("the open design has unsaved changes. Save them (do {save: true}), take them back (do {undo: \"undo\"}), or open with discard: true to lose them".to_owned());
+        }
+        let mut digest = local_call(session, "summary", json!({}))?;
+        digest.text = format!("note: this is the open design with its unsaved changes; discard: true reads the files again\n{}", digest.text);
+        digest
+    } else {
+        agent_open(session, "open", json!({ "path": args["path"] }))?
+    };
     open_more(session, local_call, &args, digest)
 }
 
@@ -113,9 +132,15 @@ fn output_of(answer: Answer) -> ToolOutput {
 }
 
 fn do_local(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
-    do_tool::run(session, |session, tool, args| local_call(session, tool, args).map(answer_of), args).map(output_of)
+    let mut baseline = session.baseline.take();
+    let answer = do_tool::run_with(session, |session, tool, args| local_call(session, tool, args).map(answer_of), &mut baseline, args);
+    session.baseline = baseline;
+    answer.map(output_of)
 }
 
 fn do_remote(remote: &mut Remote, _: &str, args: Value) -> Result<ToolOutput, String> {
-    do_tool::run(remote, |remote, tool, args| forward(remote, tool, args).map(answer_of), args).map(output_of)
+    let mut baseline = remote.baseline.take();
+    let answer = do_tool::run_with(remote, |remote, tool, args| forward(remote, tool, args).map(answer_of), &mut baseline, args);
+    remote.baseline = baseline;
+    answer.map(output_of)
 }

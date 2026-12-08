@@ -101,7 +101,7 @@ fn a_save_through_do_is_the_save_tool() {
     let (mut legacy, mut new) = (driven("save-legacy", false), driven("save-do", false));
     let as_tool = through(&mut legacy, "save", json!({ "format": "json" })).unwrap();
     let as_do = do_tool::run(&mut new, through, json!({ "save": true })).unwrap();
-    assert_eq!(new.tools, ["save"]);
+    assert_eq!(new.tools, ["summary", "save"]);
     let saved: Value = serde_json::from_str(&as_tool.text).unwrap();
     assert_eq!(kelvin_engine::ax::toon::to_string(&json!({ "saved": saved })), as_do.text);
     assert_eq!(board(&legacy), board(&new));
@@ -116,4 +116,28 @@ fn an_accepted_change_through_do_has_the_card_of_execute_and_is_saved_after_the_
     assert_eq!(legacy.cards, new.cards);
     assert_eq!(new.tools, ["execute", "save"], "{reply}");
     assert_ne!(board(&new), untouched);
+}
+
+const SHORT: &str = "const rows = kelvin.find({kind: 'pad', ref: 'U2', limit: 60}).pads; const a = rows.find(r => r.pad === 'U2.14'), b = rows.find(r => r.pad === 'U2.13'); kelvin.apply({command: 'board.add_track', args: {layer: 'F.Cu', start: [mm(a.x), mm(a.y)], end: [mm(b.x), mm(b.y)]}}); return 1;";
+
+#[test]
+fn an_accepted_change_that_adds_an_error_is_not_saved_by_that_call_or_the_next() {
+    let mut new = driven("held-do", true);
+    let untouched = board(&new);
+    let mut baseline = None;
+    let first = do_tool::run_with(&mut new, through, &mut baseline, json!({ "code": SHORT, "save": true })).unwrap().text;
+    assert!(first.contains("an error is new"), "{first}");
+    let second = do_tool::run_with(&mut new, through, &mut baseline, json!({ "save": true })).unwrap().text;
+    assert!(second.contains("an error is new"), "{second}");
+    assert!(!new.tools.iter().any(|tool| tool == "save"), "{:?}", new.tools);
+    assert_eq!(board(&new), untouched);
+}
+
+#[test]
+fn a_preview_of_a_redo_is_refused_and_reaches_no_tool() {
+    let mut new = driven("redo-preview", true);
+    let untouched = board(&new);
+    let refused = do_tool::run(&mut new, through, json!({ "undo": "redo", "preview": true, "save": true })).expect_err("do refuses");
+    assert!(refused.contains("no preview") && new.tools.is_empty(), "{refused} {:?}", new.tools);
+    assert_eq!(board(&new), untouched);
 }

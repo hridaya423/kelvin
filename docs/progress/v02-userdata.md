@@ -43,3 +43,11 @@ Source: `~/kelvin-build/gardening/app.md`, "Errors that need a decision". Items 
 
 ## Gates
 
+On the PC, 2026-12-08. The app suite and the workspace check ran on `916744435`; the engine suite, roundtrip and comments ran on `9b88aec5d`, and no engine or xtask file changed after it.
+
+- `cargo check --workspace --all-targets`: exit 0.
+- `cargo test -p kelvin-engine --lib`: 3481 passed, 0 failed, 38 ignored. An earlier run on batch 1 had one failure under load, `pcb::model3d::stock::tests::a_fetch_keeps_only_verified_readable_models_and_the_board_then_finds_them` (os error 123), which passed alone.
+- `cargo test -p kelvin-app --bin kelvin-app`: 2029 passed, 2 failed, 51 ignored. The two fail the same way with `crates/` at `275d0c626`: `shell::plugins::preview::tests::a_preview_of_older_parameters_or_an_older_design_is_dropped`, `shell::plugins::tests::an_edited_plugin_reaches_the_open_panel`. Two more failed once under load and passed alone: `shell::simulator_tests::the_plot_fills_while_the_run_goes_...`, `shell::tools::route::autoroute::tests::frames_run_under_16_ms_...`.
+- `cargo xtask roundtrip`: 767 byte-identical, 351 legacy, 1 failed (the known `fakeboard.kicad_pcb`).
+- `cargo xtask comments`: 0 forbidden.
+

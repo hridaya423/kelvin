@@ -33,3 +33,21 @@ Write `~/kelvin-build/gardening/<area>.md` (create the folder if missing). Conte
 - `## For the orchestrator`: structural findings and anything that needs a decision, with evidence.
 
 Every claim of "no caller", "duplicate" or "gate covers it" names the grep or the gate file you checked. Finish your whole area; do not stop at a sample.
+
+## Go deep (the user's order, 2026-12-08: "tell them to go DEEP")
+
+A sample is not a scout's answer; a sweep is. Baseline on `v02` (2026-12-08): 906,000 lines of Kelvin's Rust, 6,220 tests (about 100,000 lines), 19,866 functions with `pub`, `pub(crate)` or `pub(super)`, 2,277 `let _ =`, 39 files over 1,000 lines, 5 `#[allow(dead_code)]`.
+
+Targets, each one universal over your area, not a sample:
+- **Tests:** zero tests left that fail the bar. The sample's 30 % (60 % in `crates/app`) is a floor estimate, not a quota: read every test file. Use `git log --follow` on each test file: a test that never changed after the commit that added it and arrived with a feature (not a fix) is a suspect; a test that arrived with a fix is a bug pin.
+- **Dead code:** every `pub`, `pub(crate)` and `pub(super)` item of your area checked for a caller outside its own file and outside tests (`git grep -w <name>` across `crates/` and `xtask/`). List every item with no caller. Kelvin's own code first; a ported KiCad item with no caller is still dead unless a port line of a file being completed needs it soon (say which).
+- **Duplication:** every helper written twice or more, found by name and by shape (path joins, mm/nm conversions, temp-folder scaffolds, project-open scaffolds in tests, JSON plumbing). Name the one to keep.
+- **Swallowed errors:** every `let _ =` and `.ok()` in non-test code classified: fine (cleanup, best-effort with a reason the code shows) or a hidden failure the user or caller should see.
+- **Structure:** every file over 1,000 lines with its split line, or why it stays whole (a ported file that KiCad keeps whole).
+- **Systematize:** for each class above, propose the check that keeps it at zero after the cut, the way `cargo xtask comments` keeps comments at zero (for example a check that fails on a test with no assert, on a `pub` item with no caller, on a file over 1,000 lines without an entry in an allow list). One package per check, for the executors to build.
+
+Invariant (no package may break it): every gate number stays as it is on `v02` (`roundtrip` 767 identical, 351 legacy, 1 known; `netlist-compare` 0 different in 8 formats; `erc-compare`; the DRC oracle), every file and output that Kelvin writes stays byte-identical, KiCad's behaviour, names and order stay in ports, and the workspace builds.
+
+Honest floor: where an area is lean, say so with the sweep that shows it (the counts you checked and found clean), never invent a cut to look thorough. A cut that you are not sure of goes to `## For the orchestrator` with the doubt, not into a package.
+
+Report the totals per class: found, packaged, left with a reason.

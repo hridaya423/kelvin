@@ -1,7 +1,11 @@
 use std::path::Path;
 
 use kelvin_engine::pcb::connectivity::ConnectivityData;
+use kelvin_engine::pcb::design_settings::BoardDesignSettings;
+use kelvin_engine::pcb::drc::engine::DrcEngine;
 use kelvin_engine::pcb::export::{BoardFile, DateTime};
+use kelvin_engine::pcb::expr::ExprBoard;
+use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::export::export_d356::Ipc356dWriter;
 use kelvin_engine::pcb::plot::gerber_jobfile::GerberJobfileWriter;
 use kelvin_engine::pcb::drc::describe::track_length;
@@ -44,4 +48,16 @@ fn a_nearly_straight_arc_has_kicads_length() {
     let board = parse_board(include_str!("data/weird/nearly_straight_arc.kicad_pcb")).unwrap();
     let Some(BoardTrack::Track(arc)) = board.tracks.first() else { panic!("the board has one arc") };
     assert_eq!(format!("{:.4}", track_length(arc) / 1e6), "4.9311");
+}
+
+#[test]
+fn a_rules_file_names_a_layer_by_the_boards_own_name() {
+    let board = parse_board(include_str!("data/weird/user_layer_names.kicad_pcb")).unwrap();
+    let design = BoardDesignSettings::load(None, &board);
+    let net_settings = NetSettings::load(None, &board.legacy);
+    let connectivity = ConnectivityData::default();
+    let expr = ExprBoard::new(&board, &design, &net_settings, &connectivity);
+    let rules = "(version 1)\n(rule x (layer \"?.Silkscreen\") (constraint text_height (min 1mm)))\n";
+    let error = DrcEngine::with_rules_text(&expr, Some(rules), "x").1;
+    assert!(error.is_none(), "{error:?}");
 }

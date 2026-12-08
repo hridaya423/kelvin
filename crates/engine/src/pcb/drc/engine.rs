@@ -23,7 +23,7 @@ use super::super::design_settings::BoardDesignSettings;
 use super::super::text_vars::board_resolve;
 use super::super::expr::item::ItemId;
 use super::super::expr::sharded::ShardedMap;
-use super::super::expr::{ExprBoard, PcbExpr, PcbExprHost};
+use super::super::expr::{ExprBoard, LayerChoices, PcbExpr, PcbExprHost};
 use super::super::layer::{Lset, PcbLayerId, B_SILKS, F_SILKS};
 use super::super::length_delay::tuning_profiles::ProfileType;
 use super::super::netclass::NetClass;
@@ -159,7 +159,7 @@ impl DrcEngine {
             examined_near: None,
         };
         engine.load_implicit_rules(board);
-        let loaded = rules.map_or(Ok(()), |text| engine.load_rules(text, source)).and_then(|()| engine.compile_rules());
+        let loaded = rules.map_or(Ok(()), |text| engine.load_rules(text, source, &board.layer_choices)).and_then(|()| engine.compile_rules());
         let error = loaded.err();
         if error.is_some() {
             engine.rules.clear();
@@ -256,8 +256,8 @@ impl DrcEngine {
         }
     }
 
-    fn load_rules(&mut self, text: &str, source: &str) -> Result<(), RulesError> {
-        let mut parser = DrcRulesParser::new(text, source, &PcbExprHost);
+    fn load_rules(&mut self, text: &str, source: &str, layers: &LayerChoices) -> Result<(), RulesError> {
+        let mut parser = DrcRulesParser::new(text, source, &PcbExprHost).with_layer_names(layers.names());
         let mut rules = parser.parse(None).map_err(RulesError::Parse)?;
         self.rules.append(&mut rules);
         Ok(())

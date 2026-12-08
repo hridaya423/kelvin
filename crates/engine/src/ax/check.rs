@@ -391,14 +391,8 @@ impl CheckJob {
                 (Checked::Drc, found, capped)
             }
             Run::Gate { scene, input, board, items } => {
-                let scene = scene::scene(&slots, scene);
-                let items = Sought::with_map(board.clone(), items);
-                let options = RunOptions { report_all_track_errors: true, ..drc_options() };
-                let (rest, capped) = input.run_only(&REGION_SKIPS, options, |context, checker, violations, parity| {
-                    let markers = DrcMarkers::new(context, checker, violations, parity);
-                    (found(&markers, parity, &board, &names, &items), capped_codes(checker, context.board.design, &markers))
-                });
-                (Checked::Drc, scene.global.iter().chain(&scene.local).cloned().chain(rest).collect(), capped)
+                let (found, capped) = gate_found(&slots, scene, input, &board, &names, items);
+                (Checked::Drc, found, capped)
             }
             Run::Region { input, region } => {
                 let scene = scene::scene(&slots, input);
@@ -436,11 +430,22 @@ impl CheckJob {
     }
 }
 
+pub(super) fn gate_found(slots: &Arc<Slots>, scene: Input, input: DrcInput, board: &Arc<Board>, names: &Names, items: Arc<BoardItems>) -> (Vec<Found>, HashSet<&'static str>) {
+    let scene = scene::scene(slots, scene);
+    let items = Sought::with_map(board.clone(), items);
+    let options = RunOptions { report_all_track_errors: true, ..drc_options() };
+    let (rest, capped) = input.run_only(&REGION_SKIPS, options, |context, checker, violations, parity| {
+        let markers = DrcMarkers::new(context, checker, violations, parity);
+        (found(&markers, parity, board, names, &items), capped_codes(checker, context.board.design, &markers))
+    });
+    (scene.global.iter().chain(&scene.local).cloned().chain(rest).collect(), capped)
+}
+
 fn refused(error: crate::core::CommandError) -> AxError {
     AxError::new(Fault::Refused, None, error.to_string(), "summary shows what the open design holds")
 }
 
-fn drc_options() -> RunOptions {
+pub(super) fn drc_options() -> RunOptions {
     RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false }
 }
 
@@ -493,7 +498,7 @@ pub(super) fn reach_needed(checker: &DrcEngine, board: &crate::pcb::expr::ExprBo
     max_clearance.max(worst(DrcConstraintType::SilkClearance)).max(worst(DrcConstraintType::CourtyardClearance)).max(board.design.silk_clearance)
 }
 
-fn capped_codes(checker: &DrcEngine, design: &BoardDesignSettings, markers: &DrcMarkers) -> HashSet<&'static str> {
+pub(super) fn capped_codes(checker: &DrcEngine, design: &BoardDesignSettings, markers: &DrcMarkers) -> HashSet<&'static str> {
     DrcCode::ALL
         .into_iter()
         .filter(|&code| !design.ignore(code) && checker.is_error_limit_exceeded(code) && markers.markers.iter().any(|marker| marker.code == code))

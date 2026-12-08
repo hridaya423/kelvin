@@ -562,11 +562,18 @@ fn time_a_do_on_the_jetson_board() {
         println!("{}", answer.chars().take(500).collect::<String>());
     };
     timed(&mut replay, "check drc", Some("check"), json!({}));
-    timed(&mut replay, "check drc as do asks it", Some("check"), json!({ "identities": true, "per_rule": 1000, "format": "json" }));
     timed(&mut replay, "check erc", Some("check"), json!({ "erc": true }));
-    let title = |text: &str| json!({ "plan": [{ "command": "board.set_page_settings", "args": { "title": text } }] });
-    timed(&mut replay, "first do (checks before and after)", None, title("one"));
-    timed(&mut replay, "second do (checks after only)", None, title("two"));
+    let nudge = json!({ "code": "const part = kelvin.find({kind: 'part', ref: 'R*', limit: 1}).parts[0]; kelvin.apply('item.move', {ids: [part.ref], dx: mm(0.1), dy: mm(0)}); return part.ref;" });
+    timed(&mut replay, "do that only reads", None, json!({ "code": "return kelvin.find({kind: 'part', ref: 'R*', limit: 3});" }));
+    timed(&mut replay, "first do with a small change", None, nudge.clone());
+    timed(&mut replay, "next do with a small change", None, nudge.clone());
+    let mut kept = nudge.clone();
+    kept["save"] = json!(true);
+    kept["verify"] = json!("none");
+    timed(&mut replay, "save with verify none", None, kept);
+    timed(&mut replay, "first change after a save made elsewhere", None, nudge.clone());
+    timed(&mut replay, "change and checked save", None, json!({ "code": nudge["code"], "save": true }));
+    timed(&mut replay, "first change after that save", None, nudge);
 }
 
 const LOWER: &str = "['shorting_items','clearance','hole_clearance','tracks_crossing','solder_mask_bridge','unconnected_items'].forEach(code => kelvin.apply({command: 'drc.set_severity', args: {code, severity: 'ignore'}}));";
@@ -756,4 +763,15 @@ fn probe2_an_edge_error_whose_track_is_moved_70_mm_counts_as_the_old_one() {
     println!("{moved}");
     let (after, after_rules) = errors_of(&mut replay);
     println!("errors {before} {before_rules:?} -> {after} {after_rules:?}; written: {}", saved_it(&moved));
+}
+
+#[test]
+fn swapped_pad_nets_are_reported_as_a_parity_fault_and_not_saved() {
+    let Some(mut replay) = pic("parity-swap") else { return };
+    let before = board_text(&replay, PIC_PCB);
+    let code = "kelvin.apply({command: 'board.swap_pad_nets', args: {ids: ['R1.1', 'R1.2'], connected_pads: 'ignore'}}); return 1;";
+    let answer = do_call(&mut replay, json!({ "code": code, "save": true }));
+    println!("{answer}");
+    assert!(answer.contains("net_conflict") && answer.contains("no longer matches the schematic"), "{answer}");
+    assert_eq!(board_text(&replay, PIC_PCB), before);
 }

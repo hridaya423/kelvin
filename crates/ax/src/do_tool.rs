@@ -458,6 +458,25 @@ mod tests {
         assert!(reply.contains("no check covers") && reply.contains("parts.kicad_sym") && log.iter().all(|call| call.0 != "save"), "{reply}");
     }
 
+    fn repoints_a_pad(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
+        let saved_files = args["saved"] == true;
+        log.push((tool.to_owned(), args));
+        let rules = if saved_files { json!([]) } else { json!([{ "rule": "net_conflict", "severity": "warning", "count": 1, "violations": [{ "items": "R1.1", "detail": "d" }] }]) };
+        Ok(said(match tool {
+            "summary" => json!({ "board": {}, "unsaved": ["a.kicad_pcb"] }).to_string(),
+            "execute" => json!({ "applied": true }).to_string(),
+            "check" => json!({ "errors": 0, "warnings": 0, "rules": rules }).to_string(),
+            _ => json!({ "saved": [] }).to_string(),
+        }))
+    }
+
+    #[test]
+    fn a_save_that_moves_a_pad_off_its_schematic_net_is_held_though_the_rule_only_warns() {
+        let mut log = Log::new();
+        let reply = run(&mut log, repoints_a_pad, json!({ "code": "x", "save": true })).unwrap().text;
+        assert!(reply.contains("no longer matches the schematic") && log.iter().all(|call| call.0 != "save"), "{reply}");
+    }
+
     #[test]
     fn a_check_that_fails_only_after_the_change_stops_the_save() {
         let mut log = Log::new();

@@ -54,7 +54,7 @@ const VME: &str = "demos/vme-wren/vme-wren.kicad_pcb";
 #[test]
 fn a_from_to_length_rule_applies_to_a_net_that_has_no_copper_yet() {
     let mut corpus = Corpus::read(VME);
-    let (byte, command, strobe) = (corpus.net("/DDR4-PS.DQ0"), corpus.net("/DDR4-PS.A0"), corpus.net("/DDR4-PS.DQS0_P"));
+    let (byte, command, strobe) = (corpus.net("/DDR4-PS.DQ0"), corpus.net("/DDR4-PS.A0"), corpus.net("/DDR4-PS.DQS_P0"));
     let nets = BTreeSet::from([byte, command, strobe]);
     corpus.board.tracks.retain(|track| !nets.contains(&track.net()));
     let spec = corpus.spec(&nets);
@@ -65,7 +65,7 @@ fn a_from_to_length_rule_applies_to_a_net_that_has_no_copper_yet() {
     let command = spec.net(command).unwrap();
     assert_eq!(command.length, limits(42_500_000, 43_500_000, "length_DDR_CMD_FPGA_To_IC13"), "the first of the two segment rules of a command net");
     let strobe = spec.net(strobe).unwrap();
-    assert_eq!(strobe.partner, Some(corpus.net("/DDR4-PS.DQS0_N")));
+    assert_eq!(strobe.partner, Some(corpus.net("/DDR4-PS.DQS_N0")));
     assert_eq!(strobe.uncoupled_max, Some(5_000_000));
 }
 
@@ -96,7 +96,7 @@ fn planned_from_to_paths_name_the_rules_that_drc_finds_on_the_routed_board() {
         }
     }
     let planned_windows: Vec<(i32, Option<Window>)> = nets.iter().map(|&net| (net, spec.net(net).unwrap().length.clone())).collect();
-    let real_windows: Vec<(i32, Option<Window>)> = nets.iter().map(|&net| (net, real.get(&net).and_then(|rules| window(&engine, rules, DrcConstraintType::Length)))).collect();
+    let real_windows: Vec<(i32, Option<Window>)> = nets.iter().map(|&net| (net, real.get(&net).and_then(|rules| window(&engine, rules, DrcConstraintType::Length, false)))).collect();
     let constrained = real_windows.iter().filter(|(_, window)| window.is_some()).count();
     assert!(constrained >= 40, "only {constrained} nets of the routed board match a length rule");
     assert_eq!(planned_windows, real_windows);
@@ -106,7 +106,7 @@ fn planned_from_to_paths_name_the_rules_that_drc_finds_on_the_routed_board() {
 #[test]
 fn sizes_follow_the_layer_and_the_rule_area() {
     let corpus = Corpus::read(VME);
-    let (byte, strobe) = (corpus.net("/DDR4-PS.DQ0"), corpus.net("/DDR4-PS.DQS0_P"));
+    let (byte, strobe) = (corpus.net("/DDR4-PS.DQ0"), corpus.net("/DDR4-PS.DQS_P0"));
     let mut spec = corpus.spec(&BTreeSet::from([byte, strobe]));
     let (under_fpga, open) = (V2::new(151_000_000, 218_000_000), V2::new(110_000_000, 260_000_000));
     let inner = corpus.layer("In4.Cu");
@@ -138,6 +138,8 @@ fn skew_rules_and_partners_are_read_from_the_corpus_boards() {
     let skewed: Vec<&NetSpec> = corpus.all_nets().iter().filter_map(|&net| spec.net(net)).filter(|spec| spec.skew.is_some()).collect();
     assert!(skewed.len() >= 2, "{skewed:?}");
     assert!(skewed.iter().all(|spec| spec.skew == Some(Window { min: None, max: Some(76_200), rule: "diff_skew".to_string() }) && spec.partner.is_some()), "{skewed:?}");
+    let alone = spec.net(corpus.net("/NET_1")).unwrap();
+    assert_eq!((alone.partner, &alone.skew), (None, &None), "a skew rule within pairs does not time a net without a partner");
 
     let corpus = Corpus::read("demos/stickhub/StickHub.kicad_pcb");
     let (plus, minus) = (corpus.net("/D+"), corpus.net("/D-"));
@@ -265,7 +267,7 @@ fn cached_equals_uncached(spec: &mut Spec, nets: &[i32], layers: &[PcbLayerId], 
 #[test]
 fn a_cached_answer_equals_a_fresh_one_on_corpus_boards() {
     for (relative, names) in [
-        (VME, ["/DDR4-PS.DQ0", "/DDR4-PS.DQS0_P"]),
+        (VME, ["/DDR4-PS.DQ0", "/DDR4-PS.DQS_P0"]),
         ("demos/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb", ["/CSI/CAM0.CSI2_D1+", "/Expansion connector/CAN3.DOUT"]),
         ("demos/stickhub/StickHub.kicad_pcb", ["/D+", "/D-"]),
         ("qa/data/pcbnew/issue18045/test_proj.kicad_pcb", ["/TEST1_P", "/TEST2_N"]),
@@ -318,7 +320,7 @@ fn timed_pairs_go_first_then_pairs_then_length_groups_then_short_singles() {
 #[test]
 fn the_order_and_the_json_name_what_was_understood() {
     let corpus = Corpus::read(VME);
-    let (byte, command, strobe, strobe_n) = (corpus.net("/DDR4-PS.DQ0"), corpus.net("/DDR4-PS.A0"), corpus.net("/DDR4-PS.DQS0_P"), corpus.net("/DDR4-PS.DQS0_N"));
+    let (byte, command, strobe, strobe_n) = (corpus.net("/DDR4-PS.DQ0"), corpus.net("/DDR4-PS.A0"), corpus.net("/DDR4-PS.DQS_P0"), corpus.net("/DDR4-PS.DQS_N0"));
     let spec = corpus.spec(&BTreeSet::from([byte, command, strobe, strobe_n]));
     let connections = [connection(byte, 10), connection(strobe, 20), connection(command, 30), connection(strobe_n, 20)];
     let order = spec.order(&connections);

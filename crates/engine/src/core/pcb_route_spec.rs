@@ -157,12 +157,13 @@ fn expression_board<'a>(board: &'a Board, design: &'a BoardDesignSettings, net_s
     expr
 }
 
-fn window(engine: &DrcEngine, rules: &BTreeSet<usize>, ty: DrcConstraintType) -> Option<Window> {
+fn window(engine: &DrcEngine, rules: &BTreeSet<usize>, ty: DrcConstraintType, paired: bool) -> Option<Window> {
     rules.iter().find_map(|&index| {
         let rule = &engine.rules[index];
         let constraint = rule.find_constraint(ty)?;
-        let in_time = constraint.options() >> ConstraintOption::TimeDomain as u8 & 1 == 1;
-        if rule.severity == Severity::Ignore || in_time {
+        let set = |option: ConstraintOption| constraint.options() >> option as u8 & 1 == 1;
+        let alone = ty == DrcConstraintType::Skew && set(ConstraintOption::SkewWithinDiffPairs) && !paired;
+        if rule.severity == Severity::Ignore || set(ConstraintOption::TimeDomain) || alone {
             return None;
         }
         let value = constraint.value;
@@ -194,8 +195,9 @@ fn net_spec(engine: &DrcEngine, expr: &ExprBoard, net: i32, pads: &[ItemId], tra
             .min()
     });
     let class = dummies.first().map_or_else(String::new, |&item| expr.effective_net_class(item).name());
-    let via_count_max = window(engine, &matched, ViaCount).and_then(|found| found.max).and_then(|max| u32::try_from(max).ok());
-    NetSpec { net, class, partner, length: window(engine, &matched, Length), skew: window(engine, &matched, Skew), uncoupled_max, via_count_max }
+    let paired = partner.is_some();
+    let via_count_max = window(engine, &matched, ViaCount, paired).and_then(|found| found.max).and_then(|max| u32::try_from(max).ok());
+    NetSpec { net, class, partner, length: window(engine, &matched, Length, paired), skew: window(engine, &matched, Skew, paired), uncoupled_max, via_count_max }
 }
 
 fn read_nets(planned: &Board, design: &BoardDesignSettings, net_settings: &NetSettings, project: Option<&ProjectFile>, engine: &DrcEngine, nets: &BTreeSet<i32>, first_dummy: usize) -> BTreeMap<i32, NetSpec> {

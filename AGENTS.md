@@ -101,7 +101,7 @@ The user set a cap of seven child agents on 2026-11-18 and raised it to eight on
 
 The user set this rule on 2026-11-19: every child agent runs on Claude Sonnet 5.5, to save usage. Start each lane with `delegate_task` and the target `{"providerInstanceId": "claudeAgent", "model": "claude-sonnet-5-5"}`, and confirm that the response reports `claude-sonnet-5-5`. Do not use Fable, Opus, Sonnet 5, or an alias such as `sonnet`. If a lane cannot start on that model, do not change the model: report it to the relay thread. The orchestrator keeps its own model. The merge condition is the one of the section "Prototype mode".
 
-One exception, the user's of 2026-12-08, for the gardening of the codebase (cleanup, bloat, slop, the test cut; `docs/briefs/gardening-scout.md`): scouts on Claude Opus 5.5 write the work packages, executors on Muse Ember 1.1 (`{"providerInstanceId": "muse", "model": "muse-ember-1.1"}`) carry them out, and a reviewer on Claude Sonnet 5.5 checks each package before the merge.
+One exception, the user's of 2026-12-08, for the gardening of the codebase (cleanup, bloat, slop, the test cut; `docs/briefs/gardening-scout.md`): scouts on Claude Sonnet 5.5 write the work packages, executors on Muse Ember 1.1 (`{"providerInstanceId": "muse", "model": "muse-ember-1.1"}`) carry them out, and a reviewer on Claude Sonnet 5.5 checks each package before the merge.
 
 ## Orchestrator failover
 

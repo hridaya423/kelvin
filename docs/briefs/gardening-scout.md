@@ -1,6 +1,6 @@
 # Gardening: scout brief
 
-The user, 2026-12-08: clean the codebase of slop, bloat and weak structure, and keep only tests that prove their purpose ("i dont want it to feel complete slop cause that is what this codebase has started to become"). Scouts (Claude Opus 5.5) read one area and write work packages. Executors (Muse Ember 1.1) carry them out later, one package each; Claude Sonnet 5.5 reviews each result. Executors are capable but literal: a package must name files, items and the exact change, and how to verify it.
+The user, 2026-12-08: clean the codebase of slop, bloat and weak structure, and keep only tests that prove their purpose ("i dont want it to feel complete slop cause that is what this codebase has started to become"). Scouts (Claude Sonnet 5.5) read one area and write work packages. Executors (Muse Ember 1.1) carry them out later, one package each; Claude Sonnet 5.5 reviews each result. Executors are capable but literal: a package must name files, items and the exact change, and how to verify it.
 
 ## Before you read code
 

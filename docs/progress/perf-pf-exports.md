@@ -205,15 +205,22 @@ Both were left out of schematic plots without a message. KiCad writes decoded pi
 - Against `kicad-cli`, 26 images (16 JPEGs, CMYK, 96 dpi, 40 dpcm, 6 interlaced PNGs, 1 PNG with unknown unit): decompressed PDF image streams equal in all 26, colour and black and white; SVG picture bytes equal for the 19 JPEGs.
 - Sample gate: `plot-compare` pdf and svg on jetson, vme-wren, tinytapeout, v_i_sources equal; 40 earlier PDF cases unchanged; `comments` 0; 74 focused engine tests pass; the 5 new or tightened tests failed before.
 
-## Found, not changed
+## SVG pictures and PDF compression (`e66063312`, `047ddb4a3`)
 
-Both are the same with the binary before the image change, on ordinary PNGs:
+Found by the comparison above, both older than this lane.
 
-- Compressed PDF stream bytes differ from KiCad's: Kelvin compresses every PDF stream with miniz_oxide, KiCad with zlib. The gates compare the inflated streams.
-- SVG output of a palette or 16-bit PNG differs from KiCad's picture bytes: the SVG plotter writes RGB or RGBA and keeps no palette. `sch::wx_image::encode_png` already writes what wxImage writes.
+- The SVG plotter had its own PNG writer, which differed from wxImage in 46 of the fixture cases (zlib header of small images, no palette). It now calls `sch::wx_image::plot_png`; `plot/zlib.rs` and `plot/zlib_trees.rs` are gone (1,101 lines).
+- PDF streams were compressed by miniz_oxide, KiCad compresses with zlib (level 9, window 15, memory level 8, default strategy). They now go through the zlib that the PNG writer already links (libz-sys, no new dependency or build step).
+- Against `kicad-cli`: whole PDF files equal but for the date in 21 of 21 cases (6 demo schematics in colour and black and white, 3 multipage board PDFs, 6 image schematics), 6,015 of 6,015 compressed streams equal; 96 of 96 picture checks (PDF image streams and SVG pictures) equal. `comments` 0.
+- Cost: compressing the 11.9 MB of streams of a jetson schematic PDF takes 0.38 s of CPU against 0.19 s before (Mac, release, one thread; the export compresses on the worker pool). The file is 1 % smaller.
+
+## A closed export form keeps its result (`cbb52638a`, `2a9e6ea06`)
+
+The receiver of a running export lived in the form, so closing the dialog dropped the result. Running exports now live in the window's palette state (`Session::exports`); a result whose form is gone becomes a toast with the file written or the error (a job with a report says how many messages it had). `an_export_that_ends_after_its_form_closed_still_says_whether_the_file_was_written` fails on the old code and passes; app tests `plot_tests`, `palette::`, `export`, `census`: all pass (Mac).
 
 ## Later
 
+- Exports that run on the frame (`Runner::Now` and the query exports in `shell/export.rs`: VRML, IDF, HyperLynx, Specctra DSN; schematic plot, print, BOM, reports). Longest on jetson: VRML, about 31 to 35 s of window freeze (CLI wall of `pcb export vrml`, perf build, board load of about 0.4 s included). Schematic plot is about 1 s warm (PDF 1.2 s, DXF 1.4 s, SVG 0.9 s). IDF, HyperLynx and DSN were not timed. The fix needs the query to run on a snapshot of the engine: not a few lines. For VRML it is a user-visible freeze, worth doing first.
 - 3D render (`pcb render`, adapter `init_settings` and model load, 1.8 to 2.9 s): not profiled again in this lane (wind-down of speed work). State and stage times are in `docs/progress/speed-render3d.md`.
 
 - `sch export pdf` on vme-wren, about 0.9 s: the rest is load, `plot_connectivity` (`screen_load_trees`, lane pf-sch's step) and the compression tail. Compressing inside the workers needs the font codes before plotting, which means a first pass over every text: a large change.

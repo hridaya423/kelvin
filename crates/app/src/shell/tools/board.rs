@@ -35,7 +35,7 @@ use kelvin_render::{Handle, Scene};
 use super::super::groups::{Groups, board_group_item};
 use super::super::model::Units;
 use super::super::pcb::{Pcb, spawn_pick_job, spawn_pick_warm, visible_layers};
-use super::super::sheets::box_of;
+use super::super::sheets::{box_of, join};
 use super::super::{BOARD, FOOTPRINT, State, View};
 use super::board_prune::{Entry, obscured};
 use super::filter::{BOARD_ROWS, BoardKind, Row};
@@ -77,6 +77,7 @@ struct Hit {
     distance: f64,
     handles: Vec<Handle>,
     bounds: (V2, V2),
+    scene_box: Option<(V2, V2)>,
     cover: Vec<(V2, V2)>,
 }
 
@@ -294,6 +295,11 @@ pub fn finish(pcb: &Pcb, board: &Board, mut decided: Decided) -> Picked {
     for hit in decided.kept.iter_mut().chain(&mut decided.more) {
         if let ItemId::Footprint(f) = hit.item {
             hit.handles = footprint_handles(pcb, board, f as usize);
+        } else {
+            let whole: Vec<Handle> = pcb.painted(&hit.item.uuid(board)).iter().flat_map(|&painted| pcb.handles(painted).iter().copied()).collect();
+            if !whole.is_empty() {
+                hit.handles = whole;
+            }
         }
     }
     let (kept, more) = decided.labels;
@@ -310,15 +316,15 @@ pub fn finish_later(s: &State, geometry: &Arc<PickGeometry>, decided: Decided) -
     Some(finish(host.pcb, host.board, decided))
 }
 
-pub fn under(s: &State, at: V2, accuracy: f64) -> Vec<(Handle, f64)> {
-    host(s).map_or_else(Vec::new, |host| s.canvases[host.canvas].scene.hit_test(at, accuracy.round() as i32))
+pub fn under(s: &State, at: V2, accuracy: f64) -> Vec<(Handle, f64, (V2, V2))> {
+    host(s).map_or_else(Vec::new, |host| s.canvases[host.canvas].scene.hit_test_by_prim(at, accuracy.round() as i32))
 }
 
-pub fn warm_later(s: &State, at: V2, accuracy: f64, under: &[(Handle, f64)]) -> Option<Receiver<()>> {
+pub fn warm_later(s: &State, at: V2, accuracy: f64, under: &[(Handle, f64, (V2, V2))]) -> Option<Receiver<()>> {
     let host = host(s).filter(|host| !host.footprint_editor && s.engine.is_some())?;
     let (pcb, board) = (host.pcb, host.board);
     let reach = accuracy.round() as i32;
-    let mut items: Vec<ItemId> = under.iter().copied().filter_map(|(h, _)| pcb.item_of(h).and_then(engine_item)).filter(|item| matches!(item, ItemId::Zone(_) | ItemId::Drawing(_))).collect();
+    let mut items: Vec<ItemId> = under.iter().copied().filter_map(|(h, ..)| pcb.item_of(h).and_then(engine_item)).filter(|item| matches!(item, ItemId::Zone(_) | ItemId::Drawing(_))).collect();
     items.extend(text_box_hits(board, pcb.geometry(), mirror(s, at), reach));
     for (f, footprint) in board.footprints.iter().enumerate() {
         let Some((lo, hi)) = pcb.footprint_box(f, true) else { continue };
@@ -351,7 +357,7 @@ pub fn gather(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Gathered {
     gather_under(s, at, accuracy, mods, &under(s, at, accuracy))
 }
 
-pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[(Handle, f64)]) -> Gathered {
+pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[(Handle, f64, (V2, V2))]) -> Gathered {
     let Some(host) = host(s) else { return Gathered::Picked(Picked::default()) };
     let (pcb, board) = (host.pcb, host.board);
     let scene = &s.canvases[host.canvas].scene;
@@ -359,33 +365,34 @@ pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[
     let real = mirror(s, at);
     let mut hits: Vec<Hit> = Vec::new();
     let mut found: HashMap<ItemId, usize> = HashMap::new();
-    let mut add = |hits: &mut Vec<Hit>, item: ItemId, distance: f64, handles: &[Handle]| match found.get(&item) {
+    let mut add = |hits: &mut Vec<Hit>, item: ItemId, distance: f64, handles: &[Handle], boxed: Option<(V2, V2)>| match found.get(&item) {
         Some(&k) => {
             hits[k].distance = hits[k].distance.min(distance);
             hits[k].handles.extend_from_slice(handles);
+            hits[k].scene_box = hits[k].scene_box.into_iter().chain(boxed).reduce(join);
         }
         None => {
             found.insert(item, hits.len());
-            hits.push(Hit { item, distance, handles: handles.to_vec(), bounds: (at, at), cover: Vec::new() });
+            hits.push(Hit { item, distance, handles: handles.to_vec(), bounds: (at, at), scene_box: boxed, cover: Vec::new() });
         }
     };
     let mut inside_hull: HashMap<usize, bool> = HashMap::new();
     let mut accurate = |f: usize| *inside_hull.entry(f).or_insert_with(|| pcb.geometry().hit_test_accurate(board, f, real, reach).unwrap_or(true));
-    for &(h, distance) in under {
+    for &(h, distance, boxed) in under {
         let Some(item) = pcb.item_of(h).and_then(engine_item) else { continue };
         if item.parent_footprint().is_some_and(|f| !footprint_shown(&host, f)) {
             continue;
         }
         if let Some(generator) = generator_of(board, item) {
-            add(&mut hits, ItemId::Generator(generator as u32), distance, &[h]);
+            add(&mut hits, ItemId::Generator(generator as u32), distance, &[h], Some(boxed));
         } else if selects_alone(&host, item) {
-            add(&mut hits, item, distance, &[h]);
+            add(&mut hits, item, distance, &[h], Some(boxed));
         }
         if let Some(f) = item.parent_footprint()
             && !host.footprint_editor
             && accurate(f)
         {
-            add(&mut hits, ItemId::Footprint(f as u32), distance, &[]);
+            add(&mut hits, ItemId::Footprint(f as u32), distance, &[], None);
         }
     }
     if !host.footprint_editor {
@@ -405,11 +412,11 @@ pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[
                 ItemId::FpDrawing { footprint, drawing } => Painted::FpDrawing(footprint as usize, drawing as usize),
                 _ => continue,
             };
-            add(&mut hits, item, distance, pcb.handles(painted));
+            add(&mut hits, item, distance, pcb.handles(painted), box_of(scene, pcb.handles(painted)));
             if let Some(f) = item.parent_footprint()
                 && accurate(f)
             {
-                add(&mut hits, ItemId::Footprint(f as u32), distance, &[]);
+                add(&mut hits, ItemId::Footprint(f as u32), distance, &[], None);
             }
         }
     }
@@ -419,7 +426,7 @@ pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[
             let Some(b) = pcb.footprint_box(f, false) else { continue };
             let (lo, hi) = grow(b);
             if at.x >= lo.x && at.x <= hi.x && at.y >= lo.y && at.y <= hi.y && footprint_shown(&host, f) && accurate(f) {
-                add(&mut hits, ItemId::Footprint(f as u32), f64::INFINITY, &[]);
+                add(&mut hits, ItemId::Footprint(f as u32), f64::INFINITY, &[], None);
             }
         }
     }
@@ -449,7 +456,7 @@ pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[
     }
     for hit in &mut hits {
         let ItemId::Footprint(f) = hit.item else {
-            hit.bounds = box_of(scene, &hit.handles).unwrap_or((at, at));
+            hit.bounds = hit.scene_box.unwrap_or((at, at));
             continue;
         };
         hit.bounds = pcb.footprint_box(f as usize, false).unwrap_or((at, at));
@@ -757,7 +764,7 @@ fn filter_for_hierarchy(host: &Host, scene: &Scene, entered: Option<Kiid>, hits:
             Some(other) => other.distance = other.distance.min(hit.distance),
             None => {
                 let handles = host.pcb.painted(&top).iter().flat_map(|&painted| host.pcb.handles(painted).iter().copied()).collect();
-                kept.push(Hit { item, distance: hit.distance, handles, bounds: hit.bounds, cover: Vec::new() });
+                kept.push(Hit { item, distance: hit.distance, handles, bounds: hit.bounds, scene_box: None, cover: Vec::new() });
             }
         }
     }

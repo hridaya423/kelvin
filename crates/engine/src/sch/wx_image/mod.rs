@@ -7,6 +7,7 @@ mod tests;
 
 pub use decode::{Header, decode, header};
 pub use png_write::encode as encode_png;
+pub(crate) use png_write::deflate;
 
 use crate::plot::plotter::{ImageResolution, PlotImage};
 

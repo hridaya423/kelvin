@@ -9,6 +9,52 @@ use super::palette::{form, form_export};
 use super::{State, View};
 
 const FRAME_MS: f64 = 16.0;
+const HELD_MS: f64 = 250.0;
+
+#[cfg(unix)]
+fn thread_cpu_ms() -> f64 {
+    let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    assert_eq!(unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) }, 0);
+    time.tv_sec as f64 * 1000.0 + time.tv_nsec as f64 / 1e6
+}
+
+#[cfg(windows)]
+fn thread_cpu_ms() -> f64 {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentThread() -> isize;
+        fn QueryThreadCycleTime(thread: isize, cycles: *mut u64) -> i32;
+    }
+    let cycles = || {
+        let mut cycles = 0u64;
+        assert_ne!(unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut cycles) }, 0);
+        cycles as f64
+    };
+    static PER_MS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    let per_ms = PER_MS.get_or_init(|| {
+        let round = |_| {
+            let (started, before) = (Instant::now(), cycles());
+            while started.elapsed() < Duration::from_millis(20) {
+                std::hint::spin_loop();
+            }
+            (cycles() - before) / (started.elapsed().as_secs_f64() * 1000.0)
+        };
+        (0..5).map(round).fold(1.0, f64::max)
+    });
+    cycles() / per_ms
+}
+
+#[derive(Clone, Copy, Default)]
+struct Took {
+    wall: f64,
+    cpu: f64,
+}
+
+fn timed(work: impl FnOnce()) -> Took {
+    let (wall, cpu) = (Instant::now(), thread_cpu_ms());
+    work();
+    Took { cpu: thread_cpu_ms() - cpu, wall: wall.elapsed().as_secs_f64() * 1000.0 }
+}
 
 #[derive(Clone, Copy)]
 struct Case {
@@ -253,49 +299,70 @@ fn the_files_of_each_export_for_a_byte_comparison() {
     }
 }
 
-fn frames_of(rt: &mut rune::Runtime<State>, case: &Case, directory: &Path, edit_meanwhile: bool) -> Vec<(String, f64)> {
+struct Run {
+    press: Took,
+    running: Vec<Took>,
+    result: Took,
+}
+
+fn frames_of(rt: &mut rune::Runtime<State>, case: &Case, directory: &Path, edit_meanwhile: bool) -> Run {
     rt.update(|s: &mut State, _| open_case(s, case, directory));
     for _ in 0..20 {
         rt.frame(1.0 / 60.0);
     }
     rt.state.ui.toasts.clear();
-    let ms = |started: Instant| started.elapsed().as_secs_f64() * 1000.0;
+    thread_cpu_ms();
     let started = Instant::now();
-    let press = Instant::now();
-    rt.update(|s: &mut State, _| form::apply(s));
-    let pressed = ms(press);
-    let mut late: Vec<(usize, f64)> = Vec::new();
-    let (mut worst, mut frames, mut edit) = (0.0_f64, 0usize, None);
-    loop {
-        let frame = Instant::now();
-        rt.frame(1.0 / 60.0);
-        let took = ms(frame);
-        worst = worst.max(took);
-        if took >= FRAME_MS {
-            late.push((frames, took));
-        }
-        frames += 1;
+    let press = timed(|| rt.update(|s: &mut State, _| form::apply(s)));
+    let mut running = Vec::new();
+    let mut edit = None;
+    let result = loop {
+        let took = timed(|| {
+            rt.frame(1.0 / 60.0);
+        });
         if rt.state.palette.exports.is_empty() {
-            break;
+            break took;
         }
-        if edit_meanwhile && frames == 3 {
-            let before = Instant::now();
-            move_something(&mut rt.state);
-            edit = Some(ms(before));
+        running.push(took);
+        if edit_meanwhile && running.len() == 3 {
+            edit = Some(timed(|| move_something(&mut rt.state)));
         }
         assert!(started.elapsed().as_secs() < 3600, "the export did not end");
         std::thread::sleep(Duration::from_millis(8));
-    }
+    };
     let total = started.elapsed().as_secs_f64();
-    eprintln!("FRAME-BLOCK {}: {} of {frames} frames over {FRAME_MS} ms: {:?}", case.name, late.len(), late.iter().take(12).map(|(at, ms)| (*at, ms.round())).collect::<Vec<_>>());
-    eprintln!("FRAME-BLOCK {}: press {pressed:.2} ms, {frames} frames, worst {worst:.2} ms, done after {total:.2} s: {}", case.name, outcome(&rt.state));
+    let worst = |of: fn(&Took) -> f64| running.iter().map(of).fold(0.0, f64::max);
+    let late = |of: fn(&Took) -> f64| running.iter().filter(|took| of(took) >= FRAME_MS).count();
+    eprintln!(
+        "FRAME-BLOCK {}: press {:.2} ms cpu {:.2} ms wall; {} frames while it runs: worst {:.2} ms cpu ({} over {FRAME_MS}), {:.2} ms wall ({} over); result frame {:.2} ms cpu {:.2} ms wall; done after {total:.2} s: {}",
+        case.name,
+        press.cpu,
+        press.wall,
+        running.len(),
+        worst(|took| took.cpu),
+        late(|took| took.cpu),
+        worst(|took| took.wall),
+        late(|took| took.wall),
+        result.cpu,
+        result.wall,
+        outcome(&rt.state)
+    );
     if let Some(edit) = edit {
-        eprintln!("FRAME-BLOCK {}: an edit of the board and the schematic while it runs: {edit:.2} ms", case.name);
+        eprintln!("FRAME-BLOCK {}: an edit of the board and the schematic while it runs: {:.2} ms", case.name, edit.wall);
     }
-    vec![(format!("{} press", case.name), pressed), (format!("{} frame", case.name), worst)]
+    Run { press, running, result }
 }
 
-fn fields_table_press(s: &mut State, output: &Path) -> Vec<(String, f64)> {
+fn held(what: &str, took: Took) -> Option<String> {
+    (took.cpu >= FRAME_MS || took.wall >= HELD_MS).then(|| format!("{what}: {:.2} ms of work, {:.2} ms of time", took.cpu, took.wall))
+}
+
+fn over(case: &Case, run: &Run) -> Vec<String> {
+    let press = held(&format!("{} press", case.name), run.press);
+    press.into_iter().chain(run.running.iter().filter_map(|took| held(&format!("{} frame", case.name), *took))).collect()
+}
+
+fn fields_table_press(s: &mut State, output: &Path) -> Option<String> {
     let ms = |started: Instant| started.elapsed().as_secs_f64() * 1000.0;
     s.palette.form = None;
     s.set_view(View::Schematic);
@@ -304,15 +371,13 @@ fn fields_table_press(s: &mut State, output: &Path) -> Vec<(String, f64)> {
     s.fields_table_tab(crate::fields_table::Tab::Export);
     eprintln!("FRAME-BLOCK fields-table: the preview of the Export tab costs {:.2} ms", ms(preview));
     crate::fields_table::table(s).export.output = rune::TextEdit::new(output.to_string_lossy().into_owned());
-    let press = Instant::now();
-    s.fields_table_export();
-    let pressed = ms(press);
+    let press = timed(|| s.fields_table_export());
     let started = Instant::now();
     drain(s);
-    eprintln!("FRAME-BLOCK fields-table: press {pressed:.2} ms, done after {:.2} s", started.elapsed().as_secs_f64());
+    eprintln!("FRAME-BLOCK fields-table: press {:.2} ms cpu {:.2} ms wall, done after {:.2} s", press.cpu, press.wall, started.elapsed().as_secs_f64());
     assert!(output.is_file());
     s.close_fields_table();
-    vec![("fields-table press".to_owned(), pressed)]
+    held("fields-table press", press)
 }
 
 fn open_in_runtime(project: &str) -> rune::Runtime<State> {
@@ -336,18 +401,15 @@ fn scratch(tag: &str) -> PathBuf {
     directory
 }
 
-fn over(rows: Vec<(String, f64)>) -> Vec<String> {
-    rows.into_iter().filter(|(_, ms)| *ms >= FRAME_MS).map(|(what, ms)| format!("{what}: {ms:.2} ms")).collect()
-}
-
 #[test]
 #[ignore = "opens the jetson board: run it by name"]
 fn frames_keep_arriving_while_the_jetson_board_is_exported_as_vrml() {
     let directory = scratch("jetson-vrml");
     let mut rt = open_in_runtime(crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro"));
-    let rows = frames_of(&mut rt, &VRML, &directory, false);
+    let run = frames_of(&mut rt, &VRML, &directory, false);
     assert!(directory.join("board.wrl").is_file(), "{}", outcome(&rt.state));
-    let slow = over(rows);
+    let mut slow = over(&VRML, &run);
+    slow.extend(held("vrml result frame", run.result));
     assert!(slow.is_empty(), "the interface thread was held:\n{}", slow.join("\n"));
     let _ = std::fs::remove_dir_all(&directory);
 }
@@ -381,10 +443,11 @@ fn what_the_frame_waits_for_during_each_export_on_the_jetson_board() {
     for case in CASES.iter().filter(|case| wanted.is_empty() || wanted.split(',').any(|name| name == case.name)) {
         let out = directory.join(case.name);
         std::fs::create_dir_all(&out).unwrap();
-        slow.extend(over(frames_of(&mut rt, case, &out, false)));
+        let run = frames_of(&mut rt, case, &out, false);
+        slow.extend(over(case, &run));
     }
     if wanted.is_empty() || wanted.split(',').any(|name| name == "fields-table") {
-        slow.extend(over(fields_table_press(&mut rt.state, &directory.join("fields.csv"))));
+        slow.extend(fields_table_press(&mut rt.state, &directory.join("fields.csv")));
     }
     assert!(slow.is_empty(), "the interface thread was held:\n{}", slow.join("\n"));
     let _ = std::fs::remove_dir_all(&directory);

@@ -476,7 +476,7 @@ fn a_net_changed_in_place_keeps_the_net_tables_and_the_highlight_of_a_whole_buil
         let (other_code, other_net) = named.next().unwrap();
         (far, pad.uuid.to_string(), pad.net, via_net, via_code, other_net, other_code)
     };
-    let add = Step::Apply(call("board.add_via", json!({ "at": [far.x + 20_000_000, far.y + 20_000_000], "net": via_net, "allow_drc_violations": true })));
+    let add = Step::Apply(call("board.add_via", json!({ "at": [far.x + 20_000_000, far.y + 20_000_000], "allow_drc_violations": true })));
     for s in [&mut edited, &mut whole] {
         run(s, &add);
         settle(s);
@@ -491,9 +491,10 @@ fn a_net_changed_in_place_keeps_the_net_tables_and_the_highlight_of_a_whole_buil
     });
     let (via, added_with) = via_of(&edited);
     let (whole_via, _) = via_of(&whole);
-    assert_eq!(added_with, via_code);
+    assert_eq!(added_with, 0, "a via away from every zone takes no net");
     let set = |id: &str, name: &str| Step::Apply(call("item.set", json!({ "id": id, "property": "Net", "value": name })));
     let steps: Vec<(&str, Step, Step, i32)> = vec![
+        ("first-via-net", set(&via, &via_net), set(&whole_via, &via_net), via_code),
         ("via-net", set(&via, &other_net), set(&whole_via, &other_net), other_code),
         ("undo-via-net", Step::Undo, Step::Undo, via_code),
         ("redo-via-net", Step::Redo, Step::Redo, other_code),

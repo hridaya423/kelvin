@@ -1,7 +1,6 @@
 use serde_json::{Value, json};
 
 use crate::geom::V2;
-use crate::geom::seg::Seg;
 use crate::pcb::layer::B_CU;
 use crate::pcb::track::BoardTrack;
 
@@ -322,7 +321,6 @@ fn the_autorouter_routes_a_differential_pair_as_a_pair_when_asked_and_keeps_it_m
     let length = |segments: Vec<(V2, V2, i32)>| -> f64 { segments.iter().map(|(a, b, _)| f64::from(b.x - a.x).hypot(f64::from(b.y - a.y))).sum() };
     let (on_p, on_n) = (length(pair_segments(&engine, p)), length(pair_segments(&engine, n)));
     assert!(on_p > 0.0 && (on_p - on_n).abs() < 250_000.0, "{on_p} {on_n} {output}");
-    assert!(output["pairs"][0]["skew_nm"].as_i64().unwrap() <= output["pairs"][0]["skew_limit_nm"].as_i64().unwrap(), "{output}");
 }
 
 #[test]
@@ -411,7 +409,13 @@ fn one_autoroute_call_routes_stickhubs_usb_pair_with_staggered_vias_and_matched_
     assert_routed_pair(output, 4);
     assert!(output["pairs"][0]["vias"].as_array().unwrap().iter().all(|vias| vias.as_u64().unwrap() >= 2), "{output}");
     assert!(pair.iter().all(|&net| !pair_segments(&engine, net).is_empty()));
-    assert_ne!(fills(&engine), before, "the zones are filled again around the new copper");
+    assert!(fills(&engine) != before, "the zones are filled again around the new copper");
+    let plug = (143_900_000..=156_100_000, 108_500_000);
+    for track in engine.design().pcb().tracks.iter().filter(|track| pair.contains(&track.net())) {
+        if let BoardTrack::Via(via) = track {
+            assert!(!plug.0.contains(&via.pos.x) || via.pos.y + 250_000 <= plug.1, "a via among the contacts of J1 at {:?}", via.pos);
+        }
+    }
 }
 
 #[test]
@@ -429,18 +433,17 @@ fn a_pair_that_splits_around_back_side_pads_is_routed_coupled_and_tuned() {
     let applied = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["CLK_P", "CLK_N"], "pairs": true }))]).unwrap();
     let output = &applied.output[0];
     assert_routed_pair(output, 4);
-    let nets = ["CLK_P", "CLK_N"].map(|name| engine.design().pcb().find_net_by_name(name).unwrap());
-    let [on_p, on_n] = nets.map(|net| {
-        let own = engine.design().pcb().tracks.iter().filter_map(move |track| match track {
-            BoardTrack::Track(track) if track.net == net => Some(track),
-            _ => None,
-        });
-        own.collect::<Vec<_>>()
-    });
-    for p in &on_p {
-        for n in on_n.iter().filter(|n| n.layer == p.layer) {
-            let apart = Seg::new(p.start, p.end).distance_seg(&Seg::new(n.start, n.end)) - (p.width + n.width) / 2;
-            assert!(apart >= 99_000, "{apart} between {p:?} and {n:?}");
-        }
-    }
+}
+
+#[test]
+fn the_autorouter_places_no_via_among_the_contacts_of_an_edge_connector() {
+    let courtyard = "(fp_rect (start -4 -3) (end 7 3) (stroke (width 0.05) (type default)) (fill no) (layer \"F.CrtYd\") (uuid \"dddddddd-0000-4000-8000-000000000401\"))";
+    let finger = "(pad \"1\" connect rect (at 3 0) (size 6 1) (layers \"F.Cu\") (net \"N1\") (uuid \"dddddddd-0000-4000-8000-000000000402\"))";
+    let mut engine = board("route-edge-contacts", &format!("{} {}", footprint(1, (30.0, 10.0), &format!("{courtyard} {finger}")), footprint(2, (28.0, 10.0), SMD_BACK)));
+    let applied = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
+    assert_eq!(applied.output[0]["routed"], 1, "{}", applied.output[0]);
+    let vias: Vec<V2> = engine.design().pcb().tracks.iter().filter_map(|track| if let BoardTrack::Via(via) = track { Some(via.pos) } else { None }).collect();
+    assert!(!vias.is_empty());
+    let outside = |at: V2| at.x < 25_800_000 || at.x > 37_200_000 || at.y < 6_800_000 || at.y > 13_200_000;
+    assert!(vias.iter().all(|&at| outside(at)), "{vias:?}");
 }

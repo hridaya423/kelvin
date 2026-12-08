@@ -314,16 +314,36 @@ PC, drive D, builds of `930c3e0f5` on `v02`:
 - Zones, triangulation and connectivity digests equal to base with the memo off, on and warm. `zones-compare` 159 boards and 6,769 zones equal in all three. `drc-compare` 301 equal, 0 different, 6 without oracle, memo off and on.
 - `roundtrip`: the 3 failures of the base. `comments`: 0. `cargo check --workspace --all-targets`: exit 0.
 
-Cold fill, memo off, 9 alternating runs each, 3 to 4 foreign rustc (indicative only). "Step A" is the `xtask` of `02f451e0f`, so the difference also holds what `v02` gained since then outside the fill:
+Cold fill, memo off, step C merged with `v02` `530b277b2` against that `v02`, both built the same day, PC, all runs under foreign load (indicative only). The ratio is the median of the per-pair ratios. An earlier table here gave 1.9, 1.5 and 1.3: its baseline had outliers and it is withdrawn.
 
-| board | step A median | step C median | peak working set A, C |
-| --- | --- | --- | --- |
-| jetson | 6.79 s | 3.52 s | 599 to 606 MB, 610 to 614 MB |
-| vme-wren | 19.39 s | 12.82 s | 844 to 858 MB, 852 to 861 MB |
-| video | 1.21 s | 0.95 s | 148 to 151 MB, 148 to 151 MB |
-| CM5 | 0.69 s | 0.76 s | not measured |
+| board | pairs | v02 median | step C median | v02 / step C |
+| --- | --- | --- | --- | --- |
+| jetson | 28 | 5.18 s | 4.18 s | 1.22 |
+| vme-wren | 19 | 13.74 s | 10.33 s | 1.18 |
+| video | 33 | 0.81 s | 0.69 s | 1.19 |
+| CM5 | 40 | 0.55 s | 0.49 s | 1.11 |
 
-The step A runs on jetson and vme-wren have outliers of 36.9 s and 39.1 s, so the ratios (1.9, 1.5, 1.3, none) are rough.
+Peak working set is about flat (at most 10 MB more on the large boards). On the merged tree `f71665f71`: `kernel-diff` 159 boards, 0 different with the memo off and on; `zones-compare` 6,769 zones equal with the memo off and on.
+
+### Third critic (`~/kelvin-build/critic/pf-fill-stepc.md`)
+
+Verdict: merge after fixes, no blocker. Fixed in `9c827cb83`: above a coordinate magnitude of 2^31 the intersections are built from the whole list (they were missed from about 2^54 on, outside the product's `i32` range); a test for the per-phase ordering scan; the minor items. Slower crossing-heavy unions: measured on the corpus and put under "Later" (numbers in `docs/clipper-kernel.md`).
+
+## Refill after an edit
+
+- Connectivity triangulation from the fill memo (`4de9f8adb`). The connectivity build triangulated zone fills again on each refill because its cache is keyed by zone index and teardrop zones shift it. Mac, medians of 24 runs with and without, warm refill: jetson 0.84 to 0.67 s, video 0.81 to 0.67 s, CM5 0.59 to 0.49 s, vme-wren 1.96 to 2.05 s (no gain). The memo holds 8 to 10 MB more on the large boards.
+- `connect_nearby_polys` (`50b33b79d`): parallel candidate search with the same sequential replay, and one rebuild of each outline in place of one insert per point. Mac, 5 alternating runs, medians: vme-wren refill after a moved via 5.9 to 3.5 s, cold fill 9.3 to 5.7 s; jetson 2.7 to 2.2 s and 3.3 to 2.7 s.
+- A moved via changes the inputs of the largest zone, so its stages run again. A re-sweep of only the changed region is not the same output (scanbeams are set by vertices anywhere in the input), so there is no incremental prune.
+
+## Later
+
+| item | measured gain | size of change |
+| --- | --- | --- |
+| the union inside the inflate | it is 0.35 to 0.86 s of the 3.5 s vme-wren via move (offset generation 0.015 s at most) | a faster sweep; one sweep cannot be split exactly |
+| incremental prune | up to the prune time of a via move | checkpoints of the Clipper sweep |
+| crossing-heavy unions slower than before step C | none on the corpus beyond tens of milliseconds | a cheaper path for equal intersection points |
+| release the memo when the app goes to the background | memory only; the idle release covers it after 60 s | a focus callback in Rune |
+| stalls seen by the first critic with the trace off | not reproduced | unknown |
 
 ## Stalls outside the traced fill (first critic, item 7)
 

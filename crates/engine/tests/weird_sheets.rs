@@ -164,3 +164,19 @@ fn librevna_attenuator_sheet_sizes_a_loading_reference_field_with_a_question_mar
     let labels: Vec<&str> = svg.split("<desc>n").skip(1).map(|rest| &rest[..2]).collect();
     assert_eq!(labels.join(" "), "00 05 10 11 13 19 20 01 02 06 07 08 09 23 04 12 14 16 18 03 15 17 21 22");
 }
+
+#[test]
+fn oresat_c3_plots_of_a_sheet_named_with_a_colon_are_real_files_on_windows() {
+    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("colon_sheet");
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(&out).unwrap();
+    let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
+    job.plot.filename = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/colon_sheet/colon.kicad_sch").to_string_lossy().into_owned();
+    job.base.output_path = format!("{}/", out.display());
+    run_export(&job).unwrap();
+    let sheet = if cfg!(windows) { "colon-SIP_ A.svg" } else { "colon-SIP: A.svg" };
+    let mut files: Vec<String> = std::fs::read_dir(&out).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    files.sort();
+    assert_eq!(files, [sheet, "colon.svg"]);
+    assert!(std::fs::read_to_string(out.join(sheet)).unwrap().contains("colon-SIP: A.svg"));
+}

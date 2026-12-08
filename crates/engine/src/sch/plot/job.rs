@@ -29,6 +29,7 @@ use crate::font::strings::{ExpandFlags, expand_text_vars};
 use crate::project::env_vars::Environment;
 use crate::project::{Project, user_settings_dir};
 use crate::sch::erc::settings::ErcSettings;
+use crate::import::common::string_utils::replace_illegal_file_name_chars;
 use crate::sch::bounding_box::DrawingSettings;
 use crate::sch::transform::label_autoplace_fields;
 use crate::sch::tree::exclusion_markers;
@@ -448,6 +449,15 @@ impl SchPlotSession {
     }
 
     pub fn unique_file_name(&self, sheet_index: usize) -> String {
+        self.file_name_with_sheets(sheet_index, str::to_string)
+    }
+
+    fn written_file_name(&self, sheet_index: usize) -> String {
+        // Forced by Windows: ':' in a file name opens an alternate data stream, and the plot is not seen.
+        self.file_name_with_sheets(sheet_index, |name| if cfg!(windows) { replace_illegal_file_name_chars(name, '_') } else { name.to_string() })
+    }
+
+    fn file_name_with_sheets(&self, sheet_index: usize, sheet_name: impl Fn(&str) -> String) -> String {
         let ctx = self.context(sheet_index);
         let path = &ctx.sheet().path.0;
         let top = ctx.prefix_entry(1).map_or(ctx.sheet().screen, |entry| entry.screen);
@@ -455,7 +465,7 @@ impl SchPlotSession {
         for len in 2..=path.len() {
             if let Some(sheet) = ctx.prefix_sheet(len) {
                 name.push('-');
-                name.push_str(sheet.name());
+                name.push_str(&sheet_name(sheet.name()));
             }
         }
         name.replace(['/', '\\'], "_")
@@ -768,10 +778,9 @@ pub fn run_export_in(job: &ExportSchPlot, dxf_units: DxfUnits) -> Result<(Vec<St
         let outputs: Vec<(PathBuf, Vec<u8>)> = chunk
             .par_iter()
             .map(|&index| {
-                let name = session.unique_file_name(index);
-                let file = output_dir.join(format!("{}.{extension}", if name.is_empty() { "Schematic" } else { &name }));
-                let data = plot_one(&session, index, &file);
-                (file, data)
+                let path = |name: String| output_dir.join(format!("{}.{extension}", if name.is_empty() { "Schematic" } else { &name }));
+                let data = plot_one(&session, index, &path(session.unique_file_name(index)));
+                (path(session.written_file_name(index)), data)
             })
             .collect();
         for (file, data) in outputs {

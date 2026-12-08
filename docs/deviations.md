@@ -715,3 +715,15 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Test: `a_layer_number_past_the_layer_set_is_a_load_error_not_a_panic` (`crates/engine/src/pcb/layer.rs`).
 - Outputs: every board that KiCad loads loads here; no file differs. An `In<N>.Cu` of 63 or more is no deviation: `kicad-cli` reports `Failed to load board` for `In63.Cu`, `In64.Cu` and `In100.Cu`, and loads `In62.Cu`. After that message `pcb upgrade` on `In63.Cu` or `In100.Cu` does not end within 120 s, and neither does `pcb drc` on `In63.Cu`; the file is not changed.
 - Decided: open, for the orchestrator.
+
+### A sheet name with a character that Windows refuses does not hide its plot
+
+- Lane: weird
+- Reason class: loses or corrupts work
+- KiCad source: `eeschema/sch_plotter.cpp`, `SCH_PLOTTER::createPlotFileName` (line 838), and `common/common.cpp`, `EnsureFileDirectoryExists` (line 648).
+- KiCad does: on Windows, with a sheet named `OSD3358: SIP A` (oresat-c3), `wxFileName` reads `oresat-c3-OSD3358:` in the plot's name as a volume. `kicad-cli sch export svg` creates a folder `oresat-c3-OSD3358\out` below the working directory and writes the plot there into an NTFS alternate data stream (measured 2026-12-08). The user's output folder holds no plot.
+- Kelvin does: on Windows only, `ReplaceIllegalFileNameChars` (`common/string_utils.cpp`, characters `\/:"<>|*?`, replaced by `_`) is applied to the sheet names in the file name (`SchPlotSession::written_file_name`, `crates/engine/src/sch/plot/job.rs`). The plot is a real file in the chosen folder, and `Plotted to` names that path. The chosen folder's name is not changed. macOS and Linux keep KiCad's names.
+- Why: the exact port writes an empty file `oresat-c3-OSD3358` with the plots in hidden streams while the log says that each sheet was plotted.
+- Test: `oresat_c3_plots_of_a_sheet_named_with_a_colon_are_real_files_on_windows` (`crates/engine/tests/weird_sheets.rs`).
+- Outputs: the contents of every plot, also the file name written inside it, stay equal to KiCad's.
+- Decided: orchestrator, 2026-12-08, option (b), Windows only.

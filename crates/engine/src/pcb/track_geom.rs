@@ -168,7 +168,7 @@ impl Via {
     }
 
     pub fn zone_layer_override(&self, layer: PcbLayerId) -> ZoneLayerOverride {
-        self.zone_layer_overrides.get(&layer).copied().unwrap_or(ZoneLayerOverride::None)
+        self.zone_layer_overrides.get(layer).unwrap_or(ZoneLayerOverride::None)
     }
 
     pub fn is_backdrilled_or_post_machined(&self, layer: PcbLayerId, board: &Board) -> bool {

@@ -38,6 +38,7 @@ pub mod item_bbox;
 pub mod item_hit;
 pub mod item_polygons;
 pub mod layer;
+pub mod layer_map;
 pub mod legacy_settings;
 pub mod length_delay;
 pub mod lexer;
@@ -157,7 +158,9 @@ pub(crate) fn parse_board_from(source: &str, board: board::Board, piece_bytes: u
     if !parser.is("kicad_pcb") {
         return Err(parser.lx.error(format!("Unknown token '{}'", parser.lx.text())));
     }
-    parser.parse_board_file(board, piece_bytes)
+    let mut board = parser.parse_board_file(board, piece_bytes)?;
+    track::share_via_padstacks(&mut board);
+    Ok(board)
 }
 
 pub fn is_valid_board_header(source: &str) -> bool {

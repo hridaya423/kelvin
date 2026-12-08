@@ -29,8 +29,9 @@ use crate::sch::erc::marker_list::ErcMarkers;
 
 use super::error::{AxError, Fault};
 use super::find::{DEFAULT_RADIUS_MM, Place};
-use super::names::{Names, item_name, sch_name};
+use super::names::{Names, item_name, sch_is_part_or_pin, sch_name};
 use super::region::Region;
+use super::saved::SavedCheck;
 use super::scene::{self, Input};
 use super::{Ax, Hint, Slots, mm, nm, sch_mm};
 
@@ -53,6 +54,10 @@ pub struct CheckArgs {
     pub parts: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub per_rule: Option<usize>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub identities: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub saved: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -76,12 +81,26 @@ pub struct Report {
     pub revision: u64,
     pub errors: usize,
     pub warnings: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules_changed: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_checked: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unread: Option<String>,
     pub took_ms: u64,
     pub rules: Vec<RuleGroup>,
     #[serde(skip)]
     pub spots: Vec<Spotted>,
     #[serde(skip)]
     pub next: Vec<Hint>,
+}
+
+impl Report {
+    pub(super) fn of_nothing(check: Checked) -> Report {
+        Report { check, scope: String::new(), revision: 0, errors: 0, warnings: 0, rules_changed: Vec::new(), project: None, not_checked: None, unread: None, took_ms: 0, rules: Vec::new(), spots: Vec::new(), next: Vec::new() }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -110,6 +129,10 @@ pub struct Spot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sheet: Option<String>,
     pub items: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ids: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub uuids: Vec<String>,
     pub detail: String,
 }
 
@@ -134,6 +157,7 @@ pub struct Violation {
 #[derive(Clone)]
 pub(super) struct Found {
     pub(super) uuids: Vec<Kiid>,
+    pub(super) loose: Vec<Kiid>,
     pub(super) code: &'static str,
     pub(super) severity: i32,
     pub(super) position: V2,
@@ -203,6 +227,9 @@ pub struct CheckJob {
     names: Arc<Names>,
     slots: Arc<Slots>,
     drafted: bool,
+    identity: Option<Option<String>>,
+    unmatched_parity: Option<&'static str>,
+    saved: Option<SavedCheck>,
 }
 
 enum Run {
@@ -241,11 +268,15 @@ impl Ax<'_> {
 
     pub fn check(&self, args: &CheckArgs) -> Result<CheckJob, AxError> {
         let scope = self.scope(args)?;
+        if args.saved && !(args.identities && scope == Scope::Board) {
+            return Err(AxError::argument("saved", "saved checks the whole of the saved files, with identities", "pass identities: true and no box, near or parts"));
+        }
         let per_rule = args.per_rule.unwrap_or(DEFAULT_PER_RULE);
         let scope_args: Vec<(&'static str, Value)> = match serde_json::to_value(CheckArgs { per_rule: None, ..args.clone() }) {
             Ok(Value::Object(map)) => map.into_iter().filter_map(|(key, value)| ["erc", "box", "near", "radius", "parts"].into_iter().find(|name| *name == key).map(|name| (name, value))).collect(),
             _ => Vec::new(),
         };
+        let mut unmatched_parity = None;
         let run = if args.erc {
             if self.engine.design().schematic.is_none() {
                 return Err(AxError::no_schematic());
@@ -265,14 +296,22 @@ impl Ax<'_> {
                 }
             };
             match region {
-                None => Run::Board { input: DrcInput::new(self.engine).map_err(refused)?, board, items: self.engine.board_items() },
+                None => {
+                    let mut input = DrcInput::new(self.engine).map_err(refused)?;
+                    if args.identities && self.engine.design().schematic.is_some() && input.test_parity_with_the_open_schematic(self.engine).is_err() {
+                        unmatched_parity = Some("schematic parity: the netlist of the schematic could not be made");
+                    }
+                    Run::Board { input, board, items: self.engine.board_items() }
+                }
                 Some(region) => {
                     self.prepare_check();
                     Run::Region { input: self.scene_input()?, region }
                 }
             }
         };
-        Ok(CheckJob { run, per_rule, scope: scope_text(&scope, args.erc), scope_args, revision: self.engine.revision(), names: self.names.clone(), slots: self.engine.ax_cache.0.clone(), drafted: self.engine.drafting() })
+        let identity = args.identities.then(|| super::saved::identity(self.engine));
+        let saved = args.saved.then(|| SavedCheck::of(self.engine, args));
+        Ok(CheckJob { saved, unmatched_parity, identity, run, per_rule, scope: scope_text(&scope, args.erc), scope_args, revision: self.engine.revision(), names: self.names.clone(), slots: self.engine.ax_cache.0.clone(), drafted: self.engine.drafting() })
     }
 
     pub(super) fn scene_input(&self) -> Result<Input, AxError> {
@@ -325,21 +364,28 @@ fn mm_area([x1, y1, x2, y2]: [f64; 4]) -> Box2I {
 
 impl CheckJob {
     pub fn run(self) -> Report {
-        let (slots, drafted) = (self.slots.clone(), self.drafted);
+        let (slots, drafted, saved) = (self.slots.clone(), self.drafted, self.saved.is_some());
         let report = self.run_aside();
+        if saved {
+            return report;
+        }
         *slots.verdicts(drafted).last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(report.clone()));
         report
     }
 
     pub fn run_aside(self) -> Report {
         let started = Instant::now();
-        let CheckJob { run, per_rule, scope, scope_args, revision, names, slots, drafted } = self;
+        let CheckJob { run, per_rule, scope, scope_args, revision, names, slots, drafted, identity, unmatched_parity, saved } = self;
+        if let Some(saved) = saved {
+            return saved.report(&slots.baselines);
+        }
         let (check, found, capped) = match run {
             Run::Board { input, board, items } => {
                 let items = Sought::with_map(board.clone(), items);
-                let (found, capped) = input.run(drc_options(), None, |context, checker, violations, _| {
-                    let markers = DrcMarkers::new(context, checker, violations, false);
-                    (found(&markers, &board, &names, &items), capped_codes(checker, context.board.design, &markers))
+                let options = RunOptions { report_all_track_errors: identity.is_some(), ..drc_options() };
+                let (found, capped) = input.run(options, None, |context, checker, violations, parity| {
+                    let markers = DrcMarkers::new(context, checker, violations, parity);
+                    (found(&markers, parity, &board, &names, &items), capped_codes(checker, context.board.design, &markers))
                 });
                 (Checked::Drc, found, capped)
             }
@@ -350,16 +396,19 @@ impl CheckJob {
             }
             Run::Erc(loaded) => (Checked::Erc, erc_run(&loaded), HashSet::new()),
         };
-        let mut report = report(check, scope, revision, found, &capped, per_rule, &names, started);
+        let mut report = report(check, scope, revision, found, &capped, per_rule, &names, identity.is_some(), started);
+        let identities = identity.is_some();
+        report.project = identity.flatten();
+        report.not_checked = unmatched_parity;
         for hint in report.next.iter_mut().filter(|hint| hint.tool == "check" && !hint.args.iter().any(|(name, _)| *name == "box")) {
             let mut args = scope_args.clone();
             args.append(&mut hint.args);
             hint.args = args;
         }
         if !scope_args.is_empty() && check == Checked::Drc {
-            report.next.push(Hint::new("check", "a scoped check leaves out unconnected items, isolated copper, creepage, slivers, lengths, skew, via counts, diff pairs and parity with the schematic and the libraries; the whole-board check runs them"));
+            report.not_checked = Some("unconnected items, parity and other whole-board rules: kelvin.drc() or a check with no scope runs them");
         }
-        if scope_args.is_empty() || check == Checked::Erc {
+        if (scope_args.is_empty() || check == Checked::Erc) && !identities {
             let capped = report.rules.iter().filter(|group| group.capped).map(|group| group.rule).collect();
             let totals = Totals { revision, errors: report.errors, warnings: report.warnings, capped };
             let verdicts = slots.verdicts(drafted);
@@ -381,16 +430,16 @@ fn drc_options() -> RunOptions {
 }
 
 pub(super) fn collect(context: &ReportContext, checker: &DrcEngine, violations: &[Marked], board: &Board, names: &Names, items: &Sought) -> Vec<Found> {
-    found(&DrcMarkers::new(context, checker, violations, false), board, names, items)
+    found(&DrcMarkers::new(context, checker, violations, false), false, board, names, items)
 }
 
-pub(super) fn found(markers: &DrcMarkers, board: &Board, names: &Names, items: &Sought) -> Vec<Found> {
+pub(super) fn found(markers: &DrcMarkers, parity: bool, board: &Board, names: &Names, items: &Sought) -> Vec<Found> {
     let wanted: Vec<Kiid> = markers.markers.iter().flat_map(|marker| marker.node.items.iter().map(|(uuid, _)| *uuid)).collect();
     items.prime(&wanted);
     markers
         .markers
         .iter()
-        .filter(|marker| marker.page != DrcPage::Parity && marker.node.severity & (RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING) != 0)
+        .filter(|marker| (parity || marker.page != DrcPage::Parity) && marker.node.severity & (RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING) != 0)
         .map(|marker| {
             let uuids: Vec<Kiid> = marker.node.items.iter().map(|(uuid, _)| *uuid).collect();
             let resolved: Vec<Option<ItemId>> = uuids.iter().map(|uuid| item_at(items, uuid, marker.position, board, names)).collect();
@@ -403,6 +452,7 @@ pub(super) fn found(markers: &DrcMarkers, board: &Board, names: &Names, items: &
                 named: uuids.iter().zip(&resolved).map(|(uuid, item)| item.map_or_else(|| uuid.to_string(), |item| item_name(board, item))).collect(),
                 frame: spot_frame(board, names, marker.position, &located),
                 detail: marker.node.text.clone(),
+                loose: uuids.iter().zip(&resolved).filter(|(_, item)| !matches!(item, Some(ItemId::Footprint(_) | ItemId::Pad { .. }))).map(|(uuid, _)| *uuid).collect(),
                 provider: marker.provider(),
                 uuids,
             }
@@ -459,6 +509,7 @@ fn erc_run(loaded: &LoadedSchematic) -> Vec<Found> {
                 let items: Vec<Kiid> = marker.node.items.iter().map(|(uuid, _)| *uuid).collect();
                 Found {
                     uuids: items.clone(),
+                    loose: items.iter().copied().filter(|&uuid| !sch_is_part_or_pin(schematic, uuid)).collect(),
                     code: marker.code.key(),
                     severity: marker.node.severity,
                     position: marker.position,
@@ -484,7 +535,7 @@ fn scope_text(scope: &Scope, erc: bool) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn report(check: Checked, scope: String, revision: u64, mut found: Vec<Found>, capped: &HashSet<&'static str>, per_rule: usize, names: &Names, started: Instant) -> Report {
+fn report(check: Checked, scope: String, revision: u64, mut found: Vec<Found>, capped: &HashSet<&'static str>, per_rule: usize, names: &Names, identities: bool, started: Instant) -> Report {
     let count = |severity: i32| found.iter().filter(|f| f.severity & severity != 0).count();
     let (errors, warnings) = (count(RPT_SEVERITY_ERROR), count(RPT_SEVERITY_WARNING));
     let mut codes: Vec<(&'static str, i32, usize)> = Vec::new();
@@ -525,7 +576,7 @@ fn report(check: Checked, scope: String, revision: u64, mut found: Vec<Found>, c
         };
         let sheet = f.sheet.map(|k| names.sheet(k).to_owned());
         let detail = f.detail.strip_prefix("Warning: ").or_else(|| f.detail.strip_prefix("Error: ")).unwrap_or(&f.detail).to_owned();
-        group.violations.push(Spot { n: spots.len(), x, y, sheet, items: f.named.join(", "), detail });
+        group.violations.push(Spot { n: spots.len(), x, y, sheet, items: f.named.join(", "), ids: f.loose.iter().map(|uuid| super::handles::handle(*uuid)).collect::<Vec<_>>().join(" "), uuids: if identities { f.uuids.iter().map(ToString::to_string).collect() } else { Vec::new() }, detail });
     }
     let mut next = Vec::new();
     if let Some(first) = rules.first().and_then(|group| group.violations.first()) {
@@ -539,7 +590,7 @@ fn report(check: Checked, scope: String, revision: u64, mut found: Vec<Found>, c
         let span = CAPPED_SPAN_MM;
         next.push(Hint::new("check", "KiCad stops a rule at 199 (499 for clearance and unconnected items); a box check counts past the limit, here around the first capped violation").arg("box", json!([x - span, y - span, x + span, y + span])));
     }
-    Report { check, scope, revision, errors, warnings, took_ms: started.elapsed().as_millis() as u64, rules, spots, next }
+    Report { check, scope, revision, errors, warnings, rules_changed: Vec::new(), project: None, not_checked: None, unread: None, took_ms: started.elapsed().as_millis() as u64, rules, spots, next }
 }
 
 fn rule_hint(check: Checked, code: &str) -> &'static str {

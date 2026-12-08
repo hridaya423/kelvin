@@ -176,12 +176,16 @@ impl Operation {
         refusal(self.effects, self.args)
     }
 
+    pub fn also_reads(&self) -> Option<Permission> {
+        (self.scope == ReadScope::Both).then_some(Permission::SchematicRead)
+    }
+
     pub fn reads(&self) -> Option<Permission> {
         if self.effects.contains(&Effect::SearchesParts) {
             return Some(Permission::Network);
         }
         match self.scope {
-            ReadScope::Board => Some(Permission::BoardRead),
+            ReadScope::Board | ReadScope::Both => Some(Permission::BoardRead),
             ReadScope::Schematic => Some(Permission::SchematicRead),
             ReadScope::Any => None,
         }

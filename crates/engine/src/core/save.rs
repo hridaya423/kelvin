@@ -39,7 +39,9 @@ impl Engine {
             return Ok(Vec::new());
         }
         self.backup_before_first_save()?;
-        self.write_document(doc)
+        let written = self.write_document(doc)?;
+        self.note_disk(&written);
+        Ok(written)
     }
 
     pub(super) fn write_document(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
@@ -82,7 +84,11 @@ impl Engine {
         self.save_allowed()?;
         let mut later = LaterWrites::default();
         match self.write_modified(board_now, editor, &mut later) {
-            Ok(written) => Ok((written, (!later.is_empty()).then_some(later))),
+            Ok(written) => {
+                self.note_disk(&written);
+                self.forget_disk(later.all_files());
+                Ok((written, (!later.is_empty()).then_some(later)))
+            }
             Err(error) => {
                 later.documents().into_iter().for_each(|doc| self.mark_unsaved(doc));
                 later.text_files().into_iter().for_each(|(kind, _)| self.mark_text_unsaved(kind));
@@ -183,7 +189,9 @@ impl Engine {
     }
 
     pub fn save_project(&mut self) -> Result<Option<PathBuf>, SaveError> {
-        self.save_project_into(None).map(|written| written.into_iter().next())
+        let written = self.save_project_into(None)?;
+        self.note_disk(&written);
+        Ok(written.into_iter().next())
     }
 
     fn save_project_into(&mut self, mut later: Option<&mut LaterWrites>) -> Result<Vec<PathBuf>, SaveError> {

@@ -96,7 +96,7 @@
   };
 
   const kinds = { footprint: "part", footprints: "part", parts: "part", symbols: "symbol", pads: "pad", nets: "net", tracks: "track", vias: "via", zones: "zone" };
-  const columns = { rotation: "rot", angle: "rot", orientation: "rot", reference: "ref" };
+  const columns = { rotation: "rot", orientation: "rot", reference: "ref" };
   const find = (filter) => {
     const given = filter ?? {};
     const own = (map, key) => typeof key === "string" && Object.prototype.hasOwnProperty.call(map, key);
@@ -158,6 +158,7 @@
       fab: (options) => call("export_fab", options ?? {}),
       ibom: (options) => call("export_ibom", options ?? {}),
       model: (options) => call("export_model", options ?? {}),
+      render3d: (options) => call("export_render3d", options ?? {}),
     }),
     blender: Object.freeze({ open: (options) => call("blender_open", options ?? {}) }),
     selection: () => call("selection"),

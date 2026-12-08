@@ -13,7 +13,7 @@ use crate::outputs::{self, Outputs, Reach};
 use crate::picture::{self, Band, Image};
 
 const OP: &str = "kelvin.export.fab";
-const BUNDLE_ENDS: [&str; 5] = ["-gerbers.zip", "-bom.csv", "-cpl.csv", "-preflight.png", "-report.json"];
+const BUNDLE_ENDS: [&str; 7] = ["-gerbers.zip", "-bom.csv", "-cpl.csv", "-preflight.png", "-report.json", "-top.png", "-bottom.png"];
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -81,7 +81,7 @@ pub(crate) fn fab(engine: &Engine, reach: &Reach, written: &mut Outputs, args: F
             Err(cause) => note = json!(format!("the preflight sheet has no 3D view: {cause}")),
         }
     }
-    for path in [&bundle.zip, &bundle.bom, &bundle.cpl, &bundle.preflight, &bundle.report] {
+    for path in [&bundle.zip, &bundle.bom, &bundle.cpl, &bundle.preflight, &bundle.report].into_iter().chain(&bundle.sides) {
         written.record(path);
     }
     written.picture = Some(sheet);
@@ -95,7 +95,7 @@ pub(crate) fn fab(engine: &Engine, reach: &Reach, written: &mut Outputs, args: F
     let mut reply = json!({
         "house": house.name(),
         "folder": folder,
-        "files": ([&bundle.zip, &bundle.bom, &bundle.cpl, &bundle.preflight, &bundle.report].map(|path| super::shown(&root, path))),
+        "files": ([&bundle.zip, &bundle.bom, &bundle.cpl, &bundle.preflight, &bundle.report].into_iter().chain(&bundle.sides).map(|path| super::shown(&root, path)).collect::<Vec<_>>()),
         "bom_lines": bundle.assembly.bom_lines,
         "placements": bundle.assembly.placements,
         "passed": count(Level::Pass),

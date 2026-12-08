@@ -551,6 +551,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_zone_priorities::SET_ZONE_PRIORITIES,
     super::pcb_cleanup_graphics::CLEANUP_GRAPHICS,
     super::pcb_multichannel::REPEAT_LAYOUT,
+    super::pcb_multichannel_sheet::REPEAT_SHEET,
     super::pcb_multichannel_generate::GENERATE_RULE_AREAS,
     super::pcb_cleanup_tracks::CLEANUP_TRACKS_AND_VIAS,
     super::pcb_associations::FOOTPRINT_ASSOCIATIONS,

@@ -625,6 +625,7 @@ impl ShapeLineChain {
     }
 
     pub fn insert_after_vertices(&mut self, mut pairs: &[(usize, V2)]) {
+        debug_assert!(pairs.is_sorted_by(|a, b| a.0 >= b.0), "the pairs run from the highest vertex down");
         let len = self.points.len();
         if len == 0 || !self.arcs.is_empty() || pairs.first().is_some_and(|&(vertex, _)| vertex >= len) {
             for &(vertex, p) in pairs {

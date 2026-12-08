@@ -327,7 +327,7 @@ Peak working set is about flat (at most 10 MB more on the large boards). On the 
 
 ### Third critic (`~/kelvin-build/critic/pf-fill-stepc.md`)
 
-Verdict: merge after fixes, no blocker. Fixed in `9c827cb83`: above a coordinate magnitude of 2^31 the intersections are built from the whole list (they were missed from about 2^54 on, outside the product's `i32` range); a test for the per-phase ordering scan; the minor items. Slower crossing-heavy unions: measured on the corpus and put under "Later" (numbers in `docs/clipper-kernel.md`).
+Verdict: merge after fixes, no blocker. Fixed in `9c827cb83`: above a coordinate magnitude of 2^31 the intersections are built from the whole list (they were missed from about 2^53 on, outside the product's `i32` range); a test for the per-phase ordering scan; the minor items. Slower crossing-heavy unions: measured on the corpus and put under "Later" (numbers in `docs/clipper-kernel.md`).
 
 ## Refill after an edit
 

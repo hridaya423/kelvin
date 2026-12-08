@@ -1,12 +1,11 @@
-// Port of wxWidgets 3.3 src/common/imagpng.cpp (DoLoadPNGFile), imagjpeg.cpp, imagbmp.cpp and imaggif.cpp: the pixels, the resolution options, the alpha channel, the mask and the palette flag that wxImage::LoadFile gives.
+// Port of wxWidgets 3.3 src/common/imagpng.cpp (DoLoadPNGFile) and imagjpeg.cpp: the pixels, the resolution options, the alpha channel, the mask and the palette flag that wxImage::LoadFile gives.
 
 use std::io::Cursor;
 
-use super::{RESOLUTION_CM, Resolution, WxImage};
+use super::{RESOLUTION_CM, Resolution, WxImage, bmp, gif};
 
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG_SIGNATURE: [u8; 2] = [0xff, 0xd8];
-const UNMASKED: [u8; 3] = [255, 0, 255];
 
 pub fn decode(bytes: &[u8]) -> Option<WxImage> {
     if bytes.starts_with(&PNG_SIGNATURE) {
@@ -15,7 +14,13 @@ pub fn decode(bytes: &[u8]) -> Option<WxImage> {
     if bytes.starts_with(&JPEG_SIGNATURE) {
         return decode_jpeg(bytes);
     }
-    decode_other(bytes)
+    if bytes.starts_with(b"GIF") {
+        return gif::decode(bytes);
+    }
+    if bytes.starts_with(b"BM") {
+        return bmp::decode(bytes);
+    }
+    None
 }
 
 fn libjpeg_samples(bytes: &[u8]) -> Option<(usize, usize, Vec<u8>, bool)> {
@@ -177,40 +182,6 @@ fn jfif_density(bytes: &[u8]) -> Resolution {
     Resolution::default()
 }
 
-fn decode_other(bytes: &[u8]) -> Option<WxImage> {
-    let format = image::guess_format(bytes).ok()?;
-    let decoded = image::load_from_memory_with_format(bytes, format).ok()?;
-    let rgba = decoded.to_rgba8();
-    let (width, height) = (rgba.width() as usize, rgba.height() as usize);
-    let rgb: Vec<u8> = rgba.pixels().flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect();
-    let mut image = WxImage { width, height, rgb, alpha: None, mask: None, palette: false, resolution: Resolution::default() };
-    match format {
-        image::ImageFormat::Bmp => {
-            image.palette = bytes.get(28..30).is_some_and(|depth| u16::from_le_bytes([depth[0], depth[1]]) <= 8);
-            if let Some(per_metre) = bytes.get(38..42) {
-                let x = (u32::from_le_bytes([per_metre[0], per_metre[1], per_metre[2], per_metre[3]]) / 100) as i32;
-                let y = bytes.get(42..46).map_or(0, |value| (u32::from_le_bytes([value[0], value[1], value[2], value[3]]) / 100) as i32);
-                if x > 0 && y > 0 {
-                    image.resolution = Resolution { x, y, unit: RESOLUTION_CM };
-                }
-            }
-        }
-        image::ImageFormat::Gif => {
-            image.palette = true;
-            if rgba.pixels().any(|pixel| pixel[3] == 0) {
-                for (at, pixel) in rgba.pixels().enumerate() {
-                    if pixel[3] == 0 {
-                        image.rgb[at * 3..at * 3 + 3].copy_from_slice(&UNMASKED);
-                    }
-                }
-                image.mask = Some(UNMASKED);
-            }
-        }
-        _ => {}
-    }
-    Some(image)
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Header {
     pub width: u32,
@@ -220,10 +191,6 @@ pub struct Header {
 
 fn be32(bytes: &[u8]) -> u32 {
     u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
-}
-
-fn le32(bytes: &[u8]) -> u32 {
-    u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
 }
 
 fn png_header(data: &[u8]) -> Option<Header> {
@@ -265,19 +232,8 @@ fn jpeg_header(data: &[u8]) -> Option<Header> {
 }
 
 fn bmp_header(data: &[u8]) -> Option<Header> {
-    let size = le32(data.get(14..18)?);
-    if size == 12 {
-        return Some(Header { width: u32::from(u16::from_le_bytes([data[18], data[19]])), height: u32::from(u16::from_le_bytes([data[20], data[21]])), resolution: Resolution::default() });
-    }
-    let (width, height) = (le32(data.get(18..22)?), le32(data.get(22..26)?) as i32);
-    let mut resolution = Resolution::default();
-    if let Some(pixels) = data.get(38..46) {
-        let (x, y) = ((le32(pixels) / 100) as i32, (le32(&pixels[4..]) / 100) as i32);
-        if x > 0 && y > 0 {
-            resolution = Resolution { x, y, unit: RESOLUTION_CM };
-        }
-    }
-    Some(Header { width, height: height.unsigned_abs(), resolution })
+    let desc = bmp::header(data)?;
+    Some(Header { width: desc.width as u32, height: desc.height.unsigned_abs(), resolution: desc.resolution() })
 }
 
 pub fn header(data: &[u8]) -> Option<Header> {
@@ -285,8 +241,8 @@ pub fn header(data: &[u8]) -> Option<Header> {
         png_header(data)
     } else if data.starts_with(&[0xff, 0xd8]) {
         jpeg_header(data)
-    } else if data.starts_with(b"GIF8") && data.len() >= 10 {
-        Some(Header { width: u32::from(u16::from_le_bytes([data[6], data[7]])), height: u32::from(u16::from_le_bytes([data[8], data[9]])), resolution: Resolution::default() })
+    } else if data.starts_with(b"GIF") {
+        gif::frame_size(data).map(|(width, height)| Header { width, height, resolution: Resolution::default() })
     } else if data.starts_with(b"BM") {
         bmp_header(data)
     } else {

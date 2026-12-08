@@ -132,7 +132,7 @@ fn the_picture_of_a_plot_is_the_png_that_wximage_saves_in_colour_and_in_grey() {
     let golden = golden();
     let mut failures = Vec::new();
     for (name, entry) in golden.as_object().expect("an object") {
-        if !(name.ends_with(".png") || name.ends_with(".jpg")) || entry["ok"] != Value::Bool(true) {
+        if name == "__sweep__" || entry["ok"] != Value::Bool(true) {
             continue;
         }
         let image = super::load_for_plot(&std::fs::read(directory().join(name)).expect("the fixture is read")).expect("the fixture is plotted");
@@ -143,4 +143,29 @@ fn the_picture_of_a_plot_is_the_png_that_wximage_saves_in_colour_and_in_grey() {
         }
     }
     assert!(failures.is_empty(), "{} differences:\n{}", failures.len(), failures.join("\n"));
+}
+
+#[test]
+fn the_file_header_gives_the_size_and_the_resolution_of_the_picture_that_wximage_loads() {
+    each_fixture(|name, _, image| {
+        let header = super::header(&std::fs::read(directory().join(name)).expect("the fixture is read")).expect("the fixture has a header");
+        let mut failures = Vec::new();
+        if (header.width as usize, header.height as usize) != (image.width, image.height) {
+            failures.push(format!("{name}: header size {}x{} against {}x{}", header.width, header.height, image.width, image.height));
+        }
+        if (name.ends_with(".bmp") || name.ends_with(".gif")) && header.resolution != image.resolution {
+            failures.push(format!("{name}: header resolution {:?} against {:?}", header.resolution, image.resolution));
+        }
+        failures
+    });
+}
+
+#[test]
+fn a_file_that_wximage_refuses_does_not_load() {
+    let golden = golden();
+    for (name, entry) in golden.as_object().expect("an object") {
+        if name != "__sweep__" && entry["ok"] == Value::Bool(false) {
+            assert!(decode(&std::fs::read(directory().join(name)).expect("the fixture is read")).is_none(), "{name} loads");
+        }
+    }
 }

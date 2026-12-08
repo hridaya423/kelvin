@@ -23,7 +23,7 @@ use crate::router::time_limit;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{Design, DocId};
+use super::design::DocId;
 use super::job::Job;
 use super::pcb_autoroute::selected_items;
 use super::pcb_route_close::{close_lengths, length_windows, read_spec};
@@ -45,7 +45,8 @@ pub(super) struct Worlds<'a> {
 }
 
 impl<'a> Worlds<'a> {
-    pub(super) fn new(tool: RouterTool, inputs: &'a RouterInputs, base: Board) -> Worlds<'a> {
+    pub(super) fn new(mut tool: RouterTool, inputs: &'a RouterInputs, base: Board) -> Worlds<'a> {
+        tool.keep_vias_at_board_minimum();
         Worlds { tool, inputs, base, kept: Vec::new(), untouchable: HashSet::new(), rebuilt: false }
     }
 
@@ -82,11 +83,17 @@ impl<'a> Worlds<'a> {
         self.rebuild()
     }
 
+    pub(super) fn discard(&mut self) -> Result<(), String> {
+        self.tool.abort();
+        self.rebuild()
+    }
+
     fn rebuild(&mut self) -> Result<(), String> {
         let mut board = self.base.clone();
         apply_to_board(&mut board, &self.kept);
         self.tool = self.inputs.build(&board).map_err(|error| error.to_string())?;
         self.tool.use_command_settings();
+        self.tool.keep_vias_at_board_minimum();
         self.rebuilt = true;
         Ok(())
     }
@@ -426,13 +433,7 @@ impl Plan {
         Plan { connections: order.iter().map(|&index| self.connections[index]).collect(), layers_for: order.iter().map(|&index| self.layers_for[index].clone()).collect(), ..self.clone() }
     }
 
-    pub(super) fn len(&self) -> usize {
-        self.connections.len()
-    }
-
-    pub(super) fn read(design: &Design, args: &Args) -> Result<Plan, CommandError> {
-        let no_board = || CommandError::Refused("the design has no board".to_string());
-        let board = design.board.as_ref().map(|(_, board)| &**board).ok_or_else(no_board)?;
+    pub(super) fn read(board: &Board, file: &std::path::Path, args: &Args) -> Result<Plan, CommandError> {
         let nets = match args.opt_texts("nets") {
             Some(names) => {
                 let mut codes = BTreeSet::new();
@@ -450,7 +451,7 @@ impl Plan {
         let middle = signal_layers(board);
         let planes = plane_layers(board, &middle);
         let layers_for = connections.iter().map(|connection| Layers { source: layers_of(board, connection.source), target: layers_of(board, connection.target), middle: middle.clone(), planes: planes.clone(), vias: args.bool("vias") }).collect();
-        Ok(Plan { connections, layers_for, net_names: board.nets.clone(), vias: args.bool("vias"), pairs: args.bool("pairs"), shove: args.bool("shove"), explain: args.bool("explain"), timing: args.bool("timing"), field: args.bool("field"), variants: args.bool("variants"), via_cost: args.int("via_cost").clamp(0, 200_000_000), file: design.file(DocId::Board).to_path_buf() })
+        Ok(Plan { connections, layers_for, net_names: board.nets.clone(), vias: args.bool("vias"), pairs: args.bool("pairs"), shove: args.bool("shove"), explain: args.bool("explain"), timing: args.bool("timing"), field: args.bool("field"), variants: args.bool("variants"), via_cost: args.int("via_cost").clamp(0, 200_000_000), file: file.to_path_buf() })
     }
 }
 
@@ -461,7 +462,9 @@ pub(super) struct Routed {
 }
 
 fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let plan = Plan::read(commit.design(), args)?;
+    let design = commit.design();
+    let board = design.board.as_ref().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
+    let plan = Plan::read(&board.1, design.file(DocId::Board), args)?;
     let inputs = RouterInputs::of(commit.design(), commit.project(), None, None);
     let base = commit.design().pcb().clone();
     let tool = if plan.shove {
@@ -628,6 +631,7 @@ fn lay(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool: Option<Rout
                 Ok(changes) => {
                     log.push(Entry { of: vec![index], changes });
                     failed.remove(&index);
+                    necks.remove(&index);
                     routed += 1;
                 }
                 Err(reason) => stages.entry(index).or_default().push(format!("shove: {reason}")),

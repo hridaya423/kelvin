@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -6,6 +7,7 @@ use serde_json::Value;
 use super::args::Args;
 use super::commands::CommandDef;
 use super::commit::Commit;
+use super::design::DocId;
 use super::job::Job;
 use super::pcb_route::RouterInputs;
 use super::pcb_route_auto::{AUTOROUTE, Plan, Routed, keep, route};
@@ -15,7 +17,8 @@ use crate::pcb::board::Board;
 use crate::pcb::track::BoardTrack;
 
 pub struct AutorouteInput {
-    plan: Plan,
+    args: Args,
+    file: PathBuf,
     board: Arc<Board>,
     inputs: RouterInputs,
     of: Stamp,
@@ -35,11 +38,11 @@ impl Engine {
     }
 
     pub fn autoroute_input(&self, args: &Value) -> Result<AutorouteInput, CommandError> {
-        let plan = Plan::read(self.design(), &Args::parse(AUTOROUTE.args, args)?)?;
+        let args = Args::parse(AUTOROUTE.args, args)?;
         let Some((_, board)) = &self.design().board else {
             return Err(CommandError::Refused("the design has no board".to_string()));
         };
-        Ok(AutorouteInput { plan, board: board.clone(), inputs: RouterInputs::of(self.design(), self.project.as_ref(), None, None), of: self.stamp() })
+        Ok(AutorouteInput { args, file: self.design().file(DocId::Board).to_path_buf(), board: board.clone(), inputs: RouterInputs::of(self.design(), self.project.as_ref(), None, None), of: self.stamp() })
     }
 
     pub fn hand_over_autorouted(&mut self, done: Autorouted) -> bool {
@@ -53,8 +56,8 @@ impl Engine {
 
 impl AutorouteInput {
     pub fn run(self, job: &Job) -> Result<Autorouted, CommandError> {
-        job.begin(self.plan.len());
-        let (routed, _) = route(&self.plan, &self.board, &self.inputs, None, job)?;
+        let plan = Plan::read(&self.board, &self.file, &self.args)?;
+        let (routed, _) = route(&plan, &self.board, &self.inputs, None, job)?;
         Ok(Autorouted { routed, of: self.of })
     }
 }

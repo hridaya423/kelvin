@@ -89,6 +89,7 @@ struct ToolState {
     dragged_footprints: Vec<Kiid>,
     drag_start: V2,
     dirty: bool,
+    vias_at_least_board_minimum: bool,
 }
 
 pub struct RouterTool {
@@ -121,6 +122,7 @@ impl RouterTool {
             active_layer: F_CU,
             original_active_layer: F_CU,
             dirty: false,
+            vias_at_least_board_minimum: false,
             start_with_via: false,
             layer_pairs,
             highlight: Vec::new(),
@@ -279,8 +281,13 @@ impl RouterTool {
         self.with(|_, router, _| router.update_sizes(&super::pns_sizes_settings::SizesSettings::default()));
     }
 
+    pub fn keep_vias_at_board_minimum(&mut self) {
+        self.with(|_, _, state| state.vias_at_least_board_minimum = true);
+    }
+
     pub fn reset_session(&mut self, size_choice: SizeChoice, layer_pairs: LayerPairSettings, settings: super::pns_routing_settings::RoutingSettings) {
         self.reset_sizes();
+        self.with(|_, _, state| state.vias_at_least_board_minimum = false);
         *self.iface().size_choice() = size_choice;
         self.state.layer_pairs = layer_pairs;
         self.change_settings(|current| *current = settings);

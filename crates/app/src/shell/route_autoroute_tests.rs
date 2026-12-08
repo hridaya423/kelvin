@@ -228,3 +228,76 @@ fn route_again_runs_the_same_items_and_the_new_card_keeps_the_tick() {
     assert_eq!(s.last_output["failed"].as_array().map(Vec::len), Some(1), "the wall holds with leave to move tracks: {}", s.last_output);
     assert_eq!(tools::autoroute_moves(&s), Some(true), "{}", s.last_output);
 }
+
+#[test]
+fn the_card_and_the_neck_marks_do_not_follow_into_another_project() {
+    let (mut s, at) = board_with_one_open_connection();
+    let neck = json!({ "at": [at.x, at.y], "layer": "F.Cu", "short_nm": 48_000, "blocker_net": "GND" });
+    tools::autoroute_card_report(&mut s, 0, &[json!({ "net": "VCC", "at": [at.x, at.y], "reason": "no path", "neck": neck })]);
+    assert_eq!(tools::autoroute_necks(&s).len(), 1);
+    let other = crate::test_ref::demo("complex_hierarchy/complex_hierarchy.kicad_pro");
+    s.install(open::open(Path::new(other), s.look(), None).unwrap());
+    s.ui.view = View::Board;
+    assert!(tools::autoroute_necks(&s).is_empty(), "neck marks of the left board are drawn on the new one: {:?}", tools::autoroute_necks(&s));
+    assert!(tools::autoroute_summary(&s).is_none(), "the card of the left board stays: {:?}", tools::autoroute_summary(&s));
+}
+
+#[test]
+fn a_neck_mark_returns_when_an_undo_opens_the_connection_again() {
+    let (mut s, _) = board_with_one_open_connection();
+    let (net, a, b) = {
+        let design = s.engine.as_ref().unwrap().design();
+        let edge = design.connectivity().unwrap().unconnected_edges().into_iter().next().unwrap();
+        (design.pcb().nets[edge.net as usize].clone(), edge.source_pos, edge.target_pos)
+    };
+    let neck = json!({ "at": [a.x, a.y], "layer": "F.Cu", "short_nm": 48_000, "blocker_net": "GND" });
+    tools::autoroute_card_report(&mut s, 0, &[json!({ "net": net, "at": [a.x, a.y], "to": [b.x, b.y], "reason": "no way", "neck": neck })]);
+    let mm = |nm: i32| f64::from(nm) / 1e6;
+    let text = format!("(segment (start {} {}) (end {} {}) (width 0.25) (layer \"B.Cu\") (net \"{net}\") (uuid \"eeeeeeee-0000-4000-8000-000000000503\"))", mm(a.x), mm(a.y), mm(b.x), mm(b.y));
+    s.engine_apply(Call { command: "item.add".into(), args: json!({ "document": "pic_programmer.kicad_pcb", "text": text }) }).unwrap();
+    assert!(tools::autoroute_necks(&s).is_empty());
+    s.run(super::keymap::Action::Undo);
+    assert_eq!(tools::autoroute_necks(&s).len(), 1, "the connection is open again and the card still lists it");
+}
+
+#[test]
+fn the_press_of_autoroute_and_the_frames_beside_the_route_stay_under_a_frame_of_work() {
+    use super::export_frame_tests::{held, open_in_runtime, timed};
+    let mut rt = open_in_runtime(crate::test_ref::demo("stickhub/StickHub.kicad_pro"));
+    rt.update(|s: &mut State, _| {
+        let ids: Vec<String> = s.engine.as_ref().unwrap().design().pcb().tracks.iter().map(|track| track.uuid().to_string()).collect();
+        s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": ids }) }).unwrap();
+        let footprints = s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.uuid).collect();
+        s.set_selection(footprints);
+    });
+    let began = std::time::Instant::now();
+    for frame in 0.. {
+        rt.frame(1.0 / 60.0);
+        if frame >= 120 && rt.state.away.is_none() && rt.state.engine.is_some() {
+            break;
+        }
+        assert!(began.elapsed().as_secs() < 120, "the engine comes back after the delete");
+    }
+    let mut touched = Vec::new();
+    let press = timed(|| {
+        rt.update(|s: &mut State, _| touched = kelvin_engine::frame_guard::watching(|| tools::autoroute_selected(s)).1);
+    });
+    assert!(tools::autoroute_running(&rt.state), "the route runs beside the frame: {touched:?} {}", rt.state.last_output);
+    assert!(touched.iter().all(|touch| !touch.starts_with("edit:")), "the press edited the board on the frame: {touched:?}");
+    let mut over: Vec<String> = held("autoroute press", press).into_iter().collect();
+    for _ in 0..30 {
+        let took = timed(|| {
+            rt.frame(1.0 / 60.0);
+        });
+        over.extend(held("autoroute frame", took));
+    }
+    assert!(tools::autoroute_running(&rt.state), "the run lasts longer than the frames measured");
+    rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() });
+    let began = std::time::Instant::now();
+    while tools::autoroute_running(&rt.state) {
+        assert!(began.elapsed().as_secs() < 600, "the cancelled run ends");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(over.is_empty(), "{over:?}");
+}

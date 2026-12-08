@@ -356,6 +356,10 @@ pub(super) fn handle_layer_switch(
         sizes.via_diameter = current_via_size;
         sizes.via_drill = current_via_drill;
     }
+    if state.vias_at_least_board_minimum {
+        sizes.via_diameter = sizes.via_diameter.max(bds.vias_min_size);
+        sizes.via_drill = sizes.via_drill.max(bds.min_through_drill);
+    }
 
     sizes.via_type = via_type;
     sizes.add_layer_pair(iface.get_pns_layer_from_board_layer(current_layer.0), iface.get_pns_layer_from_board_layer(target_layer.0));

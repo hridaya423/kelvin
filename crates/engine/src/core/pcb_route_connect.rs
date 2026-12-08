@@ -5,6 +5,7 @@ use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::{Item, ItemRef};
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::pad::Pad;
+use crate::pcb::track::BoardTrack;
 use crate::router::pns_kicad_iface::{net_handle, BoardChange};
 use crate::router::pns_routing_settings::PnsMode;
 use crate::router::pns_via::ViaType;
@@ -12,7 +13,7 @@ use crate::router::router_tool::{LayerEvent, RouterTool};
 
 use super::pcb_route_auto::{Connection, Layers, Plan, Worlds, PAD_ERROR};
 use super::pcb_route_field::{self as field, Waypoint};
-use super::pcb_route_limits::ViaBan;
+use super::pcb_route_limits::{ViaBan, written};
 
 const END_TRIM: i64 = 400_000;
 const PINCH_ROUNDS: usize = 4;
@@ -184,6 +185,11 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
             match outcome {
                 Ok(()) => {
                     let changes = worlds.tool.take_changes();
+                    if changes.iter().filter_map(written).any(|item| matches!(item, BoardTrack::Via(via) if no_via(via.pos))) {
+                        reasons.push("the router moved a via to a place that takes none".to_string());
+                        worlds.discard()?;
+                        continue;
+                    }
                     worlds.keep(&changes)?;
                     stats.found += 1;
                     stats.laid += 1;

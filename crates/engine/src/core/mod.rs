@@ -430,6 +430,8 @@ mod route_world_tests;
 #[cfg(test)]
 mod route_field_tests;
 #[cfg(test)]
+mod route_run_tests;
+#[cfg(test)]
 mod route_safety_tests;
 #[cfg(test)]
 mod sch_clipboard_tests;

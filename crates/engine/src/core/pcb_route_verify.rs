@@ -35,6 +35,7 @@ const PLACEMENT: [DrcCode; 9] = [
     DrcCode::TracksCrossing,
 ];
 const SIZES: [DrcCode; 5] = [DrcCode::TrackWidth, DrcCode::ViaDiameter, DrcCode::DrillOutOfRange, DrcCode::AnnularWidth, DrcCode::TrackSegmentLength];
+const VIA_SIZES: [DrcCode; 3] = [DrcCode::ViaDiameter, DrcCode::DrillOutOfRange, DrcCode::AnnularWidth];
 const MEASURED: [DrcCode; 3] = [DrcCode::LengthOutOfRange, DrcCode::SkewOutOfRange, DrcCode::ViaCountOutOfRange];
 const FILL_REACH: i32 = 5_000_000;
 
@@ -197,12 +198,17 @@ pub(super) fn breaches(plan: &Plan, base_board: &Board, inputs: &RouterInputs, l
     let (file, project) = (plan.file.as_path(), inputs.project_file());
     let of_new = |violation: &Violation| violation.items.iter().any(|id| new.contains(id));
     let attributed = |found: Vec<Violation>| -> Vec<(usize, Breach)> {
-        found.into_iter().filter_map(|violation| Some((log.iter().rposition(|entry| names(entry, &violation.items))?, Breach::of(violation, Remedy::Elsewhere)))).collect()
+        found
+            .into_iter()
+            .filter_map(|violation| {
+                let remedy = if VIA_SIZES.contains(&violation.code) { Remedy::NoVias } else { Remedy::Elsewhere };
+                Some((log.iter().rposition(|entry| names(entry, &violation.items))?, Breach::of(violation, remedy)))
+            })
+            .collect()
     };
     let codes: Vec<DrcCode> = PLACEMENT.iter().chain(&SIZES).chain(&MEASURED).copied().collect();
     let found = violations(file, project, board_with(base_board, log), &codes, &[]);
-    let custom = |violation: &Violation| violation.rule.as_ref().is_some_and(|rule| !rule.implicit);
-    let placed: Vec<Violation> = found.iter().filter(|violation| (PLACEMENT.contains(&violation.code) || SIZES.contains(&violation.code) && custom(violation)) && of_new(violation)).cloned().collect();
+    let placed: Vec<Violation> = found.iter().filter(|violation| (PLACEMENT.contains(&violation.code) || SIZES.contains(&violation.code)) && of_new(violation)).cloned().collect();
     if !placed.is_empty() {
         return attributed(placed);
     }

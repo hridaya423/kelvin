@@ -94,6 +94,7 @@ pub fn stop(s: &mut State) -> bool {
 }
 
 pub fn forget(s: &mut State) {
+    autoroute_card::close(s);
     if let Some(run) = s.tools.autoroute_run.take() {
         run.job.cancel();
     }
@@ -312,7 +313,7 @@ mod tests {
             rt.frame(1.0 / 120.0);
         }
         let (done, total) = job.progress();
-        assert!(done < total, "stopped early: {done} of {total}");
+        assert!(total == 0 || done < total, "stopped early: {done} of {total}");
         assert!(rt.state.engine.as_ref().unwrap().design().pcb().tracks.len() >= tracks);
     }
 

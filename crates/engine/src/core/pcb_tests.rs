@@ -432,7 +432,7 @@ fn project_with_library() -> Engine {
     project_with_library_and("")
 }
 
-fn project_with_library_and(extra: &str) -> Engine {
+pub(super) fn project_with_library_and(extra: &str) -> Engine {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!("kelvin-pcb-place-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     std::fs::create_dir_all(dir.join("test.pretty")).unwrap();

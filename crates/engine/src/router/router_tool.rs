@@ -273,6 +273,23 @@ impl RouterTool {
         })
     }
 
+    pub fn start_obstacle(&mut self, at: V2, net: NetHandle) -> Option<BoardItemRef> {
+        self.with(|iface, router, state| {
+            let top_layer = iface.get_pns_layer_from_board_layer(state.active_layer.0);
+            let start = pick_single_item(router, at, net, -1, top_layer, false, &[]);
+            let snapped = snap_to_item(router, start, at);
+            let world = router.get_world();
+            let layer = start.map(|id| world.item(id).layers()).filter(|layers| !layers.overlaps_layer(top_layer)).map_or(top_layer, |layers| layers.start());
+            let mut probe = Segment::new(Seg::new(snapped, snapped), start.map_or(net, |id| world.item(id).net()));
+            probe.set_width(router.sizes().board_min_track_width);
+            probe.base.layers = PnsLayerRange::new(layer, layer);
+            match world.check_colliding(super::pns_node::World::ROOT, ItemRef::from(&probe), ANY_T)?.item {
+                ItemKey::Stored(id) => world.item(id).parent(),
+                _ => None,
+            }
+        })
+    }
+
     pub fn hole_to_hole_min(&mut self) -> i32 {
         self.with(|iface, _, _| iface.hole_to_hole_min())
     }

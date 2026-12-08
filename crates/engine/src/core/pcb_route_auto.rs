@@ -26,7 +26,7 @@ use super::commit::Commit;
 use super::design::DocId;
 use super::job::Job;
 use super::pcb_autoroute::selected_items;
-use super::pcb_route_close::{close_lengths, length_windows, read_spec};
+use super::pcb_route_close::{close_lengths, length_windows, lowered, read_spec};
 use super::pcb_route_connect::{field_leg, field_route, FieldStats};
 use super::pcb_route_pairs::{match_pairs, route_leg, skew_of};
 use super::pcb_route_explain::explain;
@@ -653,18 +653,19 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     let mut limits: BTreeMap<usize, Limit> = BTreeMap::new();
     let windows = length_windows(plan, &spec);
     let mut laid = lay(plan, base_board, inputs, tool, &limits, None, Some(job), job)?;
-    close_lengths(plan, base_board, inputs, &windows, &mut laid.log, &mut laid.failed, job);
+    let mut closed = BTreeSet::new();
+    close_lengths(plan, base_board, inputs, &windows, &mut laid.log, &mut laid.failed, &mut closed, job);
     let mut fills = BaseFills::default();
     loop {
         let found = breaches(plan, base_board, inputs, &laid.log, &mut fills);
         let Some(first) = found.iter().map(|&(at, _)| at).min() else { break };
         laid.tool = None;
-        if job.cancelled() {
-            laid.log.truncate(first);
+        if found.iter().any(|(_, breach)| breach.remedy == Remedy::Refuse) {
+            refuse(&mut laid.log, &mut laid.failed, connections, &closed, &found);
             continue;
         }
-        if found.iter().any(|(_, breach)| breach.remedy == Remedy::Refuse) {
-            refuse(&mut laid.log, &mut laid.failed, connections, &found);
+        if job.cancelled() {
+            laid.log.truncate(lowered(&laid.log, connections, &closed, first));
             continue;
         }
         let mut limited = BTreeSet::new();
@@ -673,13 +674,14 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
                 limit(&mut limits, &laid.log[*at], breach);
             }
         }
+        let first = lowered(&laid.log, connections, &closed, first);
         let again = laid.log[first..].iter().flat_map(|entry| entry.of.iter().copied()).min().unwrap_or(0);
         laid.log.truncate(first);
         laid.failed.retain(|&index, _| index < again);
         laid.stages.retain(|&index, _| index < again);
         laid.necks.retain(|&index, _| index < again);
         laid = lay(plan, base_board, inputs, None, &limits, Some(laid), None, job)?;
-        close_lengths(plan, base_board, inputs, &windows, &mut laid.log, &mut laid.failed, job);
+        close_lengths(plan, base_board, inputs, &windows, &mut laid.log, &mut laid.failed, &mut closed, job);
         laid.tool = None;
     }
     let Laid { log, failed, passes, spent, stages, necks, field: field_stats, per_connection, tool } = laid;

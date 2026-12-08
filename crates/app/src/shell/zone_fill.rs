@@ -12,8 +12,8 @@ use serde_json::json;
 use super::State;
 
 pub(in crate::shell) struct Run {
-    job: Arc<BackgroundJob>,
-    progress: Arc<ProgressReporter>,
+    pub(super) job: Arc<BackgroundJob>,
+    pub(super) progress: Arc<ProgressReporter>,
     result: Receiver<Option<Board>>,
     of: Stamp,
     started: Instant,
@@ -30,8 +30,12 @@ impl State {
         let Some(Ok(input)) = self.engine.as_ref().map(|engine| engine.zone_fill_input()) else { return };
         let job = self.background_jobs.create("Fill all zones");
         let progress = Arc::new(ProgressReporter::mirrored_to(REFILL_PHASES, job.clone()));
-        let cancel = progress.clone();
-        job.set_cancel(Arc::new(move || cancel.cancel()));
+        let cancel = Arc::downgrade(&progress);
+        job.set_cancel(Arc::new(move || {
+            if let Some(progress) = cancel.upgrade() {
+                progress.cancel();
+            }
+        }));
         job.report("Starting");
         let of = input.stamp().clone();
         let (send, result) = channel();

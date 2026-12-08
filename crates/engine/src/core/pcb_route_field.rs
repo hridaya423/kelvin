@@ -10,6 +10,10 @@ use crate::pcb::layer::PcbLayerId;
 use crate::router::pns_item::NetHandle;
 use crate::router::router_tool::{FieldProbe, RouterTool};
 
+mod open;
+
+use open::{Entry, Open};
+
 pub(super) const PITCH: i32 = 50_000;
 const REFINE: [i32; 5] = [6_000, 600, 60, 6, 1];
 pub(super) const TILE: i32 = 32;
@@ -453,7 +457,8 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
     let priority = |cost: u32, layer: u8, x: i32, y: i32| cost + octile(goal.0 - x, goal.1 - y) * greed / 4 + if is_target[layer as usize] { 0 } else { via_cost };
 
     let mut field = Field { tool, request, pitch, tiles: Vec::new(), index: FxHashMap::default(), last: ((u8::MAX, 0, 0), 0), via_tiles: FxHashMap::default(), closed, work: Work::default() };
-    let mut open: BinaryHeap<Reverse<(u32, u32, u8, i32, i32, u32)>> = BinaryHeap::new();
+    let mut open = Open::default();
+    let entry = |cost: u32, layer: u8, x: i32, y: i32| Entry { priority: priority(cost, layer, x, y), estimate: estimate(layer, x, y), layer, x, y };
     let mut started = false;
     for &layer in &request.source {
         let Some(layer) = layer_index(layer) else { continue };
@@ -463,8 +468,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
         }
         field.tiles[tile].cost[slot] = 0;
         field.tiles[tile].from[slot] = START;
-        let h = estimate(layer, 0, 0);
-        open.push(Reverse((h, h, layer, 0, 0, 0)));
+        open.push(Entry { priority: estimate(layer, 0, 0), ..entry(0, layer, 0, 0) });
         started = true;
     }
     if !started {
@@ -472,7 +476,8 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
     }
 
     let mut reached = None;
-    while let Some(Reverse((_, _, layer, x, y, cost))) = open.pop() {
+    while let Some(Entry { priority: queued, layer, x, y, .. }) = open.pop() {
+        let cost = queued.saturating_sub(priority(0, layer, x, y));
         let (tile, slot) = field.at(layer, x, y);
         if field.tiles[tile].cost[slot] != cost {
             continue;
@@ -501,7 +506,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
             if next_cost < next.cost[next_slot] {
                 next.cost[next_slot] = next_cost;
                 next.from[next_slot] = direction;
-                open.push(Reverse((priority(next_cost, layer, nx, ny), estimate(layer, nx, ny), layer, nx, ny, next_cost)));
+                open.push(entry(next_cost, layer, nx, ny));
             }
         }
         let far_from_ends = x.abs().max(y.abs()) >= near && (x - goal.0).abs().max((y - goal.1).abs()) >= near;
@@ -521,7 +526,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
                 if next_cost < next.cost[next_slot] {
                     next.cost[next_slot] = next_cost;
                     next.from[next_slot] = 8 + layer;
-                    open.push(Reverse((priority(next_cost, other, x, y), estimate(other, x, y), other, x, y, next_cost)));
+                    open.push(entry(next_cost, other, x, y));
                 }
             }
         }
@@ -639,3 +644,6 @@ fn waypoints(field: &mut Field<'_>, path: &[Step], margin: i32) -> Found {
     let band = path.iter().zip(&short).filter(|(_, short)| **short).map(|(step, _)| Closed { layer: Some(step.layer), x: step.x, y: step.y }).collect();
     Found { start_layer: request.layers[path[0].layer as usize], points, vias, tight, pinches, band, work: field.work }
 }
+
+#[cfg(test)]
+mod tests;

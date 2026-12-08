@@ -360,7 +360,9 @@ Gates on `50b33b79d` (third critic's fixes and both changes above), PC, 2026-12-
 
 - `ebb65f3a9` sliver ring panic fixed; `0aecd659c` the outside-board island test comes from the fill memo (key: board outline points and island points; bounded by the memo's byte budget).
 - Sample gate on `0aecd659c`, PC drive D: 340 engine tests, 0 failed; `zones-compare` jetson, video, vme-wren, issue5093 equal with the memo off, on and warm at min 1; `drc-compare` jetson, vme-wren, issue6945 equal; both triangulation digests of 26 boards equal to base; `comments` 0.
-- The lane closes after this. Open items are under "Later"; no correctness item is open in this lane.
+- No before/after number for the island memo: skipped on the orchestrator's order under the wind-down. The expected gain (about 0.13 s of a 0.93 s vme-wren refill) is the stage's measured time before the change, not a measurement of the change.
+- Merged into `v02` as `a465e1477`. Closed 2026-12-08. Open items are under "Later"; no correctness item is open in this lane.
+- Build folders removed: `D:/kelvin/build/target-v02-pf-fill`, the lane's gate folders and binaries on the PC, and the test binaries on the Mac. `D:/kelvin/build/v02-pf-fill` (source checkout) and `tmp-v02-pf-fill` (scratch) remain.
 
 ## Later
 

@@ -12,7 +12,7 @@ use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::footprint_editor::holder_board;
 use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
 use kelvin_render::pcb::ViewOptions;
-use rune::{Color, Cursor, FileDialogOptions, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, edit_access, el, icon, row, spacer, text, text_input};
+use rune::{Color, Cursor, FileDialogOptions, El, GrowthSpec, Key, ScrollSpec, TextEdit, Tx, col, edit_access, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
 use serde_json::json;
 
@@ -53,6 +53,8 @@ pub struct FootprintEditor {
     pub pinned: Vec<String>,
     pub expanded: Vec<String>,
     pub rows: Vec<TreeRow>,
+    pub cursor: usize,
+    pub keyed: bool,
     pub open: Option<String>,
     pub reveal: bool,
     pub board: Option<Board>,
@@ -176,6 +178,47 @@ impl State {
             fe.expanded.push(nickname);
         }
         self.footprint_rows();
+    }
+
+    fn footprint_row(&self) -> usize {
+        hovered(self, List::Footprints).unwrap_or(self.footprint_editor.cursor)
+    }
+
+    pub fn step_footprint_cursor(&mut self, step: isize, tx: &mut Tx) {
+        let count = self.footprint_editor.rows.len();
+        if count == 0 {
+            return;
+        }
+        let row = (self.footprint_row() as isize + step).clamp(0, count as isize - 1) as usize;
+        self.ui.hover = None;
+        self.footprint_editor.cursor = row;
+        self.footprint_editor.keyed = true;
+        tx.scroll_into_view_in(TREE, self.footprint_editor.rows[row].key());
+    }
+
+    pub fn activate_footprint_row(&mut self) {
+        match self.footprint_editor.rows.get(self.footprint_row()).cloned() {
+            Some(TreeRow::Library { nickname, .. }) => self.toggle_footprint_library(nickname),
+            Some(TreeRow::Footprint { nickname, name }) => self.open_library_footprint(format!("{nickname}:{name}"), false),
+            None => {}
+        }
+    }
+
+    pub fn footprint_filter_changed(&mut self) {
+        self.footprint_rows();
+        self.ui.hover = None;
+        let fe = &mut self.footprint_editor;
+        fe.keyed = !fe.filter.text.trim().is_empty();
+        fe.cursor = if fe.keyed { fe.rows.iter().position(|row| matches!(row, TreeRow::Footprint { .. })).unwrap_or(0) } else { 0 };
+    }
+
+    pub fn clear_footprint_filter(&mut self) -> bool {
+        if self.footprint_editor.filter.text.is_empty() {
+            return false;
+        }
+        self.footprint_editor.filter = TextEdit::new("");
+        self.footprint_filter_changed();
+        true
     }
 
     pub(crate) fn footprint_document(&self, lib_id: &str) -> Option<DocId> {
@@ -513,7 +556,20 @@ fn filter_field(s: &State) -> El {
         .placeholder("Filter", c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(edit_access(|s: &mut State| &mut s.footprint_editor.filter))
-        .on_input_change(|s: &mut State, _| s.footprint_rows());
+        .on_input_change(|s: &mut State, _| s.footprint_filter_changed())
+        .on_input_key(|s: &mut State, ev, tx| match ev.key {
+            Key::Down | Key::Up => {
+                s.step_footprint_cursor(if ev.key == Key::Down { 1 } else { -1 }, tx);
+                true
+            }
+            Key::Enter => {
+                tx.instant();
+                s.activate_footprint_row();
+                true
+            }
+            Key::Escape => s.clear_footprint_filter(),
+            _ => false,
+        });
     row().key("fp-filter-box")
         .h(space::CONTROL)
         .mx(8.0)
@@ -567,10 +623,10 @@ pub fn panel(s: &State, room: f32) -> El {
     let body = if count == 0 {
         empty(s)
     } else {
-        let hover = hovered(s, List::Footprints);
+        let lit = hovered(s, List::Footprints).or(fe.keyed.then_some(fe.cursor));
         let rows = col().key("fp-rows").growth(GrowthSpec::default()).virtual_rows(count, space::ROW_H, |s: &State, i| s.footprint_editor.rows.get(i).map(TreeRow::key).unwrap_or_default().into(), tree_row);
         let room = room - 2.0 * space::CONTROL - 16.0;
-        col().px(4.0).pb(4.0).child(glide(List::Footprints, hover, space::ROW_H, count, [rows], c)).max_h(room.max(space::ROW_H)).scroll(ScrollSpec { stick_bottom: false })
+        col().px(4.0).pb(4.0).child(glide(List::Footprints, lit, space::ROW_H, count, [rows], c)).max_h(room.max(space::ROW_H)).scroll(ScrollSpec { stick_bottom: false })
     };
     surface(c)
         .key(TREE)

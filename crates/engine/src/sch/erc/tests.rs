@@ -559,3 +559,28 @@ fn erc_show_all_errors_marks_every_power_input_pin_of_an_undriven_power_net() {
     assert_eq!((first_only.len(), every.len()), (1, 4));
     assert!(every.contains(&first_only[0]), "the marker of the default run is one of the markers of the run that shows all");
 }
+
+#[test]
+fn erc_and_drc_take_libraries_from_a_chained_global_table() {
+    use super::library::{Libraries, SymbolLookup};
+    use crate::pcb::drc::library_parity::{FootprintLibraries, Lookup};
+
+    let folder = std::env::temp_dir().join(format!("kelvin-chained-global-table-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let (settings, stock, project) = (folder.join("settings"), folder.join("stock"), folder.join("project"));
+    for made in [&settings, &stock.join("S.pretty"), &project] {
+        std::fs::create_dir_all(made).unwrap();
+    }
+    let table = |kind: &str, name: &str, row_type: &str, uri: &str| format!("({kind} (version 7) (lib (name \"{name}\") (type \"{row_type}\") (uri \"{uri}\") (options \"\") (descr \"\")))\n");
+    for (kind, file, library) in [("sym_lib_table", "sym-lib-table", "S.kicad_sym"), ("fp_lib_table", "fp-lib-table", "S.pretty")] {
+        std::fs::write(stock.join(file), table(kind, "S", "KiCad", library)).unwrap();
+        std::fs::write(settings.join(file), table(kind, "KiCad", "Table", &stock.join(file).to_string_lossy().replace('\\', "/"))).unwrap();
+    }
+    std::fs::write(stock.join("S.kicad_sym"), "(kicad_symbol_lib (version 20251024) (generator \"kicad_symbol_editor\") (symbol \"X\"))\n").unwrap();
+
+    let found = Libraries::with_settings(&project, true, Some(&settings)).find_symbol("S", "X");
+    assert!(matches!(found, SymbolLookup::Found(_)), "ERC finds a symbol of the chained table");
+    let found = FootprintLibraries::with_settings(&project, Some(&settings)).lookup("S");
+    assert!(matches!(found, Lookup::Loaded(ref dir) if *dir == stock.join("S.pretty")), "DRC finds the footprint library of the chained table");
+    let _ = std::fs::remove_dir_all(&folder);
+}

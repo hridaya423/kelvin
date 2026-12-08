@@ -212,6 +212,20 @@ mod tests {
     }
 
     #[test]
+    fn what_is_selected_on_one_sheet_is_not_selected_on_the_next_one() {
+        let mut s = state();
+        let items = &s.sheets.as_ref().unwrap().items;
+        let id = items.iter().map(|item| item.uuid).find(|&id| s.sheets.as_ref().unwrap().child(id).is_some()).expect("the root sheet has a child sheet");
+        let child = s.sheets.as_ref().unwrap().child(id).unwrap();
+        s.set_selection(HashSet::from([id]));
+        assert_eq!(s.shown_selection(), [id]);
+        s.go_to_sheet(child);
+        assert!(s.selected.is_empty(), "the sheet box of the parent is not selected inside the child: {:?}", s.selected);
+        s.go_to_sheet(0);
+        assert!(s.selected.is_empty());
+    }
+
+    #[test]
     fn the_context_menu_of_a_sheet_row_offers_expand_all_and_collapse_all() {
         let mut s = state();
         row_menu(&mut s, "/", [10.0, 10.0]);

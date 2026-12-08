@@ -21,6 +21,7 @@ use rune::Waker;
 
 use crate::shell::State;
 use crate::shell::confirm::{Answer, Dialog, Icon, Reply, show};
+use crate::shell::keymap::Action;
 use crate::shell::open;
 
 const RECOVERED_EXTENSIONS: [&str; 2] = ["kicad_sch", "kicad_pcb"];
@@ -456,7 +457,8 @@ impl State {
             return false;
         }
         if std::mem::take(&mut self.autosave.failed) && !std::mem::replace(&mut self.autosave.reported, true) {
-            self.toast("Autosave failed", "Kelvin could not write its recovery copy of your unsaved changes. Save with Ctrl+S to keep them.", false);
+            let save = self.keymap.caps(Action::Save).join(if cfg!(target_os = "macos") { "" } else { "+" });
+            self.toast("Autosave failed", format!("Kelvin could not write its recovery copy of your unsaved changes. Save with {save} to keep them."), false);
             return true;
         }
         if self.engine.as_ref().is_some_and(Engine::first_save_backup_running) {
@@ -477,8 +479,11 @@ impl State {
             Some(due) if now >= due => {
                 self.autosave.due = None;
                 self.autosave.done_at_revision = Some(revision);
-                self.autosave.ticks += 1;
                 let snapshot = snapshot(engine);
+                if snapshot.files.is_empty() {
+                    return false;
+                }
+                self.autosave.ticks += 1;
                 let baseline = self.autosave.unmarked.take_if(|_| !snapshot.files.is_empty());
                 let files_at_open = self.autosave.files_at_open.clone();
                 let config = self.autosave.config();
@@ -1545,11 +1550,37 @@ mod tests {
         let told = |s: &State| s.ui.next_toast - before;
         failing(&mut s, false);
         assert_eq!(told(&s), 1);
+        let save = if cfg!(target_os = "macos") { "\u{2318}S" } else { "Ctrl+S" };
+        let detail = format!("{}", s.ui.toasts.last().unwrap().detail);
+        assert!(detail.contains(&format!("Save with {save} ")), "{detail}");
         failing(&mut s, false);
         assert_eq!(told(&s), 1, "the second failure of a run says nothing new");
         failing(&mut s, true);
         failing(&mut s, false);
         assert_eq!(told(&s), 2, "a failure after a success says so again");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn an_edit_that_autosave_does_not_cover_is_not_reported_as_a_failed_autosave() {
+        let directory = copied_pic("autosave-footprint-only");
+        let mut s = opened(&directory);
+        let footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid.to_string();
+        s.engine_apply(kelvin_engine::core::Call { command: "footprint.load_from_board".into(), args: serde_json::json!({ "footprint": footprint }) }).unwrap();
+        assert!(!s.engine.as_ref().unwrap().modified().is_empty());
+        let before = s.ui.next_toast;
+        let started = std::time::Instant::now();
+        s.autosave.due = Some(0.0);
+        loop {
+            s.autosave_tick(1.0);
+            if s.autosave.due.is_none() && s.autosave.writing.is_none() && !s.autosave.failed {
+                break;
+            }
+            assert!(started.elapsed().as_secs() < 20);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        s.autosave_tick(1.0);
+        assert_eq!(s.ui.next_toast, before, "{:?}", s.ui.toasts.last().map(|toast| toast.title.to_string()));
         let _ = std::fs::remove_dir_all(&directory);
     }
 

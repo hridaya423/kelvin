@@ -115,6 +115,8 @@ mod simulator_tests;
 #[cfg(test)]
 mod assign_tests;
 #[cfg(test)]
+mod update_pcb_tests;
+#[cfg(test)]
 mod footprint_viewer_tests;
 mod symbol_viewer_tests;
 pub mod model;
@@ -659,6 +661,7 @@ pub struct State {
     Tab pub find: crate::dialogs::sch::find::Tool,
     Tab pub last_output: serde_json::Value,
     Tab pub last_added: Vec<kelvin_engine::kiid::Kiid>,
+    Tab pub updated_footprints: Vec<kelvin_engine::kiid::Kiid>,
     Tab pub last_changed: usize,
     Tab pub vcs: Box<crate::vcs::Vcs>,
     Tab pub autosave: crate::autosave::Autosave,
@@ -948,6 +951,7 @@ impl State {
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
             last_added: Vec::new(),
+            updated_footprints: Vec::new(),
             last_changed: 0,
             vcs: Box::default(),
             autosave: Default::default(),
@@ -1574,7 +1578,11 @@ impl State {
         hierarchy::reveal_current(self);
         self.arrive_at_sheet();
         self.doc.selection = None;
-        let ids = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.selected));
+        let mut ids = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.selected));
+        if self.ui.view == View::Schematic && let Some(sheets) = &self.sheets {
+            let parts = sheets.sub_selected(&ids);
+            ids.retain(|id| parts.contains(id) || sheets.items.iter().any(|item| item.uuid == *id));
+        }
         self.set_selection(ids);
     }
 
@@ -1779,6 +1787,9 @@ impl State {
                 self.last_output = applied.output.first().cloned().unwrap_or_default();
                 self.last_added = applied.diff.added.iter().filter_map(|change| kelvin_engine::kiid::Kiid::parse(&change.id)).collect();
                 repeat::remember(self, calls, &applied.diff);
+                if calls.iter().any(|call| call.command == "board.update_from_schematic") {
+                    self.updated_footprints = self.last_added.clone();
+                }
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
                 self.last_changed = count;
                 self.refresh_later(applied.diff);
@@ -1798,6 +1809,20 @@ impl State {
 
     pub(crate) fn start_move_at_origin(&mut self) {
         tools::start_move_at_origin(self);
+    }
+
+    pub(crate) fn place_updated_footprints(&mut self) {
+        let new = std::mem::take(&mut self.updated_footprints);
+        let Some((_, board)) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()) else { return };
+        let added: std::collections::HashSet<_> = board.footprints.iter().map(|footprint| footprint.uuid).filter(|id| new.contains(id)).collect();
+        if added.is_empty() {
+            return;
+        }
+        self.set_view(View::Board);
+        self.set_selection(added);
+        let [width, height] = self.canvases[BOARD].viewport();
+        self.ui.pointer.get_or_insert([width as f32 / 2.0, height as f32 / 2.0]);
+        self.start_move_at_origin();
     }
 
     pub(crate) fn engine_call(&mut self, call: Call) {
@@ -2017,7 +2042,16 @@ impl State {
                     self.ui.focus_properties = true;
                 }
             }
-            Action::ToggleChecks => self.ui.checks_open = !self.ui.checks_open,
+            Action::ToggleChecks => {
+                self.ui.checks_open = !self.ui.checks_open;
+                if self.ui.checks_open && self.checks.running.is_none() {
+                    match self.ui.view {
+                        View::Board => self.show_checker(checks::Checker::Design),
+                        View::Schematic => self.show_checker(checks::Checker::Electrical),
+                        _ => {}
+                    }
+                }
+            }
             Action::RunErc => self.run_erc(),
             Action::CancelCheck => self.cancel_check(),
             Action::CancelAutoplace => self.cancel_autoplace(),

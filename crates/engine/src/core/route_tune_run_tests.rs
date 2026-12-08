@@ -328,3 +328,34 @@ fn real_boards_keep_other_copper_and_add_nothing() {
     }
     assert!(shorted.is_empty(), "meanders that cross themselves: {shorted:?}");
 }
+
+fn beside_a_routed_partner(name: &str, far: f64) -> Run {
+    let items = [pad(1, (100.0, 100.0), "A"), pad(2, (120.0, 100.0), "A"), pad(3, (100.0, 112.0), "B"), pad(4, (far, 112.0), "B"), "(segment (start 100 100) (end 120 100) (width 0.2) (layer \"F.Cu\") (net \"A\") (uuid \"acacacac-0009-4000-8000-000000000009\")) ".to_string()].concat();
+    let rules = "(rule match (condition \"A.NetName == 'A' || A.NetName == 'B'\") (constraint skew (max 1mm)))\n";
+    run(name, &items, rules, json!({}))
+}
+
+#[test]
+fn a_skew_violation_that_moves_to_the_partner_refuses_the_routed_net() {
+    let found = beside_a_routed_partner("skew-long", 126.0);
+    assert_eq!((&found.output["routed"], open_of(&found.engine, "B")), (&json!(0), 1), "B is 26 mm beside 20 mm with at most 1 mm of skew");
+    assert_eq!(tracks_of(&found.engine, "A").len(), 1);
+    honest(&found, &["A", "B"]);
+}
+
+#[test]
+fn a_net_inside_the_skew_of_its_routed_partner_is_kept() {
+    let found = beside_a_routed_partner("skew-near", 120.5);
+    assert_eq!(found.output["routed"], 1, "{}", found.output["failed"]);
+    assert_eq!(count(&drc(&found.path), "SkewOutOfRange"), 0);
+}
+
+#[test]
+fn a_via_count_violation_that_stays_on_the_routed_copper_refuses_the_net() {
+    let items = [pad(1, (100.0, 100.0), "N"), pad(2, (112.0, 100.0), "N")].concat();
+    let rules = "(rule least (condition \"A.NetName == 'N'\") (constraint via_count (min 1)))\n";
+    let found = run("via-least", &items, rules, json!({}));
+    assert_eq!(count(&found.before, "ViaCountOutOfRange"), 1, "the rule does not read");
+    assert_eq!(found.output["routed"], 0, "no via was laid and the rule asks for one");
+    honest(&found, &["N"]);
+}

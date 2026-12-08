@@ -119,8 +119,11 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
                   router lays the found path, so the track has the widths and clearances of the board's rules. Tracks \
                   and vias that were on the board before the call stay as they are, the same items, unless shove is set. \
                   The result is checked before it is kept: a route that would add a clearance, hole, edge, solder mask, \
-                  disallow, length or skew violation, or cut a zone off from its net, is routed again without the layer or \
-                  the vias that did it, or is reported as failed. The result does not depend on the machine or its load. All kept tracks are one undo step. \
+                  disallow, track or via size, length, skew, via count or differential pair violation, or cut a zone off from \
+                  its net, is routed again without the layer or the vias that did it, or is reported as failed. A violation \
+                  that moves to another item counts as added. When the call would add a skew violation, every net of that rule \
+                  that it routed is reported as failed. A net that stays partly open is not held to a minimum \
+                  length or via count. The result does not depend on the machine or its load. All kept tracks are one undo step. \
                   The output gives the number routed, the vias placed, and for each connection that failed the net, the \
                   start point and the reason.",
     args: &[

@@ -72,8 +72,16 @@ impl Target {
             .collect()
     }
 
+    pub(super) fn faces(&self, footprint: &Footprint, by: V2) -> bool {
+        let reach = |own: bool| footprint.pads.iter().filter(|pad| (pad.net == self.net) == own).map(|pad| (pad.pos + by - self.at).squared_euclidean_norm()).min();
+        self.net == 0 || reach(true).zip(reach(false)).is_none_or(|(own, other)| own <= other)
+    }
+
     pub(super) fn turns(&self, board: &Board, nets: &[i32]) -> bool {
         let Some(part) = self.part(board) else { return false };
+        if self.net != 0 && nets.contains(&self.net) && nets.iter().any(|&net| net != self.net) {
+            return true;
+        }
         let mut shared: Vec<i32> = nets.iter().copied().filter(|&net| net != 0 && part.pads.iter().any(|pad| pad.net == net)).collect();
         shared.sort_unstable();
         shared.dedup();

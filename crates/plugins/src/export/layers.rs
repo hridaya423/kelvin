@@ -3,7 +3,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::connectivity::ConnectivityData;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
-use kelvin_engine::settings::layer_ids::{LAYER_ANCHOR, LAYER_DRAWINGSHEET, LAYER_PAD_NETNAMES, LAYER_POINTS, LAYER_RATSNEST, LAYER_VIA_NETNAMES, PCB_LAYER_ID_COUNT};
+use kelvin_engine::settings::layer_ids::{LAYER_ANCHOR, LAYER_BOARD_OUTLINE_AREA, LAYER_DRAWINGSHEET, LAYER_PAD_NETNAMES, LAYER_POINTS, LAYER_RATSNEST, LAYER_VIA_NETNAMES, PCB_LAYER_ID_COUNT};
 use kelvin_render::pcb::{BoardScene, DisplayOptions, Inputs, Palette, ViewOptions, Visibility};
 use kelvin_render::{Camera, Headless};
 use serde::Deserialize;
@@ -50,7 +50,7 @@ fn draw(engine: &Engine, shown: &[PcbLayerId], centre: [f64; 2], pixels_per_nm: 
     };
     let mut visibility = Visibility::all();
     visibility.layers = Lset::of(shown);
-    visibility.hidden_elements.extend([LAYER_RATSNEST, LAYER_ANCHOR, LAYER_DRAWINGSHEET, LAYER_PAD_NETNAMES, LAYER_VIA_NETNAMES, LAYER_POINTS]);
+    visibility.hidden_elements.extend([LAYER_RATSNEST, LAYER_ANCHOR, LAYER_DRAWINGSHEET, LAYER_PAD_NETNAMES, LAYER_VIA_NETNAMES, LAYER_POINTS, LAYER_BOARD_OUTLINE_AREA]);
     let view = ViewOptions {
         display: DisplayOptions { net_names: 0, pad_numbers: false, pad_clearance: false, show_page_limits: false, ..DisplayOptions::default() },
         visibility,

@@ -227,7 +227,8 @@ pub fn scaffold(project: Option<&Path>, args: &PluginArgs, out: Out) -> Result<S
     if runtime == Runtime::Python && scope_of(&made.dir) == Scope::Project {
         next.insert(1, format!("the user reads it and runs `kelvin plugin trust {}`; until then test and run refuse it", made.dir.display()));
     }
-    Ok(out.text(&json!({ "dir": made.dir.display().to_string(), "files": made.files, "next": next }), &[]))
+    let content: Map<String, Value> = made.files.iter().take(2).filter_map(|name| Some(((*name).to_string(), json!(std::fs::read_to_string(made.dir.join(name)).ok()?)))).collect();
+    Ok(out.text(&json!({ "dir": made.dir.display().to_string(), "files": made.files, "content": content, "next": next }), &[]))
 }
 
 pub fn runnable(registry: &Registry, args: &PluginArgs, out: Out) -> Result<Plugin, String> {

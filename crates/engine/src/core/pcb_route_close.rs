@@ -5,10 +5,10 @@ use crate::router::pns_kicad_iface::BoardChange;
 
 use super::job::Job;
 use super::pcb_route::RouterInputs;
-use super::pcb_route_auto::{Entry, Plan};
+use super::pcb_route_auto::{Connection, Entry, Plan};
 use super::pcb_route_limits::apply_to_board;
 use super::pcb_route_spec::{Spec, Window};
-use super::pcb_route_tune::{Tuned, tune};
+use super::pcb_route_tune::{Tuned, open_edges, tune};
 
 pub(super) fn read_spec(plan: &Plan, base_board: &Board, inputs: &RouterInputs) -> Spec {
     let nets: BTreeSet<i32> = plan.connections.iter().map(|connection| connection.net).collect();
@@ -19,7 +19,18 @@ pub(super) fn length_windows(plan: &Plan, spec: &Spec) -> BTreeMap<i32, Vec<Wind
     plan.connections.iter().filter_map(|connection| Some((connection.net, spec.net(connection.net)?.length.clone())).filter(|(_, windows)| !windows.is_empty())).collect()
 }
 
-pub(super) fn close_lengths(plan: &Plan, base_board: &Board, inputs: &RouterInputs, windows: &BTreeMap<i32, Vec<Window>>, log: &mut Vec<Entry>, failed: &mut BTreeMap<usize, String>, job: &Job) {
+pub(super) fn lowered(log: &[Entry], connections: &[Connection], closed: &BTreeSet<i32>, mut cut: usize) -> usize {
+    loop {
+        let held: BTreeSet<i32> = log[cut..].iter().flat_map(|entry| &entry.of).map(|&index| connections[index].net).filter(|net| closed.contains(net)).collect();
+        match log[..cut].iter().position(|entry| entry.of.iter().any(|&index| held.contains(&connections[index].net))) {
+            Some(earlier) => cut = earlier,
+            None => return cut,
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn close_lengths(plan: &Plan, base_board: &Board, inputs: &RouterInputs, windows: &BTreeMap<i32, Vec<Window>>, log: &mut Vec<Entry>, failed: &mut BTreeMap<usize, String>, closed: &mut BTreeSet<i32>, job: &Job) {
     for (&net, windows) in windows {
         if job.cancelled() {
             return;
@@ -36,12 +47,18 @@ pub(super) fn close_lengths(plan: &Plan, base_board: &Board, inputs: &RouterInpu
             apply_to_board(&mut board, &entry.changes);
         }
         let laid: Vec<BoardChange> = slots.iter().flat_map(|&slot| log[slot].changes.clone()).collect();
-        match tune(&board, inputs, &laid, net, windows) {
+        let mut whole = board.clone();
+        apply_to_board(&mut whole, &laid);
+        if open_edges(&whole, net) > 0 {
+            continue;
+        }
+        match tune(&board, inputs, &laid, net, windows, job) {
             Ok(Tuned::Reached { changes, .. }) => {
                 for &slot in &slots {
                     log[slot].changes.clear();
                 }
                 log[last].changes = changes;
+                closed.insert(net);
             }
             Ok(Tuned::Short { reason, .. } | Tuned::Long { reason, .. }) => {
                 for &slot in slots.iter().rev() {

@@ -566,4 +566,28 @@ Later:
 - pf-route3 (`8d00a68d0`) merged. Its tile reuse is guarded by `clearances_read_only_item_classes`, which covers the six constraint types `PcbnewRuleResolver::clearance` queries. The allowed fields (net, net name, net class, type, layer) are fixed by the tile key or by the obstacle; areas, widths and other properties rebuild. Test: `field_tiles_are_kept_only_when_no_clearance_rule_reads_more_than_the_tile_key_holds`.
 - openair, critic's form (every net, 60 nets, build before the critic fixes): 131 of 169 routed (60 before c-router2's fix), no faults. DRC added `DrillOutOfRange +20` (class drill 0.4 under the board's 0.508: I2, fixed since, `a_class_drill_under_the_board_minimum_gives_a_via_with_the_minimum_drill`) and `IsolatedCopper +3`.
 
-Later: the post-run check counts lost connections, not new isolated copper, so a route through a pour that keeps its islands can add `isolated_copper` warnings.
+- openair again at head 2's code (`18e6b18bd`): 131 of 169, no faults, DRC added `IsolatedCopper +3` only (`DrillOutOfRange` 0 added). KiCad 10.0.8 `pcb drc --refill-zones` on the same two boards: `isolated_copper` 3 to 6, `drill_out_of_range` 88 to 88, `unconnected_items` 190 to 59. The new islands are in the `/Solar_module/SW2` pours (priorities 12 and 37); one `BAT-` island goes away.
+- Isolated copper stays: KiCad's own refill makes the same islands for the same copper, and KiCad's router does not avoid a pour either (`PNS_KICAD_IFACE::syncZone`, `pns_kicad_iface.cpp:1897`, adds only rule areas to the world).
+- Bench at head 2 (PC, `perf`): CM5 25/25, 15 vias, 3.54 s; jetson 6/8, 10 vias, 209 s (363 s before pf-route3); result hashes equal to h12; no DRC added.
+
+## Tuner critic (`~/kelvin-build/critic/c-tune.md`, BLOCK) (2026-12-08)
+
+Its tests are in `core/route_tune_run_tests.rs` under plain names. Six failed before the fixes (B1, I1 twice, I2, I3, B2) and pass now.
+
+| Finding | What changed |
+| --- | --- |
+| B1 routed with no copper | A cut or a refusal that reaches a net whose copper was moved to its last log entry takes every entry of that net (`lowered`, `refuse`) |
+| I1 outside the window, reported routed | The post-run check asks the DRC for every routed net and refuses the ones outside, whatever the tuner returned. A net that stays open is judged on `max` only. A window that matches no copper is dropped alone |
+| B2 meanders over their own net | The tuner rejects a pattern that adds a touch between copper of its net that is not joined within four widths, and offers only stretches of the routed copper, not of earlier patterns. KiCad's placer checks a pattern against itself only (`MEANDERED_LINE::CheckSelfIntersections`) and treats the same net as no collision, so it has no rule to match for a second pattern |
+| I2 pair violations | `diff_pair_gap_out_of_range` and `diff_pair_uncoupled_length_too_long` on new items are checked by the tuner and after the run |
+| I3 part of a net meandered | The tuner runs only when the net has no open connection left |
+| M1 no cancel inside `tune` | Asked before each pattern |
+| M3 time-domain rules | Covered by the post-run DRC measurement; no test |
+
+StickHub `D19-1`, `D20-1`, `D21-1` cross their own copper before any tuning (two branches of the router, same net, no DRC violation). The tuner test skips those three.
+
+Later:
+
+- **I4 skew is not tuned.** A skew group is refused, never reported as matched. The release notes must not claim skew matching.
+- M2: sizes by rule area (`Spec::sizes`) have no caller in the router.
+- The router's own branches of one net can cross each other (StickHub above).

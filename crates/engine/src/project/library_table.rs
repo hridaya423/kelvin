@@ -86,7 +86,7 @@ impl LibraryTable {
     }
 
     pub fn parse(text: &str) -> Result<LibraryTable, LibraryTableError> {
-        let root = sexpr::parse(text).map_err(LibraryTableError::Syntax)?;
+        let root = sexpr::parse_without_comments(text).map_err(LibraryTableError::Syntax)?;
         let table_type =
             LibraryTableType::from_keyword(root.name()).ok_or_else(|| LibraryTableError::UnknownTableType(root.name().to_string()))?;
         let mut table = LibraryTable { table_type, version: None, rows: Vec::new() };

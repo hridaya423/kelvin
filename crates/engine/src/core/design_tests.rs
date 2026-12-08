@@ -43,6 +43,38 @@ fn a_ratsnest_rebuild_needs_no_global_rayon_worker_while_every_worker_waits_on_i
 }
 
 #[test]
+fn a_reader_with_a_budget_does_not_join_a_rebuild_that_another_reader_waits_for() {
+    let path = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/pic_programmer/pic_programmer.kicad_pcb");
+    let mut board = Arc::new(crate::pcb::parse_board(&std::fs::read_to_string(path).unwrap()).unwrap());
+    let (data, _) = board_connectivity(&mut board);
+    let mut live = LiveConnectivity::new(data);
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    live.compute_later(board, move |data, _| {
+        let _ = wait.recv_timeout(std::time::Duration::from_secs(120));
+        data
+    });
+    let live = Arc::new(live);
+    let patient = live.clone();
+    let patient = std::thread::spawn(move || {
+        patient.get();
+    });
+    while live.computing.lock().unwrap().is_some() {
+        std::thread::yield_now();
+    }
+    let (answer, answered) = std::sync::mpsc::channel();
+    let hurried = live.clone();
+    let hurried = std::thread::spawn(move || {
+        answer.send(hurried.within(std::time::Duration::from_millis(1)).is_some()).unwrap();
+    });
+    let early = answered.recv_timeout(std::time::Duration::from_secs(20));
+    release.send(()).unwrap();
+    patient.join().unwrap();
+    hurried.join().unwrap();
+    assert_eq!(early, Ok(false), "the reader with a budget gives up while the rebuild runs");
+    assert!(live.within(std::time::Duration::ZERO).is_some(), "the published result is read without a wait");
+}
+
+#[test]
 fn a_ratsnest_worker_panic_gives_the_connectivity_of_a_healthy_worker() {
     let path = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/pic_programmer/pic_programmer.kicad_pcb");
     let mut parsed = crate::pcb::parse_board(&std::fs::read_to_string(path).unwrap()).unwrap();

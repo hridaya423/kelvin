@@ -220,6 +220,10 @@ impl Host<'_> {
                 permissions.require(facade::find_needs(&args), "kelvin.find")?;
                 facade::find(self.engine, facade::lengths("kelvin.find", args)?)
             }
+            "item" => {
+                permissions.require_any_read("kelvin.item")?;
+                facade::item(self.engine, parse(op, args)?)
+            }
             "near" => {
                 permissions.require(Permission::BoardRead, "kelvin.near")?;
                 facade::near(self.engine, parse(op, facade::lengths("kelvin.near", args)?)?)

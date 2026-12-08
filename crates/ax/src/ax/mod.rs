@@ -128,10 +128,24 @@ struct OpenArgs {
     path: String,
 }
 
+pub fn design_file(path: &Path) -> Option<std::path::PathBuf> {
+    if !path.is_dir() {
+        return None;
+    }
+    let files: Vec<std::path::PathBuf> = std::fs::read_dir(path).ok()?.flatten().map(|entry| entry.path()).filter(|path| path.is_file()).collect();
+    ["kicad_pro", "kicad_pcb", "kicad_sch"].into_iter().find_map(|wanted| {
+        let mut found = files.iter().filter(|file| file.extension().is_some_and(|extension| extension == wanted));
+        found.next().filter(|_| found.next().is_none()).cloned()
+    })
+}
+
 pub fn open(mut args: Value, syntax: Syntax) -> Result<(Engine, Reply), String> {
     let format = format_of(&mut args).map_err(|error| Out { format: Format::Toon, syntax }.error(&error))?;
     let out = Out { format, syntax };
-    let args: OpenArgs = parse("open", args).map_err(|error| out.error(&error))?;
+    let mut args: OpenArgs = parse("open", args).map_err(|error| out.error(&error))?;
+    if let Some(file) = design_file(Path::new(&args.path)) {
+        args.path = file.to_string_lossy().into_owned();
+    }
     let engine = Engine::open(Path::new(&args.path))
         .map_err(|error| out.error(&AxError::new(Fault::Refused, Some(&args.path), error.to_string(), "pass the path of a .kicad_pro, .kicad_sch or .kicad_pcb file")))?;
     let ax = engine.ax();

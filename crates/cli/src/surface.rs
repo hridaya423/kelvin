@@ -92,7 +92,7 @@ fn same_project(one: &Path, other: &Path) -> bool {
 fn open_local(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
     let unsaved = session.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.project_modified() || engine.drc_rules_modified());
     let digest = if unsaved && args["discard"] != true {
-        let same = session.opened.as_deref().zip(args["path"].as_str()).is_some_and(|(opened, asked)| same_project(opened, Path::new(asked)));
+        let same = session.opened.as_deref().zip(args["path"].as_str()).is_some_and(|(opened, asked)| same_project(opened, &kelvin_ax::ax::design_file(Path::new(asked)).unwrap_or_else(|| asked.into())));
         if !same {
             return Err("the open design has unsaved changes. Save them (do {save: true}), take them back (do {undo: \"undo\"}), or open with discard: true to lose them".to_owned());
         }

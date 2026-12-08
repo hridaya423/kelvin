@@ -58,6 +58,29 @@ pub(crate) fn find(engine: &Engine, args: Value) -> Result<Value, Failure> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct ItemOf {
+    id: String,
+}
+
+pub(crate) fn item(engine: &Engine, args: ItemOf) -> Result<Value, Failure> {
+    let ax = engine.ax();
+    let uuid = ax.id_named(&args.id).map_err(|error| failed("kelvin.item", error))?;
+    if let Some((kind, row)) = ax.row_of(uuid).map_err(|error| failed("kelvin.item", error))? {
+        let mut value = plain(row);
+        value["kind"] = Value::from(kind.singular());
+        value["id"] = Value::from(uuid.to_string());
+        return Ok(value);
+    }
+    let id = uuid.to_string();
+    let mut value = serde_json::json!({ "id": id, "properties_nm": crate::reads::properties(engine, &id)? });
+    if let Some(kind) = engine.query("item", &serde_json::json!({ "id": id })).ok().and_then(|found| found["kind"].as_str().map(str::to_owned)) {
+        value["kind"] = Value::from(kind);
+    }
+    Ok(value)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct NearOf {
     place: Place,
     #[serde(default)]

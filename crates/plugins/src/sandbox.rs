@@ -505,7 +505,6 @@ fn describe<'js>(ctx: &Ctx<'js>, error: CaughtError<'js>, request: &JsRequest, c
         "SyntaxError" => "the script is the body of a function; return the result",
         "ReferenceError" => "only kelvin, params, mm, mil, toMm, toMil, console and standard JavaScript exist",
         "TypeError" if source_line.as_deref().is_some_and(chains_a_promise) => "kelvin calls are synchronous and return plain data, not promises: drop .then, .catch and .finally, and use try/catch to handle a failure",
-        "TypeError" if message.contains("not a function") => "a kelvin.find result is an object {matches, parts | pads | tracks | ...: [rows]}: take the list with .parts, then .map or .filter it; kelvin.help(name) describes a command",
         "TypeError" => "kelvin.help(name) and kelvin.commands(words) describe the API and its results",
         _ => "",
     };

@@ -84,7 +84,7 @@ pub(crate) fn agent_call(session: &mut Session, tool: &str, args: Value) -> Resu
 }
 
 pub(crate) fn agent_open(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
-    let path = args["path"].as_str().map(PathBuf::from);
+    let path = args["path"].as_str().map(PathBuf::from).map(|path| ax::design_file(&path).unwrap_or(path));
     let (engine, reply) = ax::open(args, Syntax::Mcp)?;
     session.adopt(engine, path);
     Ok(output_of(reply))

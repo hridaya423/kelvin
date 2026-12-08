@@ -159,9 +159,9 @@ pub fn op_zoom(s: &mut State) {
             _ => None,
         }).collect::<std::collections::HashSet<_>>()
     }) else { return };
-    s.selected = ids;
+    s.selected = std::sync::Arc::new(ids);
     s.zoom_to_selection(false);
-    s.selected.clear();
+    std::sync::Arc::make_mut(&mut s.selected).clear();
 }
 
 pub fn op_pins(s: &mut State) {
@@ -172,9 +172,9 @@ pub fn op_pins(s: &mut State) {
             _ => None,
         }).collect::<std::collections::HashSet<_>>()
     }) else { return };
-    s.selected = ids;
+    s.selected = std::sync::Arc::new(ids);
     s.zoom_to_selection(false);
-    s.selected.clear();
+    std::sync::Arc::make_mut(&mut s.selected).clear();
     let canvas = &mut s.canvases[crate::shell::SHEET];
     let shifted = [canvas.center[0] + 260.0 / canvas.points_per_nm, canvas.center[1]];
     canvas.jump_to((shifted, canvas.points_per_nm));

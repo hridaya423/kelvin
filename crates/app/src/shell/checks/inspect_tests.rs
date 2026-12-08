@@ -166,7 +166,7 @@ fn compare_symbol_with_library_adds_a_visual_page_that_draws_the_schematic_the_l
     let (mut s, dir) = opened("visual-diff", "pic_programmer");
     s.set_view(View::Schematic);
     let symbol = s.doc.components.iter().flat_map(|c| c.symbols.iter()).next().expect("the schematic has a symbol").id;
-    s.selected = [symbol].into_iter().collect();
+    s.selected = std::sync::Arc::new([symbol].into_iter().collect());
     s.diff_selected_symbol();
     let report = s.checks.inspection.as_ref().expect("the report opens");
     assert!(report.pages.iter().any(|page| page.title == "Visual"), "a symbol found in its library gets the Visual page");
@@ -190,7 +190,7 @@ fn compare_footprint_with_library_adds_a_visual_page_that_draws_the_board_the_li
     let engine = s.engine.as_ref().unwrap();
     let footprint = engine.design().pcb().footprints.iter().map(|footprint| footprint.uuid).find(|&id| engine.footprint_diff_pair(id).is_some());
     let footprint = footprint.expect("a footprint of the board has a differential pair");
-    s.selected = [footprint].into_iter().collect();
+    s.selected = std::sync::Arc::new([footprint].into_iter().collect());
     s.diff_selected_footprint();
     let report = s.checks.inspection.as_ref().expect("the report opens");
     assert!(report.pages.iter().any(|page| page.title == "Visual"), "a footprint found in its library gets the Visual page");

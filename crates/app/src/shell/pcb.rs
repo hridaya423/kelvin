@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
 use std::time::Instant;
@@ -826,10 +826,8 @@ impl Pcb {
         self.picked(ids).filter_map(|item| box_of(scene, self.builder.handles(item))).reduce(join)
     }
 
-    pub fn on_board(&self, ids: &HashSet<Kiid>) -> Vec<Kiid> {
-        let mut found: Vec<(usize, Kiid)> = ids.iter().filter_map(|&id| Some((self.tables.get().picks.get(&id)?.0, id))).collect();
-        found.sort_unstable();
-        found.into_iter().map(|(_, id)| id).collect()
+    pub fn on_board(&self, ids: &Arc<HashSet<Kiid>>) -> Vec<Kiid> {
+        self.tables.get().picks.held(ids)
     }
 
     pub fn net_at(&self, scene: &Scene, board: &Board, at: V2, slop: i32) -> Option<i32> {

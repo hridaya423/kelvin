@@ -20,7 +20,7 @@ impl State {
         if !self.cross_probing().cross_probing_flash_selection || self.selected.is_empty() {
             return;
         }
-        self.cross_flash = Some(CrossFlash { items: self.selected.clone(), phase: 0, due: self.ui.now + PERIOD_SECONDS });
+        self.cross_flash = Some(CrossFlash { items: HashSet::clone(&self.selected), phase: 0, due: self.ui.now + PERIOD_SECONDS });
     }
 
     #[cfg(test)]

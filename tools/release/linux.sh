@@ -6,6 +6,7 @@ export PATH=$HOME/.cargo/bin:$PATH
 work=/dev/shm/kelvin-rel
 export CARGO_HOME=$work/cargo-home CARGO_TARGET_DIR=$work/target CARGO_INCREMENTAL=0
 export OPENSSL_STATIC=1 OPENSSL_LIB_DIR=$HOME/kelvin-sysroot/usr/lib/x86_64-linux-gnu OPENSSL_INCLUDE_DIR=$HOME/kelvin-sysroot/usr/include
+export RUSTFLAGS="--remap-path-prefix=$HOME=~" CFLAGS="-ffile-prefix-map=$HOME=~" CXXFLAGS="-ffile-prefix-map=$HOME=~"
 export KELVIN_OFFLINE=1 KELVIN_REF=/mnt/d/kelvin/ref KELVIN_KICAD_CONFIG=$HOME/kelvin-rel-config
 src=$work/src
 pkg=$work/pkg

@@ -13,6 +13,7 @@ stock=$work/stock
 ngspice=$root/ngspice-47/stage/lib
 final=$out/Kelvin-macos-arm64.dmg
 dmg=$work/Kelvin-macos-arm64.dmg
+export RUSTFLAGS="--remap-path-prefix=$HOME=~" CFLAGS="-ffile-prefix-map=$HOME=~" CXXFLAGS="-ffile-prefix-map=$HOME=~"
 export KELVIN_KICAD_CONFIG=$work/kicad-config KELVIN_REF=$HOME/kelvin-ref KELVIN_OFFLINE=1
 t() { local name=$1 s; shift; s=$(date +%s); "$@" || return; echo "== $name: $(($(date +%s) - s)) s"; }
 
@@ -54,14 +55,9 @@ t snap-intro snap intro --scene intro --at 6
 t snap-board snap board --at 3 "$work/project/pic_programmer.kicad_pro"
 codesign --verify --deep --strict "$app"
 
-cp -Rc "$app" "$work/dmg/"
-ln -s /Applications "$work/dmg/Applications"
-t dmg hdiutil create -quiet -volname Kelvin -srcfolder "$work/dmg" -format UDZO -o "$dmg"
-codesign --force --timestamp --sign "$identity" "$dmg"
-
 notarize() {
-  xcrun notarytool submit "$dmg" --keychain-profile notary --wait --timeout 40m 2>&1 | tee "$work/notary.log" || return 1
-  grep -q "status: Accepted" "$work/notary.log" || { echo "not accepted: xcrun notarytool log <id above> --keychain-profile notary"; return 1; }
+  xcrun notarytool submit "$1" --keychain-profile notary --wait --timeout 40m 2>&1 | tee "$2" || return 1
+  grep -q "status: Accepted" "$2" || { echo "not accepted: xcrun notarytool log <id above> --keychain-profile notary"; return 1; }
 }
 gatekeeper() {
   local said
@@ -69,18 +65,30 @@ gatekeeper() {
   echo "$said"
   [[ $said == *"source=Notarized Developer ID"* ]]
 }
-t notarize notarize
-t staple xcrun stapler staple "$dmg"
-xcrun stapler staple "$app"
+
+t zip ditto -c -k --keepParent "$app" "$work/Kelvin.zip"
+t notarize-app notarize "$work/Kelvin.zip" "$work/notary-app.log"
+rm "$work/Kelvin.zip"
+t staple-app xcrun stapler staple "$app"
 gatekeeper --type execute "$app"
+
+cp -Rc "$app" "$work/dmg/"
+ln -s /Applications "$work/dmg/Applications"
+t dmg hdiutil create -quiet -volname Kelvin -srcfolder "$work/dmg" -format UDZO -o "$dmg"
+codesign --force --timestamp --sign "$identity" "$dmg"
+t notarize-dmg notarize "$dmg" "$work/notary-dmg.log"
+t staple-dmg xcrun stapler staple "$dmg"
 t dmg-verify hdiutil verify -quiet "$dmg"
 gatekeeper --type open --context context:primary-signature "$dmg"
-mkdir "$work/mnt"
+
+mkdir "$work/mnt" "$work/copied"
 hdiutil attach -quiet -nobrowse -readonly -mountpoint "$work/mnt" "$dmg"
 accepted=0
-gatekeeper --type execute "$work/mnt/Kelvin.app" || accepted=1
+gatekeeper --type execute "$work/mnt/Kelvin.app" && ditto "$work/mnt/Kelvin.app" "$work/copied/Kelvin.app" || accepted=1
 hdiutil detach -quiet "$work/mnt"
 [ "$accepted" = 0 ]
+xcrun stapler validate "$work/copied/Kelvin.app"
+rm -rf "$work/copied"
 mv "$dmg" "$final"
 du -sm "$app"
 ls -l "$final"

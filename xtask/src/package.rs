@@ -309,47 +309,75 @@ fn minimum_system_run(folder: &Path) -> Result<String, String> {
     let contents = folder.join(BUNDLE).join("Contents");
     let plist = fs::read_to_string(contents.join("Info.plist")).map_err(|error| format!("read Info.plist: {error}"))?;
     let declared = plist.split("<key>LSMinimumSystemVersion</key>").nth(1).and_then(|rest| rest.split("<string>").nth(1)).and_then(|rest| rest.split("</string>").next()).ok_or("Info.plist has no LSMinimumSystemVersion")?;
-    let mut folders = vec![contents.clone()];
     let mut checked = 0;
     let mut newer = Vec::new();
-    while let Some(next) = folders.pop() {
-        for entry in fs::read_dir(&next).map_err(|error| format!("read {}: {error}", next.display()))? {
-            let path = entry.map_err(|error| error.to_string())?.path();
-            if path.is_dir() {
-                folders.push(path);
-                continue;
+    for path in files_under(&contents)? {
+        let mut magic = [0u8; 4];
+        let read = fs::File::open(&path).and_then(|mut file| file.read_exact(&mut magic));
+        if read.is_err() || !matches!(magic, [0xcf, 0xfa, 0xed, 0xfe] | [0xca, 0xfe, 0xba, 0xbe]) {
+            continue;
+        }
+        let listed = Command::new("otool").arg("-l").arg(&path).output().map_err(|error| format!("start otool: {error}"))?;
+        let text = String::from_utf8_lossy(&listed.stdout);
+        let mut command = "";
+        let mut needs = Vec::new();
+        for line in text.lines() {
+            let mut words = line.split_whitespace();
+            match (words.next(), words.next()) {
+                (Some("cmd"), Some(name)) => command = name,
+                (Some("minos"), Some(value)) if command == "LC_BUILD_VERSION" => needs.push(value),
+                (Some("version"), Some(value)) if command == "LC_VERSION_MIN_MACOSX" => needs.push(value),
+                _ => {}
             }
-            let mut magic = [0u8; 4];
-            let read = fs::File::open(&path).and_then(|mut file| file.read_exact(&mut magic));
-            if read.is_err() || !matches!(magic, [0xcf, 0xfa, 0xed, 0xfe] | [0xca, 0xfe, 0xba, 0xbe]) {
-                continue;
-            }
-            let listed = Command::new("otool").arg("-l").arg(&path).output().map_err(|error| format!("start otool: {error}"))?;
-            let text = String::from_utf8_lossy(&listed.stdout);
-            let mut command = "";
-            let mut needs = Vec::new();
-            for line in text.lines() {
-                let mut words = line.split_whitespace();
-                match (words.next(), words.next()) {
-                    (Some("cmd"), Some(name)) => command = name,
-                    (Some("minos"), Some(value)) if command == "LC_BUILD_VERSION" => needs.push(value),
-                    (Some("version"), Some(value)) if command == "LC_VERSION_MIN_MACOSX" => needs.push(value),
-                    _ => {}
-                }
-            }
-            checked += 1;
-            let name = path.strip_prefix(&contents).unwrap_or(&path).display().to_string();
-            match needs.iter().max_by_key(|value| version(value)) {
-                None => newer.push(format!("{name} declares no version")),
-                Some(highest) if version(highest) > version(declared) => newer.push(format!("{name} needs {highest}")),
-                Some(_) => {}
-            }
+        }
+        checked += 1;
+        let name = path.strip_prefix(&contents).unwrap_or(&path).display().to_string();
+        match needs.iter().max_by_key(|value| version(value)) {
+            None => newer.push(format!("{name} declares no version")),
+            Some(highest) if version(highest) > version(declared) => newer.push(format!("{name} needs {highest}")),
+            Some(_) => {}
         }
     }
     if !newer.is_empty() {
         return Err(format!("Info.plist says {declared}, but {}", newer.join(", ")));
     }
     Ok(format!("all {checked} programs and libraries run on {declared}"))
+}
+
+fn files_under(folder: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut folders = vec![folder.to_path_buf()];
+    let mut files = Vec::new();
+    while let Some(next) = folders.pop() {
+        for entry in fs::read_dir(&next).map_err(|error| format!("read {}: {error}", next.display()))? {
+            let path = entry.map_err(|error| error.to_string())?.path();
+            if path.is_dir() { folders.push(path) } else { files.push(path) }
+        }
+    }
+    Ok(files)
+}
+
+fn user_folder_run(folder: &Path) -> Result<String, String> {
+    let home = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).ok_or("the home folder is not set")?;
+    let name = home.file_name().and_then(|name| name.to_str()).ok_or("the home folder has no name")?;
+    let parent = home.parent().and_then(Path::file_name).and_then(|parent| parent.to_str()).unwrap_or("");
+    let needles = [format!("{parent}/{name}"), format!("{parent}\\{name}")];
+    let programs = program_folder(folder);
+    let libraries = programs.parent().ok_or("the program folder has no parent")?.join("lib");
+    let mut files = files_under(&programs)?;
+    if libraries.is_dir() {
+        files.extend(files_under(&libraries)?);
+    }
+    let mut naming = Vec::new();
+    for path in &files {
+        let bytes = fs::read(path).map_err(|error| format!("read {}: {error}", path.display()))?;
+        if needles.iter().any(|needle| bytes.windows(needle.len()).any(|window| window == needle.as_bytes())) {
+            naming.push(path.strip_prefix(folder).unwrap_or(path).display().to_string());
+        }
+    }
+    if !naming.is_empty() {
+        return Err(format!("the user folder of this machine is named in {}", naming.join(", ")));
+    }
+    Ok(format!("none of {} program files names it", files.len()))
 }
 
 pub fn check(folder: &str) -> ExitCode {
@@ -384,7 +412,7 @@ pub fn check(folder: &str) -> ExitCode {
         }
     };
     let mut failed = false;
-    for (subject, outcome) in [("system libraries", system_libraries_run(&folder)), ("macOS version", minimum_system_run(&folder))] {
+    for (subject, outcome) in [("system libraries", system_libraries_run(&folder)), ("macOS version", minimum_system_run(&folder)), ("user folder", user_folder_run(&folder))] {
         match outcome {
             Ok(text) => println!("{subject}: {text}"),
             Err(message) => {

@@ -624,6 +624,36 @@ impl ShapeLineChain {
         self.shapes.insert(vertex, SHAPES_ARE_PT);
     }
 
+    pub fn insert_after_vertices(&mut self, mut pairs: &[(usize, V2)]) {
+        let len = self.points.len();
+        if len == 0 || !self.arcs.is_empty() || pairs.first().is_some_and(|&(vertex, _)| vertex >= len) {
+            for &(vertex, p) in pairs {
+                self.insert(vertex + 1, p);
+            }
+            return;
+        }
+        let last = self.points[len - 1];
+        let at_end = pairs.iter().take_while(|&&(vertex, _)| vertex == len - 1).count();
+        let repeats = pairs[..at_end].iter().take_while(|&&(_, p)| p == last).count();
+        pairs = &pairs[repeats..];
+        if repeats < at_end {
+            self.bbox.merge_point(pairs[0].1);
+        }
+        let mut points = Vec::with_capacity(len + pairs.len());
+        let mut shapes = Vec::with_capacity(len + pairs.len());
+        let mut next = pairs.iter().rev().peekable();
+        for (index, (&point, &shape)) in self.points.iter().zip(&self.shapes).enumerate() {
+            points.push(point);
+            shapes.push(shape);
+            while let Some(&(_, p)) = next.next_if(|&&(vertex, _)| vertex == index) {
+                points.push(p);
+                shapes.push(SHAPES_ARE_PT);
+            }
+        }
+        self.points = points;
+        self.shapes = shapes;
+    }
+
     pub fn insert_arc(&mut self, vertex: usize, arc: &ShapeArc) {
         self.insert_arc_with_error(vertex, arc, get_arc_polygonization_max_error());
     }

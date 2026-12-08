@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 
 use super::*;
-use crate::kiid::Kiid;
 
+mod agent;
 mod narrow;
+mod scoped;
 
 fn copied(project: &str, stem: &str) -> PathBuf {
     copied_from(&format!("demos/{project}"), stem, project)
@@ -67,25 +68,6 @@ fn items_of(report: &Report, rule: &str) -> Vec<String> {
     report.rules.iter().filter(|group| group.rule == rule).flat_map(|group| group.violations.iter().map(|spot| spot.items.clone())).collect()
 }
 
-#[test]
-fn a_track_that_crosses_the_box_keeps_its_violation() {
-    let engine = Engine::open(&copied("jetson-agx-thor-baseboard", "jetson-agx-thor-baseboard")).unwrap();
-    let report = checked(&engine, CheckArgs { area: Some([62.0, 92.0, 68.0, 96.0]), ..CheckArgs::default() });
-    let clearance = items_of(&report, "clearance");
-    for net in ["/CSI/CAM1.CSI0_D0-", "/CSI/CAM1.CSI0_D1-", "/CSI/CAM1.CSI0_D0+"] {
-        assert!(clearance.iter().any(|items| items.contains(&format!("track {net} In2.Cu")) && items.contains("zone +3V3")), "{net}: {clearance:#?}");
-    }
-}
-
-#[test]
-fn a_track_beside_the_box_keeps_the_violation_its_marker_puts_inside() {
-    let engine = Engine::open(&copied("jetson-agx-thor-baseboard", "jetson-agx-thor-baseboard")).unwrap();
-    let report = checked(&engine, CheckArgs { area: Some([60.0, 100.0, 70.0, 110.0]), ..CheckArgs::default() });
-    let pair = "track /CSI/CAM0.CSI2_D1+ In2.Cu, zone +3V3 In2.Cu";
-    let clearance = items_of(&report, "clearance");
-    assert!(clearance.iter().filter(|items| *items == pair).count() >= 2, "{clearance:#?}");
-}
-
 fn spots(report: &Report, rules: &[&str]) -> Vec<(String, String, i64, i64)> {
     let mut spots: Vec<_> = report
         .rules
@@ -100,158 +82,6 @@ fn spots(report: &Report, rules: &[&str]) -> Vec<(String, String, i64, i64)> {
 fn inside(spots: &[(String, String, i64, i64)], [x1, y1, x2, y2]: [f64; 4]) -> Vec<(String, String, i64, i64)> {
     let within = |value: i64, low: f64, high: f64| (low * 1e4).round() as i64 <= value && value <= (high * 1e4).round() as i64;
     spots.iter().filter(|(_, _, x, y)| within(*x, x1, x2) && within(*y, y1, y2)).cloned().collect()
-}
-
-#[test]
-fn a_box_reports_no_dangling_end_that_its_cut_makes() {
-    let engine = Engine::open(&copied("jetson-agx-thor-baseboard", "jetson-agx-thor-baseboard")).unwrap();
-    let dangling = ["track_dangling", "via_dangling", "track_not_centered_on_via"];
-    let whole = spots(&checked(&engine, CheckArgs::default()), &dangling);
-    let region = spots(&checked(&engine, CheckArgs { area: Some([152.711, 65.518, 157.081, 84.734]), ..CheckArgs::default() }), &dangling);
-    let invented: Vec<_> = region.iter().filter(|spot| !whole.contains(spot)).collect();
-    assert!(invented.is_empty(), "{invented:?}");
-}
-
-#[test]
-fn a_box_keeps_a_dangling_end_whose_other_end_lies_outside() {
-    let engine = Engine::open(&qa("issue16182")).unwrap();
-    for area in [[175.9, 113.25, 176.5, 113.85], [174.0, 111.0, 178.0, 116.0]] {
-        let report = checked(&engine, CheckArgs { area: Some(area), ..CheckArgs::default() });
-        assert!(spots(&report, &["track_dangling"]).iter().any(|(_, _, x, y)| (*x, *y) == (1_762_000, 1_135_500)), "{area:?}: {:#?}", report.rules);
-    }
-}
-
-#[test]
-fn a_box_keeps_the_rules_that_name_a_group() {
-    let board = qa("severities");
-    let engine = Engine::open(&board).unwrap();
-    let area = [111.975, 133.025, 162.025, 141.025];
-    let whole = inside(&spots(&checked(&engine, CheckArgs::default()), &["copper_edge_clearance", "clearance"]), area);
-    let region = spots(&checked(&engine, CheckArgs { area: Some(area), ..CheckArgs::default() }), &["copper_edge_clearance", "clearance"]);
-    assert_eq!(inside(&region, area), whole);
-    let tight = changed(&board, "groups-tight", "", "(version 1)\n(rule board_edge\n\t(constraint clearance (min 3mm))\n\t(condition \"A.memberOf('board_edge')\"))\n");
-    let engine = Engine::open(&tight).unwrap();
-    let area = [115.975, 96.975, 158.025, 137.025];
-    let whole = inside(&spots(&checked(&engine, CheckArgs::default()), &["clearance"]), area);
-    let region = spots(&checked(&engine, CheckArgs { area: Some(area), ..CheckArgs::default() }), &["clearance"]);
-    assert!(whole.len() > 100, "{}", whole.len());
-    assert_eq!(inside(&region, area), whole);
-}
-
-#[test]
-fn a_box_keeps_a_disallow_whose_rule_area_lies_far_away() {
-    let area = "\t(zone (net 0) (net_name \"\") (layers \"F.Cu\" \"B.Cu\") (uuid \"7ecf5a8d-7053-4645-8dde-8ebe3d86d300\") (name \"KEEP\") (hatch full 0.508)\n\t\t(connect_pads (clearance 0))\n\t\t(min_thickness 0.254) (filled_areas_thickness no)\n\t\t(keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints allowed))\n\t\t(fill (thermal_gap 0.508) (thermal_bridge_width 0.508))\n\t\t(polygon (pts (xy 168 125) (xy 171 125) (xy 171 129) (xy 168 129)))\n\t)";
-    let board = changed(&copied("pic_programmer", "pic_programmer"), "keep-pic", area, "(version 1)\n(rule notrack\n\t(constraint disallow track)\n\t(condition \"A.intersectsArea('KEEP')\"))\n");
-    let engine = Engine::open(&board).unwrap();
-    let report = checked(&engine, CheckArgs { area: Some([144.5, 126.7, 145.1, 127.3]), ..CheckArgs::default() });
-    assert_eq!(spots(&report, &["items_not_allowed"]).len(), 1, "{:#?}", report.rules);
-}
-
-#[test]
-fn a_box_counts_past_the_limit_of_its_neighbourhood() {
-    let engine = Engine::open(&copied("vme-wren", "vme-wren")).unwrap();
-    let report = checked(&engine, CheckArgs { area: Some([113.1611, 132.1222, 113.7611, 132.7222]), ..CheckArgs::default() });
-    assert!(spots(&report, &["silk_overlap"]).len() >= 4, "{:#?}", report.rules);
-    assert!(report.rules.iter().all(|group| !group.capped), "{:#?}", report.rules);
-}
-
-#[test]
-fn a_box_reports_only_items_that_cross_it() {
-    let engine = Engine::open(&copied("cm5_minima", "CM5_MINIMA_3")).unwrap();
-    let area = [79.909, 29.692, 89.551, 46.575];
-    let report = checked(&engine, CheckArgs { area: Some(area), ..CheckArgs::default() });
-    assert!(!items_of(&report, "copper_edge_clearance").iter().any(|items| items.contains("J1.16")), "{:#?}", report.rules);
-}
-
-#[test]
-fn a_clipped_zone_fill_adds_no_clearance_error() {
-    let engine = Engine::open(&qa("issue11814")).unwrap();
-    let whole = spots(&checked(&engine, CheckArgs::default()), &["clearance", "shorting_items"]);
-    for area in [[121.5, 134.0, 122.2, 134.7], [122.05, 113.95, 130.05, 148.05]] {
-        let region = spots(&checked(&engine, CheckArgs { area: Some(area), ..CheckArgs::default() }), &["clearance", "shorting_items"]);
-        let invented: Vec<_> = region.iter().filter(|spot| !whole.contains(spot)).collect();
-        assert!(invented.is_empty(), "{area:?}: {invented:?}");
-    }
-}
-
-#[test]
-fn a_box_reports_no_via_centring_its_cut_makes() {
-    let engine = Engine::open(&copied("video", "video")).unwrap();
-    let report = checked(&engine, CheckArgs { area: Some([105.465, 94.167, 115.487, 97.255]), ..CheckArgs::default() });
-    assert!(spots(&report, &["track_not_centered_on_via"]).is_empty(), "{:#?}", report.rules);
-}
-
-#[test]
-fn a_box_by_a_part_with_a_dimension_keeps_its_violations() {
-    let engine = Engine::open(&copied("cm5_minima", "CM5_MINIMA_3")).unwrap();
-    let connector = checked(&engine, CheckArgs { area: Some([119.7, 26.795, 135.371, 35.402]), ..CheckArgs::default() });
-    assert!(items_of(&connector, "solder_mask_bridge").contains(&"J701.68, J701.70".to_owned()), "{:#?}", connector.rules);
-    assert!(items_of(&connector, "track_dangling").is_empty(), "{:#?}", connector.rules);
-    let logo = checked(&engine, CheckArgs { area: Some([89.59, 51.499, 104.476, 62.34]), ..CheckArgs::default() });
-    assert!(items_of(&logo, "silk_overlap").contains(&"J701 F.Silkscreen line, kibuzzard-6773B9CA F.Silkscreen polygon".to_owned()), "{:#?}", logo.rules);
-}
-
-#[test]
-fn a_part_with_a_dimension_has_its_whole_box() {
-    let engine = Engine::open(&copied("cm5_minima", "CM5_MINIMA_3")).unwrap();
-    let ax = engine.ax();
-    let board = ax.board().unwrap();
-    let whole = ax.names().whole_boxes(board)[ax.names().part("J701").unwrap() as usize];
-    assert!(whole.contains(crate::geom::V2::new(121_100_000, 33_000_000)), "{whole:?}");
-}
-
-#[test]
-fn a_sub_board_keeps_the_whole_board_outline() {
-    use crate::pcb::board_outline::update_board_outline;
-    let engine = Engine::open(&copied("tiny_tapeout", "tinytapeout-demo")).unwrap();
-    let ax = engine.ax();
-    let board = ax.board().unwrap();
-    let area = crate::geom::box2::Box2I::by_corners(crate::geom::V2::new(140_000_000, 110_000_000), crate::geom::V2::new(150_000_000, 120_000_000));
-    let frame = super::region::frame(board);
-    let named = super::region::RuleReach::of(None).named(board);
-    let (sub, _) = super::region::Region::around(board, ax.names(), area).sub_board(board, &frame, &named, ax.names(), super::region::EXACT_REACH);
-    let rings = |board| {
-        let outline = update_board_outline(board);
-        outline.cpolygons().iter().map(|polygon| polygon.iter().map(|ring| ring.cpoints().to_vec()).collect::<Vec<_>>()).collect::<Vec<_>>()
-    };
-    assert_eq!(rings(&sub), rings(board));
-}
-
-#[test]
-fn a_reference_away_from_its_part_is_checked_with_its_box_and_its_part() {
-    let engine = Engine::open(&copied("openair-max", "One-Air-Max")).unwrap();
-    let area = checked(&engine, CheckArgs { area: Some([124.0, 82.0, 127.0, 85.0]), ..CheckArgs::default() });
-    assert!(items_of(&area, "silk_overlap").iter().any(|items| items.contains("C67 reference")), "{:#?}", area.rules);
-    let part = checked(&engine, CheckArgs { parts: vec!["C67".to_owned()], ..CheckArgs::default() });
-    assert!(items_of(&part, "silk_overlap").iter().any(|items| items.contains("C67 reference") && items.contains("R7")), "{:#?}", part.rules);
-}
-
-#[test]
-fn a_scoped_check_says_that_it_leaves_out_unconnected_items() {
-    let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
-    let region = checked(&engine, CheckArgs { area: Some([175.0, 105.0, 191.0, 121.0]), ..CheckArgs::default() });
-    assert!(serde_json::to_value(&region).unwrap()["not_checked"].as_str().is_some_and(|left_out| left_out.contains("unconnected items")), "{:?}", region.not_checked);
-    let whole = checked(&engine, CheckArgs::default());
-    assert!(serde_json::to_value(&whole).unwrap().get("not_checked").is_none(), "{:?}", whole.not_checked);
-}
-
-#[test]
-fn a_window_through_a_zone_fill_adds_no_violation() {
-    let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
-    let whole = checked(&engine, CheckArgs::default());
-    for area in [[175.0, 105.0, 191.0, 121.0], [176.0, 106.0, 190.0, 120.0], [177.0, 107.0, 189.0, 119.0]] {
-        let region = checked(&engine, CheckArgs { area: Some(area), ..CheckArgs::default() });
-        assert_eq!((region.errors, whole.errors), (0, 0), "{}", region.scope);
-    }
-}
-
-#[test]
-fn the_rules_decide_where_a_scoped_check_runs() {
-    use super::region::RuleReach;
-    assert!(RuleReach::of(Some("# a rule area(s) comment\n(rule a (condition \"A.memberOf('g') && A.insideArea('KEEP')\"))")).local);
-    assert!(!RuleReach::of(Some("(rule a (condition \"A.fromTo('U1-1', 'U2-1')\"))")).local);
-    assert!(!RuleReach::of(Some("(rule a (constraint solder_mask_expansion (opt 0.1mm)))")).local);
-    assert!(!RuleReach::of(Some("(rule a (condition \"A.noSuchFunction()\"))")).local);
 }
 
 fn whole_project(project: &str) -> PathBuf {
@@ -1015,111 +845,6 @@ fn a_scene_built_inside_a_draft_is_not_served_for_the_committed_design() {
     assert_eq!(spots(&after, &all), spots(&before, &all));
     let served = super::scene::scene(&engine.ax_cache.0, engine.ax().scene_input().unwrap());
     assert_eq!(markers(&served), markers(&Scene::of(engine.ax().scene_input().unwrap(), None)));
-}
-
-#[test]
-fn a_handle_is_the_first_digits_of_the_id_after_its_zeros() {
-    let legacy = Kiid::parse("4a3f1c2b").unwrap();
-    assert_eq!(handles::handle(legacy), "#4a3f1c2b");
-    let random = Kiid::parse("9db40276-8a67-4269-a714-5e1fee32810a").unwrap();
-    assert_eq!(handles::handle(random), "#9db402");
-}
-
-#[test]
-fn the_handles_of_a_check_name_the_items_that_the_violation_holds() {
-    let engine = Engine::open(&copied("multichannel", "multichannel_mixer")).unwrap();
-    let report = checked(&engine, CheckArgs::default());
-    let mut handled = 0;
-    for spot in report.rules.iter().flat_map(|group| &group.violations) {
-        for handle in spot.ids.split(' ').filter(|handle| !handle.is_empty()) {
-            handled += 1;
-            match handles::lookup(&engine, handle) {
-                Ok(Some(uuid)) => assert_eq!(handles::handle(uuid), handle),
-                Ok(None) => panic!("{handle} is not a handle"),
-                Err(error) => assert_eq!(error.error, Fault::Ambiguous, "{handle}: {error:?}"),
-            }
-        }
-    }
-    assert!(handled > 0);
-}
-
-#[test]
-fn a_handle_reaches_a_track_that_has_no_name() {
-    let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
-    let track = handles::lookup(&engine, "#9db402").unwrap().expect("the track of the cluster task has this handle");
-    assert_eq!(track, Kiid::parse("9db40276-8a67-4269-a714-5e1fee32810a").unwrap());
-    assert!(matches!(handles::lookup(&engine, "#zz"), Ok(None)));
-    assert_eq!(handles::lookup(&engine, "#fffff0000").unwrap_err().error, Fault::NotFound);
-}
-
-#[test]
-fn a_handle_that_two_items_share_is_refused_with_longer_ones() {
-    let engine = Engine::open(&copied("multichannel", "multichannel_mixer")).unwrap();
-    let mut keys: Vec<String> = handles::every_id(&engine).iter().map(|uuid| uuid.to_string().replace('-', "").trim_start_matches('0').to_owned()).collect();
-    keys.sort();
-    keys.dedup();
-    let shared = keys.windows(2).find(|pair| pair[0].len() > 8 && pair[1].len() > 8 && pair[0][..4] == pair[1][..4]).expect("two items of this board share four digits");
-    let error = handles::lookup(&engine, &format!("#{}", &shared[0][..4])).unwrap_err();
-    assert_eq!(error.error, Fault::Ambiguous);
-    assert!(error.choices.len() >= 2, "{error:?}");
-    for longer in &error.choices {
-        assert!(handles::lookup(&engine, longer).unwrap().is_some(), "{longer}");
-    }
-}
-
-fn pad_forms(engine: &Engine) {
-    let ax = engine.ax();
-    let (dot, colon) = (ax.inspect("U2.14").unwrap().0, ax.inspect("U2:14").unwrap().0);
-    assert_eq!(serde_json::to_value(&dot).unwrap(), serde_json::to_value(&colon).unwrap());
-    let around = |name: &str| {
-        let mut value = serde_json::to_value(ax.near(&Place::Name(name.into()), 5.0, 10).unwrap()).unwrap();
-        value["near"] = serde_json::Value::Null;
-        value
-    };
-    assert_eq!(around("U2.14"), around("U2:14"));
-    assert_eq!(ax.board_items_named("U2:14").unwrap(), ax.board_items_named("U2.14").unwrap());
-    for command in ["board.route", "board.route_diff_pair"] {
-        let call = |from: &str, to: &str| Call { command: command.to_owned(), args: serde_json::json!({ "from": from, "to": to }) };
-        let (dot, colon) = (ax.resolve(&[call("U2.14", "C1.1")]).unwrap(), ax.resolve(&[call("U2:14", "C1:1")]).unwrap());
-        assert_eq!(dot[0].args, colon[0].args, "{command}");
-        assert!(dot[0].args["from"].as_str().is_some_and(|from| from.ends_with(":14")), "{command}: {}", dot[0].args);
-    }
-    let wire = |from: &str| Call { command: "wire.connect".to_owned(), args: serde_json::json!({ "from": from, "to": "R1.1" }) };
-    assert_eq!(ax.resolve(&[wire("U1.8")]).unwrap()[0].args, ax.resolve(&[wire("U1:8")]).unwrap()[0].args);
-}
-
-#[test]
-fn a_pad_is_named_with_a_dot_or_a_colon_on_every_surface_that_takes_one() {
-    let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
-    pad_forms(&engine);
-}
-
-#[test]
-fn an_unknown_command_names_the_nearest_one() {
-    for (wrong, right) in [("zone.fill_all", "zone.fill"), ("board.stitch_via", "board.stitch_vias")] {
-        let error = unknown_name(AxError::new(Fault::Refused, None, "no command", ""), wrong, "command");
-        assert!(error.hint.contains(&format!("`{right}`")), "{wrong}: {}", error.hint);
-    }
-}
-
-#[test]
-fn a_rule_area_or_a_keepout_is_a_zone_kind() {
-    for word in ["zone", "rule_area", "keepout"] {
-        let query: super::find::Query = serde_json::from_value(serde_json::json!({ "kind": word })).unwrap();
-        assert_eq!(query.kind, Some(super::find::Kind::Zone), "{word}");
-    }
-}
-
-#[test]
-fn a_part_row_gives_its_sheet_models_courtyard_and_at() {
-    let engine = Engine::open(&copied("multichannel", "multichannel_mixer")).unwrap();
-    let query: find::Query = serde_json::from_value(serde_json::json!({ "kind": "part", "limit": 1000, "fields": ["ref", "at", "sheet_path", "models", "courtyard"] })).unwrap();
-    let found = serde_json::to_value(engine.ax().find(&query).unwrap()).unwrap();
-    let rows = found["parts"].as_array().unwrap();
-    assert!(rows.iter().all(|row| row["x"].is_number() && row["y"].is_number() && row["sheet_path"].is_string()), "{:?}", rows.first());
-    assert!(rows.iter().any(|row| row["sheet_path"].as_str().is_some_and(|sheet| sheet.contains("CH1"))));
-    assert!(rows.iter().any(|row| row["courtyard"].as_str().is_some_and(|value| value.split(',').count() == 4)));
-    assert!(rows.iter().any(|row| row["models"].as_str().is_some_and(|value| !value.is_empty())));
 }
 
 #[test]

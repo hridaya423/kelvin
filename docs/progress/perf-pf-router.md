@@ -26,12 +26,7 @@ The critic's engine attack tests on `66970e91a`: 19 of 20 pass. `critic_a_select
 
 ## For the orchestrator
 
-Two deviation candidates that the critic named and `docs/deviations.md` has no entry for:
-
-1. Inside `board.autoroute` the port's time limits count collision pairs instead of wall-clock time (`router/time_limit.rs`).
-2. The routing world is kept across commits (KiCad syncs its world; Kelvin keeps it only while the tracks are the ones it was built for, and drops it on a board with custom rules).
-
-Open minor items of the critic: `router/router_tool.rs`, `core/route_tests.rs` and `core/mod.rs` are over 1,000 lines; cancel is not checked in the pair pass.
+Ruled on 2026-12-08: the work-count clock has an entry in `docs/deviations.md` (Lane router). The kept routing world is not a deviation while each output equals a fresh world's; if a difference is found, the world is dropped in that case.
 
 ## Handoff to the autorouter agent (2026-12-07, written at the end of this lane)
 

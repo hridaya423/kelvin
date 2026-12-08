@@ -15,14 +15,14 @@ use crate::project::Project;
 use crate::router::pns_item::NetHandle;
 use crate::router::pns_kicad_iface::{net_handle, BoardChange, SizeChoice};
 use crate::router::pns_routing_settings::PnsMode;
-use crate::router::router_tool::RouterTool;
+use crate::router::router_tool::{RouteFailure, RouterTool};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::pcb_item::BoardItem;
-use super::pcb_route_explain::{self, Request};
+use super::pcb_route_why::{self, Request};
 use super::pcb_route_pair::anchor_point;
 use super::CommandError;
 
@@ -62,6 +62,14 @@ pub(super) const ROUTE: CommandDef = CommandDef {
     run: route,
 };
 
+pub(super) fn point(args: &Args, name: &str) -> Result<V2, CommandError> {
+    let [x, y] = args.point(name);
+    match (i32::try_from(x), i32::try_from(y)) {
+        (Ok(x), Ok(y)) => Ok(V2::new(x, y)),
+        _ => Err(CommandError::argument(name, format!("[{x}, {y}] is outside the board coordinate range"))),
+    }
+}
+
 pub(super) fn copper_layer(board: &Board, name: &str) -> Result<PcbLayerId, CommandError> {
     board
         .enabled_layers
@@ -93,6 +101,12 @@ pub(super) fn size(args: &Args, name: &str) -> Result<Option<i32>, CommandError>
     args.opt_int(name)
         .map(|value| i32::try_from(value).ok().filter(|&v| v > 0).ok_or_else(|| CommandError::argument(name, format!("{value} is not a size"))))
         .transpose()
+}
+
+pub(super) fn refusal(failure: RouteFailure) -> CommandError {
+    let RouteFailure { reason, at, blocking } = failure;
+    let blocked = blocking.map_or(String::new(), |item| format!(", blocked by item {}", item.uuid));
+    CommandError::Refused(format!("{reason}: the route stops at [{}, {}]{blocked}", at.x, at.y))
 }
 
 fn auto_track_width(project: Option<&Project>) -> bool {
@@ -211,7 +225,7 @@ fn route(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
     let mut tool = command_tool(commit)?;
     if let Err(failure) = request.run(&mut tool) {
-        return Err(pcb_route_explain::route(commit.design(), commit.project(), &mut tool, &request, failure));
+        return Err(pcb_route_why::route(commit.design(), commit.project(), &mut tool, &request, failure));
     }
     let changes = tool.take_changes();
     finish_command(commit, tool, changes)

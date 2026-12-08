@@ -1,3 +1,32 @@
+# v0.2 lane `bench`: release rerun (2026-12-08)
+
+Goal: every public number about Kelvin is current for 0.2.0. The autorouter is excluded (its lane measures it). The older record of the `bench-ax` harness follows under "v0.2 lane `bench`: `cargo xtask bench-ax`".
+
+## Inventory
+
+PC: i9-13900K, 32 threads, RTX 4070 Ti and UHD 770, Windows. "Load" says whether the value depends on machine load.
+
+| # | Benchmark | Command | Machine | Last value | Published | Load |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Agent benchmark, 12 tasks, both arms | `tools/ax/bench-ax.sh <label> 1 .. 12` (on the PC), `xtask bench-ax report` | PC | run1 (2026-12-04): cost-weighted Kelvin 1,744,950, KiCad 1,147,750; run10 dev 1.16x, held-out 1.11x, 12/12 | `docs/ax/scoreboard.md` | tokens no, wall yes |
+| 2 | Whole app at rest, jetson open | `kelvin-app <pro> --size 1440x900 --scale 2 --fps 30 --frames 2400 --realtime`, `Get-Process` at 60 s; KiCad: `pcbnew` load with no view | PC | Kelvin 1,857 MB (2026-12-06), 1,704 MB (pf-mem); KiCad 595 MB no view | not public; `docs/briefs/perf-lanes.md` | little (15 to 35 MB spread) |
+| 2b | Same on the Mac, KiCad with its board window | `footprint -p` | MacBook | Kelvin 2,411 MB; KiCad 1,638 MB with window, 539 MB no view (10.0.7) | `docs/briefs/perf-lanes.md` | needs a window for KiCad: skipped |
+| 3 | Panel DRC, issue24543 + StickHub | `kelvin plugin run panelizer`, then `pcb drc --severity-all` on both programs | PC | Kelvin 1,215 s, KiCad about 170 s (2026-12-05, a v0.2 development head: v0.1.0-preview.1 has no panelizer) | `docs/progress/v02-flagship.md` | yes (counts no) |
+| 4 | Speed scoreboard, 140 rows, 138 with both sides | `cargo xtask bench` | PC | 2026-11-30: median ratio 0.131 (all), 0.133 (process rows), worst 0.59, 138 of 138 | `docs/speed/scoreboard.md`; README; `site/src/content/copy.json`, `every.json`, `every-layout.json`; `site/seo/llms-full.txt`; `.github/assets/speed-*.svg`; `docs/launch/posts-final.md` slots | times yes; pass/fail and output counts no |
+| 4a | Peak memory of the scoreboard jobs | same run | PC | median ratio 0.22; schematic load 101 MB against 1,019 MB ("up to 90% less"); ERC 100/680, netlist 110/715, DRC 655/1001; "78% less on median" | README; site memory section | little |
+| 4b | Jetson headline times | same run | PC | DRC 48.8/1.83 s, load 7.14/0.38, Gerbers 14.3/1.20, DRC with refill 90.8/8.07, ERC 3.38/0.52, zone fill 15.7/4.15; best 71x (pos) | README, site, posts | yes |
+| 5 | App speed: open to first frame, frame times, memory | `cargo xtask bench-app` | PC | 2026-11-29: jetson open 7,920 ms (RTX), pan 10.9 ms | `docs/speed/scoreboard-app.md` | yes |
+| 6 | Pan and zoom median CPU frame | `kelvin-app --script .. --trace` | Mac mini M4, 2880x1800 | 2.8 ms | README, site "views", posts | yes; the mini is off limits to this lane |
+| 7 | MCP tool count | `tools/ax/mcp_session.py` (`tools/list`) | any | "650 tools"; MCP v2 serves 10 (2026-12-04, `--full-tools` serves the old list) | README (twice), site stats and alts, posts | no |
+| 8 | Lines of Rust | `git ls-files 'crates/*.rs' \| xargs wc -l` | any | "about 855,000" | site FAQ, posts | no |
+| 9 | Round-trip counts | `cargo xtask roundtrip` | PC | 767 identical, 349 legacy, 3 malformed (2026-12-08 11:06) | `docs/launch/posts-final.md` | no; the orchestrator's batch runs it |
+| 10 | Zone fill over the corpus | `cargo xtask zones-compare` | PC | 159 boards, 6,769 zones equal; fill 174.7 s against 6,880.5 s (39x) | orchestrator notes only | times yes |
+| 11 | Windows package size | the release lane | PC | "354 MB" unpacked | README install | no; the release lane builds the packages |
+| 12 | Engine edit loop, cold check | `pc-sh` timings | PC | 40 s to an engine test binary | not public | yes |
+| 13 | Autorouter (`route-bench`) | excluded | | | | |
+
+Internal per-lane numbers (`docs/progress/perf-*.md`, `speed-*.md`) are not public and are not rerun here.
+
 # v0.2 lane `bench`: `cargo xtask bench-ax`
 
 Scope: spec 1.6 (`docs/plans/2026-12-03-kelvin-v02-design.md`). Branch `lane/bench`, worktree `/Users/hridyaagrawal/Honey/kelvin-wt/bench`.

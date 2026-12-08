@@ -228,34 +228,39 @@ pub fn is_same_as_nocase(a: &str, b: &str) -> bool {
 }
 
 pub fn wild_compare_string(pattern: &str, string_to_test: &str, case_sensitive: bool) -> bool {
-    let (pattern, subject) = if case_sensitive {
-        (pattern.to_string(), string_to_test.to_string())
-    } else {
-        (pattern.to_uppercase(), string_to_test.to_uppercase())
+    if pattern.is_ascii() && string_to_test.is_ascii() {
+        let fold = |byte: u8| if case_sensitive { byte } else { byte.to_ascii_uppercase() };
+        return wild_match(pattern.as_bytes(), string_to_test.as_bytes(), b'*', b'?', fold);
+    }
+    let chars = |text: &str| -> Vec<char> {
+        if case_sensitive { text.chars().collect() } else { text.to_uppercase().chars().collect() }
     };
-    let wild: Vec<char> = pattern.chars().collect();
-    let text: Vec<char> = subject.chars().collect();
+    wild_match(&chars(pattern), &chars(string_to_test), '*', '?', |c| c)
+}
+
+fn wild_match<T: Copy + PartialEq>(wild: &[T], text: &[T], many: T, one: T, fold: impl Fn(T) -> T) -> bool {
     let (mut w, mut s) = (0usize, 0usize);
     let (mut mp, mut cp) = (0usize, 0usize);
-    let at = |v: &[char], i: usize| v.get(i).copied();
+    let wild_at = |i: usize| wild.get(i).map(|&c| fold(c));
+    let text_at = |i: usize| text.get(i).map(|&c| fold(c));
 
-    while at(&text, s).is_some() && at(&wild, w) != Some('*') {
-        if at(&wild, w) != at(&text, s) && at(&wild, w) != Some('?') {
+    while s < text.len() && wild_at(w) != Some(many) {
+        if wild_at(w) != text_at(s) && wild_at(w) != Some(one) {
             return false;
         }
         w += 1;
         s += 1;
     }
 
-    while at(&text, s).is_some() {
-        if at(&wild, w) == Some('*') {
+    while s < text.len() {
+        if wild_at(w) == Some(many) {
             w += 1;
-            if at(&wild, w).is_none() {
+            if w >= wild.len() {
                 return true;
             }
             mp = w;
             cp = s + 1;
-        } else if at(&wild, w) == at(&text, s) || at(&wild, w) == Some('?') {
+        } else if wild_at(w) == text_at(s) || wild_at(w) == Some(one) {
             w += 1;
             s += 1;
         } else {
@@ -265,11 +270,11 @@ pub fn wild_compare_string(pattern: &str, string_to_test: &str, case_sensitive: 
         }
     }
 
-    while at(&wild, w) == Some('*') {
+    while wild_at(w) == Some(many) {
         w += 1;
     }
 
-    at(&wild, w).is_none()
+    w >= wild.len()
 }
 
 pub fn format_g(value: f64, precision: usize) -> String {
@@ -374,6 +379,59 @@ mod tests {
         assert_eq!(format_g(1.0e11, 10), "1e+11");
         assert_eq!(format_g(123456789012.0, 10), "1.23456789e+11");
         assert_eq!(format_g(-37.0, 10), "-37");
+    }
+
+    fn over_collected_characters(pattern: &str, subject: &str, case_sensitive: bool) -> bool {
+        let chars = |text: &str| -> Vec<char> { if case_sensitive { text.chars().collect() } else { text.to_uppercase().chars().collect() } };
+        let (wild, text) = (chars(pattern), chars(subject));
+        let (mut w, mut s, mut mp, mut cp) = (0usize, 0usize, 0usize, 0usize);
+        while s < text.len() && wild.get(w) != Some(&'*') {
+            if wild.get(w) != text.get(s) && wild.get(w) != Some(&'?') {
+                return false;
+            }
+            w += 1;
+            s += 1;
+        }
+        while s < text.len() {
+            if wild.get(w) == Some(&'*') {
+                w += 1;
+                if wild.get(w).is_none() {
+                    return true;
+                }
+                mp = w;
+                cp = s + 1;
+            } else if wild.get(w) == text.get(s) || wild.get(w) == Some(&'?') {
+                w += 1;
+                s += 1;
+            } else {
+                w = mp;
+                s = cp;
+                cp += 1;
+            }
+        }
+        while wild.get(w) == Some(&'*') {
+            w += 1;
+        }
+        wild.get(w).is_none()
+    }
+
+    #[test]
+    fn the_wildcard_match_equals_the_match_that_collected_the_characters() {
+        let alphabet = ['a', 'A', 'b', '_', '*', '?', '\u{fc}', '\u{df}'];
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut below = move |bound: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % bound
+        };
+        for case in 0..400_000u64 {
+            let letters = if case % 4 == 0 { 8 } else { 6 };
+            let pattern: String = (0..below(7)).map(|_| alphabet[below(letters) as usize]).collect();
+            let subject: String = (0..below(9)).map(|_| alphabet[below(letters) as usize]).collect();
+            let case_sensitive = case % 2 == 0;
+            assert_eq!(wild_compare_string(&pattern, &subject, case_sensitive), over_collected_characters(&pattern, &subject, case_sensitive), "{pattern:?} {subject:?} {case_sensitive}");
+        }
     }
 
     #[test]

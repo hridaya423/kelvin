@@ -1,8 +1,6 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use rustc_hash::FxHashMap;
-
 use crate::geom::seg::Seg;
 use crate::geom::shape::ShapeRef;
 use crate::geom::V2;
@@ -10,8 +8,10 @@ use crate::pcb::layer::PcbLayerId;
 use crate::router::pns_item::NetHandle;
 use crate::router::router_tool::{FieldProbe, RouterTool};
 
+mod grid;
 mod open;
 
+use grid::{Grid, Window};
 use open::{Entry, Open};
 
 pub(super) const PITCH: i32 = 50_000;
@@ -32,6 +32,7 @@ const DX: [i32; 8] = [1, 1, 0, -1, -1, -1, 0, 1];
 const DY: [i32; 8] = [0, 1, 1, 1, 0, -1, -1, -1];
 const START: u8 = 255;
 const UNSEEN: u8 = 254;
+const UNKNOWN: u8 = 2;
 
 pub(super) struct Request<'r> {
     pub(super) no_via: &'r dyn Fn(V2) -> bool,
@@ -125,20 +126,26 @@ pub(super) struct Blocked {
     pub(super) work: Work,
 }
 
-struct Tile {
+#[derive(Clone, Copy)]
+struct Cell {
+    slack: i32,
+    cost: u32,
+    from: u8,
+}
+
+struct ViaTile {
     slack: Box<[i32]>,
-    cost: Box<[u32]>,
-    from: Box<[u8]>,
+    open: Box<[u8]>,
 }
 
 struct Field<'t> {
     tool: &'t mut RouterTool,
     request: &'t Request<'t>,
     pitch: i32,
-    tiles: Vec<Tile>,
-    index: FxHashMap<(u8, i32, i32), u32>,
-    last: ((u8, i32, i32), u32),
-    via_tiles: FxHashMap<(i32, i32), Box<[i32]>>,
+    tiles: Vec<Box<[Cell]>>,
+    track_grid: Grid,
+    via_grid: Grid,
+    via_tiles: Vec<ViaTile>,
     closed: &'t [Closed],
     work: Work,
 }
@@ -210,24 +217,16 @@ impl Field<'_> {
     }
 
     fn tile(&mut self, layer: u8, tx: i32, ty: i32) -> usize {
-        let key = (layer, tx, ty);
-        if self.last.0 == key {
-            return self.last.1 as usize;
+        let place = self.track_grid.place(layer, tx, ty);
+        if let Some(slot) = self.track_grid.get(place) {
+            return slot;
         }
-        let slot = match self.index.get(&key) {
-            Some(&slot) => slot,
-            None => {
-                let width = self.request.width;
-                let mut slack = self.raster(FieldProbe::Track { layer: self.request.layers[layer as usize], width }, self.corner(tx, ty), self.pitch, width / 2);
-                self.close(&mut slack, Some(layer), tx, ty);
-                self.tiles.push(Tile { slack, cost: vec![u32::MAX; CELLS].into_boxed_slice(), from: vec![UNSEEN; CELLS].into_boxed_slice() });
-                let slot = (self.tiles.len() - 1) as u32;
-                self.index.insert(key, slot);
-                slot
-            }
-        };
-        self.last = (key, slot);
-        slot as usize
+        let width = self.request.width;
+        let mut slack = self.raster(FieldProbe::Track { layer: self.request.layers[layer as usize], width }, self.corner(tx, ty), self.pitch, width / 2);
+        self.close(&mut slack, Some(layer), tx, ty);
+        self.tiles.push(slack.iter().map(|&slack| Cell { slack, cost: u32::MAX, from: UNSEEN }).collect());
+        self.track_grid.set(place, self.tiles.len() - 1);
+        self.tiles.len() - 1
     }
 
     fn at(&mut self, layer: u8, x: i32, y: i32) -> (usize, usize) {
@@ -235,15 +234,35 @@ impl Field<'_> {
         (tile, (y.rem_euclid(TILE) * TILE + x.rem_euclid(TILE)) as usize)
     }
 
+    fn via_at(&mut self, x: i32, y: i32) -> (usize, usize) {
+        let (tx, ty) = (x.div_euclid(TILE), y.div_euclid(TILE));
+        let place = self.via_grid.place(0, tx, ty);
+        let tile = match self.via_grid.get(place) {
+            Some(tile) => tile,
+            None => {
+                let (diameter, drill) = (self.request.diameter, self.request.drill);
+                let mut slack = self.raster(FieldProbe::Via { diameter, drill }, self.corner(tx, ty), self.pitch, diameter / 2);
+                self.close(&mut slack, None, tx, ty);
+                self.via_tiles.push(ViaTile { slack, open: vec![UNKNOWN; CELLS].into_boxed_slice() });
+                self.via_grid.set(place, self.via_tiles.len() - 1);
+                self.via_tiles.len() - 1
+            }
+        };
+        (tile, (y.rem_euclid(TILE) * TILE + x.rem_euclid(TILE)) as usize)
+    }
+
     fn via_slack(&mut self, x: i32, y: i32) -> i32 {
-        let key = (x.div_euclid(TILE), y.div_euclid(TILE));
-        if !self.via_tiles.contains_key(&key) {
-            let (diameter, drill) = (self.request.diameter, self.request.drill);
-            let mut cells = self.raster(FieldProbe::Via { diameter, drill }, self.corner(key.0, key.1), self.pitch, diameter / 2);
-            self.close(&mut cells, None, key.0, key.1);
-            self.via_tiles.insert(key, cells);
+        let (tile, slot) = self.via_at(x, y);
+        self.via_tiles[tile].slack[slot]
+    }
+
+    fn via_allowed(&mut self, x: i32, y: i32) -> bool {
+        let (tile, slot) = self.via_at(x, y);
+        if self.via_tiles[tile].open[slot] == UNKNOWN {
+            let here = V2::new(self.request.from.x + x * self.pitch, self.request.from.y + y * self.pitch);
+            self.via_tiles[tile].open[slot] = u8::from(!(self.request.no_via)(here));
         }
-        self.via_tiles[&key][(y.rem_euclid(TILE) * TILE + x.rem_euclid(TILE)) as usize]
+        self.via_tiles[tile].open[slot] == 1
     }
 
     fn refine(&mut self, probes: &[(FieldProbe, i32)], at: V2) -> (i32, V2) {
@@ -317,9 +336,9 @@ fn turn_cost(from: u8, to: u8) -> Option<u32> {
 }
 
 fn widest(field: &mut Field<'_>, goal: (i32, i32), is_target: &[bool], window: (i32, i32, i32, i32)) -> Option<Neck> {
-    for tile in &mut field.tiles {
-        tile.cost.fill(u32::MAX);
-        tile.from.fill(UNSEEN);
+    for cell in field.tiles.iter_mut().flat_map(|tile| tile.iter_mut()) {
+        cell.cost = u32::MAX;
+        cell.from = UNSEEN;
     }
     let request = field.request;
     let floor = CAP + request.width.max(request.diameter);
@@ -328,16 +347,17 @@ fn widest(field: &mut Field<'_>, goal: (i32, i32), is_target: &[bool], window: (
     for &layer in &request.source {
         let Some(layer) = request.layers.iter().position(|&known| known == layer) else { continue };
         let (tile, slot) = field.at(layer as u8, 0, 0);
-        let worst = badness(field.tiles[tile].slack[slot]);
-        field.tiles[tile].cost[slot] = worst;
-        field.tiles[tile].from[slot] = START;
+        let cell = &mut field.tiles[tile][slot];
+        let worst = badness(cell.slack);
+        cell.cost = worst;
+        cell.from = START;
         open.push(Reverse((worst, 0, layer as u8, 0, 0)));
     }
     let mut expanded = 0;
     let mut reached = None;
     while let Some(Reverse((worst, steps, layer, x, y))) = open.pop() {
         let (tile, slot) = field.at(layer, x, y);
-        if field.tiles[tile].cost[slot] != worst || field.tiles[tile].from[slot] == UNSEEN {
+        if field.tiles[tile][slot].cost != worst || field.tiles[tile][slot].from == UNSEEN {
             continue;
         }
         if (x, y) == goal && is_target[layer as usize] {
@@ -354,11 +374,11 @@ fn widest(field: &mut Field<'_>, goal: (i32, i32), is_target: &[bool], window: (
                 continue;
             }
             let (next_tile, next_slot) = field.at(layer, nx, ny);
-            let next = &mut field.tiles[next_tile];
-            let next_worst = worst.max(badness(next.slack[next_slot]));
-            if next_worst < next.cost[next_slot] {
-                next.cost[next_slot] = next_worst;
-                next.from[next_slot] = direction;
+            let next = &mut field.tiles[next_tile][next_slot];
+            let next_worst = worst.max(badness(next.slack));
+            if next_worst < next.cost {
+                next.cost = next_worst;
+                next.from = direction;
                 open.push(Reverse((next_worst, steps + 1, layer, nx, ny)));
             }
         }
@@ -371,11 +391,11 @@ fn widest(field: &mut Field<'_>, goal: (i32, i32), is_target: &[bool], window: (
                     continue;
                 }
                 let (next_tile, next_slot) = field.at(other, x, y);
-                let next = &mut field.tiles[next_tile];
-                let next_worst = worst.max(via).max(badness(next.slack[next_slot]));
-                if next_worst < next.cost[next_slot] {
-                    next.cost[next_slot] = next_worst;
-                    next.from[next_slot] = 8 + layer;
+                let next = &mut field.tiles[next_tile][next_slot];
+                let next_worst = worst.max(via).max(badness(next.slack));
+                if next_worst < next.cost {
+                    next.cost = next_worst;
+                    next.from = 8 + layer;
                     open.push(Reverse((next_worst, steps + 1, other, x, y)));
                 }
             }
@@ -389,9 +409,9 @@ fn widest(field: &mut Field<'_>, goal: (i32, i32), is_target: &[bool], window: (
     let proven = f64::from(slack) < -f64::from(pitch) * std::f64::consts::FRAC_1_SQRT_2;
     loop {
         let (tile, slot) = field.at(layer, x, y);
-        let from = field.tiles[tile].from[slot];
+        let Cell { slack: here, from, .. } = field.tiles[tile][slot];
         let on = request.layers[layer as usize];
-        if badness(field.tiles[tile].slack[slot]) == worst || from == START {
+        if badness(here) == worst || from == START {
             let blocker = witness(field, FieldProbe::Track { layer: on, width: request.width }, point(x, y));
             return Some(Neck { slack, at: point(x, y), layer: Some(on), proven, blocker });
         }
@@ -456,18 +476,20 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
     let estimate = |layer: u8, x: i32, y: i32| octile(goal.0 - x, goal.1 - y) + if is_target[layer as usize] { 0 } else { via_cost };
     let priority = |cost: u32, layer: u8, x: i32, y: i32| cost + octile(goal.0 - x, goal.1 - y) * greed / 4 + if is_target[layer as usize] { 0 } else { via_cost };
 
-    let mut field = Field { tool, request, pitch, tiles: Vec::new(), index: FxHashMap::default(), last: ((u8::MAX, 0, 0), 0), via_tiles: FxHashMap::default(), closed, work: Work::default() };
+    let window = Window { min_x, max_x, min_y, max_y };
+    let mut field = Field { tool, request, pitch, tiles: Vec::new(), track_grid: Grid::new(window, request.layers.len()), via_grid: Grid::new(window, 1), via_tiles: Vec::new(), closed, work: Work::default() };
     let mut open = Open::default();
     let entry = |cost: u32, layer: u8, x: i32, y: i32| Entry { priority: priority(cost, layer, x, y), estimate: estimate(layer, x, y), layer, x, y };
     let mut started = false;
     for &layer in &request.source {
         let Some(layer) = layer_index(layer) else { continue };
         let (tile, slot) = field.at(layer, 0, 0);
-        if field.tiles[tile].slack[slot] < floor {
+        let cell = &mut field.tiles[tile][slot];
+        if cell.slack < floor {
             continue;
         }
-        field.tiles[tile].cost[slot] = 0;
-        field.tiles[tile].from[slot] = START;
+        cell.cost = 0;
+        cell.from = START;
         open.push(Entry { priority: estimate(layer, 0, 0), ..entry(0, layer, 0, 0) });
         started = true;
     }
@@ -479,7 +501,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
     while let Some(Entry { priority: queued, layer, x, y, .. }) = open.pop() {
         let cost = queued.saturating_sub(priority(0, layer, x, y));
         let (tile, slot) = field.at(layer, x, y);
-        if field.tiles[tile].cost[slot] != cost {
+        if field.tiles[tile][slot].cost != cost {
             continue;
         }
         if (x, y) == goal && is_target[layer as usize] {
@@ -490,42 +512,43 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
         if field.work.expanded > budget {
             break;
         }
-        let arrived = field.tiles[tile].from[slot];
+        let arrived = field.tiles[tile][slot].from;
+        let (lx, ly) = (x.rem_euclid(TILE), y.rem_euclid(TILE));
         for direction in 0..8u8 {
             let Some(turn) = turn_cost(arrived, direction) else { continue };
-            let (nx, ny) = (x + DX[direction as usize], y + DY[direction as usize]);
+            let (dx, dy) = (DX[direction as usize], DY[direction as usize]);
+            let (nx, ny) = (x + dx, y + dy);
             if nx < min_x || nx > max_x || ny < min_y || ny > max_y {
                 continue;
             }
-            let (next_tile, next_slot) = field.at(layer, nx, ny);
-            let next = &mut field.tiles[next_tile];
-            if next.slack[next_slot] < floor {
+            let (next_tile, next_slot) = if (0..TILE).contains(&(lx + dx)) && (0..TILE).contains(&(ly + dy)) { (tile, (slot as i32 + dy * TILE + dx) as usize) } else { field.at(layer, nx, ny) };
+            let next = &mut field.tiles[next_tile][next_slot];
+            if next.slack < floor {
                 continue;
             }
-            let next_cost = cost + if direction % 2 == 0 { STEP } else { DIAGONAL } + turn + tight(next.slack[next_slot]);
-            if next_cost < next.cost[next_slot] {
-                next.cost[next_slot] = next_cost;
-                next.from[next_slot] = direction;
+            let next_cost = cost + if direction % 2 == 0 { STEP } else { DIAGONAL } + turn + tight(next.slack);
+            if next_cost < next.cost {
+                next.cost = next_cost;
+                next.from = direction;
                 open.push(entry(next_cost, layer, nx, ny));
             }
         }
         let far_from_ends = x.abs().max(y.abs()) >= near && (x - goal.0).abs().max((y - goal.1).abs()) >= near;
-        let here = V2::new(request.from.x + x * pitch, request.from.y + y * pitch);
         let via_slack = if request.vias && arrived < 8 && far_from_ends { field.via_slack(x, y) } else { floor - 1 };
-        if via_slack >= floor && !(request.no_via)(here) {
+        if via_slack >= floor && field.via_allowed(x, y) {
             for other in 0..request.layers.len() as u8 {
                 if other == layer {
                     continue;
                 }
                 let (next_tile, next_slot) = field.at(other, x, y);
-                let next = &mut field.tiles[next_tile];
-                if next.slack[next_slot] < floor {
+                let next = &mut field.tiles[next_tile][next_slot];
+                if next.slack < floor {
                     continue;
                 }
-                let next_cost = cost + via_cost + tight(via_slack) + tight(next.slack[next_slot]);
-                if next_cost < next.cost[next_slot] {
-                    next.cost[next_slot] = next_cost;
-                    next.from[next_slot] = 8 + layer;
+                let next_cost = cost + via_cost + tight(via_slack) + tight(next.slack);
+                if next_cost < next.cost {
+                    next.cost = next_cost;
+                    next.from = 8 + layer;
                     open.push(entry(next_cost, other, x, y));
                 }
             }
@@ -550,7 +573,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
     let mut path: Vec<Step> = Vec::new();
     loop {
         let (tile, slot) = field.at(layer, x, y);
-        let (from, slack) = (field.tiles[tile].from[slot], field.tiles[tile].slack[slot]);
+        let Cell { from, slack, .. } = field.tiles[tile][slot];
         path.push(Step { layer, x, y, from, slack });
         if from == START {
             break;

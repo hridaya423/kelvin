@@ -66,21 +66,31 @@ impl Replay {
 }
 
 #[test]
-fn a_part_is_placed_routed_and_checked_in_three_calls() {
+fn a_part_is_placed_routed_filled_and_its_silk_text_moved() {
     let Some(mut replay) = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "t01") else { return };
     let script = r#"
 kelvin.apply({command: "board.place_footprint", args: {footprint: "Capacitor_SMD:C_0805_2012Metric", at: [mm(116.52), mm(108.8)], reference: "C50", value: "100nF", nets: {"1": "VCC", "2": "GND"}, side: "back", orientation: 180}});
 kelvin.apply({command: "board.route", args: {from: "C50.1", to: "U2.14", net: "VCC"}});
+kelvin.apply({command: "board.route", args: {from: "C50.2", to: "U2.13", net: "GND"}});
+kelvin.apply({command: "zone.fill", args: {}});
 return kelvin.drc.local({parts: ["C50"]});
 "#;
     let answer = replay.call("execute", json!({ "code": script }));
     println!("{answer}");
-    replay.call("save", json!({}));
-    replay.report("t01");
     if cut_by_the_clock(&answer) {
         return;
     }
-    assert!(answer.contains("errors"), "{answer}");
+    assert!(answer.contains("C50 reference") && answer.contains("not_checked: \"unconnected items"), "{answer}");
+    let handle = answer.split("\"#").nth(1).and_then(|rest| rest.split('"').next()).expect("the violation names its item by a handle");
+    let fix = format!(r##"kelvin.apply({{command: "item.set", args: {{id: "#{handle}", property: "Position Y", value: mm(107.1)}}}}); return kelvin.drc.local({{parts: ["C50"]}});"##);
+    let fixed = replay.call("execute", json!({ "code": fix }));
+    println!("{fixed}");
+    replay.call("save", json!({}));
+    replay.report("t01");
+    if cut_by_the_clock(&fixed) {
+        return;
+    }
+    assert!(fixed.contains("errors: 0"), "{fixed}");
 }
 
 #[test]

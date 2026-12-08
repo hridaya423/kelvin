@@ -487,7 +487,7 @@ impl State {
                     return false;
                 }
                 self.autosave.ticks += 1;
-                let baseline = self.autosave.unmarked.take_if(|_| !snapshot.files.is_empty());
+                let baseline = self.autosave.unmarked.take();
                 let files_at_open = self.autosave.files_at_open.clone();
                 let config = self.autosave.config();
                 self.autosave.writing = Some(self.autosave.history().queue(move || write(snapshot, &config, baseline, &files_at_open)));

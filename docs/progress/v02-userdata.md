@@ -20,12 +20,26 @@ All items were reproduced on `275d0c626` first (temporary test module, 12 of 12 
 | 7c LTspice device libraries | `wxFFile` open failure logs (read from wx, not measured) | `can't open file` in the import reports | `import::ltspice::tests::a_device_library_that_cannot_be_copied_...` |
 | 7d `.gitignore` | `wxFFile` append, logs on open failure (read, not measured) | appends as KiCad does (the old code rewrote the whole file), message in `vcs.init` `errors` | `vcs::tests::a_gitignore_that_cannot_be_written_...` |
 
+## Batch 2 (app scout)
+
+Source: `~/kelvin-build/gardening/app.md`, "Errors that need a decision". Items 2 to 4 were reproduced on `2d6fb0712` first (a failing test each); item 1 was read from the code. Each test was then seen to fail with its fix broken.
+
+| Item | KiCad 10.0.8 | Fix | Test |
+| --- | --- | --- | --- |
+| 1 project backup | silent (string reporter never shown, `NULL_REPORTER`) | toast "Project backup failed"; a file left out of the zip is listed in `unread` | `project::manager_tests::a_backup_that_leaves_a_file_out_names_it`, `project_manager::a_project_backup_that_fails_...` (deviation) |
+| 2 unreadable settings | saves defaults and removes the file (`JSON_SETTINGS::LoadFromFile`, read) | copy kept as `.unreadable` before a write; toast at start | `settings::tests::a_settings_file_that_does_not_parse_...` (deviation) |
+| 3 "Saved" after a failed copy save | no counterpart | "Not saved" with the cause | `symbol_editor::tests::a_symbol_save_to_the_schematic_that_fails_...` |
+| 4 Preferences reset | `ClearDoNotShowAgainDialogs` (`panel_maintenance.cpp`) | ported | `confirm::tests::the_reset_buttons_of_preferences_...` |
+
 ## Seen, not changed
 
 - A manual save whose history commit fails shows no message in the app (stderr only; the files are saved, no snapshot or tag is made). `commit_save` also returns false for a folder without a project file, so its result cannot drive a message as it is.
 - KiCad's `LIBRARY_TABLE::Save` keeps a `.bak` of the old table; `finish_libraries` does not.
 - KiCad loads a board or a library symbol whose `embedded_files` do not read, with a warning; Kelvin refuses the whole load. Nothing is lost.
 - A backup copy cut short by a full disk would be copied back by the rollback (same in KiCad). Not reproduced.
+- A backup that fails while the app quits reaches stderr only: no window is left for a message.
+- "Settings not read" does not appear in a headless run, so no snapshot of it was judged.
+- Reset dialog state: KiCad's `doClearDialogState` also clears the remembered dialog control values; Kelvin's reset keeps `palette.dialogs` until the app restarts.
 
 ## Gates
 

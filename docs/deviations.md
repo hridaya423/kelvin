@@ -777,3 +777,27 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Test: `project::start_wizard_tests::a_library_table_that_the_wizard_cannot_write_is_named`.
 - Outputs: the tables are written as before.
 - Decided: 2026-12-08, the orchestrator (pre-approved class).
+
+### A project backup that fails or leaves a file out is reported
+
+- Lane: userdata
+- Reason class: loses or corrupts work
+- KiCad source: `pcbnew/files.cpp` and `eeschema/files-io.cpp`, the calls of `TriggerBackupIfNeeded` with a `WX_STRING_REPORTER` that nothing shows; `kicad/kicad_manager_frame.cpp`, the call with `NULL_REPORTER`.
+- KiCad does: no message. The user believes that backups are made.
+- Kelvin does: the project manager shows "Project backup failed" with the cause (`back_up`, `crates/app/src/project_manager/mod.rs`) and writes it to stderr. A backup that left a file out is still written, `BackupOutcome::Written` lists the file in `unread`, and `project.backup` returns that list.
+- Why: the user finds out only when the backup is needed.
+- Test: `project::manager_tests::a_backup_that_leaves_a_file_out_names_it`; `project_manager::a_project_backup_that_fails_in_the_background_reaches_the_user` (app).
+- Outputs: the archive has the same entries and bytes. A backup that succeeds shows nothing and returns what it returned before.
+- Decided: 2026-12-08, the orchestrator (pre-approved class).
+
+### A settings file that does not parse is kept before it is written over
+
+- Lane: userdata
+- Reason class: loses or corrupts work
+- KiCad source: `common/settings/json_settings.cpp`, `JSON_SETTINGS::LoadFromFile`, `catch( nlohmann::json::parse_error& )`, which calls `migrateFromLegacy` on the `.json` file; then, with `m_deleteLegacyAfterMigration`, `SaveToFile` and `wxRemoveFile( path )`.
+- KiCad does: it takes the broken file for a legacy file, saves the defaults and removes the path, with trace messages only. Read in the source, not measured.
+- Kelvin does: before it writes over a settings file that does not parse, `try_save_to_file` (`crates/engine/src/settings/json_settings.rs`) copies it to `<name>.unreadable` (then `-1`, `-2`); when the copy fails, nothing is written. The app names such files at start ("Settings not read").
+- Why: one wrong character loses every setting, color theme or hotkey list in that file.
+- Test: `settings::tests::a_settings_file_that_does_not_parse_is_kept_aside_before_it_is_written_over`.
+- Outputs: a settings file that parses is written as before, and no copy is made.
+- Decided: 2026-12-08, the orchestrator (pre-approved class).

@@ -464,3 +464,31 @@ fn resetting_the_do_not_show_again_dialogs_clears_only_those_values() {
     assert_eq!(common.system_clear_3d_cache_interval, 7);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_settings_file_that_does_not_parse_is_kept_aside_before_it_is_written_over() {
+    let dir = scratch_dir("unreadable");
+    let file = dir.join("kicad_common.json");
+    let broken = "{ \"system\": { \"text_editor\": \"mine\" }, ";
+    fs::write(&file, broken).unwrap();
+    let mut settings = new_common_settings();
+    assert!(settings.load_from_file(Some(&dir)).is_err());
+    assert_eq!(crate::settings::maintenance::unreadable_settings(&dir), [file.clone()]);
+    settings.values.system_text_editor = "changed in this run".to_owned();
+    assert!(settings.save_to_file(Some(&dir), false));
+    let copies = || {
+        let mut found: Vec<String> = fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).filter(|name| name != "kicad_common.json").collect();
+        found.sort();
+        found
+    };
+    assert_eq!(copies(), ["kicad_common.json.unreadable"]);
+    assert_eq!(fs::read_to_string(dir.join("kicad_common.json.unreadable")).unwrap(), broken);
+    json::parse(&fs::read_to_string(&file).unwrap()).expect("the new file parses");
+
+    assert!(settings.save_to_file(Some(&dir), true));
+    assert_eq!(copies(), ["kicad_common.json.unreadable"], "a file that parses is not copied");
+    fs::write(&file, "also broken").unwrap();
+    assert!(settings.save_to_file(Some(&dir), true));
+    assert_eq!(copies(), ["kicad_common.json.unreadable", "kicad_common.json.unreadable-1"]);
+    assert_eq!(fs::read_to_string(dir.join("kicad_common.json.unreadable")).unwrap(), broken, "the first copy stays");
+}

@@ -347,3 +347,25 @@ fn the_apply_layout_summary_opens_a_message_box_for_a_failure_a_skipped_item_or_
         Some(("Apply Design Block Layout".to_string(), "No groups with a linked design block are selected.".to_string()))
     );
 }
+
+#[test]
+fn the_reset_buttons_of_preferences_forget_the_answers_that_this_run_remembers() {
+    use crate::preferences::pages::Maintenance;
+    for action in [Maintenance::ClearDontShowAgain, Maintenance::ClearDialogState, Maintenance::ResetAll] {
+        let mut s = State::blank();
+        let ask = |s: &mut State| show(s, Dialog::new("Warning", "Careful.", |_, _| {}).do_not_show_checkbox("reset_check", 1));
+        ask(&mut s);
+        s.confirm.open.as_mut().unwrap().check.as_mut().unwrap().checked = true;
+        answer(&mut s, Reply::Ok);
+        ask(&mut s);
+        assert!(!s.confirm.is_open(), "the answer is remembered");
+        s.open_preferences();
+        match action {
+            Maintenance::ResetAll => s.preferences_reset_all(),
+            action => s.preferences_maintain(action),
+        }
+        ask(&mut s);
+        assert!(s.confirm.is_open(), "{action:?}");
+    }
+}
+

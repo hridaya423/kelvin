@@ -5,7 +5,6 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use kelvin_engine::core::{Autorouted, Call};
 use kelvin_engine::core::job::Job;
 use kelvin_engine::geom::V2;
-use kelvin_engine::kiid::Kiid;
 use serde_json::{Value, json};
 
 use super::super::Active;
@@ -152,6 +151,7 @@ pub fn hand_over(s: &mut State, queue: VecDeque<V2>) {
 
 #[cfg(test)]
 mod tests {
+    use kelvin_engine::kiid::Kiid;
     use kelvin_engine::pcb::track::BoardTrack;
 
     use super::*;

@@ -40,14 +40,16 @@ pub const PCB_POINT_T: i32 = 27;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Drawing {
     Shape(Shape),
-    Text(Text),
+    Text(Box<Text>),
     Dimension(Box<Dimension>),
     Target(Target),
     TextBox(Box<TextBox>),
     ReferenceImage(ReferenceImage),
-    Table(Table),
+    Table(Box<Table>),
     Barcode(Barcode),
 }
+
+const _: () = assert!(std::mem::size_of::<Drawing>() <= 112);
 
 impl Drawing {
     pub fn kicad_type(&self) -> i32 {

@@ -518,7 +518,7 @@ impl PcbIoPads<'_> {
             text.layer = text_layer;
             text.base.mirrored = pads_text.mirrored;
 
-            self.board.drawings.push(Drawing::Text(text));
+            self.board.drawings.push(Drawing::Text(Box::new(text)));
         }
     }
 

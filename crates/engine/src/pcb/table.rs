@@ -360,7 +360,7 @@ mod tests {
             .drawings
             .into_inner()
             .into_iter()
-            .find_map(|drawing| if let Drawing::Table(table) = drawing { Some(table) } else { None })
+            .find_map(|drawing| if let Drawing::Table(table) = drawing { Some(*table) } else { None })
             .unwrap()
     }
 

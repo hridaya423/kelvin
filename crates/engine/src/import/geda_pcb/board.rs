@@ -407,7 +407,7 @@ fn layer_text(board: &mut Board, parameters: &[String], conv_unit: f64, layer: P
     let size = ki_round(TEXT_DEFAULT_SIZE * scale as f64 / 100.0);
     text.base.set_text_size(V2::new(size, size));
     text.base.text = parameters[6].clone();
-    board.drawings.push(Drawing::Text(text));
+    board.drawings.push(Drawing::Text(Box::new(text)));
     Ok(())
 }
 

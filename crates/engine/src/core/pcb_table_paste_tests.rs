@@ -7,7 +7,7 @@ use crate::pcb::table::Table;
 use super::pcb_tests::{board, call, footprint};
 
 fn tables(engine: &super::Engine) -> Vec<Table> {
-    engine.design().pcb().drawings.iter().filter_map(|drawing| if let Drawing::Table(table) = drawing { Some(table.clone()) } else { None }).collect()
+    engine.design().pcb().drawings.iter().filter_map(|drawing| if let Drawing::Table(table) = drawing { Some(crate::pcb::table::Table::clone(table)) } else { None }).collect()
 }
 
 fn lettered(engine: &mut super::Engine, prefix: &str, start: [i64; 2]) -> Table {

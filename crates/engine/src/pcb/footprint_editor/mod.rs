@@ -249,7 +249,7 @@ pub fn create_new_footprint(name: &str, attributes: i32, settings: &EditorDesign
         y += height / 2;
         text.base.pos = V2::new(0, y);
         y += height;
-        footprint.drawings.push(Drawing::Text(text));
+        footprint.drawings.push(Drawing::Text(Box::new(text)));
     }
     if footprint.reference().is_empty() {
         footprint.fields[reference].text.base.text = name.to_string();

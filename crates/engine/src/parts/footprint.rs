@@ -324,7 +324,7 @@ fn place_texts(footprint: &mut Footprint, name: &str) {
     if down > across {
         text.base.set_text_angle(EdaAngle(90.0));
     }
-    footprint.drawings.push(Drawing::Text(text));
+    footprint.drawings.push(Drawing::Text(Box::new(text)));
 }
 
 fn silk_obstacles(footprint: &Footprint, mask: PcbLayerId) -> Vec<Box2I> {

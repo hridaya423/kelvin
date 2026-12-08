@@ -149,7 +149,7 @@ fn selected_table(commit: &Commit, args: &Args) -> Result<(Table, Vec<usize>), C
         };
         cells.push(at);
     }
-    Ok((table.clone(), cells))
+    Ok((Table::clone(table), cells))
 }
 
 fn change(commit: &mut Commit, args: &Args, edit: impl FnOnce(&mut Table, &[usize]) -> Result<(), CommandError>) -> Result<(), CommandError> {
@@ -160,7 +160,7 @@ fn change(commit: &mut Commit, args: &Args, edit: impl FnOnce(&mut Table, &[usiz
 }
 
 pub(super) fn replace_table(commit: &mut Commit, table: Table) -> Result<(), CommandError> {
-    commit.modify(DocId::Board, table.uuid, |item| *item = Item::Board(BoardItem::Drawing(Drawing::Table(table))))
+    commit.modify(DocId::Board, table.uuid, |item| *item = Item::Board(BoardItem::Drawing(Drawing::Table(Box::new(table)))))
 }
 
 pub(super) fn columns(table: &Table) -> usize {

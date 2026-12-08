@@ -399,7 +399,7 @@ impl Parser<'_> {
             }
             "gr_text" => {
                 let text = self.parse_board_text()?;
-                self.board_mut().drawings.push(Drawing::Text(text));
+                self.board_mut().drawings.push(Drawing::Text(Box::new(text)));
             }
             "dimension" => {
                 let dimension = self.parse_dimension(None)?;
@@ -419,7 +419,7 @@ impl Parser<'_> {
             }
             "table" => {
                 let table = self.parse_table(None)?;
-                self.board_mut().drawings.push(Drawing::Table(table));
+                self.board_mut().drawings.push(Drawing::Table(Box::new(table)));
             }
             "barcode" => {
                 let barcode = self.parse_barcode()?;

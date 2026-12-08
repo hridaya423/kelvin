@@ -648,3 +648,30 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Test: `core::incomplete_sheet_tests` (all), `ax::tests::an_agent_save_names_the_half_loaded_sheet_and_leaves_its_file`, `autosave::tests::a_half_loaded_sheet_gets_no_recovery_copy_and_the_app_save_leaves_its_file_and_says_so`.
 - Outputs: every file that Kelvin writes equals KiCad's. Only the one sheet is not written.
 - Decided: 2026-12-08, the orchestrator.
+
+## Lane rv-fix
+
+### A hatched zone without a positive grid pitch is not filled
+
+- Lane: rv-fix
+- Reason class: crashes
+- KiCad source: `pcbnew/zone_filler.cpp`, `ZONE_FILLER::addHatchFillTypeOnZone`, lines 3892 to 3897 and 3992 to 3996.
+- KiCad does: `gridsize = thickness + aZone->GetHatchGap()` is used as a divisor (`bbox.GetX() % gridsize`) and as a loop step (`xx += gridsize`) without a check. A pitch of zero divides by zero; a negative pitch steps away from the end of the loop. KiCad's dialog does not make such a zone; a file can hold one.
+- Kelvin does: it leaves the zone out of the fill, keeps its previous fill, fills the other zones, and names the zone in the reply of `zone.fill`, `zone.fill_selected` and `zone.fill_dirty`, in the report of the plot, export and DRC jobs, and in the app after Fill All Zones (`has_no_hatch_pitch`, `refused_zone_warning` in `crates/engine/src/pcb/zone_fill/hatch.rs`).
+- Why: the fill takes the program and the unsaved work with it.
+- Test: `a_hatched_zone_without_a_positive_pitch_keeps_its_fill_and_the_other_zones_are_filled` (`crates/engine/src/pcb/drc/tests_zone_filler.rs`).
+- Outputs: no change for any file KiCad can process.
+- Decided: 2026-12-08, the orchestrator (release review rv-astra, B5).
+
+## Lane rv-fix3
+
+### A relative library URI starts at the project folder, in the commands too
+
+- Lane: rv-fix3
+- Reason class: cannot exist outside KiCad
+- KiCad source: `common/libraries/library_manager.cpp`, `LIBRARY_MANAGER::ExpandURI` (line 991) and `loadNestedTables`; `common/settings/settings_manager.cpp`, `SETTINGS_MANAGER::LoadProject` (`wxSetWorkingDirectory` when `wxTheApp->IsGUI()`).
+- KiCad does: a relative URI of a row, in the global, project or a nested table, is made absolute against the working directory of the process. A `Table` row too: `ExpandURI` returns an absolute path, so the later `MakeAbsolute` against the parent table's folder changes nothing. In the GUI the working directory is the folder of the open project. `kicad-cli` leaves it where the caller stood, and with no project open it is the folder the program was started from (on Windows the user settings folder after a project closes).
+- Kelvin does: `LibraryTableRow::resolved_uri` (`crates/engine/src/project/library_table.rs`) starts at the project folder (`KIPRJMOD`) in the app and in the commands, as KiCad's GUI does. With no project open it starts at the folder of the table. Kelvin does not change its working directory.
+- Why: the two other answers depend on where a program was started, not on any file of the user. One engine serves many projects in one process, so it has no one working directory.
+- Test: `library::tables::tests::a_relative_uri_of_a_global_or_nested_table_starts_at_the_project_folder`.
+- Outputs: equal to KiCad's GUI for every project. They differ from `kicad-cli` only when a table holds a relative URI and `kicad-cli` is started outside the project folder, where it does not find the library.

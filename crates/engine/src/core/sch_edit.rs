@@ -45,6 +45,7 @@ pub(super) const ITEM_ROTATE: CommandDef = CommandDef {
         ArgDef::new("ids", ArgKind::Ids, "The items or sheet pins to rotate, all on one sheet.").required(),
         ArgDef::new("clockwise", ArgKind::Bool, "Turn clockwise; false turns counterclockwise.").default("false"),
         ArgDef::new("autoplace_fields", ArgKind::Bool, "Place the fields of the turned symbols again: the editing option Automatically place symbol fields.").default("true"),
+        ArgDef::new("center", ArgKind::Point, "The reference point of a move in progress, [x, y] in nanometres: symbols, junctions, shapes and several items turn about it, as KiCad's rotate does during a move."),
     ],
     kicad_actions: &["eeschema.InteractiveEdit.rotateCCW", "eeschema.InteractiveEdit.rotateCW"],
     run: item_rotate,
@@ -637,13 +638,14 @@ fn item_rotate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     let (doc, targets) = selection(commit, &promote_table_cells(commit, &ids))?;
+    let reference = args.opt_point("center").map(|point| sch_create::point_iu("center", point)).transpose()?;
     let mut work = Work::new(commit.design(), doc);
     let mut no_connects = Vec::new();
     let symbols = selected_symbols(&work, &targets);
     if let [target] = targets[..] {
-        rotate_single(&mut work, target, clockwise, &mut no_connects)?;
+        rotate_single(&mut work, target, clockwise, reference, &mut no_connects)?;
     } else {
-        let centre = nearest_half_grid(selection_center(&work, &targets));
+        let centre = reference.unwrap_or_else(|| nearest_half_grid(selection_center(&work, &targets)));
         for &target in &targets {
             match target {
                 Target::SheetPin { sheet, pin } => {
@@ -690,7 +692,7 @@ fn rotate_sheet_pin(work: &mut Work, sheet_id: Kiid, pin_id: Kiid, ccw: bool, wh
     work.put(SchItem::Sheet(sheet));
 }
 
-fn rotate_single(work: &mut Work, target: Target, clockwise: bool, no_connects: &mut Vec<(Kiid, Kiid, Kiid)>) -> Result<(), CommandError> {
+fn rotate_single(work: &mut Work, target: Target, clockwise: bool, reference: Option<V2>, no_connects: &mut Vec<(Kiid, Kiid, Kiid)>) -> Result<(), CommandError> {
     let ccw = !clockwise;
     let id = match target {
         Target::SheetPin { sheet, pin } => {
@@ -701,10 +703,10 @@ fn rotate_single(work: &mut Work, target: Target, clockwise: bool, no_connects: 
         Target::Item(id) => id,
     };
     let Some(item) = work.get(id) else { return Err(CommandError::UnknownItem(id)) };
-    let rot_point = if wires::is_connectable(&item) {
-        sch_item::position(&item).unwrap_or(V2::ZERO)
-    } else {
-        nearest_half_grid(work.bbox(&item).center())
+    let rot_point = match reference {
+        Some(reference) => reference,
+        None if wires::is_connectable(&item) => sch_item::position(&item).unwrap_or(V2::ZERO),
+        None => nearest_half_grid(work.bbox(&item).center()),
     };
     match item {
         SchItem::Text(mut text) => {

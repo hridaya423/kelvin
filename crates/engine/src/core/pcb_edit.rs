@@ -20,7 +20,7 @@ use super::CommandError;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
+use super::design::{DocId, Item, Slot};
 use super::pcb_align::{Children, hierarchy, refuse_locked, top_items};
 use super::pcb_footprint_children as children;
 use super::pcb_item::{self, BoardItem, BoardRef};
@@ -98,11 +98,15 @@ pub(super) const ITEM_DUPLICATE: CommandDef = CommandDef {
     run: item_duplicate,
 };
 
-pub(super) fn board_item(commit: &Commit, id: Kiid) -> Result<BoardItem, CommandError> {
+fn board_slot(commit: &Commit, id: Kiid) -> Result<Slot, CommandError> {
     if commit.find(id)? != DocId::Board {
         return Err(CommandError::Refused(format!("{id} is not a board item")));
     }
-    let slot = commit.design().locate(DocId::Board, id).ok_or(CommandError::UnknownItem(id))?;
+    commit.design().locate(DocId::Board, id).ok_or(CommandError::UnknownItem(id))
+}
+
+pub(super) fn board_item(commit: &Commit, id: Kiid) -> Result<BoardItem, CommandError> {
+    let slot = board_slot(commit, id)?;
     match commit.design().get(DocId::Board, slot) {
         Item::Board(item) => Ok(item),
         Item::Sch(_) => unreachable!("a board slot holds a board item"),
@@ -110,11 +114,7 @@ pub(super) fn board_item(commit: &Commit, id: Kiid) -> Result<BoardItem, Command
 }
 
 fn board_view<'c>(commit: &'c Commit<'_>, id: Kiid) -> Result<BoardRef<'c>, CommandError> {
-    if commit.find(id)? != DocId::Board {
-        return Err(CommandError::Refused(format!("{id} is not a board item")));
-    }
-    let slot = commit.design().locate(DocId::Board, id).ok_or(CommandError::UnknownItem(id))?;
-    Ok(commit.design().board_ref(slot))
+    Ok(commit.design().board_ref(board_slot(commit, id)?))
 }
 
 pub(super) fn modify_board(commit: &mut Commit, id: Kiid, change: impl FnOnce(&mut BoardItem)) -> Result<(), CommandError> {

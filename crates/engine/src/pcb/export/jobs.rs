@@ -15,7 +15,7 @@ use crate::pcb::board::Board;
 use crate::pcb::connectivity::{build_connectivity, ConnectivityData};
 use crate::pcb::drc::job::refill_warning;
 use crate::pcb::design_settings::BoardDesignSettings;
-use crate::pcb::zone_fill::{fill_board_zones, MAX_REFILL_ITERATIONS};
+use crate::pcb::zone_fill::{fill_board_zones, refused_zone_warning, MAX_REFILL_ITERATIONS};
 use crate::project::project_file::ProjectFile;
 use crate::plot::PlotFormat;
 
@@ -58,8 +58,12 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
 }
 
 pub(crate) fn fill_all_zones(board: &mut Board, path: &Path, reporter: &mut Reporter) -> ConnectivityData {
-    if !fill_board_zones(board, path).refill_converged {
+    let report = fill_board_zones(board, path);
+    if !report.refill_converged {
         reporter.report(refill_warning(MAX_REFILL_ITERATIONS), Severity::Warning);
+    }
+    for zone in report.refused {
+        reporter.report(refused_zone_warning(zone), Severity::Warning);
     }
     build_connectivity(board)
 }
@@ -250,14 +254,15 @@ fn ipc2581_bom_rev(job: &ExportPcbIpc2581, board_file: &BoardFile) -> String {
 
 fn write_chunks(path: &Path, produce: impl FnOnce(&mut dyn FnMut(Vec<u8>))) -> std::io::Result<()> {
     use std::io::Write;
-    let mut file = fs::File::create(path)?;
-    let mut result = Ok(());
-    produce(&mut |chunk| {
-        if result.is_ok() {
-            result = file.write_all(&chunk);
-        }
-    });
-    result
+    crate::atomic_file::write_with(path, |file| {
+        let mut result = Ok(());
+        produce(&mut |chunk| {
+            if result.is_ok() {
+                result = file.write_all(&chunk);
+            }
+        });
+        result
+    })
 }
 
 fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
@@ -288,25 +293,14 @@ fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
     let written = if job.compress {
         let entry = out_path.with_extension("xml");
         let entry_name = entry.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        match archive::zip_stream(&entry_name, &now, |sink| xml.save_chunks(sink)) {
-            Ok(bytes) => fs::write(&out_path, bytes).is_ok(),
-            Err(error) => {
-                reporter.report(format!("{error}\n"), Severity::Error);
-                false
-            }
-        }
+        archive::zip_stream(&entry_name, &now, |sink| xml.save_chunks(sink))
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| crate::atomic_file::write(&out_path, &bytes).map_err(|error| error.to_string()))
     } else {
-        write_chunks(&out_path, |sink| xml.save_chunks(sink)).is_ok()
+        write_chunks(&out_path, |sink| xml.save_chunks(sink)).map_err(|error| error.to_string())
     };
-    if !written {
-        reporter.report(
-            format!(
-                "Error generating IPC-2581 file '{}'.\nFailed to rename temporary file '{}.",
-                out_path.to_string_lossy(),
-                out_path.to_string_lossy()
-            ),
-            Severity::Error,
-        );
+    if let Err(error) = written {
+        reporter.report(format!("Error generating IPC-2581 file '{}'.\n{error}", job.filename), Severity::Error);
         return ERR_UNKNOWN;
     }
     OK
@@ -487,3 +481,7 @@ fn job_export_pos(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
     }
     OK
 }
+
+#[cfg(test)]
+#[path = "jobs_tests.rs"]
+mod tests;

@@ -85,6 +85,7 @@ pub fn spawn(interpreter: &Path, args: &[String], environment: &[(String, String
     if !environment.is_empty() {
         command.env_clear().envs(environment.iter().cloned());
     }
+    kelvin_engine::offline::tell_child(&mut command);
     if let Some(directory) = directory {
         command.current_dir(directory);
     }

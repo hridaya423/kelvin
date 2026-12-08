@@ -71,7 +71,7 @@ fn release_of(reply: &[u8]) -> Result<Release, String> {
 
 pub fn latest_release() -> Result<Release, String> {
     if crate::offline::network_is_forbidden() {
-        return Err("network access is off".to_owned());
+        return Err(crate::offline::REFUSAL.to_owned());
     }
     let accept = [("Accept".to_owned(), "application/vnd.github+json".to_owned())];
     match crate::http_lib::transport::get_bytes(LATEST, &accept)? {

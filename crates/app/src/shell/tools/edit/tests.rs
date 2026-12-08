@@ -179,3 +179,32 @@ fn allow_free_pads_lets_the_orientation_of_a_pad_in_the_properties_turn_the_pad_
     assert_eq!((after.pos, after.orient.0), (before.pos, before.orient.0), "the footprint stays");
     assert_eq!((after.pads[0].pos, after.pads[1].padstack.orientation.degrees()), (before.pads[0].pos, before.pads[1].padstack.orientation.degrees()), "the pad keeps its place and the other pads keep their angles");
 }
+
+#[test]
+fn a_board_check_that_ends_under_a_sheet_drag_leaves_the_drag_or_the_sheet() {
+    let path = std::path::Path::new(pic_path());
+    let mut s = State::blank();
+    s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    s.ui.move_keeps_wires = true;
+    let wire = items(&s)
+        .into_iter()
+        .find_map(|item| match item {
+            SchItem::Line(line) if line.layer == LineLayer::Wire => Some(line),
+            _ => None,
+        })
+        .expect("the root sheet has a wire");
+    s.set_selection([wire.uuid].into_iter().collect());
+    s.ui.pointer = Some(screen(&s, wire.start));
+    s.run(Action::Move);
+    let away = screen(&s, V2::new(wire.start.x + 100_000, wire.start.y + 100_000));
+    moved(&mut s, away, Mods::default());
+    let drawn = |s: &State| s.canvases[SHEET].scene.digest_drawn();
+    let preview = drawn(&s);
+    s.delete_board_markers();
+    let after = drawn(&s);
+    s.rebuild_sheet();
+    let sheet = drawn(&s);
+    assert_ne!(preview, sheet, "the drag draws something else than the sheet");
+    assert!(after == preview || after == sheet, "the sheet's highlight showed the items that the drag had hidden");
+}

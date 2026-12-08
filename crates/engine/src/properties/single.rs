@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
@@ -11,17 +12,17 @@ use super::item::{Cx, GeneratorView, NetStyle};
 use super::symbol_view::{Owner, SymbolView};
 use super::walk::{generator_view, locked_by_group, member_tracks};
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Surroundings {
-    nets: Vec<String>,
-    legacy: Option<LegacySettings>,
+    nets: Arc<Vec<String>>,
+    legacy: Option<Arc<LegacySettings>>,
     net_classes: Vec<String>,
     has_board: bool,
     legacy_teardrops: bool,
     copper_layer_count: i32,
     enabled_layers: Lset,
     in_locked_group: bool,
-    locked: HashSet<Kiid>,
+    locked: Arc<HashSet<Kiid>>,
     generator: GeneratorView,
     parent: String,
     sheet_path: Option<KiidPath>,
@@ -37,29 +38,35 @@ pub struct Surroundings {
 
 impl Surroundings {
     pub fn of_board(board: &Board, net_classes: Vec<String>, id: Kiid) -> Surroundings {
-        let mut locked = locked_by_group(&board.groups, &[]);
-        for footprint in board.footprints.iter().filter(|footprint| !footprint.groups.is_empty()) {
-            locked.extend(locked_by_group(&footprint.groups, &board.groups));
-        }
+        Surroundings::of_whole_board(board, net_classes).for_item(board, id)
+    }
+
+    pub fn for_item(&self, board: &Board, id: Kiid) -> Surroundings {
         let generator = board
             .generators
             .iter()
             .find(|generator| generator.uuid == id)
             .map(|generator| generator_view(generator, &member_tracks(board)))
             .unwrap_or_default();
+        Surroundings { in_locked_group: self.locked.contains(&id), generator, ..self.clone() }
+    }
+
+    pub fn of_whole_board(board: &Board, net_classes: Vec<String>) -> Surroundings {
+        let mut locked = locked_by_group(&board.groups, &[]);
+        for footprint in board.footprints.iter().filter(|footprint| !footprint.groups.is_empty()) {
+            locked.extend(locked_by_group(&footprint.groups, &board.groups));
+        }
         Surroundings {
-            nets: board.nets.clone(),
-            legacy: Some((*board.legacy).clone()),
+            nets: Arc::new(board.nets.clone()),
+            legacy: Some(Arc::new((*board.legacy).clone())),
             net_classes,
             has_board: true,
             legacy_teardrops: board.legacy_teardrops,
             copper_layer_count: board.copper_layer_count,
             enabled_layers: board.enabled_layers,
-            in_locked_group: locked.contains(&id),
             pad_edit_mode: board.footprints.iter().flat_map(|footprint| &footprint.pads).any(|pad| pad.entered),
             entered_pad_spoke_width: board.footprints.iter().flat_map(|footprint| &footprint.pads).rfind(|pad| pad.entered).and_then(|pad| pad.padstack.copper_layer(F_CU).thermal_spoke_width),
-            locked,
-            generator,
+            locked: Arc::new(locked),
             parent: Kiid::default().to_string(),
             ..Surroundings::default()
         }
@@ -96,7 +103,7 @@ impl Surroundings {
     pub fn cx(&self, owner: Owner) -> Cx<'_> {
         Cx {
             nets: &self.nets,
-            legacy: self.legacy.as_ref(),
+            legacy: self.legacy.as_deref(),
             has_board: self.has_board,
             legacy_teardrops: self.legacy_teardrops,
             parent: &self.parent,

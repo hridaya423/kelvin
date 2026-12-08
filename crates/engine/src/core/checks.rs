@@ -288,7 +288,7 @@ fn ignored_json<C: Copy>(title: &str, tests: &[(C, String)], key: impl Fn(C) -> 
 #[derive(Clone)]
 pub struct DrcInput {
     path: PathBuf,
-    pub(super) board: Board,
+    pub(super) board: Arc<Board>,
     project: Option<ProjectFile>,
     rules: Option<String>,
     rules_file: String,
@@ -296,11 +296,15 @@ pub struct DrcInput {
 
 impl DrcInput {
     pub fn new(engine: &Engine) -> Result<DrcInput, CommandError> {
-        let board = engine.design().board.as_ref().map(|(_, board)| (**board).clone());
-        DrcInput::with_board(engine, board.ok_or_else(|| CommandError::Refused("the design has no board to check".to_string()))?)
+        let board = engine.design().board.as_ref().map(|(_, board)| board.clone());
+        DrcInput::sharing(engine, board.ok_or_else(|| CommandError::Refused("the design has no board to check".to_string()))?)
     }
 
     pub fn with_board(engine: &Engine, board: Board) -> Result<DrcInput, CommandError> {
+        DrcInput::sharing(engine, Arc::new(board))
+    }
+
+    fn sharing(engine: &Engine, board: Arc<Board>) -> Result<DrcInput, CommandError> {
         let design = engine.design();
         let Some((path, _)) = &design.board else {
             return Err(CommandError::Refused("the design has no board to check".to_string()));
@@ -316,17 +320,19 @@ impl DrcInput {
 
     pub fn refill_zones(&mut self, progress: &ProgressReporter) -> Option<Board> {
         progress.advance_phase("Refilling all zones...");
-        let unfilled = self.board.clone();
-        crate::pcb::zone_fill::fill_board_zones_with_progress(&mut self.board, &self.path, progress);
+        let board = Arc::make_mut(&mut self.board);
+        let unfilled = board.clone();
+        crate::pcb::zone_fill::fill_board_zones_with_progress(board, &self.path, progress);
         if progress.is_cancelled() {
-            self.board = unfilled;
+            *board = unfilled;
             return None;
         }
-        Some(self.board.clone())
+        Some(board.clone())
     }
 
     pub fn run<T>(self, mut options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {
-        let DrcInput { path, mut board, project, rules, rules_file } = self;
+        let DrcInput { path, board, project, rules, rules_file } = self;
+        let mut board = Arc::unwrap_or_clone(board);
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let drawing_sheet = board_drawing_sheet(&path, &board, project.as_ref(), &mut Reporter::default());
@@ -380,7 +386,8 @@ impl DrcInput {
     }
 
     pub fn scoped(self) -> (ScopedDrc, Board) {
-        let DrcInput { path, mut board, project, rules, rules_file } = self;
+        let DrcInput { path, board, project, rules, rules_file } = self;
+        let mut board = Arc::unwrap_or_clone(board);
         let projecting = phase("scoped: project vars");
         text_vars::set_project(&mut board, &path);
         drop(projecting);
@@ -486,7 +493,8 @@ impl ScopedDrc {
 
 impl DrcInput {
     pub fn item_texts(self, units: EdaUnits, items: &[Kiid]) -> Vec<String> {
-        let DrcInput { path, mut board, project, .. } = self;
+        let DrcInput { path, board, project, .. } = self;
+        let mut board = Arc::unwrap_or_clone(board);
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let drc = DrcBoard::new(&path, board, project);
@@ -496,10 +504,11 @@ impl DrcInput {
     }
 
     pub fn footprint_move_conflicts(mut self, moved: &[Kiid], offset: crate::geom::V2) -> Vec<Kiid> {
-        for footprint in self.board.footprints.iter_mut().filter(|footprint| moved.contains(&footprint.uuid)) {
+        for footprint in Arc::make_mut(&mut self.board).footprints.iter_mut().filter(|footprint| moved.contains(&footprint.uuid)) {
             super::pcb_item::move_footprint(footprint, offset);
         }
-        let DrcInput { path, mut board, project, rules, rules_file } = self;
+        let DrcInput { path, board, project, rules, rules_file } = self;
+        let mut board = Arc::unwrap_or_clone(board);
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let moving: Vec<usize> = board.footprints.iter().enumerate().filter(|(_, footprint)| moved.contains(&footprint.uuid)).map(|(index, _)| index).collect();
@@ -511,7 +520,8 @@ impl DrcInput {
     }
 
     pub fn matching_items(self, text: Option<&str>, index: usize, units: EdaUnits) -> Result<(String, Vec<(Kiid, String)>), CommandError> {
-        let DrcInput { path, mut board, project, rules, rules_file } = self;
+        let DrcInput { path, board, project, rules, rules_file } = self;
+        let mut board = Arc::unwrap_or_clone(board);
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let mut drc = DrcBoard::new(&path, board, project);
@@ -543,7 +553,8 @@ impl DrcInput {
     }
 
     pub fn inspect<T>(self, units: EdaUnits, active: &str, use_inspector: impl FnOnce(&Inspector) -> T) -> T {
-        let DrcInput { path, mut board, project, rules, rules_file } = self;
+        let DrcInput { path, board, project, rules, rules_file } = self;
+        let mut board = Arc::unwrap_or_clone(board);
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let mut drc = DrcBoard::new(&path, board, project);
@@ -557,7 +568,8 @@ impl DrcInput {
     }
 
     pub fn marker_report(self, markers: &DrcMarkers, units: EdaUnits, severities: i32, json: bool) -> String {
-        let DrcInput { path, mut board, project, .. } = self;
+        let DrcInput { path, board, project, .. } = self;
+        let mut board = Arc::unwrap_or_clone(board);
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let mut drc = DrcBoard::new(&path, board, project);

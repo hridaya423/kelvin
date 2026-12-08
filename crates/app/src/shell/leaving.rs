@@ -37,7 +37,7 @@ pub fn holds(s: &State) -> bool {
 pub fn asked(s: &mut State, _: &mut Tx) {
     if a_dialog_is_open(s) {
         bell::ring();
-        s.toast("Kelvin is still open", "Close the open dialog first, then quit.", false);
+        s.toast("Close the open dialog first, then quit", "Kelvin is still open.", false);
         return;
     }
     s.manager.shown = false;

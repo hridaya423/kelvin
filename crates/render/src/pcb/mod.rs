@@ -142,6 +142,8 @@ const RUN_ITEMS: usize = 256;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Owner(u64);
 
+const MANY_ITEMS: usize = 1 << 12;
+
 impl Owner {
     const NONE: Owner = Owner(0);
 
@@ -447,6 +449,16 @@ impl BoardScene {
         let mut reads: Vec<_> = self.items.iter().map(|(item, e)| (item.id(), e.layers.0, e.anys[0].0, e.anys[1].0)).collect();
         reads.sort_unstable();
         vec![hash(&|h| layers.hash(h)), hash(&|h| order.hash(h)), hash(&|h| items.hash(h)), hash(&|h| reads.hash(h)), hash(&|h| self.bounds.hash(h)), self.scene.look()]
+    }
+
+    pub fn set_emphasis_all(&mut self, changes: &[(ItemId, Emphasis)]) {
+        if changes.len() < MANY_ITEMS {
+            changes.iter().for_each(|&(item, emphasis)| self.set_emphasis(item, emphasis));
+            return;
+        }
+        let items = &self.items;
+        let handles = changes.iter().flat_map(|&(item, emphasis)| items.get(&Owner::of(item)).into_iter().flat_map(move |entry| entry.handles.iter().map(move |&handle| (handle, emphasis))));
+        self.scene.set_emphasis_of_many(handles);
     }
 
     pub fn set_emphasis(&mut self, item: ItemId, emphasis: Emphasis) {

@@ -211,6 +211,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
     }
     #[test]
+    fn kux_a_client_that_runs_the_save_action_writes_the_board_through_the_save_queue() {
+        let (directory, mut s) = board_copy("kux-api-save");
+        assert!(crate::shell::api_actions::knows_action("common.Control.save"), "RunAction refuses the save action");
+        let engine = s.engine.as_mut().unwrap();
+        let file = engine.design().board.as_ref().unwrap().0.clone();
+        engine.mark_unsaved(kelvin_engine::core::DocId::Board);
+        let before = std::fs::metadata(&file).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        s.run_app_request(AppRequest::RunAction("common.Control.save".to_owned()));
+        assert!(!s.engine.as_ref().unwrap().modified().contains(&kelvin_engine::core::DocId::Board), "the board is still unsaved");
+        assert_ne!(std::fs::metadata(&file).unwrap().modified().unwrap(), before, "the board file was not written");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
     fn a_client_on_the_socket_runs_an_action_and_starts_the_move_tool_in_the_app() {
         let _one_server = super::ONE_API_SERVER_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         use kelvin_api::kiapi::board::commands as bc;

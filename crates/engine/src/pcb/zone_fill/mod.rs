@@ -679,7 +679,7 @@ fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity
     }
 
     stages.next("outside_board");
-    flashing::remove_islands_outside_board(board, zones, &mut state);
+    flashing::remove_islands_outside_board(board, zones, &mut state, rules.memo);
     stages.next("publish_final");
     publish_fills(board, &state, &to_fill);
     stages.next("reevaluate_flashing");

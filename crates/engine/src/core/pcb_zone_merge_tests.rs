@@ -30,7 +30,7 @@ fn filled_parts(board: &Board) -> (Vec<crate::pcb::zone::Zone>, Vec<crate::pcb::
     let forced = |footprint: &crate::pcb::footprint::Footprint| {
         let mut footprint = footprint.clone();
         for pad in &mut footprint.pads {
-            pad.zone_layer_overrides.retain(|_, over| *over != crate::pcb::pad::ZoneLayerOverride::None);
+            pad.zone_layer_overrides.drop_unforced();
         }
         footprint
     };

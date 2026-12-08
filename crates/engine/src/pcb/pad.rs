@@ -104,6 +104,10 @@ impl ZoneLayerOverrides {
         *self = ZoneLayerOverrides::default();
     }
 
+    pub fn drop_unforced(&mut self) {
+        self.present &= self.flashed | self.unconnected;
+    }
+
     pub fn reset_values(&mut self) {
         self.flashed = 0;
         self.unconnected = 0;

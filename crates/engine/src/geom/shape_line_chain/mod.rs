@@ -646,9 +646,9 @@ impl ShapeLineChain {
             self.bbox.merge_point(pairs[0].1);
         }
         let mut points = Vec::with_capacity(len + pairs.len());
-        let mut shapes = Vec::with_capacity(len + pairs.len());
+        let mut shapes = PointShapes::default();
         let mut next = pairs.iter().rev().peekable();
-        for (index, (&point, &shape)) in self.points.iter().zip(&self.shapes).enumerate() {
+        for (index, (&point, &shape)) in self.points.iter().zip(self.shapes.iter()).enumerate() {
             points.push(point);
             shapes.push(shape);
             while let Some(&(_, p)) = next.next_if(|&&(vertex, _)| vertex == index) {

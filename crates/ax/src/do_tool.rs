@@ -316,7 +316,7 @@ pub fn run<S>(state: &mut S, inner: Inner<S>, args: Value) -> Result<Answer, Str
                         if breaks_parity(&verdict, &facts.unsaved) {
                             held.push(PARITY);
                         }
-                        if before["not_checked"].is_null() && !after["not_checked"].is_null() {
+                        if !after["not_checked"].is_null() {
                             held.push(NOT_CHECKED);
                             verdict["not_checked"] = after["not_checked"].clone();
                         }
@@ -476,6 +476,23 @@ mod tests {
         let mut log = Log::new();
         let reply = run(&mut log, repoints_a_pad, json!({ "code": "x", "save": true })).unwrap().text;
         assert!(reply.contains("no longer matches the schematic") && log.iter().all(|call| call.0 != "save"), "{reply}");
+    }
+
+    fn never_matches_parity(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
+        log.push((tool.to_owned(), args));
+        Ok(said(match tool {
+            "summary" => json!({ "board": {}, "unsaved": ["a.kicad_pcb"] }).to_string(),
+            "execute" => json!({ "applied": true }).to_string(),
+            "check" => json!({ "errors": 0, "warnings": 0, "rules": [], "not_checked": "schematic parity: the netlist of the schematic could not be made" }).to_string(),
+            _ => json!({ "saved": [] }).to_string(),
+        }))
+    }
+
+    #[test]
+    fn a_save_is_held_while_parity_cannot_be_checked_even_if_it_never_could() {
+        let mut log = Log::new();
+        let reply = run(&mut log, never_matches_parity, json!({ "code": "x", "save": true })).unwrap().text;
+        assert!(reply.contains("a check did not run") && reply.contains("netlist") && log.iter().all(|call| call.0 != "save"), "{reply}");
     }
 
     #[test]

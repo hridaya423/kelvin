@@ -87,8 +87,6 @@ pub struct Report {
     pub not_checked: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unread: Option<String>,
-    #[serde(skip)]
-    pub per_rule: usize,
     pub took_ms: u64,
     pub rules: Vec<RuleGroup>,
     #[serde(skip)]
@@ -99,7 +97,7 @@ pub struct Report {
 
 impl Report {
     pub(super) fn of_nothing(check: Checked) -> Report {
-        Report { check, scope: String::new(), revision: 0, errors: 0, warnings: 0, ruleset: None, not_checked: None, unread: None, per_rule: 0, took_ms: 0, rules: Vec::new(), spots: Vec::new(), next: Vec::new() }
+        Report { check, scope: String::new(), revision: 0, errors: 0, warnings: 0, ruleset: None, not_checked: None, unread: None, took_ms: 0, rules: Vec::new(), spots: Vec::new(), next: Vec::new() }
     }
 }
 
@@ -234,7 +232,6 @@ pub struct CheckJob {
 
 enum Run {
     Board { input: DrcInput, board: Arc<Board>, items: Arc<BoardItems> },
-    Gate { scene: Input, input: DrcInput, board: Arc<Board>, items: Arc<BoardItems> },
     Region { input: Input, region: Region },
     Erc(Box<LoadedSchematic>),
 }
@@ -302,8 +299,7 @@ impl Ax<'_> {
                     if args.identities && self.engine.design().schematic.is_some() && input.test_parity_with_the_open_schematic(self.engine).is_err() {
                         unmatched_parity = Some("schematic parity: the netlist of the schematic could not be made");
                     }
-                    let items = self.engine.board_items();
-                    if args.identities { Run::Gate { scene: self.scene_input()?, input, board, items } } else { Run::Board { input, board, items } }
+                    Run::Board { input, board, items: self.engine.board_items() }
                 }
                 Some(region) => {
                     self.prepare_check();
@@ -384,14 +380,11 @@ impl CheckJob {
         let (check, found, capped) = match run {
             Run::Board { input, board, items } => {
                 let items = Sought::with_map(board.clone(), items);
-                let (found, capped) = input.run(drc_options(), None, |context, checker, violations, parity| {
+                let options = RunOptions { report_all_track_errors: ruleset.is_some(), ..drc_options() };
+                let (found, capped) = input.run(options, None, |context, checker, violations, parity| {
                     let markers = DrcMarkers::new(context, checker, violations, parity);
                     (found(&markers, parity, &board, &names, &items), capped_codes(checker, context.board.design, &markers))
                 });
-                (Checked::Drc, found, capped)
-            }
-            Run::Gate { scene, input, board, items } => {
-                let (found, capped) = gate_found(&slots, scene, input, &board, &names, items);
                 (Checked::Drc, found, capped)
             }
             Run::Region { input, region } => {
@@ -405,7 +398,6 @@ impl CheckJob {
         let identities = ruleset.is_some();
         report.ruleset = ruleset;
         report.not_checked = unmatched_parity;
-        report.per_rule = per_rule;
         for hint in report.next.iter_mut().filter(|hint| hint.tool == "check" && !hint.args.iter().any(|(name, _)| *name == "box")) {
             let mut args = scope_args.clone();
             args.append(&mut hint.args);
@@ -423,29 +415,15 @@ impl CheckJob {
                 Checked::Erc => verdicts.erc.put(revision, totals),
             }
         }
-        if identities && scope_args.iter().all(|(name, _)| *name == "erc") {
-            slots.baselines.checked(&report);
-        }
         report
     }
-}
-
-pub(super) fn gate_found(slots: &Arc<Slots>, scene: Input, input: DrcInput, board: &Arc<Board>, names: &Names, items: Arc<BoardItems>) -> (Vec<Found>, HashSet<&'static str>) {
-    let scene = scene::scene(slots, scene);
-    let items = Sought::with_map(board.clone(), items);
-    let options = RunOptions { report_all_track_errors: true, ..drc_options() };
-    let (rest, capped) = input.run_only(&REGION_SKIPS, options, |context, checker, violations, parity| {
-        let markers = DrcMarkers::new(context, checker, violations, parity);
-        (found(&markers, parity, board, names, &items), capped_codes(checker, context.board.design, &markers))
-    });
-    (scene.global.iter().chain(&scene.local).cloned().chain(rest).collect(), capped)
 }
 
 fn refused(error: crate::core::CommandError) -> AxError {
     AxError::new(Fault::Refused, None, error.to_string(), "summary shows what the open design holds")
 }
 
-pub(super) fn drc_options() -> RunOptions {
+fn drc_options() -> RunOptions {
     RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false }
 }
 
@@ -498,7 +476,7 @@ pub(super) fn reach_needed(checker: &DrcEngine, board: &crate::pcb::expr::ExprBo
     max_clearance.max(worst(DrcConstraintType::SilkClearance)).max(worst(DrcConstraintType::CourtyardClearance)).max(board.design.silk_clearance)
 }
 
-pub(super) fn capped_codes(checker: &DrcEngine, design: &BoardDesignSettings, markers: &DrcMarkers) -> HashSet<&'static str> {
+fn capped_codes(checker: &DrcEngine, design: &BoardDesignSettings, markers: &DrcMarkers) -> HashSet<&'static str> {
     DrcCode::ALL
         .into_iter()
         .filter(|&code| !design.ignore(code) && checker.is_error_limit_exceeded(code) && markers.markers.iter().any(|marker| marker.code == code))
@@ -610,7 +588,7 @@ fn report(check: Checked, scope: String, revision: u64, mut found: Vec<Found>, c
         let span = CAPPED_SPAN_MM;
         next.push(Hint::new("check", "KiCad stops a rule at 199 (499 for clearance and unconnected items); a box check counts past the limit, here around the first capped violation").arg("box", json!([x - span, y - span, x + span, y + span])));
     }
-    Report { check, scope, revision, errors, warnings, ruleset: None, not_checked: None, unread: None, per_rule, took_ms: started.elapsed().as_millis() as u64, rules, spots, next }
+    Report { check, scope, revision, errors, warnings, ruleset: None, not_checked: None, unread: None, took_ms: started.elapsed().as_millis() as u64, rules, spots, next }
 }
 
 fn rule_hint(check: Checked, code: &str) -> &'static str {

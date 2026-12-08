@@ -391,3 +391,28 @@ Mac at `0dece9bec`: `kelvin-ax` 69, `kelvin-cli` 34 (1 ignored), `mcp` 4, `kelvi
 Time of one `do` on the jetson demo (`time_a_do_on_the_jetson_board`, Mac, workspace crates at opt-level 2, load average about 20, so indicative): plain DRC 6.9 s (the first call), DRC as `do` asks it 4.6 s, ERC 0.6 s, the first `do` with a change 7.5 s, the next one 3.6 s. The board has 360 DRC errors, all listed, so `do` can save on it.
 
 Gate on `70dbf0578` (PC, gate5), test step: 3,397 passed, 3 failed, 28 ignored. The three: the path gate test (fixed here); `a_new_place_that_writes_starts_or_downloads_in_core_is_noticed` (`v02`'s `save.rs` has 7 write sites and the list says 6); `a_pick_cache_carried_over_...` (fails the same way on `f3c513367`, `v02` without this branch).
+
+## Critic c-ax2 on `70dbf0578`: DO NOT MERGE, and what changed (2026-12-08)
+
+The head for the third critic is the follow-up branch with `v02` (`cc4ac5bd9`, then the gate tiers) merged. Report of the second critic: `~/kelvin-build/critic/pf-ax-2.md`; its tests are in `crates/cli/src/replay.rs` and `crates/ax/src/do_tool.rs`.
+
+The baseline of `do` is no longer a thing a session holds. It is a check of the saved files: `check {identities: true, saved: true}` opens the project afresh and checks it (`ax/saved.rs`), and the engine keeps the result only while the contents of the files it read stay the same.
+
+| Finding | What changed |
+| --- | --- |
+| B1 | `summary.unsaved` names a changed project file and rules file; `open` keeps a design with such a change. The save of a held rules change stays held |
+| B2 | The baseline is the files on disk, so a save by the user moves it and another project has its own. `Session` and `Remote` hold no baseline |
+| I1 | The rules fingerprint takes the loaded board design settings, net classes, component classes, the rules file, mask openings and enabled layers, and per item: footprint, pad and rule area settings that change a verdict; for ERC the `erc` section and the connection grid |
+| I2 | Parity runs against the open schematic. A save is held on a new `net_conflict` while the board is changed, and whenever parity could not be checked |
+| I3 | A `do` that changes nothing runs no check |
+| I4 | `missing_3d` follows only plain components inside the project (already so since M4; the test of the critic passes) |
+| m4 | `board.repeat_sheet` refuses an offset that leaves the coordinates a board can hold |
+| m1 | gone: a board that is changed at open has a baseline now, from its file |
+
+Behaviour that is new: `verify` compares with the saved files, not with the state before the call. Errors from the user's own unsaved work therefore hold an agent's save, and so do the user's unsaved rule changes.
+
+The incremental DRC (`ax/scene.rs`) was put behind the checks of `do` and then taken out again. It leaves out 18 rules (unconnected items and parity among them), which a second full pass had to add. With that pass it agreed with a full DRC on 6 boards in 24 states (jetson among them, commit `aa732541c`), but no gain in time was shown, and the wind-down ends speed work. The checks of `do` are the full DRC of `v02`.
+
+Not changed: m2 (attached, a user edit between the check and the save is written), m3 (the same item ids are the same error wherever the item went), m5, m6. A board that has no file yet is compared with nothing, so a rules change in a project file that exists beside it is not compared.
+
+Mac, the final tree: engine `ax::`, `core::sync`, `core::checks` 120 passed (3 ignored); `kelvin-ax` 74, `kelvin-cli` 45 (1 ignored), `mcp` 4, `kelvin-plugins` 110, 0 failed; `comments` 0; `kicad-cli-check` 0.

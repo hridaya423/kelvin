@@ -144,8 +144,9 @@ fn check_overrides(board: &Board) -> BTreeSet<String> {
         for pad in &footprint.pads {
             let layers: Vec<_> = pad.padstack.copper_props.iter().map(|(layer, props)| (layer, props.clearance, props.zone_connection.filter(|&to| to != ZONE_CONNECTION_INHERITED))).filter(|(_, clearance, to)| clearance.is_some() || to.is_some()).collect();
             let masks = (pad.padstack.solder_mask_margin, pad.padstack.back_solder_mask_margin);
-            if !layers.is_empty() || masks != (None, None) || pad.property != PadProp::None {
-                found.insert(format!("{} {layers:?} {masks:?} {:?}", pad.uuid, pad.property));
+            let die = (pad.pad_to_die_length, pad.pad_to_die_delay);
+            if !layers.is_empty() || masks != (None, None) || die != (0, 0) || pad.property != PadProp::None {
+                found.insert(format!("{} {layers:?} {masks:?} {die:?} {:?}", pad.uuid, pad.property));
             }
         }
     }
@@ -380,15 +381,7 @@ impl DrcInput {
         Some(self.board.clone())
     }
 
-    pub fn run<T>(self, options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {
-        self.run_codes(None, options, progress, use_run)
-    }
-
-    pub fn run_only<T>(self, codes: &[DrcCode], options: RunOptions, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {
-        self.run_codes(Some(codes), options, None, use_run)
-    }
-
-    fn run_codes<T>(self, only: Option<&[DrcCode]>, mut options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {
+    pub fn run<T>(self, mut options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {
         let DrcInput { path, mut board, project, rules, rules_file, netlist } = self;
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
@@ -405,14 +398,8 @@ impl DrcInput {
             }
         }
         drc.finish_connectivity();
-        for code in DrcCode::ALL.into_iter().filter(|code| only.is_some_and(|only| !only.contains(code))) {
-            drc.design.set_severity(code, Severity::Ignore);
-        }
         let expr = drc.expr_board();
-        let (mut checker, _) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
-        if only.is_some() {
-            checker.skip_ignored_providers();
-        }
+        let (checker, _) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
         let exclusions = effective_exclusions(&expr);
         let mut violations = run_tests(&checker, &expr, &drc.state, options, progress);
         resolve_exclusions(&mut violations, &exclusions);

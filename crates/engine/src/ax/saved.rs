@@ -1,16 +1,21 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::UNIX_EPOCH;
 
 use crate::core::{DocId, Engine};
 
 use super::check::{CheckArgs, Checked, Report};
 
-#[derive(Debug, Default)]
-struct Held {
-    live: Option<Arc<Report>>,
-    disk: Option<(String, Arc<Report>)>,
+#[derive(Debug)]
+struct Read {
+    of: PathBuf,
+    per_rule: usize,
+    files: Vec<PathBuf>,
+    stamp: u64,
+    report: Arc<Report>,
 }
+
+type Held = Option<Read>;
 
 #[derive(Debug, Default)]
 pub(super) struct Baselines([Mutex<Held>; 2]);
@@ -18,10 +23,6 @@ pub(super) struct Baselines([Mutex<Held>; 2]);
 impl Baselines {
     fn held(&self, erc: bool) -> std::sync::MutexGuard<'_, Held> {
         self.0[usize::from(erc)].lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub(super) fn checked(&self, report: &Report) {
-        self.held(report.check == Checked::Erc).live = Some(Arc::new(report.clone()));
     }
 }
 
@@ -49,34 +50,35 @@ impl SavedFiles {
         SavedFiles { open, files: project.into_iter().chain(design.drc_rules_file()).chain(board).chain(sheets).collect() }
     }
 
-    fn stamp(&self, per_rule: usize) -> String {
-        let one = |file: &PathBuf| {
-            let found = std::fs::metadata(file).ok().map(|data| (data.len(), data.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok())));
-            format!("{}:{found:?}", file.display())
-        };
-        std::iter::once(per_rule.to_string()).chain(self.files.iter().map(one)).collect::<Vec<_>>().join("\n")
-    }
-
     pub(super) fn report(&self, baselines: &Baselines, args: &CheckArgs) -> Report {
         let (erc, per_rule) = (args.erc, args.per_rule.unwrap_or(super::DEFAULT_PER_RULE));
         let checked = if erc { Checked::Erc } else { Checked::Drc };
         let Some((path, expected)) = &self.open else { return Report::of_nothing(checked) };
-        let stamp = self.stamp(per_rule);
-        if let Some((held, report)) = &baselines.held(erc).disk
-            && *held == stamp
+        if let Some(read) = &*baselines.held(erc)
+            && read.of == *expected
+            && read.per_rule == per_rule
+            && read.stamp == stamp(&read.files)
         {
-            return (**report).clone();
+            return (*read.report).clone();
         }
+        let before = stamp(&self.files);
         let read = Engine::open(path).map_err(|error| error.to_string()).and_then(|engine| {
             if checked_file(&engine, erc).as_ref() != Some(expected) {
                 return Err(format!("{} does not open {}", path.display(), expected.display()));
             }
+            let files = SavedFiles::of(&engine, erc).files;
+            let held = stamp(&files);
             let args = CheckArgs { saved: false, ..args.clone() };
-            engine.ax().check(&args).map(|job| job.run_aside()).map_err(|error| error.cause)
+            let report = engine.ax().check(&args).map_err(|error| error.cause)?.run_aside();
+            if stamp(&self.files) != before || stamp(&files) != held {
+                return Err("the files changed while they were read".to_owned());
+            }
+            Ok(Read { of: expected.clone(), per_rule, files, stamp: held, report: Arc::new(report) })
         });
         match read {
-            Ok(report) => {
-                baselines.held(erc).disk = Some((stamp, Arc::new(report.clone())));
+            Ok(read) => {
+                let report = (*read.report).clone();
+                *baselines.held(erc) = Some(read);
                 report
             }
             Err(why) => Report { unread: Some(why), ..Report::of_nothing(checked) },
@@ -84,17 +86,10 @@ impl SavedFiles {
     }
 }
 
-impl Engine {
-    pub fn remember_saved_check(&self) {
-        if !self.modified().is_empty() || self.project_modified() || self.drc_rules_modified() {
-            return;
-        }
-        let baselines = &self.ax_cache.0.baselines;
-        for erc in [false, true] {
-            let Some(report) = baselines.held(erc).live.clone().filter(|report| report.revision == self.revision()) else { continue };
-            let per_rule = report.per_rule;
-            let stamp = SavedFiles::of(self, erc).stamp(per_rule);
-            baselines.held(erc).disk = Some((stamp, report));
-        }
+fn stamp(files: &[PathBuf]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for file in files {
+        (file, std::fs::read(file).ok()).hash(&mut hasher);
     }
+    hasher.finish()
 }

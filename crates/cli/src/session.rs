@@ -84,7 +84,7 @@ pub(crate) fn agent_call(session: &mut Session, tool: &str, args: Value) -> Resu
 }
 
 pub(crate) fn agent_open(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
-    let path = args["path"].as_str().map(PathBuf::from);
+    let path = args["path"].as_str().map(PathBuf::from).map(|path| ax::design_file(&path).unwrap_or(path));
     let (engine, reply) = ax::open(args, Syntax::Mcp)?;
     session.adopt(engine, path);
     Ok(output_of(reply))
@@ -422,7 +422,7 @@ mod tests {
     }
 
     #[test]
-    fn the_default_surface_is_four_tools_within_3500_bytes() {
+    fn the_default_surface_is_four_tools_within_3700_bytes() {
         let local = crate::surface::tools();
         let attached = crate::surface::attached();
         let local: Vec<(&str, Value)> = local.iter().map(|tool| (tool.name.as_str(), json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema }))).collect();
@@ -431,7 +431,7 @@ mod tests {
             assert_eq!(tools.iter().map(|tool| tool.0).collect::<Vec<_>>(), ["open", "do", "render", "search"]);
             let bytes = serde_json::to_vec(&json!({ "tools": tools.iter().map(|tool| &tool.1).collect::<Vec<_>>() })).unwrap().len();
             println!("surface tools/list {bytes} B");
-            assert!(bytes <= 3_500, "tools/list is {bytes} B");
+            assert!(bytes <= 3_700, "tools/list is {bytes} B");
         }
     }
 }

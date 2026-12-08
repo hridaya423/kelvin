@@ -11,7 +11,7 @@
  * apply and query take names and ids; a length there is a whole number of nanometres, mm(1.27),
  * or a string with its unit ("1.27mm"), on a sheet too, where it is a multiple of 100 nm. A
  * fraction is refused.
- * Limits of one run: 5 s of script time, 30 s in all for execute (120 s for a plugin), 256 MB of
+ * Limits of one run: 5 s of script time, 120 s in all, 256 MB of
  * script memory for the run and its nested plugins, 100,000 kelvin calls, 20,000 applied commands,
  * 32 KB of logs. A result comes back cut, with its size, when it is over 3 KB in the reply of the
  * execute tool or of a plugin run in the MCP server, or over 24 KB elsewhere.
@@ -70,7 +70,7 @@ interface Diff { added: ItemChange[]; removed: ItemChange[]; modified: ItemChang
 interface Applied { revision: number; description: string; diff: Diff; output?: any[] }
 
 interface Violation { rule: string; severity: "error" | "warning"; text: string; items: { id: string; text: string }[] }
-interface Report { errors: number; warnings: number; exclusions: number; violations: Violation[]; unconnected: Violation[]; parity: Violation[] }
+interface Report { errors: number; warnings: number; exclusions: number; rules: { rule: string; severity: "error" | "warning"; count: number }[]; violations: Violation[]; unconnected: Violation[]; parity: Violation[] }
 
 interface Polygon { outline: [number, number][]; holes: [number, number][][] }
 
@@ -84,7 +84,7 @@ type Place = string | [number, number];
 type Row = Record<string, string | number | boolean>;
 
 /**
- * File outputs: fab, ibom, model and render3d. Each writes inside the project folder, needs files.write, and writes nothing
+ * File outputs: fab, ibom, model, render3d and layers. Each writes inside the project folder, needs files.write, and writes nothing
  * in a preview. Paths are relative to the project folder, and a link must not lead out of it. No output replaces a KiCad design or library file. A run that writes files lists them in its reply.
  */
 interface KelvinExport {
@@ -94,6 +94,8 @@ interface KelvinExport {
   ibom(options?: { file?: string; tracks?: boolean }): { file: string; bytes: number; parts: number; bom_lines: number };
   /** A binary glTF (.glb) or a .pcb3d archive of the board. */
   model(options: { format: "glb" | "pcb3d"; file?: string; components?: boolean; picture?: boolean }): { file: string; bytes: number };
+  /** A PNG of board layers seen from the top, not mirrored: render copper, silkscreen or mask layers to png. layers are KiCad names such as ["F.Cu","Edge.Cuts"]; width 200 to 6000 px (default 2000); margin in mm around the outline (default 3 %), or box [x1,y1,x2,y2] in mm; file defaults to layers/<board>-<layers>.png. */
+  layers(options: { layers: string[] | string; file?: string; width?: number; margin?: number; box?: [number, number, number, number]; picture?: boolean }): { file: string; layers: string[]; size: [number, number] };
   /** A PNG of the board seen from the top or the bottom, straight on (angled: true tilts it), width 200 to 4000 px; file defaults to 3d/<board>-<side>.png. */
   render3d(options?: { side?: "top" | "bottom"; file?: string; width?: number; angled?: boolean; picture?: boolean }): { file: string; side: string; size: [number, number] };
 }
@@ -131,12 +133,17 @@ declare namespace kelvin {
   /** The design in brief: board size (mm), copper layers, counts of parts, nets, tracks, vias, unrouted connections, DRC and ERC state, sheets. With of, one part, pad, net or symbol in detail. */
   function summary(of?: string): object;
 
+  /** One item by id, #handle or name ("R1"), or one row per entry of a list. */
+  function item(id: string | string[]): any;
+
   /**
    * Parts, symbols, pads, nets, tracks, vias or zones that match every filter, nearest first with near.
+   * The result is an array of rows that also carries matches, showing and the plural of the kind.
+   * kelvin.find("track", {net: "GND"}) and kelvin.find("R1") work too.
    * Globs in ref, value and net (R*, U1?, /USB*). Returns every match unless limit is given.
-   * kelvin.find({kind: "pad", net: "GND", fields: ["pad", "x", "y", "layers"]}).pads
+   * kelvin.find({kind: "pad", net: "GND", fields: ["pad", "x", "y", "layers"]})
    */
-  function find(query?: { kind?: "part" | "symbol" | "pad" | "net" | "track" | "via" | "zone"; ref?: string; value?: string; net?: string; layer?: string; near?: Place; radius?: number; box?: [number, number, number, number]; fields?: string[]; limit?: number }): { matches: number; showing?: string; parts?: Row[]; symbols?: Row[]; pads?: Row[]; nets?: Row[]; tracks?: Row[]; vias?: Row[]; zones?: Row[] };
+  function find(query?: { kind?: "part" | "symbol" | "pad" | "net" | "track" | "via" | "zone"; ref?: string; value?: string; net?: string; layer?: string; near?: Place; radius?: number; box?: [number, number, number, number]; fields?: string[]; limit?: number }): Row[] & { matches: number; showing?: string; parts?: Row[]; symbols?: Row[]; pads?: Row[]; nets?: Row[]; tracks?: Row[]; vias?: Row[]; zones?: Row[] };
 
   /** Everything within radius mm (default 5) of a place, grouped by kind, nearest first. */
   function near(place: Place, options?: { radius?: number; limit?: number }): { near: string; radius_mm: number; [kind: string]: any };

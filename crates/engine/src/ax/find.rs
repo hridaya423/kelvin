@@ -60,11 +60,11 @@ impl Kind {
         match self {
             Kind::Part => (&["ref", "value", "x", "y", "side"], &["footprint", "angle", "rot", "pads", "dnp", "id", "x1", "y1", "x2", "y2", "sheet_path", "models", "courtyard"]),
             Kind::Symbol => (&["ref", "value", "sheet"], &["lib", "x", "y", "unit", "dnp", "id"]),
-            Kind::Pad => (&["pad", "net", "x", "y"], &["side", "type", "layers", "id"]),
+            Kind::Pad => (&["pad", "net", "x", "y"], &["side", "type", "layers", "id", "w", "h", "shape", "drill"]),
             Kind::Net => (&["net", "pads", "unrouted"], &["class", "tracks", "vias", "length"]),
             Kind::Track => (&["id", "net", "layer", "width", "x1", "y1", "x2", "y2", "xm", "ym"], &["length"]),
             Kind::Via => (&["id", "net", "x", "y", "size", "drill"], &["layers"]),
-            Kind::Zone => (&["id", "net", "layers", "priority"], &["name", "keepout"]),
+            Kind::Zone => (&["id", "net", "layers", "priority"], &["name", "keepout", "x1", "y1", "x2", "y2"]),
         }
     }
 
@@ -301,7 +301,15 @@ pub fn net_box(board: &Board, names: &Names, net: &str) -> Result<Box2I, AxError
 pub fn find(engine: &Engine, names: &Names, query: &Query) -> Result<Found, AxError> {
     let kind = query.kind.unwrap_or_default();
     let (defaults, extras) = kind.fields();
-    let fields: Vec<&str> = query.fields.iter().flat_map(|field| if field == "at" { vec!["x", "y"] } else { vec![field.as_str()] }).collect();
+    let fields: Vec<&str> = query
+        .fields
+        .iter()
+        .flat_map(|field| match field.as_str() {
+            "*" => defaults.iter().chain(extras).copied().filter(|name| !matches!(*name, "angle" | "courtyard")).collect(),
+            "at" => vec!["x", "y"],
+            field => vec![field],
+        })
+        .collect();
     for &field in &fields {
         if !defaults.contains(&field) && !extras.contains(&field) && field != "dist" {
             let all: Vec<&str> = defaults.iter().chain(extras).copied().collect();
@@ -536,7 +544,7 @@ fn parts(board: &Board, names: &Names, filter: &Filter, with_courtyard: bool) ->
 }
 
 pub fn copper_layers(board: &Board, layers: impl IntoIterator<Item = PcbLayerId>) -> Vec<String> {
-    layers.into_iter().filter(|layer| layer.is_copper() && board.is_layer_enabled(*layer)).map(|layer| board.layer_name(layer)).collect()
+    layers.into_iter().filter(|layer| layer.is_copper() && board.is_layer_enabled(*layer)).map(|layer| layer.standard_name()).collect()
 }
 
 fn pads(board: &Board, filter: &Filter) -> Vec<Candidate> {
@@ -564,6 +572,10 @@ fn pads(board: &Board, filter: &Filter) -> Vec<Candidate> {
                 ("type", Cell::Text(format!("{:?}", pad.attribute).to_lowercase())),
                 ("layers", Cell::Text(copper_layers(board, pad.padstack.layer_set.seq()).join(" "))),
                 ("id", Cell::Text(pad.uuid.to_string())),
+                ("w", Cell::Number(mm(bbox.width().into()))),
+                ("h", Cell::Number(mm(bbox.height().into()))),
+                ("shape", Cell::Text(format!("{:?}", pad.shape(if footprint.layer == B_CU { B_CU } else { F_CU })).to_lowercase())),
+                ("drill", if pad.padstack.drill.size.x > 0 { Cell::Number(mm(pad.padstack.drill.size.x.into())) } else { Cell::Empty }),
             ];
             found.push(Candidate { distance, uuid: pad.uuid, part: Some(f), net: Some(pad.net), row });
         }
@@ -727,7 +739,7 @@ fn tracks(board: &Board, filter: &Filter, kind: Kind) -> Vec<Candidate> {
                     let row = vec![
                         ("id", Cell::Text(segment.uuid.to_string())),
                         ("net", Cell::Text(board.net_name(segment.net).to_owned())),
-                        ("layer", Cell::Text(board.layer_name(segment.layer))),
+                        ("layer", Cell::Text(segment.layer.standard_name())),
                         ("width", Cell::Number(mm(segment.width.into()))),
                         ("x1", Cell::Number(mm(segment.start.x.into()))),
                         ("y1", Cell::Number(mm(segment.start.y.into()))),
@@ -762,6 +774,23 @@ fn tracks(board: &Board, filter: &Filter, kind: Kind) -> Vec<Candidate> {
         .collect()
 }
 
+pub fn row_of(engine: &Engine, names: &Names, uuid: Kiid) -> Result<Option<(Kind, Row)>, AxError> {
+    let Some(item) = engine.design().board.as_ref().and_then(|_| engine.board_item(&uuid)) else { return Ok(None) };
+    let board = &engine.design().board.as_ref().expect("the item is on the board").1;
+    let kind = match item {
+        ItemId::Footprint(_) => Kind::Part,
+        ItemId::Pad { .. } => Kind::Pad,
+        ItemId::Zone(_) => Kind::Zone,
+        ItemId::Track(index) => match &board.tracks[index as usize] {
+            BoardTrack::Via(_) => Kind::Via,
+            BoardTrack::Track(_) => Kind::Track,
+        },
+        _ => return Ok(None),
+    };
+    let row = candidates(engine, names, &Query { kind: Some(kind), ..Query::default() }, kind)?.into_iter().find(|candidate| candidate.uuid == uuid).map(|candidate| Row(candidate.row));
+    Ok(row.map(|row| (kind, row)))
+}
+
 pub fn net_of(track: &BoardTrack) -> i32 {
     match track {
         BoardTrack::Track(segment) => segment.net,
@@ -781,10 +810,14 @@ fn zones(board: &Board, filter: &Filter) -> Vec<Candidate> {
             let row = vec![
                 ("id", Cell::Text(zone.uuid.to_string())),
                 ("net", Cell::Text(board.net_name(zone.net).to_owned())),
-                ("layers", Cell::Text(zone.layers.seq().into_iter().map(|layer| board.layer_name(layer)).collect::<Vec<_>>().join(" "))),
+                ("layers", Cell::Text(zone.layers.seq().into_iter().map(|layer| layer.standard_name()).collect::<Vec<_>>().join(" "))),
                 ("priority", Cell::Count(zone.priority as usize)),
                 ("name", Cell::Text(zone.name.clone())),
                 ("keepout", Cell::Flag(zone.is_rule_area)),
+                ("x1", Cell::Number(mm(bbox.left().into()))),
+                ("y1", Cell::Number(mm(bbox.top().into()))),
+                ("x2", Cell::Number(mm(bbox.right().into()))),
+                ("y2", Cell::Number(mm(bbox.bottom().into()))),
             ];
             Some(Candidate { distance, uuid: zone.uuid, part: None, net: Some(zone.net), row })
         })

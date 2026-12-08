@@ -10,9 +10,9 @@ pub(crate) const INSTRUCTIONS: &str = kelvin_ax::do_tool::INSTRUCTIONS;
 
 type Inner<S> = fn(&mut S, &str, Value) -> Result<ToolOutput, String>;
 
-const OPEN: &str = "Opens a .kicad_pro, .kicad_sch or .kicad_pcb and returns its digest: board, layers, counts, pours, net classes, reference ranges, sheets, unrouted. `focus` adds one part, pad, net or symbol; `check` adds the violations (DRC, or ERC with `erc`). Lengths are mm.";
+const OPEN: &str = "Opens a .kicad_pro, .kicad_sch or .kicad_pcb and returns its digest: board, layers, counts, pours, net classes, reference ranges, sheets, unrouted. Needed only for this digest: `do` opens a design itself when given path. `focus` adds one part, pad, net or symbol; `check` adds the violations (DRC, or ERC with `erc`). Lengths are mm.";
 
-const DO: &str = "Changes the design in one call; give one of code, plan, plugin or undo. `code` is a JavaScript body that runs with the kelvin.* API (synchronous; `search` finds calls; return a short answer). `plan` is engine commands in order, each one seeing the names the earlier ones made. After a change it runs DRC and ERC (verify narrows the report, none skips) and returns what is worse or better than the saved files, with new violations as #handles that any name argument takes. `save: true` writes only when the files would gain no error, keep their design rules and no pad leaves its schematic net; verify none writes unchecked. `preview: true` changes nothing.";
+const DO: &str = "Changes the design in one call; give one of code, plan, plugin or undo, and path on the first call instead of a separate open. `code` is a JavaScript body that runs with the kelvin.* API (synchronous; `search` finds calls; return a short answer). `plan` is engine commands in order, each one seeing the names the earlier ones made. After a change it runs DRC and ERC (verify narrows the report, none skips) and returns what is worse or better than the saved files, with new violations as #handles that any name argument takes. `save: true` writes only when the files would gain no error, keep their design rules and no pad leaves its schematic net; verify none writes unchecked. `preview: true` changes nothing. A plugin: plugin {action: \"scaffold\", id} returns the text of its two files; overwrite them (the same kelvin.* API), then {action: \"test\" or \"run\", id, params}, with save: true on the run.";
 
 fn object(properties: Value, required: &[&str]) -> Value {
     let mut schema = json!({ "type": "object", "properties": properties });
@@ -35,8 +35,8 @@ fn open_schema() -> Value {
     )
 }
 
-fn do_schema() -> Value {
-    object(
+fn do_schema(takes_path: bool) -> Value {
+    let mut schema = object(
         json!({
             "code": { "type": "string", "description": "The body of a function; `return` the answer." },
             "plan": { "type": "array", "items": object(json!({ "command": { "type": "string" }, "args": { "type": "object" } }), &["command"]), "description": "Engine commands, in order." },
@@ -47,14 +47,18 @@ fn do_schema() -> Value {
             "save": { "type": "boolean" },
         }),
         &[],
-    )
+    );
+    if takes_path {
+        schema["properties"]["path"] = json!({ "type": "string", "description": "Opens this design first: a project folder, .kicad_pro, .kicad_pcb or .kicad_sch." });
+    }
+    schema
 }
 
 pub(crate) fn tools() -> Vec<Tool<Session>> {
     let mut kept: Vec<Tool<Session>> = agent_tools().into_iter().filter(|tool| matches!(tool.name.as_str(), "render" | "search")).collect();
     let mut tools = vec![
         Tool { name: "open".to_owned(), description: OPEN.to_owned(), input_schema: open_schema(), call: open_local },
-        Tool { name: "do".to_owned(), description: DO.to_owned(), input_schema: do_schema(), call: do_local },
+        Tool { name: "do".to_owned(), description: DO.to_owned(), input_schema: do_schema(true), call: do_local },
     ];
     tools.append(&mut kept);
     tools
@@ -64,7 +68,7 @@ pub(crate) fn attached() -> Vec<Tool<Remote>> {
     let attach_open = object(json!({ "focus": { "type": "string" }, "check": { "type": "boolean" }, "erc": { "type": "boolean" } }), &[]);
     let mut tools = vec![
         Tool { name: "open".to_owned(), description: "The digest of the design the app has open: board, layers, counts, pours, net classes, reference ranges, sheets, unrouted. `focus` adds one part, pad, net or symbol; `check` adds the violations.".to_owned(), input_schema: attach_open, call: open_remote },
-        Tool { name: "do".to_owned(), description: format!("{DO} Attached: a change is a proposal, and the call returns when the user accepts or rejects it."), input_schema: do_schema(), call: do_remote },
+        Tool { name: "do".to_owned(), description: format!("{DO} Attached: a change is a proposal, and the call returns when the user accepts or rejects it."), input_schema: do_schema(false), call: do_remote },
     ];
     tools.extend(agent_tools().into_iter().filter(|tool| matches!(tool.name.as_str(), "render" | "search")).map(|tool| Tool { name: tool.name, description: tool.description, input_schema: tool.input_schema, call: forward }));
     tools
@@ -81,12 +85,21 @@ fn same_project(one: &Path, other: &Path) -> bool {
     stem(one).is_some_and(|one| stem(other) == Some(one))
 }
 
+const UNSAVED: &str = "the open design has unsaved changes. Save them (do {save: true}), take them back (do {undo: \"undo\"}), or open with discard: true to lose them";
+
+fn has_unsaved(session: &Session) -> bool {
+    session.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.project_modified() || engine.drc_rules_modified())
+}
+
+fn is_open(session: &Session, asked: &str) -> bool {
+    session.opened.as_deref().is_some_and(|opened| same_project(opened, &kelvin_ax::ax::design_file(Path::new(asked)).unwrap_or_else(|| asked.into())))
+}
+
 fn open_local(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
-    let unsaved = session.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.project_modified() || engine.drc_rules_modified());
+    let unsaved = has_unsaved(session);
     let digest = if unsaved && args["discard"] != true {
-        let same = session.opened.as_deref().zip(args["path"].as_str()).is_some_and(|(opened, asked)| same_project(opened, Path::new(asked)));
-        if !same {
-            return Err("the open design has unsaved changes. Save them (do {save: true}), take them back (do {undo: \"undo\"}), or open with discard: true to lose them".to_owned());
+        if !args["path"].as_str().is_some_and(|asked| is_open(session, asked)) {
+            return Err(UNSAVED.to_owned());
         }
         let mut digest = local_call(session, "summary", json!({}))?;
         digest.text = format!("note: this is the open design with its unsaved changes; discard: true reads the files again\n{}", digest.text);
@@ -123,7 +136,16 @@ fn output_of(answer: Answer) -> ToolOutput {
     ToolOutput { text: answer.text, png_base64: answer.png_base64 }
 }
 
-fn do_local(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
+fn do_local(session: &mut Session, _: &str, mut args: Value) -> Result<ToolOutput, String> {
+    if let Some(path) = args.as_object_mut().and_then(|given| given.remove("path")).filter(|path| !path.is_null()) {
+        let path = path.as_str().ok_or("do: path is the text of a file or folder path")?;
+        if !is_open(session, path) {
+            if has_unsaved(session) {
+                return Err(UNSAVED.to_owned());
+            }
+            agent_open(session, "open", json!({ "path": path }))?;
+        }
+    }
     do_tool::run(session, |session, tool, args| local_call(session, tool, args).map(answer_of), args).map(output_of)
 }
 

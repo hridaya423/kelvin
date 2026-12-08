@@ -36,8 +36,7 @@ impl Arm {
         let stock = stock_dir(self).map(|path| path.display().to_string()).unwrap_or_else(|| "not installed".into());
         match self {
             Arm::Kelvin => format!(
-                "Your tools: Kelvin, a design engine that reads and writes KiCad 10 files. Use it through the `kelvin` MCP tools (`open` the project first; {writes}) or the `kelvin ax` shell command (run `kelvin ax` in this folder to start). Do not use KiCad's own programs (kicad-cli, pcbnew), even if you find them. KiCad's stock libraries are in {stock} (footprints, symbols, 3dmodels).",
-                writes = if mcp_tools() == "legacy" { "`save` writes it" } else { "`do` with `save: true` writes it" }
+                "Your tools: Kelvin, a design engine that reads and writes KiCad 10 files: the `kelvin` MCP tools, and the `kelvin` shell command on PATH. Do not use KiCad's own programs (kicad-cli, pcbnew), even if you find them. KiCad's stock libraries are in {stock} (footprints, symbols, 3dmodels)."
             ),
             Arm::Kicad => format!(
                 "Your tools: KiCad 10.0.8 without its GUI: `kicad-cli` and KiCad's Python with the `pcbnew` module (`kipython script.py`), both on PATH. KiCad's stock libraries are in {stock} (footprints, symbols, 3dmodels)."

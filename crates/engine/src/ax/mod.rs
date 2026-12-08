@@ -25,6 +25,7 @@ use serde_json::Value;
 
 use crate::core::{Applied, Author, Call, Engine, RevisionCache};
 use crate::geom::box2::Box2I;
+use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_bbox::zone_bbox;
 use crate::pcb::expr::item::ItemId;
@@ -120,6 +121,21 @@ impl<'e> Ax<'e> {
 
     pub fn find(&self, query: &Query) -> Result<Found, AxError> {
         find::find(self.engine, &self.names, query)
+    }
+
+    pub fn id_named(&self, name: &str) -> Result<Kiid, AxError> {
+        let name = name.trim();
+        if let Some(uuid) = handles::lookup(self.engine, name)?.or_else(|| id_of(name)).or_else(|| Kiid::parse(name).filter(|_| name.len() == 36)) {
+            return Ok(uuid);
+        }
+        match self.board_items_named(name)?.first() {
+            Some(&item) => self.engine.design().board.as_ref().map(|(_, board)| item.uuid(board)).ok_or_else(AxError::no_board),
+            None => Err(self.names.unknown(name)),
+        }
+    }
+
+    pub fn row_of(&self, uuid: Kiid) -> Result<Option<(Kind, Row)>, AxError> {
+        find::row_of(self.engine, &self.names, uuid)
     }
 
     pub fn near(&self, place: &Place, radius_mm: f64, limit: usize) -> Result<Around, AxError> {

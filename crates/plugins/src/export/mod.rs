@@ -1,12 +1,14 @@
 mod blender;
 mod fab;
 mod ibom;
+mod layers;
 mod model;
 mod render3d;
 
 pub(crate) use blender::blender;
 pub(crate) use fab::fab;
 pub(crate) use ibom::ibom;
+pub(crate) use layers::layers;
 pub(crate) use model::model;
 pub(crate) use render3d::render3d;
 

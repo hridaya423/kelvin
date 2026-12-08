@@ -255,7 +255,7 @@ fn the_zone_refill_of_a_drc_run_reports_its_phases_and_a_cancelled_refill_leaves
 
     let reporter = ProgressReporter::new(REFILL_PHASES);
     let filled = DrcInput::new(&engine).unwrap().refill_zones(&reporter).expect("an uncancelled refill returns the filled board");
-    assert!(fills(&filled) > 0);
+    assert!(fills(&filled.0) > 0);
     assert_eq!(reporter.fraction(), Some(0.75));
     assert_eq!(reporter.message(), "Refilling overlapping zones...");
     let _ = fs::remove_dir_all(&dir);

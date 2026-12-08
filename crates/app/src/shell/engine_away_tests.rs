@@ -372,3 +372,52 @@ fn schematic_edits_on_the_command_thread_leave_the_sheet_scene_of_a_full_rebuild
         assert!(away > 0, "{project}: the edits went to the command thread");
     }
 }
+
+fn first_sheet(rt: &mut rune::Runtime<State>) {
+    rt.state.hand_shown_board_over();
+    let started = std::time::Instant::now();
+    while !rt.state.show_first_sheet() {
+        assert!(started.elapsed().as_secs() < 120, "the sheet came before the nets");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_schematic_edit_shows_its_sheet_before_the_nets_and_ends_as_a_full_rebuild() {
+    for project in sheet_projects_path() {
+        if !std::path::Path::new(project).is_file() {
+            continue;
+        }
+        let mut rt = super::layout_tests::runtime(1440.0, 900.0);
+        rt.update(|s: &mut State, _| {
+            s.install(super::open::open(std::path::Path::new(project), s.look(), None).unwrap());
+            s.manager.shown = false;
+            s.set_view(super::View::Board);
+        });
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        let at = sheet_editing(&mut rt);
+        let symbol = rt.state.doc.components.iter().flat_map(|c| c.symbols.iter().map(|r| r.id)).find(|&id| rt.state.sheets.as_ref().unwrap().items.iter().any(|item| item.uuid == id)).unwrap();
+        rt.state.set_selection(HashSet::from([symbol]));
+        rt.state.emphasize();
+        rt.frame(1.0 / 120.0);
+        for (input, whole) in [(Entry::Text("r"), true), (Entry::Text("x"), true), (Entry::Key("common.Interactive.undo"), false), (Entry::Key("common.Interactive.delete"), false), (Entry::Key("common.Interactive.undo"), false)] {
+            let before = rt.state.canvases[super::SHEET].scene.digest_drawn();
+            enter(&mut rt, input, at);
+            rt.frame(1.0 / 120.0);
+            assert!(rt.state.away.is_some(), "{project}: {input:?} went to the command thread");
+            first_sheet(&mut rt);
+            let first = rt.state.canvases[super::SHEET].scene.digest_drawn();
+            assert_ne!(before, first, "{project}: the first sheet shows {input:?}");
+            assert!(!rt.state.show_first_sheet(), "{project}: one first sheet for {input:?}");
+            settle(&mut rt);
+            let edited = sheet_drawn(&rt.state);
+            if whole {
+                assert_eq!(first, edited.0, "{project}: {input:?} moves no net, so the first sheet is the last one");
+            }
+            rt.state.rebuild_sheet();
+            assert_eq!(edited, sheet_drawn(&rt.state), "{project}: the sheet after {input:?}");
+        }
+    }
+}

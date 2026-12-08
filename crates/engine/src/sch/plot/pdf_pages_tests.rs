@@ -59,3 +59,18 @@ fn a_page_refused_at_its_bitmaps_is_plotted_again_with_the_bytes_of_the_serial_p
     assert!(without_date(session.plot_pdf_pages(&output, true)) == without_date(session.plot_pdf_pages(&output, false)));
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn a_jpeg_picture_is_an_image_of_the_pdf() {
+    let directory = std::env::temp_dir().join(format!("kelvin-pdf-jpeg-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("jpeg.kicad_sch");
+    let jpeg = crate::sch::items::base64_encode(include_bytes!("../../../tests/data/wximage/j420.jpg"));
+    std::fs::write(&file, SCHEMATIC.replace("bm90IGFuIGltYWdl", &jpeg)).unwrap();
+    let mut job = ExportSchPlot::new(SchPlotFormat::Pdf);
+    job.plot.filename = file.to_string_lossy().into_owned();
+    let session = open_session(&job).unwrap_or_else(|error| panic!("{error:?}"));
+    let pdf = session.plot_pdf(&directory.join("jpeg.pdf"));
+    assert!(pdf.windows(15).any(|window| window == b"/Subtype /Image"));
+    let _ = std::fs::remove_dir_all(&directory);
+}

@@ -260,3 +260,62 @@ fn the_zone_refill_of_a_drc_run_reports_its_phases_and_a_cancelled_refill_leaves
     assert_eq!(reporter.message(), "Refilling overlapping zones...");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_check_input_shares_the_board_and_keeps_it_as_it_was() {
+    let (mut engine, dir) = open("input-shares-the-board");
+    let shown = |engine: &Engine| engine.design().board.as_ref().unwrap().1.clone();
+    let input = crate::core::checks::DrcInput::new(&engine).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&input.board, &shown(&engine)), "taking the input copies no board");
+    let footprint = input.board.footprints[0].uuid.to_string();
+    let before = input.board.footprints[0].pos;
+    engine.apply_batch(&[Call { command: "item.move".into(), args: serde_json::json!({ "ids": [footprint], "dx": 1_270_000 }) }]).unwrap();
+    assert_eq!(input.board.footprints[0].pos, before);
+    assert_ne!(shown(&engine).footprints[0].pos, before);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn kux_a_check_input_never_reaches_the_engine_board_and_edits_never_reach_the_input() {
+    use super::checks::DrcInput;
+    use crate::libeval::units::EdaUnits;
+    use crate::pcb::drc::provider::RunOptions;
+    use crate::progress_reporter::ProgressReporter;
+
+    let (mut engine, dir) = open("kux-cow");
+    let shown = |engine: &Engine| engine.design().board.as_ref().unwrap().1.clone();
+    let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false };
+    let ids: Vec<_> = shown(&engine).footprints.iter().map(|footprint| footprint.uuid).collect();
+    let before = format!("{:?}", *shown(&engine));
+    let address = std::sync::Arc::as_ptr(&shown(&engine));
+
+    let mut input = DrcInput::new(&engine).unwrap();
+    input.refill_zones(&ProgressReporter::new(crate::pcb::zone_fill::REFILL_PHASES)).expect("filled");
+    DrcInput::new(&engine).unwrap().footprint_move_conflicts(&ids, crate::geom::V2::new(1_000_000, 0));
+    DrcInput::new(&engine).unwrap().report(options, 0xFF, true, None);
+    DrcInput::new(&engine).unwrap().item_texts(EdaUnits::Mm, &ids);
+    assert_eq!(std::sync::Arc::as_ptr(&shown(&engine)), address);
+    assert!(before == format!("{:?}", *shown(&engine)), "a check changed the engine board");
+
+    let shared = DrcInput::new(&engine).unwrap();
+    let copied = DrcInput::with_board(&engine, (*shown(&engine)).clone()).unwrap();
+    let running = DrcInput::new(&engine).unwrap();
+    let other = DrcInput::new(&engine).unwrap();
+    let during = std::thread::scope(|scope| {
+        let run = scope.spawn(move || running.report(options, 0xFF, true, None));
+        for k in 0..20 {
+            apply(&mut engine, "item.move", json!({ "ids": [ids[k % ids.len()].to_string()], "dx": 1_270_000 }));
+        }
+        apply(&mut engine, "item.delete", json!({ "ids": [ids[0].to_string()] }));
+        run.join().unwrap()
+    });
+    engine.undo().unwrap();
+    engine.redo().unwrap();
+    assert_ne!(before, format!("{:?}", *shown(&engine)));
+    let expected = without_date(&copied.report(options, 0xFF, true, None));
+    assert_eq!(without_date(&shared.report(options, 0xFF, true, None)), expected);
+    assert_eq!(without_date(&during), expected);
+    assert_eq!(without_date(&other.report(options, 0xFF, true, None)), expected);
+    assert_ne!(without_date(&DrcInput::new(&engine).unwrap().report(options, 0xFF, true, None)), expected, "a new input sees the edits");
+    let _ = fs::remove_dir_all(dir);
+}

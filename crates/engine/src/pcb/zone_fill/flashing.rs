@@ -225,7 +225,48 @@ fn edge_boxes_touch(edge_boxes: &[[i64; 4]], island: &ShapeLineChain) -> bool {
     edge_boxes.iter().any(|e| e[0] <= x1 && e[2] >= x0 && e[1] <= y1 && e[3] >= y0)
 }
 
-pub(super) fn remove_islands_outside_board(board: &Board, zones: &[u32], state: &mut FillState) {
+struct BoardArea {
+    outline: ShapePolySet,
+    key: Option<u128>,
+}
+
+impl BoardArea {
+    fn new(board_outline: &ShapePolySet, memo: Option<&Memo>) -> BoardArea {
+        let mut outline = board_outline.clone();
+        outline.clear_arcs();
+        let key = memo.and_then(|memo| {
+            let mut hasher = memo.hasher(10);
+            hasher.poly(&outline).then(|| hasher.finish())
+        });
+        BoardArea { outline, key }
+    }
+
+    fn holds_under_half(&self, island: &ShapeLineChain, memo: Option<&Memo>) -> bool {
+        let key = memo
+            .zip(self.key)
+            .filter(|(memo, _)| memo.worth_keeping(self.outline.total_vertices() + island.point_count()))
+            .and_then(|(memo, outline)| {
+                let mut hasher = memo.hasher(10);
+                hasher.word(outline as u64).word((outline >> 64) as u64);
+                hasher.chain(island).then(|| (memo, hasher.finish()))
+            });
+        if let Some(done) = key.and_then(|(memo, key)| memo.get::<bool>(key)) {
+            return *done;
+        }
+        let started = std::time::Instant::now();
+        let mut single = ShapePolySet::new();
+        single.add_outline(island);
+        let mut intersection = ShapePolySet::new();
+        intersection.boolean_intersection_from(&self.outline, &single);
+        let under_half = intersection.area() < island.area(true) / 2.0;
+        if let Some((memo, key)) = key {
+            memo.put(key, under_half, 0, started.elapsed());
+        }
+        under_half
+    }
+}
+
+pub(super) fn remove_islands_outside_board(board: &Board, zones: &[u32], state: &mut FillState, memo: Option<&Memo>) {
     let board_cu = Lset::all_cu_mask(board.copper_layer_count);
     let mut keys: Vec<(FillKey, f64)> = Vec::new();
     for &z in zones {
@@ -237,6 +278,7 @@ pub(super) fn remove_islands_outside_board(board: &Board, zones: &[u32], state: 
             }
         }
     }
+    let area = BoardArea::new(&state.board_outline, memo);
     let outline = &state.board_outline;
     let edge_boxes = outline_edge_boxes(outline);
     let fills = &state.fills;
@@ -254,16 +296,46 @@ pub(super) fn remove_islands_outside_board(board: &Board, zones: &[u32], state: 
                 let inside = outline.contains(test_poly.cpoint(0), -1, 1, false);
                 return !inside && 0.0 < island_area / 2.0;
             }
-            let mut island = ShapePolySet::new();
-            island.add_outline(test_poly);
-            let mut intersection = ShapePolySet::new();
-            intersection.boolean_intersection_from(outline, &island);
-            intersection.area() < island_area / 2.0
+            area.holds_under_half(test_poly, memo)
         })
         .collect();
     for (&(k, jj), delete) in tests.iter().zip(outside) {
         if delete {
             state.fills.get_mut(&keys[k].0).expect("a listed fill exists").delete_polygon(jj);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::memo::DEFAULT_BUDGET_BYTES;
+
+    fn square(x: i32, size: i32) -> ShapeLineChain {
+        let mut chain = ShapeLineChain::new();
+        for (px, py) in [(x, 0), (x + size, 0), (x + size, size), (x, size)] {
+            chain.append(crate::geom::V2::new(px, py), false);
+        }
+        chain.set_closed(true);
+        chain
+    }
+
+    fn board(size: i32) -> ShapePolySet {
+        let mut set = ShapePolySet::new();
+        set.add_outline(&square(0, size));
+        set
+    }
+
+    #[test]
+    fn the_island_outside_board_answer_from_the_memo_is_the_computed_one() {
+        let memo = Memo::new(DEFAULT_BUDGET_BYTES, 1);
+        for (board_size, x, under_half) in [(1000, 100, false), (1000, 900, true), (1000, 400, false), (500, 400, true)] {
+            let area = BoardArea::new(&board(board_size), Some(&memo));
+            for _ in 0..2 {
+                assert_eq!(area.holds_under_half(&square(x, 300), Some(&memo)), under_half);
+                assert_eq!(BoardArea::new(&board(board_size), None).holds_under_half(&square(x, 300), None), under_half);
+            }
+        }
+        assert_eq!(memo.stats(), (4, 4));
     }
 }

@@ -54,6 +54,10 @@ Branch `t3/weird`. Brief: orchestrator thread 51be4910-d1a1-4111-ac00-0935b89705
 | 2ae9a5cab | library footprint save wrote the stored outline-font cache; KiCad draws it again | `tests/weird.rs` |
 | 2ae9a5cab | ERC exclusions are marker items on the screen in KiCad; without them schematic plots, netlists and ERC visited items in another order | `tests/weird.rs` |
 | 2ae9a5cab | ERC ignored exclusions written in the old form without sheet paths; KiCad migrates them | `tests/weird.rs` |
+| 638608f1d | ERC report: an excluded marker restored at load wins over the newly found one, a text-field exclusion is restored from its child, `CURRENT_DATE`, `CURRENT_TIME_*` and `VCS*` expand | `tests/weird_sheets.rs` |
+| b4283c54a | DRC parity netlist repaired duplicate page numbers; KiCad's reader there does not (yellow, Cobra-XP) | `tests/weird_sheets.rs` |
+| b2c272b6b | zero-length track on another track: `tracks_crossing` missed (Zynq-SoM) | `pcb/drc/tests_clearance.rs` |
+| 1860e7669 | board DRC and plots used a file's stored outline-font glyphs on texts, fields and dimensions; KiCad's loader drops them (project-quiver silk to edge, OpenESC mask bridges with a missing font) | `tests/weird.rs` |
 
 ## Results after the fixes
 
@@ -73,7 +77,6 @@ Branch `t3/weird`. Brief: orchestrator thread 51be4910-d1a1-4111-ac00-0935b89705
 - IDE-Flex: one TrueType glyph curve of the render cache differs by up to 0.2 um (Comic Sans MS bold italic).
 - Not confirmed by two KiCad runs: IWR-AOP-MODULE ERC (looks like the other nondeterministic ERC cases), Lily58 top plate (items with no id in a KiCad 5 file would sort by random ids).
 - Schematic SVG and PDF of 11 projects still draw some items in another order, with ERC exclusions in play. Smallest case: 30 wires of the synth-modules attenuverter root sheet plus its project (3 exclusions of absent items). KiCad moves one wire, Kelvin with and without the markers gives the order of KiCad without them. Kelvin does insert the three markers; wire boxes and widths match KiCad's code. The 6-wire fixture matches KiCad.
-- An excluded `unresolved_variable` or generic ERC marker with a text field, whose violation is gone, is missing from Kelvin's ERC report (`sch/erc/report.rs` `deserialize` returns nothing for it).
 - 1BitSy and ESP32-PoE board PDF: the bookmark box of a footprint leaves out the value text where the old board's visibility hides values; KiCad serves a box cached before it applies that setting.
 - Not judged yet: Zynq-SoM and rmap schematic plot contents, oresat-c3 SVG file name, launch PDF datasheet links, marzipan board PDF bookmark boxes, KiTherm PDF font ascent, ESP32-PoE schematic PDF outlines, Cobra-XP board parity (capped violation set), `spans_everything` DRC unconnected items.
 - `limits/bus_vector_huge`: both programs hit the 300 s limit.

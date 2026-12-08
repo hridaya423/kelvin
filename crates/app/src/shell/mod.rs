@@ -293,6 +293,8 @@ mod board_display_tests;
 #[cfg(test)]
 mod board_rebuild_tests;
 #[cfg(test)]
+mod edit_counts_tests;
+#[cfg(test)]
 mod pick_pin_tests;
 #[cfg(test)]
 mod shown_board_tests;
@@ -1467,18 +1469,20 @@ impl State {
         if in_background {
             let board = board.clone();
             let carried = self.returned.as_mut().and_then(|returned| returned.carried.take()).filter(|carried| carried.change == change && std::sync::Arc::ptr_eq(&carried.board, &board));
+            let mut connected = None;
             let carry = match carried {
                 Some(carried) => {
                     if let Some(beside) = beside.take() {
                         beside(self);
                     }
+                    connected = carried.connected;
                     carried.carry
                 }
                 None => {
                     let mut scene = std::mem::replace(&mut self.canvases[BOARD].scene, Scene::new([0.0; 3]));
                     let pcb = self.pcb.take();
                     let (pcb, carry) = std::thread::scope(|scope| {
-                        let carrying = scope.spawn(|| carry_over(pcb, &mut scene, &board, &change));
+                        let carrying = scope.spawn(|| carry_over(pcb, &mut scene, &board, &change, |_, _| {}));
                         if let Some(beside) = beside.take() {
                             beside(self);
                         }
@@ -1490,7 +1494,7 @@ impl State {
                 }
             };
             let canvas = &mut self.canvases[BOARD];
-            let job = Rebuild { snapshot: board, view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, hidden_nets, emphasis, uploaded: canvas.scene.clone(), stager: canvas.stager.clone() };
+            let job = Rebuild { snapshot: board, view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, connected, rules, hidden_nets, emphasis, uploaded: canvas.scene.clone(), stager: canvas.stager.clone() };
             self.connecting = None;
             return Some(job);
         }
@@ -2894,7 +2898,7 @@ fn sheet_scene(sheets: &mut Sheets, design: &kelvin_engine::core::Design, projec
     sheets.build(design, colors, eeschema)
 }
 
-fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::Arc<kelvin_engine::pcb::board::Board>, change: &BoardChange) -> (Option<Box<Pcb>>, Option<pcb::Carry>) {
+fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::Arc<kelvin_engine::pcb::board::Board>, change: &BoardChange, carried: impl FnOnce(&mut Pcb, &mut Scene)) -> (Option<Box<Pcb>>, Option<pcb::Carry>) {
     if let Some(old) = &pcb {
         old.stop_fill();
     }
@@ -2903,7 +2907,12 @@ fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::A
         _ => None,
     };
     match (carry, pcb) {
-        (Some(carry), old) => (old, Some(carry)),
+        (Some(carry), mut old) => {
+            if let Some(shown) = old.as_mut() {
+                carried(shown, scene);
+            }
+            (old, Some(carry))
+        }
         (None, Some(mut old)) => {
             let carry = match change {
                 BoardChange::Items(ids) => Some(old.hand_over(scene, board, ids)),
@@ -2912,6 +2921,7 @@ fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::A
                     None
                 }
             };
+            carried(&mut old, scene);
             drop_later(old);
             (None, carry)
         }
@@ -4207,6 +4217,7 @@ Produce PCB")),
         let target = tools::screen(s, away);
         tools::moved(s, target, &mut rune::Tx::default());
     }),
+    ("clarify-highlight", tools::clarify_highlight_scene),
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-selected", |s| tools::route_scene(s, "selected")),

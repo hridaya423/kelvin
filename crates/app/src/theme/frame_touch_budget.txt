@@ -157,7 +157,6 @@ shell/layers_panel/nets.rs	whole design	2
 shell/layers_panel/presets.rs	whole design	1
 shell/layers_panel/viewports.rs	whole design	1
 shell/library_load.rs	wait	1
-shell/library_open.rs	process	2
 shell/mod.rs	file	6
 shell/mod.rs	wait	5
 shell/mod.rs	whole design	4
@@ -171,8 +170,8 @@ shell/open.rs	wait	7
 shell/palette/form.rs	file	1
 shell/palette/form.rs	whole design	2
 shell/palette/form_export.rs	file	1
-shell/palette/form_export.rs	whole design	2
 shell/palette/form_export.rs	wait	1
+shell/palette/form_export.rs	whole design	2
 shell/palette/form_import.rs	file	1
 shell/palette/hotkeys.rs	file	1
 shell/pcb/jobs.rs	wait	1
@@ -209,14 +208,15 @@ shell/tools/break_card.rs	whole design	1
 shell/tools/draw_import.rs	file	1
 shell/tools/draw_import.rs	whole design	1
 shell/tools/edit.rs	whole design	3
+shell/tools/edit/carry.rs	whole design	1
 shell/tools/edit_keys.rs	whole design	1
 shell/tools/grid.rs	whole design	2
 shell/tools/meander.rs	whole design	1
 shell/tools/mod.rs	file	1
 shell/tools/pick.rs	whole design	1
 shell/tools/point_edit.rs	file	2
-shell/tools/point_edit.rs	whole design	15
-shell/tools/point_edit/polygon.rs	whole design	2
+shell/tools/point_edit.rs	whole design	14
+shell/tools/point_edit/polygon.rs	whole design	1
 shell/tools/probe.rs	whole design	1
 shell/tools/route.rs	whole design	1
 shell/tools/route/autoroute.rs	whole design	1

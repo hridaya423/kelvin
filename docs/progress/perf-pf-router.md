@@ -53,6 +53,54 @@ The critic's 18 tests without a corpus board are in `core/route_critic_tests.rs`
 - Not done: `direct_variants`, `free_sites`, `hop_variants`, `start_variant`, `finish_variant`, the `variants` argument and explain's escape probe stay until `--no-variants` equals the default on every bench set.
 - `core/pcb_route_connect.rs` is new: laying one connection or one pair leg.
 
+Also in the head:
+
+- `fa4c9fad8`: a layer that a zone covers for half the board or more is searched only when the other layers give no route (when at least two such other layers exist). jetson `In4.Cu` is the `+1V8` plane: 4 of 8 before, 6 of 8 after. The neck search skips places where no via may stand, which had given "-14 um too narrow".
+- `b3eb80bd5`: merge of `t3/pf-route2`. The specification reader and the length tuner are in the tree but `board.autoroute` does not call them yet.
+- `48c0dc302`: the neck ring of a connection goes when the connection is completed.
+- `4ee4f7c20`: the DRC deadlocked on a board with a `fromTo` rule. A worker held the from-to cache lock while its cluster search waited on the rayon pool, took another length job there, and locked again. Seen in the merged head's route tests (0 % CPU, 14 threads in the lock); the code was in v02 before the merge. The paths are now searched without the lock.
+
+## Bench of this head (PC, `perf`, `route-bench --router auto --kicad-drc`, code of `48c0dc302`)
+
+`existing_changed` 0 and `other_nets_cut` 0 on every row. No DRC type added by Kelvin or KiCad except `unconnected_items` for the open connections and, on `partial`, the dangling tracks that the stripping leaves.
+
+| set, board | routed | vias | s | step 1 head before the critic | ar head | old router |
+| --- | --- | ---: | ---: | --- | --- | --- |
+| small, ecc83 | 14/14 | 0 | 0.34 | 14/14, 0.74 s | | |
+| small, pic_programmer | 22/22 | 1 | 2.02 | 22/22, 1.89 s | | |
+| medium, multichannel | 21/21 | 0 | 0.49 | 21/21, 0.38 s | | |
+| medium, CM5 | 25/25 | 15 | 3.47 | 25/25, 3.68 s | 25/25, 1.4 to 2.8 s | 23/25, 2.07 s |
+| jetson, 8 nets | 6/8 | 10 | 327 | 3/8, 132 s | 8/8, 17 to 24 s, 1 zone cut | 6/8, 2.76 s |
+| ddr4 | 0/9 | 0 | 56 | 0/9, 265 s | 2/9, 45 to 52 s, 1 length violation | |
+| openair, `--nets 60` | 86/92 | 17 | 66 | | | |
+| pairs, `--pairs` (off by default) | 3/4 | 4 | 41 | | | |
+| partial, StickHub | 11/12 | 7 | 0.64 | | | |
+
+jetson is slower and routes 2 fewer than the ar head. The ar head cut a `+1V8` zone; both open connections here are refused for that. ddr4 needs the specification (sizes by area) and the tuner, which are the next wiring.
+
+## Where the time goes (same bench records; no extra build)
+
+Seconds. "search" holds the field tiles ("of which tiles") and the corner placement. "rest" is the total less search, laying and world builds: the check after the run (DRC, zone fills, bisection), re-lays, the old fixed variants and, on `pairs`, the old gate search. The records do not time those apart.
+
+| board | total | search | of which tiles | laying | world builds (count) | rest |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| ecc83 | 0.34 | 0.28 | 0.01 | 0.00 | 0.00 (1) | 0.05 |
+| pic_programmer | 2.02 | 1.59 | 0.14 | 0.01 | 0.03 (1) | 0.39 |
+| multichannel | 0.49 | 0.07 | 0.04 | 0.01 | 0.00 (1) | 0.41 |
+| CM5 | 3.47 | 1.65 | 1.05 | 0.07 | 0.01 (1) | 1.74 |
+| jetson | 327 | 211 | 77 | 6.4 | 3.3 (16) | 107 |
+| ddr4 | 56 | 38 | 25 | 1.7 | 1.3 (7) | 15 |
+| openair | 66 | 15 | 3.9 | 0.3 | 0.1 (9) | 51 |
+| pairs | 41 | 0.45 | 0.37 | 0.01 | 0.04 (6) | 40 (34 in walkaround: the gate search) |
+
+Changes that cut seconds without changing a routed result, largest first. The gains are estimates, not measurements:
+
+1. Keep the field tiles of a connection while the world is the same (pinch rounds, the margin search, the second layer set and each re-lay build them again: 21 searches for 8 connections on jetson), and stamp neighbour tiles ahead on other threads. Tiles are 77 of 327 s on jetson, 25 of 56 s on ddr4. Expected: jetson 327 to about 260 s, ddr4 56 to about 35 s.
+2. In the check after the run, fill each zone of the base board once per call and reuse it. Today every bisection step fills "before" again. Expected: up to half of the zone fill time; openair 66 to about 45 s, jetson 327 to about 290 s.
+3. A cheaper open list and stamp loop (a bucket queue with the same order; scanline stamping of segments). The search without tiles is 134 s of jetson. Expected: a fifth to a third of that, 30 to 45 s.
+
+Larger gains need results to change: plan step 4a (a lower bound that sees copper) cuts the 380 M cells that jetson expands.
+
 ## Interfaces for the second router lane
 
 The second lane owns `core/pcb_route_spec.rs`, then `core/pcb_route_tune.rs`, then the app half of plan step 11. pf-router owns `core/pcb_route_field.rs`, `core/pcb_route_auto.rs`, `core/pcb_route_verify.rs` and every call from them into the new files. The second lane adds one `mod` line per new file to `core/mod.rs` and nothing else there. All lengths are nanometres. Both modules are pure: same input, same output, no clock, no map with random order in an output.

@@ -826,6 +826,9 @@ fn lay(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool: Option<Rout
     let mut pair_notes = Vec::new();
     if *pairs {
         for leg in match_pairs(connections, net_names) {
+            if cancelled() {
+                break;
+            }
             if [leg.p, leg.n].iter().any(|index| limits.get(index).is_some_and(|limit| limit.no_pair || limit.refused || limit.no_vias || !limit.banned.is_empty())) {
                 continue;
             }

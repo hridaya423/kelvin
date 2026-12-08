@@ -506,3 +506,11 @@ Its stated precondition (a frozen `scene/layout.rs`) does not exist; lane pf-edi
 
 Base with trace marks `9b60cc065`; change `68aebcf42`: the sheet net graph runs on `kelvin-sheet-nets` from a clone of the schematic and is joined on the sheet side of `open_on`, which runs beside the board side; the history's as-opened step moved there too. `open_on` still hands board and sheet over together: the orchestrator's rule is to hand the board over first if any of jetson, vme-wren, CM5, video or pic_programmer has the sheet side ending more than about 16 ms after the board side, holding only input that needs the sheet side.
 
+### Candidate `1885d8d2d` (gate tiers of `231ab06c4`)
+
+PC: the 6 capture and cover tests and the key test pass; the end-to-end test of the real binary passes; `cargo test -p kelvin-app`: library 21, plugin watcher 5, binary 1,933 passed, 5 failed, 40 ignored. Failed: two `shell::saving` backup tests ("the backup did not end", 20 s; both failed in the earlier run too), two `vcs::tests_dialogs` ("the version control job did not finish"), one `shell::attach` (Windows error 32, file in use). Not yet run alone. `comments`: 0 forbidden. `cache-compare`: 259 of 259 files equal, cold and warm.
+
+Fault 2 (the cover) is refuted for presses: without `inert()` all 6 tests pass, the drag and the right click among them. Hover has no test.
+
+Open: the stored pic_programmer picture of this build (debug) differs from that of `d7c01b1a4` (perf) in 1,644 bytes: 934 pixels, RGB by 1 to 4 levels, alpha equal. The renderer sources are equal in the two. Cause not established.
+

@@ -48,6 +48,7 @@ pub struct Netlist<'a> {
     pub rule_areas: Vec<Vec<RuleArea<'a>>>,
     pub item_orders: Vec<Vec<usize>>,
     trees: Vec<RTree<usize, i32, 3>>,
+    load_exclusions: Vec<String>,
 }
 
 pub fn load_with_variant(file: &Path, variant_names: &[String]) -> Result<LoadedSchematic, String> {
@@ -108,14 +109,14 @@ pub fn new_design(loaded: &LoadedSchematic) -> Design<'_> {
     design
 }
 
-fn load_trees(loaded: &LoadedSchematic) -> Vec<RTree<usize, i32, 3>> {
+fn load_trees(loaded: &LoadedSchematic) -> (Vec<RTree<usize, i32, 3>>, Vec<String>) {
     let schematic = &loaded.schematic;
     let root_file = &schematic.screens[schematic.top_levels[0].screen].file;
     screen_load_trees(root_file, schematic, loaded.top_names.clone(), loaded.parsed_symbols.as_ref())
 }
 
 pub fn load_item_orders(loaded: &LoadedSchematic) -> Vec<Vec<usize>> {
-    item_orders_of(&load_trees(loaded), loaded)
+    item_orders_of(&load_trees(loaded).0, loaded)
 }
 
 fn item_orders_of(trees: &[RTree<usize, i32, 3>], loaded: &LoadedSchematic) -> Vec<Vec<usize>> {
@@ -135,7 +136,7 @@ impl<'a> Netlist<'a> {
         crate::trace::mark("netlist: start");
         let table = build_items(design, DEFAULT_WIRE_WIDTH, DEFAULT_BUS_WIDTH);
         crate::trace::mark("netlist: build_items");
-        let trees = load_trees(loaded);
+        let (trees, load_exclusions) = load_trees(loaded);
         crate::trace::mark("netlist: load_trees");
         let orders = item_orders_of(&trees, loaded);
         let graph = ConnectionGraph::recalculate(design, table, bus_aliases(loaded), orders);
@@ -146,11 +147,15 @@ impl<'a> Netlist<'a> {
         let net_classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
         design.set_pin_nets(pin_nets(design, &graph, &net_classes));
         crate::trace::mark("netlist: pin_nets");
-        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas, item_orders: Vec::new(), trees }
+        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas, item_orders: Vec::new(), trees, load_exclusions }
     }
 
     pub fn load_trees(&self) -> Vec<RTree<usize, i32, 3>> {
         self.trees.clone()
+    }
+
+    pub fn load_exclusions(&self) -> &[String] {
+        &self.load_exclusions
     }
 
     pub fn write(&self, format: SchNetlistFormat) -> Result<String, String> {

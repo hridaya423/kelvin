@@ -160,7 +160,7 @@ pub fn screen_load_trees(
     schematic: &Schematic,
     top_level_names: Vec<String>,
     parsed_symbols: Option<&BTreeMap<(usize, usize), Symbol>>,
-) -> Vec<RTree<usize, i32, 3>> {
+) -> (Vec<RTree<usize, i32, 3>>, Vec<String>) {
     let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
     job.plot.filename = file.to_string_lossy().into_owned();
     let root_file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
@@ -176,14 +176,15 @@ pub fn screen_load_trees(
     let mut session = session_for(&job, root_file, project, schematic.clone(), top_level_names);
     session.parsed_symbols = parsed_symbols;
     crate::trace::mark("trees: session");
-    (0..schematic.screens.len())
+    let trees = (0..schematic.screens.len())
         .into_par_iter()
         .map(|screen| {
             session.schematic.hierarchy.iter().position(|entry| entry.screen == screen).map_or_else(RTree::new, |sheet| {
                 crate::sch::tree::ScreenTree::at_load(&session.context(sheet)).into_rtree()
             })
         })
-        .collect()
+        .collect();
+    (trees, session.project.erc_markers.into_iter().map(|(_, _, serialized)| serialized).collect())
 }
 
 fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>, schematic: Schematic, top_level_names: Vec<String>) -> SchPlotSession {

@@ -25,7 +25,7 @@ use crate::sch::bbox::{SCH_MARKER_T, SCH_SYMBOL_T, item_bbox, kicad_type, load_p
 const FULL_MIN: [i32; 3] = [i32::MIN; 3];
 const FULL_MAX: [i32; 3] = [i32::MAX; 3];
 const MARKER_SIZE: i32 = 13 * 1500;
-const FIRST_MARKER_INDEX: usize = usize::MAX / 2;
+pub const FIRST_MARKER_INDEX: usize = usize::MAX / 2;
 
 fn owns(item: &SchItem, uuid: Kiid) -> bool {
     item.uuid() == uuid
@@ -50,7 +50,7 @@ fn child_texts(item: &SchItem) -> Vec<&str> {
     }
 }
 
-pub fn exclusion_markers(schematic: &Schematic, exclusions: &BTreeSet<String>) -> Vec<(usize, V2)> {
+pub fn exclusion_markers(schematic: &Schematic, exclusions: &BTreeSet<String>) -> Vec<(usize, V2, String)> {
     if exclusions.is_empty() || schematic.hierarchy.is_empty() {
         return Vec::new();
     }
@@ -87,7 +87,7 @@ pub fn exclusion_markers(schematic: &Schematic, exclusions: &BTreeSet<String>) -
         let screen = found.map_or(schematic.hierarchy[0].screen, |(screen, _)| screen);
         let coordinate = |text: &str| text.parse::<i64>().map_or(0, |value| value as i32);
         let position = V2::new(coordinate(props[1]), coordinate(props[2]));
-        markers.push((screen, position));
+        markers.push((screen, position, serialized.clone()));
     }
     markers
 }
@@ -294,7 +294,7 @@ impl ScreenTree {
             tree.fixup_embedded_data(&loading, ctx);
         }
         tree.update_local_lib_symbol_links(&loading, true, ctx);
-        for (n, &(screen, p)) in ctx.project.erc_markers.iter().enumerate() {
+        for (n, &(screen, p, _)) in ctx.project.erc_markers.iter().enumerate() {
             if screen == screen_index {
                 tree.tree.insert([SCH_MARKER_T, p.x, p.y], [SCH_MARKER_T, p.x.saturating_add(MARKER_SIZE), p.y.saturating_add(MARKER_SIZE)], FIRST_MARKER_INDEX + n);
             }

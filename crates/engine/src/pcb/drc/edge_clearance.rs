@@ -481,6 +481,9 @@ pub fn run(run: &mut DrcRun) -> bool {
             run.require_ordered_run();
             return;
         }
+        if !shared_uuid && !run.engine.examines_near(|| run.board.bounding_box(item)) {
+            return;
+        }
         let mut test = EdgeClearance {
             run,
             tree: &tree,

@@ -103,6 +103,9 @@ impl RuleAreas {
 
 fn check_item(run: &mut DrcRun, anti_track_keepouts: &DrcRtree, areas: Option<&RuleAreas>, item: ItemId) {
     let _item = super::phase::accrue("disallow item");
+    if !run.engine.examines_near(|| run.board.bounding_box(item)) {
+        return;
+    }
     if !run.is_error_limit_exceeded(DrcCode::TextOnEdgecuts) {
         let _edge = super::phase::accrue("disallow text on edge");
         check_text_on_edge_cuts(run, item);

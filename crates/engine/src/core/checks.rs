@@ -14,6 +14,7 @@ use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNI
 use crate::libeval::drc_rule::Severity;
 use crate::libeval::units::EdaUnits;
 use crate::pcb::component_class::ComponentClassSettings;
+use crate::geom::box2::Box2I;
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
@@ -359,6 +360,7 @@ pub struct Narrowing {
     pub courtyards: Vec<Option<Arc<Courtyard>>>,
     pub layers: Option<LayersCarry>,
     pub hidden_zones: Vec<bool>,
+    pub near: Option<Arc<Vec<Box2I>>>,
 }
 
 pub struct LayersCarry {
@@ -480,6 +482,9 @@ impl ScopedDrc {
             }
             if let Some(items) = narrowing.items {
                 checker.examine_items(items);
+            }
+            if let Some(near) = narrowing.near {
+                checker.examine_near(near);
             }
             checker.report_every_error();
             checker.skip_ignored_providers();

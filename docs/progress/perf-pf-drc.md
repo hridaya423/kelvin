@@ -264,10 +264,10 @@ An update is `carried findings + findings computed again`. A finding is carried 
 
 Rule for new kept state: its invalidation is one function that takes the `Diff` and `RuleReach` and returns keep or rebuild; a test compares the kept value with a fresh build after every edit of the seeded walks; an attack test for each reason to rebuild fails with that reason removed.
 
-### Stages (each its own commits and gates)
+### Stages (stage 1 done; stages 2 to 5 are under Later since the wind-down of 2026-12-08)
 
 1. **Walk only the items that can give an affected finding** (no new state). In the local pass, findings are kept only when their position is in a dirty box or they name a changed or renetted item; so a unit (pad, track, edge item, disallow item) whose box, inflated by the margin, meets no dirty box can only give findings that are thrown away. The filter must be geometric and the same from both sides of a pair. Exceptions, to be read per provider before its loop is filtered: order-dependent state (`free_pads_usage` in the track loop: no filter when the board has a free pad, unless proven otherwise; the report sets of `edge_clearance`, `hole_to_hole`, `physical_clearance`), and findings whose position can lie farther than the margin from their items. Expected: pads, tracks, edge and disallow 198 ms to under 15 ms.
-2. **Keep the rule engine, its memo and the board's largest clearances** in the scene. Rebuild on: rules text, project, net table, any zone change (implicit keepout rules and zone clearances), a footprint change that carries a local clearance override. Expected: about 50 ms.
+2. **Keep the rule engine, its memo and the board's largest clearances** in the scene. Rebuild on: rules text, project, net table, any zone change (implicit keepout rules and zone clearances), a footprint change that carries a local clearance override. Expected: about 50 ms. From pf-fill (2026-12-08): rule evaluation for item clearances is about 19 % of CPU in a warm zone refill of vme-wren. The stage 2 design must say whether the zone filler can reach the kept engine and memo, with the refill number if it can and the reason if it cannot.
 3. **Keep the expression board's parts and the islands**: pad shapes, zone outlines and fills keyed by content, courtyards and layers (kept already); isolated islands only for zones of touched nets. Expected: about 80 ms.
 4. **Keep the copper tree** (insert and remove by uuid) and run the local providers on the whole propagated board with the stage 1 filter; the sub board, its connectivity, its expression board and its zone fills go. Expected: about 120 ms.
 5. **The rest**: dangling, connection width and starved thermal from the touched clusters; the diff from the command's touched items instead of a compare. Expected: about 60 ms.
@@ -275,6 +275,25 @@ Rule for new kept state: its invalidation is one function that takes the `Diff` 
 Honest floor: after stage 5 the estimate is 50 to 80 ms on one thread. 16 ms needs every whole-pass provider to be incremental and no per-update clone or walk of the board's lists; whether that is reachable is decided from the numbers after stage 4.
 
 Memory of the kept state is measured as the resident memory that a held scene adds over the engine without it (stage 2 on).
+
+### Stage 1: done (2026-12-08)
+
+What it does: in the local pass, the pad, track, edge item and disallow item loops skip an item whose box meets no dirty box inflated by the margin once more. A shared uuid in the edge check and a track that touches a free pad (it can claim the pad) are never skipped. In debug builds and in tests the local pass also runs without the filter and asserts the same findings; the profile test turns that off with a test-only field of the scene input.
+
+Measured on the Mac (perf, default threads, loaded; indicative): the local pass of 20 track moves on jetson, filtered and unfiltered in one process: p50 87.6 to 36.7 ms, p95 124.0 to 49.6 ms.
+
+Checks: `ax:: pcb::drc::` 323 passed, 0 failed, 3 ignored, with the cross-check on. Walks on seven demos (`walks_on_a_sample_of_demos_give_the_scene_that_a_full_run_gives`): pic_programmer, complex_hierarchy, video, cm5_minima, royalblue54L_feather, stickhub, jetson: 96 edits, 61 updated, every one equal to a full run. With the free-pad exemption removed the cross-check fails (`the_track_that_claims_a_free_pad_is_walked_even_when_it_is_far_from_the_edit`). The shared-uuid exemption has no test of its own: it only walks more.
+
+## Later (not built; the design above is the plan)
+
+| Stage | Expected gain on one thread (estimate, jetson) | Size | Open points |
+| --- | --- | --- | --- |
+| 2. keep the rule engine, memo and largest clearances | about 50 ms | medium; keeps state between calls, needs a critic | does `same_frame` compare the net table and the class of each net? Resolve first, with an attack test (a net changes class and keeps its code). pf-fill: item clearance rules are about 19 % of CPU in a warm refill of vme-wren; say whether the filler can use the kept engine |
+| 3. keep the expression board's parts and the islands | about 80 ms | medium | islands only for zones of touched nets |
+| 4. keep the copper tree, drop the sub board | about 120 ms | large; needs a critic | |
+| 5. the global providers and the diff incremental | about 60 ms | large | after these, 50 to 80 ms is the estimate; 16 ms needs every whole-pass provider incremental |
+
+The first speed target left in the whole pass: `silk_clearance` (about 100 ms) and `solder_mask` (about 90 ms), one thread, on an edit that reaches silk or mask.
 
 ## State on 2026-12-08
 

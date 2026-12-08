@@ -68,6 +68,8 @@ pub struct Input {
     pub board: Arc<Board>,
     pub names: Arc<Names>,
     pub items: Arc<Sought>,
+    #[cfg(test)]
+    pub unchecked_walks: bool,
 }
 
 #[derive(Default)]
@@ -205,6 +207,14 @@ fn release_when_idle(slots: Weak<Slots>) {
     }
 }
 
+fn assert_same_findings(filtered: &[Found], mut unfiltered: Vec<Found>) {
+    let mut filtered = filtered.to_vec();
+    canonical_order(&mut filtered);
+    canonical_order(&mut unfiltered);
+    let seen = |found: &[Found]| found.iter().map(|found| format!("{} {:?} {:?} {}", found.code, found.position, found.uuids, found.detail)).collect::<Vec<_>>();
+    assert_eq!(seen(&filtered), seen(&unfiltered), "the walk of the items near the edit and the walk of every item of the sub board differ");
+}
+
 fn work(slots: &Arc<Slots>) {
     let scenes = &slots.scenes;
     loop {
@@ -263,6 +273,10 @@ impl Scene {
     }
 
     fn build(input: Input, base: Option<&Scene>, board_uuid: Option<Kiid>) -> Scene {
+        #[cfg(test)]
+        let check_walks = !input.unchecked_walks;
+        #[cfg(not(test))]
+        let check_walks = cfg!(debug_assertions);
         let Input { template, board, names, items, .. } = input;
         let scoping = phase("build: scoped");
         let (mut scoped, prepared) = template.scoped();
@@ -283,7 +297,7 @@ impl Scene {
                 let connectivity = Mutex::new(base.take_connectivity());
                 Scene { global: base.global.clone(), local: base.local.clone(), scoped, source: prepared, renetted: base.renetted.clone(), named: base.named.clone(), margin: base.margin, dirty: Some(0), connectivity, silk: base.silk.clone(), silk_pending: base.silk_pending.clone(), narrowed: base.narrowed.clone(), unique: base.unique, boxes: base.boxes.clone(), courtyards: base.courtyards.clone(), layers: base.layers.clone() }
             }
-            Some((base, diff)) => Scene::updated(base, &diff, &reach, scoped, prepared, &board, &names, &items),
+            Some((base, diff)) => Scene::updated(base, &diff, &reach, scoped, prepared, &board, &names, &items, check_walks),
             None => Scene::full(&reach, scoped, prepared, &board, &names, &items),
         }
     }
@@ -300,7 +314,7 @@ impl Scene {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn updated(base: &Scene, diff: &Diff, reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &Sought) -> Scene {
+    fn updated(base: &Scene, diff: &Diff, reach: &RuleReach, scoped: ScopedDrc, prepared: Board, board: &Board, names: &Names, items: &Sought, check_walks: bool) -> Scene {
         let changes = &diff.changes[..];
         let _whole_step = phase("updated: all");
         let boxes = OnceLock::new();
@@ -394,10 +408,19 @@ impl Scene {
         if std::env::var_os("KELVIN_DRC_TRACE").is_some() {
             eprintln!("drc scene: sub board {} footprints, {} tracks, {} drawings, margin {margin}, {} dirty boxes", sub.footprints.len(), sub.tracks.len(), sub.drawings.len(), dirty.len());
         }
-        let hide = |_: &Board, _: &BoardDesignSettings| Narrowing { hidden_zones, ..Narrowing::default() };
-        let Ran { result: fresh, .. } = scoped.run(sub, false, &ignored, None, None, Some(whole), hide, |_, _| Examining::default(), |context, checker, violations| collect(context, checker, violations, board, names, items));
+        let near = Arc::new(dirty.iter().map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect::<Vec<_>>());
+        let local_pass = |sub: Board, near: Option<Arc<Vec<Box2I>>>| {
+            let narrow = |_: &Board, _: &BoardDesignSettings| Narrowing { hidden_zones: hidden_zones.clone(), near, ..Narrowing::default() };
+            let ran = scoped.run(sub, false, &ignored, None, None, Some(whole), narrow, |_, _| Examining::default(), |context, checker, violations| collect(context, checker, violations, board, names, items));
+            ran.result.into_iter().filter(|found| affected(found)).collect::<Vec<_>>()
+        };
+        let unfiltered = check_walks.then(|| local_pass(sub.clone(), None));
+        let fresh = local_pass(sub, Some(near));
+        if let Some(unfiltered) = unfiltered {
+            assert_same_findings(&fresh, unfiltered);
+        }
         let kept = |found: &Found| if is_maintained(found.provider) { !found.uuids.iter().any(|uuid| examined.contains(uuid)) } else { !affected(found) };
-        let mut local: Vec<Found> = base.local.iter().filter(|found| kept(found)).cloned().chain(fresh.into_iter().filter(|found| affected(found))).chain(fresh_maintained).collect();
+        let mut local: Vec<Found> = base.local.iter().filter(|found| kept(found)).cloned().chain(fresh).chain(fresh_maintained).collect();
         canonical_order(&mut global);
         canonical_order(&mut local);
         scoped.run_caches().evict(&propagated, silk_skipped, narrowed.skips(DrcCode::ConnectionWidth));

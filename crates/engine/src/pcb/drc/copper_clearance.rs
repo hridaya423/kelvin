@@ -813,6 +813,12 @@ impl ZoneSegments {
 }
 
 
+fn free_pad_boxes(board: &ExprBoard) -> Vec<Box2I> {
+    let pcb = board.board;
+    let pads = pcb.footprints.iter().enumerate().flat_map(|(f, footprint)| (0..footprint.pads.len() as u32).map(move |pad| ItemId::Pad { footprint: f as u32, pad }));
+    pads.filter(|&pad| matches!(pad.view(pcb), ItemRef::Pad(data) if data.is_free_pad(&pad.net_name(pcb)))).map(|pad| board.bounding_box(pad)).collect()
+}
+
 fn test_track_clearances(run: &mut DrcRun, epsilon: i32) {
     let board = run.board;
     let pcb = board.board;
@@ -824,6 +830,7 @@ fn test_track_clearances(run: &mut DrcRun, epsilon: i32) {
     let _tracks = phase("copper: tracks");
     let max_clearance = caches.max_clearance;
     let free_pads_usage: Mutex<HashMap<ItemId, i32>> = Mutex::default();
+    let claimable = if run.engine.examines_all_places() { Vec::new() } else { free_pad_boxes(board) };
     let tracks: Vec<u32> = (0..pcb.tracks.len() as u32).collect();
     run.for_each_unit(&tracks, |run, &index| {
         if !run.report_progress(index as usize, pcb.tracks.len()) {
@@ -836,6 +843,9 @@ fn test_track_clearances(run: &mut DrcRun, epsilon: i32) {
         let track_net = track.net(pcb).unwrap_or(0);
         let track_uuid = track.uuid(pcb);
         let track_bbox = board.bounding_box(track);
+        if !test.run.engine.examines_near(|| track_bbox) && !claimable.iter().any(|pad: &Box2I| pad.intersects(&track_bbox)) {
+            return;
+        }
         for layer in track.layer_set(pcb).and(copper).seq() {
             let track_shape = board.effective_shape(track, layer);
             let mut filter = |other: ItemId| {
@@ -905,6 +915,9 @@ fn test_pad_clearances(run: &mut DrcRun, epsilon: i32) {
             let pad = ItemId::Pad { footprint: f as u32, pad: p };
             let pad_uuid = pad.uuid(pcb);
             let pad_bbox = board.bounding_box(pad);
+            if !test.run.engine.examines_near(|| pad_bbox) {
+                continue;
+            }
             for layer in pad.layer_set(pcb).and(copper).seq() {
                 let pad_shape = board.effective_shape(pad, layer);
                 let mut filter = |other: ItemId| !(other.kicad_type(pcb) == PCB_PAD_T && pad_uuid > other.uuid(pcb));

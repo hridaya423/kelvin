@@ -278,7 +278,7 @@ impl Ax<'_> {
     pub(super) fn scene_input(&self) -> Result<Input, AxError> {
         let board = self.engine.design().board.as_ref().map(|(_, board)| board.clone()).ok_or_else(AxError::no_board)?;
         let template = DrcInput::new(self.engine).map_err(refused)?;
-        Ok(Input { revision: self.engine.revision(), template, items: Arc::new(Sought::new(board.clone())), board, names: self.names.clone() })
+        Ok(Input { revision: self.engine.revision(), template, items: Arc::new(Sought::new(board.clone())), board, names: self.names.clone(), #[cfg(test)] unchecked_walks: false })
     }
 
     pub fn prepare_check(&self) {

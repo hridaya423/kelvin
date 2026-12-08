@@ -41,8 +41,9 @@ fn a_profile_of_one_edit() {
         let track = middle_track(&engine, step * 7);
         apply(&mut engine, json!({ "command": "item.move", "args": { "ids": [format!("id:{track}")], "dx": "0.1mm", "dy": "0.05mm" } }));
         let started = Instant::now();
-        let input = engine.ax().scene_input().unwrap();
+        let mut input = engine.ax().scene_input().unwrap();
         let input_ms = ms(started);
+        input.unchecked_walks = true;
         let started = Instant::now();
         let scene = Scene::of(input, Some(&base));
         let scene_ms = ms(started);

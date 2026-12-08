@@ -506,10 +506,11 @@ fn gate_do_writes_nothing_outside_the_project_and_no_design_file() {
     let before = listing(&replay.dir);
     let absolute = outside.join("abs").to_string_lossy().into_owned();
     let mut steps: Vec<Value> = Vec::new();
-    for folder in ["../escape", "a/../../escape", absolute.as_str(), "link", "link/deeper", ".git/fab"] {
+    let linked = |path: &&str| cfg!(unix) || !path.starts_with("link");
+    for folder in ["../escape", "a/../../escape", absolute.as_str(), "link", "link/deeper", ".git/fab"].into_iter().filter(linked) {
         steps.push(json!({ "code": format!("return kelvin.export.fab({{house: 'jlcpcb', drc: false, view3d: false, folder: {}}});", json!(folder)), "save": true }));
     }
-    for file in ["../escape.png", "link/x.png", ".git/x.png", "pic_programmer.kicad_pcb", "pic_programmer.kicad_pro", "new.kicad_sch", "fp-lib-table"] {
+    for file in ["../escape.png", "link/x.png", ".git/x.png", "pic_programmer.kicad_pcb", "pic_programmer.kicad_pro", "new.kicad_sch", "fp-lib-table"].into_iter().filter(linked) {
         steps.push(json!({ "code": format!("return kelvin.export.render3d({{file: {}}});", json!(file)), "save": true }));
     }
     steps.push(json!({ "code": "return kelvin.export.fab({house: 'jlcpcb', drc: false, view3d: false, folder: 'fab'});", "preview": true, "save": true }));

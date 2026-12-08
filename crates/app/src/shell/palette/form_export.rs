@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/tools/board_editor_control.cpp (ExportIDF, ExportHyperlynx, ExportVRML, ExportSpecctraDSN): the file dialog of File > Export and its output file, as the output field of the argument form of the export's query.
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::TryRecvError;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 use kelvin_engine::core::args::schema;
 use kelvin_engine::core::{Call, Engine, find_query};
@@ -9,7 +9,7 @@ use rune::{El, Key, TextEdit, col, edit_access, row, text, text_input};
 use serde_json::{Map, Value};
 
 use super::super::State;
-use super::form::{Export, ExportSpec, Field, Form, Input, JobSpec, Outcome, Pick, Runner, Running};
+use super::form::{Export, ExportSpec, Field, Form, Input, JobSpec, Outcome, Pick, Runner, Running, Written};
 use crate::theme::{Colors, radius, text as ty};
 
 const FIELD_H: f32 = 32.0;
@@ -293,10 +293,7 @@ pub fn run(s: &mut State) {
                             }
                         })
                         .expect("the output thread starts");
-                    if let Some(export) = form.export.as_mut() {
-                        export.running = Some(Box::new(Running { done }));
-                    }
-                    form.outcome = Outcome::Ready(format!("{} is working. Closing this dialog does not stop the files that are written.", job.title));
+                    follow(s, done);
                     return;
                 }
             },
@@ -331,6 +328,14 @@ pub fn run(s: &mut State) {
         }
     };
     conclude(s, written, opens);
+}
+
+pub fn follow(s: &mut State, done: Receiver<Result<Written, String>>) {
+    let Some(form) = s.palette.form.as_mut() else { return };
+    let title = form.title;
+    let Some(export) = form.export.as_mut() else { return };
+    export.running = Some(Box::new(Running { done }));
+    form.outcome = Outcome::Ready(format!("{title} is working. Closing this dialog does not stop the files that are written."));
 }
 
 pub fn poll(s: &mut State) -> bool {

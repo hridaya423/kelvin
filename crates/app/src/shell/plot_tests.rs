@@ -245,3 +245,23 @@ fn the_schematic_print_dialog_lists_the_print_options_and_writes_a_pdf_in_color_
     assert!(written.iter().all(|bytes| bytes.starts_with(b"%PDF")));
     assert_ne!(written[0], written[1], "the output mode changes the file");
 }
+
+#[test]
+fn an_export_that_ends_after_its_form_closed_still_says_whether_the_file_was_written() {
+    let mut s = schematic();
+    let results = [
+        (Ok((vec!["plot.svg".to_owned()], Vec::new())), "Wrote "),
+        (Err("Failed to create file 'plot.svg': Access is denied.".to_owned()), "Failed to create file 'plot.svg'"),
+    ];
+    for (result, said) in results {
+        s.ui.toasts.clear();
+        s.plot();
+        let (send, done) = std::sync::mpsc::channel();
+        super::palette::form_export::follow(&mut s, done);
+        form::close(&mut s);
+        assert!(s.palette.form.is_none());
+        send.send(result).unwrap();
+        super::palette::form_export::poll(&mut s);
+        assert!(s.ui.toasts.iter().any(|toast| toast.detail.starts_with(said)), "no toast says {said}");
+    }
+}

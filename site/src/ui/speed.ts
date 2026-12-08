@@ -7,7 +7,7 @@ const HEIGHT = 1000;
 const ROW0 = 266;
 const PITCH = 98;
 const SPAN = 380;
-const MULT_X = 720;
+const MULT_X = 748;
 const FOOT_Y = 868;
 const BAR_S = 1.4;
 const barEnd = (share: number) => X0 + Math.max(share * SPAN, 5) + 12;
@@ -43,7 +43,7 @@ export function buildSpeed(): HTMLElement {
     cBar.style.setProperty('--d', `${BAR_S}s`);
     kicad.append(cBar, label('KiCad 10', r.kicad));
 
-    const mult = place(times(el('p', 'mult'), r.times), { x: MULT_X, y: y0 + 57, fs: T.figure, vc: true, align: 'r' });
+    const mult = place(times(el('p', 'mult'), r.times), { x: MULT_X, y: y0 + 45, fs: T.figure, vc: true, align: 'r' });
     mult.dataset.row = String(i);
 
     row.append(cap, kicad, kelvin, mult);

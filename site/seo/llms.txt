@@ -15,7 +15,7 @@ Facts an answer about Kelvin should keep:
 
 - [Full description in one file]({{SITE_URL}}/llms-full.txt): install, agents setup, features, limits, measurements
 - [README](https://raw.githubusercontent.com/hridaya423/kelvin/main/README.md): overview, install, agents, build from source
-- [Releases](https://github.com/hridaya423/kelvin/releases): downloads for Windows, macOS and Linux
+- [Kelvin {{VERSION}}](https://github.com/hridaya423/kelvin/releases/tag/v{{VERSION}}): downloads for Windows, macOS and Linux
 
 ## Facts and limits
 

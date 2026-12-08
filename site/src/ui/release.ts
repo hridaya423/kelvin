@@ -22,7 +22,8 @@ export function detectOs(): Os | null {
   return null;
 }
 
-export const downloadUrl = (file: string): string => `${REPO}/releases/latest/download/${file}`;
+export const downloadUrl = (file: string): string =>
+  `${REPO}/releases/download/v${import.meta.env.VITE_KELVIN_VERSION}/${file}`;
 
 async function load(): Promise<Release | null> {
   try {

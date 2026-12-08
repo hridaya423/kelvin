@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { Plugin } from 'vite';
+import { loadEnv, type Plugin } from 'vite';
 
 const REPO = 'https://github.com/hridaya423/kelvin';
 const SPONSOR = 'https://github.com/sponsors/hridaya423';
@@ -21,11 +21,11 @@ const table = (caption: unknown, head: string[], rows: unknown[][]) =>
   `<table>${tag('caption', caption)}<thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead>` +
   `<tbody>${rows.map((r) => `<tr><th scope="row">${esc(r[0])}</th>${r.slice(1).map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 
-export function render(c: any): string {
+export function render(c: any, version: string): string {
   if (!c.hero?.h1 || !c.faq?.items?.length) throw new Error('static content: copy.json lost hero.h1 or faq.items');
   const downloads = list(
     (c.download?.platforms ?? []).map(
-      (p: any) => `${a(`${REPO}/releases/latest/download/${p.file}`, `${p.os} (${p.detail})`)}`,
+      (p: any) => `${a(`${REPO}/releases/download/v${version}/${p.file}`, `${p.os} (${p.detail})`)}`,
     ),
   );
   const sources: string[] = [c.everything?.native, ...(c.everything?.importers ?? [])].filter(Boolean);
@@ -103,14 +103,19 @@ export function render(c: any): string {
 }
 
 export function staticContent(copyPath = 'src/content/copy.json'): Plugin {
+  let version = '';
   return {
     name: 'kelvin-static-content',
+    configResolved(config) {
+      version = loadEnv(config.mode, config.root, 'VITE_').VITE_KELVIN_VERSION;
+      if (!version) throw new Error('static content: VITE_KELVIN_VERSION is not set');
+    },
     transformIndexHtml(html) {
       const copy = JSON.parse(readFileSync(copyPath, 'utf8'));
       const marker = '<div id="app"></div>';
       if (!html.includes(marker)) throw new Error(`static content: ${marker} not found in index.html`);
       return {
-        html: html.replace(marker, () => `<div id="app">${render(copy)}</div>`),
+        html: html.replace(marker, () => `<div id="app">${render(copy, version)}</div>`),
         tags: [
           {
             tag: 'script',

@@ -25,7 +25,7 @@ Kelvin is not KiCad, not a KiCad plugin, and not endorsed by the KiCad project. 
 
 ## Install
 
-Windows x64: download `Kelvin-windows-x64.exe` from https://github.com/hridaya423/kelvin/releases, run it, choose a folder, then run `Start Kelvin.cmd` in the `Kelvin` folder. If SmartScreen stops it, choose "More info", then "Run anyway".
+Windows x64: download `Kelvin-windows-x64.exe` from https://github.com/hridaya423/kelvin/releases/tag/v{{VERSION}}, run it, choose a folder, then run `Start Kelvin.cmd` in the `Kelvin` folder. If SmartScreen stops it, choose "More info", then "Run anyway".
 
 macOS (Apple silicon): download `Kelvin-macos-arm64.dmg`, drag Kelvin to Applications. The app is not notarized, so macOS refuses the first start. Run once:
 

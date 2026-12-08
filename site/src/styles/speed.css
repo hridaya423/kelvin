@@ -53,6 +53,10 @@
 }
 
 @media (min-width: 900px) and (max-width: 1199px) and (orientation: landscape) {
+  #speed .mult {
+    margin-right: calc(-32 * var(--u));
+  }
+
   #speed .ev-row,
   #speed .ev-base {
     --floor: min(var(--t-xs), 1.26vw);

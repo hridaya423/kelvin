@@ -418,6 +418,17 @@ fn a_find_row_carries_the_angle_and_side_by_name() {
 }
 
 #[test]
+fn a_symbol_row_carries_its_position_without_asking_so_a_sort_by_x_is_not_a_no_op() {
+    let engine = Engine::open(&whole_project("pic_programmer")).unwrap();
+    let names = engine.ax().names;
+    let query = super::Query { kind: Some(super::Kind::Symbol), reference: Some("R*".to_owned()), ..super::Query::default() };
+    let rows = super::find::find(&engine, &names, &query).unwrap().rows;
+    let xs: Vec<f64> = rows.iter().map(|row| row.0.iter().find_map(|(name, cell)| match (*name, cell) { ("x", super::Cell::Number(x)) => Some(*x), _ => None }).expect("x by default")).collect();
+    assert!(rows.iter().all(|row| row.0.iter().any(|(name, cell)| *name == "y" && matches!(cell, super::Cell::Number(_)))), "y by default");
+    assert!(xs.windows(2).any(|pair| pair[0] != pair[1]), "the resistors stand at different x");
+}
+
+#[test]
 fn an_updated_scene_keeps_a_keepout_error_marked_at_the_zone_far_from_the_keepout() {
     use super::scene::Scene;
     let mut engine = Engine::open(&copied("royalblue54L_feather", "RoyalBlue54L-Feather")).unwrap();

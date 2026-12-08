@@ -35,7 +35,7 @@ fn erc<T>(
         configure(&mut settings);
         let mut tester = Erc::new(netlist, &settings);
         tests(&mut tester);
-        let markers = tester.screens.into_markers();
+        let markers = tester.screens.into_markers(|_| None);
         Ok(inspect(netlist, &settings, &markers))
     })
     .unwrap_or_else(|error| panic!("{file} loads: {error}"))
@@ -481,7 +481,7 @@ fn simulation_issue_markers(rule_area: Option<(&str, bool)>) -> usize {
         settings.set_severity(ErcCode::SimulationModel, RPT_SEVERITY_ERROR);
         let mut tester = Erc::new(netlist, &settings);
         tester.test_sim_model_issues();
-        let markers = tester.screens.into_markers();
+        let markers = tester.screens.into_markers(|_| None);
         Ok(markers.iter().filter(|marker| marker.item.code == ErcCode::SimulationModel).count())
     })
     .expect("the schematic loads");
@@ -525,7 +525,7 @@ fn unresolved_variable_markers(library_text: &str) -> usize {
         let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
         let mut tester = Erc::new(netlist, &settings);
         tester.test_text_vars();
-        let markers = tester.screens.into_markers();
+        let markers = tester.screens.into_markers(|_| None);
         Ok(markers.iter().filter(|marker| marker.item.code == ErcCode::UnresolvedVariable).count())
     })
     .expect("the schematic loads");

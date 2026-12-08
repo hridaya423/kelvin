@@ -226,7 +226,7 @@
     });
   };
 
-  const defaults = { part: ["ref", "value", "x", "y", "side"], pad: ["pad", "net", "x", "y"], symbol: ["ref", "value", "sheet"] };
+  const defaults = { part: ["ref", "value", "x", "y", "side"], pad: ["pad", "net", "x", "y"], symbol: ["ref", "value", "sheet", "x", "y"] };
 
   const findOne = (filter) => {
     const wanted = filter.kind ?? "part";

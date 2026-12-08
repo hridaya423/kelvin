@@ -59,7 +59,7 @@ impl Kind {
     pub fn fields(self) -> (&'static [&'static str], &'static [&'static str]) {
         match self {
             Kind::Part => (&["ref", "value", "x", "y", "side"], &["footprint", "angle", "rot", "pads", "dnp", "id", "x1", "y1", "x2", "y2", "sheet_path", "models", "courtyard"]),
-            Kind::Symbol => (&["ref", "value", "sheet"], &["lib", "x", "y", "unit", "dnp", "id"]),
+            Kind::Symbol => (&["ref", "value", "sheet", "x", "y"], &["lib", "unit", "dnp", "id"]),
             Kind::Pad => (&["pad", "net", "x", "y"], &["side", "type", "layers", "id", "w", "h", "shape", "drill"]),
             Kind::Net => (&["net", "pads", "unrouted"], &["class", "tracks", "vias", "length"]),
             Kind::Track => (&["id", "net", "layer", "width", "x1", "y1", "x2", "y2", "xm", "ym"], &["length"]),

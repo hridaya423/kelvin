@@ -166,7 +166,8 @@ impl Clearance<'_, '_> {
         }
         let other_shape = other_shape.unwrap_or_else(|| board.effective_shape(other, layer));
         let bound = self.run.caches.item_clearance(self.run.engine, board);
-        if bound > 0 && self.nothing_within(item, item_shape, other, &other_shape, bound) {
+        let point_trace = |id: ItemId| id.kicad_type(pcb) == PCB_TRACE_T && matches!(id.view(pcb), ItemRef::Track(track) if track.start == track.end);
+        if bound > 0 && !point_trace(item) && !point_trace(other) && self.nothing_within(item, item_shape, other, &other_shape, bound) {
             return true;
         }
         let (mut item, mut other) = (item, other);

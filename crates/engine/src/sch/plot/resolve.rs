@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use crate::drawing_sheet::environment_text_var;
 use crate::geom::V2;
 use crate::font::strings::{ExpandFlags, expand_text_vars, resolve_text_vars, restore_escaped_markers, unescape_string};
 use crate::sch::common::KiidPath;
@@ -32,7 +33,7 @@ pub struct ProjectInfo {
     pub subpart_id_separator: u32,
     pub subpart_first_id: u32,
     pub top_level_names: Vec<String>,
-    pub erc_markers: Vec<(usize, V2)>,
+    pub erc_markers: Vec<(usize, V2, String)>,
 }
 
 impl Default for ProjectInfo {
@@ -123,6 +124,9 @@ fn title_block_var(title_block: &TitleBlock, token: &mut String, project: &Proje
 pub(super) fn project_var(project: &ProjectInfo, token: &mut String) -> bool {
     if token == "PROJECTNAME" {
         *token = project.name.clone();
+        return true;
+    }
+    if environment_text_var(token, &project.root_file.with_extension("kicad_pro")) {
         return true;
     }
     if let Some(value) = project.text_vars.get(token.as_str()) {

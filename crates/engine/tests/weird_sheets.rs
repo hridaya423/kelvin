@@ -1,6 +1,9 @@
 use std::path::PathBuf;
 
-use kelvin_engine::jobs::{ExportSchPlot, SchNetlistFormat, SchPlotFormat};
+use kelvin_engine::jobs::{ExportSchPlot, RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING, SchNetlistFormat, SchPlotFormat};
+use kelvin_engine::pcb::drc::job::schematic_netlist;
+use kelvin_engine::sch::erc::describe::Units;
+use kelvin_engine::sch::erc::json_report_file;
 use kelvin_engine::sch::load_schematic;
 use kelvin_engine::sch::netlist::export_file;
 use kelvin_engine::sch::plot::job::{open_session, run_export};
@@ -60,4 +63,52 @@ fn a_schematic_without_a_project_file_names_its_root_sheet_file_relative_to_the_
     let netlist = export_file(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/no_project/alone.kicad_sch"), SchNetlistFormat::KicadSexpr, &[]).unwrap();
     let values: Vec<&str> = netlist.lines().map(str::trim).filter(|line| line.contains("alone.kicad_sch") && line.starts_with("(value")).collect();
     assert_eq!(values, ["(value \"tests/data/weird/no_project/alone.kicad_sch\")"]);
+}
+
+#[test]
+fn a_schematic_text_expands_the_current_date() {
+    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("current_date_text");
+    std::fs::create_dir_all(&out).unwrap();
+    let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
+    job.plot.filename = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/current_date_text.kicad_sch").to_string_lossy().into_owned();
+    job.base.output_path = format!("{}/", out.display());
+    run_export(&job).unwrap();
+    let svg = std::fs::read_to_string(out.join("current_date_text.svg")).unwrap();
+    assert!(!svg.contains("CURRENT_DATE"));
+}
+
+fn erc_descriptions(name: &str, code: &str) -> Vec<(bool, String)> {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird").join(name);
+    let severities = RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING | RPT_SEVERITY_EXCLUSION;
+    let report: serde_json::Value = serde_json::from_str(&json_report_file(&file, severities, Units::Mm).unwrap()).unwrap();
+    let violations = report["sheets"].as_array().unwrap().iter().flat_map(|sheet| sheet["violations"].as_array().unwrap());
+    violations
+        .filter(|violation| violation["type"] == code)
+        .map(|violation| (violation["excluded"] == true, violation["items"][0]["description"].as_str().unwrap().to_string() + " / " + violation["description"].as_str().unwrap()))
+        .collect()
+}
+
+#[test]
+fn an_excluded_violation_is_listed_as_the_marker_restored_from_the_project() {
+    let listed = erc_descriptions("restored_marker.kicad_sch", "multiple_net_names");
+    assert_eq!(listed, [(true, "Label 'ALPHA' / More than one name given to this bus or net".to_string())]);
+}
+
+#[test]
+fn an_unresolved_variable_exclusion_restores_only_when_it_names_a_child_text() {
+    let listed = erc_descriptions("text_exclusions.kicad_sch", "unresolved_variable");
+    assert_eq!(
+        listed,
+        [
+            (false, "Graphic Text '${NOPE}' / Unresolved text variable".to_string()),
+            (true, "Field Note 'plain' / Unresolved text variable".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn the_parity_netlist_keeps_two_sheets_with_one_page_number_in_position_order() {
+    let netlist = schematic_netlist(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/equal_pages/root.kicad_sch")).unwrap();
+    let references: Vec<&str> = netlist.components.iter().map(|component| component.reference.as_str()).collect();
+    assert_eq!(references, ["R2", "R1"]);
 }

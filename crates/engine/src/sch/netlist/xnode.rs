@@ -7,7 +7,16 @@ use crate::sexpr::{self, FormatMode};
 pub enum Child {
     Text(String),
     Node(XNode),
+    Formatted(String),
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Syntax {
+    Sexpr,
+    Xml,
+}
+
+const LIST_ENTRY_INDENT: usize = 4;
 
 #[derive(Debug, Clone)]
 pub struct XNode {
@@ -38,47 +47,67 @@ impl XNode {
         }
     }
 
+    pub fn add_formatted(&mut self, child: XNode, syntax: Syntax) {
+        let mut out = String::new();
+        match syntax {
+            Syntax::Sexpr => child.format(&mut out, false),
+            Syntax::Xml => child.output_xml(&mut out, LIST_ENTRY_INDENT),
+        }
+        out.shrink_to_fit();
+        self.children.push(Child::Formatted(out));
+    }
+
     pub fn text(&mut self, text: &str) {
         self.children.push(Child::Text(text.to_string()));
     }
 
-    fn format(&self, out: &mut String, has_next: bool) {
+    fn format(self, out: &mut String, has_next: bool) {
         out.push('(');
         out.push_str(&self.name);
         for (name, value) in &self.attributes {
             out.push_str(&format!(" ({name} {})", quotes(value)));
         }
-        for (i, child) in self.children.iter().enumerate() {
+        let count = self.children.len();
+        for (i, child) in self.children.into_iter().enumerate() {
             match child {
                 Child::Node(node) => {
                     if i == 0 {
                         out.push('\n');
                     }
-                    node.format(out, i + 1 < self.children.len());
+                    node.format(out, i + 1 < count);
+                }
+                Child::Formatted(done) => {
+                    if i == 0 {
+                        out.push('\n');
+                    }
+                    out.push_str(&done);
+                    if i + 1 < count {
+                        out.push('\n');
+                    }
                 }
                 Child::Text(text) => {
                     out.push(' ');
-                    out.push_str(&quotes(text));
+                    out.push_str(&quotes(&text));
                 }
             }
         }
         out.push_str(if has_next { ")\n" } else { ")" });
     }
 
-    pub fn to_sexpr(&self) -> String {
+    pub fn to_sexpr(self) -> String {
         let mut out = String::new();
         self.format(&mut out, false);
         sexpr::prettify(&out, FormatMode::Normal)
     }
 
-    pub fn to_xml(&self) -> String {
+    pub fn to_xml(self) -> String {
         let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         self.output_xml(&mut out, 0);
         out.push('\n');
         out
     }
 
-    fn output_xml(&self, out: &mut String, indent: usize) {
+    fn output_xml(self, out: &mut String, indent: usize) {
         out.push('<');
         out.push_str(&self.name);
         for (name, value) in &self.attributes {
@@ -91,17 +120,23 @@ impl XNode {
             return;
         }
         out.push('>');
-        for child in &self.children {
+        let ends_with_a_node = matches!(self.children.last(), Some(Child::Node(_) | Child::Formatted(_)));
+        for child in self.children {
             match child {
-                Child::Text(text) => escape_xml(out, text, false),
+                Child::Text(text) => escape_xml(out, &text, false),
                 Child::Node(node) => {
                     out.push('\n');
                     out.push_str(&" ".repeat(indent + 2));
                     node.output_xml(out, indent + 2);
                 }
+                Child::Formatted(done) => {
+                    out.push('\n');
+                    out.push_str(&" ".repeat(indent + 2));
+                    out.push_str(&done);
+                }
             }
         }
-        if matches!(self.children.last(), Some(Child::Node(_))) {
+        if ends_with_a_node {
             out.push('\n');
             out.push_str(&" ".repeat(indent));
         }

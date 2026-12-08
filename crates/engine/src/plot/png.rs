@@ -1,5 +1,4 @@
-// Port of wxImage's PNG handler (libpng 1.6, zlib 1.3.1) for plotted bitmaps, reading and writing. The written bytes
-// equal those of KiCad's handler: filter choice, sBIT chunk, IDAT chunking and deflate stream.
+// Port of wxImage's PNG handler (libpng 1.6) for plotted bitmaps: reading.
 
 use super::plotter::{ImageResolution, PlotImage};
 
@@ -171,151 +170,7 @@ pub fn decode(data: &[u8]) -> Result<PlotImage, PngError> {
         }
     }
     let has_alpha = rgba.chunks_exact(4).any(|pixel| pixel[3] != 0xFF);
-    Ok(PlotImage { width: header.width as i32, height: header.height as i32, rgba, has_alpha, resolution })
-}
-
-pub(super) fn crc32(bytes: &[u8]) -> u32 {
-    let mut crc = 0xffff_ffffu32;
-    for &byte in bytes {
-        crc ^= byte as u32;
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 { 0xedb8_8320 ^ (crc >> 1) } else { crc >> 1 };
-        }
-    }
-    !crc
-}
-
-fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
-    out.extend_from_slice(&(body.len() as u32).to_be_bytes());
-    let start = out.len();
-    out.extend_from_slice(kind);
-    out.extend_from_slice(body);
-    let crc = crc32(&out[start..]);
-    out.extend_from_slice(&crc.to_be_bytes());
-}
-
-const FILTER_NONE: u8 = 0;
-const FILTER_SUB: u8 = 1;
-const FILTER_UP: u8 = 2;
-const FILTER_AVG: u8 = 3;
-const FILTER_PAETH: u8 = 4;
-const IDAT_CHUNK: usize = 8192;
-
-fn abs_sum(bytes: &[u8]) -> u64 {
-    bytes.iter().map(|&v| if v < 128 { u64::from(v) } else { 256 - u64::from(v) }).sum()
-}
-
-fn paeth(a: u8, b: u8, c: u8) -> u8 {
-    let (a_i, b_i, c_i) = (i32::from(a), i32::from(b), i32::from(c));
-    let p = b_i - c_i;
-    let pc = a_i - c_i;
-    let (pa, pb, pc) = (p.abs(), pc.abs(), (p + pc).abs());
-    if pa <= pb && pa <= pc {
-        a
-    } else if pb <= pc {
-        b
-    } else {
-        c
-    }
-}
-
-fn filtered_row(filter: u8, row: &[u8], previous: &[u8], bpp: usize) -> Vec<u8> {
-    (0..row.len())
-        .map(|i| {
-            let a = if i >= bpp { row[i - bpp] } else { 0 };
-            let b = previous[i];
-            let c = if i >= bpp { previous[i - bpp] } else { 0 };
-            let predictor = match filter {
-                FILTER_NONE => 0,
-                FILTER_SUB => a,
-                FILTER_UP => b,
-                FILTER_AVG => ((u16::from(a) + u16::from(b)) / 2) as u8,
-                _ => paeth(a, b, c),
-            };
-            row[i].wrapping_sub(predictor)
-        })
-        .collect()
-}
-
-fn filter_rows(pixels: &[u8], row_bytes: usize, bpp: usize, width: usize, height: usize) -> Vec<u8> {
-    let mut allowed = vec![FILTER_NONE, FILTER_SUB, FILTER_UP, FILTER_AVG, FILTER_PAETH];
-    if height == 1 {
-        allowed.retain(|&f| f == FILTER_NONE || f == FILTER_SUB);
-    }
-    if width == 1 {
-        allowed.retain(|&f| f == FILTER_NONE || f == FILTER_UP);
-    }
-    let mut out = Vec::with_capacity((row_bytes + 1) * height);
-    let mut previous = vec![0u8; row_bytes];
-    for row in pixels.chunks_exact(row_bytes) {
-        let mut best: Option<(u64, u8, Vec<u8>)> = None;
-        for &filter in &allowed {
-            let candidate = filtered_row(filter, row, &previous, bpp);
-            let sum = abs_sum(&candidate);
-            if best.as_ref().is_none_or(|(smallest, _, _)| sum < *smallest) {
-                best = Some((sum, filter, candidate));
-            }
-        }
-        let (_, filter, bytes) = best.unwrap_or((0, FILTER_NONE, row.to_vec()));
-        out.push(filter);
-        out.extend_from_slice(&bytes);
-        previous.copy_from_slice(row);
-    }
-    out
-}
-
-fn window_bits(data_size: usize) -> u32 {
-    let mut bits = 15;
-    if data_size <= 16384 {
-        let mut half_window_size = 1usize << (bits - 1);
-        while data_size + 262 <= half_window_size {
-            half_window_size >>= 1;
-            bits -= 1;
-        }
-    }
-    bits
-}
-
-pub fn encode_rgba(image: &PlotImage) -> Vec<u8> {
-    let channels = if image.has_alpha { 4 } else { 3 };
-    let (width, height) = (image.width as usize, image.height as usize);
-    let mut pixels = Vec::with_capacity(width * channels * height);
-    for pixel in image.rgba.chunks_exact(4) {
-        pixels.extend_from_slice(&pixel[..channels]);
-    }
-    let filtered = filter_rows(&pixels, width.max(1) * channels, channels, width, height);
-    let compressed = super::zlib::compress_filtered(&filtered, window_bits(filtered.len()));
-    let mut out = SIGNATURE.to_vec();
-    let mut ihdr = Vec::with_capacity(13);
-    ihdr.extend_from_slice(&(image.width as u32).to_be_bytes());
-    ihdr.extend_from_slice(&(image.height as u32).to_be_bytes());
-    ihdr.extend_from_slice(&[8, if image.has_alpha { 6 } else { 2 }, 0, 0, 0]);
-    chunk(&mut out, b"IHDR", &ihdr);
-    chunk(&mut out, b"sBIT", &[8, 8, 8, 8][..channels]);
-    if let Some(resolution) = image.resolution.filter(|resolution| resolution.x != 0 && resolution.y != 0) {
-        let per_metre = |value: u32| if resolution.per_cm { value * 100 } else { (f64::from(value) / 0.0254) as u32 };
-        let mut phys = Vec::with_capacity(9);
-        phys.extend_from_slice(&per_metre(resolution.x).to_be_bytes());
-        phys.extend_from_slice(&per_metre(resolution.y).to_be_bytes());
-        phys.push(1);
-        chunk(&mut out, b"pHYs", &phys);
-    }
-    for part in compressed.chunks(IDAT_CHUNK) {
-        chunk(&mut out, b"IDAT", part);
-    }
-    chunk(&mut out, b"IEND", &[]);
-    out
-}
-
-pub fn convert_to_greyscale(image: &PlotImage) -> PlotImage {
-    let mut grey = image.clone();
-    for pixel in grey.rgba.chunks_exact_mut(4) {
-        let value = (pixel[0] as f64 * 0.299 + pixel[1] as f64 * 0.587 + pixel[2] as f64 * 0.114 + 0.5) as u8;
-        pixel[0] = value;
-        pixel[1] = value;
-        pixel[2] = value;
-    }
-    grey
+    Ok(PlotImage { width: header.width as i32, height: header.height as i32, rgba, has_alpha, palette: header.color_type == 3, resolution })
 }
 
 #[cfg(test)]
@@ -323,6 +178,26 @@ mod tests {
     use super::*;
 
     const ADAM7: [(usize, usize, usize, usize); 7] = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)];
+
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut crc = 0xffff_ffffu32;
+        for &byte in bytes {
+            crc ^= byte as u32;
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 { 0xedb8_8320 ^ (crc >> 1) } else { crc >> 1 };
+            }
+        }
+        !crc
+    }
+
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        let start = out.len();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(body);
+        let crc = crc32(&out[start..]);
+        out.extend_from_slice(&crc.to_be_bytes());
+    }
 
     fn picture(width: usize, height: usize, bit_depth: u8, color_type: u8, interlace: u8) -> Vec<u8> {
         let channels = [1, 0, 3, 1, 2, 0, 4][color_type as usize];

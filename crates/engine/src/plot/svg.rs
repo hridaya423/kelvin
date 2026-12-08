@@ -410,7 +410,7 @@ impl Plotter for SvgPlotter {
             plotter::base_plot_image(self, image, pos, scale_factor);
             return;
         }
-        let png = if self.base.color_mode { super::png::encode_rgba(image) } else { super::png::encode_rgba(&super::png::convert_to_greyscale(image)) };
+        let png = crate::sch::wx_image::plot_png(image, self.base.color_mode);
         // Forced by KiCad: base64::encode (libs/core/base64.cpp) writes no padding.
         let encoded = crate::sch::items::base64_encode(&png).trim_end_matches('=').to_string();
         let pos_dev = self.base.user_to_device_coordinates(start);

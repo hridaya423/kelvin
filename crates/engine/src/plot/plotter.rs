@@ -408,6 +408,7 @@ pub struct PlotImage {
     pub height: i32,
     pub rgba: Vec<u8>,
     pub has_alpha: bool,
+    pub palette: bool,
     pub resolution: Option<ImageResolution>,
 }
 

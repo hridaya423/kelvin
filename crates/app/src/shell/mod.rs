@@ -2758,6 +2758,13 @@ pub fn after_frame(rt: &mut rune::Runtime<State>, adapter: u64) {
     let adapter_before = std::mem::replace(&mut rt.state.adapter, adapter);
     let covered = rt.state.cover_picture.is_some();
     frame_drawn(&mut rt.state, presses);
+    let undrawn = matches!(&rt.state.opening, Opening::Loading { picture, .. } if picture.shown.is_some() && !picture.drawn);
+    if undrawn && rt.elements().iter().any(|element| element.key.as_deref() == Some("first-picture")) {
+        if let Opening::Loading { picture, .. } = &mut rt.state.opening {
+            picture.drawn = true;
+        }
+        kelvin_engine::trace::mark("first picture: shown");
+    }
     if adapter_before != adapter || (covered && rt.state.cover_picture.is_none()) {
         rt.invalidate();
     }
@@ -3228,7 +3235,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return compare;
     }
     let window_h = cx.layout_size("shell").map_or(900.0, |[_, h]| h);
-    let stage_area = cx.layout_size("shell").map(|[w, h]| ([w, h - space::STATUS_H], cx.env().scale));
+    let (width, height) = cx.viewport();
+    let stage_area = ([width, height - space::STATUS_H], cx.env().scale);
     let e = space::EDGE;
     let lead = e.max(cx.titlebar_inset() + 8.0);
     let below_top = e + space::CONTROL + 8.0;

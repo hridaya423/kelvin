@@ -154,22 +154,24 @@ fn the_cover_leaves_a_window_that_has_come_to_rest() {
     assert!(!on_screen(&rt, "cover-picture"));
 }
 
-fn loading(width: f32, height: f32, adapter: u64) -> rune::Runtime<State> {
+fn loading(width: f32, height: f32) -> rune::Runtime<State> {
     let mut rt = super::layout_tests::runtime(width, height);
     let (send, result) = std::sync::mpsc::channel();
     std::mem::forget(send);
     let mut lookup = Lookup::default();
-    lookup.shown = Some(Shown::new(picture(STAGE)));
+    lookup.shown = Some(Shown::new(kpic::Picture { adapter: 3, ..picture(STAGE) }));
     rt.update(move |s: &mut State, _| {
         s.loads_wait = false;
         s.manager.shown = false;
         s.ui.view = View::Board;
         s.opening = Opening::Loading { path: "p.kicad_pro".into(), result, gpu: None, picture: lookup };
     });
-    frames(&mut rt, 2);
-    after_frame(&mut rt, adapter);
-    frames(&mut rt, 2);
+    frames(&mut rt, 1);
     rt
+}
+
+fn drawn(rt: &rune::Runtime<State>) -> bool {
+    matches!(&rt.state.opening, Opening::Loading { picture, .. } if picture.drawn)
 }
 
 #[test]
@@ -177,10 +179,22 @@ fn a_stored_picture_is_drawn_only_in_a_window_of_its_size_on_its_adapter() {
     let area = [STAGE[0] as f32, STAGE[1] as f32];
     let slot = rect_of(&board().0, &format!("canvas{BOARD}"));
     assert_eq!(slot, [0.0, 0.0, area[0], area[1]], "the area a picture covers is the board canvas's own");
-    assert_eq!(rect_of(&loading(1440.0, 900.0, 0), "first-picture"), slot);
-    assert!(!on_screen(&loading(1000.0, 660.0, 0), "first-picture"), "a smaller window");
-    assert!(!on_screen(&loading(1700.0, 1000.0, 0), "first-picture"), "a larger window");
-    assert!(!on_screen(&loading(1440.0, 900.0, 5), "first-picture"), "another adapter");
+
+    let mut rt = loading(1440.0, 900.0);
+    assert_eq!(rect_of(&rt, "first-picture"), slot, "drawn before the adapter is known");
+    after_frame(&mut rt, 3);
+    frames(&mut rt, 1);
+    assert!(on_screen(&rt, "first-picture") && drawn(&rt), "the adapter that drew it");
+    after_frame(&mut rt, 5);
+    frames(&mut rt, 1);
+    assert!(!on_screen(&rt, "first-picture"), "another adapter");
+
+    for (width, height) in [(1000.0, 660.0), (1700.0, 1000.0)] {
+        let mut rt = loading(width, height);
+        after_frame(&mut rt, 3);
+        assert!(!on_screen(&rt, "first-picture") && !drawn(&rt), "a window of {width} by {height}");
+    }
+
     let shown = Shown::new(picture(STAGE));
     assert!(shown.fits(area, 1.0, 0));
     assert!(!shown.fits(area, 1.5, 0), "the same points at another scale");
@@ -210,7 +224,7 @@ fn a_key_handled_in_the_frame_of_the_install_ends_the_capture() {
 
 #[test]
 fn the_press_count_of_an_open_is_the_one_of_its_first_loading_frame() {
-    let mut rt = loading(1440.0, 900.0, 0);
+    let mut rt = loading(1440.0, 900.0);
     rt.update(|s: &mut State, _| {
         let Opening::Loading { picture, .. } = &mut s.opening else { panic!("still loading") };
         picture.presses = None;

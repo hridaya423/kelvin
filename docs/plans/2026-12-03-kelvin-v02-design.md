@@ -262,7 +262,7 @@ Feature differentiation only matters if engineers trust Kelvin with real hardwar
 
 Kelvin stores derived data that is slow to compute, the zone fill triangulation of a board (`.ktri`) and a picture of the board canvas (`.kpic`), under the user's cache folder (`kelvin/state/v1`). Design files and outputs do not depend on it: a run with the cache off, cold or warm writes the same bytes (`cargo xtask cache-compare`).
 
-A `.kpic` entry is a picture of the user's board as it was last drawn, as uncompressed pixels: anyone who can read the cache folder can see the board. The app shows it while the same board opens again, only in a window of the same size, scale and graphics adapter, and never uses it for anything else. It is kept only for an open that the user did not touch.
+A `.kpic` entry is a picture of the user's board as it was last drawn, as uncompressed pixels: anyone who can read the cache folder can see the board. The app shows it while the same board opens again, only in a window of the same size and scale (a picture drawn by another graphics adapter can show in the first frame, before the adapter is known, and is gone in the second), and never uses it for anything else. It is kept only for an open that the user did not touch.
 
 Trust: the cache folder is trusted at the level of the user's own profile, and a forger with write access there is out of scope. The BLAKE3 trailer is a checksum, not a signature. The bounds check (every vertex inside the box of its source outline; no fill that has an outline wider than a nanometre is left without any triangle) refuses accidents, not a deliberate forger.
 

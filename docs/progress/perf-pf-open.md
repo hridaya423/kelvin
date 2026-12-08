@@ -529,13 +529,13 @@ No new speed item. `t3/pf-open-join-path` (`68aebcf42`: sheet net graph and hist
 
 | Finding | Fix |
 | --- | --- |
-| B1, a picture of another window size or scale shows wrong and is never redrawn | The view draws a picture only when its pixels and points equal those of the area it covers, at the present scale and adapter. A picture that does not fit is replaced by the capture of that open. The viewport left the key, so there is one entry for a project and its looks. |
+| B1, a picture of another window size or scale shows wrong and is never redrawn | The view draws a picture only when its pixels and points equal those of the area it covers, at the present scale (`Cx::viewport`, new in the vendored Rune, so the first view can tell), and its adapter once the first frame has named it. A picture that does not fit is replaced by the capture of that open. The viewport left the key, so there is one entry for a project and its looks. |
 | I1, removing the cover asks for no redraw | `shell::after_frame` (what the compositor calls) invalidates when it drops the cover. |
 | I2, a key in the install frame | `frame_drawn` records the press count at every call. A capture counts from the first loading frame of its open, or from the frame before it was armed. Camera baseline unchanged: a wheel event in the install frame has no canvas to reach, and every key is counted. |
 | I3, the capture settles while a restyle runs | `settled` also needs `rebuilding` and `board_waiting` empty. |
 | M1, bare file name | `std::path::absolute` on the project path. |
 | M2, one poll of the lookup | The capture's closure waits for the lookup on the `kelvin-first-picture` readback thread; the sender goes when the lookup thread ends. Census line `shell/first_picture.rs wait 1` (approved). |
-| M3, inputs not in the key | Fonts of the drawing sheet, the date for `${CURRENT_DATE}` and `today()`, no picture for time of day, VCS hash, `now()`, `random()`; the project's path (`${FILEPATH}`). The adapter is in the entry and compared before the picture is drawn: the lookup runs before the device exists. Environment variables do not expand in board text (`pcb/text_vars.rs` resolves title block, project and board variables only). |
+| M3, inputs not in the key | Fonts of the drawing sheet, the date for `${CURRENT_DATE}` and `today()`, no picture for time of day, VCS hash, `now()`, `random()`; the project's path (`${FILEPATH}`). The adapter is in the entry, not in the key: the lookup and the first view run before the compositor names it. A picture of another adapter can therefore show in the first frame and goes in the second; it is then replaced. Environment variables do not expand in board text (`pcb/text_vars.rs` resolves title block, project and board variables only). |
 | M5 | The cache section of the design document says that a picture of the board is stored. |
 
 Later, from the same review:
@@ -544,3 +544,12 @@ Later, from the same review:
 - M6: `pressed_and_typed` does not count IME commits, key repeats or native menu picks. It matters only between the start of an open and its capture.
 - A font named only inside an embedded drawing sheet is not in the key: the sheet is compressed in the board file.
 
+
+### Gates of the c-open2 fixes (PC; the Mac went under its disk floor)
+
+- Attacks on the unfixed tree: all 6 unit attacks that fail by design of the finding (B1 two, I1 two, I2, I3) and the binary attacks for the scale and the bare name failed. The two window-size binary attacks already passed there (headless `--size` sets the viewport that was in the key).
+- On the fix: the 5 binary attacks and the end-to-end test pass; the unit run of `first_picture`, `attack` and `theme::` is 41 passed, 1 failed, 1 ignored. The failure is the frame-touch census for `shell/pcb/tables.rs` (5 `wait`, 4 allowed), a file and budget line that this branch has as `v02` has them.
+- Adapted attacks: B1's `look().viewport` attack and its rect attack became "not drawn in a window of another size"; the I1 attacks call `shell::after_frame`, which is what the compositor calls. The I2 camera baseline is unchanged (a wheel event in the install frame has no canvas to reach).
+- `shell::saving`, `vcs::tests_dialogs`, `shell::attach`: 54 passed, 0 failed, 1 ignored. Engine `cache::` `richio::`: 34 passed. `comments`: 0 forbidden.
+- pic_programmer, 1440x900 at scale 1, against `v02` `9cda18617`: both `--scene board --snap` runs and the settled frames of a cold and a warm open are byte-equal.
+- First frame of a warm open: the first form of the fit check drew the picture one frame late (the first view had no layout and no adapter); with `Cx::viewport` it is in frame 0 (99 and 158 ms after start in two runs of the attack test's warm open). Two earlier runs on a loaded PC had no picture in frame 0; their logs were not kept.

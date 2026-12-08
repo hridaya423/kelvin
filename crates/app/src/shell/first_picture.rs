@@ -51,7 +51,7 @@ impl Shown {
     pub fn fits(&self, area: [f32; 2], scale: f32, adapter: u64) -> bool {
         let size = area.map(|side| (side * scale).round().max(1.0) as u32);
         let points = size.map(|side| (f64::from(side) / f64::from(scale)).round() as u32);
-        self.held == Held { size, points, adapter }
+        self.held.size == size && self.held.points == points && (adapter == 0 || self.held.adapter == adapter)
     }
 
     pub fn view(&self) -> El {
@@ -66,6 +66,7 @@ pub struct Lookup {
     entry: Option<(Entry, Option<Held>)>,
     pub shown: Option<Shown>,
     pub presses: Option<u64>,
+    pub drawn: bool,
 }
 
 struct Wanted {
@@ -181,7 +182,7 @@ impl Lookup {
         self.entry = Some((entry, picture.as_ref().map(Held::of)));
         let Some(picture) = picture else { return false };
         self.shown = Some(Shown::new(picture));
-        kelvin_engine::trace::mark("first picture: shown");
+        kelvin_engine::trace::mark("first picture: found");
         true
     }
 

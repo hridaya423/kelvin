@@ -6,12 +6,12 @@ fn pictures(cache: &Path) -> Vec<PathBuf> {
     groups.flatten().flat_map(|group| std::fs::read_dir(group.path()).into_iter().flatten().flatten().map(|entry| entry.path())).filter(|path| path.extension().is_some_and(|extension| extension == "kpic")).collect()
 }
 
-fn stored(cache: &Path) -> ([u32; 2], Vec<u8>) {
+fn stored(cache: &Path, log: &str) -> ([u32; 2], Vec<u8>) {
     let pictures = pictures(cache);
-    assert_eq!(pictures.len(), 1, "one picture is kept: {pictures:?}");
+    assert_eq!(pictures.len(), 1, "one picture is kept: {pictures:?}\n{log}");
     let bytes = std::fs::read(&pictures[0]).expect("the picture is read");
     let side = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes"));
-    ([side(56), side(60)], bytes)
+    ([side(64), side(68)], bytes)
 }
 
 fn open(root: &Path, project: &Path, frames: &str, size: &str) -> (String, Vec<PathBuf>) {
@@ -54,19 +54,19 @@ fn an_open_keeps_the_boards_picture_and_the_next_open_of_the_same_board_shows_it
 
     let (log, _) = open(&root, &project, "first", "1440x900");
     assert!(!log.contains("first picture: shown"), "{log}");
-    let (size, kept) = stored(&cache);
+    let (size, kept) = stored(&cache, &log);
     assert_eq!(size, [1440, 872], "the picture is the window without its status bar, from a bare file name:\n{log}");
 
     let (log, frames) = open(&root, &project, "second", "1440x900");
     assert!(log.contains("first picture: shown"), "{log}");
-    assert_eq!(stored(&cache).1, kept, "a picture that fits is not written again");
+    assert_eq!(stored(&cache, &log).1, kept, "a picture that fits is not written again");
     let settled = middle_of_the_canvas(frames.last().expect("frames were written"));
     let shown: Vec<bool> = frames.iter().map(|frame| middle_of_the_canvas(frame) == settled).collect();
     let from = shown.iter().position(|same| *same).expect("the last frame equals itself");
     assert!(shown[from..].iter().all(|same| *same), "the board under the picture never changes once shown: {shown:?}");
 
-    open(&root, &project, "smaller", "1100x700");
-    assert_eq!(stored(&cache).0, [1100, 672], "a window of another size replaces the picture");
+    let (log, _) = open(&root, &project, "smaller", "1100x700");
+    assert_eq!(stored(&cache, &log).0, [1100, 672], "a window of another size replaces the picture");
 
     let board = copy.join("pic_programmer.kicad_pcb");
     let mut bytes = std::fs::read(&board).expect("the board is read");

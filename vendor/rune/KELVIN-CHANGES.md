@@ -47,3 +47,4 @@ Every other Rune crate still comes from the pinned revision. Nothing goes to the
 Not changed, because Rune has it already: the repeat flag of a key event is `Tx::key_repeat()`, and styled spans in the text
 input are `El::spans` on `text_input`.
 | `src/runtime.rs`, `src/runtime/input/keys.rs`, `src/runtime/input/pointer.rs`, `src/runtime/input/secondary.rs`, `src/runtime/input/gesture.rs` | `Runtime::pressed_and_typed()`: how many key presses and button presses the runtime has received. | Kelvin keeps the picture of an opened board only if nobody pressed a key or a button since the board was installed. |
+| `src/runtime/cx.rs`, `src/runtime/commit/measure.rs` | `Cx::viewport()`: the window's size in the view's points. | Kelvin draws the stored picture of a board in the first view, which no layout precedes, and only in a window of the picture's size. |

@@ -627,8 +627,8 @@ fn file_name(path: &std::path::Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
-pub fn view(s: &State, window: Option<([f32; 2], f32)>) -> El {
-    let fits = |shown: &super::first_picture::Shown| window.is_some_and(|(area, scale)| shown.fits(area, scale, s.adapter));
+pub fn view(s: &State, (stage, scale): ([f32; 2], f32)) -> El {
+    let fits = |shown: &super::first_picture::Shown| shown.fits(stage, scale, s.adapter);
     let area = el()
         .key("canvas")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H))

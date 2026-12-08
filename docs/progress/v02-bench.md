@@ -2,6 +2,57 @@
 
 Goal: every public number about Kelvin is current for 0.2.0. The autorouter is excluded (its lane measures it). The older record of the `bench-ax` harness follows under "v0.2 lane `bench`: `cargo xtask bench-ax`".
 
+## Report
+
+One table. "v0.1" is the value of the 0.1 era: the released v0.1.0-preview.1 binary where the row says "same day", else the last number measured before or at its release. "n/a" means no such value exists.
+
+| Benchmark | v0.1 | v0.2 | KiCad 10.0.8 | Machine | Runs |
+| --- | --- | --- | --- | --- | --- |
+| Agent, 12 tasks: cost-weighted tokens | n/a (harness is newer); last v0.2 dev pass 1.16x / 1.11x | 1,168,950 (1.12x) | 1,044,650 | PC | 3 each |
+| Agent: raw tokens | n/a | 3,396,561 (1.45x) | 2,349,579 | PC | 3 each |
+| Agent: tool calls | n/a | 191 (2.12x) | 90 | PC | 3 each |
+| Agent: checks passed | n/a | 34 of 36 | 36 of 36 | PC | 3 each |
+| App at rest, jetson, working set | 1,827 MB (same day) | 1,523 MB | no window possible; 594 MB with no view | PC, UHD 770 | 3, median |
+| Board open with no view (`kelvin mcp` / `pcbnew`) | n/a | 240 MB | 594 MB | PC | 3, median |
+| Scoreboard: Kelvin jobs that finished | 140 of 140 (11-30) | 140 of 140 | 132 of 140: 6 derived rows have no time under load; IPC-2581 of jetson timed out (600 s here), STEP of video exit 2, both as before | PC | 1, loaded |
+| Scoreboard: rows with both sides, all faster | 138 of 138 | 132 of 132 (6 derived rows have no KiCad time under load) | | PC | 1, loaded: count only |
+| Scoreboard: median peak memory ratio, process rows | 0.220 | 0.211 | 1 | PC | 1 |
+| Peak memory, jetson schematic load | 101 MB; 102 MB same day | 177 MB; 190 MB direct | 1,019 MB | PC | 1; direct 3 |
+| Peak memory, jetson ERC | 100 MB | 190 MB | 675 MB | PC | 1 |
+| Peak memory, jetson netlist export | 110 MB | 178 MB | 714 MB | PC | 1 |
+| Peak memory, jetson DRC | 655 MB | 378 MB | 1,013 MB | PC | 1 |
+| Panel DRC violations, issue24543 + StickHub | n/a (no panelizer) | 1,583 + 7 unconnected | 1,586 + 7 (3 more hole clearance) | PC | 1 |
+| Panel DRC time | 1,215 s (v0.2 head of 12-05) | 293 s, loaded, not a result | 216 s, loaded (about 170 s on 12-05) | PC | 1 |
+| MCP tools listed | about 650 (637 KB) | 4 (3,179 B); 670 with `--full-tools` | n/a | PC | 1 |
+| Lines of Rust in `crates/` | published "about 855,000" | 857,744 | n/a | Mac | 1 |
+| Windows folder, unpacked | 664.5 MiB measured (README says 354 MB) | 700 MB (release notes) | n/a | PC | 1 |
+
+### Public numbers that are wrong for 0.2.0
+
+1. "650 tools" (README twice, site, posts): `kelvin mcp` lists 4.
+2. "101 MB where KiCad peaks at 1,019 MB" and "up to 90 % less memory" (site, posts): the schematic load now peaks at 177 to 190 MB, which is 81 to 83 % less. The ERC and netlist rows of the site (100, 110 MB) are 190 and 178 MB. The DRC row improves (655 to 378 MB).
+3. "unpacks a Kelvin folder of 354 MB" (README): 700 MB.
+4. Every time and ratio of the 11-30 scoreboard: waiting for the quiet run.
+
+### Findings for the orchestrator
+
+- Schematic memory regression, v0.1 to v0.2, jetson, 3 runs each, `kelvin sch upgrade`: 99 to 104 MB against 189 to 192 MB at 32 threads; 39 to 40 against 52 to 56 MB at `RAYON_NUM_THREADS=2`. `sch erc`: 101 to 104 against 180 to 185 MB; equal (82 to 84) at 2 threads. The growth scales with the thread count. Cause not traced.
+- Panel DRC is still slower than KiCad in the one loaded run (1.36x). Needs the quiet run.
+- The task 7 picture check rejects a board-cropped plot (above). A fix to `xtask/src/bench_ax/picture.rs` would change verdicts, so it is left for a decision.
+
+### Waiting for quiet machines
+
+On the PC: rebuild `C:/kelvin-build/bench-v02` from the release commit (these runs used `80eadc5d8`; `v02` has moved), then `bash C:/kelvin-build/tmp-v02-bench/quiet.sh score panel app`.
+
+| What | Command | Runs | Dry run |
+| --- | --- | --- | --- |
+| Scoreboard times, peak memory, every ratio and headline | `quiet.sh score` (`--runs 3 --timeout 300 --quiet-check`) | 3, median; about 2.5 h by the loaded 1-run pass | pic_programmer `pcb drc`: pass |
+| Panel DRC time, both programs | `quiet.sh panel` | 3, median | ecc83 2x2: Kelvin 1.2 s, KiCad 2.3 s, 84 = 84 |
+| App open and frame times, app memory | `quiet.sh app` | 3 to 5 inside | `APP_ARGS=--quick`: pass |
+| Agent wall seconds | `tools/ax/bench-ax.sh`, one stream | 3 | only if a wall time is to be published |
+
+Not measurable here: KiCad with its board window (needs a desktop); the README's 2.8 ms frame (Mac mini, off limits to this lane); round-trip and zone-fill corpus counts (the orchestrator's batch); pf-mem's heap census (internal, not published, needs a `mem-probe` build).
+
 ## Results (2026-12-08, snapshot of `80eadc5d8`, `perf` build, PC, other lanes building)
 
 Binaries: `C:/kelvin-build/bench-v02/bin` (`COMMIT.txt`). Scripts: `C:/kelvin-build/tmp-v02-bench/{mem,mem01,panel,scoreboard}.sh`, copies in `~/kelvin-build/tmp-bench` on the Mac.

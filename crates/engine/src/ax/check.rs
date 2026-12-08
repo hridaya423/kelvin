@@ -110,8 +110,6 @@ pub struct Spot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sheet: Option<String>,
     pub items: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub ids: Vec<String>,
     pub detail: String,
 }
 
@@ -527,7 +525,7 @@ fn report(check: Checked, scope: String, revision: u64, mut found: Vec<Found>, c
         };
         let sheet = f.sheet.map(|k| names.sheet(k).to_owned());
         let detail = f.detail.strip_prefix("Warning: ").or_else(|| f.detail.strip_prefix("Error: ")).unwrap_or(&f.detail).to_owned();
-        group.violations.push(Spot { n: spots.len(), x, y, sheet, items: f.named.join(", "), ids: f.uuids.iter().map(Kiid::to_string).collect(), detail });
+        group.violations.push(Spot { n: spots.len(), x, y, sheet, items: f.named.join(", "), detail });
     }
     let mut next = Vec::new();
     if let Some(first) = rules.first().and_then(|group| group.violations.first()) {

@@ -581,15 +581,8 @@ fn a_check_names_the_part_whose_pad_shares_a_uuid_where_the_error_is_and_edits_b
 }
 
 #[test]
-fn a_check_row_carries_the_ids_of_its_items_and_a_find_row_the_angle_and_side_by_name() {
-    let mut engine = Engine::open(&copied_from("qa/data/pcbnew/issue8629", "issue8629", "qa-issue8629-ids")).unwrap();
-    edited(&mut engine, serde_json::json!([{ "command": "board.add_via", "args": { "at": [153.2, 97.0], "allow_drc_violations": true, "diameter": 0.6, "drill": 0.3 } }]));
-    let report = checked(&engine, CheckArgs::default());
-    let spots: Vec<_> = report.rules.iter().flat_map(|group| &group.violations).collect();
-    assert!(!spots.is_empty());
-    for spot in spots {
-        assert!(!spot.ids.is_empty() && spot.ids.iter().all(|id| crate::kiid::Kiid::parse(id).is_some()), "{spot:?}");
-    }
+fn a_find_row_carries_the_angle_and_side_by_name() {
+    let engine = Engine::open(&copied_from("qa/data/pcbnew/issue8629", "issue8629", "qa-issue8629-fields")).unwrap();
     let names = engine.ax().names;
     let rows = |kind, fields: &[&str]| {
         let query = super::Query { kind: Some(kind), fields: fields.iter().map(|field| (*field).to_owned()).collect(), limit: Some(3), ..super::Query::default() };

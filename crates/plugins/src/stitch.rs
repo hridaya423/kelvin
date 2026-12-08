@@ -47,7 +47,7 @@ pub(crate) fn stitch_plan(engine: &Engine, args: PlanArgs) -> Result<Value, Fail
     };
     let project = engine.project.as_ref().map(|project| &project.file);
     let setting = Setting { path, project, rules: None, rules_file: "", teardrops: false };
-    let request = Request { net, along, spacing: args.spacing.unwrap_or(DEFAULT_SPACING), offset: args.offset, size };
+    let request = Request { net, along, spacing: args.spacing.unwrap_or(DEFAULT_SPACING), offset: args.offset, size, fill_gaps: false };
     let planned = plan(board, &setting, &request).map_err(refused)?;
     let places: Vec<Value> = planned.places.iter().map(|(at, fits)| json!([at.x, at.y, fits])).collect();
     Ok(json!({ "places": places, "diameter": planned.diameter, "drill": planned.drill, "offset": planned.offset, "clearance": planned.clearance }))
@@ -64,7 +64,7 @@ pub(crate) fn pours(engine: &Engine, net: &str) -> Result<Value, Failure> {
         if seen.contains(&outline) {
             continue;
         }
-        let layers: Vec<String> = zone.layers.copper_only().seq().into_iter().map(|layer| board.layer_name(layer)).collect();
+        let layers: Vec<String> = zone.layers.copper_only().seq().into_iter().map(|layer| layer.standard_name()).collect();
         pours.push(json!({ "id": zone.uuid.to_string(), "name": zone.name, "layers": layers }));
         seen.push(outline);
     }

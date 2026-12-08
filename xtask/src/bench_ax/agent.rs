@@ -56,11 +56,17 @@ fn stock_dir(arm: Arm) -> Option<PathBuf> {
     }
 }
 
-fn mcp_config(arm: Arm, kelvin: Option<&Path>) -> Value {
-    match (arm, kelvin) {
-        (Arm::Kelvin, Some(kelvin)) => json!({"mcpServers": {"kelvin": {"command": kelvin, "args": ["mcp"]}}}),
-        _ => json!({"mcpServers": {}}),
+fn install_kelvin(client: &Path, kelvin: &Path) -> Result<Value, String> {
+    let claude = client.join(".claude");
+    fs::create_dir_all(&claude).map_err(|e| e.to_string())?;
+    let done = Command::new(kelvin).args(["ax", "setup", "--install", "claude-code"]).env("CLAUDE_CONFIG_DIR", &claude).output().map_err(|e| format!("run {}: {e}", kelvin.display()))?;
+    if !done.status.success() {
+        return Err(format!("kelvin ax setup failed: {}{}", String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr)));
     }
+    let written = claude.join(".claude.json");
+    let text = fs::read_to_string(&written).map_err(|e| format!("read {}: {e}", written.display()))?;
+    let registered: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", written.display()))?;
+    Ok(json!({"mcpServers": registered["mcpServers"]}))
 }
 
 fn tool_path(arm: Arm, run_dir: &Path, kelvin: Option<&Path>) -> Result<PathBuf, String> {
@@ -93,7 +99,12 @@ fn write_script(path: &Path, text: &str) -> Result<(), String> {
 pub fn run(arm: Arm, run_dir: &Path, kelvin: Option<&Path>, limit: Duration) -> Result<Value, String> {
     let work = run_dir.join("work");
     let config = run_dir.join("mcp.json");
-    crate::bench_ax::write_json(&config, &mcp_config(arm, kelvin))?;
+    let client = run_dir.join("client");
+    let servers = match (arm, kelvin) {
+        (Arm::Kelvin, Some(kelvin)) => install_kelvin(&client, kelvin)?,
+        _ => json!({"mcpServers": {}}),
+    };
+    crate::bench_ax::write_json(&config, &servers)?;
     let bin = tool_path(arm, run_dir, kelvin)?;
     let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())))
         .map_err(|e| e.to_string())?;
@@ -102,16 +113,23 @@ pub fn run(arm: Arm, run_dir: &Path, kelvin: Option<&Path>, limit: Duration) -> 
     command
         .current_dir(&work)
         .args(["-p", "--model", MODEL, "--output-format", "stream-json", "--verbose"])
-        .args(["--setting-sources", "", "--disable-slash-commands", "--strict-mcp-config", "--mcp-config"])
+        .args(["--strict-mcp-config", "--mcp-config"])
         .arg(&config)
-        .args(["--tools", BUILT_IN_TOOLS, "--permission-mode", "bypassPermissions", "--no-session-persistence", "--max-budget-usd", BUDGET_USD])
+        .args(["--permission-mode", "bypassPermissions", "--no-session-persistence", "--max-budget-usd", BUDGET_USD])
         .env("PATH", path)
         .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
         .stdin(File::open(run_dir.join("prompt.txt")).map_err(|e| e.to_string())?)
         .stdout(File::create(&transcript).map_err(|e| e.to_string())?)
         .stderr(File::create(run_dir.join("stderr.txt")).map_err(|e| e.to_string())?);
-    if arm == Arm::Kicad {
-        command.envs(crate::kicad_cli::private_environment());
+    match arm {
+        Arm::Kicad => {
+            command.args(["--setting-sources", "", "--disable-slash-commands", "--tools", BUILT_IN_TOOLS]);
+            command.envs(crate::kicad_cli::private_environment());
+        }
+        Arm::Kelvin => {
+            command.args(["--setting-sources", "project", "--tools", &format!("{BUILT_IN_TOOLS},Skill"), "--add-dir"]).arg(&client);
+            command.env("CLAUDE_CODE_DISABLE_BUNDLED_SKILLS", "1");
+        }
     }
     let started_at = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let started = Instant::now();

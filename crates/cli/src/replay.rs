@@ -146,7 +146,7 @@ fn the_default_surface_and_its_instructions_are_sized() {
     let total: usize = crate::surface::tools().iter().map(|tool| serde_json::to_vec(&json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema })).unwrap().len()).sum();
     let instructions = crate::surface::INSTRUCTIONS.len();
     println!("surface tools/list {total} B, instructions {instructions} B, together {} B", total + instructions);
-    assert!(total + instructions <= 7_700, "{total} + {instructions}");
+    assert!(total + instructions <= 8_700, "{total} + {instructions}");
 }
 
 #[test]

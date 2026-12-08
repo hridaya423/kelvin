@@ -38,7 +38,7 @@ fn default_stroke() -> Stroke {
     Stroke::new(default_line_width(), LineStyle::Default)
 }
 
-pub(super) const IMAGE_DATA_ERROR: &str = "Failed to read image data.";
+const IMAGE_DATA_ERROR: &str = "Failed to read image data.";
 
 impl SchReader {
     pub(super) fn parse_image(&mut self, list: &List<'_>) -> R<Bitmap> {

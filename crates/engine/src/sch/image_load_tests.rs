@@ -74,5 +74,5 @@ fn a_sub_sheet_with_a_bad_picture_keeps_what_stands_before_it_and_reports_the_er
         .collect();
     let _ = std::fs::remove_dir_all(&directory);
     assert_eq!(words, [vec!["ROOT"], vec!["BEFORE"]]);
-    assert_eq!(schematic.errors, ["Failed to read image data."]);
+    assert!(schematic.errors.len() == 1 && schematic.errors[0].contains("sub.kicad_sch") && schematic.errors[0].contains("Failed to read image data."), "{:?}", schematic.errors);
 }

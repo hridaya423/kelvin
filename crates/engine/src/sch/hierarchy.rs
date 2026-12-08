@@ -13,9 +13,10 @@ use crate::kiid::Kiid;
 use super::common::KiidPath;
 use super::embedded::EmbeddedFiles;
 use super::lib_symbol::str_num_cmp;
-use super::sch_read::{fixup_embedded_data, parse_screen};
+use super::eeschema_helpers::same_file;
+use super::sch_read::{fixup_embedded_data, parse_schematic, parse_sub_sheet};
 use super::sch_write::SaveContext;
-use super::screen::Screen;
+use super::screen::{LoadFailure, Screen};
 use super::sheet::Sheet;
 use super::SchError;
 
@@ -89,6 +90,17 @@ impl Schematic {
             embedded: (self.top_levels[0].screen == screen).then(|| (self.embedded_fonts, self.embedded_files.clone())),
             clipboard: None,
         }
+    }
+
+    pub fn kept_from_writing(&self, target: &Path) -> Option<String> {
+        let mut failures = self.screens.iter().filter_map(|loaded| loaded.screen.load_error.as_ref()).peekable();
+        failures.peek()?;
+        let target = target.canonicalize().ok()?;
+        let failure = failures.find(|failure| failure.file.canonicalize().is_ok_and(|file| same_file(&file, &target)))?;
+        Some(format!(
+            "{}. Kelvin did not write over this file: it did not load completely, and a save would lose the rest. Fix the file and open it again, or use Save As to write what was loaded under another name.",
+            failure.error.trim_end_matches('.')
+        ))
     }
 
     pub fn sheet_count(&self) -> usize {
@@ -241,14 +253,18 @@ fn load_children_with(schematic: &mut Schematic, parent: usize, ancestors: &mut 
         let read = prefetched.remove(&file).unwrap_or_else(|| read_screen(&file, reader));
         let screen = match read {
             Ok(mut screen) => {
-                schematic.errors.extend(screen.load_error.take());
+                schematic.errors.extend(screen.load_error.as_ref().map(|failure| failure.error.clone()));
                 move_to_schematic(schematic, &mut screen);
                 fixup_embedded_data(&mut screen, &schematic.embedded_files);
                 screen
             }
             Err(error) => {
                 schematic.errors.push(error.to_string());
-                Screen::new()
+                let mut screen = Screen::new();
+                if !matches!(&error, LoadError::Io { error, .. } if error.kind() == std::io::ErrorKind::NotFound) {
+                    screen.load_error = Some(LoadFailure { file: file.clone(), error: error.to_string() });
+                }
+                screen
             }
         };
         let index = push_screen(schematic, file, screen);
@@ -292,17 +308,33 @@ enum Reader {
 
 fn read_screen(file: &Path, reader: Reader) -> Result<Screen, LoadError> {
     let io = |error| LoadError::Io { file: file.to_path_buf(), error };
+    let parse = |error| LoadError::Parse { file: file.to_path_buf(), error };
+    let partial = |mut screen: Screen, error: SchError| {
+        screen.load_error = Some(LoadFailure { file: file.to_path_buf(), error: parse(error).to_string() });
+        screen
+    };
     match reader {
-        Reader::SExpr { root } => {
-            let source = std::fs::read_to_string(file).map_err(io)?;
-            parse_screen(&source, root).map_err(|error| LoadError::Parse { file: file.to_path_buf(), error })
+        Reader::SExpr { root: true } => parse_schematic(&std::fs::read_to_string(file).map_err(io)?).map_err(parse),
+        Reader::SExpr { root: false } => {
+            let (screen, error) = parse_sub_sheet(&std::fs::read_to_string(file).map_err(io)?);
+            Ok(match error {
+                Some(error) => partial(screen, error),
+                None => screen,
+            })
         }
         Reader::Legacy { root_uuid } => {
             let bytes = std::fs::read(file).map_err(io)?;
-            crate::import::kicad_legacy::schematic::load_screen(&bytes, root_uuid).map_err(|error| LoadError::Parse {
-                file: file.to_path_buf(),
-                error: SchError::Parse { offset: error.offset, message: error.to_string() },
-            })
+            let mut screen = Screen::new();
+            match crate::import::kicad_legacy::schematic::load_screen_into(&mut screen, &bytes, root_uuid) {
+                Ok(()) => Ok(screen),
+                Err(error) => {
+                    let error = SchError::Parse { offset: error.offset, message: error.to_string() };
+                    match root_uuid {
+                        Some(_) => Ok(partial(screen, error)),
+                        None => Err(parse(error)),
+                    }
+                }
+            }
         }
     }
 }

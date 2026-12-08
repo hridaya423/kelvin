@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::io;
 use std::path::PathBuf;
 
@@ -73,6 +74,35 @@ impl Engine {
         editor == Editor::Schematic || self.modified.iter().any(|doc| matches!(doc, DocId::Screen(_))) || (older && self.design.board.is_none())
     }
 
+    pub fn kept_sheets(&self) -> &[String] {
+        &self.kept_sheets
+    }
+
+    fn keep_incomplete_sheets(&mut self, every_sheet: bool) -> BTreeSet<DocId> {
+        self.kept_sheets.clear();
+        let mut held = BTreeSet::new();
+        let Some(schematic) = &self.design.schematic else { return held };
+        for (index, loaded) in schematic.screens.iter().enumerate() {
+            let doc = DocId::Screen(index);
+            let edited = self.modified.contains(&doc);
+            if !edited && !every_sheet {
+                continue;
+            }
+            match schematic.kept_from_writing(&loaded.file) {
+                Some(why) => {
+                    self.kept_sheets.push(why);
+                    if edited {
+                        held.insert(doc);
+                    }
+                }
+                None => {
+                    self.modified.insert(doc);
+                }
+            }
+        }
+        held
+    }
+
     pub fn mark_unsaved(&mut self, doc: DocId) {
         self.modified.insert(doc);
         if let Some(marked) = &mut self.drafting {
@@ -98,11 +128,7 @@ impl Engine {
     }
 
     fn write_modified(&mut self, board_now: bool, editor: Editor, later: &mut LaterWrites) -> Result<Vec<PathBuf>, SaveError> {
-        if self.writes_every_sheet(editor)
-            && let Some(schematic) = &self.design.schematic
-        {
-            self.modified.extend((0..schematic.screens.len()).map(DocId::Screen));
-        }
+        let held = self.keep_incomplete_sheets(self.writes_every_sheet(editor));
         if self.settings_moved && !self.modified.is_empty() {
             self.project_modified = true;
         }
@@ -112,7 +138,7 @@ impl Engine {
             self.backup_before_first_save()?;
         }
         let mut written = Vec::new();
-        while let Some(&doc) = self.modified.first() {
+        while let Some(doc) = self.modified.iter().copied().find(|doc| !held.contains(doc)) {
             if let DocId::Footprint(_) = doc {
                 written.extend(self.save_footprint(doc)?);
                 continue;

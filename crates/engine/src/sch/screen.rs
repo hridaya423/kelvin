@@ -187,7 +187,13 @@ pub struct Screen {
     pub legacy_symbol_instances: Vec<LegacySymbolInstance>,
     pub embedded_fonts: Option<bool>,
     pub embedded_files: EmbeddedFiles,
-    pub load_error: Option<String>,
+    pub load_error: Option<LoadFailure>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LoadFailure {
+    pub file: std::path::PathBuf,
+    pub error: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]

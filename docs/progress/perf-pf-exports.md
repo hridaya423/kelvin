@@ -239,10 +239,15 @@ A BMP or GIF picture was left out of schematic and drawing-sheet plots; `kicad-c
 - Against `kicad-cli`: exit codes of 31 picture files equal (for a PNG without IEND `kicad-cli` crashes and Kelvin exits 3); the sub-sheet case gives the same netlist exit and the same words in both SVGs; an opaque RGBA picture rotated and saved by Kelvin equals the wx bytes, and plots equal (PDF colour and black and white, SVG); `sch upgrade --force` of that file gives the same bytes in `kicad-cli` and Kelvin; PDF sample 3 of 3 equal. KiCad also prints libpng warnings for broken PNGs; Kelvin does not.
 - The full engine suite did not finish within 15 minutes on the loaded Mac (2,309 passed, 1 failed on a fixture without pixel data, since fixed); the 202 tests of the touched areas pass.
 
-## For the orchestrator
+## Sheets that did not load completely
 
-- Data loss, older than this lane, seen in a probe: a sub-sheet that does not parse (any error) is loaded as an empty screen with its file name, and the next save that writes the sheets replaces the file with an empty sheet (261 bytes to 161, the text gone). KiCad keeps the items before the error. `sch/hierarchy.rs` `load_children_with`, `core/save.rs` `write_modified`.
-- With the exact port above, saving after a bad picture in a sub-sheet drops the items behind the picture, as KiCad does; before it Kelvin kept them.
+Ordered by the orchestrator after the data loss seen in a probe (261 bytes to 161). Entry: `docs/deviations.md`, "Lane pf-exports".
+
+- Load: a sub-sheet keeps what was read before the error, as `loadHierarchy` does, for syntax errors too (`sexpr::parse_partial`; the finished symbols of an unfinished `lib_symbols` stay) and for legacy `.sch` sub-sheets. The root still refuses. The error text in `load_errors` is `file: error`.
+- Save: `Schematic::kept_from_writing(target)` is asked by the save, Save As, sheet copy and autosave. `Engine::kept_sheets()` holds the warnings of the last save.
+- Kept as before: text after the closing bracket of a sub-sheet is an error in Kelvin (KiCad ignores it); such a sheet now shows all its items and is not written over. A file that is not UTF-8 loads empty and is not written over.
+- Not changed: the instances in a good sheet that belong to sheet paths behind the error are written as KiCad writes them, from the hierarchy that loaded.
+- Gates (PC, debug, 2026-12-08): engine tests (10 filters) 175 passed; ax 27 passed; app 91 passed, 1 ignored (its own long test); with `kept_from_writing` forced to nothing, 6 of the 10 new engine tests fail (the 6 that save); `sch-roundtrip` complex_hierarchy 8, jetson 17, video 17 identical, 0 different; PDF sample 3 of 3 equal to kicad-cli; `comments` 0; `check --workspace --all-targets` clean.
 
 ## Later
 

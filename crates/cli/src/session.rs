@@ -318,8 +318,9 @@ fn save(session: &mut Session, _: &str, _: Value) -> Result<ToolOutput, String> 
     let names: Vec<String> =
         written.iter().map(|path| path.strip_prefix(&dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect();
     let mut reply = json!({ "written": names });
-    if let Some(warning) = engine.save_warning(&written) {
-        reply["warnings"] = json!([warning]);
+    let warnings: Vec<String> = engine.save_warning(&written).into_iter().chain(engine.kept_sheets().iter().cloned()).collect();
+    if !warnings.is_empty() {
+        reply["warnings"] = json!(warnings);
     }
     output(reply)
 }

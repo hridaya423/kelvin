@@ -37,9 +37,9 @@ PC (drive C), 2026-12-08:
 - `xtask comments`: 0 forbidden.
 - `cargo test -p kelvin-app -- autoroute frame_touch` on `46ec8e85e`: 15 / 16. The failure is `a_real_run_that_fails_...`, which expects `board.autoroute_selected`'s result; pf-router's `3b50c8867` fixes it.
 - Frames during a run: `frames_run_under_16_ms_and_esc_stops_while_an_autoroute_routes_beside_them` passes.
-- `93da65ddc` (card polish) is type-checked on the Mac (`check -p kelvin-app --tests`), **not test-run and not snapshot-judged**: PC drive C fell under its floor (3.9 GB of 15).
+- The same tests on the head (`b66b3eef2`, code of `93da65ddc`): 15 / 16 with the same one failure; `xtask comments` 0 forbidden.
 
-Snapshots judged (`D:/kelvin/snaps/pf-route2/`, `--scale 1 --size 1440x900`; the 2x default draws a blank canvas on that PC, also in scenes of other lanes): `route-autoroute-failed.png`, `route-autoroute-running.png` of `46ec8e85e`. Faults found and corrected: "Route again" ran past the card edge (own line, before `46ec8e85e`); net names in the sans face, an unbounded list, and "48 µm short at GND" reading as a short circuit (`93da65ddc`). Left: the neck ring and the router's anchor dots are close in colour.
+Snapshots judged (`D:/kelvin/snaps/pf-route2/`, `--scale 1 --size 1440x900`; the 2x default draws a blank canvas on that PC, also in scenes of other lanes): `route-autoroute-failed.png`, `route-autoroute-running.png`, of `46ec8e85e` and again of the head. Faults found and corrected: "Route again" ran past the card edge (own line, before `46ec8e85e`); net names in the sans face, an unbounded list, and "48 µm short at GND" reading as a short circuit (`93da65ddc`). Left: the neck ring and the router's anchor dots are close in colour.
 
 ## Merge notes
 
@@ -47,7 +47,7 @@ Snapshots judged (`D:/kelvin/snaps/pf-route2/`, `--scale 1 --size 1440x900`; the
 
 ## Remaining
 
-- Run the app tests and the two snapshots on `93da65ddc`.
+- Lane closed. pf-router merges this branch and the third router critic reviews the whole.
 - `spec` is not shown in the app before a run: plan step 11 asks for it, this lane's brief did not, and `board.autoroute` has no `spec` output until pf-router wires step 3.
 - A neck marker stays until the card closes, also after the user routes that connection by hand.
 

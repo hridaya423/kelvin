@@ -26,6 +26,7 @@ pub struct Failure {
     at: V2,
     to: Option<V2>,
     neck: Option<Neck>,
+    joined: bool,
 }
 
 struct Neck {
@@ -41,6 +42,12 @@ pub struct AutorouteCard {
     items: Vec<Kiid>,
     moves: bool,
     depth: usize,
+}
+
+impl Failure {
+    fn open_neck(&self) -> Option<&Neck> {
+        self.neck.as_ref().filter(|_| !self.joined)
+    }
 }
 
 fn point(value: &Value) -> Option<V2> {
@@ -59,7 +66,7 @@ fn neck(value: &Value) -> Option<Neck> {
 pub fn report(s: &mut State, routed: u64, failed: &[Value]) {
     let failed: Vec<Failure> = failed
         .iter()
-        .filter_map(|entry| Some(Failure { net: entry["net"].as_str().unwrap_or_default().to_owned(), reason: entry["reason"].as_str().unwrap_or_default().to_owned(), at: point(&entry["at"])?, to: point(&entry["to"]), neck: neck(&entry["neck"]) }))
+        .filter_map(|entry| Some(Failure { net: entry["net"].as_str().unwrap_or_default().to_owned(), reason: entry["reason"].as_str().unwrap_or_default().to_owned(), at: point(&entry["at"])?, to: point(&entry["to"]), neck: neck(&entry["neck"]), joined: false }))
         .collect();
     let depth = s.engine.as_ref().map_or(0, |engine| engine.undo_depth());
     s.tools.autoroute_card = (!failed.is_empty()).then_some(AutorouteCard { routed, failed, items: Vec::new(), moves: false, depth });
@@ -84,9 +91,7 @@ pub fn follow_board(s: &mut State) {
             (Some(from), Some(to)) => connectivity.connected_items_clean(board, from, false, false).contains(&to),
             _ => !connectivity.unconnected_edges().iter().any(|edge| edge.source_pos == failure.at || edge.target_pos == failure.at),
         };
-        if joined {
-            failure.neck = None;
-        }
+        failure.joined = joined;
     }
 }
 
@@ -119,7 +124,7 @@ pub fn close(s: &mut State) {
 }
 
 pub fn reach(s: &mut State, index: usize) {
-    let Some((at, narrow)) = s.tools.autoroute_card.as_ref().and_then(|card| card.failed.get(index)).map(|failure| (failure.at, failure.neck.as_ref().map(|neck| neck.at))) else { return };
+    let Some((at, narrow)) = s.tools.autoroute_card.as_ref().and_then(|card| card.failed.get(index)).map(|failure| (failure.at, failure.open_neck().map(|neck| neck.at))) else { return };
     let seen = editor(s).mirror(s, narrow.unwrap_or(at));
     let canvas = &mut s.canvases[super::super::BOARD];
     canvas.fly_to(([f64::from(seen.x), f64::from(seen.y)], canvas.points_per_nm), motion::MODERATE);
@@ -129,7 +134,7 @@ pub fn reach(s: &mut State, index: usize) {
 }
 
 fn why(failure: &Failure) -> String {
-    match &failure.neck {
+    match failure.open_neck() {
         Some(neck) => {
             let place = neck.layer.as_ref().map_or_else(|| "for a via".to_owned(), |layer| format!("on {layer}"));
             let by = neck.blocker.as_ref().map(|net| format!(" by {net}")).unwrap_or_default();
@@ -167,7 +172,7 @@ fn failure_row(s: &State, index: usize, failure: &Failure) -> El {
 
 pub fn necks(s: &State) -> Vec<(V2, String)> {
     let Some(card) = s.tools.autoroute_card.as_ref().filter(|_| s.ui.view == View::Board) else { return Vec::new() };
-    card.failed.iter().filter_map(|failure| failure.neck.as_ref()).map(|neck| (neck.at, format!("{} µm too narrow", neck.short_um))).collect()
+    card.failed.iter().filter_map(Failure::open_neck).map(|neck| (neck.at, format!("{} µm too narrow", neck.short_um))).collect()
 }
 
 pub fn overlay(s: &State) -> Vec<El> {
@@ -217,7 +222,7 @@ fn progress_view(s: &State, done: usize, total: usize) -> El {
                 .h(space::ROW_H)
                 .px(space::ROW_PAD)
                 .items_center()
-                .child(text(format!("Autoroute: {done} of {total} connections")).font(ty::LABEL_STRONG).color(c.ink))
+                .child(text(if total == 0 { "Autoroute: reading the board".to_owned() } else { format!("Autoroute: {done} of {total} connections") }).font(ty::LABEL_STRONG).color(c.ink))
                 .child(spacer())
                 .child(icon_button(c, "autoroute-stop".into(), &glyphs::CLOSE, 24.0, false).help("Stop (Esc)").label("Stop").on_press(|s: &mut State| {
                     stop_autoroute(s);

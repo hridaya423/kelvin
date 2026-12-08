@@ -754,3 +754,53 @@ fn a_memoised_clearance_lookup_equals_the_rule_machine_for_every_pair() {
     let (engine, _) = DrcEngine::with_rules_text(&expr, Some(by_field), "");
     assert!(!engine.memoises(DrcConstraintType::Clearance));
 }
+
+#[test]
+fn a_memoised_clearance_tells_apart_pads_of_front_and_back_footprints() {
+    use super::engine::DrcEngine;
+    use super::provider::RunOptions;
+    use super::run::run_tests;
+    use crate::libeval::units::EdaUnits;
+
+    let pad = |n: u32, x: u32, side: &str| {
+        format!(
+            "(footprint \"X\" (layer \"{side}\") (uuid \"bbbbbbbb-0000-4000-8000-{n:012}\") (at {x} 100)\n\
+             (pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\" \"*.Mask\") (net 1 \"A\") (uuid \"bbbbbbbb-0000-4000-8000-{:012}\")))\n",
+            n + 1
+        )
+    };
+    let track = |n: u32, x: u32| format!("(segment (start {} 101.6) (end {} 101.6) (width 0.25) (layer \"F.Cu\") (net 2) (uuid \"bbbbbbbb-0000-4000-8000-{n:012}\"))\n", x - 2, x + 2);
+    let rules = "(version 1)\n(rule backside (condition \"A.Type == 'Pad' && A.Layer == 'B.Cu'\") (constraint clearance (min 2mm)))";
+    for (first, second) in [("F.Cu", "B.Cu"), ("B.Cu", "F.Cu")] {
+        let board = format!(
+            "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\") (general (thickness 1.6)) (paper \"A4\")\n\
+             (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (25 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0))\n\
+             (net 0 \"\") (net 1 \"A\") (net 2 \"B\")\n{}{}{}{})",
+            pad(10, 100, first),
+            pad(20, 120, second),
+            track(901, 100),
+            track(902, 120)
+        );
+        let drc = DrcBoard::from_board(crate::pcb::parse_board(&board).unwrap());
+        let expr = drc.expr_board();
+        let clearances = |memo: bool| {
+            let (mut engine, error) = DrcEngine::with_rules_text(&expr, Some(rules), "");
+            assert!(error.is_none(), "{error:?}");
+            if !memo {
+                engine = engine.without_memo();
+            }
+            engine.report_every_error();
+            let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
+            let mut found: Vec<String> = run_tests(&engine, &expr, &drc.state, options, None)
+                .into_iter()
+                .filter(|violation| violation.code == DrcCode::Clearance)
+                .map(|violation| format!("{:?} {}", violation.items, violation.message))
+                .collect();
+            found.sort();
+            found
+        };
+        let plain = clearances(false);
+        assert_eq!(plain.len(), 1, "{first} then {second}: {plain:?}");
+        assert_eq!(clearances(true), plain, "{first} then {second}");
+    }
+}

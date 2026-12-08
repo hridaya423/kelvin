@@ -28,7 +28,9 @@ use super::job::Job;
 use super::pcb_autoroute::selected_items;
 use super::pcb_route_close::{close_lengths, length_windows, lowered, read_spec};
 use super::pcb_route_connect::{field_leg, field_route, FieldStats};
-use super::pcb_route_pairs::{match_pairs, route_leg, skew_of};
+use super::pcb_route_couple::{Group, groups, match_lengths, route_group};
+use super::pcb_route_field::Bias;
+use super::pcb_route_pairs::PairLeg;
 use super::pcb_route_explain::explain;
 use super::pcb_route_limits::{Limit, ViaBan, apart, apply_to_board, limit, narrowed, refuse};
 use super::pcb_route_verify::{BaseFills, Remedy, breaches};
@@ -77,7 +79,7 @@ impl<'a> Worlds<'a> {
         self.rebuild()
     }
 
-    fn reset(&mut self, kept: Vec<BoardChange>) -> Result<(), String> {
+    pub(super) fn reset(&mut self, kept: Vec<BoardChange>) -> Result<(), String> {
         self.tool.abort();
         self.kept = kept;
         self.rebuild()
@@ -130,7 +132,8 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
         ArgDef::new("nets", ArgKind::Texts, "Net names: only connections of these nets are routed."),
         ArgDef::new("items", ArgKind::Ids, "Pads, footprints, tracks and vias: only connections that touch them are routed."),
         ArgDef::new("vias", ArgKind::Bool, "Try through vias: to change layers, and to pass under or over an obstacle.").default("true"),
-        ArgDef::new("pairs", ArgKind::Bool, "Experimental. Route the two nets of a differential pair (names ending in +/-, P/N or _P/_N) together with KiCad's differential pair router, through generated waypoints and vias. A pair leg that cannot be placed costs seconds of search before its nets fall back to single routes.").default("false"),
+        ArgDef::new("pairs", ArgKind::Bool, "Route the two nets of a differential pair (names ending in +/-, P/N or _P/_N) as a pair: coupled where it fits, each net alone with its own via at pad escapes, splits and necks, then the shorter net gets a meander until the lengths match. The output lists each pair with its coupled share, lengths, skew and vias.").default("false"),
+        ArgDef::new("skew", ArgKind::Integer, "With pairs: the largest difference between the track lengths of a pair's two nets, in nanometres. Without it, the board's skew rule, else 150000."),
         ArgDef::new("explain", ArgKind::Bool, "For each connection that failed, add the stage that gave up, the work spent, and whether the pad can be left on any layer and a via placed near either end.").default("false"),
         ArgDef::new("shove", ArgKind::Bool, "Retry the connections that still fail in shove mode. Shove mode may move, merge or replace tracks and vias that were on the board before the call, of any net.").default("false"),
         ArgDef::new("field", ArgKind::Bool, "Search each connection over the clearance field of the board (all layers, vias anywhere) and lay the found path with the router.").default("true"),
@@ -171,6 +174,7 @@ pub(super) struct Layers {
     pub(super) middle: Vec<PcbLayerId>,
     pub(super) planes: Vec<PcbLayerId>,
     pub(super) vias: bool,
+    pub(super) bias: Option<Bias>,
 }
 
 pub(super) struct Entry {
@@ -194,7 +198,7 @@ fn near(changes: &[BoardChange], at: V2) -> bool {
     })
 }
 
-fn neck_point(neck: &Value) -> Option<V2> {
+pub(super) fn neck_point(neck: &Value) -> Option<V2> {
     Some(V2::new(neck["at"][0].as_i64()? as i32, neck["at"][1].as_i64()? as i32))
 }
 
@@ -425,9 +429,10 @@ pub(super) struct Plan {
     shove: bool,
     explain: bool,
     timing: bool,
-    field: bool,
+    pub(super) field: bool,
     variants: bool,
     pub(super) via_cost: i64,
+    pub(super) skew: Option<i64>,
     pub(super) file: PathBuf,
 }
 
@@ -453,8 +458,8 @@ impl Plan {
         let connections = connections(&edges, &nets, &items);
         let middle = signal_layers(board);
         let planes = plane_layers(board, &middle);
-        let layers_for = connections.iter().map(|connection| Layers { source: layers_of(board, connection.source), target: layers_of(board, connection.target), middle: middle.clone(), planes: planes.clone(), vias: args.bool("vias") }).collect();
-        Ok(Plan { connections, layers_for, net_names: board.nets.clone(), vias: args.bool("vias"), pairs: args.bool("pairs"), shove: args.bool("shove"), explain: args.bool("explain"), timing: args.bool("timing"), field: args.bool("field"), variants: args.bool("variants"), via_cost: args.int("via_cost").clamp(0, 200_000_000), file: file.to_path_buf() })
+        let layers_for = connections.iter().map(|connection| Layers { source: layers_of(board, connection.source), target: layers_of(board, connection.target), middle: middle.clone(), planes: planes.clone(), vias: args.bool("vias"), bias: None }).collect();
+        Ok(Plan { connections, layers_for, net_names: board.nets.clone(), vias: args.bool("vias"), pairs: args.bool("pairs"), shove: args.bool("shove"), explain: args.bool("explain"), timing: args.bool("timing"), field: args.bool("field"), variants: args.bool("variants"), via_cost: args.int("via_cost").clamp(0, 200_000_000), skew: args.opt_int("skew").map(|skew| skew.max(0)), file: file.to_path_buf() })
     }
 }
 
@@ -551,35 +556,26 @@ fn lay(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool: Option<Rout
     let mut times: Vec<u64> = Vec::new();
     let mut pair_notes = Vec::new();
     if *pairs {
-        for leg in match_pairs(connections, net_names) {
+        for group in groups(connections, net_names) {
             if cancelled() {
                 break;
             }
-            if done.contains(&leg.p) || done.contains(&leg.n) {
+            let open: Vec<usize> = group.connections.iter().copied().filter(|index| !done.contains(index) && !limits.get(index).is_some_and(|limit| limit.refused) && !layers[*index].source.is_empty() && !layers[*index].target.is_empty()).collect();
+            if open.is_empty() {
                 continue;
             }
-            if [leg.p, leg.n].iter().any(|index| limits.get(index).is_some_and(|limit| limit.no_pair || limit.refused || limit.no_vias || !limit.banned.is_empty())) {
-                continue;
-            }
-            let by_field = if plan.field { field_leg(&mut main, base_board, plan, &leg, &mut field_stats) } else { Err(String::new()) };
-            let routed = match by_field {
-                Ok(changes) => Ok(changes),
-                Err(why) if plan.variants => route_leg(&mut main, base_board, connections, &leg, PnsMode::Walkaround).map_err(|plans| format!("{why}; {plans}")),
-                Err(why) => Err(why),
-            };
-            match routed {
-                Ok(changes) if !lands(&changes, &connections[leg.p], &connections[leg.n], &leg) => {
-                    main.forget(&changes).map_err(CommandError::Refused)?;
-                    pair_notes.push(json!({ "pair": [net_names[connections[leg.p].net as usize], net_names[connections[leg.n].net as usize]], "reason": "the pair ended on pads other than the open connections" }));
+            let pair = group.nets.map(|net| net_names[net as usize].clone());
+            match route_group(&mut main, base_board, plan, &layers, &Group { nets: group.nets, connections: open }, &mut field_stats) {
+                Ok(entries) => {
+                    for entry in entries {
+                        done.extend(entry.of.iter().copied());
+                        log.push(entry);
+                        step();
+                    }
                 }
-                Ok(changes) => {
-                    pair_notes.push(json!({ "pair": [net_names[connections[leg.p].net as usize], net_names[connections[leg.n].net as usize]], "skew_nm": skew_of(&changes, connections[leg.p].net, connections[leg.n].net) }));
-                    done.insert(leg.p);
-                    done.insert(leg.n);
-                    log.push(Entry { of: vec![leg.p, leg.n], changes });
-                }
-                Err(reason) => pair_notes.push(json!({ "pair": [net_names[connections[leg.p].net as usize], net_names[connections[leg.n].net as usize]], "reason": reason })),
+                Err(reason) => pair_notes.push(json!({ "pair": pair, "reason": reason })),
             }
+            field_stats.neck = None;
         }
     }
     for index in (0..connections.len()).filter(|index| !done.contains(index)) {
@@ -687,8 +683,9 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
         close_lengths(plan, base_board, inputs, &windows, &mut laid.log, &mut laid.failed, &mut closed, job);
         laid.tool = None;
     }
-    let Laid { log, failed, passes, spent, stages, necks, field: field_stats, per_connection, tool } = laid;
+    let Laid { mut log, failed, passes, spent, stages, necks, field: field_stats, per_connection, tool } = laid;
     let cancelled = || job.cancelled();
+    let pairs = if plan.pairs { match_lengths(plan, base_board, inputs, &spec, &mut log, job) } else { Vec::new() };
 
     let vias_placed = vias_in(&log);
     let routed: usize = log.iter().map(|entry| entry.of.len()).sum();
@@ -714,13 +711,16 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     let floor_length: i64 = connections.iter().map(|connection| octile_length(connection.from, connection.to)).sum();
     let floor_vias = layers_for.iter().filter(|layers| !layers.source.iter().any(|layer| layers.target.contains(layer))).count();
     let mut output = json!({ "routed": routed, "connections": connections.len(), "vias": vias_placed, "failed": failures, "passes": passes, "field": field_stats.json(), "floor": { "length_nm": floor_length, "vias": floor_vias }, "cancelled": cancelled(), "spec": spec.json() });
+    if !pairs.is_empty() {
+        output["pairs"] = json!(pairs);
+    }
     if plan.timing {
         output["timing"] = json!({ "stages": field_stats.times(), "per_connection": per_connection });
     }
     Ok((Routed { changes, output }, tool))
 }
 
-fn lands(changes: &[BoardChange], p: &Connection, n: &Connection, leg: &super::pcb_route_pairs::PairLeg) -> bool {
+pub(super) fn lands(changes: &[BoardChange], p: &Connection, n: &Connection, leg: &PairLeg) -> bool {
     let ends = |net: i32, a: V2, b: V2| {
         let points: Vec<V2> = changes
             .iter()

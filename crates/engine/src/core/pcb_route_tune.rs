@@ -108,6 +108,14 @@ impl Sheet<'_> {
         windows
             .iter()
             .map(|window| {
+                if window.rule.is_empty() {
+                    let own: Vec<&Track> = board.tracks.iter().filter_map(|track| match track {
+                        BoardTrack::Track(track) if track.net == net => Some(track),
+                        _ => None,
+                    }).collect();
+                    let length = own.iter().map(|track| run_of(track)).sum();
+                    return Ok(Measured { length, items: own.iter().map(|track| track.uuid).collect() });
+                }
                 let ruled = by_rule.iter().find(|&(&index, _)| engine.rules[index].name == window.rule);
                 let Some((_, found)) = ruled else { return Err(format!("rule '{}' matches no copper of the net", window.rule)) };
                 let measured: Vec<ItemId> = found.iter().copied().collect();

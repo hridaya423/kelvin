@@ -55,6 +55,32 @@ pub(super) struct Request<'r> {
     pub(super) via_cost: i64,
     pub(super) world: WorldStamp,
     pub(super) at_end: &'r dyn Fn(V2) -> bool,
+    pub(super) bias: Option<&'r Bias>,
+}
+
+const UNCOUPLED: u32 = 100;
+const LOOSE: u32 = 30;
+const AVOIDED: u32 = 400;
+const AVOID_REACH: i64 = 450_000;
+
+#[derive(Debug, Clone, Default)]
+pub(super) struct Bias {
+    pub(super) partner: Vec<(Option<PcbLayerId>, Seg)>,
+    pub(super) pitch: i32,
+    pub(super) avoid: Vec<V2>,
+}
+
+impl Bias {
+    fn cost(&self, layer: PcbLayerId, at: V2) -> u32 {
+        let near = |other: V2| i64::from(at.x - other.x).pow(2) + i64::from(at.y - other.y).pow(2) <= AVOID_REACH * AVOID_REACH;
+        let avoided = if self.avoid.iter().any(|&other| near(other)) { AVOIDED } else { 0 };
+        if self.partner.is_empty() {
+            return avoided;
+        }
+        let pitch = i64::from(self.pitch);
+        let closest = self.partner.iter().filter(|(on, _)| on.is_none_or(|on| on == layer)).map(|(_, seg)| seg.squared_distance(at)).min().unwrap_or(i64::MAX);
+        avoided + if closest <= (pitch * 3 / 2).pow(2) { 0 } else if closest <= (pitch * 2).pow(2) { LOOSE } else { UNCOUPLED }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -478,6 +504,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
     let priority = |cost: u32, layer: u8, x: i32, y: i32| cost + octile(goal.0 - x, goal.1 - y) * greed / 4 + if is_target[layer as usize] { 0 } else { via_cost };
     let layers = request.layers.len();
 
+    let biased = |layer: u8, x: i32, y: i32| request.bias.map_or(0, |bias| bias.cost(request.layers[layer as usize], V2::new(request.from.x + x * pitch, request.from.y + y * pitch)));
     let window = Window { min_x, max_x, min_y, max_y };
     let reuse = tool.clearances_read_only_item_classes();
     let mut field = Field { tool, request, pitch, tiles: Vec::new(), track_grid: Grid::new(window, request.layers.len()), via_grid: Grid::new(window, 1), via_tiles: Vec::new(), allowed_grid: Grid::new(window, 1), allowed_tiles: Vec::new(), closed, store, reuse, work: Work::default() };
@@ -536,7 +563,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
             if next.slack < floor {
                 continue;
             }
-            let next_cost = cost + if direction % 2 == 0 { STEP } else { DIAGONAL } + turn + tight(next.slack);
+            let next_cost = cost + if direction % 2 == 0 { STEP } else { DIAGONAL } + turn + tight(next.slack) + biased(layer, nx, ny);
             if next_cost < next.cost {
                 next.cost = next_cost;
                 next.from = direction;
@@ -561,7 +588,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
                 if next.slack < floor {
                     continue;
                 }
-                let next_cost = cost + via_cost + tight(via_slack) + tight(next.slack);
+                let next_cost = cost + via_cost + tight(via_slack) + tight(next.slack) + biased(other, x, y);
                 if next_cost < next.cost {
                     next.cost = next_cost;
                     next.from = 8 + layer;

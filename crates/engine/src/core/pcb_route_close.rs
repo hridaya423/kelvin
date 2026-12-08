@@ -10,13 +10,13 @@ use super::pcb_route_limits::apply_to_board;
 use super::pcb_route_spec::{Spec, Window};
 use super::pcb_route_tune::{Tuned, tune};
 
-pub(super) fn length_windows(plan: &Plan, base_board: &Board, inputs: &RouterInputs) -> BTreeMap<i32, Vec<Window>> {
-    if inputs.rules_path().is_none() {
-        return BTreeMap::new();
-    }
+pub(super) fn read_spec(plan: &Plan, base_board: &Board, inputs: &RouterInputs) -> Spec {
     let nets: BTreeSet<i32> = plan.connections.iter().map(|connection| connection.net).collect();
-    let spec = Spec::read(base_board, &plan.file, inputs.project_file(), &nets);
-    nets.into_iter().filter_map(|net| Some((net, spec.net(net)?.length.clone())).filter(|(_, windows)| !windows.is_empty())).collect()
+    Spec::read(base_board, &plan.file, inputs.project_file(), &nets)
+}
+
+pub(super) fn length_windows(plan: &Plan, spec: &Spec) -> BTreeMap<i32, Vec<Window>> {
+    plan.connections.iter().filter_map(|connection| Some((connection.net, spec.net(connection.net)?.length.clone())).filter(|(_, windows)| !windows.is_empty())).collect()
 }
 
 pub(super) fn close_lengths(plan: &Plan, base_board: &Board, inputs: &RouterInputs, windows: &BTreeMap<i32, Vec<Window>>, log: &mut Vec<Entry>, failed: &mut BTreeMap<usize, String>, job: &Job) {

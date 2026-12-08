@@ -294,3 +294,19 @@ fn a_meander_that_would_cut_a_pour_is_not_kept() {
     assert_eq!(output["routed"], 0, "{output}");
     assert!(output["failed"][0]["reason"].as_str().unwrap().contains("would cut a zone of GND"), "{output}");
 }
+
+#[test]
+fn a_pair_is_routed_before_a_shorter_single_net() {
+    let pad = |index: u32, at: (f64, f64), net: &str, layer: &str| {
+        format!("(footprint \"P\" (layer \"F.Cu\") (uuid \"abababab-0009-4000-8000-{index:012}\") (at {} {}) (pad \"1\" smd circle (at 0 0) (size 0.5 0.5) (layers \"{layer}\") (net \"{net}\") (uuid \"abababab-000a-4000-8000-{index:012}\"))) ", at.0, at.1)
+    };
+    let items: String = [("S", 100.0, 2.0), ("D_P", 102.0, 10.0), ("D_N", 103.0, 10.0)]
+        .iter()
+        .enumerate()
+        .map(|(index, &(net, y, length))| [pad(index as u32 * 2, (100.0, y), net, "F.Cu"), pad(index as u32 * 2 + 1, (100.0 + length, y), net, "B.Cu")].concat())
+        .collect();
+    let (mut engine, _) = on_disk("order", &items, "(version 1)\n", "{}");
+    let output = engine.apply_batch(&[call("board.autoroute", json!({ "vias": false }))]).unwrap().output.remove(0);
+    let taken: Vec<&str> = output["failed"].as_array().unwrap().iter().filter_map(|entry| entry["net"].as_str()).collect();
+    assert_eq!(taken, ["D_P", "D_N", "S"], "{output}");
+}

@@ -26,7 +26,7 @@ use super::commit::Commit;
 use super::design::{Design, DocId};
 use super::job::Job;
 use super::pcb_autoroute::selected_items;
-use super::pcb_route_close::{close_lengths, length_windows};
+use super::pcb_route_close::{close_lengths, length_windows, read_spec};
 use super::pcb_route_connect::{field_leg, field_route, FieldStats};
 use super::pcb_route_pairs::{match_pairs, route_leg, skew_of};
 use super::pcb_route_explain::explain;
@@ -405,6 +405,7 @@ fn vias_in(log: &[Entry]) -> usize {
     log.iter().flat_map(|entry| &entry.changes).filter(|change| matches!(change, BoardChange::Add { item: BoardTrack::Via(_), .. })).count()
 }
 
+#[derive(Clone)]
 pub(super) struct Plan {
     pub(super) connections: Vec<Connection>,
     pub(super) layers_for: Vec<Layers>,
@@ -421,6 +422,10 @@ pub(super) struct Plan {
 }
 
 impl Plan {
+    fn in_order(&self, order: &[usize]) -> Plan {
+        Plan { connections: order.iter().map(|&index| self.connections[index]).collect(), layers_for: order.iter().map(|&index| self.layers_for[index].clone()).collect(), ..self.clone() }
+    }
+
     pub(super) fn len(&self) -> usize {
         self.connections.len()
     }
@@ -637,10 +642,12 @@ fn lay(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool: Option<Rout
 
 pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool: Option<RouterTool>, job: &Job) -> Result<(Routed, Option<RouterTool>), CommandError> {
     let _deterministic = time_limit::deterministic();
+    let spec = read_spec(plan, base_board, inputs);
+    let plan = &plan.in_order(&spec.order(&plan.connections));
     let Plan { connections, layers_for, net_names, explain: explains, .. } = plan;
     job.begin(connections.len());
     let mut limits: BTreeMap<usize, Limit> = BTreeMap::new();
-    let windows = length_windows(plan, base_board, inputs);
+    let windows = length_windows(plan, &spec);
     let mut laid = lay(plan, base_board, inputs, tool, &limits, None, Some(job), job)?;
     close_lengths(plan, base_board, inputs, &windows, &mut laid.log, &mut laid.failed, job);
     let mut fills = BaseFills::default();
@@ -697,7 +704,7 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
         .collect();
     let floor_length: i64 = connections.iter().map(|connection| octile_length(connection.from, connection.to)).sum();
     let floor_vias = layers_for.iter().filter(|layers| !layers.source.iter().any(|layer| layers.target.contains(layer))).count();
-    let mut output = json!({ "routed": routed, "connections": connections.len(), "vias": vias_placed, "failed": failures, "passes": passes, "field": field_stats.json(), "floor": { "length_nm": floor_length, "vias": floor_vias }, "cancelled": cancelled() });
+    let mut output = json!({ "routed": routed, "connections": connections.len(), "vias": vias_placed, "failed": failures, "passes": passes, "field": field_stats.json(), "floor": { "length_nm": floor_length, "vias": floor_vias }, "cancelled": cancelled(), "spec": spec.json() });
     if plan.timing {
         output["timing"] = json!({ "stages": field_stats.times(), "per_connection": per_connection });
     }

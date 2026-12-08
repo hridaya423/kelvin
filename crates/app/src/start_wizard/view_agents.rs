@@ -150,8 +150,7 @@ fn aside(s: &State, p: &StartWizard, c: &Colors) -> El {
         .gap(step::S2)
         .child(row().items_center().child(text("Any other agent").font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(copy))
         .child(note(c, "Add this MCP command to it. It joins the Kelvin window you have open."))
-        .child(el().px(step::S3).py(step::S2).radius(radius::ROW).fill(c.well).child(text("kelvin mcp --attach").font(ty::MONO).color(c.ink).selectable(true)))
-        .child(note(c, "Copy gives the full path to this copy of Kelvin."));
+        .child(el().px(step::S3).py(step::S2).radius(radius::ROW).fill(c.well).child(text("kelvin mcp --attach").font(ty::MONO).color(c.ink).selectable(true)));
     col().gap(step::S4).w(ASIDE_W).pt(HEAD_H + step::S2).children(inside).child(other)
 }
 

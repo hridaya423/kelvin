@@ -175,11 +175,6 @@ fn appearance_card(s: &State, p: &StartWizard, c: &Colors, at: usize, choice: Ch
         let fit = (inner / picture.size[0]).max(preview_h / picture.size[1]);
         face = face.child(el().size(picture.size[0] * fit, picture.size[1] * fit).pixels(&picture.pixels).key(format!("wizard-preview-{at}")).role("img").label(format!("A board in the {} appearance", choice.name())));
     }
-    let about = match choice {
-        Choice::Light => "Porcelain paper, for daylight work",
-        Choice::Dark => "Low glare, for long evenings",
-        Choice::System => "Changes with your computer",
-    };
     col().key(format!("wizard-appearance-{at}"))
         .w(width)
         .px(step::S2)
@@ -204,7 +199,7 @@ fn appearance_card(s: &State, p: &StartWizard, c: &Colors, at: usize, choice: Ch
                 .gap(step::S3)
                 .items_center()
                 .child(radio_mark(c, on))
-                .child(col().gap(step::HALF).min_w(0.0).child(text(choice.name()).font(ty::BODY_STRONG).color(c.ink)).child(text(about).font(ty::LABEL).color(c.ink_muted).truncate())),
+                .child(text(choice.name()).font(ty::BODY_STRONG).color(c.ink)),
         )
 }
 

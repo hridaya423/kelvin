@@ -111,7 +111,7 @@ pub fn card(s: &State) -> Option<El> {
             .role("status")
             .transition(motion::rise(motion::MODERATE, motion::MODERATE_EXIT, size::DOT))
             .child(row().px(step::S1).gap(step::S2).items_center().child(text("Enjoying Kelvin?").font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(close))
-            .child(col().px(step::S1).child(text("One person builds it. A star on GitHub or a sponsorship helps it keep going.").font(ty::LABEL).color(c.ink_muted).wrap()))
+            .child(col().px(step::S1).child(text("One person builds it. Your support keeps it going.").font(ty::LABEL).color(c.ink_muted).wrap()))
             .child(row().gap(step::S2).pt(step::S1).child(primary).child(sponsor))
             .child(
                 row().gap(step::S1)

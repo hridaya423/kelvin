@@ -187,7 +187,7 @@ impl<'a> Netlist<'a> {
     }
 
     pub fn screen_file_name(&self, screen: usize) -> String {
-        self.loaded.schematic.screens[screen].file.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())
+        crate::sch::hierarchy::full_name(&self.loaded.schematic.screens[screen].file)
     }
 
     pub fn sheet_fields(&self, sheet: usize) -> Vec<(String, String)> {

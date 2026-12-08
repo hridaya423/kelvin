@@ -215,14 +215,32 @@ fn sheet_files(screen: &Screen, file: &Path, legacy_root: Option<Kiid>) -> Vec<P
     screen
         .sheets()
         .map(|sheet| {
-            let file_name = PathBuf::from(sheet.file_name());
-            let mut file = normalize(&if file_name.is_absolute() { file_name } else { directory.join(file_name) });
+            let mut file = sheet_path(&directory, sheet.file_name());
             if legacy_root.is_some() {
                 file.set_extension("sch");
             }
             file
         })
         .collect()
+}
+
+fn sheet_path(directory: &Path, file_name: &str) -> PathBuf {
+    let resolved = |name: &str| {
+        let name = Path::new(name);
+        normalize(&if name.is_absolute() { name.to_path_buf() } else { directory.join(name) })
+    };
+    let last = file_name.rsplit(['/', '\\']).next().unwrap_or_default();
+    if !matches!(last, "" | "." | "..") {
+        return resolved(file_name);
+    }
+    let mut file = resolved(&file_name[..file_name.len() - last.len()]).into_os_string();
+    file.push(std::path::MAIN_SEPARATOR_STR);
+    file.push(last);
+    PathBuf::from(file)
+}
+
+pub fn full_name(file: &Path) -> String {
+    file.to_string_lossy().rsplit(['/', std::path::MAIN_SEPARATOR]).next().unwrap_or_default().to_string()
 }
 
 pub(crate) fn load_children(schematic: &mut Schematic, parent: usize, ancestors: &mut Vec<usize>, legacy_root: Option<Kiid>) {
@@ -233,7 +251,7 @@ pub(crate) fn load_children(schematic: &mut Schematic, parent: usize, ancestors:
 fn load_children_with(schematic: &mut Schematic, parent: usize, ancestors: &mut Vec<usize>, legacy_root: Option<Kiid>, prefetched: &mut Prefetched) {
     let files = sheet_files(&schematic.screens[parent].screen, &schematic.screens[parent].file, legacy_root);
     for file in files {
-        if ancestors.iter().any(|&a| schematic.screens[a].file == file) {
+        if ancestors.iter().any(|&a| schematic.screens[a].file.as_os_str() == file.as_os_str()) {
             schematic.errors.push(format!(
                 "Could not load sheet '{}' because it already appears as a direct ancestor in the schematic hierarchy.",
                 file.display()
@@ -242,7 +260,7 @@ fn load_children_with(schematic: &mut Schematic, parent: usize, ancestors: &mut 
             schematic.sheet_screens[parent].push(index);
             continue;
         }
-        if let Some(existing) = schematic.screens.iter().position(|loaded| loaded.file == file) {
+        if let Some(existing) = schematic.screens.iter().position(|loaded| loaded.file.as_os_str() == file.as_os_str()) {
             schematic.sheet_screens[parent].push(existing);
             continue;
         }

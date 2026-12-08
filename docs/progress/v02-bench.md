@@ -2,6 +2,38 @@
 
 Goal: every public number about Kelvin is current for 0.2.0. The autorouter is excluded (its lane measures it). The older record of the `bench-ax` harness follows under "v0.2 lane `bench`: `cargo xtask bench-ax`".
 
+## Results (2026-12-08, snapshot of `80eadc5d8`, `perf` build, PC, other lanes building)
+
+Binaries: `C:/kelvin-build/bench-v02/bin` (`COMMIT.txt`). Scripts: `C:/kelvin-build/tmp-v02-bench/{mem,mem01,panel,scoreboard}.sh`, copies in `~/kelvin-build/tmp-bench` on the Mac.
+
+### App at rest, jetson open (working set at 60 s, 3 runs, median; Intel UHD 770, 1440x900 at 2x, headless)
+
+| Program | Runs (MB) | Median | Peak working set |
+| --- | --- | ---: | ---: |
+| Kelvin app v0.1.0-preview.1 (`release-pkg`) | 1,827 / 1,810 / 1,840 | 1,827 | 2,021 |
+| Kelvin app v0.2 | 1,546 / 1,500 / 1,523 | 1,523 | 2,038 |
+| `kelvin mcp` v0.2, board open, no view | 243 / 228 / 240 | 240 | 447 |
+| KiCad 10.0.8 `pcbnew`, board loaded, no view | 594 / 594 / 592 | 594 | 597 |
+
+KiCad's first run is left out: the first `pcbnew` import stalled at 136 MB and never printed "loaded"; a fourth run replaced it. KiCad with its board window needs a desktop session (the PC agent has none, the MacBook screen is the user's): not measured. The app figure holds a view and KiCad's does not, so the like-for-like row is `kelvin mcp` against `pcbnew`.
+
+### MCP surface and counts
+
+- `tools/list`: 4 tools, 3,179 bytes (`open`, `do`, `render`, `search`); with `--full-tools` 670 tools, 660,141 bytes. The README and site say "650 tools".
+- Rust lines in `crates/`: 857,744 (published "about 855,000").
+- v0.1.0-preview.1 Windows folder as unpacked: 664.5 MiB (README says 354 MB). The 0.2.0 size comes from the release lane.
+
+### Panel DRC, issue24543 + StickHub (counts; one timing under load, not a verdict)
+
+`panel.sh make mixed`, then `panel.sh time mixed 1`. The panelizer run now finishes (348 s with its own checks; on 2026-12-05 it hit its 900 s limit).
+
+| | Kelvin | KiCad 10.0.8 |
+| --- | ---: | ---: |
+| `pcb drc --severity-all`, one loaded run | 293.4 s | 215.9 s |
+| Violations / unconnected | 1,583 / 7 | 1,586 / 7 |
+
+Every type matches except `hole_clearance` (6 against 9). The board hits the 499 clearance limit, past which KiCad's own count varies with thread order (`v02-flagship.md`). Kelvin is still the slower program here (1.36x).
+
 ## Inventory
 
 PC: i9-13900K, 32 threads, RTX 4070 Ti and UHD 770, Windows. "Load" says whether the value depends on machine load.

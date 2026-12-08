@@ -9,6 +9,8 @@ use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::export::export_d356::Ipc356dWriter;
 use kelvin_engine::pcb::plot::gerber_jobfile::GerberJobfileWriter;
 use kelvin_engine::pcb::drc::describe::track_length;
+use kelvin_engine::pcb::layer::F_FAB;
+use kelvin_engine::pcb::plot::jobs::loaded_from;
 use kelvin_engine::pcb::plot::layers::PlotConnectivity;
 use kelvin_engine::pcb::plot::start::board_uri_resolver;
 use kelvin_engine::pcb::track::BoardTrack;
@@ -67,4 +69,11 @@ fn a_rules_file_names_a_layer_by_the_boards_own_name() {
 fn a_link_in_a_board_plot_expands_its_path_variables() {
     let resolve = board_uri_resolver(None, Path::new("/work/board.kicad_pcb"));
     assert_eq!(resolve("${KIPRJMOD}/${PROJECTNAME}.pdf"), "/work/board.pdf");
+}
+
+#[test]
+fn a_plot_of_an_old_board_keeps_its_hidden_layers_hidden() {
+    let board = parse_board(include_str!("data/weird/legacy_hidden_layer.kicad_pcb")).unwrap();
+    let loaded = loaded_from(board, Path::new("/nowhere/legacy_hidden_layer.kicad_pcb"), None);
+    assert!(!loaded.visibility.visible_layers.contains(F_FAB));
 }

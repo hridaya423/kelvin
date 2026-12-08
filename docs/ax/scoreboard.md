@@ -20,6 +20,19 @@ Tokens are the sum, over every model the run billed, of input, cache read, cache
 
 Caveat: KiCad's 3D model install on the PC is partial (the installer stopped while extracting models after `Transformer_THT`). Task 12 counts footprints whose model file is missing, so both arms see the same missing files.
 
+## Methodology change (2026-12-08, lane `ax-eff`)
+
+The Kelvin arm runs Kelvin as a user installs it, and the prompt carries no workflow. Runs from here on do not compare one to one with the runs above; the KiCad arm is unchanged.
+
+| | Before | Now |
+| --- | --- | --- |
+| Kelvin tool note in the prompt | "Use it through the `kelvin` MCP tools (`open` the project first; ...)" | Names the tools only, as KiCad's note does (`88b77607f`) |
+| MCP registration | written by the harness | written by `kelvin ax setup --install claude-code` into `<run>/client/.claude` (`CLAUDE_CONFIG_DIR`), then passed with `--strict-mcp-config` |
+| Skill | none | Kelvin's own `SKILL.md` and `kelvin.d.ts` from the same installer, added with `--add-dir <run>/client`; `Skill` is in the built-in tools |
+| Claude settings | `--setting-sources ""`, `--disable-slash-commands` | `--setting-sources project` (the run folder has none), `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1`; the machine user's settings and skills stay out. The agent lists two skills: `kelvin` and `plugin-authoring` |
+
+The login stays in the machine's default Claude folder; no credential is copied.
+
 ## run1: one run per task and arm (2026-12-04)
 
 Checked with the hardened checks of 2026-12-05, the KiCad arm passes 12 of 12 and the Kelvin arm 5 of 12. Every Kelvin failure is the same fault: Kelvin's save rewrote the older-format schematic sheets on tasks that change only the board (1, 2, 3, 4, 6, 8, 11). pcbnew never writes a sheet, and the old checks did not look. The fix (save writes only the documents that changed, commit `d38596fe9`) postdates run1. The other checks pass on the Kelvin runs: each run did its task.

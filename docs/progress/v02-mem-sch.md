@@ -19,3 +19,55 @@ Parallelism is unchanged.
 
 - No thread cap and no image cache: the pixels are never needed on the load path, so not building them removes the cost for equal and for different pictures.
 - The second change goes beyond the cause: after the first, load and ERC were still 3 and 5 MB over v0.1 at 32 threads.
+
+## State: done
+
+Code: `926f90d1c` (picture check), `53229d81c` (parser). Nothing remains in this lane.
+
+## Peak working set, jetson, PC (i9-13900K), `perf` build, MB, median of 3 (`peak.py`, one run of all three programs)
+
+`v01` is `release-pkg` v0.1.0-preview.1, `v02` is `23f40ce34`, `fix` is `53229d81c`. `load` is `kelvin sch upgrade`, `erc` is `sch erc`, `netlist` is `sch export netlist`.
+
+| Job | Threads | v01 | v02 | fix |
+| --- | ---: | ---: | ---: | ---: |
+| load | 32 | 103 | 169 | 87 |
+| load | 16 | 102 | 170 | 85 |
+| load | 4 | 56 | 72 | 48 |
+| load | 2 | 40 | 57 | 39 |
+| load | 1 | 35 | 46 | 36 |
+| erc | 32 | 102 | 171 | 92 |
+| erc | 16 | 101 | 172 | 91 |
+| erc | 4 | 84 | 84 | 85 |
+| erc | 2 | 82 | 82 | 84 |
+| erc | 1 | 82 | 81 | 83 |
+| netlist | 32 | 112 | 175 | 95 |
+| netlist | 16 | 111 | 176 | 94 |
+| netlist | 4 | 108 | 86 | 87 |
+| netlist | 2 | 107 | 85 | 87 |
+| netlist | 1 | 107 | 85 | 86 |
+
+After the picture check alone (`926f90d1c`), at 32 threads: load 105, erc 105, netlist 104. ERC at 4 threads and fewer is 1 to 2 MB over v01 and v02. The v01 load figure at 32 threads varies between series (71 in the first, 102 to 103 in the later two).
+
+Wall time, same job, `v02` against `fix`, median of 9 alternating runs, machine loaded (indicative): load 108 to 71 ms at 32 threads, 328 to 158 ms at 1; ERC 230 to 206, 422 to 297; netlist 237 to 214, 468 to 335.
+
+## Output equality, `v02` against `fix`
+
+`same.py`, the 193 corpus roots that have a project file: netlist (kicadxml) 193 byte-equal; ERC JSON 178 byte-equal and 15 equal with random UUIDs masked; `sch upgrade --force` 176 byte-equal and 17 with the same lines in another order with UUIDs masked; 0 other differences. `v02` against itself gives the same counts.
+
+## Gates on `53229d81c`
+
+| Gate | Result |
+| --- | --- |
+| comments | 0 forbidden |
+| sch-roundtrip | 689 identical, 0 different, 0 error, 2 newer than KiCad 10 |
+| erc-compare | 360 equal, 61 pointer order, 0 different, 1 known |
+| netlist-compare | orcadpcb2, cadstar, pads, allegro 239 equal; spice, spicemodel 235 equal; kicadsexpr, kicadxml 204 equal, 35 different; pythonbom 205 equal, 34 different; the same counts and the same 104 diff lines on `23f40ce34` |
+| roundtrip | 767 identical, 351 legacy, 1 failed (`fakeboard.kicad_pcb`), the same on `23f40ce34` |
+| `cargo te` | 3,459 passed, 1 failed, 38 ignored; the failure also on `23f40ce34` |
+
+Not run: `cargo check --workspace --all-targets` (no public signature changed; one function added), app tests.
+
+## Failures on `v02` that this lane found and did not touch
+
+- `netlist-compare` exits 1: Kelvin writes `Sheetfile` as the bare file name where the oracle has a path under the corpus root. The batch of 2026-12-08 11:06 passed this gate.
+- `core::symbol_edit::tests::a_name_cycle_in_a_hand_edited_library_never_reports_the_root_as_its_own_descendant`: `derived_symbol_names` returns `[]`, the test wants `["B"]`.

@@ -9,7 +9,7 @@ pub struct Answer {
     pub png_base64: Vec<String>,
 }
 
-pub const INSTRUCTIONS: &str = "Kelvin edits KiCad 10 designs. Do a whole task in one or two `do` calls: {path, code, save: true}. path (a project folder, .kicad_pro, .kicad_pcb or .kicad_sch) opens the design, so no separate `open` is needed (`open` only for the digest). The reply lists what changed, the DRC and ERC rules that got worse or better, and the files written with their revision: that is the proof, no need to confirm it. All below is exact: no `search` needed. Without save a change stays in memory for the next call; do {undo:\"undo\"} takes it back.\n\
+pub const INSTRUCTIONS: &str = "Kelvin edits KiCad 10 designs. Do a whole task in one or two `do` calls: {path, code, save: true}. path (a project folder, .kicad_pro, .kicad_pcb or .kicad_sch) opens the design, so no separate `open` is needed (`open` only for the digest). The reply lists what changed (per property in `changed`, so also what did not), the DRC and ERC rules that got worse or better, and the files written with their revision: that is the proof, no need to confirm it. All below is exact: no `search` needed. Without save a change stays in memory for the next call; do {undo:\"undo\"} takes it back.\n\
 code is a JavaScript function body; return a short answer. kelvin.* is synchronous (no await). find, summary and drc.local take and give mm; apply, query and board.* take and give whole nm: write mm(1.27). Names: R1, U3.14 or U3:14, +3V3, F.Cu, a #handle or id from a result.\n\
 READ\n\
 kelvin.find({kind, ref, value, net, layer, near:\"U1\", radius, box:[x1,y1,x2,y2], fields:[..], limit}) is an ARRAY of rows (r.matches is the count); ref, value, net take *. By kind, default fields (more on request, or fields:[\"*\"]):\n\

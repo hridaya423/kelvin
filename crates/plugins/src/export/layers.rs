@@ -107,6 +107,7 @@ pub(crate) fn layers(engine: &Engine, reach: &Reach, written: &mut Outputs, args
             stack(&first, &[Band { title: &title, note: "", image: &next }]).ok()
         });
         written.picture = Some(together.unwrap_or(png));
+        written.asked_to_show = true;
     }
     Ok(json!({ "file": super::shown(&root, &target), "layers": args.layers, "size": [size.0, size.1] }))
 }

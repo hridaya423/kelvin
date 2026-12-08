@@ -72,6 +72,7 @@ pub(crate) fn render3d(engine: &Engine, reach: &Reach, written: &mut Outputs, ar
     written.record(&target);
     if args.picture {
         written.picture = Some(png);
+        written.asked_to_show = true;
     }
     Ok(json!({ "file": super::shown(&root, &target), "side": args.side.word(), "size": [image.size.0, image.size.1] }))
 }

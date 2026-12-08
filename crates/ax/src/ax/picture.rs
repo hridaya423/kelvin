@@ -100,6 +100,7 @@ pub enum Annotation {
     Nets,
     Drc,
     Ratsnest,
+    Pads,
 }
 
 #[derive(Debug, Serialize)]
@@ -252,6 +253,16 @@ fn board_draw(engine: &Engine, views: &Views, args: &RenderArgs, spot: Option<Vi
             Annotation::Nets => {
                 let labels: Vec<(String, V2)> = net_anchors(board, frame).into_iter().map(|(code, at)| (board.net_name(code).to_owned(), at)).collect();
                 let said = format!("nets: {}", labels.len());
+                Annotated::Labels(labels, said)
+            }
+            Annotation::Pads => {
+                let pads = board.footprints.iter().flat_map(|footprint| footprint.pads.iter().map(move |pad| (footprint, pad)));
+                let labels: Vec<(String, V2)> = pads
+                    .filter(|(_, pad)| frame.contains(pad.pos) && pad.net > 0)
+                    .take(MAX_LABELS)
+                    .map(|(footprint, pad)| (format!("{}.{} {}", footprint.reference(), pad.number, board.net_name(pad.net)), pad.pos))
+                    .collect();
+                let said = format!("pads: {}", labels.len());
                 Annotated::Labels(labels, said)
             }
             Annotation::Ratsnest => {

@@ -627,3 +627,17 @@ fn a_neck_beside_a_via_names_the_layer_that_has_no_room() {
     assert_eq!(output["routed"], 0, "{output}");
     assert_eq!(output["failed"][0]["neck"]["layer"], "B.Cu", "{output}");
 }
+
+#[test]
+fn a_class_drill_under_the_board_minimum_gives_a_via_with_the_minimum_drill() {
+    let items = [pad(1, (100.0, 104.0), "A", false, 1.0, 1.0), pad(2, (114.0, 104.0), "A", false, 1.0, 1.0).replace("(layers \"F.Cu\")", "(layers \"B.Cu\")")].concat();
+    let project = r#"{"meta":{"filename":"b.kicad_pro","version":3},"board":{"design_settings":{"rules":{"min_through_hole_diameter":0.508}}},"net_settings":{"classes":[{"name":"Default","clearance":0.2,"track_width":0.2,"via_diameter":0.8,"via_drill":0.4,"priority":2147483647}],"meta":{"version":4}}}"#;
+    let (mut engine, path) = on_disk("run-drill", &items, "", project);
+    let before = drc(&path);
+    let output = run(&mut engine, json!({}));
+    engine.save().unwrap();
+    assert!(added(&before, &drc(&path)).is_empty(), "{output}");
+    assert_eq!(output["routed"], 1, "{output}");
+    let drills: Vec<i32> = engine.design().pcb().tracks.iter().filter_map(|track| match track { BoardTrack::Via(via) => Some(via.padstack.drill.size.x), BoardTrack::Track(_) => None }).collect();
+    assert_eq!(drills, [508_000], "{output}");
+}

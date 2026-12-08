@@ -2,6 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 
+use crate::geom::shape::ShapeRef;
+use crate::geom::shape_line_chain::ShapeLineChain;
+use crate::geom::shape_simple::ShapeSimple;
+use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::pad::PadAttrib;
@@ -115,7 +119,7 @@ fn report(name: &str, run: &Run) {
 #[ignore = "routes corpus boards: minutes in a debug build"]
 fn the_field_search_routes_the_bench_boards_without_moving_existing_copper() {
     let only = std::env::var("FIELD_BOARD").unwrap_or_default();
-    let field_only = json!({ "variants": std::env::var("FIELD_VARIANTS").is_ok(), "field": std::env::var("FIELD_OFF").is_err(), "pairs": std::env::var("FIELD_PAIRS").is_ok(), "via_cost": std::env::var("FIELD_VIA").ok().and_then(|text| text.parse::<i64>().ok()).unwrap_or(12_000_000) });
+    let field_only = json!({ "variants": std::env::var("FIELD_VARIANTS").is_ok(), "field": std::env::var("FIELD_OFF").is_err(), "pairs": std::env::var("FIELD_PAIRS").is_ok(), "via_cost": std::env::var("FIELD_VIA").ok().and_then(|text| text.parse::<i64>().ok()).unwrap_or(30_000_000) });
     let cases: [(&str, &str, &str, Result<usize, &[&str]>); 6] = [
         ("ecc83", "kicad/demos/ecc83", "ecc83-pp.kicad_pro", Ok(8)),
         ("pic", "kicad/demos/pic_programmer", "pic_programmer.kicad_pro", Ok(8)),
@@ -137,4 +141,18 @@ fn the_field_search_routes_the_bench_boards_without_moving_existing_copper() {
             assert_eq!(result.left, 0, "{name}");
         }
     }
+}
+
+#[test]
+fn a_stamp_holds_the_distance_to_a_polygon_inside_its_clearance() {
+    let corners = [V2::new(800_000, 400_000), V2::new(1_200_000, 800_000), V2::new(800_000, 1_200_000), V2::new(400_000, 800_000)];
+    let pad = ShapeSimple::from_line_chain(&ShapeLineChain::from_points(&corners, true));
+    let reach = 200_000;
+    let mut cells = vec![i32::MAX; 32 * 32];
+    super::pcb_route_field::stamp(&mut cells, V2::new(0, 0), 50_000, &ShapeRef::Simple(&pad), reach);
+    let slack = |x: usize, y: usize| cells[y * 32 + x];
+    assert!((slack(9, 9) - 12_132).abs() <= 1, "50 um outside the clearance: {}", slack(9, 9));
+    assert!((slack(10, 10) + 58_579).abs() <= 1, "inside the clearance: {}", slack(10, 10));
+    assert_eq!(slack(16, 16), -reach, "inside the pad");
+    assert_eq!(slack(4, 4), i32::MAX, "out of reach");
 }

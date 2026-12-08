@@ -135,7 +135,7 @@ fn span(shape: &ShapeRef<'_>, reach: i32, y: i32, low: i32, high: i32) -> (i32, 
     (low.max((centre - half).floor() as i32), high.min((centre + half).ceil() as i32))
 }
 
-fn stamp(cells: &mut [i32], corner: V2, pitch: i32, shape: &ShapeRef<'_>, reach: i32) -> usize {
+pub(super) fn stamp(cells: &mut [i32], corner: V2, pitch: i32, shape: &ShapeRef<'_>, reach: i32) -> usize {
     let limit = reach + CAP;
     let bbox = shape.bbox(limit);
     let first = |low: i32, origin: i32| (low - origin).div_euclid(pitch).max(0);

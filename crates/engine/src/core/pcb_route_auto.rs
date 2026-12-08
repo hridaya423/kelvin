@@ -107,8 +107,9 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
         ArgDef::new("explain", ArgKind::Bool, "For each connection that failed, add the stage that gave up, the work spent, and whether the pad can be left on any layer and a via placed near either end.").default("false"),
         ArgDef::new("shove", ArgKind::Bool, "Retry the connections that still fail in shove mode. Shove mode may move tracks and vias that were on the board before the call.").default("false"),
         ArgDef::new("field", ArgKind::Bool, "Search each connection over the clearance field of the board (all layers, vias anywhere) and lay the found path with the router.").default("true"),
-        ArgDef::new("via_cost", ArgKind::Integer, "The track length in nanometres that one via is worth to the field search: a longer way on one layer is taken up to this much before a via is placed.").default("12000000"),
+        ArgDef::new("via_cost", ArgKind::Integer, "The track length in nanometres that one via is worth to the field search: a longer way on one layer is taken up to this much before a via is placed.").default("30000000"),
         ArgDef::new("variants", ArgKind::Bool, "After the field search, try the fixed layer and via variants.").default("true"),
+        ArgDef::new("timing", ArgKind::Bool, "Add the measured times of the stages and of the connections to the output. They differ from run to run; the rest of the output does not.").default("false"),
     ],
     kicad_actions: &["pcbnew.InteractiveRouter.Autoroute"],
     run: autoroute,
@@ -382,8 +383,11 @@ impl FieldStats {
         json!({
             "searched": self.searched, "found": self.found, "laid": self.laid, "vias_planned": self.vias, "through_tight_cells": self.tight, "ripped": self.ripped, "rips": self.rips,
             "cells_expanded": self.work.expanded, "tiles": self.work.tiles, "obstacles": self.work.obstacles, "cells_stamped": self.work.stamped,
-            "stamp_ms": self.work.stamp_ns as f64 / 1e6, "search_ms": self.work.search_ns as f64 / 1e6, "lay_ms": self.lay_ns as f64 / 1e6,
         })
+    }
+
+    fn times(&self) -> Value {
+        json!({ "stamp_ms": self.work.stamp_ns as f64 / 1e6, "search_ms": self.work.search_ns as f64 / 1e6, "lay_ms": self.lay_ns as f64 / 1e6 })
     }
 }
 
@@ -663,6 +667,7 @@ pub(super) struct Plan {
     pairs: bool,
     shove: bool,
     explain: bool,
+    timing: bool,
     field: bool,
     variants: bool,
     via_cost: i64,
@@ -692,7 +697,7 @@ impl Plan {
         let connections = connections(&edges, &nets, &items);
         let middle = signal_layers(board);
         let layers_for = connections.iter().map(|connection| Layers { source: layers_of(board, connection.source), target: layers_of(board, connection.target), middle: middle.clone() }).collect();
-        Ok(Plan { connections, layers_for, net_names: board.nets.clone(), vias: args.bool("vias"), pairs: args.bool("pairs"), shove: args.bool("shove"), explain: args.bool("explain"), field: args.bool("field"), variants: args.bool("variants"), via_cost: args.int("via_cost").clamp(0, 200_000_000) })
+        Ok(Plan { connections, layers_for, net_names: board.nets.clone(), vias: args.bool("vias"), pairs: args.bool("pairs"), shove: args.bool("shove"), explain: args.bool("explain"), timing: args.bool("timing"), field: args.bool("field"), variants: args.bool("variants"), via_cost: args.int("via_cost").clamp(0, 200_000_000) })
     }
 }
 
@@ -796,7 +801,7 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     }
     times.sort_unstable();
     let quantile = |part: usize| times.get((times.len() * part / 100).min(times.len().saturating_sub(1))).map_or(0.0, |&ns| ns as f64 / 1e6);
-    let timing = json!({ "median_ms": quantile(50), "p95_ms": quantile(95), "max_ms": quantile(100) });
+    let per_connection = json!({ "median_ms": quantile(50), "p95_ms": quantile(95), "max_ms": quantile(100) });
     passes.push(json!({ "pass": "walkaround", "routed": done.len() + log.iter().filter(|entry| !entry.pair).count(), "failed": failed.len(), "pairs": pair_notes }));
 
     let mut final_tool = if shove && !failed.is_empty() {
@@ -850,7 +855,10 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
         .collect();
     let floor_length: i64 = connections.iter().map(|connection| octile_length(connection.from, connection.to)).sum();
     let floor_vias = layers_for.iter().filter(|layers| !layers.source.iter().any(|layer| layers.target.contains(layer))).count();
-    let output = json!({ "routed": routed, "connections": connections.len(), "vias": vias_placed, "failed": failures, "passes": passes, "field": field_stats.json(), "floor": { "length_nm": floor_length, "vias": floor_vias }, "per_connection": timing, "cancelled": cancelled() });
+    let mut output = json!({ "routed": routed, "connections": connections.len(), "vias": vias_placed, "failed": failures, "passes": passes, "field": field_stats.json(), "floor": { "length_nm": floor_length, "vias": floor_vias }, "cancelled": cancelled() });
+    if plan.timing {
+        output["timing"] = json!({ "stages": field_stats.times(), "per_connection": per_connection });
+    }
     Ok((Routed { changes, output }, tool))
 }
 

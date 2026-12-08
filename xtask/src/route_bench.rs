@@ -135,7 +135,7 @@ struct Options {
 }
 
 fn parse(args: &[&str]) -> Result<Options, String> {
-    let mut options = Options { set: "small".into(), board: None, nets: 8, seed: 1, mode: "walkaround".into(), out: None, steps: false, drc: true, router: "today".into(), fresh: false, vias: true, shove: false, pairs: false, explain: false, field: true, variants: true, keep: None, via_cost: 12_000_000 };
+    let mut options = Options { set: "small".into(), board: None, nets: 8, seed: 1, mode: "walkaround".into(), out: None, steps: false, drc: true, router: "today".into(), fresh: false, vias: true, shove: false, pairs: false, explain: false, field: true, variants: true, keep: None, via_cost: 30_000_000 };
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         let mut value = |name: &str| iter.next().map(|v| v.to_string()).ok_or_else(|| format!("{name} needs a value"));
@@ -330,7 +330,7 @@ fn route_auto(engine: &mut Engine, nets: &BTreeSet<i32>, options: &Options) -> (
     pns_counters::reset();
     let mark = alloc_mark();
     let started = Instant::now();
-    let args = json!({ "nets": names, "vias": options.vias, "shove": options.shove, "pairs": options.pairs, "explain": options.explain, "field": options.field, "variants": options.variants, "via_cost": options.via_cost });
+    let args = json!({ "nets": names, "vias": options.vias, "shove": options.shove, "pairs": options.pairs, "explain": options.explain, "field": options.field, "variants": options.variants, "via_cost": options.via_cost, "timing": true });
     let result = engine.apply_batch(&[Call { command: "board.autoroute".into(), args }]);
     let seconds = started.elapsed().as_secs_f64();
     match result {
@@ -338,7 +338,7 @@ fn route_auto(engine: &mut Engine, nets: &BTreeSet<i32>, options: &Options) -> (
             let output = &applied.output[0];
             let routed = output["routed"].as_u64().unwrap_or(0) as usize;
             let failed = output["failed"].as_array().map_or(0, Vec::len);
-            let record = json!({ "seconds": seconds, "routed": routed, "failed": failed, "vias_placed": output["vias"], "passes": output["passes"], "field": output["field"], "floor": output["floor"], "timing": output["per_connection"], "failures": output["failed"], "counts": counts_json(), "alloc": alloc_since(mark) });
+            let record = json!({ "seconds": seconds, "routed": routed, "failed": failed, "vias_placed": output["vias"], "passes": output["passes"], "field": output["field"], "floor": output["floor"], "timing": output["timing"], "failures": output["failed"], "counts": counts_json(), "alloc": alloc_since(mark) });
             (vec![record], routed)
         }
         Err(e) => (vec![json!({ "error": e.error.to_string(), "seconds": seconds })], 0),

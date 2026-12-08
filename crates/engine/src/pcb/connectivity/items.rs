@@ -51,7 +51,7 @@ pub struct ZoneLayer {
     pub subpoly_index: i32,
     fill: Arc<ShapePolySet>,
     teardrop: bool,
-    triangulated: Vec<u32>,
+    polys: Vec<(u32, u32)>,
     index: TriangleIndex,
 }
 
@@ -60,7 +60,7 @@ const INDEX_FANOUT: usize = 16;
 #[derive(Default)]
 struct TriangleIndex {
     upper: Vec<Vec<[i32; 4]>>,
-    ids: Vec<usize>,
+    ids: Vec<u32>,
 }
 
 fn boxes_overlap(a: &[i32; 4], b: &[i32; 4]) -> bool {
@@ -68,7 +68,7 @@ fn boxes_overlap(a: &[i32; 4], b: &[i32; 4]) -> bool {
 }
 
 impl TriangleIndex {
-    fn new(mut entries: Vec<([i32; 4], usize)>) -> TriangleIndex {
+    fn new(mut entries: Vec<([i32; 4], u32)>) -> TriangleIndex {
         let leaves = entries.len().div_ceil(INDEX_FANOUT);
         let slice = (leaves as f64).sqrt().ceil().max(1.0) as usize * INDEX_FANOUT;
         entries.sort_unstable_by_key(|(b, id)| (b[0] as i64 + b[2] as i64, *id));
@@ -92,21 +92,21 @@ impl TriangleIndex {
         if level == 0 { self.ids.len() } else { self.upper[level - 1].len() }
     }
 
-    fn box_at(&self, level: usize, i: usize, leaf: &impl Fn(usize) -> [i32; 4]) -> [i32; 4] {
+    fn box_at(&self, level: usize, i: usize, leaf: &impl Fn(u32) -> [i32; 4]) -> [i32; 4] {
         if level == 0 { leaf(self.ids[i]) } else { self.upper[level - 1][i] }
     }
 
-    fn top_overlaps(&self, query: &[i32; 4], leaf: &impl Fn(usize) -> [i32; 4]) -> bool {
+    fn top_overlaps(&self, query: &[i32; 4], leaf: &impl Fn(u32) -> [i32; 4]) -> bool {
         let top = self.upper.len();
         (0..self.level_len(top)).any(|i| boxes_overlap(&self.box_at(top, i, leaf), query))
     }
 
-    fn any(&self, query: [i32; 4], leaf: &impl Fn(usize) -> [i32; 4], mut hit: impl FnMut(usize) -> bool) -> bool {
+    fn any(&self, query: [i32; 4], leaf: &impl Fn(u32) -> [i32; 4], mut hit: impl FnMut(u32) -> bool) -> bool {
         let top = self.upper.len();
         self.any_in(top, 0..self.level_len(top), &query, leaf, &mut hit)
     }
 
-    fn any_in(&self, level: usize, range: std::ops::Range<usize>, query: &[i32; 4], leaf: &impl Fn(usize) -> [i32; 4], hit: &mut impl FnMut(usize) -> bool) -> bool {
+    fn any_in(&self, level: usize, range: std::ops::Range<usize>, query: &[i32; 4], leaf: &impl Fn(u32) -> [i32; 4], hit: &mut impl FnMut(u32) -> bool) -> bool {
         for i in range {
             if !boxes_overlap(&self.box_at(level, i, leaf), query) {
                 continue;
@@ -127,33 +127,37 @@ impl TriangleIndex {
 
 impl ZoneLayer {
     pub fn new(fill: &Arc<ShapePolySet>, layer: PcbLayerId, subpoly_index: i32, teardrop: bool) -> ZoneLayer {
-        let mut zl = ZoneLayer { layer, subpoly_index, fill: fill.clone(), teardrop, triangulated: Vec::new(), index: TriangleIndex::default() };
+        let mut zl = ZoneLayer { layer, subpoly_index, fill: fill.clone(), teardrop, polys: Vec::new(), index: TriangleIndex::default() };
         if teardrop {
             return zl;
         }
+        let mut count = 0u32;
         for ii in 0..fill.triangulated_poly_count() {
             let tri_poly = fill.triangulated_polygon(ii as i32);
             if tri_poly.get_source_outline_index() == subpoly_index {
-                zl.triangulated.push(ii as u32);
+                zl.polys.push((count, ii));
+                count = u32::try_from(count as usize + tri_poly.triangles().len()).expect("a fill outline holds fewer than 2^32 triangles");
             }
         }
-        let mut entries = Vec::with_capacity(zl.triangulated.iter().map(|&t| fill.triangulated_polygon(t as i32).triangles().len()).sum());
-        for (pi, tri_poly) in zl.triangulated.iter().map(|&t| fill.triangulated_polygon(t as i32)).enumerate() {
-            for (ti, tri) in tri_poly.tri_refs().enumerate() {
+        let mut entries = Vec::with_capacity(count as usize);
+        for &(_, ii) in &zl.polys {
+            for tri in fill.triangulated_polygon(ii as i32).tri_refs() {
                 let bbox = tri.bbox(0);
-                entries.push(([bbox.x(), bbox.y(), bbox.right(), bbox.bottom()], (pi << 32) | ti));
+                entries.push(([bbox.x(), bbox.y(), bbox.right(), bbox.bottom()], entries.len() as u32));
             }
         }
+        zl.polys.shrink_to_fit();
         zl.index = TriangleIndex::new(entries);
         zl
     }
 
-    fn tri(&self, id: usize) -> TriRef<'_> {
-        let poly = self.fill.triangulated_polygon(self.triangulated[id >> 32] as i32);
-        TriRef { tri: poly.triangles()[id & 0xffff_ffff], parent: poly }
+    fn tri(&self, id: u32) -> TriRef<'_> {
+        let (first, ii) = self.polys[self.polys.partition_point(|&(first, _)| first <= id) - 1];
+        let poly = self.fill.triangulated_polygon(ii as i32);
+        TriRef { tri: poly.triangles()[(id - first) as usize], parent: poly }
     }
 
-    fn tri_box(&self, id: usize) -> [i32; 4] {
+    fn tri_box(&self, id: u32) -> [i32; 4] {
         let bbox = self.tri(id).bbox(0);
         [bbox.x(), bbox.y(), bbox.right(), bbox.bottom()]
     }
@@ -748,5 +752,32 @@ impl CnCluster {
                 self.conflicting = true;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::shape_poly_set::{Tri, TriangulatedPolygon};
+    use crate::pcb::layer::F_CU;
+
+    #[test]
+    fn a_flat_triangle_id_finds_its_triangle_across_polygons_with_empty_and_foreign_ones() {
+        let polygon = |source: i32, triangles: i32, x: i32| {
+            let vertices = (0..triangles).flat_map(|t| [V2::new(x + t * 100, 0), V2::new(x + t * 100 + 50, 0), V2::new(x + t * 100, 50)]).collect();
+            let tris = (0..triangles).map(|t| Tri { a: t * 3, b: t * 3 + 1, c: t * 3 + 2 }).collect();
+            TriangulatedPolygon::from_parts(source, tris, vertices)
+        };
+        let mut fill = ShapePolySet::default();
+        fill.new_outline();
+        for p in [V2::new(0, 0), V2::new(9000, 0), V2::new(0, 9000)] {
+            fill.append(p, -1, -1);
+        }
+        fill.install_triangulation(vec![polygon(0, 0, 0), polygon(0, 2, 1000), polygon(1, 3, 2000), polygon(0, 0, 0), polygon(0, 40, 3000), polygon(0, 0, 0)]);
+        let layer = ZoneLayer::new(&Arc::new(fill), F_CU, 0, false);
+        let xs: Vec<i32> = (0..42).map(|id| layer.tri_box(id)[0]).collect();
+        assert_eq!(xs, (0..2).map(|t| 1000 + t * 100).chain((0..40).map(|t| 3000 + t * 100)).collect::<Vec<_>>());
+        assert!(xs.iter().all(|&x| layer.contains_point(V2::new(x + 10, 10))));
+        assert!(!layer.contains_point(V2::new(2010, 10)));
     }
 }

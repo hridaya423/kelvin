@@ -6,11 +6,11 @@ out=C:/kelvin-build/release-0.2.0
 scratch=$TMP/release
 exe=Kelvin-windows-x64.exe
 sevenzip="/c/Program Files/7-Zip/7z.exe"
-t() { local name=$1 s; shift; s=$(date +%s); "$@"; echo "== $name: $(($(date +%s) - s)) s"; }
+t() { local name=$1 s; shift; s=$(date +%s); "$@" || return; echo "== $name: $(($(date +%s) - s)) s"; }
 
 git log --oneline -1
 t build cargo build --release --locked --bin kelvin-app --bin kelvin --bin xtask
-rm -rf "$out/Kelvin" "$out/$exe" "$scratch"
+rm -rf "$out/Kelvin" "$out/$exe" "$out"/win-*.png "$scratch"
 mkdir -p "$out" "$scratch"
 t package cargo run -q --release --locked --bin xtask -- package "$out/Kelvin" --stock-from C:/kelvin-build/kicad-stock/share/kicad
 printf '@echo off\r\nstart "" "%%~dp0bin\\kelvin-app.exe"\r\n' > "$out/Kelvin/Start Kelvin.cmd"

@@ -10,7 +10,7 @@ work=$out/macos
 stock=$work/stock
 dmg=$out/Kelvin-macos-arm64.dmg
 export KELVIN_KICAD_CONFIG=$work/kicad-config KELVIN_REF=$HOME/kelvin-ref KELVIN_OFFLINE=1
-t() { local name=$1 s; shift; s=$(date +%s); "$@"; echo "== $name: $(($(date +%s) - s)) s"; }
+t() { local name=$1 s; shift; s=$(date +%s); "$@" || return; echo "== $name: $(($(date +%s) - s)) s"; }
 
 git log --oneline -1
 git status --short

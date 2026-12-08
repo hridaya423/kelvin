@@ -11,9 +11,10 @@ src=$work/src
 pkg=$work/pkg
 out=/mnt/c/kelvin-build/release-0.2.0
 archive=Kelvin-linux-x86_64.tar.xz
-t() { local name=$1 s; shift; s=$(date +%s); "$@"; echo "== $name: $(($(date +%s) - s)) s"; }
+t() { local name=$1 s; shift; s=$(date +%s); "$@" || return; echo "== $name: $(($(date +%s) - s)) s"; }
 
-mkdir -p "$work"
+mkdir -p "$work" "$out"
+rm -f "$out/$archive" "$out"/linux-*.png
 df -h /dev/shm | tail -1
 [ -d "$src/.git" ] || git init -q "$src"
 cd "$src"
@@ -29,7 +30,14 @@ mkdir -p "$pkg" "$out"
 t package cargo run -q --release --locked --bin xtask -- package "$pkg/Kelvin" --stock-from /mnt/c/kelvin-build/kicad-stock/share/kicad
 printf '#!/bin/sh\nexec "$(dirname "$0")/bin/kelvin-app" "$@"\n' > "$pkg/Kelvin/kelvin.sh"
 chmod +x "$pkg/Kelvin/kelvin.sh"
-t package-check cargo run -q --release --locked --bin xtask -- package-check "$pkg/Kelvin" || echo "== package-check FAILED"
+if ! t package-check cargo run -q --release --locked --bin xtask -- package-check "$pkg/Kelvin" > "$pkg/check.log"; then
+  cat "$pkg/check.log"
+  grep -q "^sim_run: failed.*ngspice, was not found" "$pkg/check.log" || exit 1
+  ! grep -E "failed|not in the package|answers" "$pkg/check.log" | grep -v -E "^sim_ngspice: not in the package|^sim_run: failed.*ngspice, was not found" || exit 1
+  echo "package-check: only the simulator failed, and the Linux package holds no ngspice"
+else
+  cat "$pkg/check.log"
+fi
 
 cd "$pkg"
 t archive tar -I "xz -T0 -6" -cf "$archive" Kelvin

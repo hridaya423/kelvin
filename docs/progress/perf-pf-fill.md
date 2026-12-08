@@ -335,6 +335,16 @@ Verdict: merge after fixes, no blocker. Fixed in `9c827cb83`: above a coordinate
 - `connect_nearby_polys` (`50b33b79d`): parallel candidate search with the same sequential replay, and one rebuild of each outline in place of one insert per point. Mac, 5 alternating runs, medians: vme-wren refill after a moved via 5.9 to 3.5 s, cold fill 9.3 to 5.7 s; jetson 2.7 to 2.2 s and 3.3 to 2.7 s.
 - A moved via changes the inputs of the largest zone, so its stages run again. A re-sweep of only the changed region is not the same output (scanbeams are set by vertices anywhere in the input), so there is no incremental prune.
 
+Gates on `50b33b79d` (third critic's fixes and both changes above), PC, 2026-12-08:
+
+- Clipper and kernel unit tests pass. With the per-phase ordering scan removed exactly its test fails; with the large-coordinate fallback off exactly its test fails (Mac).
+- `kernel-diff` memo off: 159 boards, 353,211 boolean and 57,678 offset calls, 0 different, 0 guard hits. Memo on (min 1): 346,196 and 55,430, 0 different.
+- `kernel-fuzz 10000 40`: lowered and shipped, 4,132,000 cases each, 0 different, 473 reference would overflow.
+- Zones, triangulation (both) and connectivity digests of 26 boards equal to `v02` `530b277b2` with the memo off, on and warm at min 1.
+- `zones-compare`: 159 boards, 6,769 zones equal in all three. `drc-compare`: 301 equal, 0 different, 6 without oracle, memo off and on.
+- `zones-attack gate`: 349 steps, 61,561 hits, 0 mismatches, 0 undo without hit.
+- `roundtrip`: the 3 failures of the base. `comments`: 0. `cargo check -p kelvin-engine -p xtask --all-targets`: exit 0. No file under the reference corpus was written.
+
 ## Later
 
 | item | measured gain | size of change |

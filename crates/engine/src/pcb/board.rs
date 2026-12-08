@@ -563,11 +563,14 @@ impl Parser<'_> {
             } else if index == count - 1 {
                 B_CU.0
             } else {
-                PcbLayerId::name_to_layer(&layer.descr.name).map_or((index as i32 + 1) * 2, |l| l.0)
+                PcbLayerId::numbered_by_name(&layer.descr.name).map_or((index as i32 + 1) * 2, |l| l.0)
             };
         }
         for layer in copper {
             let id = PcbLayerId(layer.number);
+            if id.0 >= PCB_LAYER_ID_COUNT {
+                return Err(self.lx.error(format!("Layer '{}' is past the {PCB_LAYER_ID_COUNT} layers of a board", layer.descr.name)));
+            }
             enabled.set(id);
             if layer.descr.visible {
                 visible.set(id);

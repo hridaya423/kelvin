@@ -2,7 +2,7 @@
 
 Branch `t3/ax-efficiency-agent-calls` (from `v02` at `99f1d0f4b`), worktree linked at `~/Honey/kelvin-wt/ax-eff`. Builds on the PC only: `~/kelvin-build/pc-sh ax-eff`, build dir `C:/kelvin-build/target-v02-ax-eff`, scratch `C:/kelvin-build/tmp-v02-ax-eff`.
 
-Targets (against the KiCad arm): tool calls at or below KiCad's, cost-weighted tokens at most 0.8x on dev tasks 1 to 8 and on held-out 9 to 12, 36/36 passed. Held-out transcripts are not read until the measurement.
+Targets (against the KiCad arm): tool calls at or below KiCad's, cost-weighted tokens at most 0.5x on dev tasks 1 to 8 and on held-out 9 to 12 (0.8x until the orchestrator raised it), 36/36 passed. Held-out transcripts are not read until the measurement.
 
 ## Baseline (2026-12-08, `80eadc5d8`, 3 repeats, dev tasks only)
 
@@ -48,13 +48,6 @@ Targets raised on 2026-12-08 by the orchestrator: cost-weighted at most 0.5x KiC
 | `axeff1` (`0c56542ca`) | 7/7 | 52 | 412 k | |
 | `axeff3` (`18eb0da90`, with `ax-place`) | 7/7 | 38 | 283 k | |
 
-## Open
-
-- Task 1: `near:` puts the VCC pad on the far side of the part from the anchor, so the agent moves it (4 extra calls). For `ax-place`.
-- Task 6 is `ax-place`'s: `autoroute {pairs: true}` finishes within the 120 s wall (83 s) and routes 3 of 4; the neck is 83 um short for one via.
-- Engine `ax::` tests: the first run hung at 0 % CPU after 33 CPU minutes and was stopped by PID.
-- Full 12-task pass, then 3 repeats.
-
 ## Full pass axeff4-full (2026-12-08, binary ceaa10439, one repeat)
 
 10/12 passed. Cost-weighted tokens against the KiCad 3-repeat medians: dev 1 to 8 606.6k vs 817k (0.74x), held-out 9 to 12 137.2k vs 225.7k (0.61x).
@@ -70,3 +63,26 @@ Task 7: the BOM command in the notes wrote reference ranges; fixed with `--ref-r
 Also in this head: DRC violation items carry `at` and `box` (tracks `from`, `to`, `width`) in mm, from task 2 where 4 of 9 calls looked up positions (replay estimate 4 calls, about 15k); the notes advise `preview` over apply then undo (task 6: 4 undo calls).
 
 Engine `ax::` at e68775f4f: 114 passed, 0 failed, 7 ignored; the two walk tests `a_track_angle_rule_walk_...` and `a_walk_with_a_firing_rule_for_every_restricted_provider_...` were still busy when a 900 s limit stopped the run.
+
+## Check pass axeff5-check (2026-12-08, binary from b62bcfa56)
+
+Tasks 2, 7, 9 to 12: 6/6 passed. Tables per task are in `docs/ax/scoreboard.md`. Tasks 2, 9 and 11 were each first in their batch and read nothing from the cache on the first turn (write 12.6 k tokens instead of 3.5 k), about 17 k cost-weighted each.
+
+## Where it stands (2026-12-08; the wrap-up order was withdrawn, work goes on; the three repeats have not run)
+
+Target: 0.5x KiCad, that is 411.7 k dev and 112.9 k held out, 36/36. Latest: dev 0.74x to 0.75x, held out 0.61x to 0.76x (one repeat, cache state decides). Tool calls are at or below KiCad's in total, not on tasks 1, 2, 6 or held out.
+
+What remains, with the evidence:
+
+1. **Task 6, the dev gap.** 343 k of 618 k; the other seven dev tasks together are 275 k (0.52x), so task 6 must fall to about 136 k. About half its cost is output (34.8 k tokens, 174 k weighted): the agent types track and via coordinates and retypes them on each retry (20 `do` calls, 4 undos). Needs `ax-place`'s pair mode of `board.autoroute` and length tuning. Seen on the way: `board.add_via` with `net` on a point with no copper refuses ("takes the net \"\""), and "Via location violates DRC." names no obstacle. Measure task 6 again when the pair mode is in `v02`.
+2. **Task 1.** `place_footprint near:` puts the VCC pad on the far side from the anchor, so the agent deletes and replaces the part (`ax-place`).
+3. **Task 7.** The agent still runs `--help` for the export commands (8 KB) and reads the written CSVs back (10.6 KB); one turn writes 12 k tokens. Either the export replies carry row counts and the first rows, or the fab files come from one `kelvin.*` call.
+4. **Task 2.** 7 calls: footprint field positions come back relative to the footprint in nm while `item.set` takes absolute ones, and the agent converts by query.
+5. **Fixed overhead.** MCP tools and notes add 3.7 k tokens of context per turn, the skill and `Skill` tool 0.9 k (probed: 7,712 tokens without, 12,329 with). Trimming wording would gain about 2 %; not worth it.
+6. **Held out.** No transcript was read. By numbers only, tasks 9 and 10 are at or above KiCad's cost and task 10 uses 8 calls against 3.
+7. **Reply budget.** The last commit raises the result budget from 3 KB to 6 KB and shows the start of a result that cannot be cut, instead of nothing (dev transcripts of the `axeff` passes: 22 cut results, 10 of them under 6 KB, 5 refused outright). It is tested and **not measured**: neither binary above has it. ERC violations also carry `at` (mm) since this commit: the call sheet had promised positions for ERC, and only DRC had them.
+8. Then the three repeats for the final table.
+
+Also open: the agent in the Kelvin arm lists Claude Code's own `design`, `doctor` and `plugin-authoring` skills beside `kelvin`; `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1` does not remove them.
+
+Engine `ax::`: the 19 `narrow` walk tests pass alone (1,155 s, 4 threads), including the two that outlasted the 900 s limit.

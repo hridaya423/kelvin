@@ -106,19 +106,23 @@ fn turn_to(commit: &mut Commit, id: Kiid, angle: f64) -> Result<(), CommandError
 
 fn move_near(commit: &mut Commit, id: Kiid, target: &pcb_place_near::Target, turn: bool) -> Result<(), CommandError> {
     let angles: &[f64] = if turn { &[0.0, 180.0, 90.0, -90.0] } else { &[] };
-    let mut best: Option<(Option<f64>, pcb_place_near::Spot)> = None;
+    let mut best: Option<((bool, i64), Option<f64>, pcb_place_near::Spot)> = None;
     let mut refused = None;
     for angle in angles.iter().copied().map(Some).chain(angles.is_empty().then_some(None)) {
         if let Some(angle) = angle {
             turn_to(commit, id, angle)?;
         }
         match pcb_place_near::spot(commit.design(), commit.project(), id, target) {
-            Ok(found) if best.as_ref().is_none_or(|(_, best)| found.cost < best.cost) => best = Some((angle, found)),
-            Ok(_) => {}
+            Ok(found) => {
+                let rank = (!target.faces(footprint_of(commit, id)?, found.by), found.cost);
+                if best.as_ref().is_none_or(|(kept, ..)| rank < *kept) {
+                    best = Some((rank, angle, found));
+                }
+            }
             Err(error) => refused = Some(error),
         }
     }
-    let Some((angle, found)) = best else { return Err(refused.expect("each angle gives a spot or a refusal")) };
+    let Some((_, angle, found)) = best else { return Err(refused.expect("each angle gives a spot or a refusal")) };
     if let Some(angle) = angle {
         turn_to(commit, id, angle)?;
     }

@@ -55,6 +55,48 @@ pub(super) struct Request<'r> {
     pub(super) via_cost: i64,
     pub(super) world: WorldStamp,
     pub(super) at_end: &'r dyn Fn(V2) -> bool,
+    pub(super) bias: Option<&'r Bias>,
+}
+
+const UNCOUPLED: u32 = 100;
+const LOOSE: u32 = 30;
+const IN_NECK: u32 = 800;
+const VIA_IN_NECK: u32 = 8_000;
+const NECK_MARGIN: i32 = 50_000;
+
+#[derive(Debug, Clone, Default)]
+pub(super) struct Bias {
+    pub(super) partner: Vec<(Option<PcbLayerId>, Seg)>,
+    pub(super) necks: Vec<(Option<PcbLayerId>, V2)>,
+    pub(super) pitch: i32,
+}
+
+fn within(a: V2, b: V2, reach: i32) -> bool {
+    i64::from(a.x - b.x).pow(2) + i64::from(a.y - b.y).pow(2) < i64::from(reach).pow(2)
+}
+
+impl Bias {
+    fn track(&self, layer: PcbLayerId, at: V2, width: i32, diameter: i32) -> u32 {
+        let gap = self.pitch - width + NECK_MARGIN;
+        let necks = self.necks.iter().filter(|&&(on, neck)| match on {
+            Some(on) => on == layer && within(at, neck, width + gap),
+            None => within(at, neck, (diameter + width) / 2 + gap),
+        });
+        let necks = IN_NECK * necks.count() as u32;
+        if self.partner.is_empty() {
+            return necks;
+        }
+        let pitch = i64::from(self.pitch);
+        let beside = self.partner.iter().filter(|(on, _)| on.is_none_or(|on| on == layer));
+        let closest = beside.map(|(_, seg)| seg.squared_distance(at)).min().unwrap_or(i64::MAX);
+        necks + if closest <= (pitch * 3 / 2).pow(2) { 0 } else if closest <= (pitch * 2).pow(2) { LOOSE } else { UNCOUPLED }
+    }
+
+    fn via(&self, at: V2, width: i32, diameter: i32) -> u32 {
+        let gap = self.pitch - width + NECK_MARGIN;
+        let necks = self.necks.iter().filter(|&&(on, neck)| within(at, neck, if on.is_some() { (diameter + width) / 2 + gap } else { diameter + gap }));
+        VIA_IN_NECK * necks.count() as u32
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -461,8 +503,8 @@ pub(super) fn search(tool: &mut RouterTool, request: &Request<'_>, strict: bool,
 }
 
 fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed: &[Closed], store: &mut TileStore, (greed, budget): (u32, usize), last: bool) -> Result<Found, Blocked> {
-    let pitch = PITCH;
-    let margin = pitch / 10;
+    let pitch = if request.bias.is_some() { PITCH / 2 } else { PITCH };
+    let margin = PITCH / 10;
     let floor = if strict { margin } else { -(f64::from(pitch) * std::f64::consts::FRAC_1_SQRT_2) as i32 };
     let tight = |slack: i32| if slack < margin { MAYBE } else { 0 };
     let cell = |point: V2| ((f64::from(point.x - request.from.x) / f64::from(pitch)).round() as i32, (f64::from(point.y - request.from.y) / f64::from(pitch)).round() as i32);
@@ -478,8 +520,11 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
     let priority = |cost: u32, layer: u8, x: i32, y: i32| cost + octile(goal.0 - x, goal.1 - y) * greed / 4 + if is_target[layer as usize] { 0 } else { via_cost };
     let layers = request.layers.len();
 
+    let place = |x: i32, y: i32| V2::new(request.from.x + x * pitch, request.from.y + y * pitch);
+    let biased = |layer: u8, x: i32, y: i32| request.bias.map_or(0, |bias| bias.track(request.layers[layer as usize], place(x, y), request.width, request.diameter));
+    let biased_via = |x: i32, y: i32| request.bias.map_or(0, |bias| bias.via(place(x, y), request.width, request.diameter));
     let window = Window { min_x, max_x, min_y, max_y };
-    let reuse = tool.clearances_read_only_item_classes();
+    let reuse = pitch == PITCH && tool.clearances_read_only_item_classes();
     let mut field = Field { tool, request, pitch, tiles: Vec::new(), track_grid: Grid::new(window, request.layers.len()), via_grid: Grid::new(window, 1), via_tiles: Vec::new(), allowed_grid: Grid::new(window, 1), allowed_tiles: Vec::new(), closed, store, reuse, work: Work::default() };
     let mut open = Open::default();
     let entry = |cost: u32, layer: u8, x: i32, y: i32| {
@@ -536,7 +581,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
             if next.slack < floor {
                 continue;
             }
-            let next_cost = cost + if direction % 2 == 0 { STEP } else { DIAGONAL } + turn + tight(next.slack);
+            let next_cost = cost + if direction % 2 == 0 { STEP } else { DIAGONAL } + turn + tight(next.slack) + biased(layer, nx, ny);
             if next_cost < next.cost {
                 next.cost = next_cost;
                 next.from = direction;
@@ -561,7 +606,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
                 if next.slack < floor {
                     continue;
                 }
-                let next_cost = cost + via_cost + tight(via_slack) + tight(next.slack);
+                let next_cost = cost + via_cost + tight(via_slack) + tight(next.slack) + biased(other, x, y) + biased_via(x, y);
                 if next_cost < next.cost {
                     next.cost = next_cost;
                     next.from = 8 + layer;

@@ -21,6 +21,8 @@ use crate::project::Project;
 use crate::properties::ItemRef;
 use crate::router::pns_kicad_iface::needs_connectivity;
 
+use super::pcb_route_why::item_name;
+
 fn has_hole(board: &Board, item: ItemId) -> bool {
     match item.view(board) {
         ItemRef::Pad(pad) => pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0,
@@ -52,22 +54,28 @@ impl Placer<'_, '_> {
         (clearance - self.epsilon).max(0)
     }
 
-    fn has_drc_violation(&self, other: ItemId) -> bool {
+    fn short(&self, what: &str, actual: i32, clearance: i32) -> String {
+        let mm = |nm: i32| f64::from(nm) / 1e6;
+        format!("{what} is {} mm away and the {} is {} mm, {} mm short", mm(actual), if what.starts_with("the hole") { "hole clearance" } else { "clearance" }, mm(clearance), mm(clearance - actual))
+    }
+
+    fn drc_violation(&self, other: ItemId) -> Option<String> {
         let board = self.expr.board;
         if let ItemRef::Zone(zone) = other.view(board) {
             if zone.is_rule_area {
                 if !zone.do_not_allow_vias {
-                    return false;
+                    return None;
                 }
                 let ItemRef::Via(via) = self.via.view(board) else { unreachable!("the item under test is the via") };
-                return self.expr.zone_outline(other).collide_point(self.position, via.width(F_CU) / 2, None, None);
+                let inside = self.expr.zone_outline(other).collide_point(self.position, via.width(F_CU) / 2, None, None);
+                return inside.then(|| format!("{} keeps vias out here", item_name(board, other.uuid(board))));
             }
         }
         let mut skip_copper = false;
         if is_connected(board, other) {
             let net = other.net(board).unwrap_or(0);
             if net != 0 && net == self.net {
-                return false;
+                return None;
             }
             skip_copper = net == 0;
         }
@@ -80,8 +88,10 @@ impl Placer<'_, '_> {
                 if clearance >= 0 {
                     let via_shape = self.expr.effective_shape(self.via, layer);
                     let other_shape = self.expr.effective_shape(other, layer);
-                    if via_shape.as_ref().collide(&other_shape.as_ref(), self.sub_e(clearance), None, None) {
-                        return true;
+                    let mut actual = 0;
+                    if via_shape.as_ref().collide(&other_shape.as_ref(), self.sub_e(clearance), Some(&mut actual), None) {
+                        let what = format!("{} on {}", item_name(board, other.uuid(board)).trim_end_matches(&format!(" on {}", board.layer_name(layer))), board.layer_name(layer));
+                        return Some(self.short(&what, actual, clearance));
                     }
                 }
             }
@@ -92,17 +102,18 @@ impl Placer<'_, '_> {
             if clearance >= 0 {
                 let via_shape = self.expr.effective_shape(self.via, UNDEFINED_LAYER);
                 if let Some(hole) = self.expr.effective_hole_shape(other) {
-                    if via_shape.as_ref().collide(&ShapeRef::Segment(&hole), self.sub_e(clearance), None, None) {
-                        return true;
+                    let mut actual = 0;
+                    if via_shape.as_ref().collide(&ShapeRef::Segment(&hole), self.sub_e(clearance), Some(&mut actual), None) {
+                        return Some(self.short(&format!("the hole of {}", item_name(board, other.uuid(board))), actual, clearance));
                     }
                 }
             }
         }
-        false
+        None
     }
 }
 
-pub(super) fn violates_drc(board: &Board, project: Option<&Project>, rules_path: Option<&Path>, via: Via) -> bool {
+pub(super) fn violates_drc(board: &Board, project: Option<&Project>, rules_path: Option<&Path>, via: Via) -> Option<String> {
     let (net, position) = (via.net, via.pos);
     let mut board = board.clone();
     board.tracks.push(BoardTrack::Via(via));
@@ -120,10 +131,10 @@ pub(super) fn violates_drc(board: &Board, project: Option<&Project>, rules_path:
         if item == via_item || skipped(&board, item) {
             continue;
         }
-        if placer.has_drc_violation(item) {
-            return true;
+        if let Some(cause) = placer.drc_violation(item) {
+            return Some(cause);
         }
     }
     let constraint = engine.eval_rules(&expr, DrcConstraintType::Disallow, Some(via_item), None, UNDEFINED_LAYER);
-    constraint.disallow_flags != 0 && constraint.severity(&engine) != Severity::Ignore
+    (constraint.disallow_flags != 0 && constraint.severity(&engine) != Severity::Ignore).then(|| "a disallow rule forbids a via here".to_string())
 }

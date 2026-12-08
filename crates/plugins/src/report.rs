@@ -8,10 +8,10 @@ use crate::registry::Registry;
 use crate::run::Outcome;
 
 const RESULT_LIMIT: usize = 24_000;
-pub const REPLY_RESULT_BYTES: usize = 3_000;
+pub const REPLY_RESULT_BYTES: usize = 6_000;
 const LONGEST_TEXT: usize = 160;
 const MARKER_ROOM: usize = 32;
-const TOO_LARGE: &str = "the result is too large to show; filter, slice or count it in the script and return less";
+const TOO_LARGE: &str = "only the start of the result is shown; filter, slice or count in the script for the rest";
 
 struct Measured {
     head: Vec<u8>,
@@ -165,6 +165,8 @@ fn compacted(value: &Value, out: &mut Map<String, Value>) {
             out.insert("hint".into(), json!("long lists and texts are cut; filter or count in the script for the rest"));
         }
         None => {
+            let (_, head) = measure(value, REPLY_RESULT_BYTES);
+            out.insert("result_start".into(), json!(head.utf8_chunks().next().map_or("", |chunk| chunk.valid())));
             out.insert("hint".into(), json!(TOO_LARGE));
         }
     }
@@ -331,12 +333,13 @@ mod tests {
     }
 
     #[test]
-    fn a_result_that_cannot_be_cut_to_the_budget_is_left_out() {
+    fn a_result_that_cannot_be_cut_to_the_budget_shows_its_start() {
         let wide: Map<String, Value> = (0..2000).map(|n| (format!("key{n}"), json!(n))).collect();
         let result = Value::Object(wide);
         let report = reply(&returned(result.clone()));
         assert!(report.get("result").is_none());
         assert_eq!((&report["result_bytes"], &report["hint"]), (&json!(bytes_of(&result)), &json!(TOO_LARGE)));
+        assert_eq!(report["result_start"], json!(&result.to_string()[..REPLY_RESULT_BYTES]));
     }
 
     #[test]

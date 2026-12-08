@@ -17,7 +17,7 @@ fn id(number: usize) -> Kiid {
 
 pub(crate) fn fixture() -> (String, Vec<Kiid>) {
     let mut items = Vec::new();
-    let mut next = |items: &mut Vec<Kiid>| {
+    let next = |items: &mut Vec<Kiid>| {
         let uuid = id(items.len() + 1);
         items.push(uuid);
         uuid

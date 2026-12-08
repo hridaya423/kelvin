@@ -288,7 +288,7 @@ impl Scene {
             Examining { board_max_clearances: Some(whole) }
         };
         let whole_pass = phase("updated: whole pass");
-        let (mut global, propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &local_codes, carried, silk, None, narrow, examine, |context, checker, violations| collect(context, checker, violations, board, names, items));
+        let (global, propagated, connectivity, silk) = scoped.run(prepared.clone(), true, &local_codes, carried, silk, None, narrow, examine, |context, checker, violations| collect(context, checker, violations, board, names, items));
         drop(whole_pass);
         let (fresh_maintained, mut global): (Vec<Found>, Vec<Found>) = global.into_iter().partition(|found| is_maintained(found.provider));
         let _splice = phase("updated: splice and sub board");

@@ -241,6 +241,7 @@ impl Region {
         }
     }
 
+    #[cfg(test)]
     pub fn sub_board(&self, board: &Board, frame: &Board, named: &Named, names: &Names, margin: i32) -> (Board, Vec<bool>) {
         let members = self.members(board, named, names, margin);
         (self.build(board, frame, &members), members.hidden)

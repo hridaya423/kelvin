@@ -543,3 +543,4 @@ Wave 1 (2026-12-05): p001, p002, p003, p004, p005, p011. Task ids in `~/kelvin-b
 - pf-exports: PDF image dedup (plot/pdf.rs:578) omits KiCad's bitmap type and mask comparison (PDF_plotter.cpp 637-678); sent back as one exact-port fix. Later item from the lane: VRML export freezes the window 31-35 s on jetson (export on the UI thread).
 - pf-ax 3120fa950 diff reviewed: rule_state.rs item-by-item comparison, checked save stamp (revision + project), on-disk size/mtime hold with deviations.md entry. Accepted; merges after the merge check.
 - p014: 2x blank canvas is a snapshot artefact (Intel needs 3 frames at 2x, --snap renders 1), predates the trim. pf-route2 told to run its app test now; its branch reaches v02 through pf-router.
+- 2026-12-08 12:37: pf-route2 closed, head e489beb19 sent to pf-router (app autoroute 15/16, the 16th fixed by pf-router 3b50c8867; snapshots at 1x judged). Removed its PC and Mac build folders; PC C 47 GB.

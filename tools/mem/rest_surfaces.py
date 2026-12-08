@@ -3,7 +3,7 @@
 
 Usage: rest_surfaces.py <kelvin-app> <project folder> <scratch folder>
 
-Needs the same environment as any run of the app (KICAD_CLI, stock data, KELVIN_OFFLINE=1).
+Needs the same environment as any run of the app (the variable that points at the KiCad install, stock data, KELVIN_OFFLINE=1).
 Two runs with the same pointer script, one with the `rune:rest` mark, which gives back what a
 window gives back after 10 s without a frame. Prints the bytes released, the frames of the two
 runs that differ, and the UI thread time of the frames that follow the rest.

@@ -559,13 +559,16 @@ fn add_via_takes_nets_and_splits_tracks() {
     assert!(place(&mut engine, json!({ "at": [mm(27), mm(25)], "net": "N1" })).is_err());
     place(&mut engine, json!({ "at": [mm(27), mm(25)], "net": "N4" })).unwrap();
     assert_eq!(last(&engine), ("N4".to_string(), true));
-    assert!(place(&mut engine, json!({ "at": [mm(50), mm(50)], "net": "N4" })).is_err());
+    assert!(place(&mut engine, json!({ "at": [mm(50), mm(50)], "net": "NOPE" })).is_err());
+    place(&mut engine, json!({ "at": [mm(50), mm(50)], "net": "N4" })).unwrap();
+    assert_eq!(last(&engine), ("N4".to_string(), true));
+    engine.undo().unwrap();
     place(&mut engine, json!({ "at": [mm(50), mm(50)], "diameter": 800_000, "drill": 400_000 })).unwrap();
     let via = the_vias(&engine).pop().unwrap();
     assert_eq!((via.net, via.is_free, via.width(crate::pcb::layer::F_CU), via.padstack.drill.size.x), (0, false, 800_000, 400_000));
     assert!(place(&mut engine, json!({ "at": [mm(60), mm(60)], "diameter": 800_000 })).is_err());
     let refused = place(&mut engine, json!({ "at": [mm(9), mm(10) + 800_000] })).unwrap_err().error.to_string();
-    assert!(refused.contains("violates DRC"), "{refused}");
+    assert!(refused.contains("violates DRC") && refused.contains("pad ") && refused.contains("on F.Cu") && refused.contains("mm short"), "{refused}");
     place(&mut engine, json!({ "at": [mm(9), mm(10) + 800_000], "allow_drc_violations": true })).unwrap();
     engine.undo().unwrap();
     place(&mut engine, json!({ "at": [mm(9), mm(12)] })).unwrap();

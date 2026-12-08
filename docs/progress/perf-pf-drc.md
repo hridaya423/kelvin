@@ -254,4 +254,10 @@ Branches: `t3/drc-candidate` (the merge candidate with the fixes of both critic 
 | whole scene update | 583 / 850 / 665 ms | 465 / 728 / 689 ms | too noisy to credit |
 Markers 379 both times. `pcb::drc::` (perf, Mac) 230 passed, 0 failed.
 
+Keepout shortcut (`0544994f2` and `51614541f`), same setup, 2026-12-08 01:29: `disallow: items` 852 to 254 ms in the full run and 306 / 40 / 277 ms to 39 / 56 / 52 ms in update steps 0 / 1 / 2 (the middle "before" figures are of the first version, which rebuilt a footprint box per pad). Markers 379.
+
+Where a steady update step goes now (step 1 of `macprof6`, 604 ms, one thread, load average about 15): whole pass 248 (connectivity load 44, isolated islands 41, expression board and rules 44, providers 65, collect 14), local pass 332 (pads against the copper tree 88 for 928 pads, disallow 46, of which 25 evaluations cost 38, tracks 38, connectivity 27, zone fills 22, edge 26, collect 35), diff 22. `plan: members` costs 90 ms in the first update only (the boxes of 334 board drawings, text shaping) and 10 to 16 ms after.
+
+Floor: the bar of 16 ms is not reachable by more shortcuts. Every part above builds state per update (connectivity, islands, expression board, copper tree, zone fills) or tests every item of the sub board. The next gain is the design note's step 2 and later: state kept between updates, and copper clearance restricted to the changed set.
+
 Bar (brief, "When to stop"): a DRC update after an edit under 16 ms on every board. jetson is far above it, so the maintained state goes on.

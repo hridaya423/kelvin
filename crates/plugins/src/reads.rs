@@ -259,12 +259,18 @@ pub fn report(engine: &Engine, check: Check, options: Value) -> Result<Value, Fa
         take_list(&mut page, "markers")
             .into_iter()
             .map(|mut marker| {
-                let rule = marker["key"].as_str().and_then(|key| key.split('|').next()).unwrap_or_default().to_string();
+                let mut key = marker["key"].as_str().unwrap_or_default().split('|');
+                let rule = key.next().unwrap_or_default().to_string();
+                let at: Vec<f64> = key.take(2).filter_map(|part| part.parse::<i64>().ok()).map(|iu| iu as f64 / 1e4).collect();
                 let mut items = marker["items"].take();
                 if let (Check::Drc, Some(items)) = (check, items.as_array_mut()) {
                     items.iter_mut().for_each(|item| place(engine, item));
                 }
-                json!({ "rule": rule, "severity": marker["severity"].take(), "text": marker["text"].take(), "items": items })
+                let mut violation = json!({ "rule": rule, "severity": marker["severity"].take(), "text": marker["text"].take(), "items": items });
+                if let (Check::Erc, [x, y]) = (check, at.as_slice()) {
+                    violation["at"] = json!([x, y]);
+                }
+                violation
             })
             .collect::<Vec<_>>()
     });

@@ -31,7 +31,7 @@ use super::super::zone::Zone;
 use super::code::DrcCode;
 use super::item_props::is_keepout_zone;
 
-const RULE_MEMO_LIMIT: usize = 4_000_000;
+const RULE_MEMO_LIMIT: usize = 250_000;
 pub const ERROR_LIMIT: i32 = 199;
 pub const EXTENDED_ERROR_LIMIT: i32 = 499;
 

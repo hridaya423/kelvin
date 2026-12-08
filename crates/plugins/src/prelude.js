@@ -131,6 +131,12 @@
   const padPattern = /^[A-Za-z]+[0-9]+[.:][A-Za-z0-9]+$/;
   const idPattern = /^(id:)?(#[0-9a-fA-F]{4,}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
 
+  const inNm = (point) => {
+    const pair = Array.isArray(point) ? point : [point?.x, point?.y];
+    const millimetres = !Array.isArray(point) || pair.some((v) => !Number.isInteger(v)) || pair.every((v) => Math.abs(v) < 2000);
+    return millimetres ? pair.map((v) => Math.round(v * 1e6)) : pair;
+  };
+
   const item = (id) => (Array.isArray(id) ? id.map(item) : call("item", { id }));
 
   const filterOf = (first, second) => {
@@ -220,17 +226,30 @@
     });
   };
 
+  const defaults = { part: ["ref", "value", "x", "y", "side"], pad: ["pad", "net", "x", "y"], symbol: ["ref", "value", "sheet"] };
+
   const findOne = (filter) => {
+    const wanted = filter.kind ?? "part";
+    const asked = Array.isArray(filter.fields) ? filter.fields : null;
+    const quiet = own(defaults, wanted) && !(asked && (asked.includes("id") || asked.includes("*")));
+    const sent = quiet ? { ...filter, fields: [...(asked ?? defaults[wanted]), "id"] } : filter;
     let reply;
     try {
-      reply = call("find", filter);
+      reply = call("find", sent);
     } catch (error) {
       if (!(error instanceof KelvinError) || error.target !== "kelvin.find fields" || !Array.isArray(filter.fields)) throw error;
       log(`kelvin.find: ${error.cause}; every field is given instead`);
       reply = call("find", { ...filter, fields: ["*"] });
     }
-    const kind = filter.kind ?? "part";
-    return found(reply, kind, plural[kind] ?? "parts");
+    const name = plural[wanted] ?? "parts";
+    if (quiet) {
+      for (const one of reply[name]) {
+        const id = one.id;
+        delete one.id;
+        hide(one, { id });
+      }
+    }
+    return found(reply, wanted, name);
   };
 
   const find = (first, second) => {
@@ -312,7 +331,7 @@
     erc: report("erc"),
     board: Object.freeze({
       outline: () => call("outline"),
-      zonesAt: (points) => call("zones_at", { points }),
+      zonesAt: (points) => call("zones_at", { points: (typeof points?.[0] === "number" ? [points] : [...(points ?? [])]).map(inNm) }),
       stitchPlan: (options) => call("stitch_plan", options ?? {}),
       pours: (net) => call("pours", { net }),
     }),

@@ -182,7 +182,7 @@ pub fn zones_at(engine: &Engine, points: &[[i64; 2]]) -> Result<Value, Failure> 
             for (zone, layers) in &zones {
                 for &layer in layers {
                     if zone.hit_test_filled_area(layer, at, 0) {
-                        covering.push(json!({ "net": board.net_name(zone.net.max(0)), "layer": board.layer_name(layer) }));
+                        covering.push(json!({ "net": board.net_name(zone.net.max(0)), "layer": layer.standard_name() }));
                     }
                 }
             }
@@ -225,7 +225,7 @@ pub fn pads(engine: &Engine, refs: Option<&[String]>) -> Result<Vec<Value>, Fail
                     }
                 }
             }
-            let layers: Vec<String> = pad.padstack.layer_set.copper_only().seq().into_iter().map(|layer| board.layer_name(layer)).collect();
+            let layers: Vec<String> = pad.padstack.layer_set.copper_only().seq().into_iter().map(|layer| layer.standard_name()).collect();
             out.push(json!({
                 "id": pad.uuid.to_string(),
                 "reference": footprint.reference(),

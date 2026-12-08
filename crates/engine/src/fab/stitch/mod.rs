@@ -25,6 +25,7 @@ pub const DEFAULT_SPACING: i32 = 2_000_000;
 const DEFAULT_SIZE: (i32, i32) = (600_000, 300_000);
 const OFFSET_MARGIN: i32 = 250_000;
 const BLAME_MARGIN: i32 = 1_000_000;
+const GAP_SHIFTS: [i32; 5] = [0, -500_000, 500_000, -1_000_000, 1_000_000];
 pub const MAX_ROUNDS: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +40,7 @@ pub struct Request {
     pub spacing: i32,
     pub offset: Option<i32>,
     pub size: Option<(i32, i32)>,
+    pub fill_gaps: bool,
 }
 
 pub struct Setting<'a> {
@@ -295,7 +297,26 @@ impl Shaped {
         let clearance = rules.own_clearance();
         let mut obstacles = Obstacles::new(rules);
         let places = candidates::along(&self.area, self.offset, request.spacing, self.design.max_error);
-        (places.into_iter().map(|place| (place, obstacles.accept(place))).collect(), clearance)
+        let mut places: Vec<(V2, bool)> = places.into_iter().map(|place| (place, obstacles.accept(place))).collect();
+        if request.fill_gaps {
+            let apart = f64::from(request.spacing) * 0.8;
+            let mut held: Vec<V2> = places.iter().filter(|(_, fits)| *fits).map(|(place, _)| *place).collect();
+            let nearest_offset = self.design.copper_edge_clearance.max(0) + self.diameter / 2;
+            for shift in GAP_SHIFTS {
+                let offset = self.offset + shift;
+                if offset < nearest_offset {
+                    continue;
+                }
+                for place in candidates::along(&self.area, offset, (request.spacing / 8).max(100_000), self.design.max_error) {
+                    let clear = held.iter().all(|other| f64::from(other.x - place.x).hypot(f64::from(other.y - place.y)) >= apart);
+                    if clear && obstacles.accept(place) {
+                        held.push(place);
+                        places.push((place, true));
+                    }
+                }
+            }
+        }
+        (places, clearance)
     }
 }
 

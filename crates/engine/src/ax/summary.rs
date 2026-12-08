@@ -160,7 +160,7 @@ pub fn summary(engine: &Engine, names: &Names) -> Summary {
             outline_mm: outline.map(|o| [mm(o.left().into()), mm(o.top().into()), mm(o.right().into()), mm(o.bottom().into())]),
             size_mm: outline.map(|o| [mm(o.width()), mm(o.height())]),
             thickness_mm: mm(board.design.board_thickness.into()),
-            copper: copper.into_iter().map(|layer| board.layer_name(layer)).collect(),
+            copper: copper.into_iter().map(|layer| layer.standard_name()).collect(),
             parts: board.footprints.len(),
             front: board.footprints.iter().filter(|footprint| footprint.layer == F_CU).count(),
             back: board.footprints.iter().filter(|footprint| footprint.layer == B_CU).count(),

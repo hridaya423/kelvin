@@ -28,6 +28,7 @@ pub(super) const STITCH_VIAS: CommandDef = CommandDef {
         ArgDef::new("offset", ArgKind::Integer, "How far inside the edge or zone outline the via centres lie, in nanometres. When not given: the copper to edge clearance (along the edge only) plus half the via plus 0.25 mm."),
         ArgDef::new("diameter", ArgKind::Integer, "The via diameter in nanometres, given with drill. When not given: the via size of the net's class if it meets the board's minimum via diameter, annular width and drill, else the first predefined via size that does, else the class size raised to them."),
         ArgDef::new("drill", ArgKind::Integer, "The drill diameter in nanometres, given with diameter."),
+        ArgDef::new("fill_gaps", ArgKind::Bool, "Where a place is blocked, try spots up to 1 mm nearer to or further from the edge and between the places, keeping 0.8 of the spacing, so that no gap that has room is left."),
     ],
     kicad_actions: &[],
     run: stitch_vias,
@@ -62,7 +63,7 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     };
     let rules_file = design.drc_rules_file().map(|file| file.to_string_lossy().into_owned()).unwrap_or_default();
     let setting = Setting { path, project: commit.project_file().ok(), rules: design.drc_rules.as_deref(), rules_file: &rules_file, teardrops: !design.keep_nets_on_commit };
-    let stitched = stitch::stitch(board, &setting, &Request { net, along, spacing, offset, size }).map_err(refused)?;
+    let stitched = stitch::stitch(board, &setting, &Request { net, along, spacing, offset, size, fill_gaps: args.opt_bool("fill_gaps").unwrap_or(false) }).map_err(refused)?;
     let mut report = json!({
         "net": board.net_name(net),
         "diameter": stitched.diameter,

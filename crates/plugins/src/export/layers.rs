@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use crate::error::Failure;
 use crate::outputs::{self, Outputs, Reach};
+use crate::picture::{Band, Image, stack};
 
 const OP: &str = "kelvin.export.layers";
 
@@ -100,7 +101,12 @@ pub(crate) fn layers(engine: &Engine, reach: &Reach, written: &mut Outputs, args
     outputs::write(OP, &target, &png)?;
     written.record(&target);
     if args.picture {
-        written.picture = Some(png);
+        let title = args.layers.join(" + ");
+        let together = written.picture.as_deref().and_then(|earlier| {
+            let (first, next) = (Image::decode(earlier).ok()?, Image::decode(&png).ok()?);
+            stack(&first, &[Band { title: &title, note: "", image: &next }]).ok()
+        });
+        written.picture = Some(together.unwrap_or(png));
     }
     Ok(json!({ "file": super::shown(&root, &target), "layers": args.layers, "size": [size.0, size.1] }))
 }

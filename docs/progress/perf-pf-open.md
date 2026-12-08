@@ -490,3 +490,19 @@ Gates on `d7c01b1a4` (PC): comments clean; `cache-compare` 259 of 259 equal, col
 
 The first picture's key: anything the canvas depends on that is not in it. A capture after an edit or an autosave recovery. The cover element over the canvas (pointer input). No automated test drives capture or cover; both were judged from captured frames. The link tests of the cache are Unix only.
 
+### Faults found while writing the capture and cover tests
+
+1. A selection, a layer toggle or another press between install and the ratsnest could be stored in the picture: only an edit, a view switch or a camera move dropped the capture. Now any key or button press drops it (`Runtime::pressed_and_typed`, four increments in the vendored Rune, listed in `vendor/rune/KELVIN-CHANGES.md`), and so does a selection.
+2. The cover over the canvas was not `inert()`. The PC run proves or refutes the effect: the pointer test runs without the fix first.
+3. The first version of rule 1 wrote inside a match guard (E0596) and did not compile; fixed in `1885d8d2d`.
+
+Tests: `shell/first_picture_tests.rs` (capture rules, press count, cover until whole and until its deadline, pan and menu through the cover) and `tests/first_picture.rs` (the real binary, headless, three opens: kept, shown without a jump, not shown for a changed board; every settings and cache variable points into its own temporary folder).
+
+### Later: scene step 4 (a cached scene installed as the real scene)
+
+Its stated precondition (a frozen `scene/layout.rs`) does not exist; lane pf-edit put the paged slab under Later. Five jetson runs (PC, `d7c01b1a4`): the board scene is built 18 to 109 ms before `open_on: connectivity ready`, and joined 7 to 17 ms after that mark. A cached scene saves about nothing while that holds. Not measured: what the scene's busy cores take from the branches beside it. Open again when the scene is the longest branch.
+
+### The open path before the board join (branch `t3/pf-open-join-path` from `v02`)
+
+Base with trace marks `9b60cc065`; change `68aebcf42`: the sheet net graph runs on `kelvin-sheet-nets` from a clone of the schematic and is joined on the sheet side of `open_on`, which runs beside the board side; the history's as-opened step moved there too. `open_on` still hands board and sheet over together: the orchestrator's rule is to hand the board over first if any of jetson, vme-wren, CM5, video or pic_programmer has the sheet side ending more than about 16 ms after the board side, holding only input that needs the sheet side.
+

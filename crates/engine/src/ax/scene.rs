@@ -7,6 +7,7 @@ use crate::core::carry_connectivity_of_unique_items;
 use super::sought::Sought;
 use crate::core::checks::{DrcInput, Examining, LayersCarry, Narrowing, Ran, ScopedDrc};
 use crate::pcb::expr::{ExprBoard, ItemLayers};
+use crate::pcb::expr::item::{ItemId, each_item};
 use crate::pcb::drc::geometry::Courtyard;
 use crate::core::pcb_item::{BoardRef, each_child_id, ids};
 use crate::geom::box2::Box2I;
@@ -374,8 +375,13 @@ impl Scene {
             drop(naming);
             let _members = phase("plan: members");
             let dirty: Vec<Box2I> = changes.iter().flat_map(|change| &change.boxes).chain(base.renetted.iter().chain(&own).map(|(_, bbox)| bbox)).map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect();
-            let members = Region::of_boxes(dirty.clone()).members(propagated, &named, names, margin.saturating_add(EXACT_REACH));
-            *planned.borrow_mut() = Some(Plan { margin, whole, named, own, dirty, members });
+            let moved: Vec<&(Kiid, Box2I)> = base.renetted.iter().chain(&own).collect();
+            let lost = base.local.iter().filter(|found| !is_maintained(found.provider) && affects(found, &dirty, &changed, &moved));
+            let touched: HashSet<Kiid> = changed.iter().chain(moved.iter().map(|(id, _)| id)).chain(lost.flat_map(|found| &found.uuids)).copied().collect();
+            let Recomputed { items, far, pads } = recomputed(expr, &touched, &dirty);
+            let mut members = Region::of_boxes(dirty.iter().chain(&pads).copied().collect()).members(propagated, &named, names, margin.saturating_add(EXACT_REACH));
+            items.into_iter().for_each(|item| members.keep(item));
+            *planned.borrow_mut() = Some(Plan { margin, whole, named, own, dirty, far, members });
             Examining { board_max_clearances: Some(whole) }
         };
         let whole_pass = phase("updated: whole pass");
@@ -390,9 +396,9 @@ impl Scene {
         global.extend(base.global.iter().filter(|found| narrowed.carries(found, net_of_found)).cloned());
         let silk_skipped = narrowed.skips(DrcCode::SilkClearance);
         let (silk, silk_pending) = if silk_skipped { (base.silk.clone(), Arc::unwrap_or_clone(stale)) } else { (silk, HashSet::new()) };
-        let Plan { margin, whole, named, own, dirty, members } = planned.into_inner().expect("the whole pass planned the region");
+        let Plan { margin, whole, named, own, dirty, far, members } = planned.into_inner().expect("the whole pass planned the region");
         let moved: Vec<&(Kiid, Box2I)> = base.renetted.iter().chain(&own).collect();
-        let affected = |found: &Found| dirty.iter().any(|bbox| bbox.contains(found.position)) || found.uuids.iter().any(|uuid| changed.contains(uuid) || moved.iter().any(|(id, _)| id == uuid));
+        let affected = |found: &Found| affects(found, &dirty, &changed, &moved);
         let ignored: Vec<DrcCode> = REGION_SKIPS.iter().chain(&GLOBAL_CODES).chain(&maintained).copied().collect();
         let sub = Region::of_boxes(Vec::new()).build(&propagated, &frame, &members);
         let hidden_zones = members.hidden;
@@ -408,7 +414,7 @@ impl Scene {
         if std::env::var_os("KELVIN_DRC_TRACE").is_some() {
             eprintln!("drc scene: sub board {} footprints, {} tracks, {} drawings, margin {margin}, {} dirty boxes", sub.footprints.len(), sub.tracks.len(), sub.drawings.len(), dirty.len());
         }
-        let near = Arc::new(dirty.iter().map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect::<Vec<_>>());
+        let near = Arc::new(dirty.iter().chain(&far).map(|bbox| bbox.inflated_by(margin.saturating_add(EXACT_REACH))).collect::<Vec<_>>());
         let local_pass = |sub: Board, near: Option<Arc<Vec<Box2I>>>| {
             let narrow = |_: &Board, _: &BoardDesignSettings| Narrowing { hidden_zones: hidden_zones.clone(), near, ..Narrowing::default() };
             let ran = scoped.run(sub, false, &ignored, None, None, Some(whole), narrow, |_, _| Examining::default(), |context, checker, violations| collect(context, checker, violations, board, names, items));
@@ -560,7 +566,42 @@ struct Plan {
     named: Named,
     own: Vec<(Kiid, Box2I)>,
     dirty: Vec<Box2I>,
+    far: Vec<Box2I>,
     members: Members,
+}
+
+fn affects(found: &Found, dirty: &[Box2I], changed: &HashSet<Kiid>, moved: &[&(Kiid, Box2I)]) -> bool {
+    dirty.iter().any(|bbox| bbox.contains(found.position)) || found.uuids.iter().any(|uuid| changed.contains(uuid) || moved.iter().any(|(id, _)| id == uuid))
+}
+
+struct Recomputed {
+    items: Vec<ItemId>,
+    far: Vec<Box2I>,
+    pads: Vec<Box2I>,
+}
+
+fn recomputed(expr: &ExprBoard, touched: &HashSet<Kiid>, dirty: &[Box2I]) -> Recomputed {
+    let board = expr.board;
+    let mut items = Vec::new();
+    each_item(board, &mut |item| {
+        if touched.contains(&item.uuid(board)) {
+            items.push(item);
+        }
+    });
+    let (mut far, mut pads) = (Vec::new(), Vec::new());
+    for &item in &items {
+        if matches!(item, ItemId::Group(_) | ItemId::Generator(_) | ItemId::FpGroup { .. }) {
+            continue;
+        }
+        let bbox = expr.bounding_box(item);
+        if !dirty.iter().any(|rect| rect.intersects(&bbox)) {
+            far.push(bbox);
+            if matches!(item, ItemId::Pad { .. }) {
+                pads.push(bbox);
+            }
+        }
+    }
+    Recomputed { items, far, pads }
 }
 
 fn forces_full(changes: &[Change], reach: &RuleReach) -> bool {

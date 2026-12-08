@@ -13,6 +13,8 @@ use crate::pcb::track::{BoardTrack, Track, Via};
 
 use super::super::scene::Scene;
 
+mod places;
+
 struct Dice(u64);
 
 impl Dice {

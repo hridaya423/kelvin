@@ -295,9 +295,26 @@ Checks on the merged head `d2faf5638` (v02 `949103be0` merged in): `ax:: pcb::dr
 
 The first speed target left in the whole pass: `silk_clearance` (about 100 ms) and `solder_mask` (about 90 ms), one thread, on an edit that reaches silk or mask.
 
+## Third critic round (c-drc3, 2026-12-08): lost findings after an edit
+
+Report `~/kelvin-build/critic/pf-drc-3.md`, verdict "merge after fixes". The update dropped a base finding when its position stood in a dirty box or one of its items changed, then recomputed only what the sub board held and, with stage 1, only what the near boxes met. A finding drawn away from its item was therefore dropped and never found again.
+
+| Case | Source | Fault before the fix |
+| --- | --- | --- |
+| hidden field, private-layer drawing far from its footprint, footprint moved | stage 1 (B1) | finding lost |
+| footprint arc (position is the arc centre), edit near the centre | stage 1 (B2) | finding lost |
+| board arc track or arc graphic, edit near the centre | older, on `v02` (I1, I2) | finding lost |
+| hidden field far from its footprint, edit beside the field | older, on `v02` (I3, no fix in the critic's diff) | finding lost |
+
+Fix (`ax/scene.rs` `recomputed`, `ax/region.rs` `Members::keep`): every item that changed, changed its net, or is named by a base finding that the update drops is put into the sub board. Where its box meets no dirty box, the box joins the near boxes of the local pass, and the box of such a pad also joins the reach that picks the sub board (a free pad is claimed by a track beside it). The rule does not ask what kind of item it is or where its finding is drawn, so it replaces the critic's three arc and position hunks.
+
+The critic's tests are in `ax/tests/narrow/places.rs`; the three long walks are ignored tests. With `scene.rs` and `region.rs` taken back to the head before the fix, 6 of the 11 quick tests fail (private-layer drawing, hidden field, footprint arc, board arc track, board arc graphic, edit beside a hidden field); with the fix all 11 pass.
+
+Checks (v02 `fc01ba44e` merged in): `ax:: pcb::drc::` 336 passed, 0 failed, 7 ignored (Mac, perf, cross-check on); the five ignored walk tests of `ax::tests::narrow` 5 passed, 0 failed; `cargo xtask comments` 0 forbidden; byte comparison against a `v02` program, dev profile, on pic_programmer, complex_hierarchy, stickhub, multichannel, openair-max and the crafted boards: 155 identical, 0 differ, 0 failed; `drc-compare` on component_classes_drc, multinetclasses_drc, orientation_drc, keepout_no_clearance, severities, issue6945, issue7567, issue11814, issue7325, issue6879, issue24078 and jetson: one board each, no difference and no error in any run (the count line was cut by the output filter; each name has one board with an oracle file). The rerun for the count lines was refused by the disk floor of drive C. No timing run, by the orchestrator's order, so the cost of the added walk over the item list is not measured.
+
 ## State on 2026-12-08: lane closed (wind-down)
 
-`t3/drc-candidate` is merged (`cc4ac5bd9`). `t3/drc-maintained` is the last candidate: rounds 4 and 5 (courtyards and item layers kept in the scene, the barcode, edge and keepout shortcuts, the stage 1 filter). Its two kept pieces have no critic round yet. `cargo xtask drc-compare` on `51614541f` (all of its full-DRC changes): 301 equal, 0 different, 6 without oracle, 0 errors; not run again after the v02 merges. The memory of the kept courtyards and layers table was not measured.
+`t3/drc-candidate` is merged (`cc4ac5bd9`). `t3/drc-maintained` is the last candidate (with the fixes of the third critic round above): rounds 4 and 5 (courtyards and item layers kept in the scene, the barcode, edge and keepout shortcuts, the stage 1 filter). `cargo xtask drc-compare` on `51614541f` (all of its full-DRC changes): 301 equal, 0 different, 6 without oracle, 0 errors; not run again after the v02 merges. The third critic measured the kept courtyards and layers table of jetson: 7.7 MB.
 
 ### Mac measurements of 2026-12-07 night (jetson, one track moved, perf, one thread, loaded Mac; indicative)
 | Part | Before | After | Commit |

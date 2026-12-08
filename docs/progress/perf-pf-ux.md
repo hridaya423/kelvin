@@ -305,6 +305,23 @@ Report `~/kelvin-build/critic/pf-ux.md`; its tests are in the tree (`kux_`), two
 | M5 "only the app's save thread reaches the queue" leaves one way out | a KiCad API client can run `common.Control.save` (`RunAction`), which is the app's Save and writes through the queue, only for the open project, as KiCad's RunAction does. No Effect is missing. The message of c76038495 stays as it is | the critic's test |
 | M6 `render/src/scene.rs` is over 1,000 lines | not done: it was over before the lane (1,015 on v02), and moving the emphasis code to its own file is not a line or two while other lanes edit the file | |
 
+### Settled frames against v02, and the gates of the closing head (2026-12-08)
+
+Two builds of `kelvin-app` on the Mac, v02 6b93e7a06 and the same tree with the lane merged (33657eb33), both with the same three temporary scenes (`pfux-select-all`, `pfux-select-clear`, `pfux-sheet-catch-up`; not committed). 25 scene pairs on pic_programmer and video, light and dark, 2880 x 1800: `default`, `checks`, `checks-drc`, `checks-sheet`, `sheet-markers`, `sheet-exclusions`, `sheet-net-highlight`, `sheet-group-selected`, `sheet-pin-selected`, `sheet-tool-wire-start`, `sheet-tool-symbol`, `find-schematic`, `agent-ghost-dark`, `plugin-proposal-dark`, `highlight-two-nets`, `net-colors-highlight` and the three temporary ones. All 25 are identical outside these, which differ by intent or by run:
+
+- the layer panel: the 8 pt strip behind the copper swatches and the section rows of option D;
+- the chevron of the Options row in the checks panel, 6 pt further in (option D, above);
+- the "Completed in ... s." line of the checks panel (a time);
+- in `video net-colors-highlight`, the notice "Checking the board against the schematic..." is there or not from run to run, on v02 too (2 of 3 runs on each build had it); compared on a pair that both have it.
+
+Judged: `~/kelvin-build/tmp-pf-ux/judge/final/` (`contact.png`, `crops-panels.png`, `crops-chevron.png`, `crops-netcolors.png`, `crop-c1.png`; the pairs in `v02/` and `cand/`).
+
+v02 moved the check input code (pf-drc's phases in `DrcInput::scoped`): `t3/pf-ux-final-v02` holds the resolution, which keeps the phases and the copy on the check thread.
+
+Gates: at 19669a80b, `-p kelvin-app` 22 + 1,935 + 5 passed, 0 failed, 36 ignored; render lib 148 passed, 5 ignored; engine `vcs checks effects:: properties` 204 passed, 3 ignored (the differential against `git` ran and passed there before it was ignored). At 33657eb33, engine `checks drc:: effects:: threads::` 273 passed; app tests of the touched areas 78 passed, 2 ignored; comments 0 forbidden. No whole-corpus gate: the lane writes no file format code in this round.
+
+The lane closes with this head.
+
 ## For the owner
 
 First minute with a project (audit item, nothing built): the audit measured 34 to 52 s of steps against 5 to 8 s that the machine needs. Proposal: open on the board with the checks collapsed, no dialog before the first view, and the one next step (for example "Update board from schematic") named where the work is, not in a menu. This is a product call; it adds or moves always-visible surface.
@@ -352,7 +369,7 @@ Run: `~/kelvin-build/lane-cargo pf-ux test -p kelvin-engine --lib -- two_blockin
 
 - For pf-route: `tools/route/autoroute.rs` `autoroute_continue` runs `engine.query("board.route_selected_anchors")` and `engine_apply_with` per anchor on the frame (1.1 s per connection). Same shape as `zone_fill.rs`: snapshot job, `ProgressReporter::mirrored_to(job)`, revision check on hand-over.
 - For pf-exports: `palette/form_export.rs`: `Runner::Now` and `spec.job == None` run on the frame; the `Running { done }` receiver dies with the form, so a closed dialog loses the success or failure toast. Keep the receiver on the palette state and register the export in `background_jobs` with `set_cancel`.
-- For the engine lane: `zone.merge_filled` takes 8.9 s in a debug build on jetson (comparison of every zone and the commit); the engine is away for that time. `DrcInput::new` deep-clones the board on the frame when a check starts.
+- For the engine lane: `zone.merge_filled` takes 8.9 s in a debug build on jetson (comparison of every zone and the commit); the engine is away for that time.
 
 - Selection path (`shell/stage.rs` `set_selection`: `describe_selection` 23 to 49 ms and `emphasize` 3 to 4.4 ms on jetson): see "What sets the floor". Proof of the split: the jetson harness rows "selection: select one footprint".
 - The panel hide buttons listed under Part 3.

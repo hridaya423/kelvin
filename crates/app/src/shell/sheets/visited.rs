@@ -101,7 +101,19 @@ impl State {
         let canvas = &self.canvases[SHEET];
         let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
         let screen = schematic.hierarchy.get(self.sheets.as_ref()?.current)?.screen;
-        (canvas.viewport()[0] > 0.0).then(|| (schematic.screens[screen].file.clone(), (canvas.center, canvas.points_per_nm)))
+        (canvas.viewport()[0] > 0.0).then(|| (schematic.screens[screen].file.clone(), canvas.destination()))
+    }
+
+    pub(in super::super) fn restore_sheet_view(&mut self) {
+        let insets = self.panel_insets(View::Schematic);
+        let (Some(engine), Some(sheets)) = (&self.engine, &self.sheets) else { return };
+        let Some(schematic) = &engine.design().schematic else { return };
+        let page = SheetContext::new(schematic, sheets.current, &sheets.settings.text_vars).page_size();
+        let canvas = &mut self.canvases[SHEET];
+        match sheets.views.get(&schematic.screens[schematic.hierarchy[sheets.current].screen].file) {
+            Some(&view) => canvas.jump_to(view),
+            None => canvas.fit(V2::ZERO, page, insets),
+        }
     }
 
     pub(in super::super) fn arrive_at_sheet(&mut self) {

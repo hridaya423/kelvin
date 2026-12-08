@@ -358,7 +358,9 @@ fn widest(field: &mut Field<'_>, goal: (i32, i32), is_target: &[bool], window: (
                 open.push(Reverse((next_worst, steps + 1, layer, nx, ny)));
             }
         }
-        if request.vias {
+        let near = VIA_NEAR_END / field.pitch;
+        let here = V2::new(request.from.x + x * field.pitch, request.from.y + y * field.pitch);
+        if request.vias && x.abs().max(y.abs()) >= near && (x - goal.0).abs().max((y - goal.1).abs()) >= near && !(request.no_via)(here) {
             let via = badness(field.via_slack(x, y));
             for other in 0..request.layers.len() as u8 {
                 if other == layer {
@@ -530,7 +532,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
         if spent && !last {
             return Err(Blocked { reason: String::new(), neck: None, spent, work: field.work });
         }
-        let neck = widest(&mut field, goal, &is_target, (min_x, max_x, min_y, max_y));
+        let neck = widest(&mut field, goal, &is_target, (min_x, max_x, min_y, max_y)).filter(|neck| neck.slack < 0);
         let reason = match (spent, neck) {
             (_, Some(_)) => String::new(),
             (true, None) => format!("no path within {budget} cells of search"),

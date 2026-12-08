@@ -100,16 +100,17 @@ impl FieldStats {
 }
 
 pub(super) fn field_route(worlds: &mut Worlds, board: &Board, connection: &Connection, layers: &Layers, plan: &Plan, stats: &mut FieldStats) -> Result<Vec<BoardChange>, String> {
-    let signal = field_layers(layers);
-    let mut shared: Vec<PcbLayerId> = layers.source.iter().copied().filter(|layer| layers.target.contains(layer) && !signal.contains(layer)).collect();
-    let first = route_on(worlds, board, connection, layers, signal.clone(), plan, stats);
-    if shared.is_empty() || first.is_ok() {
+    let mut every = field_layers(layers);
+    let quiet: Vec<PcbLayerId> = every.iter().copied().filter(|layer| !layers.planes.contains(layer) || layers.source == [*layer] || layers.target == [*layer]).collect();
+    let shared: Vec<PcbLayerId> = layers.source.iter().copied().filter(|layer| layers.target.contains(layer) && !every.contains(layer)).collect();
+    every.extend(shared);
+    every.sort_by_key(|layer| layer.0);
+    let first = route_on(worlds, board, connection, layers, quiet.clone(), plan, stats);
+    if first.is_ok() || every == quiet {
         return first;
     }
-    shared.extend(signal);
-    shared.sort_by_key(|layer| layer.0);
     let neck = stats.neck.clone();
-    let second = route_on(worlds, board, connection, layers, shared, plan, stats);
+    let second = route_on(worlds, board, connection, layers, every, plan, stats);
     if second.is_ok() {
         return second;
     }

@@ -3,9 +3,11 @@ use std::path::PathBuf;
 
 use serde_json::{json, Value};
 
+use crate::geom::box2::Box2I;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::pcb::board_bbox::{board_edges_bbox, zone_bbox};
 use crate::pcb::board_connected_item::{Item, ItemRef};
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::pad::Pad;
@@ -156,6 +158,7 @@ pub(super) struct Layers {
     pub(super) source: Vec<PcbLayerId>,
     pub(super) target: Vec<PcbLayerId>,
     pub(super) middle: Vec<PcbLayerId>,
+    pub(super) planes: Vec<PcbLayerId>,
     pub(super) vias: bool,
 }
 
@@ -251,6 +254,16 @@ fn signal_layers(board: &Board) -> Vec<PcbLayerId> {
         .collect();
     found.sort_by_key(|&(tracks, layer)| (tracks, layer.0));
     found.into_iter().map(|(_, layer)| layer).collect()
+}
+
+fn plane_layers(board: &Board, signal: &[PcbLayerId]) -> Vec<PcbLayerId> {
+    let area = |bbox: Box2I| i64::from(bbox.width()) * i64::from(bbox.height());
+    let whole = area(board_edges_bbox(board));
+    let planes: Vec<PcbLayerId> = signal.iter().copied().filter(|&layer| whole > 0 && board.zones.iter().any(|zone| !zone.is_rule_area && zone.layers.contains(layer) && area(zone_bbox(zone)) >= whole / 2)).collect();
+    if signal.len() - planes.len() < 2 {
+        return Vec::new();
+    }
+    planes
 }
 
 fn direct_variants(layers: &Layers) -> impl Iterator<Item = Variant> + '_ {
@@ -429,7 +442,8 @@ impl Plan {
         let edges = ConnectivityData::build(&mut board.clone()).unconnected_edges();
         let connections = connections(&edges, &nets, &items);
         let middle = signal_layers(board);
-        let layers_for = connections.iter().map(|connection| Layers { source: layers_of(board, connection.source), target: layers_of(board, connection.target), middle: middle.clone(), vias: args.bool("vias") }).collect();
+        let planes = plane_layers(board, &middle);
+        let layers_for = connections.iter().map(|connection| Layers { source: layers_of(board, connection.source), target: layers_of(board, connection.target), middle: middle.clone(), planes: planes.clone(), vias: args.bool("vias") }).collect();
         Ok(Plan { connections, layers_for, net_names: board.nets.clone(), vias: args.bool("vias"), pairs: args.bool("pairs"), shove: args.bool("shove"), explain: args.bool("explain"), timing: args.bool("timing"), field: args.bool("field"), variants: args.bool("variants"), via_cost: args.int("via_cost").clamp(0, 200_000_000), file: design.file(DocId::Board).to_path_buf() })
     }
 }

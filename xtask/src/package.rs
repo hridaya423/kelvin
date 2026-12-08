@@ -201,7 +201,7 @@ fn stage_python(install: &Path, bin: &Path) -> Result<(), String> {
 
 fn query(folder: &Path, scratch: &Path, calls: &[(&str, Value)]) -> Result<Vec<Value>, String> {
     let mut command = Command::new(program_folder(folder).join(program_name("kelvin")));
-    command.arg("mcp").env_clear().envs(["SystemRoot", "SYSTEMROOT", "WINDIR"].iter().filter_map(|name| env::var_os(name).map(|value| (*name, value))));
+    command.args(["mcp", "--full-tools"]).env_clear().envs(["SystemRoot", "SYSTEMROOT", "WINDIR"].iter().filter_map(|name| env::var_os(name).map(|value| (*name, value))));
     command.env("HOME", scratch).env("USERPROFILE", scratch).env("APPDATA", scratch).env("LOCALAPPDATA", scratch).env("TMP", scratch).env("TEMP", scratch).env("XDG_CONFIG_HOME", scratch);
     let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|error| format!("start kelvin: {error}"))?;
     let mut input = child.stdin.take().ok_or("no stdin")?;
@@ -273,6 +273,26 @@ fn model_export_run(folder: &Path, scratch: &Path) -> Result<String, String> {
     Ok(format!("every stock model of pic_programmer found in the package, {bytes} bytes written"))
 }
 
+#[cfg(not(target_os = "macos"))]
+fn system_libraries_run(_: &Path) -> Result<String, String> {
+    Ok("not checked: macOS only".into())
+}
+
+#[cfg(target_os = "macos")]
+fn system_libraries_run(folder: &Path) -> Result<String, String> {
+    for name in ["kelvin", "kelvin-app"] {
+        let listed = Command::new("otool").arg("-L").arg(program_folder(folder).join(name)).output().map_err(|error| format!("start otool: {error}"))?;
+        if !listed.status.success() {
+            return Err(format!("otool -L {name}: {}", String::from_utf8_lossy(&listed.stderr)));
+        }
+        let foreign: Vec<_> = String::from_utf8_lossy(&listed.stdout).lines().skip(1).filter_map(|line| line.split_whitespace().next()).filter(|path| !path.starts_with("/usr/lib/") && !path.starts_with("/System/")).map(str::to_string).collect();
+        if !foreign.is_empty() {
+            return Err(format!("{name} needs {}, which another Mac does not have", foreign.join(", ")));
+        }
+    }
+    Ok("the programs load system libraries only".into())
+}
+
 pub fn check(folder: &str) -> ExitCode {
     let folder = PathBuf::from(folder);
     let scratch = env::temp_dir().join(format!("kelvin-package-check-{}", std::process::id()));
@@ -305,6 +325,13 @@ pub fn check(folder: &str) -> ExitCode {
         }
     };
     let mut failed = false;
+    match system_libraries_run(&folder) {
+        Ok(text) => println!("system libraries: {text}"),
+        Err(message) => {
+            println!("system libraries: failed: {message}");
+            failed = true;
+        }
+    }
     for ((name, _), answer) in calls.iter().zip(&answers).skip(1) {
         let text = answer["result"]["content"][0]["text"].as_str().unwrap_or("");
         let inside = text.replace('\\', "/").replace("//", "/").contains(&folder.to_string_lossy().replace('\\', "/"));

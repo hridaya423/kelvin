@@ -12,6 +12,7 @@ mod zone;
 pub(crate) mod dimension;
 mod misc;
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 use kelvin_engine::kiid::Kiid;
@@ -25,7 +26,7 @@ use kelvin_engine::pcb::padstack::UnconnectedLayerMode;
 use kelvin_engine::pcb::track::BoardTrack;
 
 use super::color::{takes_net_color, HighContrastMode, ItemClass, Paint};
-use super::layers::{is_pcb_layer, Visibility};
+use super::layers::{is_pcb_layer, is_physical_layer, Visibility};
 use gal::{Gal, Prim};
 
 pub use geometry::pcb_iu_per_mm;
@@ -124,12 +125,16 @@ impl Inputs {
         };
         for (t, track) in board.tracks.iter().enumerate() {
             if let BoardTrack::Via(via) = track {
-                check(ItemRef::Track(t as u32), via.uuid);
+                if flash_reads_connectivity(board, ItemId::Track(t)) {
+                    check(ItemRef::Track(t as u32), via.uuid);
+                }
             }
         }
         for (f, fp) in board.footprints.iter().enumerate() {
             for (p, pad) in fp.pads.iter().enumerate() {
-                check(ItemRef::Pad { footprint: f as u32, pad: p as u32 }, pad.uuid);
+                if flash_reads_connectivity(board, ItemId::FpPad(f, p)) {
+                    check(ItemRef::Pad { footprint: f as u32, pad: p as u32 }, pad.uuid);
+                }
             }
         }
         Inputs { unconnected, ..Inputs::default() }
@@ -156,6 +161,7 @@ pub mod deps {
     pub const NET_COLORS: u8 = 4;
     pub const SELECTION: u8 = 8;
     pub const ELEMENTS: u8 = 16;
+    pub const PHYSICAL: u8 = 32;
 }
 
 pub fn view_scale(pixels_per_nm: f64) -> f64 {
@@ -176,6 +182,9 @@ pub struct Painter<'a> {
     pub st: &'a PaintState<'a>,
     pub gal: Gal,
     pub deps: u8,
+    pub read: Cell<Lset>,
+    pub anys: Cell<[Lset; 2]>,
+    pub physical: Cell<bool>,
     pub max_error: i32,
     pub hole_plating_thickness: i32,
     pub locked_shadow_margin: i32,
@@ -190,6 +199,9 @@ impl<'a> Painter<'a> {
             st,
             gal: Gal::new(),
             deps: 0,
+            read: Cell::new(Lset::EMPTY),
+            anys: Cell::new([Lset::EMPTY; 2]),
+            physical: Cell::new(false),
             max_error: st.board.design.max_error,
             hole_plating_thickness: (0.020 * pcb_iu_per_mm()).round() as i32,
             locked_shadow_margin: ((0.1 * pcb_iu_per_mm()).round() as i32) * 4,
@@ -233,11 +245,37 @@ impl<'a> Painter<'a> {
     }
 
     pub fn is_layer_visible(&self, layer: i32) -> bool {
+        if is_pcb_layer(layer) {
+            self.read.set(self.read.get().or(Lset::of(&[PcbLayerId(layer)])));
+        }
         self.st.visibility.is_layer_visible(layer)
     }
 
-    pub fn visible_board_layers(&self) -> Lset {
-        self.st.visibility.layers.and(self.st.board.enabled_layers)
+    pub fn visible_among(&self, layers: Lset) -> Lset {
+        self.read.set(self.read.get().or(layers));
+        self.st.visibility.layers.and(self.st.board.enabled_layers).and(layers)
+    }
+
+    pub fn any_visible(&self, set: Lset) -> bool {
+        let mut anys = self.anys.get();
+        match anys.iter().position(|known| *known == set || *known == Lset::EMPTY) {
+            Some(at) => {
+                anys[at] = set;
+                self.anys.set(anys);
+            }
+            None => self.read.set(self.read.get().or(set)),
+        }
+        self.st.visibility.layers.and(self.st.board.enabled_layers).and(set).any()
+    }
+
+    pub fn any_flash_visible(&self, candidates: Lset, flashes: impl Fn(PcbLayerId) -> bool) -> bool {
+        let flashing: Vec<PcbLayerId> = candidates.seq().into_iter().filter(|&l| flashes(l)).collect();
+        self.any_visible(Lset::of(&flashing))
+    }
+
+    pub fn any_physical_visible(&self) -> bool {
+        self.physical.set(true);
+        self.st.visibility.layers.and(self.st.board.enabled_layers).seq().iter().any(|l| is_physical_layer(l.0))
     }
 
     pub fn net_name(&self, net: i32) -> String {
@@ -278,19 +316,81 @@ pub enum ItemId {
 }
 
 pub fn board_items(board: &Board) -> Vec<ItemId> {
-    let mut items = Vec::new();
-    items.extend((0..board.tracks.len()).map(ItemId::Track));
-    items.extend((0..board.drawings.len()).map(ItemId::Drawing));
-    items.extend((0..board.zones.len()).map(ItemId::Zone));
-    items.extend((0..board.points.len()).map(ItemId::Point));
-    for (f, fp) in board.footprints.iter().enumerate() {
-        items.push(ItemId::Footprint(f));
-        items.extend((0..fp.pads.len()).map(|i| ItemId::FpPad(f, i)));
-        items.extend((0..fp.drawings.len()).map(|i| ItemId::FpDrawing(f, i)));
-        items.extend((0..fp.fields.len()).map(|i| ItemId::FpField(f, i)));
-        items.extend((0..fp.zones.len()).map(|i| ItemId::FpZone(f, i)));
-        items.extend((0..fp.points.len()).map(|i| ItemId::FpPoint(f, i)));
+    board_item_iter(board).collect()
+}
+
+pub fn board_item_iter(board: &Board) -> impl Iterator<Item = ItemId> + '_ {
+    let footprints = board.footprints.iter().enumerate().flat_map(|(f, fp)| {
+        std::iter::once(ItemId::Footprint(f))
+            .chain((0..fp.pads.len()).map(move |i| ItemId::FpPad(f, i)))
+            .chain((0..fp.drawings.len()).map(move |i| ItemId::FpDrawing(f, i)))
+            .chain((0..fp.fields.len()).map(move |i| ItemId::FpField(f, i)))
+            .chain((0..fp.zones.len()).map(move |i| ItemId::FpZone(f, i)))
+            .chain((0..fp.points.len()).map(move |i| ItemId::FpPoint(f, i)))
+    });
+    (0..board.tracks.len())
+        .map(ItemId::Track)
+        .chain((0..board.drawings.len()).map(ItemId::Drawing))
+        .chain((0..board.zones.len()).map(ItemId::Zone))
+        .chain((0..board.points.len()).map(ItemId::Point))
+        .chain(footprints)
+        .chain(std::iter::once(ItemId::BoardOutline))
+}
+
+#[cfg(test)]
+mod inputs_tests {
+    use super::*;
+    use kelvin_engine::pcb::connectivity::build_connectivity;
+
+    fn old_inputs(board: &Board, connectivity: &ConnectivityData) -> HashSet<(Kiid, PcbLayerId)> {
+        let mut unconnected = HashSet::new();
+        let copper = Lset::all_cu().cu_stack();
+        let mut check = |item: ItemRef, uuid: Kiid| {
+            for &layer in &copper {
+                if !connectivity.flash_layer(board, item, layer) {
+                    unconnected.insert((uuid, layer));
+                }
+            }
+        };
+        for (t, track) in board.tracks.iter().enumerate() {
+            if let BoardTrack::Via(via) = track {
+                check(ItemRef::Track(t as u32), via.uuid);
+            }
+        }
+        for (f, fp) in board.footprints.iter().enumerate() {
+            for (p, pad) in fp.pads.iter().enumerate() {
+                check(ItemRef::Pad { footprint: f as u32, pad: p as u32 }, pad.uuid);
+            }
+        }
+        unconnected
     }
-    items.push(ItemId::BoardOutline);
-    items
+
+    #[test]
+    fn the_unconnected_marks_are_the_old_marks_of_the_items_that_read_them() {
+        let Some(root) = std::env::var_os("KELVIN_REF") else { return };
+        let (mut tested, mut marks) = (0, 0);
+        for name in ["kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213", "pic_programmer/pic_programmer", "jetson-agx-thor-baseboard/jetson-agx-thor-baseboard"] {
+            let path = std::path::PathBuf::from(&root).join("kicad/demos").join(format!("{name}.kicad_pcb"));
+            let Ok(text) = std::fs::read(&path) else { continue };
+            let mut board = kelvin_engine::pcb::parse_board(&String::from_utf8_lossy(&text)).unwrap();
+            let connectivity = build_connectivity(&mut board);
+            let reading: HashSet<Kiid> = board
+                .tracks
+                .iter()
+                .enumerate()
+                .filter(|(t, _)| flash_reads_connectivity(&board, ItemId::Track(*t)))
+                .map(|(_, track)| track.uuid())
+                .chain(board.footprints.iter().enumerate().flat_map(|(f, fp)| {
+                    let board = &board;
+                    fp.pads.iter().enumerate().filter(move |(p, _)| flash_reads_connectivity(board, ItemId::FpPad(f, *p))).map(|(_, pad)| pad.uuid)
+                }))
+                .collect();
+            let expected: HashSet<(Kiid, PcbLayerId)> = old_inputs(&board, &connectivity).into_iter().filter(|(uuid, _)| reading.contains(uuid)).collect();
+            assert_eq!(Inputs::from_connectivity(&board, &connectivity).unconnected, expected, "{name}");
+            tested += 1;
+            marks += expected.len();
+        }
+        assert!(tested > 0, "a corpus board is read");
+        println!("{tested} boards, {marks} marks");
+    }
 }

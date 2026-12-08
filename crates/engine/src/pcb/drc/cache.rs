@@ -182,6 +182,18 @@ impl RunCaches {
         self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).insert(key, Arc::new(entry));
     }
 
+    #[cfg(test)]
+    pub fn entries(&self) -> usize {
+        self.zone_trees.lock().unwrap_or_else(PoisonError::into_inner).len() + self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).len() + self.text_shapes.read().unwrap_or_else(PoisonError::into_inner).len() + self.zone_segments.lock().unwrap_or_else(PoisonError::into_inner).len()
+    }
+
+    pub fn clear(&self) {
+        self.zone_trees.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.text_shapes.write().unwrap_or_else(PoisonError::into_inner).clear();
+        self.zone_segments.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
     pub fn evict(&self, board: &Board, keep_text_shapes: bool, keep_narrow_spots: bool) {
         let generation = self.generation.fetch_add(1, Ordering::Relaxed);
         let used = |stamp: &AtomicU64| stamp.load(Ordering::Relaxed) == generation;

@@ -24,6 +24,41 @@ Baseline numbers are indicative (one run each on a loaded PC, i9-13900K, RTX 407
 
 A target you cannot reach is not a reason to stop early or to propose less: reach what the structure allows, then give the measured floor and what sets it.
 
+## Targets since 2026-12-06 14:55: a thousand times
+
+The user's order: "set delusional targets 1000x better so atleast you can reach even 50x or 100x better." The table above is the old bar; it is now the least that counts as progress. The new targets are a thousand times the start of the campaign. A lane that reached the old target has not finished. A lane that ends under fifty times its start gives the proof of the floor: the bound that sets it (bytes of information that must be touched, a hardware limit, an output that must stay byte-identical), measured, and the structure that would move it. The hard invariants below do not move.
+
+| Measure (jetson unless named) | Start | Target |
+| --- | ---: | ---: |
+| Check after one edit (`ax::Scene`) | 209 ms | 0.2 ms |
+| Full DRC phase | 1.0 s | 1 ms |
+| Zone fill, whole | 3.5 s | 3.5 ms |
+| Zone fill after one edit | 3.5 s (a whole refill) | 1 ms |
+| App: open to first frame, a board opened before | 1.0 s | 1 ms to a picture, 10 ms to the full first frame |
+| App: open to first frame, a new board | 1.0 s | 100 ms |
+| CLI board load | 0.29 s | 0.3 ms |
+| Edit command and its frame: CPU | 150 to 310 ms of rebuild | 0.3 ms |
+| Edit command and its frame: bytes allocated | 1.1 GB | 1 MB |
+| Layer toggle | 495 ms, 2.8 GB allocated | 0.5 ms, no allocation that grows with the board |
+| Interactive frame (pan, zoom, hover, select, drag): CPU | not measured, budget 8.3 ms | 0.1 ms |
+| Router: cold start | 568 ms, 300 MB allocated | 0.5 ms, 0.3 MB |
+| Autorouter: time per connection | 1,129 ms | 1 ms |
+| Autorouter: quality on `route-bench` | no number | every connection of the set routed, fewer vias and less length than the designer's routing, 0 DRC violations |
+| Memory at rest, board open | 1,864 MB | 100 MB (a thousandth is less than the design's own data: state the bytes the design needs, and get to a small multiple of that) |
+| Open: peak memory | 2,040 MB | 150 MB |
+| Each export and each schematic row of the scoreboard | ODB++ 11.6 s, IPC-2581 10.1 s, sheet PDF 2.5 s, ERC 2.2 s | a thousandth of its start; under a hundredth is not done |
+| Agent benchmark: calls for 12 tasks | 240 | 24 |
+| Agent benchmark: tokens of requests and replies | 93,528 | 5,000 |
+| Engine edit to a focused test result | 283 to 461 s | 0.5 s |
+| Cold check of the workspace | 1,639 CPU s | 16 CPU s |
+| UI thread: longest block by any action | not measured | 0.1 ms |
+
+How to think about a target like this: tuning does not reach it. Ask what the least work is that the result needs (which bytes change, which items can be affected), keep state between runs so that work is paid once, make the cost follow the change and never the board, share one structure in place of copies, move work to where it is free (the GPU, another thread, the time before the user asks), and delete a stage whose output nobody reads. Where an output must equal KiCad's, find the proof that a cheaper computation gives the same bytes, and write the property test that would catch it if the proof is wrong.
+
+## When to stop (the user's word of 2026-12-07 22:40)
+
+The thousand-times targets were a stretch, not a finish line: "1000x was just for fun, obv its not all reachable ... if they are like really really fast, and the only difference they can make is like by doing a HUGE change and that saves maybe like 5% more perhaps that can be put for later since like yk we want to focus on getting it out." A measure is done when the next gain needs a large structural change (a rewrite of a shared structure, a crate split, a change in many other lanes' files) for a small user-visible gain (about 5 % of what the user feels, or a time already under what a person can notice: under 16 ms for an interaction, under 100 ms for an open or a command). Write it under "Later" in your progress file with the measured gain and the size of the change, and move to the next item that a user feels. Correctness work (exact KiCad output, a review blocker) is never "Later".
+
 ## Hard invariants
 
 - Kelvin is an exact port of KiCad 10.0.8. Every file Kelvin writes and every number and order in an output stays byte-identical. A faster algorithm is welcome only when its result is the same, including rounding, tie order and iteration order. The gates: `cargo xtask roundtrip`, `cargo xtask oracle <kind>`, `cargo xtask drc-compare`, the fill equality tests, the fab comparisons. Run the gate that covers what you touched before your first edit (record its numbers) and after every step.
@@ -46,9 +81,17 @@ A target you cannot reach is not a reason to stop early or to propose less: reac
 ## Builds and measurements
 
 - `~/kelvin-build/pc-sh <lane> 'cargo ...'` only; one cargo command at a time; exit 75 is the disk floor (do not build; go on with work that needs none; say so), exit 3221226505 is out of memory (wait two minutes, retry once). The script copies its commands to the PC as a file; never pipe text into `ssh win-pc`.
+- One `pc-sh` call per lane at a time (since 2026-12-07): each call replaces the lane's checkout on the PC, so a call while another runs would swap the tree under a build. The script holds a lock per lane on the PC and exits 76 in that case: wait for the first call. For a read-only command beside a running build (a log tail, `ls`, `df`) use `~/kelvin-build/pc-sh <lane> --peek '<cmd>'`: it runs in the present checkout without sync, lock or prune. On the Mac every cargo call goes through `~/kelvin-build/lane-cargo <lane> <cargo args>`, never `cargo` directly.
 - Disk is the limit on how many lanes can run. An engine lane builds only the engine and `xtask`: `cargo test -p kelvin-engine --lib -- <filter>`, `cargo build --profile perf -p xtask`, never the app and never `--workspace` (the orchestrator's merge check builds the rest). An app lane builds the app only when it must. Delete what you no longer need under `$CARGO_TARGET_DIR` and `$TMP`.
 - Timing: the debug profile is for tests; measure speed with `--profile perf`. Prebuilt perf programs of `v02` before your changes are at `C:/kelvin-build/perf-bin` (`READY.txt` lists them, the environment and the boards under `C:/kelvin-build/perf-boards`): that is your "before". Ten or more agents load the PC: take the best of five for a time, and prefer counts.
 - The KiCad side of any comparison: `C:/kelvin-build/kcli` only, on a copy, with a timeout.
+- Two build pools on the PC since 2026-12-08 05:47: lanes that build on drive C take one of 2 slots of their own pool (C:/kelvin-build/pc-sh-run/cpool), lanes on drive D one of 2 slots of the D pool, so a queue of D builds no longer holds C builds back (before: 3 shared slots, all 3 held by D builds while C sat 98 % idle; four from 2026-12-08 02:04 to 2026-12-08 02:25 saturated drive D at 0 % idle; three from 2026-12-07 21:35, two from 08:50; four from 07:00 to 08:50), taken in order of arrival: a waiting call prints its place in the queue and who holds the slots, and prints again when its place changes. History of the limit: every lane builds on the hard disk while drive C is under its floor. At 06:55 the PC ran 18 cargo and 38 rustc processes at once and one lane waited two hours on cargo's package-cache lock; at 08:43 the disk was 0 % idle with a queue of 14 and rustc processes got 3 CPU-seconds in 19 minutes. Inside `pc-sh` the name `cargo` is a wrapper (`C:/kelvin-build/pc-sh-run/bin/cargo`, source `~/kelvin-build/pc-cargo-wrapper.sh`). `build`, `check`, `clippy`, `rustc` hold a slot for the whole call. `test`, `te`, `ti`, `to`, `bench`, `run` and `xtask` hold a slot only while they compile (the wrapper builds first with `--no-run` or `build`, frees the slot, then runs your command), so a long test or gate run blocks nobody. A call without a free slot waits and prints who holds them; the wait counts against your timeout, so give build calls 3 hours. Build less: one cargo call for the builds of a step, a single test binary instead of a suite, no perf-profile build unless the step measures. A critic reads and runs single tests; it starts no cold build on the PC without the orchestrator's word. Do not call `cargo.exe` by its path to go around the queue.
+- The reference corpus is read-only for Kelvin's own programs too (since 2026-12-07): `kelvin` writes a `.kicad_prl` next to each project that it opens, as `kicad-cli` does, and a script that ran `kelvin sch erc` on `~/kelvin-ref` in place left 193 of them there. Copy the projects to the lane's scratch folder and run on the copy; a timing run that must read a reference path in place sets nothing and writes its output elsewhere. On the Mac the folders `demos` and `qa/data` of `~/kelvin-ref/kicad` have no write permission, so such a write fails. On the PC nothing stops it: after a script that names `D:/kelvin/ref`, run `git -C D:/kelvin/ref/kicad status --short demos qa/data` and remove what the script left.
+
+- Two items in flight (Move 2, the user's word of 2026-12-07: "yeah do move 2"). A lane never sits idle behind the PC queue. While a `pc-sh` call waits or runs (start it in the background and keep its log), the lane works on its next item on the Mac: read and write code, profile, and run `~/kelvin-build/lane-cargo <lane> check -p <crate>` or one focused test (`test -p <crate> --lib -- <filter>`), never the workspace and never the app unless the item is app work. `lane-cargo` holds the Mac's 12 GB floor and exits when it is reached: then do work that needs no build. Keep the two items on separate commits; one in the PC queue, one on the Mac. When the PC result comes back, record it and queue the next PC item at once.
+- No lane runs `cargo check --workspace --all-targets`, in a gate batch or alone: the orchestrator's merge check runs it once on each merge for every lane. A lane builds the packages its change touches.
+
+- Frame-touch census (since 2026-12-07, merge of pf-ux): app-side code that reads or writes a file, takes a lock, waits, starts a process or walks the whole design on the frame path fails the app suite (`theme/frame_touch_budget.txt`). Move such work off the frame; a budget line needs the orchestrator's word.
 
 ## Report
 

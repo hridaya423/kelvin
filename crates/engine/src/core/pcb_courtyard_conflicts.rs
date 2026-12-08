@@ -1,8 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_interactive_courtyard_clearance.cpp (Init, Run and UpdateConflicts as one query: the conflicts of footprints that move by an offset).
 
 use crate::core::ReadScope;
-use std::sync::Mutex;
-use std::time::SystemTime;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{json, Value};
 
@@ -51,6 +52,7 @@ pub(super) const COURTYARD_CONFLICTS: QueryDef = QueryDef {
 
 pub(super) struct Cached {
     pub(super) revision: u64,
+    used: Instant,
     rules_stamp: Option<SystemTime>,
     board: Board,
     design: BoardDesignSettings,
@@ -64,6 +66,12 @@ pub(super) struct Cached {
     pub(super) last: Option<(Vec<Kiid>, V2, bool, Vec<Conflict>)>,
 }
 
+impl Cached {
+    fn serves(&self, revision: u64, rules_stamp: Option<SystemTime>) -> bool {
+        self.revision == revision && self.rules_stamp == rules_stamp && self.state.is_some()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Conflict {
     pub item: Kiid,
@@ -71,8 +79,96 @@ pub struct Conflict {
     pub outlines: Vec<Vec<V2>>,
 }
 
+const IDLE: Duration = if cfg!(test) { Duration::from_millis(400) } else { Duration::from_secs(10) };
+const TICK: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(1) };
+
+pub(super) struct Request {
+    pub(super) revision: u64,
+    pub(super) board: Arc<Board>,
+    pub(super) file: Option<ProjectFile>,
+    pub(super) rules_path: std::path::PathBuf,
+}
+
+type Built = Box<dyn FnOnce() + Send>;
+
 #[derive(Default)]
-pub(super) struct CourtyardCache(pub(super) Mutex<Option<Cached>>);
+pub(super) struct Warming {
+    request: Mutex<Option<Request>>,
+    wake: Condvar,
+    running: AtomicBool,
+    waiting: Mutex<Vec<Built>>,
+}
+
+#[derive(Default)]
+pub(super) struct CourtyardCache(pub(super) Mutex<Option<Cached>>, Warming);
+
+impl CourtyardCache {
+    pub(super) fn current(&self, revision: u64) -> bool {
+        let Ok(mut slot) = self.0.try_lock() else { return true };
+        match slot.as_mut() {
+            Some(cached) if cached.revision == revision && cached.state.is_some() => {
+                cached.used = Instant::now();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn recently_used(&self) -> bool {
+        self.0.try_lock().is_ok_and(|slot| slot.as_ref().is_some_and(|cached| cached.used.elapsed() < IDLE))
+    }
+}
+
+pub(super) fn warm_and_tell(cache: &Arc<CourtyardCache>, request: Request, built: Built) {
+    cache.1.waiting.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(built);
+    warm(cache, request);
+}
+
+pub(super) fn warm(cache: &Arc<CourtyardCache>, request: Request) {
+    let mut pending = cache.1.request.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *pending = Some(request);
+    cache.1.wake.notify_one();
+    if cache.1.running.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let worker = cache.clone();
+    let started = std::thread::Builder::new().name("kelvin-courtyards".into()).spawn(move || keep_warm(&worker));
+    if started.is_err() {
+        cache.1.running.store(false, Ordering::Release);
+    }
+}
+
+fn keep_warm(cache: &CourtyardCache) {
+    loop {
+        let request = {
+            let mut pending = cache.1.request.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if pending.is_none() {
+                pending = cache.1.wake.wait_timeout(pending, TICK).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
+            }
+            match pending.take() {
+                Some(request) => request,
+                None => {
+                    let Ok(mut slot) = cache.0.try_lock() else { continue };
+                    if slot.as_ref().is_none_or(|cached| cached.used.elapsed() >= IDLE) {
+                        *slot = None;
+                        cache.1.running.store(false, Ordering::Release);
+                        return;
+                    }
+                    continue;
+                }
+            }
+        };
+        let mut slot = cache.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let stamp = rules_stamp(&request.rules_path);
+        match slot.as_mut() {
+            Some(cached) if cached.serves(request.revision, stamp) => cached.used = Instant::now(),
+            _ => *slot = Some(fresh(request.revision, &request.board, request.file.as_ref(), &request.rules_path)),
+        }
+        drop(slot);
+        let waiting = std::mem::take(&mut *cache.1.waiting.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+        waiting.into_iter().for_each(|built| built());
+    }
+}
 
 impl std::fmt::Debug for CourtyardCache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -82,14 +178,6 @@ impl std::fmt::Debug for CourtyardCache {
 
 fn rules_stamp(path: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|meta| meta.modified()).ok()
-}
-
-pub(super) fn prepare(cache: &CourtyardCache, revision: u64, source: &Board, file: Option<&ProjectFile>, rules_path: &std::path::Path) {
-    let mut guard = cache.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if guard.as_ref().is_some_and(|cached| cached.revision >= revision) {
-        return;
-    }
-    *guard = Some(fresh(revision, source, file, rules_path));
 }
 
 fn fresh(revision: u64, source: &Board, file: Option<&ProjectFile>, rules_path: &std::path::Path) -> Cached {
@@ -112,6 +200,7 @@ fn fresh(revision: u64, source: &Board, file: Option<&ProjectFile>, rules_path: 
     }
     Cached {
         revision,
+        used: Instant::now(),
         rules_stamp: rules_stamp(rules_path),
         board,
         design,
@@ -137,26 +226,41 @@ fn translatable(footprint: &crate::pcb::footprint::Footprint) -> bool {
     !footprint.drawings.iter().any(|drawing| matches!(drawing, crate::pcb::item::Drawing::Dimension(_)))
 }
 
+fn indices(source: &Board, items: &[Kiid]) -> Result<Vec<usize>, Kiid> {
+    items.iter().map(|&id| source.footprints.iter().position(|footprint| footprint.uuid == id).ok_or(id)).collect()
+}
+
 pub(super) fn moving_conflicts(engine: &Engine, items: &[Kiid], offset: V2, highlight_moved: bool) -> Result<Vec<Conflict>, Kiid> {
     let source = engine.design().pcb();
-    let mut moving = Vec::new();
-    for &id in items {
-        let Some(index) = source.footprints.iter().position(|footprint| footprint.uuid == id) else {
-            return Err(id);
-        };
-        moving.push(index);
-    }
+    let moving = indices(source, items)?;
     let rules_path = engine.design().file(DocId::Board).with_extension("kicad_dru");
     let mut guard = engine.courtyard_cache.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let stamp = rules_stamp(&rules_path);
-    if !guard.as_ref().is_some_and(|cached| cached.revision == engine.revision() && cached.rules_stamp == stamp && cached.state.is_some()) {
+    if !guard.as_ref().is_some_and(|cached| cached.serves(engine.revision(), stamp)) {
         *guard = Some(fresh(engine.revision(), source, engine.project.as_ref().map(|project| &project.file), &rules_path));
     }
     let cached = guard.as_mut().expect("the cache was just filled");
+    Ok(answer(cached, source, moving, items, offset, highlight_moved))
+}
+
+pub(super) fn moving_conflicts_if_built(engine: &Engine, items: &[Kiid], offset: V2, highlight_moved: bool) -> Option<Result<Vec<Conflict>, Kiid>> {
+    let source = engine.design().pcb();
+    let moving = match indices(source, items) {
+        Ok(moving) => moving,
+        Err(id) => return Some(Err(id)),
+    };
+    let stamp = rules_stamp(&engine.design().file(DocId::Board).with_extension("kicad_dru"));
+    let mut guard = engine.courtyard_cache.0.try_lock().ok()?;
+    let cached = guard.as_mut().filter(|cached| cached.serves(engine.revision(), stamp))?;
+    Some(Ok(answer(cached, source, moving, items, offset, highlight_moved)))
+}
+
+fn answer(cached: &mut Cached, source: &Board, moving: Vec<usize>, items: &[Kiid], offset: V2, highlight_moved: bool) -> Vec<Conflict> {
+    cached.used = Instant::now();
     if let Some((ids, at, highlight, conflicts)) = &cached.last
         && (ids.as_slice(), *at, *highlight) == (items, offset, highlight_moved)
     {
-        return Ok(conflicts.clone());
+        return conflicts.clone();
     }
     let touched: Vec<usize> = cached.displaced.iter().chain(&moving).copied().collect();
     let distinct = moving.iter().enumerate().all(|(at, index)| !moving[..at].contains(index));
@@ -205,7 +309,7 @@ pub(super) fn moving_conflicts(engine: &Engine, items: &[Kiid], offset: V2, high
     cached.shifted = if distinct { moving.iter().map(|&index| (index, offset)).collect() } else { Vec::new() };
     cached.displaced = moving;
     cached.last = Some((items.to_vec(), offset, highlight_moved, conflicts.clone()));
-    Ok(conflicts)
+    conflicts
 }
 
 fn points(chain: &[V2]) -> Vec<[i32; 2]> {

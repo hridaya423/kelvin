@@ -14,6 +14,11 @@ pub(crate) const CORNERS_SHIFT: u32 = 8;
 pub(crate) const AXIS_ALIGNED: u32 = 1 << 12;
 pub(crate) const ARC_WIDE: u32 = 1 << 13;
 const PARALLEL_POLYGON_POINTS: usize = 20_000;
+pub static PRIMS_ALL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static PRIMS_HIDDEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static EARCUT_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static EARCUT_POINTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static EARCUT_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
@@ -39,6 +44,24 @@ pub(crate) struct GpuTri {
     pub v: [[i32; 2]; 3],
     pub edges: u32,
     pub shape: u32,
+}
+
+pub(crate) fn encodes_to_one_primitive(shape: &Shape) -> bool {
+    match shape {
+        Shape::Segment { .. }
+        | Shape::Arc { .. }
+        | Shape::Cross { .. }
+        | Shape::Hairline { .. }
+        | Shape::HairlineArc { .. }
+        | Shape::Circle { .. }
+        | Shape::Ring { .. }
+        | Shape::Rect { .. }
+        | Shape::RoundRect { .. }
+        | Shape::Oval { .. }
+        | Shape::ChamferRect { .. }
+        | Shape::Image { .. } => true,
+        Shape::Polygon { .. } | Shape::Polyline { .. } => false,
+    }
 }
 
 pub(crate) fn encode(shape: &Shape, id: u32, prims: &mut Vec<GpuPrim>, tris: &mut Vec<GpuTri>) {
@@ -158,7 +181,13 @@ fn polygon(outline: &[V2], holes: &[Vec<V2>], id: u32, prims: &mut Vec<GpuPrim>,
     };
     let cut = || {
         let mut indices: Vec<u32> = Vec::new();
+        let started = kelvin_engine::trace::enabled().then(std::time::Instant::now);
         earcut::Earcut::new().earcut(points, &starts, &mut indices);
+        if let Some(started) = started {
+            EARCUT_NS.fetch_add(started.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+            EARCUT_POINTS.fetch_add(flat.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            EARCUT_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         indices
     };
     let (indices, slit_after) = if flat.len() >= PARALLEL_POLYGON_POINTS { rayon::join(cut, slits) } else { (cut(), slits()) };
@@ -229,6 +258,34 @@ mod tests {
         let (mut prims, mut tris) = (Vec::new(), Vec::new());
         encode(&Shape::Polygon { outline, holes: vec![] }, 0, &mut prims, &mut tris);
         (prims, tris)
+    }
+
+    #[test]
+    fn a_shape_that_encodes_to_one_primitive_is_one_primitive_and_no_triangle() {
+        let (a, b, c) = (V2::new(0, 0), V2::new(40, 0), V2::new(40, 30));
+        let size = V2::new(20, 10);
+        let image = std::sync::Arc::new(crate::scene::Image { width: 1, height: 1, rgba: vec![0; 4] });
+        let shapes = vec![
+            Shape::Segment { a, b, width: 3 },
+            Shape::Arc { center: a, radius: 5, start: b, end: c, width: 2 },
+            Shape::Cross { center: a },
+            Shape::Hairline { a, b },
+            Shape::HairlineArc { center: a, radius: 5, start: b, end: c },
+            Shape::Circle { center: a, radius: 4 },
+            Shape::Ring { center: a, radius: 8, width: 2 },
+            Shape::Rect { center: a, size, rotation: 0.3 },
+            Shape::RoundRect { center: a, size, radius: 2, rotation: 0.0 },
+            Shape::Oval { center: a, size, rotation: 0.0 },
+            Shape::ChamferRect { center: a, size, chamfer: 2, corners: Corners::ALL, radius: 1, rotation: 0.0 },
+            Shape::Image { min: a, max: c, image },
+            Shape::Polygon { outline: vec![a, b, c], holes: vec![] },
+            Shape::Polyline { points: vec![a, b, c], width: 2 },
+        ];
+        for shape in shapes {
+            let (mut prims, mut tris) = (Vec::new(), Vec::new());
+            encode(&shape, 0, &mut prims, &mut tris);
+            assert_eq!(encodes_to_one_primitive(&shape), prims.len() == 1 && tris.is_empty(), "{shape:?}");
+        }
     }
 
     #[test]

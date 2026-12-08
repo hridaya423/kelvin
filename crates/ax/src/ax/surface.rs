@@ -21,7 +21,7 @@ pub const TOOLS: [ToolDef; 10] = [
     },
     ToolDef {
         name: "check",
-        description: "DRC on the board, a `box`, `near` a target, or `parts`; ERC with `erc`; a design review with `review`. Violations by rule with place, items, fix hint; `box`/`near` add items crossing up to 1 mm out. Scoped checks skip 18 board-wide rules and pass KiCad's 199-per-rule cap (`capped`).",
+        description: "DRC on the board, a `box`, `near` a target, or `parts`; ERC with `erc`; a design review with `review`. Violations by rule with place, items, fix hint. Scoped checks skip 18 board-wide rules and KiCad's 199-per-rule cap.",
         schema: check_schema,
     },
     ToolDef {
@@ -93,12 +93,12 @@ fn check_schema() -> Value {
         json!({
             "erc": { "type": "boolean" },
             "review": { "type": "boolean" },
-            "checks": { "type": "array", "items": { "type": "string" }, "description": "Review: power, decoupling, crystal, pairs, thermal; `pin` adds pin findings." },
+            "checks": { "type": "array", "items": { "type": "string" }, "description": "Review: power, decoupling, crystal, pairs, thermal." },
             "pin": { "type": "boolean" },
             "box": mm_box(),
             "near": place(),
             "radius": { "type": "number", "description": "mm around `near`. Default 5." },
-            "parts": { "type": "array", "items": { "type": "string" }, "description": "Parts, pads or `id:<uuid>` items; keeps the violations they take part in." },
+            "parts": { "type": "array", "items": { "type": "string" }, "description": "Parts, pads or ids; keeps their violations." },
             "per_rule": { "type": "integer", "description": "Default 3." },
         }),
         &[],

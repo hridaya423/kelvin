@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/odbpp/odb_attribute.cpp and odb_attribute.h.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
+use std::fmt::Write;
 
 use super::util::{gen_legal_entity_name, CheckOnce};
 
@@ -36,17 +37,32 @@ pub enum CompMountType {
     Tht = 2,
 }
 
-pub type RecordAttributes = BTreeMap<usize, String>;
+const NO_VALUE: u32 = u32::MAX;
+
+#[derive(Debug, Clone, Default)]
+pub struct RecordAttributes(Vec<(u32, u32)>);
+
+impl RecordAttributes {
+    pub fn new() -> RecordAttributes {
+        RecordAttributes(Vec::new())
+    }
+
+    fn insert_if_absent(&mut self, id: usize, value: u32) {
+        let id = id as u32;
+        if let Err(at) = self.0.binary_search_by_key(&id, |&(key, _)| key) {
+            self.0.insert(at, (id, value));
+        }
+    }
+}
 
 pub fn write_record_attributes(out: &mut String, attributes: &RecordAttributes) {
     let mut once = CheckOnce::new();
     out.push(' ');
-    for (id, value) in attributes {
+    for &(id, value) in &attributes.0 {
         out.push(if once.first() { ';' } else { ',' });
-        out.push_str(&id.to_string());
-        if !value.is_empty() {
-            out.push('=');
-            out.push_str(value);
+        let _ = write!(out, "{id}");
+        if value != NO_VALUE {
+            let _ = write!(out, "={value}");
         }
     }
 }
@@ -73,26 +89,34 @@ impl TextIndex {
 pub struct AttrManager {
     names: TextIndex,
     texts: TextIndex,
+    name_ids: Vec<(&'static str, usize)>,
 }
 
 impl AttrManager {
     pub fn add_system_attribute(&mut self, record: &mut RecordAttributes, attr: Attr) {
         let (name, value) = match attr {
-            Attr::Smd => ("SMD", String::new()),
-            Attr::TearDrop => ("TEAR_DROP", String::new()),
-            Attr::NoPop => ("NO_POP", String::new()),
+            Attr::Smd => ("SMD", NO_VALUE),
+            Attr::TearDrop => ("TEAR_DROP", NO_VALUE),
+            Attr::NoPop => ("NO_POP", NO_VALUE),
             Attr::String(text) => ("STRING", self.text_number(&text)),
             Attr::Geometry(text) => ("GEOMETRY", self.text_number(&text)),
-            Attr::Drill(value) => ("DRILL", (value as i32).to_string()),
-            Attr::PadUsage(value) => ("PAD_USAGE", (value as i32).to_string()),
-            Attr::CompMountType(value) => ("COMP_MOUNT_TYPE", (value as i32).to_string()),
+            Attr::Drill(value) => ("DRILL", value as u32),
+            Attr::PadUsage(value) => ("PAD_USAGE", value as u32),
+            Attr::CompMountType(value) => ("COMP_MOUNT_TYPE", value as u32),
         };
-        let id = self.names.index(format!(".{name}").to_lowercase());
-        record.entry(id).or_insert(value);
+        let id = match self.name_ids.iter().find(|(known, _)| *known == name) {
+            Some(&(_, id)) => id,
+            None => {
+                let id = self.names.index(format!(".{name}").to_lowercase());
+                self.name_ids.push((name, id));
+                id
+            }
+        };
+        record.insert_if_absent(id, value);
     }
 
-    fn text_number(&mut self, text: &str) -> String {
-        self.texts.index(gen_legal_entity_name(text).to_uppercase()).to_string()
+    fn text_number(&mut self, text: &str) -> u32 {
+        self.texts.index(gen_legal_entity_name(text).to_uppercase()) as u32
     }
 
     pub fn write_attributes(&self, out: &mut String) {

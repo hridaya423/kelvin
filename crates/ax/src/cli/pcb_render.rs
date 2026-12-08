@@ -8,9 +8,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kelvin_engine::jobs::{Job, PcbRender, RenderBackground, RenderFormat, RenderQuality, RenderSide};
-use kelvin_engine::pcb::export::jobs::{ensure_path_exists, full_output_path, get_board, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
-use kelvin_engine::pcb::export::vrml::loaded_board;
+use kelvin_engine::pcb::export::jobs::{ensure_path_exists, full_output_path, get_board, get_board_in, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
+use kelvin_engine::pcb::export::vrml::loaded_board_owned;
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::connectivity::ConnectivityData;
 use kelvin_engine::pcb::export::{BoardFile, Reporter, Severity};
 use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::model3d::cache::ModelCache;
@@ -127,7 +128,7 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
         reporter.report("Invalid image dimensions", Severity::Error);
         return ERR_ARGS;
     };
-    let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some((mut board, board_file)) = get_board_in(job.base.board_cache.as_ref(), &job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     if !job.variant.is_empty() {
         board.current_variant = job.variant.clone();
     }
@@ -144,7 +145,7 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
-    let picture = trace_picture(job, &board, &board_file, reporter);
+    let picture = trace_picture_owned(job, board, &board_file, reporter);
     let Some(rgba) = picture.map(|picture| picture.top_down_rgba()) else {
         reporter.report("Error creating 3D render image\n", Severity::Error);
         return ERR_UNKNOWN;
@@ -162,9 +163,7 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
     }
 }
 
-fn prepare_adapter(job: &PcbRender, board: &Board, project: Option<&Project>, reporter: &mut Reporter, opengl_copper_thickness: bool) -> Option<BoardAdapter> {
-    let (board, connectivity) = loaded_board(board, project.map(|project| &project.file));
-    let (board, connectivity) = (Arc::new(board), Arc::new(connectivity));
+fn prepare_adapter(job: &PcbRender, board: Arc<Board>, connectivity: Arc<ConnectivityData>, reporter: &mut Reporter, opengl_copper_thickness: bool) -> Option<BoardAdapter> {
     let (user, theme) = user_settings();
     let mut cfg = render_settings(job, user);
     cfg.render_opengl_copper_thickness = opengl_copper_thickness;
@@ -196,13 +195,15 @@ fn prepare_adapter(job: &PcbRender, board: &Board, project: Option<&Project>, re
     Some(adapter)
 }
 
-fn prepared_with_models(job: &PcbRender, board: &Board, board_file: &BoardFile, reporter: &mut Reporter, opengl_copper_thickness: bool) -> Option<(BoardAdapter, ModelCache)> {
+fn prepared_with_models(job: &PcbRender, board: Board, board_file: &BoardFile, reporter: &mut Reporter, opengl_copper_thickness: bool) -> Option<(BoardAdapter, ModelCache)> {
     let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
     let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
     let mut cache = ModelCache::new(project.as_ref(), board_dir).substituting_missing_wrl();
+    let (board, connectivity) = loaded_board_owned(board, project.as_ref().map(|project| &project.file));
+    let (board, connectivity) = (Arc::new(board), Arc::new(connectivity));
     let adapter = std::thread::scope(|scope| {
         scope.spawn(|| cache.preload_footprints(&board.footprints));
-        prepare_adapter(job, board, project.as_ref(), reporter, opengl_copper_thickness)
+        prepare_adapter(job, board.clone(), connectivity, reporter, opengl_copper_thickness)
     })?;
     Some((adapter, cache))
 }
@@ -231,6 +232,10 @@ pub(crate) fn place_camera(job: &PcbRender, adapter: &BoardAdapter, camera: &mut
 }
 
 pub fn trace_picture(job: &PcbRender, board: &Board, board_file: &BoardFile, reporter: &mut Reporter) -> Option<TracedPicture> {
+    trace_picture_owned(job, board.clone(), board_file, reporter)
+}
+
+pub fn trace_picture_owned(job: &PcbRender, board: Board, board_file: &BoardFile, reporter: &mut Reporter) -> Option<TracedPicture> {
     let (adapter, mut cache) = prepared_with_models(job, board, board_file, reporter, false)?;
     let reload_started = Instant::now();
     let mut camera = new_camera(job);
@@ -285,7 +290,7 @@ pub(crate) fn with_scene<R>(
     reporter: &mut Reporter,
     draw: impl FnOnce(&BoardAdapter, &OpenglScene, &mut TrackBall) -> R,
 ) -> Option<R> {
-    let (mut adapter, cache) = prepared_with_models(job, board, board_file, reporter, true)?;
+    let (mut adapter, cache) = prepared_with_models(job, board.clone(), board_file, reporter, true)?;
     let mut cache = fill(&mut adapter, cache, missing, reporter);
     let reload_started = Instant::now();
     let mut camera = new_camera(job);

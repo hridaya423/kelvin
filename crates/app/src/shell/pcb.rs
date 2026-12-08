@@ -25,7 +25,7 @@ use kelvin_engine::project::read_drawing_sheet;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_EXCLUSION, LAYER_DRC_SHAPES, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_PCB_BACKGROUND, LAYER_RATSNEST};
 use kelvin_render::pcb::paint::board_outline_loops;
-use kelvin_render::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, ItemClass, ItemId, Opacities, Paint, Palette, ViewOptions, Visibility, board_items, flash_reads_connectivity, footprint_items};
+use kelvin_render::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, ItemClass, ItemId, Opacities, Paint, Palette, ViewOptions, Visibility, board_item_iter, flash_reads_connectivity, footprint_items};
 use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape, Stager};
 use rune::Waker;
 
@@ -34,7 +34,6 @@ use super::layers_panel::colors::Theme;
 use super::model::{LayerRow, Severity};
 use super::ratsnest::{self, Edge, Local, NetColorMode, Rules};
 use super::sheets::{box_of, join};
-use super::tools::board::footprint_owners;
 use super::tools::engine_item;
 
 mod jobs;
@@ -95,14 +94,32 @@ impl Pcb {
             } else if let Some(z) = board.zones.iter().position(|zone| zone.uuid == *id) {
                 (old.zones[z].uuid == *id && old.zones[z].net == board.zones[z].net).then_some(())?;
             } else if let Some(t) = board.tracks.iter().position(|track| track.uuid() == *id) {
-                (old.tracks[t].uuid() == *id && net_of(old, ItemId::Track(t)) == net_of(board, ItemId::Track(t))).then_some(())?;
+                (old.tracks[t].uuid() == *id).then_some(())?;
             } else {
                 return None;
             }
         }
+        let renetted: Vec<(ItemId, Option<i32>, Option<i32>)> =
+            ids.iter().flat_map(|id| self.painted(id)).map(|&item| (item, net_of(old, item), net_of(board, item))).filter(|(_, was, now)| was != now).collect();
         self.repaint(scene, board, ids);
         let shown_board = self.board().clone();
         let tables = self.tables.get_mut();
+        if !renetted.is_empty() {
+            let nets = Arc::make_mut(&mut tables.nets);
+            for (item, was, now) in renetted {
+                if let Some(code) = was
+                    && let Some(listed) = nets.get_mut(&code)
+                {
+                    listed.retain(|&other| other != item);
+                    if listed.is_empty() {
+                        nets.remove(&code);
+                    }
+                }
+                if let Some(code) = now {
+                    nets.entry(code).or_default().push(item);
+                }
+            }
+        }
         for f in footprints {
             tables.footprint_boxes[f] = (footprint_bbox(board, &board.footprints[f], false), footprint_bbox(board, &board.footprints[f], true));
         }
@@ -168,22 +185,24 @@ impl Pcb {
 
     fn built(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64, carry: Option<Carry>, indexed: bool) -> (Pcb, Scene) {
         let board: &Board = snapshot;
+        kelvin_engine::trace::mark("Pcb::built: start");
         let outline = outline_box(board);
         let zoom = outline.map_or(1e-5, |(lo, hi)| fit_scale(lo, hi, viewport, margin));
         let outline = outline.map(|(lo, hi)| if view.flipped { (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y)) } else { (lo, hi) });
         let fresh = snapshot.clone();
         let (tables, shown) = match carry {
             None => (Tables::Coming(Coming::spawn(move || Carried::fresh(&fresh, Arc::new(PickGeometry::new(&fresh))))), None),
-            Some(Carry::Picks { picks, shown }) => (Tables::Ready(picks), Some(shown)),
+            Some(Carry::Picks { picks, shown }) => (Tables::Ready(picks), Some((shown, true))),
             Some(Carry::Shown { geometry, shown }) => {
                 let old = shown.board.clone();
-                (Tables::Coming(Coming::spawn(move || Carried::fresh(&fresh, Arc::new(PickGeometry::carried(geometry, &old, &fresh))))), Some(shown))
+                (Tables::Coming(Coming::spawn(move || Carried::fresh(&fresh, Arc::new(PickGeometry::carried(geometry, &old, &fresh))))), Some((shown, false)))
             }
         };
-        let (mut builder, inputs, kept) = match shown.and_then(|shown| shown.patched(board, view.clone(), zoom)) {
+        let (mut builder, inputs, kept) = match shown.and_then(|(shown, in_place)| shown.patched(board, view.clone(), zoom, in_place)) {
             Some((builder, inputs, layers)) => (builder, inputs, Some(layers)),
             None => (BoardScene::build(board, &Inputs::default(), view, zoom), Inputs::default(), None),
         };
+        kelvin_engine::trace::mark("Pcb::built: board scene built");
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
         let restyle = kept.is_some();
@@ -191,6 +210,7 @@ impl Pcb {
             let (ratsnest, marker_layers) = add_view_layers(&builder, &mut scene);
             (ratsnest, marker_layers, Vec::new())
         });
+        kelvin_engine::trace::mark("Pcb::built: view layers added");
         if indexed {
             scene.build_hit_index();
         }
@@ -227,6 +247,7 @@ impl Pcb {
         if restyle {
             pcb.style_view_layers(&mut scene);
         }
+        kelvin_engine::trace::mark("Pcb::built: done");
         (pcb, scene)
     }
 
@@ -330,13 +351,21 @@ impl Pcb {
     pub fn connect(&mut self, scene: &mut Scene, board: &Board, connected: Connected) {
         let before = std::mem::replace(&mut self.inputs, connected.inputs);
         let stripped: HashSet<Kiid> = self.inputs.unconnected.symmetric_difference(&before.unconnected).map(|&(uuid, _)| uuid).collect();
-        let items: Vec<ItemId> = board_items(board)
-            .into_iter()
-            .filter(|&item| flashed(board, item).is_some_and(|uuid| stripped.contains(&uuid)) && flash_reads_connectivity(board, item))
-            .collect();
+        let items: Vec<ItemId> = if stripped.is_empty() {
+            Vec::new()
+        } else {
+            board_item_iter(board).filter(|&item| flashed(board, item).is_some_and(|uuid| stripped.contains(&uuid)) && flash_reads_connectivity(board, item)).collect()
+        };
         self.with(scene, |b, inputs| b.update_items(board, inputs, &items));
-        self.edges = connected
-            .edges
+        self.set_edges(scene, board, &connected.edges);
+    }
+
+    pub fn follow_ratsnest(&mut self, scene: &mut Scene, connected: &Connected) {
+        self.set_edges(scene, &connected.board, &connected.edges);
+    }
+
+    fn set_edges(&mut self, scene: &mut Scene, board: &Board, edges: &[UnconnectedEdge]) {
+        self.edges = edges
             .iter()
             .map(|edge| Edge::new(edge, board.item_uuid(edge.source), board.item_uuid(edge.target), board.item_layer_set(edge.source), board.item_layer_set(edge.target)))
             .collect();
@@ -553,6 +582,11 @@ impl Pcb {
     }
 
     #[cfg(test)]
+    #[cfg(test)]
+    pub fn catch_ups(&self) -> u32 {
+        self.builder.catch_ups()
+    }
+
     pub fn builder_zoom(&self) -> f64 {
         self.builder.pixels_per_nm()
     }
@@ -698,10 +732,6 @@ impl Pcb {
         Arc::ptr_eq(&self.tables.get().geometry, geometry)
     }
 
-    pub fn footprint_owners(&self, build: impl FnOnce() -> HashMap<Kiid, usize>) -> &HashMap<Kiid, usize> {
-        self.tables.get().owners.get_or_init(build)
-    }
-
     pub fn step_layer_alpha(&mut self, scene: &mut Scene, layer: i32, up: bool) -> bool {
         let mut stepped = false;
         self.with(scene, |b, _| stepped = b.step_layer_alpha(layer, up));
@@ -775,6 +805,13 @@ impl Pcb {
         let digest = self.builder.drawn_digest();
         std::mem::swap(&mut board, &mut self.builder.scene);
         (digest, self.ratsnest_shapes.len(), self.marker_shapes.len())
+    }
+
+    #[cfg(test)]
+    pub fn ratsnest_boxes(&self, scene: &Scene) -> Vec<(V2, V2)> {
+        let mut boxes: Vec<(V2, V2)> = self.ratsnest_shapes.iter().filter_map(|&(h, _)| scene.bounds(h)).collect();
+        boxes.sort();
+        boxes
     }
 
     pub fn painted(&self, id: &Kiid) -> &[ItemId] {
@@ -904,7 +941,7 @@ fn owner(board: &Board, item: ItemId) -> Option<Kiid> {
 
 fn nets(board: &Board) -> HashMap<i32, Vec<ItemId>> {
     let mut nets: HashMap<i32, Vec<ItemId>> = HashMap::new();
-    for item in board_items(board) {
+    for item in board_item_iter(board) {
         if let Some(code) = net_of(board, item) {
             nets.entry(code).or_default().push(item);
         }

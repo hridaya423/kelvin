@@ -58,6 +58,7 @@ impl GpuParts {
     }
 
     pub fn uploaded(&self, mut renderer: Renderer, scene: &mut Scene) -> Prepared {
+        renderer.stager(&self.device, &self.queue).stage_whole(scene);
         renderer.sync(&self.device, &self.queue, scene);
         Prepared { key: self.key, renderer }
     }
@@ -75,6 +76,7 @@ pub struct Canvas {
     pub stager: Option<Stager>,
     pub center: [f64; 2],
     pub points_per_nm: f64,
+    pub pixels_per_point: f64,
     pub timing: Timing,
     pub calm: bool,
     viewport: [f64; 2],
@@ -108,6 +110,7 @@ impl Canvas {
             stager: None,
             center,
             points_per_nm,
+            pixels_per_point: 1.0,
             timing: Timing::default(),
             calm: false,
             viewport: [0.0; 2],

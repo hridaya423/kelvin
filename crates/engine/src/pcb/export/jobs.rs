@@ -5,6 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::geom::V2;
+use crate::pcb::board_cache::{BoardCache, parse_cached};
+use crate::threads::DropLater;
 use crate::jobs::{
     DrillFormat, DrillMapFormat, DrillOrigin, DrillUnits, Export3dFormat, ExportPcbDrill, ExportPcbGencad, ExportPcbIpc2581, ExportPcbIpcd356, ExportPcbOdb, ExportPcbPos,
     ExportPcbStats, Job, OdbCompression, StatsFormat, StatsUnits, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
@@ -63,12 +65,18 @@ pub(crate) fn fill_all_zones(board: &mut Board, path: &Path, reporter: &mut Repo
 }
 
 pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
+    get_board_in(None, path, reporter)
+}
+
+pub fn get_board_in(cache: Option<&BoardCache>, path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
     let file = Path::new(path);
     crate::jobs::project_files::load_project(path);
-    let loaded = fs::read(file)
-        .map_err(|_| format!("Unable to open {path} for reading."))
-        .and_then(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
-        .and_then(|text| crate::pcb::parse_board(&text).map_err(|error| error.to_string()));
+    let loaded = parse_cached(cache, file, || {
+        fs::read(file)
+            .map_err(|_| format!("Unable to open {path} for reading."))
+            .and_then(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
+            .and_then(|text| crate::pcb::parse_board(&text).map(|board| (board, true)).map_err(|error| error.to_string()))
+    });
     match loaded {
         Ok(mut board) => {
             crate::pcb::text_vars::set_project(&mut board, file);
@@ -105,7 +113,8 @@ pub fn ensure_path_exists(path: &Path, path_to_file: bool) -> bool {
 }
 
 fn job_export_drill(job: &ExportPcbDrill, reporter: &mut Reporter) -> i32 {
-    let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some((board, board_file)) = get_board_in(job.base.board_cache.as_ref(), &job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let board = DropLater::new(board);
     let out_path = full_output_path(&job.base);
     if !ensure_path_exists(&out_path, false) {
         reporter.report("Failed to create output directory\n", Severity::Error);
@@ -185,7 +194,8 @@ pub fn run_ipcd356(job: &ExportPcbIpcd356, do_not_export_unconnected_pads: bool)
 }
 
 fn job_export_ipcd356(job: &ExportPcbIpcd356, do_not_export_unconnected_pads: bool, reporter: &mut Reporter) -> i32 {
-    let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some((board, board_file)) = get_board_in(job.base.board_cache.as_ref(), &job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let board = DropLater::new(board);
     let out_path = output_file_path(&job.base, &board_file, "d356");
     if !ensure_path_exists(&out_path, true) {
         reporter.report("Failed to create output directory\n", Severity::Error);
@@ -203,7 +213,8 @@ fn job_export_ipcd356(job: &ExportPcbIpcd356, do_not_export_unconnected_pads: bo
 }
 
 fn job_export_gencad(job: &ExportPcbGencad, reporter: &mut Reporter) -> i32 {
-    let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some((board, board_file)) = get_board_in(job.base.board_cache.as_ref(), &job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let mut board = DropLater::new(board);
     let connectivity = build_connectivity(&mut board);
     let options = GencadOptions {
         flip_bottom_pads: job.flip_bottom_pads,
@@ -237,9 +248,22 @@ fn ipc2581_bom_rev(job: &ExportPcbIpc2581, board_file: &BoardFile) -> String {
     if bom_rev.is_empty() { setting("sch_revision") } else { bom_rev }
 }
 
+fn write_chunks(path: &Path, produce: impl FnOnce(&mut dyn FnMut(Vec<u8>))) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = fs::File::create(path)?;
+    let mut result = Ok(());
+    produce(&mut |chunk| {
+        if result.is_ok() {
+            result = file.write_all(&chunk);
+        }
+    });
+    result
+}
+
 fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
-    let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
-    let connectivity = build_connectivity(&mut board);
+    let Some((board, board_file)) = get_board_in(job.base.board_cache.as_ref(), &job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let mut board = DropLater::new(board);
+    let connectivity = DropLater::new(build_connectivity(&mut board));
     let out_path = output_file_path(&job.base, &board_file, if job.compress { "zip" } else { "xml" });
     if !ensure_path_exists(&out_path, true) {
         reporter.report("Failed to create output directory\n", Severity::Error);
@@ -260,16 +284,21 @@ fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
     let (xml, messages) = write_ipc2581(&board, &connectivity, &board_file.name(), &options, &now);
     drop(connectivity);
     drop(board);
-    let xml = xml.text();
     reporter.messages.extend(messages.messages);
-    let bytes = if job.compress {
+    let written = if job.compress {
         let entry = out_path.with_extension("xml");
         let entry_name = entry.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        archive::zip(&[(&entry_name, xml.as_bytes())], &now)
+        match archive::zip_stream(&entry_name, &now, |sink| xml.save_chunks(sink)) {
+            Ok(bytes) => fs::write(&out_path, bytes).is_ok(),
+            Err(error) => {
+                reporter.report(format!("{error}\n"), Severity::Error);
+                false
+            }
+        }
     } else {
-        xml.into_bytes()
+        write_chunks(&out_path, |sink| xml.save_chunks(sink)).is_ok()
     };
-    if fs::write(&out_path, bytes).is_err() {
+    if !written {
         reporter.report(
             format!(
                 "Error generating IPC-2581 file '{}'.\nFailed to rename temporary file '{}.",
@@ -284,8 +313,9 @@ fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
 }
 
 fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
-    let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
-    let mut connectivity = build_connectivity(&mut board);
+    let Some((board, board_file)) = get_board_in(job.base.board_cache.as_ref(), &job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let mut board = DropLater::new(board);
+    let mut connectivity = DropLater::new(build_connectivity(&mut board));
     let mut base = job.base.clone();
     if base.output_path.is_empty() {
         base.working_output_path = match job.compression_mode {
@@ -296,7 +326,7 @@ fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
     }
     let out_path = full_output_path(&base);
     if job.check_zones_before_export {
-        connectivity = fill_all_zones(&mut board, &board_file.path, reporter);
+        connectivity = DropLater::new(fill_all_zones(&mut board, &board_file.path, reporter));
     }
     let single_file = job.compression_mode != OdbCompression::None;
     if !ensure_path_exists(&out_path, single_file) {
@@ -304,7 +334,7 @@ fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
         return ERR_UNKNOWN;
     }
     let now = DateTime::now();
-    let tree = write_odb(&board, &connectivity, job.units, job.precision, &job.variant, &now);
+    let tree = DropLater::new(write_odb(&board, &connectivity, job.units, job.precision, &job.variant, &now));
     let entries = tree.walk_order();
     let written = match job.compression_mode {
         OdbCompression::None => entries.iter().all(|(path, data)| match data {
@@ -313,7 +343,13 @@ fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
         }),
         OdbCompression::Zip => {
             let list: Vec<(&str, &[u8])> = entries.iter().map(|(path, data)| (path.as_str(), data.unwrap_or_default())).collect();
-            fs::write(&out_path, archive::zip(&list, &now)).is_ok()
+            match archive::zip(&list, &now) {
+                Ok(bytes) => fs::write(&out_path, bytes).is_ok(),
+                Err(error) => {
+                    reporter.report(format!("{error}\n"), Severity::Error);
+                    false
+                }
+            }
         }
         OdbCompression::Tgz => {
             let names: Vec<String> = entries.iter().map(|(path, _)| format!("odb/{path}")).collect();
@@ -348,7 +384,8 @@ fn default_netclass_clearance(board_file: &BoardFile) -> i32 {
 }
 
 fn job_export_stats(job: &ExportPcbStats, reporter: &mut Reporter) -> i32 {
-    let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some((board, board_file)) = get_board_in(job.base.board_cache.as_ref(), &job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let board = DropLater::new(board);
     let options = BoardStatisticsOptions {
         exclude_footprints_without_pads: job.exclude_footprints_without_pads,
         subtract_holes_from_board_area: job.subtract_holes_from_board_area,
@@ -389,7 +426,8 @@ pub fn with_name(path: &Path, name: &str) -> PathBuf {
 }
 
 fn job_export_pos(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
-    let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some((board, board_file)) = get_board_in(job.base.board_cache.as_ref(), &job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let board = DropLater::new(board);
     let ext = match job.format {
         PosFormat::Ascii => "pos",
         PosFormat::Csv => "csv",

@@ -177,6 +177,7 @@ impl<S: 'static> CanvasCompositor<S> {
                 canvas.stager = Some(renderer.stager(device, queue));
             }
             let size = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
+            canvas.pixels_per_point = scale;
             canvas.set_viewport([f64::from(size.0) / scale, f64::from(size.1) / scale]);
             let synced = Instant::now();
             renderer.sync(device, queue, &mut canvas.scene);
@@ -202,7 +203,11 @@ impl<S: 'static> CanvasCompositor<S> {
         }
         let clear = f.rt.clear_color();
         f.ui.set_opaque_effects((0..gpu.renderers.len() as u32).map(|i| CANVAS_MARK + i));
-        f.ui.keep_opaque_regions(true);
+        #[cfg(feature = "mem-probe")]
+        let keep = std::env::var_os("KPROBE_NOKEEP").is_none();
+        #[cfg(not(feature = "mem-probe"))]
+        let keep = true;
+        f.ui.keep_opaque_regions(keep);
         f.ui.prepare(device, queue, &mut f.rt.text.atlas, &f.rt.instances, f.size);
         let renderers = &mut gpu.renderers;
         f.ui.draw_with(f.encoder, f.target, clear, &mut |pass, site| {

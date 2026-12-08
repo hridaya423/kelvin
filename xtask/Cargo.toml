@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+kernel-diff = ["kelvin-engine/kernel-oracle"]
+alloc-count = []
+
 [dependencies]
 kelvin-api.workspace = true
 kelvin-engine.workspace = true

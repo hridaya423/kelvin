@@ -26,6 +26,7 @@ pub struct BackgroundJob {
     current_progress: AtomicI32,
     max_progress: AtomicI32,
     phase: AtomicI32,
+    cancel: Mutex<Option<Notify>>,
     shared: Weak<Shared>,
 }
 
@@ -35,6 +36,7 @@ pub struct JobProgress {
     pub status: String,
     pub current_progress: i32,
     pub max_progress: i32,
+    pub cancellable: bool,
 }
 
 impl JobProgress {
@@ -72,12 +74,25 @@ impl BackgroundJob {
         self.updated();
     }
 
+    pub fn set_cancel(&self, cancel: Notify) {
+        *self.cancel.lock().expect("the cancel lock is not poisoned") = Some(cancel);
+        self.updated();
+    }
+
+    pub fn cancel(&self) {
+        let cancel = self.cancel.lock().expect("the cancel lock is not poisoned").clone();
+        if let Some(cancel) = cancel {
+            cancel();
+        }
+    }
+
     pub fn progress(&self) -> JobProgress {
         JobProgress {
             name: self.name.clone(),
             status: self.status.lock().expect("the status lock is not poisoned").clone(),
             current_progress: self.current_progress.load(Ordering::Relaxed),
             max_progress: self.max_progress.load(Ordering::Relaxed),
+            cancellable: self.cancel.lock().expect("the cancel lock is not poisoned").is_some(),
         }
     }
 }
@@ -99,6 +114,7 @@ impl BackgroundJobsMonitor {
             current_progress: AtomicI32::new(0),
             max_progress: AtomicI32::new(1),
             phase: AtomicI32::new(0),
+            cancel: Mutex::new(None),
             shared: Arc::downgrade(&self.shared),
         });
         self.shared.jobs.lock().expect("the job lock is not poisoned").push(job.clone());
@@ -109,6 +125,13 @@ impl BackgroundJobsMonitor {
     pub fn remove(&self, job: &Arc<BackgroundJob>) {
         self.shared.jobs.lock().expect("the job lock is not poisoned").retain(|kept| !Arc::ptr_eq(kept, job));
         self.shared.job_updated();
+    }
+
+    pub fn cancel(&self, index: usize) {
+        let job = self.shared.jobs.lock().expect("the job lock is not poisoned").get(index).cloned();
+        if let Some(job) = job {
+            job.cancel();
+        }
     }
 
     pub fn jobs(&self) -> Vec<JobProgress> {
@@ -141,6 +164,22 @@ mod tests {
         monitor.remove(&second);
         assert_eq!(monitor.front(), None);
         assert!(monitor.jobs().is_empty());
+    }
+
+    #[test]
+    fn a_job_with_a_cancel_hook_says_so_and_runs_it_when_the_monitor_cancels_it() {
+        let monitor = BackgroundJobsMonitor::default();
+        let job = monitor.create("Fill all zones");
+        assert!(!job.progress().cancellable);
+        let hits = Arc::new(AtomicI32::new(0));
+        let counter = hits.clone();
+        job.set_cancel(Arc::new(move || {
+            counter.fetch_add(1, Ordering::Relaxed);
+        }));
+        assert!(monitor.jobs()[0].cancellable);
+        monitor.cancel(0);
+        monitor.cancel(5);
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
     }
 
     #[test]

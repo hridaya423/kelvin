@@ -258,6 +258,19 @@ Feature differentiation only matters if engineers trust Kelvin with real hardwar
 
 ---
 
+## Derived-data cache (`crates/engine/src/cache/`)
+
+Kelvin stores derived data that is slow to compute, now the zone fill triangulation of a board (`.ktri`), under the user's cache folder (`kelvin/state/v1`). Design files and outputs do not depend on it: a run with the cache off, cold or warm writes the same bytes (`cargo xtask cache-compare`).
+
+Trust: the cache folder is trusted at the level of the user's own profile, and a forger with write access there is out of scope. The BLAKE3 trailer is a checksum, not a signature. The bounds check (every vertex inside the box of its source outline, no outline with an area left without triangles) refuses accidents, not a deliberate forger.
+
+Rules:
+
+- The key covers the build, the zone, the layer, every outline point and the `closed` flag.
+- Kelvin uses a folder only if it carries the cache's marker, which Kelvin writes into a folder that is absent or empty. It follows no link below the cache folder. The sweep removes only files that have the cache's names and first bytes, and keeps the folder under 256 MiB. One entry is at most 64 MiB.
+- One thread writes, from a channel of one entry; an entry that finds the channel full is dropped. The app holds writes until its first full frame. `kelvin` joins the writer before it exits.
+- `--scene`, `--snap`, tests and gates use no cache unless `KELVIN_CACHE_DIR` names a scratch folder (`--snap` without `--scene` uses none at all).
+
 ## Phased Rollout & Exit Gates
 
 Each phase ships standalone user value and has hard measurable gates before starting the next:

@@ -267,6 +267,18 @@ impl LiveConnectivity {
         })
     }
 
+    fn within(&self, budget: std::time::Duration) -> Option<&ConnectivityData> {
+        let until = std::time::Instant::now() + budget;
+        let running = || self.computing.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|computing| !computing.is_finished());
+        while self.ready.get().is_none() && running() {
+            if std::time::Instant::now() >= until {
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_micros(200));
+        }
+        Some(self.get())
+    }
+
     fn get_mut(&mut self) -> &mut ConnectivityData {
         self.get();
         self.ready.get_mut().expect("connectivity is ready")
@@ -286,12 +298,15 @@ impl LiveConnectivity {
         let data = self.ready.take().expect("connectivity is ready");
         let source = board.clone();
         let computing = std::thread::Builder::new().name("kelvin-ratsnest".into()).spawn(move || {
-            ratsnest_pool().install(|| {
+            crate::trace::mark("ratsnest thread: start");
+            let done = ratsnest_pool().install(|| {
                 std::panic::catch_unwind(AssertUnwindSafe(|| rebuild(data, &source))).unwrap_or_else(|_| {
                     eprintln!("kelvin: the ratsnest rebuild panicked; building the connectivity again from the board");
                     connectivity_from_board(&source)
                 })
-            })
+            });
+            crate::trace::mark("ratsnest thread: done");
+            done
         });
         match computing {
             Ok(computing) => *self.computing.get_mut().unwrap_or_else(PoisonError::into_inner) = Some(computing),
@@ -322,6 +337,7 @@ pub(super) fn board_connectivity(board: &mut Arc<Board>) -> (ConnectivityData, c
     }
     let mut shared = crate::pcb::connectivity::algo::ReadOnly { board: &**board, wrote: false };
     let built = ConnectivityData::build_before_ratsnest(&mut shared);
+    crate::trace::mark("board_connectivity: built read-only");
     match shared.wrote {
         false => built,
         true => ConnectivityData::build_before_ratsnest(Arc::make_mut(board)),
@@ -1106,6 +1122,10 @@ impl Design {
 
     pub fn connectivity(&self) -> Option<&ConnectivityData> {
         self.connectivity.as_ref().map(LiveConnectivity::get)
+    }
+
+    pub fn connectivity_within(&self, budget: std::time::Duration) -> Option<&ConnectivityData> {
+        self.connectivity.as_ref().and_then(|connectivity| connectivity.within(budget))
     }
 
     pub(super) fn board_and_connectivity_mut(&mut self) -> Option<(&mut Board, &mut ConnectivityData)> {

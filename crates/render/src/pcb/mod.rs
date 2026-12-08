@@ -8,6 +8,8 @@ mod page;
 pub mod paint;
 #[cfg(test)]
 mod occupancy_tests;
+#[cfg(test)]
+mod run_tests;
 mod rebuild;
 
 pub use rebuild::footprint_items;
@@ -21,14 +23,17 @@ use kelvin_engine::kiid::Kiid;
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::layer::Lset;
 use kelvin_engine::settings::color4d::Color4d;
 
 pub use color::{HighContrastMode, ItemClass, Opacities, Paint, Palette, RenderSettings};
 pub use layers::Visibility;
+use layers::is_physical_layer;
 pub use page::BoardPage;
-pub use paint::{board_items, flash_reads_connectivity, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
+pub use paint::{board_item_iter, board_items, flash_reads_connectivity, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
 
 use crate::gerber::Page;
+use crate::encode::encodes_to_one_primitive;
 use crate::scene::{Corners, Emphasis, Encoded, Handle, Insert, LayerId, LayerStyle, Scene, Shape};
 use paint::gal::Prim;
 use paint::{deps, view_scale, PaintState, Painter};
@@ -78,6 +83,8 @@ impl Default for ViewOptions {
 struct Entry {
     handles: Handles,
     deps: u8,
+    layers: Lset,
+    anys: [Lset; 2],
     bounds: Option<(V2, V2)>,
 }
 
@@ -125,6 +132,8 @@ struct Painted {
     images: Vec<(usize, Shape)>,
     encoded: Encoded,
     items: Vec<(usize, u8, Option<(V2, V2)>)>,
+    reads: Vec<Lset>,
+    anys: Vec<[Lset; 2]>,
     bounds: Option<(V2, V2)>,
 }
 
@@ -191,6 +200,9 @@ pub struct BoardScene {
     page: Page,
     built: rebuild::Built,
     repainted: HashSet<ItemId>,
+    catch_ups: u32,
+    #[cfg(test)]
+    unjoined: bool,
 }
 
 fn rgb(c: &Color4d) -> [f32; 3] {
@@ -283,8 +295,22 @@ pub(crate) fn shape_bounds(shape: &Shape) -> (V2, V2) {
     (lo, hi)
 }
 
+fn runs_on(before: &Prim, after: &Prim) -> bool {
+    let one_prim = |shape: &Shape| encodes_to_one_primitive(shape) && !matches!(shape, Shape::Image { .. });
+    before.layer == after.layer
+        && before.paint == after.paint
+        && before.lod.to_bits() == after.lod.to_bits()
+        && before.fade.to_bits() == after.fade.to_bits()
+        && one_prim(&before.shape)
+        && one_prim(&after.shape)
+}
+
 impl BoardScene {
     pub fn build(board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64) -> BoardScene {
+        BoardScene::built_from(board, inputs, view, pixels_per_nm, true)
+    }
+
+    fn built_from(board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64, _joined: bool) -> BoardScene {
         let settings = BoardScene::settings_for(&view);
         let board_page = BoardPage::of(board, view.drawing_sheet.clone(), &view.file_name);
         let built = rebuild::Built::of(board, &view, pixels_per_nm);
@@ -301,13 +327,29 @@ impl BoardScene {
             page: Page::default(),
             built,
             repainted: HashSet::new(),
+            catch_ups: 0,
+            #[cfg(test)]
+            unjoined: !_joined,
         };
         bs.scene.lod_scale = view_scale(pixels_per_nm) as f32;
         bs.scene.faint_alpha = bs.settings.faint_text_alpha as f32;
         let items = board_items(board);
-        let runs = bs.paint_runs(board, inputs, &items);
-        bs.commit_all(&items, &runs);
+        kelvin_engine::trace::mark("scene: items listed");
+        let mut runs = bs.paint_runs(board, inputs, &items);
+        if kelvin_engine::trace::enabled() {
+            kelvin_engine::trace::mark(&format!(
+                "scene: painted ({} of {} shapes hidden at this scale; earcut: {} calls, {} points, {:.0} ms of thread time)",
+                crate::encode::PRIMS_HIDDEN.load(std::sync::atomic::Ordering::Relaxed),
+                crate::encode::PRIMS_ALL.load(std::sync::atomic::Ordering::Relaxed),
+                crate::encode::EARCUT_CALLS.load(std::sync::atomic::Ordering::Relaxed),
+                crate::encode::EARCUT_POINTS.load(std::sync::atomic::Ordering::Relaxed),
+                crate::encode::EARCUT_NS.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1e6
+            ));
+        }
+        bs.commit_all(&items, &mut runs);
+        kelvin_engine::trace::mark("scene: committed");
         bs.restyle();
+        kelvin_engine::trace::mark("scene: restyled");
         bs
     }
 
@@ -402,7 +444,9 @@ impl BoardScene {
             value(&mut h);
             h.finish()
         };
-        vec![hash(&|h| layers.hash(h)), hash(&|h| order.hash(h)), hash(&|h| items.hash(h)), hash(&|h| self.bounds.hash(h)), self.scene.look()]
+        let mut reads: Vec<_> = self.items.iter().map(|(item, e)| (item.id(), e.layers.0, e.anys[0].0, e.anys[1].0)).collect();
+        reads.sort_unstable();
+        vec![hash(&|h| layers.hash(h)), hash(&|h| order.hash(h)), hash(&|h| items.hash(h)), hash(&|h| reads.hash(h)), hash(&|h| self.bounds.hash(h)), self.scene.look()]
     }
 
     pub fn set_emphasis(&mut self, item: ItemId, emphasis: Emphasis) {
@@ -497,7 +541,18 @@ impl BoardScene {
                 })
                 .collect::<Vec<Painted>>()
         };
-        let (zones, rest) = rayon::join(|| paint(&zones), || paint(&rest));
+        let (zones, rest) = rayon::join(
+            || {
+                let done = paint(&zones);
+                kelvin_engine::trace::mark("scene: zones painted");
+                done
+            },
+            || {
+                let done = paint(&rest);
+                kelvin_engine::trace::mark("scene: rest painted");
+                done
+            },
+        );
         let (mut zones, mut rest) = (zones.into_iter(), rest.into_iter());
         runs.iter().map(|run| if is_zone(&run[0]) { zones.next() } else { rest.next() }.expect("one painted run for each run")).collect()
     }
@@ -508,20 +563,42 @@ impl BoardScene {
         out
     }
 
+    #[cfg(not(test))]
+    fn joins(&self) -> bool {
+        true
+    }
+
+    #[cfg(test)]
+    fn joins(&self) -> bool {
+        !self.unjoined
+    }
+
     fn paint_into(&self, board: &Board, inputs: &Inputs, item: ItemId, out: &mut Painted) {
         let st = self.state(board, inputs, &self.view);
         let mut painter = Painter::new(&st);
         let (mut prims, deps) = paint::paint_item(&mut painter, item);
+        let deps = if painter.physical.get() { deps | deps::PHYSICAL } else { deps };
+        out.reads.push(painter.read.get());
+        out.anys.push(painter.anys.get());
         if self.view.flipped {
             prims.iter_mut().for_each(|prim| prim.shape = mirror(&prim.shape));
         }
-        out.encoded.extend(prims.iter().map(|prim| &prim.shape));
-        let count = prims.len();
+        assert!(!prims.iter().any(|prim| matches!(prim.shape, Shape::Polyline { .. })), "a board painter emits no polyline: Scene::hit_test_by_prim reads a slot of several primitives and no triangle as a run of shapes");
+        let joined: Vec<bool> = (0..prims.len()).map(|k| k > 0 && self.joins() && runs_on(&prims[k - 1], &prims[k])).collect();
+        out.encoded.extend_runs(prims.iter().map(|prim| &prim.shape), &joined);
+        let count = joined.iter().filter(|&&joins| !joins).count();
         let scale = view_scale(self.pixels_per_nm);
         let mut bounds = None;
-        for Prim { layer, paint, lod, fade, shape } in prims {
+        if kelvin_engine::trace::enabled() {
+            crate::encode::PRIMS_ALL.fetch_add(count as u64, std::sync::atomic::Ordering::Relaxed);
+            crate::encode::PRIMS_HIDDEN.fetch_add(prims.iter().filter(|prim| prim.lod >= scale).count() as u64, std::sync::atomic::Ordering::Relaxed);
+        }
+        for (k, Prim { layer, paint, lod, fade, shape }) in prims.into_iter().enumerate() {
             if lod < scale {
                 bounds = Some(join_bounds(bounds, shape_bounds(&shape)));
+            }
+            if joined[k] {
+                continue;
             }
             if matches!(shape, Shape::Image { .. }) {
                 out.images.push((out.prims.len(), shape));
@@ -534,18 +611,24 @@ impl BoardScene {
         }
     }
 
-    fn commit_all(&mut self, items: &[ItemId], runs: &[Painted]) {
+    fn commit_all(&mut self, items: &[ItemId], runs: &mut [Painted]) {
+        let prim_count: usize = runs.iter().map(|run| run.prims.len()).sum();
+        let run_items: Vec<Vec<(usize, u8, Option<(V2, V2)>)>> = runs.iter_mut().map(|run| std::mem::take(&mut run.items)).collect();
+        let run_reads: Vec<_> = runs.iter_mut().map(|run| std::mem::take(&mut run.reads)).collect();
+        let run_anys: Vec<_> = runs.iter_mut().map(|run| std::mem::take(&mut run.anys)).collect();
         let entries = || {
             let mut all: HashMap<Owner, Entry> = HashMap::with_capacity(items.len());
-            let mut owners: Vec<Owner> = Vec::with_capacity(runs.iter().map(|run| run.prims.len()).sum());
+            let mut owners: Vec<Owner> = Vec::with_capacity(prim_count);
             let mut next = 0u32;
-            for (&item, &(count, deps, bounds)) in items.iter().zip(runs.iter().flat_map(|run| &run.items)) {
+            let reads = run_reads.iter().flatten().zip(run_anys.iter().flatten());
+            for ((&item, &(count, deps, bounds)), (&layers, &anys)) in items.iter().zip(run_items.iter().flatten()).zip(reads) {
                 let count = count as u32;
                 let handles = if count == 1 { Handles::One(Handle(next)) } else { Handles::Many((next..next + count).map(Handle).collect()) };
-                all.insert(Owner::of(item), Entry { handles, deps, bounds });
+                all.insert(Owner::of(item), Entry { handles, deps, layers, anys, bounds });
                 owners.extend(std::iter::repeat_n(Owner::of(item), count as usize));
                 next += count;
             }
+            kelvin_engine::trace::mark("commit_all: entries built");
             (all, owners)
         };
         let ((), (all, owners)) = rayon::join(|| self.insert_runs(runs), entries);
@@ -553,15 +636,17 @@ impl BoardScene {
         self.owners = Arc::new(owners);
     }
 
-    fn insert_runs(&mut self, runs: &[Painted]) {
-        let mut inserts: Vec<Insert> = Vec::with_capacity(runs.iter().map(|run| run.prims.len()).sum());
+    fn insert_runs(&mut self, runs: &mut [Painted]) {
+        let capacity: usize = runs.iter().map(|run| run.prims.len()).sum();
+        let mut inserts: Vec<Insert> = Vec::with_capacity(capacity);
         let mut last: Option<((i32, Paint), LayerId)> = None;
-        for run in runs {
+        let run_prims: Vec<Vec<PaintedPrim>> = runs.iter_mut().map(|run| std::mem::take(&mut run.prims)).collect();
+        for (run, prims) in runs.iter().zip(run_prims) {
             if let Some(b) = run.bounds {
                 self.bounds = Some(join_bounds(self.bounds, b));
             }
             let mut images = run.images.iter().peekable();
-            for (k, prim) in run.prims.iter().enumerate() {
+            for (k, prim) in prims.iter().enumerate() {
                 let tint = u32::from(prim.paint.net_color);
                 let key = (prim.layer, Paint { net_color: u16::from(tint != 0), ..prim.paint });
                 let layer = match last {
@@ -576,6 +661,7 @@ impl BoardScene {
                 inserts.push(Insert { layer, image, lod: prim.lod, fade: prim.fade, tint });
             }
         }
+        kelvin_engine::trace::mark("insert_runs: inserts listed");
         let parts: Vec<&Encoded> = runs.iter().map(|run| &run.encoded).collect();
         self.scene.insert_all(&parts, &inserts);
     }
@@ -625,7 +711,7 @@ impl BoardScene {
         if let Some(b) = painted.bounds {
             self.bounds = Some(join_bounds(self.bounds, b));
         }
-        Arc::make_mut(&mut self.items).insert(Owner::of(item), Entry { handles: handles.into(), deps: painted.items[0].1, bounds: painted.items[0].2 });
+        Arc::make_mut(&mut self.items).insert(Owner::of(item), Entry { handles: handles.into(), deps: painted.items[0].1, layers: painted.reads[0], anys: painted.anys[0], bounds: painted.items[0].2 });
     }
 
     fn repaint_where(&mut self, board: &Board, inputs: &Inputs, keep: impl Fn(&Entry) -> bool) {
@@ -647,7 +733,7 @@ impl BoardScene {
     fn drawn_as(&self, entry: &Entry, painted: &Painted) -> bool {
         let (_, deps, bounds) = painted.items[0];
         painted.images.is_empty()
-            && (entry.deps, entry.bounds) == (deps, bounds)
+            && (entry.deps, entry.bounds, entry.layers, entry.anys) == (deps, bounds, painted.reads[0], painted.anys[0])
             && self.fits(entry, painted)
             && entry.handles.iter().zip(&painted.prims).enumerate().all(|(k, (&h, prim))| self.scene.holds_encoded(h, &painted.encoded, k, prim.lod, prim.fade, u32::from(prim.paint.net_color)))
     }
@@ -676,9 +762,14 @@ impl BoardScene {
         if visibility == self.view.visibility {
             return;
         }
-        let read = if visibility.hidden_elements == self.view.visibility.hidden_elements { deps::VISIBILITY } else { deps::VISIBILITY | deps::ELEMENTS };
+        let elements = visibility.hidden_elements != self.view.visibility.hidden_elements;
+        let enabled = board.enabled_layers;
+        let changed = (visibility.layers.0 ^ self.view.visibility.layers.0) & enabled.0;
+        let (now, before) = (visibility.layers.and(enabled), self.view.visibility.layers.and(enabled));
+        let physical = now.seq().iter().any(|l| is_physical_layer(l.0)) != before.seq().iter().any(|l| is_physical_layer(l.0));
+        let flips = |set: Lset| set.any() && now.and(set).any() != before.and(set).any();
         self.view.visibility = visibility;
-        self.repaint_where(board, inputs, |e| e.deps & read != 0);
+        self.repaint_where(board, inputs, |e| (elements && e.deps & (deps::VISIBILITY | deps::ELEMENTS) != 0) || e.layers.0 & changed != 0 || e.anys.iter().any(|&set| flips(set)) || (physical && e.deps & deps::PHYSICAL != 0));
         self.restyle();
     }
 

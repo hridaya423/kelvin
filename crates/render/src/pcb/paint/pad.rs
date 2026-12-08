@@ -405,14 +405,14 @@ impl Painter<'_> {
         let size = bbox.1 - bbox.0;
         let min_side = i64::from(size.x.min(size.y));
         if is_hole_layer(layer) {
-            if !self.visible_board_layers().seq().iter().any(|l| is_physical_layer(l.0)) {
+            if !self.any_physical_visible() {
                 return LOD_HIDE;
             }
         } else if is_netname_layer(layer) {
             let flashed = if self.high_contrast() {
                 pad_flash_layer(pad, self.st.inputs, self.st.active_layer)
             } else {
-                pad_flash_any(pad, self.st.inputs, self.visible_board_layers())
+                self.any_flash_visible(pad.padstack.layer_set, |l| pad_flash_layer(pad, self.st.inputs, l.0))
             };
             if !flashed {
                 return LOD_HIDE;
@@ -505,7 +505,7 @@ impl Painter<'_> {
         };
         let mut margin = if layer == LAYER_LOCKED_ITEM_SHADOW {
             let mut m = V2::ZERO;
-            for l in self.visible_board_layers().and(ps.layer_set).seq() {
+            for l in self.visible_among(ps.layer_set).seq() {
                 let e = expansion(l.0);
                 if (e.x, e.y) > (m.x, m.y) {
                     m = e;

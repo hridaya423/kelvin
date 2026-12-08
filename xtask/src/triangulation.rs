@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 use std::fs;
 
-use kelvin_engine::geom::shape_poly_set::ShapePolySet;
+use kelvin_engine::geom::shape_poly_set::{ShapePolySet, Threads};
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::pcb::{self};
@@ -58,6 +58,7 @@ pub fn digest(args: &[&str]) -> ExitCode {
         return ExitCode::FAILURE;
     }
     let mut failed = false;
+    let memo = crate::zones::gate_memo();
     for board_path in boards {
         let board = match read_board(board_path) {
             Ok(board) => board,
@@ -77,8 +78,19 @@ pub fn digest(args: &[&str]) -> ExitCode {
                 }
                 let mut poly = board.zones[zi].fill_poly_set(layer);
                 let fill_started = Instant::now();
-                poly.cache_triangulation(partition, false);
+                poly.cache_triangulation_memo(partition, false, Threads::Pool, memo.as_ref());
                 let seconds = fill_started.elapsed().as_secs_f64();
+                if memo.is_some() {
+                    let mut warm = board.zones[zi].fill_poly_set(layer);
+                    warm.cache_triangulation_memo(partition, false, Threads::Pool, memo.as_ref());
+                    let (mut cold_text, mut warm_text) = (String::new(), String::new());
+                    triangles_text(&mut cold_text, &poly);
+                    triangles_text(&mut warm_text, &warm);
+                    if cold_text != warm_text || poly.is_triangulation_up_to_date() != warm.is_triangulation_up_to_date() {
+                        println!("ERROR {board_path}: zone {zi} layer {layer:?}: the triangulation from the memo differs from the computed one");
+                        failed = true;
+                    }
+                }
                 if seconds > slowest.0 {
                     slowest = (seconds, points);
                 }

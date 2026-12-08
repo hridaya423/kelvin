@@ -163,3 +163,30 @@ pub fn view(s: &State, menu: &Menu) -> El {
         .child(entry(s, Choice::All, "Select All".into(), Some("A".into())))
         .children((!menu.picked.more.is_empty()).then(|| entry(s, Choice::More, "Show More Choices\u{2026}".into(), Some("M".into()))))
 }
+
+pub fn highlight_scene(s: &mut State) {
+    use kelvin_engine::pcb::text::FieldId;
+    use kelvin_render::pcb::ItemId as Painted;
+
+    s.ui.view = super::super::View::Board;
+    let Some(board) = s.engine.as_ref().map(|engine| std::sync::Arc::new(engine.design().pcb().clone())) else { return };
+    for (f, footprint) in board.footprints.iter().enumerate() {
+        let Some((k, field)) = footprint.fields.iter().enumerate().find(|(_, field)| field.id == FieldId::Reference && field.text.base.visible) else { continue };
+        let centre = field.text.base.pos;
+        s.canvases[super::super::BOARD].jump_to(([f64::from(centre.x), f64::from(centre.y)], 90.0 / 1_000_000.0));
+        let accuracy = 3.0 * super::per_point(s);
+        let on_a_stroke = (-40..=40).flat_map(|dx| (-10..=10).map(move |dy| centre + kelvin_engine::geom::V2::new(dx * 50_000, dy * 50_000))).find(|&at| {
+            let under = super::board::under(s, at, accuracy);
+            super::board::host(s).is_some_and(|host| under.iter().any(|hit| host.pcb.item_of(hit.0) == Some(Painted::FpField(f, k))))
+        });
+        let Some(at) = on_a_stroke else { continue };
+        let picked = super::board::point(s, at, accuracy, Modifiers::default());
+        let Some(choice) = picked.kept.iter().position(|candidate| candidate.id == field.text.uuid) else { continue };
+        if picked.kept.len() < 2 {
+            continue;
+        }
+        s.tools.select.clarify = Some(Menu::new(super::screen(s, at), picked, Modifiers::default()));
+        point_at(s, Some(Choice::Item(choice)));
+        return;
+    }
+}

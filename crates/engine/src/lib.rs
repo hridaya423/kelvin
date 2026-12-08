@@ -3,6 +3,7 @@ pub mod atomic_file;
 pub mod ax;
 pub mod background_jobs;
 pub mod bitmap2component;
+pub mod cache;
 pub mod calc;
 pub mod clipboard;
 #[cfg(test)]
@@ -24,6 +25,8 @@ pub mod import_gfx;
 pub mod jobs;
 pub mod json_schema;
 pub mod kiid;
+#[cfg(feature = "mem-probe")]
+pub mod kprobe;
 pub mod lemon;
 pub mod libeval;
 pub mod library;
@@ -45,8 +48,10 @@ pub mod settings;
 pub mod sexpr;
 pub mod sim;
 pub mod specctra;
+pub mod frame_guard;
 pub mod text_eval;
 pub mod threads;
+pub mod trace;
 pub mod update_check;
 pub mod validators;
 pub mod vcs;

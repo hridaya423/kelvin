@@ -93,7 +93,7 @@ pub struct SheetScene {
     pub layers: SheetLayers,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct SheetLayers {
     scene: u64,
     by_key: HashMap<(i32, [u32; 4], bool), LayerId>,
@@ -101,6 +101,13 @@ pub struct SheetLayers {
 }
 
 impl SheetLayers {
+    pub fn reissue(&self, built: &Scene) -> (Scene, SheetLayers) {
+        let mut scene = built.clone();
+        scene.renew_id();
+        let layers = SheetLayers { scene: scene.serial(), ..self.clone() };
+        (scene, layers)
+    }
+
     pub fn belong_to(&self, scene: &Scene) -> bool {
         self.scene == scene.serial()
     }

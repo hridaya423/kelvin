@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::jobs::{Job, PcbDrc, RcFormat, RcUnits};
 use crate::kiid::Kiid;
+use crate::pcb::board_cache::{BoardCache, parse_cached};
 use crate::libeval::units::EdaUnits;
 use crate::project::drawing_sheet::DrawingSheet;
 use crate::project::embedded_sheet::embedded_sheet_path;
@@ -19,6 +20,7 @@ use crate::sch::eeschema_helpers::{loaded_from, same_file, LoadedSchematic};
 use crate::sch::hierarchy::{load_schematic, load_top_level_sheets, project_top_level_sheets, LoadError};
 use crate::sch::netlist::with_loaded;
 use crate::sch::netlist::xml::{XmlExporter, GNL_ALL, GNL_OPT_KICAD};
+use crate::sch::netlist::xnode::Syntax;
 use crate::sch::SchError;
 use crate::sexpr::{ParseError, ParseErrorKind};
 
@@ -90,10 +92,13 @@ fn board_load_error(error: &PcbError, source: &str, text: &str) -> String {
     format!("{} in '{source}', line {}, offset {}.", dsn_problem(&error.message), error.line, error.offset + 1)
 }
 
-fn read_board(path: &Path) -> Result<Board, String> {
-    let bytes = fs::read(path).map_err(|_| format!("Unable to open {} for reading.", path.display()))?;
-    let text = String::from_utf8_lossy(&bytes);
-    super::super::parse_board(&text).map_err(|error| board_load_error(&error, &path.to_string_lossy(), &text))
+fn read_board(cache: Option<&BoardCache>, path: &Path) -> Result<Board, String> {
+    parse_cached(cache, path, || {
+        let bytes = fs::read(path).map_err(|_| format!("Unable to open {} for reading.", path.display()))?;
+        let text = String::from_utf8_lossy(&bytes);
+        let unchanged = matches!(text, std::borrow::Cow::Borrowed(_));
+        super::super::parse_board(&text).map(|board| (board, unchanged)).map_err(|error| board_load_error(&error, &path.to_string_lossy(), &text))
+    })
 }
 
 fn schematic_load_error(error: &LoadError) -> String {
@@ -163,7 +168,11 @@ pub struct DrcBoard {
 
 impl DrcBoard {
     pub fn load(path: &Path) -> Result<DrcBoard, String> {
-        let mut board = read_board(path)?;
+        DrcBoard::load_in(None, path)
+    }
+
+    pub fn load_in(cache: Option<&BoardCache>, path: &Path) -> Result<DrcBoard, String> {
+        let mut board = read_board(cache, path)?;
         text_vars::set_project(&mut board, path);
         let full = absolute(path);
         let ((project, settings), ()) = rayon::join(
@@ -303,7 +312,7 @@ pub fn refill_warning(max_iterations: usize) -> String {
 
 pub fn schematic_netlist(schematic: &Path) -> Result<Netlist, String> {
     let loaded = read_schematic_from_file(schematic).map_err(|error| error.to_string())?;
-    with_loaded(&loaded, |netlist| read_netlist(&XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD)).map_err(|error| error.0))
+    with_loaded(&loaded, |netlist| read_netlist(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD, Syntax::Sexpr)).map_err(|error| error.0))
 }
 
 fn read_schematic_from_file(file: &Path) -> Result<LoadedSchematic, LoadError> {
@@ -351,7 +360,7 @@ pub fn board_drawing_sheet(board: &Path, contents: &Board, project: Option<&Proj
 fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
     let input = Path::new(&job.rc.filename);
     crate::jobs::project_files::load_project(&job.rc.filename);
-    let mut drc = match DrcBoard::load(input) {
+    let mut drc = match DrcBoard::load_in(job.base.board_cache.as_ref(), input) {
         Ok(drc) => drc,
         Err(failure) => {
             reporter.report(format!("Failed to load board: {failure}\n"), Severity::Error);

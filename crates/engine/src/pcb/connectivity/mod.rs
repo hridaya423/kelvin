@@ -69,6 +69,10 @@ pub fn build_connectivity(board: &mut Board) -> ConnectivityData {
 
 const NON_ZONE_TYPES: [i32; 4] = [PCB_TRACE_T, PCB_ARC_T, PCB_VIA_T, PCB_PAD_T];
 
+pub fn layer_reads_connectivity(layer: PcbLayerId) -> bool {
+    layer.is_copper() || is_front_board_tech(layer) || is_back_board_tech(layer)
+}
+
 pub(crate) fn is_front_board_tech(layer: PcbLayerId) -> bool {
     [F_SILKS, F_MASK, F_ADHES, F_PASTE].contains(&layer)
 }
@@ -103,6 +107,7 @@ pub fn pad_flash_layer(pad: &Pad, layer: PcbLayerId, is_connected: impl FnOnce(P
     if pad.attribute == PadAttrib::Pth && (layer == F_MASK || layer == B_MASK) {
         return true;
     }
+    let reads_connectivity = layer_reads_connectivity(layer);
     let layer = if is_front_board_tech(layer) {
         F_CU
     } else if is_back_board_tech(layer) {
@@ -110,7 +115,7 @@ pub fn pad_flash_layer(pad: &Pad, layer: PcbLayerId, is_connected: impl FnOnce(P
     } else {
         layer
     };
-    if pad.attribute == PadAttrib::Pth && layer.is_copper() {
+    if pad.attribute == PadAttrib::Pth && reads_connectivity {
         match ps.unconnected_layer_mode {
             UnconnectedLayerMode::KeepAll => return true,
             UnconnectedLayerMode::StartEndOnly => return layer == ps.drill.start || layer == ps.drill.end,
@@ -147,8 +152,11 @@ impl ConnectivityData {
     pub fn build_before_ratsnest(board: &mut impl NetTarget) -> (ConnectivityData, StaleNetRefs) {
         let _building = crate::pcb::drc::phase::phase("connectivity: build before ratsnest");
         let mut data = ConnectivityData::default();
+        crate::trace::mark("connectivity: build start");
         data.algo.build(board.board());
+        crate::trace::mark("connectivity: algo built");
         let stale = data.propagate_nets_before_ratsnest(board);
+        crate::trace::mark("connectivity: nets propagated");
         (data, stale)
     }
 

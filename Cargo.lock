@@ -520,6 +520,7 @@ dependencies = [
  "cfg-if",
  "constant_time_eq",
  "cpufeatures 0.3.1",
+ "rayon-core",
 ]
 
 [[package]]
@@ -2476,6 +2477,7 @@ dependencies = [
 name = "kelvin-engine"
 version = "0.2.0"
 dependencies = [
+ "blake3",
  "flate2",
  "fontdb",
  "getrandom 0.3.4",

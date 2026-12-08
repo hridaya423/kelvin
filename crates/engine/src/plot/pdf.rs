@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/plotters/PDF_plotter.cpp (the drawing and text functions of PDF_PLOTTER).
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use crate::font::layout::Placement;
 use crate::font::markup::{self, Node, NodeKind};
@@ -17,7 +18,7 @@ use crate::geom::{V2, V2D};
 use crate::sch::common::LineStyle;
 use crate::settings::color4d::Color4d;
 
-use super::fmt::{f6, general, shortest};
+use super::fmt::{f6, general, shortest, write_fixed};
 use super::pdf_outline_font::{PdfOutlineFontManager, PdfOutlineFontRun};
 use super::pdf_stroke_font::{PDF_STROKE_FONT_X_OFFSET, PDF_STROKE_FONT_Y_OFFSET, PdfStrokeFontManager};
 use super::plotter::{FillT, HAlign, PlotData, PlotFormat, PlotImage, Plotter, PlotterBase, TextSpec, VAlign, clamp_to_i32};
@@ -70,9 +71,48 @@ impl UserBox {
     }
 }
 
+pub(super) enum Deferred {
+    Stream(crate::threads::Pending<Vec<u8>>),
+    Length(usize),
+}
+
+pub(super) struct StrokeWord {
+    pub(super) units: Vec<u16>,
+    pub(super) width: i32,
+    pub(super) size: V2,
+    pub(super) bold: bool,
+    pub(super) italic: bool,
+    pub(super) font_size: f64,
+}
+
+#[derive(Default)]
+pub(super) struct Recording {
+    pub(super) words: Vec<(usize, StrokeWord)>,
+    pub(super) gap: Gap,
+    pub(super) needs_document: bool,
+}
+
+#[derive(Default, Clone, Copy)]
+pub(super) struct Gap {
+    pub(super) at: usize,
+    pub(super) width_before: i32,
+    pub(super) width_after: i32,
+}
+
+pub struct DetachedPage {
+    pub(super) gap: Gap,
+    pub(super) body: Vec<u8>,
+    pub(super) words: Vec<(usize, StrokeWord)>,
+    pub(super) hyperlinks: Vec<(Box2I, String)>,
+    pub(super) hyperlink_menus: Vec<(Box2I, Vec<String>)>,
+    pub(super) bookmarks: BTreeMap<Vec<u16>, (String, Vec<(Box2I, String)>)>,
+}
+
 pub struct PdfPlotter {
+    pub(super) recording: Option<Recording>,
     pub base: PlotterBase,
     pub output: Vec<u8>,
+    pub(super) deferred: Vec<(usize, Deferred)>,
     pub plot_scale_adj_x: f64,
     pub plot_scale_adj_y: f64,
     pub creation_date: String,
@@ -104,6 +144,48 @@ pub struct PdfPlotter {
 }
 
 pub fn encode_double(value: f64) -> String {
+    let mut out = String::with_capacity(16);
+    write_double(&mut out, value);
+    out
+}
+
+pub fn write_double(out: &mut String, value: f64) {
+    let magnitude = value.abs();
+    if !(0.0001..100_000.0).contains(&magnitude) {
+        out.push_str(&encode_double_general(value));
+        return;
+    }
+    let mut exponent: i32 = match magnitude {
+        m if m >= 10_000.0 => 4,
+        m if m >= 1_000.0 => 3,
+        m if m >= 100.0 => 2,
+        m if m >= 10.0 => 1,
+        m if m >= 1.0 => 0,
+        m if m >= 0.1 => -1,
+        m if m >= 0.01 => -2,
+        m if m >= 0.001 => -3,
+        _ => -4,
+    };
+    let start = out.len();
+    loop {
+        out.truncate(start);
+        write_fixed(out, value, (5 - exponent) as usize);
+        let text = out[start..].strip_prefix('-').unwrap_or(&out[start..]);
+        let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+        let rounded_exponent = if whole != "0" { whole.len() as i32 - 1 } else { -(fraction.bytes().take_while(|&b| b == b'0').count() as i32 + 1) };
+        if rounded_exponent > exponent {
+            exponent += 1;
+            continue;
+        }
+        break;
+    }
+    if out[start..].contains('.') {
+        let kept = start + out[start..].trim_end_matches('0').trim_end_matches('.').len();
+        out.truncate(kept);
+    }
+}
+
+fn encode_double_general(value: f64) -> String {
     let mut buf = general(value, 6);
     if buf.contains(['e', 'E']) {
         buf = format!("{value:.10}");
@@ -199,6 +281,7 @@ impl PdfPlotter {
         PdfPlotter {
             base: PlotterBase::default(),
             output: Vec::new(),
+            deferred: Vec::new(),
             plot_scale_adj_x: 1.0,
             plot_scale_adj_y: 1.0,
             creation_date: String::new(),
@@ -221,6 +304,7 @@ impl PdfPlotter {
             hyperlink_menu_handles: BTreeMap::new(),
             bookmarks_in_page: BTreeMap::new(),
             image_handles: BTreeMap::new(),
+            recording: None,
             outline_nodes: Vec::new(),
             total_outline_nodes: 0,
             stroke_fonts: PdfStrokeFontManager::default(),
@@ -238,9 +322,16 @@ impl PdfPlotter {
         if path.len() <= 1 {
             return;
         }
-        let mut s = format!("{} {} m ", encode_double(path[0].x), encode_double(path[0].y));
+        let mut s = String::with_capacity(path.len() * 24 + 8);
+        write_double(&mut s, path[0].x);
+        s.push(' ');
+        write_double(&mut s, path[0].y);
+        s.push_str(" m ");
         for point in &path[1..] {
-            s.push_str(&format!("{} {} l ", encode_double(point.x), encode_double(point.y)));
+            write_double(&mut s, point.x);
+            s.push(' ');
+            write_double(&mut s, point.y);
+            s.push_str(" l ");
         }
         s.push_str(if fill == FillT::NoFill {
             "S\n"
@@ -399,6 +490,10 @@ impl PdfPlotter {
         let params = compute_text_parameters(&self.base, ink_pos, word, ctx.orient, size, ctx.mirrored, HAlign::Left, VAlign::Bottom, ctx.width, italic);
         let next_pos = position + advance(word);
         if let Font::Outline(font) = ctx.font {
+            if let Some(recording) = &mut self.recording {
+                recording.needs_document = true;
+                return next_pos;
+            }
             let want_italic = italic || style.italic();
             let want_bold = bold || style.bold();
             let runs = self.outline_fonts.encode_string(word, font, want_italic, want_bold);
@@ -408,10 +503,6 @@ impl PdfPlotter {
             return next_pos;
         }
         let units: Vec<u16> = word.encode_utf16().collect();
-        let runs = self.stroke_fonts.encode_string(&units, ctx.width, size.x, size.y, bold, italic);
-        if runs.is_empty() {
-            return next_pos;
-        }
         let [ctm_a, ctm_b, ctm_c, ctm_d, ctm_e, ctm_f] = params.ctm;
         let dev_size = self.base.user_to_device_size_v(size);
         let font_size = dev_size.y;
@@ -440,13 +531,27 @@ impl PdfPlotter {
             f6(adj_ctm_f),
             encode_double(tz_factor)
         );
-        for run in &runs {
-            let subset = self.stroke_fonts.subset(run.subset);
-            s.push_str(&format!("{} {} Tf {} Tj ", subset.resource_name(), encode_double(font_size), encode_byte_string(&run.bytes)));
+        let word = StrokeWord { units, width: ctx.width, size, bold, italic, font_size };
+        match &mut self.recording {
+            Some(recording) => {
+                self.base.write(&s);
+                recording.words.push((self.base.out.len(), word));
+                self.base.write("ET\nQ\n");
+            }
+            None => {
+                self.push_stroke_runs(&word, &mut s);
+                s.push_str("ET\nQ\n");
+                self.base.write(&s);
+            }
         }
-        s.push_str("ET\nQ\n");
-        self.base.write(&s);
         next_pos
+    }
+
+    pub(super) fn push_stroke_runs(&mut self, word: &StrokeWord, out: &mut String) {
+        for run in self.stroke_fonts.encode_string(&word.units, word.width, word.size.x, word.size.y, word.bold, word.italic) {
+            let subset = self.stroke_fonts.subset(run.subset);
+            let _ = write!(out, "{} {} Tf {} Tj ", subset.resource_name(), encode_double(word.font_size), encode_byte_string(&run.bytes));
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -866,10 +971,17 @@ impl Plotter for PdfPlotter {
         }
         self.set_current_line_width(width, None);
         let pos = self.dev(corner_list[0]);
-        let mut s = format!("{} {} m ", f6(pos.x), f6(pos.y));
+        let mut s = String::with_capacity(corner_list.len() * 32 + 8);
+        write_fixed(&mut s, pos.x, 6);
+        s.push(' ');
+        write_fixed(&mut s, pos.y, 6);
+        s.push_str(" m ");
         for corner in &corner_list[1..] {
             let pos = self.dev(*corner);
-            s.push_str(&format!("{} {} l ", f6(pos.x), f6(pos.y)));
+            write_fixed(&mut s, pos.x, 6);
+            s.push(' ');
+            write_fixed(&mut s, pos.y, 6);
+            s.push_str(" l ");
         }
         s.push_str(if fill == FillT::NoFill {
             "S\n"
@@ -921,6 +1033,10 @@ impl Plotter for PdfPlotter {
     }
 
     fn plot_image(&mut self, image: &PlotImage, pos: V2, scale_factor: f64) {
+        if let Some(recording) = &mut self.recording {
+            recording.needs_document = true;
+            return;
+        }
         let draw_size = V2D { x: scale_factor * image.width as f64, y: scale_factor * image.height as f64 };
         let start = V2::new((pos.x as f64 - draw_size.x / 2.0) as i32, (pos.y as f64 + draw_size.y / 2.0) as i32);
         let dev_start = self.dev(start);
@@ -1003,6 +1119,41 @@ impl Plotter for PdfPlotter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn write_double_equals_the_general_form() {
+        let mut state: u64 = 0x1234_5678_9abc_def1;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut values = vec![0.0001, 0.00099999995, 0.0009999995, 0.0099999995, 0.099999995, 0.999999, 0.9999995, 9.999995, 99.99995, 999.9995, 9999.995, 99999.95, 99999.99, 99999.5, 123456.0, 1.0, 10.0, 100.0, 0.5, 2.5, 0.0001234, 0.00009999];
+        for exponent in -5..=6 {
+            let power = 10f64.powi(exponent);
+            for factor in [1.0, 1.0 - 1e-16, 1.0 + 2e-16, 9.99999, 9.999995, 9.9999949999, 5.5, 1.000005, 1.0000049999] {
+                values.push(power * factor);
+            }
+        }
+        for _ in 0..300_000 {
+            let r = next();
+            values.push(match r % 5 {
+                0 => ((r >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * 2000.0,
+                1 => ((r >> 20) % 100_000_000) as f64 * 1e-6,
+                2 => ((r >> 20) % 1_000_000) as f64 * 0.0254,
+                3 => -(((r >> 20) % 10_000_000) as f64) * 1e-7,
+                _ => f64::from_bits(r),
+            });
+        }
+        for value in values {
+            for value in [value, -value] {
+                let mut fast = String::from("x 0");
+                write_double(&mut fast, value);
+                assert_eq!(&fast[3..], encode_double_general(value), "{value:e}");
+            }
+        }
+    }
 
     #[test]
     fn encode_double_has_no_exponent() {

@@ -190,3 +190,34 @@ fn a_drag_of_three_footprints_gives_the_conflicts_and_snaps_of_a_fresh_board_on_
     assert_eq!(frames, 96 * boards.len());
     assert!(with_conflicts > 0, "the drags cross other courtyards");
 }
+
+fn waits_for(what: &str, mut ready: impl FnMut() -> bool) {
+    let start = std::time::Instant::now();
+    while !ready() {
+        assert!(start.elapsed() < std::time::Duration::from_secs(20), "{what}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_warmed_session_answers_the_first_query_at_once_follows_an_edit_and_goes_when_it_is_idle() {
+    use super::pcb_tests::call;
+    let text = format!("{}\n{}\n{}", part(MOVING, 1, (10, 10)), part(NEIGHBOUR, 2, (20, 10)), part(FAR, 3, (40, 10)));
+    let mut engine = board("courtyard-conflicts-warm", &text);
+    let onto = json!([10_000_000, 0]);
+    let fresh = items(&query(&board("courtyard-conflicts-warm-fresh", &text), onto.clone(), true)).iter().map(ToString::to_string).collect::<Vec<_>>();
+    let filled = |engine: &super::Engine, revision: u64| engine.courtyard_cache.0.lock().unwrap().as_ref().is_some_and(|cached| cached.revision == revision);
+    assert!(!filled(&engine, engine.revision()), "nothing builds the session until it is asked for");
+    engine.warm_courtyards();
+    waits_for("the session is built in the background", || filled(&engine, engine.revision()));
+    let start = std::time::Instant::now();
+    let shown = query(&engine, onto.clone(), true);
+    eprintln!("first query after a warm-up: {:.3} ms", start.elapsed().as_secs_f64() * 1000.0);
+    assert_eq!(items(&shown), fresh.iter().map(String::as_str).collect::<Vec<_>>());
+    engine.apply_batch(&[call("item.move", json!({ "ids": [NEIGHBOUR], "dx": 0, "dy": 30_000_000 }))]).unwrap();
+    assert!(!filled(&engine, engine.revision()), "an edit makes the session stale");
+    engine.prepare_board_lookups_later();
+    waits_for("a used session follows an edit", || filled(&engine, engine.revision()));
+    assert!(query(&engine, onto, true).is_empty());
+    waits_for("an idle session is released", || engine.courtyard_cache.0.lock().unwrap().is_none());
+}

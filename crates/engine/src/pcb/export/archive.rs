@@ -5,7 +5,8 @@ use std::io::{Read, Write};
 
 use flate2::read::{DeflateDecoder, GzDecoder};
 use flate2::write::{DeflateEncoder, GzEncoder};
-use flate2::{Compression, Crc};
+use flate2::{Compress, Compression, Crc, FlushCompress, Status};
+use rayon::prelude::*;
 
 use super::DateTime;
 
@@ -19,38 +20,127 @@ fn dos_time(time: &DateTime) -> (u16, u16) {
     (clock, date)
 }
 
-pub fn zip(entries: &[(&str, &[u8])], time: &DateTime) -> Vec<u8> {
+const DEFLATE_CHUNK: usize = 1 << 20;
+
+fn deflate_chunk(chunk: &[u8], flush: FlushCompress) -> Vec<u8> {
+    let mut compressor = Compress::new(Compression::default(), false);
+    let mut out: Vec<u8> = Vec::with_capacity(chunk.len() / 2 + 64);
+    let mut input: &[u8] = chunk;
+    loop {
+        let before = compressor.total_in();
+        let status = compressor.compress_vec(input, &mut out, flush).expect("deflate of a memory buffer");
+        input = &input[(compressor.total_in() - before) as usize..];
+        if status == Status::StreamEnd || (input.is_empty() && out.len() < out.capacity()) {
+            break;
+        }
+        out.reserve(chunk.len() / 4 + 64);
+    }
+    out
+}
+
+fn deflate_entry(data: &[u8]) -> Vec<u8> {
+    if data.len() <= 2 * DEFLATE_CHUNK {
+        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(data).expect("writing to a vector cannot fail");
+        return encoder.finish().expect("writing to a vector cannot fail");
+    }
+    let chunks: Vec<&[u8]> = data.chunks(DEFLATE_CHUNK).collect();
+    let last = chunks.len() - 1;
+    let pieces: Vec<Vec<u8>> = chunks
+        .par_iter()
+        .enumerate()
+        .map(|(index, chunk)| deflate_chunk(chunk, if index == last { FlushCompress::Finish } else { FlushCompress::Sync }))
+        .collect();
+    pieces.concat()
+}
+
+pub fn zip(entries: &[(&str, &[u8])], time: &DateTime) -> Result<Vec<u8>, ZipLimit> {
+    let packed: Vec<(Vec<u8>, u32)> = entries
+        .par_iter()
+        .map(|(name, data)| {
+            if name.ends_with('/') {
+                return (Vec::new(), 0);
+            }
+            let mut crc = Crc::new();
+            crc.update(data);
+            (deflate_entry(data), crc.sum())
+        })
+        .collect();
+    let sizes: Vec<(&str, usize)> = entries.iter().map(|(name, data)| (*name, data.len())).collect();
+    assemble_zip(&sizes, &packed, time)
+}
+
+pub fn zip_stream(name: &str, time: &DateTime, produce: impl FnOnce(&mut dyn FnMut(Vec<u8>))) -> Result<Vec<u8>, ZipLimit> {
+    let mut crc = Crc::new();
+    let mut size = 0usize;
+    let mut queue = std::collections::VecDeque::new();
+    let mut pieces: Vec<Vec<u8>> = Vec::new();
+    let in_flight = 2 * rayon::current_num_threads();
+    produce(&mut |chunk: Vec<u8>| {
+        crc.update(&chunk);
+        size += chunk.len();
+        queue.push_back(crate::threads::pooled(move || deflate_chunk(&chunk, FlushCompress::Sync)));
+        while queue.len() > in_flight {
+            pieces.push(queue.pop_front().expect("a queued chunk").wait());
+        }
+    });
+    pieces.extend(queue.into_iter().map(crate::threads::Pending::wait));
+    pieces.push(deflate_chunk(&[], FlushCompress::Finish));
+    assemble_zip(&[(name, size)], &[(pieces.concat(), crc.sum())], time)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ZipLimit {
+    Member(String),
+    Entries(usize),
+    Archive,
+}
+
+impl std::fmt::Display for ZipLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ZipLimit::Member(name) => write!(f, "The archive member '{name}' is too large for a zip file without ZIP64."),
+            ZipLimit::Entries(count) => write!(f, "The archive has {count} members, more than a zip file without ZIP64 can hold."),
+            ZipLimit::Archive => f.write_str("The archive is too large for a zip file without ZIP64."),
+        }
+    }
+}
+
+impl std::error::Error for ZipLimit {}
+
+fn zip_u32(value: usize) -> Option<u32> {
+    u32::try_from(value).ok().filter(|&value| value != u32::MAX)
+}
+
+fn assemble_zip(entries: &[(&str, usize)], packed: &[(Vec<u8>, u32)], time: &DateTime) -> Result<Vec<u8>, ZipLimit> {
+    if entries.len() >= usize::from(u16::MAX) {
+        return Err(ZipLimit::Entries(entries.len()));
+    }
     let (clock, date) = dos_time(time);
     let mut out = Vec::new();
     let mut central = Vec::new();
-    for (name, data) in entries {
+    for ((name, size), (compressed, crc)) in entries.iter().zip(packed) {
         let directory = name.ends_with('/');
-        let compressed = if directory {
-            Vec::new()
-        } else {
-            let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
-            encoder.write_all(data).expect("writing to a vector cannot fail");
-            encoder.finish().expect("writing to a vector cannot fail")
-        };
-        let mut crc = Crc::new();
-        crc.update(data);
-        let offset = out.len() as u32;
+        let member = || ZipLimit::Member((*name).to_string());
+        let offset = zip_u32(out.len()).ok_or(ZipLimit::Archive)?;
+        let (compressed_size, size, name_length) =
+            (zip_u32(compressed.len()).ok_or_else(member)?, zip_u32(*size).ok_or_else(member)?, u16::try_from(name.len()).map_err(|_| member())?);
         let common = |buffer: &mut Vec<u8>| {
             buffer.extend_from_slice(&20u16.to_le_bytes());
             buffer.extend_from_slice(&0u16.to_le_bytes());
             buffer.extend_from_slice(&(if directory { 0u16 } else { 8 }).to_le_bytes());
             buffer.extend_from_slice(&clock.to_le_bytes());
             buffer.extend_from_slice(&date.to_le_bytes());
-            buffer.extend_from_slice(&crc.sum().to_le_bytes());
-            buffer.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
-            buffer.extend_from_slice(&(data.len() as u32).to_le_bytes());
-            buffer.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            buffer.extend_from_slice(&crc.to_le_bytes());
+            buffer.extend_from_slice(&compressed_size.to_le_bytes());
+            buffer.extend_from_slice(&size.to_le_bytes());
+            buffer.extend_from_slice(&name_length.to_le_bytes());
             buffer.extend_from_slice(&0u16.to_le_bytes());
         };
         out.extend_from_slice(&LOCAL_HEADER.to_le_bytes());
         common(&mut out);
         out.extend_from_slice(name.as_bytes());
-        out.extend_from_slice(&compressed);
+        out.extend_from_slice(compressed);
         central.extend_from_slice(&CENTRAL_HEADER.to_le_bytes());
         central.extend_from_slice(&20u16.to_le_bytes());
         common(&mut central);
@@ -59,16 +149,18 @@ pub fn zip(entries: &[(&str, &[u8])], time: &DateTime) -> Vec<u8> {
         central.extend_from_slice(&offset.to_le_bytes());
         central.extend_from_slice(name.as_bytes());
     }
-    let central_offset = out.len() as u32;
+    let central_offset = zip_u32(out.len()).ok_or(ZipLimit::Archive)?;
+    let central_size = zip_u32(central.len()).ok_or(ZipLimit::Archive)?;
+    zip_u32(out.len() + central.len() + 22).ok_or(ZipLimit::Archive)?;
     out.extend_from_slice(&central);
     out.extend_from_slice(&END_OF_CENTRAL_DIRECTORY.to_le_bytes());
     out.extend_from_slice(&[0; 4]);
     out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
     out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(central.len() as u32).to_le_bytes());
+    out.extend_from_slice(&central_size.to_le_bytes());
     out.extend_from_slice(&central_offset.to_le_bytes());
     out.extend_from_slice(&0u16.to_le_bytes());
-    out
+    Ok(out)
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> Option<usize> {
@@ -188,4 +280,60 @@ pub fn untgz(bytes: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
         }
     }
     Some(entries)
+}
+
+#[cfg(test)]
+mod deflate_tests {
+    use super::*;
+
+    #[test]
+    fn a_chunked_entry_inflates_to_its_input() {
+        let mut state: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut data = Vec::new();
+        while data.len() < 5 * DEFLATE_CHUNK + 12_345 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let word = (state % 5000) as u32;
+            data.extend_from_slice(format!("OS {word}.25 -{word}.5\n").as_bytes());
+        }
+        let packed = deflate_entry(&data);
+        let mut back = Vec::new();
+        DeflateDecoder::new(&packed[..]).read_to_end(&mut back).unwrap();
+        assert!(back == data);
+        let time = DateTime { year: 2026, month: 12, day: 6, hour: 1, minute: 2, second: 4 };
+        let archive = zip(&[("dir/", &[]), ("dir/file", &data), ("dir/small", b"x")], &time).unwrap();
+        let entries = unzip(&archive).unwrap();
+        assert_eq!(entries.len(), 3);
+        assert!(entries[1].1 == data);
+        assert_eq!(entries[2].1, b"x");
+        let streamed = zip_stream("file.xml", &time, |sink| {
+            for piece in data.chunks(300_001) {
+                sink(piece.to_vec());
+            }
+        })
+        .unwrap();
+        let entries = unzip(&streamed).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].1 == data);
+        let empty = unzip(&zip_stream("e", &time, |_| {}).unwrap()).unwrap();
+        assert!(empty[0].1.is_empty());
+    }
+
+    #[test]
+    fn a_zip_that_needs_zip64_is_refused_instead_of_written_wrapped() {
+        let time = DateTime { year: 2026, month: 12, day: 6, hour: 1, minute: 2, second: 4 };
+        let big = [("big.bin", (u32::MAX as usize) + 123_456)];
+        let packed = [(Vec::new(), 0)];
+        assert_eq!(assemble_zip(&big, &packed, &time), Err(ZipLimit::Member("big.bin".to_string())));
+        let at_marker = [("marker.bin", u32::MAX as usize)];
+        assert_eq!(assemble_zip(&at_marker, &packed, &time), Err(ZipLimit::Member("marker.bin".to_string())));
+        let many: Vec<(&str, usize)> = vec![("a", 0); usize::from(u16::MAX)];
+        let packed_many: Vec<(Vec<u8>, u32)> = vec![(Vec::new(), 0); many.len()];
+        assert_eq!(assemble_zip(&many, &packed_many, &time), Err(ZipLimit::Entries(many.len())));
+        let fits = &many[..usize::from(u16::MAX) - 1];
+        assert!(assemble_zip(fits, &packed_many[..fits.len()], &time).is_ok());
+        let long_name = "n".repeat(usize::from(u16::MAX) + 1);
+        assert!(matches!(assemble_zip(&[(long_name.as_str(), 0)], &packed, &time), Err(ZipLimit::Member(_))));
+    }
 }

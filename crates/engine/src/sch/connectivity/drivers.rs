@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/connection_graph.cpp: CONNECTION_SUBGRAPH::GetDriverPriority, GetNameForDriver,
 // ResolveDrivers, and CONNECTION_GRAPH::resolveAllDrivers.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use crate::sch::label::{LabelKind, LabelShape};
@@ -153,12 +154,12 @@ impl<'a> ConnectionGraph<'a> {
                 return false;
             }
         }
-        let name = |item: ItemId| -> String {
+        let name = |item: ItemId| -> Cow<str> {
             let g = &self.table.items[item];
             if g.is_label() && !g.text.contains("${") {
-                escape_net_name(&g.text)
+                escape_net_name(&g.text).into()
             } else {
-                self.subgraphs[sg].name_cache.get(&item).cloned().unwrap_or_else(|| self.driver_name(sg, item))
+                self.subgraphs[sg].name_cache.get(&item).map_or_else(|| self.driver_name(sg, item).into(), |name| name.as_str().into())
             }
         };
         let (a_name, b_name) = (name(a), name(b));

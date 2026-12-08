@@ -448,7 +448,7 @@ pub fn search(s: &State) -> Vec<Group> {
             .collect();
         groups.push(Group { title: "Parts".to_owned(), hits });
     }
-    if wants('#') && s.board_drawn() && (prefix.is_some() || !q.is_empty()) {
+    if wants('#') && nets_reachable(s) && (prefix.is_some() || !q.is_empty()) {
         let mut found = Vec::new();
         for (at, n) in s.doc.nets.iter().enumerate().filter(|(_, n)| n.code > 0) {
             let label = if n.name.contains('{') { std::borrow::Cow::Owned(n.label()) } else { std::borrow::Cow::Borrowed(n.name.as_str()) };
@@ -495,7 +495,7 @@ fn part_meta(s: &State, p: &ComponentEntry) -> String {
     }
 }
 
-fn verb(s: &State, hit: &Hit) -> String {
+pub(super) fn verb(s: &State, hit: &Hit) -> String {
     match &hit.target {
         Target::Command(a) => s.keymap.binding(*a).name.clone(),
         Target::Engine(_) => "Fill in the arguments".into(),
@@ -508,6 +508,7 @@ fn verb(s: &State, hit: &Hit) -> String {
             Some(Place::Board { .. }) => "Show on the board".into(),
             _ => "Show on the schematic".into(),
         },
+        Target::Net(_) if s.ui.view == View::Schematic => "Highlight on the sheet".into(),
         Target::Net(_) => "Highlight on the board".into(),
     }
 }
@@ -615,11 +616,11 @@ pub fn open_form(s: &mut State, name: &str) {
 
 fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {
     let hint = |keys: &[&str], words: String| {
-        row().gap(6.0).items_center().child(caps(c, &keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>())).child(text(words).font(ty::LABEL).color(c.ink_muted).truncate())
+        row().gap(crate::theme::step::S1H).items_center().child(caps(c, &keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>())).child(text(words).font(ty::LABEL).color(c.ink_muted).truncate())
     };
     let reason = selected.and_then(|h| h.disabled).filter(|_| scope_of(&s.ui.query.text).0 == Some('/'));
     let selected = selected.filter(|h| h.disabled.is_none());
-    let nets = if s.board_drawn() { "   # nets" } else { "" };
+    let nets = if nets_reachable(s) { "   # nets" } else { "" };
     let checks = if s.doc.violations.is_empty() { "" } else { "   ! checks" };
     let scopes = s.ui.query.text.is_empty().then(|| text(format!("> commands   / menus   @ parts{nets}{checks}")).font(ty::MONO).color(c.ink_muted.alpha(0.8)));
     row().h(ITEM_H)
@@ -689,7 +690,7 @@ fn list(s: &State) -> El {
     let index = s.ui.palette_index.min(total.saturating_sub(1));
     if scope_of(&s.ui.query.text).0 == Some('/') {
         let (results, selected) = tree(s, groups, index);
-        return frame(s, results.py(2.0), (total == 0).then(|| empty(s)), selected.as_ref());
+        return frame(s, results.py(crate::theme::step::HALF), (total == 0).then(|| empty(s)), selected.as_ref());
     }
     let mut rows = Vec::new();
     let mut slots: Vec<(f32, f32, usize)> = Vec::new();
@@ -729,7 +730,7 @@ fn list(s: &State) -> El {
             }
             _ => tx.live_only(),
         });
-    frame(s, results.py(2.0), (total == 0).then(|| empty(s)), selected)
+    frame(s, results.py(crate::theme::step::HALF), (total == 0).then(|| empty(s)), selected)
 }
 
 fn empty(s: &State) -> El {
@@ -771,10 +772,10 @@ fn frame(s: &State, results: El, empty: Option<El>, selected: Option<&Hit>) -> E
     col().key("palette-list")
         .w_full()
         .child(row().h(44.0).px(12.0).gap(12.0).items_center().child(icon(&rune_kit::glyphs::SEARCH, 16.0).color(c.ink_muted)).child(query).child(caps(c, &["Esc".into()])))
-        .child(el().h(0.5).fill(c.rule).my(2.0))
+        .child(el().h(0.5).fill(c.rule).my(crate::theme::step::HALF))
         .child(results)
         .children(empty)
-        .child(footer(s, selected, c).mt(2.0))
+        .child(footer(s, selected, c).mt(crate::theme::step::HALF))
 }
 
 pub const DIALOG_TOP: f32 = 0.08;
@@ -1292,7 +1293,18 @@ mod tests {
     }
 }
 
+pub(super) fn nets_reachable(s: &State) -> bool {
+    match s.ui.view {
+        View::Schematic => s.sheets.is_some() && s.doc.nets.iter().any(|net| net.code > 0),
+        _ => s.board_drawn(),
+    }
+}
+
 pub(super) fn go_to_net(s: &mut State, code: i32) {
     s.set_selection(Default::default());
-    s.travel_to_net(code);
+    let name = s.doc.nets.iter().find(|net| net.code == code).map(|net| net.name.clone());
+    match (s.ui.view, name) {
+        (View::Schematic, Some(name)) if s.sheets.is_some() => super::sch_highlight::set_connection(s, name),
+        _ => s.travel_to_net(code),
+    }
 }

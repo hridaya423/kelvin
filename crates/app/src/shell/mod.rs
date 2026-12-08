@@ -33,6 +33,7 @@ mod auto_repeat;
 mod console;
 mod console_syntax;
 mod find_bar;
+mod zone_fill;
 pub mod ghost_diff;
 pub mod agentbar;
 mod number_step;
@@ -63,9 +64,18 @@ pub(crate) mod classified;
 pub mod leaving;
 pub(crate) mod layers_panel;
 #[cfg(test)]
+mod frame_blocking_tests;
+#[cfg(test)]
+mod surface_tests;
+#[cfg(test)]
+mod surprise_tests;
+#[cfg(test)]
+mod frame_guard_tests;
+#[cfg(test)]
+mod contrast_tests;
+#[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
-mod drop_later_tests;
 #[cfg(test)]
 mod page_settings_tests;
 #[cfg(all(test, windows))]
@@ -283,6 +293,10 @@ mod board_display_tests;
 #[cfg(test)]
 mod board_rebuild_tests;
 #[cfg(test)]
+mod edit_counts_tests;
+#[cfg(test)]
+mod pick_pin_tests;
+#[cfg(test)]
 mod shown_board_tests;
 #[cfg(test)]
 mod edit_tail_tests;
@@ -338,6 +352,10 @@ mod sheet_pin;
 mod sheet_sync;
 #[cfg(test)]
 mod sheet_sync_tests;
+#[cfg(test)]
+mod zone_fill_tests;
+#[cfg(test)]
+mod save_beside_tests;
 mod sheet_strip;
 pub(crate) mod view_strip;
 pub(crate) mod confirm;
@@ -365,6 +383,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::app_settings::default_grid_size_list;
 use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::threads::drop_later;
 use kelvin_engine::settings::common_settings::{CommonSettings, new_common_settings};
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
 use kelvin_engine::settings::footprint_editor_settings::{FootprintEditorSettings, new_footprint_editor_settings};
@@ -985,8 +1004,10 @@ impl State {
     }
 
     pub(crate) fn install(&mut self, mut opened: Opened) {
+        kelvin_engine::trace::mark("install: start");
         self.agents_forget_project();
         self.finish_saving();
+        self.forget_work_beside_the_frame();
         self.rebuilding = None;
         self.board_waiting = None;
         self.board_view_replay = false;
@@ -1046,6 +1067,7 @@ impl State {
         crate::dialogs::pcb::migrate_3d_models::after_load(self);
         self.start_first_save_backup();
         workspace::sync::baseline(self);
+        kelvin_engine::trace::mark("install: done");
     }
 
     pub fn reopen(&mut self) {
@@ -1176,20 +1198,21 @@ impl State {
         }
         let now = self.ui.now;
         let zoom = self.canvases[SHEET].points_per_nm;
+        let scale = self.canvases[SHEET].pixels_per_point;
         let Some(sheets) = self.sheets.as_mut() else { return false };
         if (zoom / sheets.zoom_seen).ln().abs() > 1e-9 {
             sheets.zoom_seen = zoom;
             sheets.zoom_moved_at = now;
         }
         let first = sheets.zoom <= 0.0;
-        let stale = first || (zoom / sheets.zoom).ln().abs() >= sheets::REPAINT_ZOOM_STEP;
+        let stale = first || scale != sheets.pixels_per_point || (zoom / sheets.zoom).ln().abs() >= sheets::REPAINT_ZOOM_STEP;
         if !stale || !self.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).is_some_and(|schematic| sheets.zoom_dependent(schematic)) {
             return false;
         }
         if !first && now - sheets.zoom_moved_at < sheets::ZOOM_SETTLE {
             return true;
         }
-        self.rebuild_sheet();
+        self.paint_sheet();
         true
     }
 
@@ -1447,18 +1470,20 @@ impl State {
         if in_background {
             let board = board.clone();
             let carried = self.returned.as_mut().and_then(|returned| returned.carried.take()).filter(|carried| carried.change == change && std::sync::Arc::ptr_eq(&carried.board, &board));
+            let mut connected = None;
             let carry = match carried {
                 Some(carried) => {
                     if let Some(beside) = beside.take() {
                         beside(self);
                     }
+                    connected = carried.connected;
                     carried.carry
                 }
                 None => {
                     let mut scene = std::mem::replace(&mut self.canvases[BOARD].scene, Scene::new([0.0; 3]));
                     let pcb = self.pcb.take();
                     let (pcb, carry) = std::thread::scope(|scope| {
-                        let carrying = scope.spawn(|| carry_over(pcb, &mut scene, &board, &change));
+                        let carrying = scope.spawn(|| carry_over(pcb, &mut scene, &board, &change, |_, _| {}));
                         if let Some(beside) = beside.take() {
                             beside(self);
                         }
@@ -1470,7 +1495,7 @@ impl State {
                 }
             };
             let canvas = &mut self.canvases[BOARD];
-            let job = Rebuild { snapshot: board, view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, hidden_nets, emphasis, uploaded: canvas.scene.clone(), stager: canvas.stager.clone() };
+            let job = Rebuild { snapshot: board, view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, connected, rules, hidden_nets, emphasis, uploaded: canvas.scene.clone(), stager: canvas.stager.clone() };
             self.connecting = None;
             return Some(job);
         }
@@ -1508,6 +1533,18 @@ impl State {
     }
 
     pub(crate) fn rebuild_sheet(&mut self) {
+        let mut displaced = false;
+        if let Some(sheets) = self.sheets.as_mut() {
+            sheets.forget_visits();
+            displaced = std::mem::take(&mut sheets.displaced);
+        }
+        if displaced {
+            self.restore_sheet_view();
+        }
+        self.paint_sheet();
+    }
+
+    fn paint_sheet(&mut self) {
         if self.ghost() {
             return;
         }
@@ -1516,6 +1553,7 @@ impl State {
             return;
         }
         let zoom = self.canvases[SHEET].points_per_nm;
+        sheets.pixels_per_point = self.canvases[SHEET].pixels_per_point;
         let prepared = self.returned.as_mut().and_then(|returned| returned.sheet.as_mut()).filter(|sheet| sheet.zoom == zoom).and_then(|sheet| sheet.scene.take());
         self.canvases[SHEET].scene = match prepared {
             Some(scene) => scene,
@@ -1525,22 +1563,23 @@ impl State {
     }
 
     pub fn go_to_sheet(&mut self, index: usize) {
-        if self.sheets.as_mut().is_some_and(|s| s.go(index)) {
-            self.show_sheet();
-        }
+        self.navigate(|sheets| sheets.go(index));
     }
 
     fn show_sheet(&mut self) {
         hierarchy::reveal_current(self);
-        self.rebuild_sheet();
-        self.fit(self.ui.view, false);
+        self.arrive_at_sheet();
         self.doc.selection = None;
         let ids = std::mem::take(&mut self.selected);
         self.set_selection(ids);
     }
 
     fn navigate(&mut self, step: impl FnOnce(&mut Sheets) -> bool) {
+        let left = self.sheet_view();
         if self.sheets.as_mut().is_some_and(step) {
+            if let (Some((file, view)), Some(sheets)) = (left, self.sheets.as_mut()) {
+                sheets.views.insert(file, view);
+            }
             self.show_sheet();
         }
     }
@@ -1716,7 +1755,7 @@ impl State {
             append_undo,
             free_pads: self.ui.pcbnew.editing_allow_free_pads,
             autoplace: (self.ui.eeschema.autoplace_fields_allow_rejustify, self.ui.eeschema.autoplace_fields_align_to_grid),
-            fills: auto_fill && !calls.iter().any(|call| call.command.starts_with("zone.fill") || call.command == "zone.unfill"),
+            fills: auto_fill && !calls.iter().any(|call| call.command.starts_with("zone.fill") || call.command == "zone.unfill" || call.command == "zone.merge_filled"),
         })
     }
 
@@ -2705,8 +2744,12 @@ pub fn frame_drawn(s: &mut State) {
         return;
     }
     s.first_frame = true;
+    kelvin_engine::cache::release_writes();
+    #[cfg(feature = "mem-probe")]
+    crate::kprobe::first_full_frame();
     if let Some(started) = STARTED.get() {
         eprintln!("kelvin: first full frame {:.0} ms after start, board upload {:.1} ms", started.elapsed().as_secs_f64() * 1000.0, s.canvases[BOARD].timing.upload_cpu_ms);
+        kelvin_engine::trace::mark("first full frame");
     }
 }
 
@@ -2844,7 +2887,9 @@ fn built_document(engine: &Engine, paths: &[String], shown: Option<&kelvin_engin
 fn fresh_sheets(old: &mut Sheets, schematic: &kelvin_engine::sch::hierarchy::Schematic, project: Option<&kelvin_engine::project::Project>) -> Sheets {
     let mut fresh = Sheets::new(schematic, project);
     let path = &old.entries[old.current].path;
-    fresh.current = fresh.entries.iter().position(|e| e.path == *path).unwrap_or(0);
+    let kept = fresh.entries.iter().position(|e| e.path == *path);
+    fresh.current = kept.unwrap_or(0);
+    fresh.displaced = old.displaced || kept.is_none();
     if fresh.entries == old.entries {
         fresh.back = std::mem::take(&mut old.back);
         fresh.forward = std::mem::take(&mut old.forward);
@@ -2852,6 +2897,8 @@ fn fresh_sheets(old: &mut Sheets, schematic: &kelvin_engine::sch::hierarchy::Sch
     fresh.markers = std::mem::take(&mut old.markers);
     fresh.status_text = old.status_text.take();
     fresh.bus_members = old.bus_members;
+    fresh.views = std::mem::take(&mut old.views);
+    fresh.pixels_per_point = old.pixels_per_point;
     fresh.highlight(schematic, std::mem::take(&mut old.highlighted));
     fresh.set_operating_points(schematic, std::mem::take(&mut old.op_values));
     fresh
@@ -2867,7 +2914,7 @@ fn sheet_scene(sheets: &mut Sheets, design: &kelvin_engine::core::Design, projec
     sheets.build(design, colors, eeschema)
 }
 
-fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::Arc<kelvin_engine::pcb::board::Board>, change: &BoardChange) -> (Option<Box<Pcb>>, Option<pcb::Carry>) {
+fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::Arc<kelvin_engine::pcb::board::Board>, change: &BoardChange, carried: impl FnOnce(&mut Pcb, &mut Scene)) -> (Option<Box<Pcb>>, Option<pcb::Carry>) {
     if let Some(old) = &pcb {
         old.stop_fill();
     }
@@ -2876,7 +2923,12 @@ fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::A
         _ => None,
     };
     match (carry, pcb) {
-        (Some(carry), old) => (old, Some(carry)),
+        (Some(carry), mut old) => {
+            if let Some(shown) = old.as_mut() {
+                carried(shown, scene);
+            }
+            (old, Some(carry))
+        }
         (None, Some(mut old)) => {
             let carry = match change {
                 BoardChange::Items(ids) => Some(old.hand_over(scene, board, ids)),
@@ -2885,31 +2937,11 @@ fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::A
                     None
                 }
             };
+            carried(&mut old, scene);
             drop_later(old);
             (None, carry)
         }
         (None, None) => (None, None),
-    }
-}
-
-fn drop_later<T: Send + 'static>(value: T) {
-    static WORKER: OnceLock<Option<std::sync::mpsc::Sender<Box<dyn Send>>>> = OnceLock::new();
-    let worker = WORKER.get_or_init(|| {
-        let (send, receive) = std::sync::mpsc::channel::<Box<dyn Send>>();
-        let started = std::thread::Builder::new().name("kelvin-drop".into()).spawn(move || {
-            for value in receive {
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(value)));
-            }
-        });
-        started.ok().map(|_| send)
-    });
-    match worker {
-        Some(send) => {
-            if let Err(std::sync::mpsc::SendError(value)) = send.send(Box::new(value)) {
-                drop(value);
-            }
-        }
-        None => drop(value),
     }
 }
 
@@ -2942,7 +2974,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | s.take_part() | tools::select::take_pick(s, tx);
+    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | s.take_part() | tools::select::take_pick(s, tx) | tools::take_courtyards(s);
     s.take_preferences_reveal(tx);
     if let Some(point) = s.pointer_warp.take() {
         tx.warp_pointer(point);
@@ -2952,7 +2984,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
-    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | workspace::poll(s, now);
+    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.poll_stand_in_note() | workspace::poll(s, now);
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
@@ -3016,6 +3048,7 @@ fn collapsed(s: &State, key: &str, glyph: &'static Icon, label: String, action: 
         .px(12.0)
         .cursor(Cursor::Pointer)
         .hover(c.hover).press(c.pressed)
+        .label(label.clone())
         .help(s.action_name(action))
         .help_keys(s.keymap.caps(action))
         .on_press(move |s: &mut State| s.run(action))
@@ -3593,6 +3626,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.show_appearance_of_app(crate::theme::Appearance::Cold);
     }),
     ("background-jobs", background_jobs::scene),
+    ("zone-fill-jobs", background_jobs::fill_scene),
+    ("pf-ux-notices", background_jobs::notices_scene),
     ("nets", |s| {
         s.set_view(View::Board);
         s.appearance.tab = layers_panel::appearance::Tab::Nets;
@@ -4142,6 +4177,10 @@ Produce PCB")),
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
+    ("board-dark", |s| {
+        s.ui.view = View::Board;
+        s.show_appearance_of_app(crate::theme::Appearance::Cold);
+    }),
     ("old-skool-via-color", |s| board_display::via_color_scene(s, true)),
     ("old-skool-via-color-off", |s| board_display::via_color_scene(s, false)),
     ("force-show-fields", |s| board_display::force_show_fields_scene(s, true)),
@@ -4194,6 +4233,7 @@ Produce PCB")),
         let target = tools::screen(s, away);
         tools::moved(s, target, &mut rune::Tx::default());
     }),
+    ("clarify-highlight", tools::clarify_highlight_scene),
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-selected", |s| tools::route_scene(s, "selected")),

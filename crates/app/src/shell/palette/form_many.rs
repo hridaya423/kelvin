@@ -14,7 +14,7 @@ const ITEM_W: f32 = 148.0;
 fn quick(key: String, label: &'static str, on: bool, c: &Colors) -> El {
     el().key(key)
         .h(24.0)
-        .px(10.0)
+        .px(crate::theme::step::S2H)
         .center()
         .radius(radius::ROW)
         .fill(if on { c.active } else { Color::TRANSPARENT })
@@ -40,7 +40,7 @@ fn item(key: String, label: &str, swatch: Option<Color>, on: bool, c: &Colors) -
     row().key(key)
         .w(ITEM_W)
         .h(28.0)
-        .px(6.0)
+        .px(crate::theme::step::S1H)
         .gap(8.0)
         .items_center()
         .radius(radius::ROW)
@@ -167,7 +167,7 @@ pub fn many_field(field: &Field, index: usize, ticked: &[bool], c: &Colors) -> E
     let copper_only = has_copper && count > 0 && field.picks.iter().zip(ticked).all(|(pick, on)| *on == pick.value.ends_with(".Cu"));
     let fab = field.layer_commands.then(|| field.picks.iter().zip(ticked).all(|(pick, on)| *on == is_fab_layer(&pick.value)) && count > 0);
     let quick_row = row()
-        .gap(6.0)
+        .gap(crate::theme::step::S1H)
         .items_center()
         .child(quick(format!("arg-{name}-all"), "All", all, c).on_press(move |s: &mut State| set_all(s, index, name, |_| true)))
         .children(fab.map(|on| quick(format!("arg-{name}-fab"), "Fab layers", on, c).on_press(move |s: &mut State| select_fab_layers(s, index, name))))
@@ -181,7 +181,7 @@ pub fn many_field(field: &Field, index: usize, ticked: &[bool], c: &Colors) -> E
     if field.movable {
         let last = field.picks.len().saturating_sub(1);
         let rows = field.picks.iter().zip(ticked).enumerate().map(|(i, (pick, on))| {
-            row().items_center().gap(2.0).child(item(format!("arg-{name}-{i}"), &pick.label, pick.color, *on, c).on_press(move |s: &mut State| flip(s, index, name, i)))
+            row().items_center().gap(crate::theme::step::HALF).child(item(format!("arg-{name}-{i}"), &pick.label, pick.color, *on, c).on_press(move |s: &mut State| flip(s, index, name, i)))
             .child(arrow(format!("arg-{name}-up-{i}"), &glyphs::CHEVRON_UP, "Move up", i > 0, c).on_press(move |s: &mut State| shift(s, index, name, i, true)))
             .child(arrow(format!("arg-{name}-down-{i}"), &glyphs::CHEVRON_DOWN, "Move down", i < last, c).on_press(move |s: &mut State| shift(s, index, name, i, false)))
         });
@@ -190,5 +190,5 @@ pub fn many_field(field: &Field, index: usize, ticked: &[bool], c: &Colors) -> E
     let items = field.picks.iter().zip(ticked).enumerate().map(|(i, (pick, on))| {
         item(format!("arg-{name}-{i}"), &pick.label, pick.color, *on, c).on_press(move |s: &mut State| flip(s, index, name, i))
     });
-    col().role("group").label(field.label.clone()).gap(8.0).w_full().child(quick_row).child(row().flex_wrap().gap(2.0).children(items))
+    col().role("group").label(field.label.clone()).gap(8.0).w_full().child(quick_row).child(row().flex_wrap().gap(crate::theme::step::HALF).children(items))
 }

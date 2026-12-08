@@ -88,6 +88,11 @@ fn atoi(s: &str) -> i32 {
 }
 
 impl ShapePolySet {
+    pub fn heap_bytes(&self) -> usize {
+        let chains: usize = self.polys.iter().map(|polygon| polygon.capacity() * std::mem::size_of::<ShapeLineChain>() + polygon.iter().map(ShapeLineChain::heap_bytes).sum::<usize>()).sum();
+        self.polys.capacity() * std::mem::size_of::<Polygon>() + chains + triangulated::triangulation_heap_bytes(&self.triangulated_polys)
+    }
+
     pub fn new() -> ShapePolySet {
         ShapePolySet::default()
     }
@@ -590,6 +595,14 @@ impl ShapePolySet {
         if self.triangulation_valid {
             self.cache_triangulation(true, false);
         }
+    }
+
+    pub fn install_triangulation(&mut self, triangulated_polys: Vec<TriangulatedPolygon>) {
+        self.triangulated_polys = triangulated_polys;
+        self.triangulation_valid = true;
+        self.hash = self.checksum();
+        self.hash_valid = true;
+        self.failed_hash_valid = false;
     }
 
     pub fn get_hash(&self) -> Hash128 {

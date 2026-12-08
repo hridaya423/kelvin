@@ -346,13 +346,13 @@ impl Host<'_> {
         no_file_read(&op, &args, op.name)?;
         let value = self.engine.query(op.name, &args).map_err(|error| {
             let cause = error.to_string();
-            let hint = argument_hint(&cause, &args).unwrap_or_else(|| format!("kelvin.help({:?}) lists the arguments", op.name));
+            let hint = argument_hint(&cause, &args).unwrap_or_else(|| usage_hint(op.name));
             Failure::new("query failed", op.name, cause, hint)
         })?;
         Ok(kelvin_engine::ax::answer(op.name, &args, value))
     }
 
-    fn apply(&mut self, apply: Apply) -> Result<Value, Failure> {
+    fn apply(&mut self, mut apply: Apply) -> Result<Value, Failure> {
         let limit = self.state.limits.changes;
         if self.state.changes + apply.calls.len() > limit {
             return Err(Failure::new(
@@ -379,6 +379,7 @@ impl Host<'_> {
                 return Err(Failure::new("not allowed in a script", target, reason, ""));
             }
         }
+        crate::anchors::named_pads(self.engine, &mut apply.calls)?;
         let calls = self.engine.ax().resolve(&apply.calls).map_err(|error| script_failure(error, "kelvin.apply"))?;
         for (index, call) in calls.iter().enumerate() {
             if let Some(op) = policy::operation(&call.command) {
@@ -395,7 +396,8 @@ impl Host<'_> {
             let cause = error.error.to_string();
             let given = apply.calls.get(error.index).map_or(&Value::Null, |call| &call.args);
             let hint = argument_hint(&cause, given).unwrap_or_else(|| match &error.error {
-                kelvin_engine::core::CommandError::Argument { .. } => format!("kelvin.help({:?}) lists the arguments", error.command),
+                _ if cause.contains("the pair does not fit") => "the pair router starts straight or at 45 degrees from a pad: give waypoints that lie on those lines, or route each net with board.route {from, to, net}".to_string(),
+                kelvin_engine::core::CommandError::Argument { .. } => usage_hint(&error.command),
                 kelvin_engine::core::CommandError::UnknownItem(_) => "ids come from kelvin.footprints(), kelvin.items() or the diff of an earlier apply".to_string(),
                 _ => String::new(),
             });
@@ -454,6 +456,13 @@ fn script_failure(error: kelvin_engine::ax::AxError, call: &str) -> Failure {
     Failure::new(&fault, error.target.unwrap_or_else(|| call.to_owned()), error.cause, error.hint)
 }
 
+fn usage_hint(name: &str) -> String {
+    match reference::usage(name) {
+        Some(signature) => format!("{signature}; kelvin.help({name:?}) describes each argument"),
+        None => format!("kelvin.help({name:?}) lists the arguments"),
+    }
+}
+
 fn argument_hint(cause: &str, args: &Value) -> Option<String> {
     if cause.contains("expected an integer, found") && cause.rsplit("found ").next().is_some_and(|found| found.contains('.')) {
         return Some("kelvin.query and kelvin.apply take lengths and positions in whole nanometres: write mm(117.5) or \"117.5mm\", not 117.5".to_string());
@@ -467,7 +476,12 @@ fn argument_hint(cause: &str, args: &Value) -> Option<String> {
 }
 
 fn help(name: &str) -> Result<Value, Failure> {
-    let Some(op) = policy::operation(name) else { return Err(unknown(name, "command or query")) };
+    let Some(op) = policy::operation(name) else {
+        return match reference::sdk(name) {
+            Some(doc) => Ok(json!({ "name": doc.name, "kind": "script api", "about": doc.about })),
+            None => Err(unknown(name, "command or query")),
+        };
+    };
     let mut help = json!({
         "name": op.name,
         "kind": if op.command { "command" } else { "query" },

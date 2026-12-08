@@ -229,10 +229,18 @@ Jetson, PC perf profile, `what_the_frame_thread_waits_for_on_the_jetson_board`; 
 | Find Next again, best of five | 0.989 ms | 0.562 ms | same |
 | the input of a check or its report, best of five | 0.371 ms (1.5 cold) | 0.065 ms | the input shares the board, the check thread copies it (47dd2fbf4) |
 | Run DRC, the frame of the key | 0.421 ms | 0.117 ms | same |
-| select every footprint, best of three | 466.5 ms | 436.8 ms | open: the next item |
-| clear every footprint | 238.5 ms | 246.1 ms | open |
+| select every footprint (1,125), best of three | 436.8 ms | 171.2 ms | fb13fef2a, below |
+| clear every footprint, one sample | 246.1 ms | 171.9 ms | same |
 | the frame that takes a DRC result | 25.9 ms | 31.4 ms | one sample; not touched |
 | frames while the engine merges fills / the frame that applies them | 16.0 / 13.1 ms | 19.0 / 14.5 ms | one sample; not touched |
+
+Select every footprint, split in the perf profile before the fix (1,125 footprints = 350,752 painted items, 1,364,144 scene handles): writing the highlight 220 ms (clear 200), collecting the items for the property panel about 200 (`Surroundings::of_board` copied the net list and the legacy settings and walked every pad, once for each selected item), the highlight list 45 to 56, the property rows 23 to 32. Now the surroundings are built once (`of_whole_board`, `for_item`), a change of 4,096 items or more is written into the scene in one pass (`Scene::set_emphasis_of_many`, equal to one write at a time by test; it asks for a full redraw, which the redraw list did anyway past 65,536 boxes), and the second item set is skipped when nothing was lit. The debug sample showed the tree inserts and missed the property half; only the perf split showed it.
+
+Later (not split after the fix): 171 ms remain, over the 100 ms line. What is left visits 1.36 million handles and 350,000 items one at a time. Under 16 ms needs the scene to hold "this whole footprint is lit" instead of a flag per handle, a change of the renderer's data and shaders.
+
+The last PC run after the fix was slow everywhere (the harness took 209 s against 87 s); in it one click read 0.861 ms against 0.564 before the fix. A rerun on the merged head is to confirm.
+
+Edits outside the lane in this round: `render/src/scene.rs`, `render/src/pcb/mod.rs`, `engine/src/properties/single.rs`, `engine/src/core/checks.rs`.
 
 The layer section rows ship option D (the owner's pick, relayed by the orchestrator): count in its own column, full muted colour, its right edge on the right edge of the opacity column and the chevron under the eyes. The row is shared with the net list, the 3D and the Gerber panels, which get the same. In the checks panel, which pads the row itself, the chevron sits 6 pt further in.
 

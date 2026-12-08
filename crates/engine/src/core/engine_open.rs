@@ -101,7 +101,12 @@ impl Engine {
             project.resolve_drawing_sheets();
         }
         crate::trace::mark("engine open: legacy and drawing sheets done");
-        let mut board = board.map(|(file, board)| (file, Arc::new(board)));
+        let mut board = board.map(|(file, mut board)| {
+            if let Some(project) = &project {
+                crate::pcb::design_settings::BoardDesignSettings::load(Some(&project.file), &board).write_margins_to(&mut board);
+            }
+            (file, Arc::new(board))
+        });
         let seen = early.as_ref().and(board.as_ref()).map(|(_, board)| board.clone());
         let (early, connectivity, library_manager) = std::thread::scope(|scope| {
             let early = early.map(|early| {

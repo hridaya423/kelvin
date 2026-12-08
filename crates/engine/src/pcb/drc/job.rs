@@ -216,8 +216,9 @@ impl DrcBoard {
         DrcBoard::with_connectivity(path, board, project, settings, connectivity)
     }
 
-    fn with_connectivity(path: &Path, board: Board, project: Option<ProjectFile>, settings: BoardSettings, connectivity: ConnectivityData) -> DrcBoard {
+    fn with_connectivity(path: &Path, mut board: Board, project: Option<ProjectFile>, settings: BoardSettings, connectivity: ConnectivityData) -> DrcBoard {
         let BoardSettings { design, net_settings, visible_layers, footprint_libraries } = settings;
+        design.write_margins_to(&mut board);
         let profiles = project.as_ref().map(read_tuning_profiles).unwrap_or_default();
         let mut length_calculation = LengthDelayCalculation::new(length_board(&board, &design));
         length_calculation.synchronize_tuning_profile_properties(&profiles);

@@ -96,7 +96,9 @@ pub fn get_board_in(cache: Option<&BoardCache>, path: &str, reporter: &mut Repor
 
 fn load_project_design_settings(board: &mut Board, board_path: &Path) {
     let project = fs::read_to_string(board_path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::load(&text).ok());
-    board.design.max_error = BoardDesignSettings::load(project.as_ref(), board).max_error;
+    let settings = BoardDesignSettings::load(project.as_ref(), board);
+    board.design.max_error = settings.max_error;
+    settings.write_margins_to(board);
 }
 
 pub(crate) fn absolute(path: &Path) -> PathBuf {

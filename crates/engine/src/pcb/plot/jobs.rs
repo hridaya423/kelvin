@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (getBoard, loadOverrideDrawingSheet, convertLayerArg,
 // JobExportSvg, JobExportDxf, JobExportPdf, JobExportPs, JobExportGerbers).
 
+use crate::pcb::design_settings::BoardDesignSettings;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -176,6 +177,7 @@ fn loaded_with(mut board: Board, file: &Path, project: Option<ProjectFile>, conn
     let board_file = BoardFile::new(&absolute(file));
     if let Some(project) = &project {
         board.design.max_error = project_max_error(project);
+        BoardDesignSettings::load(Some(project), &board).write_margins_to(&mut board);
     }
     let connectivity = if connect { build_connectivity(&mut board) } else { ConnectivityData::default() };
     let fab_line_width = project_fab_line_width(project.as_ref());

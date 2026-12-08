@@ -8,7 +8,7 @@ use super::pcb_tests::{board, call};
 use super::*;
 
 
-use super::route_tests::{footprint, SMD_FRONT, SMD_BACK, THT, mm, step, tracks, pair_pad, pair_board, pair_segments};
+use super::route_tests::{footprint, SMD_FRONT, SMD_BACK, mm, step, tracks, pair_pad, pair_board, pair_segments};
 
 #[test]
 fn a_differential_pair_is_routed_in_one_call_through_its_waypoints() {
@@ -375,17 +375,17 @@ fn the_routing_world_equals_a_fresh_world_after_routes_rollbacks_edits_undo_and_
 
 #[test]
 fn a_route_takes_pad_names_and_a_refusal_names_the_blocking_item_in_mm_with_a_next_step() {
-    let pad = |number: u32, net: &str, at: (f64, f64)| footprint(number, at, &pair_pad(number, net));
-    let tht = |number: u32, at: (f64, f64)| footprint(number, at, THT);
-    let mut engine = board("route-names", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), SMD_FRONT)));
+    let smd = |index: u32, net: &str, at: (f64, f64)| footprint(index, at, &pair_pad(index, net));
+    let tht = |index: u32, at: (f64, f64)| footprint(index, at, &format!("(pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\") (net \"N1\") (uuid \"dddddddd-0000-4000-8000-00000000040{index}\"))"));
+    let mut engine = board("route-names", &format!("{} {}", smd(1, "N1", (10.0, 10.0)), smd(2, "N1", (30.0, 20.0))));
     engine.apply_batch(&[call("board.route", json!({ "from": "P1:1", "to": "P2:1" }))]).unwrap();
     assert!(tracks(&engine).0 > 0);
 
-    let mut covered = board("route-covered", &format!("{} {} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), SMD_FRONT), pad(3, "N2", (10.3, 10.0))));
+    let mut covered = board("route-covered", &format!("{} {} {}", smd(1, "N1", (10.0, 10.0)), smd(2, "N1", (30.0, 20.0)), smd(3, "N2", (10.3, 10.0))));
     let message = covered.apply_batch(&[call("board.route", json!({ "from": "P1:1", "to": "P2:1" }))]).unwrap_err().error.to_string();
-    assert!(message.contains("violates DRC") && message.contains("pad P3.3 (net N2) at [10.3, 10] mm") && message.contains("stops at [10, 10] mm") && message.contains("next: "), "{message}");
+    assert!(message.contains("violates DRC") && message.contains("pad P3.1 (net N2) at [10.3, 10] mm") && message.contains("stops at [10, 10] mm") && message.contains("next: "), "{message}");
 
-    let wall = "(segment (start 20 -20) (end 20 50) (width 0.5) (layer \"F.Cu\") (net \"N2\") (uuid \"dddddddd-0000-4000-8000-000000000301\"))";
+    let wall = "(segment (start 20 -20) (end 20 50) (width 0.5) (layer \"F.Cu\") (net \"N2\") (uuid \"dddddddd-0000-4000-8000-000000000501\"))";
     let mut walled = board("route-walled", &format!("{} {} {wall}", tht(1, (10.0, 10.0)), tht(2, (30.0, 10.0))));
     let message = walled.apply_batch(&[call("board.route", json!({ "from": "P1:1", "to": "P2:1" }))]).unwrap_err().error.to_string();
     assert!(message.contains("track of net N2 on F.Cu") && message.contains("next: pass layer:\"B.Cu\", tried and it routes"), "{message}");

@@ -73,7 +73,7 @@ fn a_footprint_near_a_corner_stays_inside_the_outline_and_a_full_board_is_refuse
     let at = placed(&engine).pads[0].pos;
     assert!(at.x >= 500_000 && at.y >= 500_000, "{at:?}");
     let mut full = project_with_library_and(&outline(1.0, 1.0));
-    let message = place(&mut full, near(json!([0.5, 0.5]))).unwrap_err();
+    let message = place(&mut full, json!({ "footprint": "Test:R", "near": [0.5, 0.5] })).unwrap_err();
     assert!(message.contains("no free spot within 30 mm") && message.contains("side:\"back\""), "{message}");
     let message = place(&mut full, json!({ "footprint": "Test:R", "near": "U7.1" })).unwrap_err();
     assert!(message.contains("no footprint U7"), "{message}");

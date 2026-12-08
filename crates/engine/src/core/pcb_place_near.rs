@@ -237,7 +237,7 @@ impl Search<'_> {
     fn clearance(&mut self, mine: ItemId, other: ItemId, layer: PcbLayerId) -> i32 {
         let Search { expr, drc, clearances, .. } = self;
         *clearances.entry((mine, other, layer)).or_insert_with(|| {
-            let constraint = drc.eval_rules(expr, DrcConstraintType::ClearanceConstraint, Some(mine), Some(other), layer);
+            let constraint = drc.eval_rules(expr, DrcConstraintType::Clearance, Some(mine), Some(other), layer);
             if constraint.value.has_min() { constraint.value.min().max(0) } else { 0 }
         })
     }
@@ -291,7 +291,7 @@ impl Search<'_> {
                 return false;
             }
         }
-        let worst = self.drc.query_worst_constraint(DrcConstraintType::ClearanceConstraint, false).map_or(0, |worst| worst.value.min().max(0));
+        let worst = self.drc.query_worst_constraint(DrcConstraintType::Clearance, false).map_or(0, |worst| worst.value.min().max(0));
         for index in 0..self.pads.len() {
             let (item, layer, net, bbox) = (self.pads[index].item, self.pads[index].layer, self.pads[index].net, shifted(self.pads[index].area.bbox, by));
             let mut moved = None;

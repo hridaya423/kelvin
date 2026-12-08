@@ -701,3 +701,17 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Test: `a_board_byte_that_is_not_utf8_is_read_as_latin1_and_saved_as_utf8` (`crates/engine/src/jobs/upgrade.rs`), `utf8_text_borrows_valid_bytes_and_reads_the_others_as_latin1` (`crates/engine/src/richio.rs`).
 - Outputs: they differ from KiCad only for a file with such a byte.
 - Decided: 2026-12-08, the orchestrator.
+
+## Lane rv-fix4
+
+### A board with more than 64 copper layers is refused, not crashed on
+
+- Lane: rv-fix4
+- Reason class: crashes
+- KiCad source: `pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp`, `PCB_IO_KICAD_SEXPR_PARSER::parseLayers` lines 2303 to 2343: a copper layer that `LSET::NameToLayer` does not name gets `( i + 1 ) * 2` as its id, with no limit against `PCB_LAYER_ID_COUNT` (128).
+- KiCad does: `kicad-cli` 10.0.8 `pcb export gerbers` on a board with 66 copper layers ends with `Unhandled exception class: class std::bad_alloc` (measured 2026-12-08). With 64 copper layers it plots the board.
+- Kelvin does: the load fails with `Layer '<name>' is past the 128 layers of a board` (`Parser::parse_layers`, `crates/engine/src/pcb/board.rs`).
+- Why: the exact port would index past the layer table and end the program.
+- Test: `a_layer_number_past_the_layer_set_is_a_load_error_not_a_panic` (`crates/engine/src/pcb/layer.rs`).
+- Outputs: every board that KiCad loads loads here; no file differs. An `In<N>.Cu` of 63 or more is no deviation: `kicad-cli` reports `Failed to load board` for `In63.Cu`, `In64.Cu` and `In100.Cu`, and loads `In62.Cu`. After that message `pcb upgrade` on `In63.Cu` or `In100.Cu` does not end within 120 s, and neither does `pcb drc` on `In63.Cu`; the file is not changed.
+- Decided: open, for the orchestrator.

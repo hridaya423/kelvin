@@ -45,5 +45,20 @@ All findings are fixed and committed, and the head is sent. Every review claim a
 ## For the orchestrator
 
 - `v02` has a failing app test: 948cd8fcd added the `Window` fields `adapter` and `presses_seen` (`shell/mod.rs`) and `shell/workspace/tab_state_tests.rs:10` was not updated. Not changed here.
-- B4: KiCad keeps a copper layer such as `In100.Cu` (its layer set and layer map grow). Kelvin holds 128 layer ids and cannot. It now returns a load error where it panicked. Decide whether this needs an entry in `docs/deviations.md`.
-- Not in the review: `crates/engine/src/sch/bom_plugins.rs` runs the BOM plugin line through `sh -c` on Unix, so a project path with `$(...)` runs it. KiCad uses `wxExecute` without a shell (`eeschema/netlist_exporters/netlist_generator.cpp:160`). Not changed.
+- The two other items of this list (B4 and the BOM plugin) are closed in the section below.
+
+## Follow-ups (2026-12-08 18:25): done
+
+| Finding | Commit | Test | Seen failing |
+| --- | --- | --- | --- |
+| BOM and netlist plugins went through a shell | 3c1b1db80 | `a_plugin_gets_a_project_path_with_shell_syntax_as_plain_arguments` | yes (Mac `rustc` harness, old `sh -c`) |
+| B4 layer limit pinned to KiCad's | dbcc9004c | `a_layer_number_past_the_layer_set_is_a_load_error_not_a_panic` | yes (5c3566fb8) |
+| copper layer count past In30.Cu | the next commit | `copper_layers_past_the_thirty_two_of_the_menu_are_counted_as_kicad_counts_them` | yes (PC, old `board.rs`: 3, not 4) |
+
+B4 case: KiCad neither maps nor drops the layer. `kicad-cli` 10.0.8 loads `In62.Cu` (id 126) and 64 copper layers, prints `Failed to load board` for `In63.Cu`, `In64.Cu` and `In100.Cu`, and ends with `std::bad_alloc` on 66 copper layers. Kelvin refuses at the same boundary. The line in the first list that said KiCad keeps `In100.Cu` was wrong. The deviation entry is in `docs/deviations.md`, "Lane rv-fix4".
+
+Copper layer count: `BOARD_DESIGN_SETTINGS::SetEnabledLayers` counts with `ClearNonCopperLayers`; Kelvin counted with `copper_only`. Gerbers of a board with `In32.Cu` or higher had a wrong `B.Cu` layer number and lacked a `ViaPad` aperture.
+
+Gates (PC): engine module tests 22 passed, 1 ignored; app 16 passed; `cargo check --workspace --all-targets` exit 0; `cargo xtask comments` 0; `pcb-roundtrip` issue11814, issue10697, jetson identical 1 each. Against `kicad-cli` on copies of boards with `In40.Cu`, `In62.Cu` and 64 layers: `pcb upgrade` byte-identical (in40, in62, many64); gerbers differ only in the version string of the `.gbrjob` (in40, in62, many64); the DRC reports are equal (in40, many64) except that the two items of `unconnected_items` change order from run to run in `kicad-cli` itself (both orders seen in 5 runs on in40 and in62; Kelvin writes one of them every time). `user-files-check` passes.
+
+Not compared: `crates/ax/src/cli/jobset_run.rs:250` runs a jobset's special command, which the user writes, through `sh -c`.

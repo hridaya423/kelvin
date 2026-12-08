@@ -4,6 +4,9 @@
 use std::path::Path;
 
 use crate::drawing_sheet::{self as ds, build_draw_items, Clock, PageSizeType, ProjectVars, SheetContext};
+use crate::font::strings::{expand_text_vars, ExpandFlags};
+use crate::project::env_vars::Environment;
+use crate::project::project_file::ProjectFile;
 use crate::geom::{V2, V2D};
 use crate::pcb::export::{DateTime, BUILD_VERSION};
 use crate::pcb::layer::PcbLayerId;
@@ -199,6 +202,23 @@ pub fn new_plotter(format: PlotFormat, date: &DateTime) -> Option<AnyPlotter> {
     })
 }
 
+pub fn board_uri_resolver(project: Option<&ProjectFile>, board_path: &Path) -> Box<dyn Fn(&str) -> String> {
+    let mut environment = Environment::from_process();
+    if let Some(folder) = board_path.parent() {
+        environment.set("KIPRJMOD", &folder.to_string_lossy());
+    }
+    let name = board_path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    let text_vars = project.map(ProjectFile::text_variables).unwrap_or_default();
+    Box::new(move |uri| {
+        let resolver = |token: &mut String| {
+            let value = if token == "PROJECTNAME" { Some(&name) } else { text_vars.get(token.as_str()) };
+            value.map(|value| token.clone_from(value)).is_some()
+        };
+        let uri = expand_text_vars(uri, Some(&resolver), ExpandFlags { for_uri: true, ..ExpandFlags::default() }, 0);
+        environment.expand(&uri, false)
+    })
+}
+
 pub fn start_plot_board(
     ctx: &PlotBoard,
     opts: &PlotParams,
@@ -219,7 +239,8 @@ pub fn start_plot_board(
             ps.plot_scale_adj_x = opts.fine_scale_adjust_x;
             ps.plot_scale_adj_y = opts.fine_scale_adjust_y;
         }
-        AnyPlotter::Pdf(_) | AnyPlotter::Gerber(_) | AnyPlotter::Svg(_) => {}
+        AnyPlotter::Pdf(pdf) => pdf.resolve_uri = board_uri_resolver(ctx.project, ctx.board_path),
+        AnyPlotter::Gerber(_) | AnyPlotter::Svg(_) => {}
     }
     let mut plotter = BoardPlotter::new(any);
     let mut render_settings = RenderSettings::default();

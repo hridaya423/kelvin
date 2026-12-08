@@ -10,6 +10,7 @@ use kelvin_engine::pcb::export::export_d356::Ipc356dWriter;
 use kelvin_engine::pcb::plot::gerber_jobfile::GerberJobfileWriter;
 use kelvin_engine::pcb::drc::describe::track_length;
 use kelvin_engine::pcb::plot::layers::PlotConnectivity;
+use kelvin_engine::pcb::plot::start::board_uri_resolver;
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::pcb::{parse_board, write_board};
 use kelvin_engine::sexpr::{ParseErrorKind, parse};
@@ -60,4 +61,10 @@ fn a_rules_file_names_a_layer_by_the_boards_own_name() {
     let rules = "(version 1)\n(rule x (layer \"?.Silkscreen\") (constraint text_height (min 1mm)))\n";
     let error = DrcEngine::with_rules_text(&expr, Some(rules), "x").1;
     assert!(error.is_none(), "{error:?}");
+}
+
+#[test]
+fn a_link_in_a_board_plot_expands_its_path_variables() {
+    let resolve = board_uri_resolver(None, Path::new("/work/board.kicad_pcb"));
+    assert_eq!(resolve("${KIPRJMOD}/${PROJECTNAME}.pdf"), "/work/board.pdf");
 }

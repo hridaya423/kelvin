@@ -203,7 +203,7 @@ impl State {
     }
 
     fn mark_the_window_unsaved_or_saved(&mut self) {
-        self.doc.dirty = self.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.drc_rules_modified());
+        self.doc.dirty = self.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.project_modified() || engine.drc_rules_modified());
     }
 
     fn written(&mut self, files: &[PathBuf]) {

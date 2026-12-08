@@ -1029,6 +1029,7 @@ impl State {
         self.board_view_replay = false;
         if std::mem::take(&mut self.empty_drawing_sheet_pending) {
             opened.engine.use_empty_drawing_sheet();
+            opened.doc.dirty = true;
             opened.sheet_ready = None;
             let colors = self.look();
             if let Some(sheets) = opened.sheets.as_mut() {

@@ -113,7 +113,7 @@ impl Engine {
             return Ok(Applied { revision: self.revision, description, diff: Diff::default(), output });
         }
         let diff = self.diff(&pickers);
-        self.record(&pickers);
+        self.record(&pickers, &diff);
         if fills_dirty {
             draft.dirty_zones.clear();
         }
@@ -213,7 +213,8 @@ impl Engine {
         let mut draft = parked.draft;
         if !draft.pickers.is_empty() {
             draft.pickers = self.put_back(std::mem::take(&mut draft.pickers));
-            self.record(&draft.pickers);
+            let diff = self.diff(&draft.pickers);
+            self.record(&draft.pickers, &diff);
         }
         Ok(self.commit_draft(draft, label, author))
     }

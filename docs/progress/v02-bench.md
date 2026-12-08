@@ -1,3 +1,115 @@
+# v0.2 lane `bench`: release rerun (2026-12-08)
+
+Goal: every public number about Kelvin is current for 0.2.0. The autorouter is excluded (its lane measures it). The older record of the `bench-ax` harness follows under "v0.2 lane `bench`: `cargo xtask bench-ax`".
+
+## Report
+
+One table. "v0.1" is the value of the 0.1 era: the released v0.1.0-preview.1 binary where the row says "same day", else the last number measured before or at its release. "n/a" means no such value exists.
+
+| Benchmark | v0.1 | v0.2 | KiCad 10.0.8 | Machine | Runs |
+| --- | --- | --- | --- | --- | --- |
+| Agent, 12 tasks: cost-weighted tokens | n/a (harness is newer); last v0.2 dev pass 1.16x / 1.11x | 1,168,950 (1.12x) | 1,044,650 | PC | 3 each |
+| Agent: raw tokens | n/a | 3,396,561 (1.45x) | 2,349,579 | PC | 3 each |
+| Agent: tool calls | n/a | 191 (2.12x) | 90 | PC | 3 each |
+| Agent: checks passed | n/a | 34 of 36 | 36 of 36 | PC | 3 each |
+| App at rest, jetson, working set | 1,827 MB (same day) | 1,523 MB | no window possible; 594 MB with no view | PC, UHD 770 | 3, median |
+| Board open with no view (`kelvin mcp` / `pcbnew`) | n/a | 240 MB | 594 MB | PC | 3, median |
+| Scoreboard: Kelvin jobs that finished | 140 of 140 (11-30) | 140 of 140 | 132 of 140: 6 derived rows have no time under load; IPC-2581 of jetson timed out (600 s here), STEP of video exit 2, both as before | PC | 1, loaded |
+| Scoreboard: rows with both sides, all faster | 138 of 138 | 132 of 132 (6 derived rows have no KiCad time under load) | | PC | 1, loaded: count only |
+| Scoreboard: median peak memory ratio, process rows | 0.220 | 0.211 | 1 | PC | 1 |
+| Peak memory, jetson schematic load | 101 MB; 102 MB same day | 177 MB; 190 MB direct | 1,019 MB | PC | 1; direct 3 |
+| Peak memory, jetson ERC | 100 MB | 190 MB | 675 MB | PC | 1 |
+| Peak memory, jetson netlist export | 110 MB | 178 MB | 714 MB | PC | 1 |
+| Peak memory, jetson DRC | 655 MB | 378 MB | 1,013 MB | PC | 1 |
+| Panel DRC violations, issue24543 + StickHub | n/a (no panelizer) | 1,583 + 7 unconnected | 1,586 + 7 (3 more hole clearance) | PC | 1 |
+| Panel DRC time | 1,215 s (v0.2 head of 12-05) | 293 s, loaded, not a result | 216 s, loaded (about 170 s on 12-05) | PC | 1 |
+| MCP tools listed | about 650 (637 KB) | 4 (3,179 B); 670 with `--full-tools` | n/a | PC | 1 |
+| Lines of Rust in `crates/` | published "about 855,000" | 857,744 | n/a | Mac | 1 |
+| Windows folder, unpacked | 664.5 MiB measured (README says 354 MB) | 700 MB (release notes) | n/a | PC | 1 |
+
+### Public numbers that are wrong for 0.2.0
+
+1. "650 tools" (README twice, site, posts): `kelvin mcp` lists 4.
+2. "101 MB where KiCad peaks at 1,019 MB" and "up to 90 % less memory" (site, posts): the schematic load now peaks at 177 to 190 MB, which is 81 to 83 % less. The ERC and netlist rows of the site (100, 110 MB) are 190 and 178 MB. The DRC row improves (655 to 378 MB).
+3. "unpacks a Kelvin folder of 354 MB" (README): 700 MB.
+4. Every time and ratio of the 11-30 scoreboard: waiting for the quiet run.
+
+### Findings for the orchestrator
+
+- Schematic memory regression, v0.1 to v0.2, jetson, 3 runs each, `kelvin sch upgrade`: 99 to 104 MB against 189 to 192 MB at 32 threads; 39 to 40 against 52 to 56 MB at `RAYON_NUM_THREADS=2`. `sch erc`: 101 to 104 against 180 to 185 MB; equal (82 to 84) at 2 threads. The growth scales with the thread count. Cause not traced.
+- Panel DRC is still slower than KiCad in the one loaded run (1.36x). Needs the quiet run.
+- The task 7 picture check rejects a board-cropped plot (above). A fix to `xtask/src/bench_ax/picture.rs` would change verdicts, so it is left for a decision.
+
+### Waiting for quiet machines
+
+On the PC: rebuild `C:/kelvin-build/bench-v02` from the release commit (these runs used `80eadc5d8`; `v02` has moved), then `bash C:/kelvin-build/tmp-v02-bench/quiet.sh score panel app`.
+
+| What | Command | Runs | Dry run |
+| --- | --- | --- | --- |
+| Scoreboard times, peak memory, every ratio and headline | `quiet.sh score` (`--runs 3 --timeout 300 --quiet-check`) | 3, median; about 2.5 h by the loaded 1-run pass | pic_programmer `pcb drc`: pass |
+| Panel DRC time, both programs | `quiet.sh panel` | 3, median | ecc83 2x2: Kelvin 1.2 s, KiCad 2.3 s, 84 = 84 |
+| App open and frame times, app memory | `quiet.sh app` | 3 to 5 inside | `APP_ARGS=--quick`: pass |
+| Agent wall seconds | `tools/ax/bench-ax.sh`, one stream | 3 | only if a wall time is to be published |
+
+Not measurable here: KiCad with its board window (needs a desktop); the README's 2.8 ms frame (Mac mini, off limits to this lane); round-trip and zone-fill corpus counts (the orchestrator's batch); pf-mem's heap census (internal, not published, needs a `mem-probe` build).
+
+## Results (2026-12-08, snapshot of `80eadc5d8`, `perf` build, PC, other lanes building)
+
+Binaries: `C:/kelvin-build/bench-v02/bin` (`COMMIT.txt`). Scripts: `C:/kelvin-build/tmp-v02-bench/{mem,mem01,panel,scoreboard}.sh`, copies in `~/kelvin-build/tmp-bench` on the Mac.
+
+### App at rest, jetson open (working set at 60 s, 3 runs, median; Intel UHD 770, 1440x900 at 2x, headless)
+
+| Program | Runs (MB) | Median | Peak working set |
+| --- | --- | ---: | ---: |
+| Kelvin app v0.1.0-preview.1 (`release-pkg`) | 1,827 / 1,810 / 1,840 | 1,827 | 2,021 |
+| Kelvin app v0.2 | 1,546 / 1,500 / 1,523 | 1,523 | 2,038 |
+| `kelvin mcp` v0.2, board open, no view | 243 / 228 / 240 | 240 | 447 |
+| KiCad 10.0.8 `pcbnew`, board loaded, no view | 594 / 594 / 592 | 594 | 597 |
+
+KiCad's first run is left out: the first `pcbnew` import stalled at 136 MB and never printed "loaded"; a fourth run replaced it. KiCad with its board window needs a desktop session (the PC agent has none, the MacBook screen is the user's): not measured. The app figure holds a view and KiCad's does not, so the like-for-like row is `kelvin mcp` against `pcbnew`.
+
+### MCP surface and counts
+
+- `tools/list`: 4 tools, 3,179 bytes (`open`, `do`, `render`, `search`); with `--full-tools` 670 tools, 660,141 bytes. The README and site say "650 tools".
+- Rust lines in `crates/`: 857,744 (published "about 855,000").
+- v0.1.0-preview.1 Windows folder as unpacked: 664.5 MiB (README says 354 MB). The 0.2.0 size comes from the release lane.
+
+### Panel DRC, issue24543 + StickHub (counts; one timing under load, not a verdict)
+
+`panel.sh make mixed`, then `panel.sh time mixed 1`. The panelizer run now finishes (348 s with its own checks; on 2026-12-05 it hit its 900 s limit).
+
+| | Kelvin | KiCad 10.0.8 |
+| --- | ---: | ---: |
+| `pcb drc --severity-all`, one loaded run | 293.4 s | 215.9 s |
+| Violations / unconnected | 1,583 / 7 | 1,586 / 7 |
+
+Every type matches except `hole_clearance` (6 against 9). The board hits the 499 clearance limit, past which KiCad's own count varies with thread order (`v02-flagship.md`). Kelvin is still the slower program here (1.36x).
+
+## Inventory
+
+PC: i9-13900K, 32 threads, RTX 4070 Ti and UHD 770, Windows. "Load" says whether the value depends on machine load.
+
+| # | Benchmark | Command | Machine | Last value | Published | Load |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Agent benchmark, 12 tasks, both arms | `tools/ax/bench-ax.sh <label> 1 .. 12` (on the PC), `xtask bench-ax report` | PC | run1 (2026-12-04): cost-weighted Kelvin 1,744,950, KiCad 1,147,750; run10 dev 1.16x, held-out 1.11x, 12/12 | `docs/ax/scoreboard.md` | tokens no, wall yes |
+| 2 | Whole app at rest, jetson open | `kelvin-app <pro> --size 1440x900 --scale 2 --fps 30 --frames 2400 --realtime`, `Get-Process` at 60 s; KiCad: `pcbnew` load with no view | PC | Kelvin 1,857 MB (2026-12-06), 1,704 MB (pf-mem); KiCad 595 MB no view | not public; `docs/briefs/perf-lanes.md` | little (15 to 35 MB spread) |
+| 2b | Same on the Mac, KiCad with its board window | `footprint -p` | MacBook | Kelvin 2,411 MB; KiCad 1,638 MB with window, 539 MB no view (10.0.7) | `docs/briefs/perf-lanes.md` | needs a window for KiCad: skipped |
+| 3 | Panel DRC, issue24543 + StickHub | `kelvin plugin run panelizer`, then `pcb drc --severity-all` on both programs | PC | Kelvin 1,215 s, KiCad about 170 s (2026-12-05, a v0.2 development head: v0.1.0-preview.1 has no panelizer) | `docs/progress/v02-flagship.md` | yes (counts no) |
+| 4 | Speed scoreboard, 140 rows, 138 with both sides | `cargo xtask bench` | PC | 2026-11-30: median ratio 0.131 (all), 0.133 (process rows), worst 0.59, 138 of 138 | `docs/speed/scoreboard.md`; README; `site/src/content/copy.json`, `every.json`, `every-layout.json`; `site/seo/llms-full.txt`; `.github/assets/speed-*.svg`; `docs/launch/posts-final.md` slots | times yes; pass/fail and output counts no |
+| 4a | Peak memory of the scoreboard jobs | same run | PC | median ratio 0.22; schematic load 101 MB against 1,019 MB ("up to 90% less"); ERC 100/680, netlist 110/715, DRC 655/1001; "78% less on median" | README; site memory section | little |
+| 4b | Jetson headline times | same run | PC | DRC 48.8/1.83 s, load 7.14/0.38, Gerbers 14.3/1.20, DRC with refill 90.8/8.07, ERC 3.38/0.52, zone fill 15.7/4.15; best 71x (pos) | README, site, posts | yes |
+| 5 | App speed: open to first frame, frame times, memory | `cargo xtask bench-app` | PC | 2026-11-29: jetson open 7,920 ms (RTX), pan 10.9 ms | `docs/speed/scoreboard-app.md` | yes |
+| 6 | Pan and zoom median CPU frame | `kelvin-app --script .. --trace` | Mac mini M4, 2880x1800 | 2.8 ms | README, site "views", posts | yes; the mini is off limits to this lane |
+| 7 | MCP tool count | `tools/ax/mcp_session.py` (`tools/list`) | any | "650 tools"; MCP v2 serves 10 (2026-12-04, `--full-tools` serves the old list) | README (twice), site stats and alts, posts | no |
+| 8 | Lines of Rust | `git ls-files 'crates/*.rs' \| xargs wc -l` | any | "about 855,000" | site FAQ, posts | no |
+| 9 | Round-trip counts | `cargo xtask roundtrip` | PC | 767 identical, 349 legacy, 3 malformed (2026-12-08 11:06) | `docs/launch/posts-final.md` | no; the orchestrator's batch runs it |
+| 10 | Zone fill over the corpus | `cargo xtask zones-compare` | PC | 159 boards, 6,769 zones equal; fill 174.7 s against 6,880.5 s (39x) | orchestrator notes only | times yes |
+| 11 | Windows package size | the release lane | PC | "354 MB" unpacked | README install | no; the release lane builds the packages |
+| 12 | Engine edit loop, cold check | `pc-sh` timings | PC | 40 s to an engine test binary | not public | yes |
+| 13 | Autorouter (`route-bench`) | excluded | | | | |
+
+Internal per-lane numbers (`docs/progress/perf-*.md`, `speed-*.md`) are not public and are not rerun here.
+
 # v0.2 lane `bench`: `cargo xtask bench-ax`
 
 Scope: spec 1.6 (`docs/plans/2026-12-03-kelvin-v02-design.md`). Branch `lane/bench`, worktree `/Users/hridyaagrawal/Honey/kelvin-wt/bench`.

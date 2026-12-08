@@ -9,7 +9,7 @@ use super::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
 use super::footprint::Footprint;
 use super::shared::Shared;
 use super::generator::Generator;
-use super::group::{resolve_groups, Group};
+use super::group::{groups_sanity_check, resolve_groups, Group};
 use super::item::Drawing;
 use super::layer::{LayerType, Lset, PcbLayerId, *};
 use super::lexer::{Lexer, PcbError, Result, Tok};
@@ -338,6 +338,7 @@ impl Parser<'_> {
         }
         let scope: HashSet<Kiid> = board.child_items().map(|(uuid, _)| uuid).collect();
         resolve_groups(&mut board.groups, &mut board.generators, &scope);
+        groups_sanity_check(&mut board.groups, &mut board.generators);
         let track_layers: HashMap<Kiid, PcbLayerId> = board.tracks.iter().map(|t| (t.uuid(), t.layer())).collect();
         for generator in &mut board.generators {
             if let Some(layer) = generator.members.iter().find_map(|member| track_layers.get(member)) {

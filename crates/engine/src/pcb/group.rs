@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/pcb_group.cpp and common/eda_group.cpp, with parseGROUP and resolveGroups from pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp and format( const PCB_GROUP* ) of pcb_io_kicad_sexpr.cpp.
+// Port of KiCad 10.0.8 pcbnew/pcb_group.cpp and common/eda_group.cpp, with parseGROUP and resolveGroups from pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp and format( const PCB_GROUP* ) of pcb_io_kicad_sexpr.cpp, and BOARD::GroupsSanityCheck of pcbnew/board.cpp in its repair mode.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -92,6 +92,35 @@ pub fn resolve_groups(groups: &mut [Group], generators: &mut [Generator], scope:
     }
 }
 
+pub fn groups_sanity_check(groups: &mut Vec<Group>, generators: &mut Vec<Generator>) {
+    while let Some(looped) = group_cycle(groups, generators) {
+        groups.retain(|group| group.uuid != looped);
+        generators.retain(|generator| generator.uuid != looped);
+        for members in groups.iter_mut().map(|group| &mut group.members).chain(generators.iter_mut().map(|generator| &mut generator.members)) {
+            members.retain(|member| *member != looped);
+        }
+    }
+}
+
+fn group_cycle(groups: &[Group], generators: &[Generator]) -> Option<Kiid> {
+    let entries = || groups.iter().map(|group| (group.uuid, &group.members)).chain(generators.iter().map(|generator| (generator.uuid, &generator.members)));
+    let uuids: HashSet<Kiid> = entries().map(|(uuid, _)| uuid).collect();
+    let parent: HashMap<Kiid, Kiid> = entries().flat_map(|(uuid, members)| members.iter().filter(|member| uuids.contains(member)).map(move |member| (*member, uuid))).collect();
+    let mut cycle_free = HashSet::new();
+    for (start, _) in entries() {
+        let mut chain = HashSet::new();
+        let mut group = Some(start);
+        while let Some(uuid) = group.filter(|uuid| !cycle_free.contains(uuid)) {
+            if !chain.insert(uuid) {
+                return Some(uuid);
+            }
+            group = parent.get(&uuid).copied();
+        }
+        cycle_free.extend(chain);
+    }
+    None
+}
+
 impl Parser<'_> {
     pub fn parse_group(&mut self) -> Result<Group> {
         let mut group = Group { name: String::new(), uuid: Kiid::random(), locked: false, lib_id: None, members: Vec::new() };
@@ -182,5 +211,49 @@ impl Out<'_> {
             self.print(&format!(" {}", quote(id)));
         }
         self.print("))");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::kiid::Kiid;
+    use crate::pcb::board::Board;
+
+    fn id(n: u8) -> String {
+        format!("aaaaaaaa-0000-4000-8000-0000000000{n:02}")
+    }
+
+    fn loaded(groups: &[(u8, &[u8])]) -> Board {
+        let groups: String = groups
+            .iter()
+            .map(|(group, members)| format!("(group \"\" (uuid \"{}\") (members {}))", id(*group), members.iter().map(|&n| format!("\"{}\"", id(n))).collect::<Vec<_>>().join(" ")))
+            .collect();
+        let text = format!(
+            "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") \
+             (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0)) \
+             (segment (start 0 0) (end 1 0) (width 0.2) (layer \"F.Cu\") (uuid \"{}\")) {groups})",
+            id(9)
+        );
+        crate::pcb::parse_board(&text).expect("the board loads")
+    }
+
+    fn members(board: &Board) -> Vec<(Kiid, Vec<Kiid>)> {
+        board.groups.iter().map(|group| (group.uuid, group.members.clone())).collect()
+    }
+
+    fn kiid(n: u8) -> Kiid {
+        Kiid::parse(&id(n)).expect("a uuid")
+    }
+
+    #[test]
+    fn a_ring_of_three_groups_loses_the_group_that_kicad_removes() {
+        let board = loaded(&[(1, &[2, 9]), (2, &[3]), (3, &[1])]);
+        assert_eq!(members(&board), [(kiid(2), vec![kiid(3)]), (kiid(3), vec![])]);
+    }
+
+    #[test]
+    fn a_ring_behind_a_chain_is_cut_and_the_chain_stays() {
+        let board = loaded(&[(4, &[9]), (1, &[2, 4]), (2, &[3]), (3, &[1])]);
+        assert_eq!(members(&board), [(kiid(4), vec![kiid(9)]), (kiid(2), vec![kiid(3)]), (kiid(3), vec![])]);
     }
 }

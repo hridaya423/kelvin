@@ -116,7 +116,7 @@ impl PcbLayerId {
             return Some(layer);
         }
         let rest = name.strip_prefix("In")?;
-        numbered(IN1_CU, &rest[..rest.len().saturating_sub(3)])
+        numbered(IN1_CU, &rest[..rest.char_indices().rev().nth(2).map_or(0, |(at, _)| at)])
     }
 }
 
@@ -385,5 +385,11 @@ mod tests {
         assert!(board(&many).is_err());
         assert_eq!(PcbLayerId::name_to_layer("In2000000000.Cu"), None);
         assert_eq!(PcbLayerId::name_to_layer("User.2000000000"), None);
+    }
+
+    #[test]
+    fn a_non_ascii_inner_layer_name_loses_three_characters_not_three_bytes() {
+        assert_eq!(PcbLayerId::name_to_layer("In\u{e9}\u{e9}"), None);
+        assert_eq!(PcbLayerId::name_to_layer("In2\u{e9}.C"), Some(PcbLayerId(6)));
     }
 }

@@ -1092,12 +1092,13 @@ impl State {
 
     pub fn reopen(&mut self) {
         self.finish_saving();
-        let Some(dir) = self.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
+        let Some(engine) = self.engine.as_ref() else { return };
+        let file = workspace::opened_file(self).unwrap_or_else(|| engine.design().file(DocId::DrawingSheet).to_path_buf());
         match self.waker.clone() {
-            Some(waker) if !rune::is_headless() => self.opening = open::spawn(dir, self.look(), waker),
-            _ => match open::open(&dir, self.look(), None) {
+            Some(waker) if !rune::is_headless() => self.opening = open::spawn(file, self.look(), waker),
+            _ => match open::open(&file, self.look(), None) {
                 Ok(opened) => self.install(opened),
-                Err(message) => self.opening = Opening::Failed { path: dir, message },
+                Err(message) => self.opening = Opening::Failed { path: file, message },
             },
         }
     }

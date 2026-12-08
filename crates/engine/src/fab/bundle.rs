@@ -198,6 +198,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_bundle_names_a_zone_the_filler_refused() {
+        let zone = "(zone (net \"GND\") (layer \"F.Cu\") (uuid \"99999999-0000-4000-8000-000000000001\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (fill yes (mode hatch) (thermal_gap 0.5) (thermal_bridge_width 0.5) (hatch_thickness 0.3) (hatch_gap -0.3) (hatch_orientation 0)) (polygon (pts (xy 102 102) (xy 110 102) (xy 110 108) (xy 102 108))))";
+        let (_, board) = super::super::house_rules::tests::board("refused-zone", None, &[zone]);
+        let directory = std::env::temp_dir().join(format!("kelvin-fab-refused-zone-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("r.kicad_pcb");
+        std::fs::write(&file, crate::pcb::write_board(&board)).unwrap();
+        let built = build(&Options { house: House::Jlcpcb, board: file, out: directory.join("out"), check_zones: true, smd_only: false, drc: false }).unwrap();
+        let named: Vec<&str> = built.checks.iter().filter(|check| check.title == "Zone not filled").map(|check| check.detail.as_str()).collect();
+        assert_eq!(named.len(), 1, "{named:?}");
+        assert!(named[0].contains("99999999-0000-4000-8000-000000000001"), "{named:?}");
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
     fn the_report_counts_facts_apart_from_passes() {
         let part = "(footprint \"R_0402_1005Metric\" (layer \"F.Cu\") (uuid \"bbbbbbbb-0000-4000-8000-000000000001\") (at 5 5) (attr smd exclude_from_bom) \
                     (property \"Reference\" \"TP1\" (at 0 -1 0) (layer \"F.SilkS\") (uuid \"bbbbbbbb-0000-4000-8000-000000000002\")) \

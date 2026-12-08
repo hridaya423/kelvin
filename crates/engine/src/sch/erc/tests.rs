@@ -573,7 +573,7 @@ fn erc_and_drc_take_libraries_from_a_chained_global_table() {
     }
     let table = |kind: &str, name: &str, row_type: &str, uri: &str| format!("({kind} (version 7) (lib (name \"{name}\") (type \"{row_type}\") (uri \"{uri}\") (options \"\") (descr \"\")))\n");
     for (kind, file, library) in [("sym_lib_table", "sym-lib-table", "S.kicad_sym"), ("fp_lib_table", "fp-lib-table", "S.pretty")] {
-        std::fs::write(stock.join(file), table(kind, "S", "KiCad", library)).unwrap();
+        std::fs::write(stock.join(file), table(kind, "S", "KiCad", &stock.join(library).to_string_lossy().replace('\\', "/"))).unwrap();
         std::fs::write(settings.join(file), table(kind, "KiCad", "Table", &stock.join(file).to_string_lossy().replace('\\', "/"))).unwrap();
     }
     std::fs::write(stock.join("S.kicad_sym"), "(kicad_symbol_lib (version 20251024) (generator \"kicad_symbol_editor\") (symbol \"X\"))\n").unwrap();

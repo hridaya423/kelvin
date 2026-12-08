@@ -302,7 +302,7 @@ fn parse_outline(list: &List<'_>) -> Result<Vec<Xy>> {
 }
 
 fn parse_bitmap(list: &List<'_>) -> Result<DsItem> {
-    let mut bitmap = DsBitmap { scale: 1.0, image: Vec::new() };
+    let mut bitmap = DsBitmap { scale: 1.0, image: Vec::new(), from_pngdata: false };
     let mut item = DsItem::new(DsItemKind::Segment);
     for entry in members(list, 0)? {
         if parse_common(entry, &mut item)? {
@@ -316,7 +316,10 @@ fn parse_bitmap(list: &List<'_>) -> Result<DsItem> {
                 let encoded: String = entry.args().iter().filter_map(Node::as_atom).map(|atom| atom.raw).collect();
                 bitmap.image = base64::decode(&encoded).ok_or(DrawingSheetError { offset: entry.span.start, message: "invalid image data".into() })?;
             }
-            "pngdata" => bitmap.image = parse_pngdata(entry)?,
+            "pngdata" => {
+                bitmap.image = parse_pngdata(entry)?;
+                bitmap.from_pngdata = true;
+            }
             _ => return unexpected(entry),
         }
     }

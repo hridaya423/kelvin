@@ -262,7 +262,7 @@ pub fn new_item(kind: &str, text: Option<&str>, file: Option<&str>) -> Result<Ds
             if PngHeader::read(&image).is_none() {
                 return Err(CommandError::argument("file", format!("{file} is not a PNG file")));
             }
-            DsItem::new(DsItemKind::Bitmap(DsBitmap { scale: 1.0, image }))
+            DsItem::new(DsItemKind::Bitmap(DsBitmap { scale: 1.0, image, from_pngdata: false }))
         }
     })
 }

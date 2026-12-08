@@ -242,6 +242,40 @@ The scene never mutates a structure that it did not build, never stores a refere
 - Duplicate uuids exist in corpus files (tested: `a_board_with_one_uuid_on_two_tracks...`); the index must return all items of a uuid or say that the board is not unique (`Scene.unique`: then I do a full run).
 - Memory: entries are `Copy` boxes and `Lset`s except the per-footprint `Arc<FootprintLayers>`; the structure is released with the rest of the scene.
 
+## Round 5: steady update towards 16 ms (design, 2026-12-08, branch `t3/drc-maintained` with v02 `cc4ac5bd9`)
+
+Ordered by the orchestrator on 2026-12-08: jetson takes about 600 ms per steady update against the 16 ms bar, so "When to stop" does not apply. Gates for every stage: byte comparison (240 + jetson 25, now with `--schematic-parity`) identical, `drc-compare` 301 equal, an attack test for each invalidation path seen failing first. Report: `input + scene` p50 and p95 of 20 track moves on jetson on the Mac (`a_profile_of_one_edit`, default threads), and the peak memory of the kept state.
+
+Where a steady update goes (step 1 of `macprof6`, one thread, 604 ms): scoped 7, diff 22, carry connectivity 8; whole pass 248 (connectivity load 44, isolated islands 41, expression board and rules 44, providers 65, collect 14, the rest plan and narrow); splice and sub board 14; local pass 332 (connectivity of the sub board 27, triangulation 9, expression board 15, zone fills 22, providers 220: pads 88, disallow 46, tracks 38, edge 26; collect 35).
+
+### The core: what decides that a finding may be carried
+
+An update is `carried findings + findings computed again`. A finding is carried only when nothing that it was derived from changed. Both critic rounds found every fault in this decision (guards and memo key), so every kept piece below is listed with its inputs first, and a piece whose inputs cannot be listed is rebuilt.
+
+| What a finding can read besides the items it names | How an edit changes it | What decides today | Where it must hold for kept state |
+| --- | --- | --- | --- |
+| the functions of rule conditions, assertions and component class conditions | a footprint or zone moves (courtyard, area); anything (a function the walks cannot place) | `RuleReach`: `reads_places` forces full on a footprint or zone change; `local == false` forces full | kept engine, kept memo, kept expression board |
+| text of another footprint (`${R2:VALUE}`) | a field changes | `has_cross_references` forces full | kept text shapes, kept silk hits |
+| rules file, project settings, design settings, net classes | a settings edit | `same_source`, `same_frame` | every kept piece |
+| the net table and the class of each net | a net is added, removed or renamed | `same_frame` (to check: it must compare the table, or the memo's `net` code names another class) | the memo key holds the net code |
+| nets given by propagation | a track starts or stops touching a pad | `renetted` | kept tree, kept connectivity |
+| zone fills | a refill, a zone edit | a zone change is in the diff (`full` for rule areas and outline layers) | kept zone trees, kept islands |
+| state that a provider keeps while it walks the items (which track claimed a free pad, pairs already reported) | the set of items walked | nothing: today every item of the sub board is walked | stage 1 |
+
+Rule for new kept state: its invalidation is one function that takes the `Diff` and `RuleReach` and returns keep or rebuild; a test compares the kept value with a fresh build after every edit of the seeded walks; an attack test for each reason to rebuild fails with that reason removed.
+
+### Stages (each its own commits and gates)
+
+1. **Walk only the items that can give an affected finding** (no new state). In the local pass, findings are kept only when their position is in a dirty box or they name a changed or renetted item; so a unit (pad, track, edge item, disallow item) whose box, inflated by the margin, meets no dirty box can only give findings that are thrown away. The filter must be geometric and the same from both sides of a pair. Exceptions, to be read per provider before its loop is filtered: order-dependent state (`free_pads_usage` in the track loop: no filter when the board has a free pad, unless proven otherwise; the report sets of `edge_clearance`, `hole_to_hole`, `physical_clearance`), and findings whose position can lie farther than the margin from their items. Expected: pads, tracks, edge and disallow 198 ms to under 15 ms.
+2. **Keep the rule engine, its memo and the board's largest clearances** in the scene. Rebuild on: rules text, project, net table, any zone change (implicit keepout rules and zone clearances), a footprint change that carries a local clearance override. Expected: about 50 ms.
+3. **Keep the expression board's parts and the islands**: pad shapes, zone outlines and fills keyed by content, courtyards and layers (kept already); isolated islands only for zones of touched nets. Expected: about 80 ms.
+4. **Keep the copper tree** (insert and remove by uuid) and run the local providers on the whole propagated board with the stage 1 filter; the sub board, its connectivity, its expression board and its zone fills go. Expected: about 120 ms.
+5. **The rest**: dangling, connection width and starved thermal from the touched clusters; the diff from the command's touched items instead of a compare. Expected: about 60 ms.
+
+Honest floor: after stage 5 the estimate is 50 to 80 ms on one thread. 16 ms needs every whole-pass provider to be incremental and no per-update clone or walk of the board's lists; whether that is reachable is decided from the numbers after stage 4.
+
+Memory of the kept state is measured as the resident memory that a held scene adds over the engine without it (stage 2 on).
+
 ## State on 2026-12-08
 
 Branches: `t3/drc-candidate` (the merge candidate with the fixes of both critic rounds) and `t3/drc-maintained` (maintained-state work, candidate merged in; the pf-mem interface contract above). `cargo xtask drc-compare` on `51614541f`: 301 equal, 0 different, 6 without oracle, 0 errors.

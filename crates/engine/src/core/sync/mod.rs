@@ -2,6 +2,8 @@
 // (FetchNetlistFromSchematic, the spread of new footprints in OnNetlistChanged) and eeschema/sch_edit_frame.cpp
 // (ReadyToNetlist and the MAIL_SCH_GET_NETLIST request).
 
+mod audit;
+pub(in crate::core) use audit::DESIGN_AUDIT;
 mod board_netlist_updater;
 mod check;
 pub(super) use check::pending_updates;
@@ -200,7 +202,7 @@ fn item_name(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     Ok(json!({ "name": null }))
 }
 
-fn netlist_of_schematic(design: &Design, project: Option<&Project>) -> Result<Netlist, CommandError> {
+pub(super) fn netlist_of_schematic(design: &Design, project: Option<&Project>) -> Result<Netlist, CommandError> {
     let text = netlist_text(design, project)?;
     let mut netlist = parse_netlist(&text).map_err(|error| CommandError::Refused(error.to_string()))?;
     netlist.sort_by_reference();

@@ -110,7 +110,7 @@ pub(super) fn set_conditional_flashing(board: &mut Board, board_cu: Lset, max_er
     }
     for (f, p, overrides) in pad_overrides {
         let pad = &mut board.footprints[f].pads[p];
-        pad.zone_layer_overrides.clear();
+        pad.zone_layer_overrides.reset_values();
         pad.zone_layer_overrides.extend(overrides);
     }
 }

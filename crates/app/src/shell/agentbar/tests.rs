@@ -83,6 +83,7 @@ fn each_agent_runs_in_kelvins_folder_with_only_the_kelvin_server_and_a_clean_env
     let config: serde_json::Value = serde_json::from_str(&claude.args[at + 1]).unwrap();
     assert_eq!(config["mcpServers"]["kelvin"]["args"], json!(["mcp", "--attach", "4000"]));
     assert_eq!(config["mcpServers"]["kelvin"]["env"]["KELVIN_AGENT_RUN"], "9-1");
+    assert_eq!(config["mcpServers"]["kelvin"]["env"]["KELVIN_MCP_TOOLS"], "legacy", "the brief names the ten tools");
     let keys: Vec<&str> = claude.env.iter().map(|(key, _)| key.as_str()).collect();
     assert_eq!(keys, ["PATH", "HOME", "LC_ALL", "OPENAI_API_KEY", "KELVIN_AGENT_NAME", "KELVIN_AGENT_RUN", "KELVIN_ATTACH_TOKEN"], "Kelvin's own variables stay home");
     assert!(claude.env.contains(&("KELVIN_ATTACH_TOKEN".into(), "t0ken".into())));

@@ -24,6 +24,7 @@ pub use effects::{Effect, FileArg, ReadScope};
 pub mod drawing_sheet;
 pub mod footprint_edit;
 mod drc_rules;
+pub(crate) mod rule_state;
 mod item_effects;
 mod item_properties;
 pub mod library;
@@ -183,6 +184,7 @@ mod pcb_multichannel;
 mod pcb_multichannel_areas;
 mod pcb_multichannel_copy;
 mod pcb_multichannel_generate;
+mod pcb_multichannel_sheet;
 mod pcb_cleanup_tracks;
 mod pcb_associations;
 mod pcb_reannotate;
@@ -869,6 +871,7 @@ impl Engine {
             ax_cache: Default::default(),
             fill_memo_owner,
         };
+        engine.note_design_files();
         crate::trace::mark("engine open: done");
         Ok((engine, early))
     }

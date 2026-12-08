@@ -606,3 +606,17 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 | `git+https://host/repo` | Local | HTTPS | Local | no password fields; the address reaches `git` unchanged, which has no such transport and says so |
 | `file:///home/ada/board` | Local | SSH | Local | the dialog shows Local |
 | ` https://host/repo` (leading space) | Local | HTTPS | HTTPS | the space is removed and the stored password is used |
+
+## Lane pf-ax
+
+### An agent's checked save does not overwrite a file that another program wrote
+
+- Lane: pf-ax
+- Reason class: loses or corrupts work
+- KiCad source: `pcbnew/files.cpp`, `PCB_EDIT_FRAME::SavePcbFile`; `eeschema/files-io.cpp`, `SCH_EDIT_FRAME::SaveProject`
+- KiCad does: it writes its own copy over the file, whatever the file on disk holds by then.
+- Kelvin does: `do` with `save: true` writes nothing when the size or write time of a file that the save would write differs from what Kelvin read at open or wrote at its last save, and names the file (`note_design_files`, `checked_save_holds` in `crates/engine/src/ax/saved.rs`). The save of the user, the `save` tool without `checked`, and `do` with `verify: "none"` write as KiCad does.
+- Why: an agent that saves over a change made outside Kelvin loses that work, and nobody is there to see it.
+- Test: `attack3_a_track_added_on_disk_by_another_program_is_not_overwritten` (`crates/cli/src/replay.rs`), `a_checked_save_holds_for_a_later_edit_and_for_a_file_another_program_wrote` (`crates/engine/src/ax/tests/saved.rs`).
+- Outputs: no file that Kelvin writes differs. The save either writes what the exact port writes or writes nothing.
+- Decided: 2026-12-08, the orchestrator (order after the third critic, c-ax3).

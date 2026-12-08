@@ -144,7 +144,7 @@ fn symbol_set_fields(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     let mut store: Vec<(StoreKey, BTreeMap<String, String>)> = Vec::new();
     for edit in args.field_edits("edits") {
         if edit.field == FieldId::Reference.canonical_name() {
-            return Err(CommandError::argument("edits", "the reference is not edited in the fields table; use field.set".to_string()));
+            return Err(CommandError::argument("edits", format!("the reference is not edited in the fields table; use field.set {{id: {:?}, field: \"Reference\", text: {:?}}}", edit.reference, edit.value)));
         }
         if is_generated_field(&edit.field) && !ATTRIBUTES.contains(&edit.field.as_str()) {
             return Err(CommandError::argument("edits", format!("{} is a generated field", edit.field)));

@@ -483,6 +483,7 @@ fn search(docs: &[Doc], args: Value, out: Out) -> Result<Reply, AxError> {
 #[derive(Serialize)]
 struct Saved {
     written: Vec<String>,
+    revision: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     upgraded: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -511,7 +512,7 @@ fn save(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     let dir = engine.design().dir.clone();
     let written = written.iter().map(|path| path.strip_prefix(&dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect();
     let not_written = engine.kept_sheets().to_vec();
-    Ok(Reply::text(out.text(&Saved { written, upgraded, warning, not_written }, &next)))
+    Ok(Reply::text(out.text(&Saved { written, revision: engine.revision(), upgraded, warning, not_written }, &next)))
 }
 
 #[derive(Deserialize)]

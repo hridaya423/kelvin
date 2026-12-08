@@ -122,6 +122,7 @@ fn writes_or_starts(op: &str) -> Option<&'static str> {
         "export_ibom" => "kelvin.export.ibom",
         "export_model" => "kelvin.export.model",
         "export_render3d" => "kelvin.export.render3d",
+        "export_layers" => "kelvin.export.layers",
         "panel_write" => "kelvin.panel.write",
         "part_import" => "kelvin.parts.import",
         "part_create" => "kelvin.parts.create",
@@ -258,6 +259,12 @@ impl Host<'_> {
                 permissions.require(Permission::FilesWrite, "kelvin.export.model")?;
                 let args = parse(op, args)?;
                 export::model(self.engine, &self.state.reach, &mut self.state.outputs, args)
+            }
+            "export_layers" => {
+                permissions.require(Permission::BoardRead, "kelvin.export.layers")?;
+                permissions.require(Permission::FilesWrite, "kelvin.export.layers")?;
+                let args = parse(op, args)?;
+                export::layers(self.engine, &self.state.reach, &mut self.state.outputs, args)
             }
             "export_render3d" => {
                 permissions.require(Permission::BoardRead, "kelvin.export.render3d")?;

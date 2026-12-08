@@ -544,7 +544,7 @@ fn parts(board: &Board, names: &Names, filter: &Filter, with_courtyard: bool) ->
 }
 
 pub fn copper_layers(board: &Board, layers: impl IntoIterator<Item = PcbLayerId>) -> Vec<String> {
-    layers.into_iter().filter(|layer| layer.is_copper() && board.is_layer_enabled(*layer)).map(|layer| board.layer_name(layer)).collect()
+    layers.into_iter().filter(|layer| layer.is_copper() && board.is_layer_enabled(*layer)).map(|layer| layer.standard_name()).collect()
 }
 
 fn pads(board: &Board, filter: &Filter) -> Vec<Candidate> {
@@ -739,7 +739,7 @@ fn tracks(board: &Board, filter: &Filter, kind: Kind) -> Vec<Candidate> {
                     let row = vec![
                         ("id", Cell::Text(segment.uuid.to_string())),
                         ("net", Cell::Text(board.net_name(segment.net).to_owned())),
-                        ("layer", Cell::Text(board.layer_name(segment.layer))),
+                        ("layer", Cell::Text(segment.layer.standard_name())),
                         ("width", Cell::Number(mm(segment.width.into()))),
                         ("x1", Cell::Number(mm(segment.start.x.into()))),
                         ("y1", Cell::Number(mm(segment.start.y.into()))),
@@ -810,7 +810,7 @@ fn zones(board: &Board, filter: &Filter) -> Vec<Candidate> {
             let row = vec![
                 ("id", Cell::Text(zone.uuid.to_string())),
                 ("net", Cell::Text(board.net_name(zone.net).to_owned())),
-                ("layers", Cell::Text(zone.layers.seq().into_iter().map(|layer| board.layer_name(layer)).collect::<Vec<_>>().join(" "))),
+                ("layers", Cell::Text(zone.layers.seq().into_iter().map(|layer| layer.standard_name()).collect::<Vec<_>>().join(" "))),
                 ("priority", Cell::Count(zone.priority as usize)),
                 ("name", Cell::Text(zone.name.clone())),
                 ("keepout", Cell::Flag(zone.is_rule_area)),

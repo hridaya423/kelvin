@@ -28,7 +28,7 @@ impl Default for Limits {
 
 impl Limits {
     pub fn agent() -> Limits {
-        Limits { wall: Duration::from_secs(30), ..Limits::default() }
+        Limits::default()
     }
 }
 

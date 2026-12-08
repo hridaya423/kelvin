@@ -404,7 +404,7 @@ fn a_run_is_bounded_by_its_calls_and_changes() {
     reader.limits = Limits { calls: 1_000, ..Limits::agent() };
     assert!(error(run(&mut engine, reader, Mode::Apply)).contains("too many engine calls"));
     assert!(!engine.can_undo() && engine.modified().is_empty());
-    assert_eq!(Limits::agent().wall, Duration::from_secs(30));
+    assert_eq!(Limits::agent().wall, Duration::from_secs(120));
 }
 
 #[test]

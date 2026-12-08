@@ -157,6 +157,7 @@ fn with_project_rules(board: &mut Board, path: &Path, project: Option<ProjectFil
     let net_settings = NetSettings::load(project.as_ref(), &board.legacy);
     let rules_path = path.with_extension("kicad_dru");
     let memo = memo::for_board(path);
+    board.zone_triangulations.fill_memo = memo.as_ref().map(std::sync::Arc::downgrade).unwrap_or_default();
     let rules = FillRules {
         design: &design,
         net_settings: &net_settings,

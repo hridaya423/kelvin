@@ -174,7 +174,8 @@ impl Filler<'_> {
         }
 
         let mut holes = ShapePolySet::new();
-        let offset = z.layer_properties.get(&layer).copied().flatten().unwrap_or_default();
+        let default_offset = self.board().design.zone_layer_properties.get(&layer).copied().flatten();
+        let offset = z.layer_properties.get(&layer).copied().flatten().or(default_offset).unwrap_or_default();
         if gridsize == 0 {
             return self.refuse(zone);
         }

@@ -95,7 +95,7 @@ pub fn get_board_in(cache: Option<&BoardCache>, path: &str, reporter: &mut Repor
 }
 
 fn load_project_design_settings(board: &mut Board, board_path: &Path) {
-    let project = fs::read_to_string(board_path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+    let project = fs::read_to_string(board_path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::load(&text).ok());
     board.design.max_error = BoardDesignSettings::load(project.as_ref(), board).max_error;
 }
 
@@ -243,7 +243,7 @@ fn ipc2581_bom_rev(job: &ExportPcbIpc2581, board_file: &BoardFile) -> String {
     if !job.bom_rev.is_empty() {
         return job.bom_rev.clone();
     }
-    let project = fs::read_to_string(board_file.path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+    let project = fs::read_to_string(board_file.path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::load(&text).ok());
     let setting = |key: &str| {
         project.as_ref().and_then(|p| p.get(&format!("board.ipc2581.{key}"))).and_then(|v| v.as_str()).unwrap_or_default().to_string()
     };

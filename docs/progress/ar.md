@@ -314,3 +314,10 @@ Not run by this lane: `cargo check -p kelvin-app --all-targets` and the app's ro
 - When the field and the old variants both fail, the failure keeps the field's reason: it has the measurement.
 - pf-router's `6e7a7e727` is merged (the orchestrator's note of 2026-12-08): two conflicts, both resolved to this lane's side, which already had `shove` off; `--no-shove` is gone from the bench as in pf-router.
 - The Mac has the test (`route_field_tests`), the PC has the bench. Counts are equal on both; times come from the PC only.
+
+## 9. Where the evidence is, and how to run it again
+
+- PC, `D:/kelvin/build/tmp-v02-ar`: `xtask-f4.exe` (the head `6cc11da46`, `perf`), `xtask-base.exe` (`27d610427`, the "before" rows), `base-*.jsonl` (before), `f2-*.jsonl` and `f3-*.jsonl` (exe of `46b4834d4` at 12 mm and at 30 mm), `f4-*.jsonl` (the head), `keep-f4/<board>/{designer,routed}/` (the copies with KiCad's `kicad-drc.json`), `f4-pns.txt`, `f4-kicad7.txt`, `f4-oracle.txt`, `kdrc.py` (runs KiCad's DRC on a kept folder through `kcli` and compares), `summ.py` (one line per bench record).
+- Mac, `~/kelvin-build/tmp-ar`: `f3-cmd.sh` and `f5-cmd.sh` (the two scripts of the head's run, given to `pc-sh ar`), `mac-field.sh` (the board test under a 6 GB watchdog), `logs/` (every run of this lane; `f2.log`, `f3.log` and `f5.log` are the PC runs).
+- One bench line: `xtask-f4.exe route-bench --set medium --nets 12 --router auto [--no-variants] [--via-cost NM] [--shove] [--pairs] [--keep DIR] --out FILE`, with `KELVIN_REF`, `KELVIN_ORACLE`, `KELVIN_KICAD_CONFIG` exported. Each record has `field` (cells, tiles, laid), `floor`, `timing` (stages and per connection) and each failure's `reason` and `neck`.
+- A PC build of xtask took 41 to 60 minutes tonight, after 26 to 45 minutes in the build queue. A `pc-sh` call that runs in the background ends after two hours on the Mac side: put the build in one call and the long gates in the next.

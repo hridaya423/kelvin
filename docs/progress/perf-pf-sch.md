@@ -266,6 +266,23 @@ PC A/B, base against `6fcb5a11d`, 9 alternating rounds, 2 to 4 rustc processes o
 
 Outputs of the five jobs on five projects, base against `6fcb5a11d`: 121 files equal, 0 different.
 
+Later heads. `86f6982f9` (merge of `v02`, wave 2 sheet cache) and `418b45c2c` (painter zoom, sheet view, attempt 1), PC, 2026-12-07 and 2026-12-08:
+
+| gate | `86f6982f9` | `418b45c2c` |
+| --- | --- | --- |
+| roundtrip | 767/349/3 | not run (no file writer changed) |
+| sch-roundtrip | 689/0/0/2 | 689/0/0/2 |
+| erc-compare | 360/61/0/1 | 360/61/0/1 |
+| netlist-compare, all formats (spice) | 239/0 (235/0) | 239/0 (235/0) |
+| plot-compare svg | 433 equal | 433 equal |
+| cli-jobs-compare "sch erc" (of 78) | 76/2/0 | 76/2/0 |
+| cli-jobs-compare "sch export" (of 351) | 351/0 | 351/0 |
+| comments | 0 forbidden | 0 forbidden |
+| `kelvin-engine` `sim:: sch::` tests | | 263 passed, 0 failed |
+| app suite | 1,932 passed, 0 failed, 40 ignored | at `71498a2a2`: 1,933 passed, 1 failed (`a_save_that_finds_the_backup_still_running_says_so_and_saves_when_it_is_ready`, a timing test; it passed alone) |
+
+Reference tree clean after both. Mac sheet renders, 101 of 101 equal, at `86f6982f9` and again with the hairline page border of `71498a2a2`.
+
 ## For another lane
 
 - pf-exports: `load_trees` and `recalculate` run inside every netlist/BOM/PDF/SVG job as well; the parse prefetch helps all of them.
@@ -275,3 +292,7 @@ Outputs of the five jobs on five projects, base against `6fcb5a11d`: 121 files e
 1. `prefetch_descendants` (`hierarchy.rs`): the order in which screens are pushed is still the old depth-first one; the prefetch only fills a map. Test: `the_prefetched_sub_sheets_load_the_same_schematic_as_reading_them_one_after_another` (random uuids masked).
 2. `SymbolsBefore`/`changed_symbols`: same comparison as before on a snapshot taken at the same point.
 3. `migration_touches`: the list of twelve field names must cover every field that `migrate_sim_model` reads.
+4. `Sheets::keep_visit`/`revisit` (`sheets/visited.rs`): everything that a sheet scene depends on must be in `VisitKey` or call `forget_visits`.
+5. `Design::lib_symbol` (`design.rs`): the kept library names are keyed by the address of the symbol; the design borrows the schematic, so a symbol cannot move while the map lives.
+6. `update_item_connections` (`propagate.rs`): the item set of the subgraph is taken out and put back; nothing in between may read it.
+7. `arrive_at_sheet`: the painter zoom and the stored view of a screen that two sheet instances share.

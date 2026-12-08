@@ -15,6 +15,7 @@ use crate::pcb::track::{BoardTrack, Track};
 use crate::project::project_file::ProjectFile;
 use crate::router::pns_kicad_iface::BoardChange;
 
+use super::super::job::Job;
 use super::super::pcb_route_spec::Window;
 use super::super::Engine;
 use super::*;
@@ -136,7 +137,7 @@ fn a_short_net_is_meandered_into_its_window() {
     let laid = [straight(1, mm_point(100.0, 100.0), mm_point(112.0, 100.0), 200_000)];
     let before = measure(&with(fixture.board(), &laid), &fixture.file, fixture.project(), 1, &window(29_500_000, 30_500_000)).unwrap();
     assert!((11_000_000..=12_000_000).contains(&before), "{before}");
-    let Tuned::Reached { changes, length } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(29_500_000, 30_500_000)]).unwrap() else { panic!("not reached") };
+    let Tuned::Reached { changes, length } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(29_500_000, 30_500_000)], &Job::default()).unwrap() else { panic!("not reached") };
     assert!((29_500_000..=30_500_000).contains(&length), "{length}");
     assert!(changes.iter().all(|change| matches!(change, BoardChange::Add { .. })));
     assert!(changes.len() > 10, "a meander has many segments, got {}", changes.len());
@@ -150,12 +151,12 @@ fn a_short_net_is_meandered_into_its_window() {
 fn a_net_over_its_window_is_long_and_an_unreachable_window_is_short() {
     let fixture = Fixture::new("limits", &two_pads(12.0), &rules(5.0, 8.0));
     let laid = [straight(1, mm_point(100.0, 100.0), mm_point(112.0, 100.0), 200_000)];
-    let Tuned::Long { length, reason } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(5_000_000, 8_000_000)]).unwrap() else { panic!("not long") };
+    let Tuned::Long { length, reason } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(5_000_000, 8_000_000)], &Job::default()).unwrap() else { panic!("not long") };
     assert!(length > 8_000_000 && reason.contains("'match'"), "{length} {reason}");
 
     let fixture = Fixture::new("unreachable", &two_pads(3.0), &rules(900.0, 901.0));
     let laid = [straight(1, mm_point(100.0, 100.0), mm_point(103.0, 100.0), 200_000)];
-    let Tuned::Short { length, reason } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(900_000_000, 901_000_000)]).unwrap() else { panic!("not short") };
+    let Tuned::Short { length, reason } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(900_000_000, 901_000_000)], &Job::default()).unwrap() else { panic!("not short") };
     assert!(length < 900_000_000 && reason.contains("short of rule 'match'"), "{length} {reason}");
 }
 
@@ -163,10 +164,10 @@ fn a_net_over_its_window_is_long_and_an_unreachable_window_is_short() {
 fn a_window_that_holds_keeps_the_laid_copper() {
     let fixture = Fixture::new("holds", &two_pads(12.0), &rules(10.0, 13.0));
     let laid = [straight(1, mm_point(100.0, 100.0), mm_point(112.0, 100.0), 200_000)];
-    let Tuned::Reached { changes, .. } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(10_000_000, 13_000_000)]).unwrap() else { panic!("not reached") };
+    let Tuned::Reached { changes, .. } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(10_000_000, 13_000_000)], &Job::default()).unwrap() else { panic!("not reached") };
     assert_eq!(changes, laid);
     let removal = [BoardChange::Remove(Kiid::random())];
-    assert!(tune(fixture.board(), &fixture.inputs(), &removal, 1, &[window(1, 2)]).is_err());
+    assert!(tune(fixture.board(), &fixture.inputs(), &removal, 1, &[window(1, 2)], &Job::default()).is_err());
 }
 
 #[test]
@@ -178,7 +179,7 @@ fn a_meander_avoids_copper_beside_the_way() {
     let fixture = Fixture::new("wall", &wall, &rules(19.5, 20.5));
     let laid = [straight(1, mm_point(100.0, 100.0), mm_point(112.0, 100.0), 200_000)];
     let kept: Vec<BoardTrack> = fixture.board().tracks.iter().cloned().collect();
-    let Tuned::Reached { changes, length } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(19_500_000, 20_500_000)]).unwrap() else { panic!("not reached") };
+    let Tuned::Reached { changes, length } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(19_500_000, 20_500_000)], &Job::default()).unwrap() else { panic!("not reached") };
     assert!((19_500_000..=20_500_000).contains(&length), "{length}");
     let tuned = with(fixture.board(), &changes);
     assert_eq!(tuned.tracks.iter().take(kept.len()).cloned().collect::<Vec<_>>(), kept);
@@ -219,7 +220,7 @@ fn a_net_of_pic_programmer_is_tuned_without_a_new_violation() {
     let before = drc_refilled(&file, project, &whole, &CHECKS[..8]);
     let inputs = RouterInputs::of(engine.design(), engine.project.as_ref(), None, None);
     let started = std::time::Instant::now();
-    let outcome = tune(&stripped, &inputs, &laid, net, &[window(min, max)]).unwrap();
+    let outcome = tune(&stripped, &inputs, &laid, net, &[window(min, max)], &Job::default()).unwrap();
     println!("{name}: tuned in {:?}", started.elapsed());
     let Tuned::Reached { changes, length } = outcome else {
         match outcome {
@@ -296,7 +297,7 @@ fn each_from_to_window_of_a_net_is_met_on_its_own_segment() {
     let laid = [straight(1, mm_point(100.0, 100.0), mm_point(112.0, 100.0), 200_000), straight(1, mm_point(112.0, 100.0), mm_point(124.0, 100.0), 200_000)];
     let named = |rule: &str, min: i64, max: i64| Window { min: Some(min), max: Some(max), rule: rule.to_string() };
     let windows = [named("first", 17_500_000, 18_500_000), named("second", 21_500_000, 22_500_000)];
-    let outcome = tune(fixture.board(), &fixture.inputs(), &laid, 1, &windows).unwrap();
+    let outcome = tune(fixture.board(), &fixture.inputs(), &laid, 1, &windows, &Job::default()).unwrap();
     let Tuned::Reached { changes, length } = outcome else {
         match outcome {
             Tuned::Short { length, reason } | Tuned::Long { length, reason } => panic!("{length}: {reason}"),
@@ -310,6 +311,6 @@ fn each_from_to_window_of_a_net_is_met_on_its_own_segment() {
     assert_eq!(drc(&fixture.file, fixture.project(), &tuned, &CHECKS), []);
 
     let tight = [windows[0].clone(), named("second", 5_000_000, 8_000_000)];
-    let Tuned::Long { reason, .. } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &tight).unwrap() else { panic!("not long") };
+    let Tuned::Long { reason, .. } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &tight, &Job::default()).unwrap() else { panic!("not long") };
     assert!(reason.contains("'second'"), "{reason}");
 }

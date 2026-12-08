@@ -23,9 +23,11 @@ use super::pcb_route::RouterInputs;
 use super::pcb_route_auto::{Entry, Plan};
 use super::pcb_route_limits::{apply_to_board, written};
 
-const PLACEMENT: [DrcCode; 9] = [
+const PLACEMENT: [DrcCode; 11] = [
     DrcCode::AllowedItems,
     DrcCode::Clearance,
+    DrcCode::DiffPairGapOutOfRange,
+    DrcCode::DiffPairUncoupledLengthTooLong,
     DrcCode::DrilledHolesColocated,
     DrcCode::DrilledHolesTooClose,
     DrcCode::EdgeClearance,
@@ -116,6 +118,28 @@ fn missing_connections(file: &Path, mut board: Board, zones: &[u32]) -> (BTreeMa
     (missing, board)
 }
 
+fn outside_lengths(plan: &Plan, mut board: Board, log: &[Entry], found: &[Violation]) -> Vec<(usize, Breach)> {
+    let mut routed: BTreeMap<i32, usize> = BTreeMap::new();
+    for (slot, entry) in log.iter().enumerate() {
+        for &index in &entry.of {
+            routed.entry(plan.connections[index].net).or_insert(slot);
+        }
+    }
+    let pads = board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).map(|pad| (pad.uuid, pad.net));
+    let net_of: BTreeMap<Kiid, i32> = board.tracks.iter().map(|track| (track.uuid(), track.net())).chain(pads).collect();
+    let open: BTreeSet<i32> = ConnectivityData::build(&mut board).unconnected_edges().iter().map(|edge| edge.net).collect();
+    found
+        .iter()
+        .filter(|violation| violation.code == DrcCode::LengthOutOfRange)
+        .filter_map(|violation| {
+            let net = *violation.items.iter().find_map(|id| net_of.get(id))?;
+            let at = *routed.get(&net)?;
+            let judged = !open.contains(&net) || violation.message.contains(" max length ");
+            judged.then(|| (at, Breach { reason: format!("the length rule cannot be met: {}", violation.message), items: violation.items.clone(), remedy: Remedy::Refuse }))
+        })
+        .collect()
+}
+
 #[derive(Default)]
 pub(super) struct BaseFills(BTreeMap<(Vec<u32>, String), BTreeMap<i32, usize>>);
 
@@ -201,7 +225,11 @@ pub(super) fn breaches(plan: &Plan, base_board: &Board, inputs: &RouterInputs, l
         found
             .into_iter()
             .filter_map(|violation| {
-                let remedy = if VIA_SIZES.contains(&violation.code) { Remedy::NoVias } else { Remedy::Elsewhere };
+                let remedy = match violation.code {
+                    DrcCode::DiffPairUncoupledLengthTooLong => Remedy::Refuse,
+                    code if VIA_SIZES.contains(&code) => Remedy::NoVias,
+                    _ => Remedy::Elsewhere,
+                };
                 Some((log.iter().rposition(|entry| names(entry, &violation.items))?, Breach::of(violation, remedy)))
             })
             .collect()
@@ -213,6 +241,10 @@ pub(super) fn breaches(plan: &Plan, base_board: &Board, inputs: &RouterInputs, l
         return attributed(placed);
     }
     if found.iter().any(|violation| MEASURED.contains(&violation.code)) {
+        let outside = outside_lengths(plan, board_with(base_board, log), log, &found);
+        if !outside.is_empty() {
+            return outside;
+        }
         let before = violations(file, project, base_board.clone(), &MEASURED, &[]);
         let count = |list: &[Violation], code: DrcCode| list.iter().filter(|violation| violation.code == code).count();
         let worse: Vec<(usize, Breach)> = MEASURED

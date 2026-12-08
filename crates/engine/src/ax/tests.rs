@@ -1051,6 +1051,21 @@ fn a_handle_reaches_a_track_that_has_no_name() {
     assert_eq!(handles::lookup(&engine, "#fffff0000").unwrap_err().error, Fault::NotFound);
 }
 
+#[test]
+fn a_handle_that_two_items_share_is_refused_with_longer_ones() {
+    let engine = Engine::open(&copied("multichannel", "multichannel_mixer")).unwrap();
+    let mut keys: Vec<String> = handles::every_id(&engine).iter().map(|uuid| uuid.to_string().replace('-', "").trim_start_matches('0').to_owned()).collect();
+    keys.sort();
+    keys.dedup();
+    let shared = keys.windows(2).find(|pair| pair[0].len() > 8 && pair[1].len() > 8 && pair[0][..4] == pair[1][..4]).expect("two items of this board share four digits");
+    let error = handles::lookup(&engine, &format!("#{}", &shared[0][..4])).unwrap_err();
+    assert_eq!(error.error, Fault::Ambiguous);
+    assert!(error.choices.len() >= 2, "{error:?}");
+    for longer in &error.choices {
+        assert!(handles::lookup(&engine, longer).unwrap().is_some(), "{longer}");
+    }
+}
+
 fn pad_forms(engine: &Engine) {
     let ax = engine.ax();
     let (dot, colon) = (ax.inspect("U2.14").unwrap().0, ax.inspect("U2:14").unwrap().0);

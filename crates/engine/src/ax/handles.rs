@@ -29,7 +29,7 @@ fn wanted(text: &str) -> Option<String> {
     (digits.len() >= SHORTEST && digits.len() <= 32 && digits.bytes().all(|b| b.is_ascii_hexdigit())).then(|| digits.to_ascii_lowercase())
 }
 
-fn every_id(engine: &Engine) -> Vec<Kiid> {
+pub(super) fn every_id(engine: &Engine) -> Vec<Kiid> {
     let design = engine.design();
     let mut ids = Vec::new();
     if let Some((_, board)) = &design.board {

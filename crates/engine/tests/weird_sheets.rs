@@ -47,3 +47,10 @@ fn a_removed_recursive_sheet_leaves_the_plot_order_that_the_item_tree_has_after_
     words.sort_by_key(|word| svg.find(&format!("<desc>{word}</desc>")).unwrap());
     assert_eq!(words, ["three", "one", "two"]);
 }
+
+#[test]
+fn a_project_from_before_netclass_patterns_keeps_its_net_classes_in_the_netlist() {
+    let netlist = export_file(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/old_net_classes/old.kicad_sch"), SchNetlistFormat::KicadSexpr, &[]).unwrap();
+    let class: Vec<&str> = netlist.lines().map(str::trim).filter(|line| line.starts_with("(class ")).collect();
+    assert_eq!(class, ["(class \"Power,Default\")"]);
+}

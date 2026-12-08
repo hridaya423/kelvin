@@ -156,7 +156,7 @@ fn read_board(cache: Option<&BoardCache>, path: &str, reporter: &mut Reporter, c
         Ok(board) => {
             let project = fs::read_to_string(BoardFile::new(&absolute(file)).path.with_extension("kicad_pro"))
                 .ok()
-                .and_then(|text| ProjectFile::parse(&text).ok());
+                .and_then(|text| ProjectFile::load(&text).ok());
             Some(loaded_with(board, file, project, connect))
         }
         Err(error) => {

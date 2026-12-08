@@ -141,7 +141,7 @@ pub fn update_board_teardrops(board: &mut Board, path: &Path, project: &ProjectF
 
 pub(crate) fn with_board_rules(board: &mut Board, path: &Path, run: impl FnOnce(&mut Board, &FillRules) -> FillReport) -> FillReport {
     let started = std::time::Instant::now();
-    let project = std::fs::read_to_string(path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+    let project = std::fs::read_to_string(path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::load(&text).ok());
     if op_trace::enabled() {
         eprintln!("TRACE before the fill: project file {:.3} s", started.elapsed().as_secs_f64());
     }

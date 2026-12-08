@@ -10,6 +10,8 @@ pub mod paint;
 mod occupancy_tests;
 #[cfg(test)]
 mod run_tests;
+#[cfg(test)]
+mod weird_tests;
 mod rebuild;
 
 pub use rebuild::footprint_items;
@@ -281,7 +283,7 @@ pub(crate) fn shape_bounds(shape: &Shape) -> (V2, V2) {
             add(*a, 0);
             add(*b, 0);
         }
-        Shape::Arc { center, radius, width, .. } => add(*center, radius + width / 2),
+        Shape::Arc { center, radius, width, .. } => add(*center, radius.saturating_add(width / 2)),
         Shape::HairlineArc { center, radius, .. } | Shape::Circle { center, radius } => add(*center, *radius),
         Shape::Ring { center, radius, width } => add(*center, radius + width / 2),
         Shape::Rect { center, size, .. } | Shape::RoundRect { center, size, .. } | Shape::Oval { center, size, .. } | Shape::ChamferRect { center, size, .. } => {

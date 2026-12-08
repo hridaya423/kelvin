@@ -91,7 +91,7 @@ pub fn write_text(path: &Path, text: &str) -> io::Result<()> {
     write_with(path, |file| crate::richio::write_text_mode(file, text.as_bytes()))
 }
 
-fn write_with(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+pub(crate) fn write_with(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     crate::frame_guard::touch("file write", || path.display().to_string());
     let target = resolve_symlink_target(path);
     refuse_read_only(&target)?;

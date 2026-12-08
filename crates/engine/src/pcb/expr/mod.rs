@@ -65,6 +65,10 @@ impl LayerChoices {
         self.0.iter().any(|(name, _)| wild_compare_string(pattern, name, true))
     }
 
+    pub fn names(&self) -> impl Iterator<Item = (String, i32)> + '_ {
+        self.0.iter().map(|(name, layer)| (name.clone(), layer.0))
+    }
+
     pub fn layer_id(&self, name: &str) -> Option<PcbLayerId> {
         self.0.iter().find(|(n, _)| n == name).map(|(_, layer)| *layer)
     }

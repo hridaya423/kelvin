@@ -183,10 +183,12 @@ fn loaded_with(mut board: Board, file: &Path, project: Option<ProjectFile>, conn
     let sheet_name = project.as_ref().map(ProjectFile::board_drawing_sheet_file).unwrap_or_default();
     let drawing_sheet = if sheet_name.is_empty() { None } else { load_drawing_sheet(&board_file.path, &board, &sheet_name) };
     let drawing_sheet = drawing_sheet.unwrap_or_else(DrawingSheet::default_sheet);
-    let visibility = fs::read_to_string(board_file.path.with_extension("kicad_prl"))
+    let mut local = fs::read_to_string(board_file.path.with_extension("kicad_prl"))
         .ok()
         .and_then(|text| LocalSettings::parse(&text).ok())
-        .map_or_else(BoardVisibility::default, |settings| BoardVisibility::from_local_settings(&settings));
+        .unwrap_or_else(|| LocalSettings::parse("{}").expect("an empty object is local settings"));
+    local.set_legacy_view(board.legacy.visible_layers, board.legacy.visible_items.as_ref());
+    let visibility = BoardVisibility::from_local_settings(&local);
     LoadedBoard { board, file: board_file, project, drawing_sheet, visibility, connectivity, connected: connect, fab_line_width, hidden_items: Vec::new() }
 }
 

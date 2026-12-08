@@ -1092,12 +1092,13 @@ impl State {
 
     pub fn reopen(&mut self) {
         self.finish_saving();
-        let Some(dir) = self.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
+        let Some(engine) = self.engine.as_ref() else { return };
+        let file = workspace::opened_file(self).unwrap_or_else(|| engine.design().file(DocId::DrawingSheet).to_path_buf());
         match self.waker.clone() {
-            Some(waker) if !rune::is_headless() => self.opening = open::spawn(dir, self.look(), waker),
-            _ => match open::open(&dir, self.look(), None) {
+            Some(waker) if !rune::is_headless() => self.opening = open::spawn(file, self.look(), waker),
+            _ => match open::open(&file, self.look(), None) {
                 Ok(opened) => self.install(opened),
-                Err(message) => self.opening = Opening::Failed { path: dir, message },
+                Err(message) => self.opening = Opening::Failed { path: file, message },
             },
         }
     }
@@ -1610,6 +1611,9 @@ impl State {
     }
 
     fn navigate(&mut self, step: impl FnOnce(&mut Sheets) -> bool) {
+        if tools::moving(self) {
+            tools::selection_tool(self);
+        }
         let left = self.sheet_view();
         if self.sheets.as_mut().is_some_and(step) {
             if let (Some((file, view)), Some(sheets)) = (left, self.sheets.as_mut()) {
@@ -2298,9 +2302,11 @@ impl State {
                         Action::MirrorH => ("item.mirror", json!({ "flip": "left_right" })),
                         _ => ("item.mirror", json!({ "flip": "top_bottom" })),
                     };
-                    let mut args = extra;
-                    args["ids"] = json!(ids);
-                    self.engine_call(Call { command: command.into(), args });
+                    if !tools::turn(self, command, extra.clone()) {
+                        let mut args = extra;
+                        args["ids"] = json!(ids);
+                        self.engine_call(Call { command: command.into(), args });
+                    }
                 }
             }
             Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if self.ui.view == View::Symbol => {
@@ -2310,7 +2316,9 @@ impl State {
                     Action::MirrorH => ("lib_item.mirror", json!({ "flip": "left_right" })),
                     _ => ("lib_item.mirror", json!({ "flip": "top_bottom" })),
                 };
-                self.symbol_edit_selection(command, extra);
+                if !tools::turn(self, command, extra.clone()) {
+                    self.symbol_edit_selection(command, extra);
+                }
             }
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
@@ -2342,12 +2350,14 @@ impl State {
             Action::UnselectAll => self.set_selection(HashSet::new()),
             Action::HelpOnline | Action::GettingStarted | Action::GetInvolved | Action::Donate => self.open_help(a),
             Action::ReportBug => self.report_bug(),
+            Action::Redo | Action::Cut | Action::Paste | Action::PasteSpecial if tools::moving(self) => bell::ring(),
             Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
             Action::DrawSheetOnClipboard => self.request_clipboard(clipboard::Clip::SheetImage),
             Action::CopyAsText => self.request_clipboard(clipboard::Clip::CopyAsText),
             Action::Cut => self.request_clipboard(clipboard::Clip::Cut),
             Action::Paste => self.request_clipboard(clipboard::Clip::Paste),
             Action::PasteSpecial => self.request_clipboard(clipboard::Clip::PasteSpecial),
+            Action::Delete if tools::moving(self) => tools::delete_moving(self),
             Action::Delete if self.ui.view == View::Symbol => {
                 if self.symbol_edit_selection("lib_item.delete", json!({})) {
                     std::sync::Arc::make_mut(&mut self.selected).clear();
@@ -3065,7 +3075,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         return true;
     }
     let toasts_before = (s.ui.toasts.len(), s.ui.next_toast);
-    let finished = (s.take_engine_back() || s.finish_edit()) | queued;
+    let finished = (s.take_engine_back() || s.finish_edit()) | queued | leaving::after_the_command(s);
     let opened = s.take_opened(now);
     if opened {
         tx.animated();

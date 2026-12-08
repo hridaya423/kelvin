@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use kelvin_engine::core::DocId;
 
+use super::confirm::{self, Reply};
 use super::keymap::Action;
 use super::plot_board_tests::board_copy;
 use super::{State, open};
@@ -67,6 +68,35 @@ fn save_as_in_the_schematic_editor_writes_every_sheet_and_a_project_and_keeps_th
     assert!(target.join("moved.kicad_pro").is_file());
     assert_eq!(schematic.screens[schematic.top_levels[0].screen].file, directory.join("pic_programmer.kicad_sch"), "the open schematic keeps its file");
     assert!(directory.join("pic_programmer.kicad_sch").is_file());
+    let _ = std::fs::remove_dir_all(&directory);
+    let _ = std::fs::remove_dir_all(&target);
+}
+
+#[test]
+fn save_as_asks_about_unsaved_schematic_edits_and_saving_them_leaves_the_old_board_file() {
+    let (directory, mut s) = board_copy("save-as-unsaved-sheet");
+    let target = folder("as-unsaved-target");
+    let board = directory.join("pic_programmer.kicad_pcb");
+    let board_before = std::fs::read(&board).unwrap();
+    let engine = s.engine.as_mut().unwrap();
+    let sheet = engine.design().file(DocId::Screen(0)).to_path_buf();
+    engine.mark_unsaved(DocId::Screen(0));
+    engine.mark_unsaved(DocId::Board);
+    std::fs::write(&sheet, "stale").unwrap();
+
+    s.save_board_to(&target.join("moved"), false);
+    assert!(s.confirm.is_open(), "the unsaved sheet is gone and nobody was asked");
+    assert!(!target.join("moved.kicad_pcb").exists());
+    confirm::answer(&mut s, Reply::Cancel);
+    assert!(s.pending.is_none() && !target.join("moved.kicad_pcb").exists());
+    assert!(s.engine.as_ref().unwrap().modified().contains(&DocId::Screen(0)));
+
+    s.save_board_to(&target.join("moved"), false);
+    confirm::answer(&mut s, Reply::Yes);
+    assert_ne!(std::fs::read(&sheet).unwrap(), b"stale", "Save writes the sheet");
+    assert_eq!(std::fs::read(&board).unwrap(), board_before, "Save As leaves the old board file");
+    assert!(target.join("moved.kicad_pcb").is_file());
+    assert_eq!(s.pending, Some(target.join("moved.kicad_pro")));
     let _ = std::fs::remove_dir_all(&directory);
     let _ = std::fs::remove_dir_all(&target);
 }

@@ -602,3 +602,42 @@ fn a_via_that_no_size_makes_legal_is_not_placed_and_the_rule_is_named() {
     assert_eq!(output["routed"], 0, "{output}");
     assert!(output["failed"][0]["reason"].as_str().unwrap().to_lowercase().contains("annular"), "{output}");
 }
+
+#[test]
+fn a_neck_beside_a_via_names_the_layer_that_has_no_room() {
+    let mut index = 0;
+    let mut wall = |layer: &str, a: (f64, f64), b: (f64, f64)| {
+        index += 1;
+        format!("(segment (start {} {}) (end {} {}) (width 0.2) (locked yes) (layer \"{layer}\") (net \"W\") (uuid \"{}\")) ", a.0, a.1, b.0, b.1, uid(3, index))
+    };
+    let mut items = String::new();
+    for (layer, half) in [("F.Cu", 0.8), ("B.Cu", 0.78)] {
+        for side in [-half, half] {
+            items += &wall(layer, (98.0, 100.0 + side), (108.0, 100.0 + side));
+        }
+        for x in [98.0, 108.0] {
+            items += &wall(layer, (x, 100.0 - half), (x, 100.0 + half));
+        }
+    }
+    items += &pad(1, (99.0, 100.0), "A", false, 0.7, 0.7);
+    items += &pad(2, (107.0, 100.0), "A", false, 0.7, 0.7).replace("(layers \"F.Cu\")", "(layers \"B.Cu\")");
+    let rules = "(version 1)\n(rule wide (constraint track_width (min 1mm) (opt 1mm)))\n";
+    let (mut engine, _) = on_disk("run-far-layer", &items, rules, "{}");
+    let output = run(&mut engine, json!({ "nets": ["A"] }));
+    assert_eq!(output["routed"], 0, "{output}");
+    assert_eq!(output["failed"][0]["neck"]["layer"], "B.Cu", "{output}");
+}
+
+#[test]
+fn a_class_drill_under_the_board_minimum_gives_a_via_with_the_minimum_drill() {
+    let items = [pad(1, (100.0, 104.0), "A", false, 1.0, 1.0), pad(2, (114.0, 104.0), "A", false, 1.0, 1.0).replace("(layers \"F.Cu\")", "(layers \"B.Cu\")")].concat();
+    let project = r#"{"meta":{"filename":"b.kicad_pro","version":3},"board":{"design_settings":{"rules":{"min_through_hole_diameter":0.508}}},"net_settings":{"classes":[{"name":"Default","clearance":0.2,"track_width":0.2,"via_diameter":0.8,"via_drill":0.4,"priority":2147483647}],"meta":{"version":4}}}"#;
+    let (mut engine, path) = on_disk("run-drill", &items, "", project);
+    let before = drc(&path);
+    let output = run(&mut engine, json!({}));
+    engine.save().unwrap();
+    assert!(added(&before, &drc(&path)).is_empty(), "{output}");
+    assert_eq!(output["routed"], 1, "{output}");
+    let drills: Vec<i32> = engine.design().pcb().tracks.iter().filter_map(|track| match track { BoardTrack::Via(via) => Some(via.padstack.drill.size.x), BoardTrack::Track(_) => None }).collect();
+    assert_eq!(drills, [508_000], "{output}");
+}

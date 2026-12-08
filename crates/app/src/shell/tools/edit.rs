@@ -20,9 +20,12 @@ use super::super::{SHEET, State, View};
 use super::grid::{self, Anchor, Snapper};
 use super::select::{self, Modifiers};
 use super::smart_guides;
-use super::{Active, editor, per_point, pick, screen, world};
+use super::{Active, editor, on_top, per_point, pick, revision, screen, world};
 
+mod carry;
 mod wired;
+
+pub use carry::{delete, turn};
 
 const GRIP_MARGIN: f64 = 20.0;
 
@@ -52,6 +55,9 @@ pub struct Move {
     pub(super) boxes: Option<grid::PartBoxes>,
     guides: Guides,
     preview: Option<Box<wired::DragPreview>>,
+    pivot: Option<V2>,
+    held: Option<u64>,
+    turns: Vec<Call>,
 }
 
 #[derive(Default)]
@@ -116,7 +122,6 @@ enum Placing {
 struct Individually {
     items: Vec<Kiid>,
     index: usize,
-    started: bool,
 }
 
 pub fn grips(s: &State, point: [f32; 2]) -> bool {
@@ -168,7 +173,7 @@ pub fn start_individually(s: &mut State, point: [f32; 2]) {
     s.set_selection([items[0]].into_iter().collect());
     begin(s, point, false, None);
     if let Some(Active::Move(m)) = &mut s.tools.active {
-        m.individually = Some(Individually { items, index: 0, started: false });
+        m.individually = Some(Individually { items, index: 0 });
     }
 }
 
@@ -201,30 +206,11 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
     let set: HashSet<Kiid> = moving.ids.iter().copied().collect();
     let origin = reference.unwrap_or_else(|| drag_origin(s, &moving.handles, &set, mouse));
     s.tools.active = Some(Active::Move(Move {
-        ids: moving.ids,
-        moving: set,
-        handles: moving.handles,
-        origin,
         grip: if s.ui.view == View::Schematic { V2::ZERO } else { origin - mouse },
-        shown: V2::ZERO,
         eat_first_up: !from_drag,
-        patterned: false,
-        pattern_preview: None,
         hover,
-        snapper: Snapper::default(),
-        cursor: None,
         keep_connections: from_drag && s.ui.view == View::Schematic && !s.ui.eeschema.input_drag_is_move,
-        wired_move: false,
-        placing: None,
-        drop: None,
-        individually: None,
-        shades: Vec::new(),
-        dynamic_ratsnest: Vec::new(),
-        axis: AxisLock::default(),
-        api_client: None,
-        net_collision: Default::default(),
-        boxes: None,
-        guides: Guides::default(), preview: None,
+        ..Move::new(moving.ids, moving.handles, origin)
     }));
     super::courtyard::warm(s);
     if s.ui.view == View::Board
@@ -247,32 +233,10 @@ pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
     }
     s.set_selection(added);
     let moving = editor(s).moving(s);
-    let set: HashSet<Kiid> = moving.ids.iter().copied().collect();
     s.tools.active = Some(Active::Move(Move {
-        ids: moving.ids,
-        moving: set,
-        handles: moving.handles,
-        origin: at,
-        grip: V2::ZERO,
-        shown: V2::ZERO,
-        eat_first_up: false,
-        patterned: false,
-        pattern_preview: None,
-        hover: false,
-        snapper: Snapper::default(),
-        cursor: None,
-        keep_connections: false,
-        wired_move: false,
         placing: Some(Placing::Footprint(lib_id)),
-        drop: None,
-        individually: None,
-        shades: Vec::new(),
-        dynamic_ratsnest: Vec::new(),
-        axis: AxisLock::default(),
-        api_client: None,
-        net_collision: Default::default(),
-        boxes: None,
-        guides: Guides::default(), preview: None,
+        held: revision(s),
+        ..Move::new(moving.ids, moving.handles, at)
     }));
     true
 }
@@ -329,38 +293,17 @@ fn carry(s: &mut State, placing: Placing, at: V2) {
     if moving.ids.is_empty() {
         return;
     }
-    let set: HashSet<Kiid> = moving.ids.iter().copied().collect();
+    let pivot = match &placing {
+        Placing::Duplicate(..) => Some(drag_origin(s, &moving.handles, &moving.ids.iter().copied().collect(), at)),
+        Placing::Paste(call) if call.command == "item.duplicate" => None,
+        _ => Some(at),
+    };
     s.tools.active = Some(Active::Move(Move {
-        ids: moving.ids,
-        moving: set,
-        handles: moving.handles,
-        origin: at,
-        grip: V2::ZERO,
-        shown: V2::ZERO,
-        eat_first_up: false,
-        patterned: false,
-        pattern_preview: None,
-        hover: false,
-        snapper: Snapper::default(),
-        cursor: None,
-        keep_connections: false,
-        wired_move: false,
         placing: Some(placing),
-        drop: None,
-        individually: None,
-        shades: Vec::new(),
-        dynamic_ratsnest: Vec::new(),
-        axis: AxisLock::default(),
-        api_client: None,
-        net_collision: Default::default(),
-        boxes: None,
-        guides: Guides::default(), preview: None,
+        pivot,
+        held: revision(s),
+        ..Move::new(moving.ids, moving.handles, at)
     }));
-}
-
-fn put_back(s: &mut State) {
-    let _ = s.history_apply(false);
-    s.set_selection(HashSet::new());
 }
 
 pub fn carry_by_origin(s: &mut State) {
@@ -370,6 +313,39 @@ pub fn carry_by_origin(s: &mut State) {
 }
 
 impl Move {
+    fn new(ids: Vec<Kiid>, handles: Vec<Handle>, origin: V2) -> Move {
+        Move {
+            moving: ids.iter().copied().collect(),
+            ids,
+            handles,
+            origin,
+            grip: V2::ZERO,
+            shown: V2::ZERO,
+            eat_first_up: false,
+            patterned: false,
+            pattern_preview: None,
+            hover: false,
+            snapper: Snapper::default(),
+            cursor: None,
+            keep_connections: false,
+            wired_move: false,
+            placing: None,
+            drop: None,
+            individually: None,
+            shades: Vec::new(),
+            dynamic_ratsnest: Vec::new(),
+            axis: AxisLock::default(),
+            api_client: None,
+            net_collision: Default::default(),
+            boxes: None,
+            guides: Guides::default(),
+            preview: None,
+            pivot: Some(origin),
+            held: None,
+            turns: Vec::new(),
+        }
+    }
+
     pub fn placing(&self) -> bool {
         self.placing.is_some()
     }
@@ -432,38 +408,16 @@ pub fn skip(s: &mut State) {
 }
 
 fn next_item(s: &mut State, m: Move) {
-    let (cursor, Some(mut each)) = (m.cursor, m.individually) else { return };
+    let (cursor, held, Some(mut each)) = (m.cursor, m.held, m.individually) else { return };
     each.index += 1;
     let Some(&item) = each.items.get(each.index) else { return };
     s.set_selection([item].into_iter().collect());
     let moving = editor(s).moving(s);
-    let set: HashSet<Kiid> = moving.ids.iter().copied().collect();
     let Some(origin) = pick::position_of(s, item).or(cursor.map(|(at, _)| at)) else { return };
     s.tools.active = Some(Active::Move(Move {
-        ids: moving.ids,
-        moving: set,
-        handles: moving.handles,
-        origin,
-        grip: V2::ZERO,
-        shown: V2::ZERO,
-        eat_first_up: false,
-        patterned: false,
-        pattern_preview: None,
-        hover: false,
-        snapper: Snapper::default(),
-        cursor: None,
-        keep_connections: false,
-        wired_move: false,
-        placing: None,
-        drop: None,
         individually: Some(each),
-        shades: Vec::new(),
-        dynamic_ratsnest: Vec::new(),
-        axis: AxisLock::default(),
-        api_client: None,
-        net_collision: Default::default(),
-        boxes: None,
-        guides: Guides::default(), preview: None,
+        held,
+        ..Move::new(moving.ids, moving.handles, origin)
     }));
     if let Some(point) = s.ui.pointer.or(cursor.map(|(at, _)| screen(s, at))) {
         moved(s, point, Mods::default());
@@ -475,13 +429,9 @@ fn commit_individually(s: &mut State, mut m: Move) {
         let (dx, dy) = offset(s, &m);
         let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
         let command = if s.ui.view == View::Footprint { "footprint_item.move" } else { "item.move" };
-        let started = m.individually.as_ref().is_some_and(|each| each.started);
-        match s.engine_apply_with(Call { command: command.into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) }, started) {
-            Ok(Some(_)) => {
-                if let Some(each) = &mut m.individually {
-                    each.started = true;
-                }
-            }
+        let append = on_top(s, m.held);
+        match s.engine_apply_with(Call { command: command.into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) }, append) {
+            Ok(Some(_)) => m.held = revision(s),
             Ok(None) => {}
             Err(error) => s.toast("Not done", error, false),
         }
@@ -661,7 +611,7 @@ pub fn cancel(s: &mut State) {
     let Some(Active::Move(mut m)) = s.tools.active.take() else { return };
     m.boxes = None;
     if let Some(placing) = &m.placing {
-        put_back(s);
+        carry::take_back(s, &m);
         if let Placing::Duplicate(_, originals) = placing {
             s.set_selection(originals.iter().copied().collect());
         }
@@ -674,7 +624,7 @@ pub fn cancel(s: &mut State) {
         return;
     }
     restore(s, &m);
-    if m.individually.as_ref().is_some_and(|each| each.started) {
+    if on_top(s, m.held) {
         let _ = s.history_apply(false);
     }
     if m.hover {
@@ -729,57 +679,10 @@ pub(in crate::shell) fn commit(s: &mut State) {
         preview.withdraw(s);
     }
     if let Some(placing) = m.placing.take() {
-        let at = m.origin + m.shown;
-        let select_added = |s: &mut State| {
-            let added = std::mem::take(&mut s.last_added).into_iter().collect();
-            s.set_selection(added);
-        };
-        match placing {
-            Placing::Footprint(lib_id) => s.engine_send_after_undo(Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [at.x, at.y] }) }, super::footprint_place::wait),
-            Placing::Command(mut call) => {
-                call.args["at"] = json!([at.x, at.y]);
-                let command = call.command.clone();
-                s.engine_send_after_undo(call, move |s| {
-                    select_added(s);
-                    s.ui.palette_open = true;
-                    super::super::palette::open_form(s, &command);
-                });
-            }
-            Placing::Symbol(mut call) => {
-                put_back(s);
-                call.args["at"] = json!([i64::from(at.x) * 100, i64::from(at.y) * 100]);
-                let again = call.command == "lib_text.add";
-                s.symbol_call(&call.command, call.args);
-                s.set_selection(HashSet::new());
-                if again {
-                    super::symbol_draw::start(s, super::symbol_draw::Kind::Text);
-                }
-            }
-            Placing::Duplicate(mut call, _) => {
-                let (dx, dy) = offset(s, &m);
-                call.args["dx"] = json!(dx);
-                call.args["dy"] = json!(dy);
-                s.engine_send_after_undo(call, select_added);
-            }
-            Placing::PinWire(mut call) => {
-                let (dx, dy) = offset(s, &m);
-                call.args["dx"] = json!(dx);
-                call.args["dy"] = json!(dy);
-                s.engine_send_after_undo(call, |s| {
-                    let added: HashSet<Kiid> = s.last_output["added"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
-                    s.set_selection(added);
-                });
-            }
-            Placing::Paste(mut call) => {
-                let nm = editor(s).nm_per_iu();
-                call.args["at"] = json!([(f64::from(at.x) * nm).round() as i64, (f64::from(at.y) * nm).round() as i64]);
-                s.engine_send_after_undo(call, select_added);
-            }
-        }
-        return;
+        return carry::place(s, m, placing);
     }
     let staged_for = m.api_client.clone().filter(|_| s.ui.view == View::Board && m.shown != V2::ZERO && m.drop.is_none() && m.individually.is_none());
-    let away = m.shown != V2::ZERO && staged_for.is_none() && m.drop.is_none() && m.individually.is_none() && !m.keep_connections && !m.patterned && s.may_go_away() && lone_pattern(s, &m.ids).is_none();
+    let away = m.shown != V2::ZERO && staged_for.is_none() && m.drop.is_none() && m.individually.is_none() && !m.keep_connections && !m.patterned && m.held.is_none() && s.may_go_away() && lone_pattern(s, &m.ids).is_none();
     if away {
         let (dx, dy) = offset(s, &m);
         let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
@@ -803,7 +706,13 @@ pub(in crate::shell) fn commit(s: &mut State) {
     if m.shown != V2::ZERO {
         let (dx, dy) = offset(s, &m);
         if s.ui.view == View::Symbol {
-            s.symbol_edit_parts("lib_item.move", &m.ids, json!({ "dx": dx, "dy": dy }));
+            match s.symbol_parts_call("lib_item.move", &m.ids, json!({ "dx": dx, "dy": dy })).filter(|_| m.held.is_some()) {
+                Some(call) => {
+                    carry::apply_move(s, call, m.held);
+                    s.refresh(super::super::BoardChange::None);
+                }
+                None => drop(s.symbol_edit_parts("lib_item.move", &m.ids, json!({ "dx": dx, "dy": dy }))),
+            }
         } else {
             let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
             let pattern = lone_pattern(s, &m.ids);
@@ -819,14 +728,14 @@ pub(in crate::shell) fn commit(s: &mut State) {
             };
             match m.drop {
                 Some((sheet, _)) => {
-                    s.engine_call(Call { command: "item.move_to_sheet".into(), args: json!({ "ids": ids, "sheet": sheet.to_string(), "dx": dx, "dy": dy }) });
+                    carry::apply_move(s, Call { command: "item.move_to_sheet".into(), args: json!({ "ids": ids, "sheet": sheet.to_string(), "dx": dx, "dy": dy }) }, m.held);
                     s.set_selection(HashSet::new());
                 }
                 None => {
                     let call = Call { command: command.into(), args: move_args };
                     match staged_for {
                         Some(client) => s.stage_api_call(&client, call),
-                        None => s.engine_call(call),
+                        None => carry::apply_move(s, call, m.held),
                     }
                 }
             }

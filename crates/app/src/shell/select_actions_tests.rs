@@ -552,3 +552,29 @@ fn a_dropped_footprint_file_opens_the_import_form_in_the_footprint_editor_and_th
     s.dropped_file(std::path::Path::new("C:/kelvin-build/tmp-output/notes.txt"));
     assert_eq!(form(&s), None, "the footprint editor takes no text file");
 }
+
+#[test]
+fn revert_reopens_the_open_project_and_not_the_first_one_in_its_folder() {
+    let (directory, mut s) = super::plot_board_tests::board_copy("revert-two-projects");
+    std::fs::copy(directory.join("pic_programmer.kicad_pro"), directory.join("aaa.kicad_pro")).unwrap();
+    std::fs::copy(directory.join("pic_programmer.kicad_pcb"), directory.join("aaa.kicad_pcb")).unwrap();
+    s.reopen();
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().0.clone();
+    assert_eq!(board, directory.join("pic_programmer.kicad_pcb"));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn revert_reopens_a_board_that_has_no_project() {
+    let (directory, _) = super::plot_board_tests::board_copy("revert-no-project");
+    let alone = directory.join("alone");
+    std::fs::create_dir_all(&alone).unwrap();
+    let board = alone.join("pic_programmer.kicad_pcb");
+    std::fs::copy(directory.join("pic_programmer.kicad_pcb"), &board).unwrap();
+    let mut s = State::blank();
+    s.install(super::open::open(&board, s.look(), None).unwrap());
+    s.reopen();
+    assert!(matches!(s.opening, super::open::Opening::Ready), "the reopen failed");
+    assert_eq!(s.engine.as_ref().unwrap().design().board.as_ref().unwrap().0, board);
+    let _ = std::fs::remove_dir_all(&directory);
+}

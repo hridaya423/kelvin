@@ -11,7 +11,7 @@ use super::drc_rule::{
     DrcRuleCondition, ExprEvaluator, ExprHost, Reporter, Severity, ZoneConnection, is_component_class_selector, split_at_bar,
 };
 use super::layers::{LayerSet, RESCUE, layers_matching};
-use super::units::{EdaDataType, EdaUnits, PcbUnitResolver, PcbUnitlessResolver, get_type_from_units};
+use super::units::{EdaDataType, EdaUnits, PcbUnitResolver, PcbUnitlessResolver, get_type_from_units, wild_compare_string};
 use super::vm::{EnvFamily, ErrorCallback};
 
 pub const DRC_RULE_FILE_VERSION: i32 = 20200610;
@@ -40,6 +40,7 @@ pub struct DrcRulesParser<'h, F: EnvFamily> {
     pub required_version: i32,
     pub too_recent: bool,
     reporter: Option<Reporter>,
+    layer_names: Vec<(String, i32)>,
 }
 
 const CONSTRAINT_TYPES_WITHOUT_SLIVER: &str = "assertion, clearance, hole_clearance, edge_clearance, physical_clearance, physical_hole_clearance, courtyard_clearance, silk_clearance, hole_size, hole_to_hole, track_width, track_angle, track_segment_length, annular_width, disallow, zone_connection, thermal_relief_gap, thermal_spoke_width, min_resolved_spokes, solder_mask_expansion, solder_paste_abs_margin, solder_paste_rel_margin, length, skew, via_count, via_dangling, via_diameter, diff_pair_gap or diff_pair_uncoupled";
@@ -96,7 +97,13 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
             required_version: 0,
             too_recent: false,
             reporter: None,
+            layer_names: Vec::new(),
         }
+    }
+
+    pub fn with_layer_names(mut self, names: impl IntoIterator<Item = (String, i32)>) -> DrcRulesParser<'h, F> {
+        self.layer_names.extend(names);
+        self
     }
 
     fn next_tok(&mut self) -> Fallible<Tok> {
@@ -701,7 +708,12 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
             }
             _ => {
                 let layer_name = self.lexer.cur_str();
-                let matched = layers_matching(&layer_name);
+                let mut matched = layers_matching(&layer_name);
+                for (name, layer) in &self.layer_names {
+                    if wild_compare_string(&layer_name, name, true) {
+                        matched.set(*layer);
+                    }
+                }
                 if matched.any() {
                     *source = layer_name.clone();
                     layers = matched;

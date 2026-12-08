@@ -70,6 +70,8 @@ mod offset_tests;
 #[cfg(test)]
 mod paste_tests;
 #[cfg(test)]
+mod carry_tests;
+#[cfg(test)]
 mod symbol_text_tests;
 pub mod pad_tool;
 mod pair_fixture;
@@ -483,6 +485,22 @@ fn esc_clears_net_highlight(s: &State) -> bool {
 
 pub fn any_active(s: &State) -> bool {
     s.tools.active.is_some()
+}
+
+pub fn revision(s: &State) -> Option<u64> {
+    s.engine.as_ref().map(|engine| engine.revision())
+}
+
+fn on_top(s: &State, held: Option<u64>) -> bool {
+    held.is_some() && held == revision(s)
+}
+
+pub fn turn(s: &mut State, command: &str, args: serde_json::Value) -> bool {
+    edit::turn(s, command, args)
+}
+
+pub fn delete_moving(s: &mut State) {
+    edit::delete(s);
 }
 
 pub fn moving(s: &State) -> bool {

@@ -42,7 +42,7 @@ pub(super) const SHEET_DROP_TARGET: QueryDef = QueryDef {
         ArgDef::new("dy", ArgKind::Integer, "The move in y, in nanometres.").required(),
         ArgDef::new("x", ArgKind::Integer, "The cursor position in x after the move, in nanometres.").required(),
         ArgDef::new("y", ArgKind::Integer, "The cursor position in y after the move, in nanometres.").required(),
-        ArgDef::new("ctrl", ArgKind::Bool, "Whether Ctrl is held; a drop of graphics alone needs it."),
+        ArgDef::new("ctrl", ArgKind::Bool, "Whether Ctrl is held; a drop of graphics alone needs it.").default("false"),
     ],
     run: sheet_drop_target,
 };

@@ -185,7 +185,7 @@ pub fn read(bytes: &[u8], entry: &ZipEntry) -> Result<Vec<u8>, ZipError> {
     let payload = bytes.get(start..start + entry.compressed as usize).ok_or(ZipError::Truncated)?;
     let data = match entry.method {
         STORED => payload.to_vec(),
-        DEFLATED => miniz_oxide::inflate::decompress_to_vec(payload).map_err(|_| ZipError::Corrupt(entry.name.clone()))?,
+        DEFLATED => miniz_oxide::inflate::decompress_to_vec_with_limit(payload, entry.size as usize).map_err(|_| ZipError::Corrupt(entry.name.clone()))?,
         other => return Err(ZipError::UnknownMethod(other)),
     };
     if data.len() as u64 != entry.size || crc32(&data) != entry.crc {

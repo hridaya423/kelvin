@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 eeschema/sch_io/kicad_sexpr/sch_io_kicad_sexpr.cpp (LoadSchematicFile, loadHierarchy) and
-// eeschema/sch_sheet_path.cpp (BuildSheetList, SortByPageNumbers, ComparePageNum, GetOrdinalPath).
+// eeschema/sch_sheet_path.cpp (BuildSheetList, TestForRecursion, SortByPageNumbers, ComparePageNum, GetOrdinalPath).
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -16,7 +16,7 @@ use super::lib_symbol::str_num_cmp;
 use super::eeschema_helpers::same_file;
 use super::sch_read::{fixup_embedded_data, parse_schematic, parse_sub_sheet};
 use super::sch_write::SaveContext;
-use super::screen::{LoadFailure, Screen};
+use super::screen::{LoadFailure, SchItem, Screen};
 use super::sheet::Sheet;
 use super::SchError;
 
@@ -215,14 +215,32 @@ fn sheet_files(screen: &Screen, file: &Path, legacy_root: Option<Kiid>) -> Vec<P
     screen
         .sheets()
         .map(|sheet| {
-            let file_name = PathBuf::from(sheet.file_name());
-            let mut file = normalize(&if file_name.is_absolute() { file_name } else { directory.join(file_name) });
+            let mut file = sheet_path(&directory, sheet.file_name());
             if legacy_root.is_some() {
                 file.set_extension("sch");
             }
             file
         })
         .collect()
+}
+
+fn sheet_path(directory: &Path, file_name: &str) -> PathBuf {
+    let resolved = |name: &str| {
+        let name = Path::new(name);
+        normalize(&if name.is_absolute() { name.to_path_buf() } else { directory.join(name) })
+    };
+    let last = file_name.rsplit(['/', '\\']).next().unwrap_or_default();
+    if !matches!(last, "" | "." | "..") {
+        return resolved(file_name);
+    }
+    let mut file = resolved(&file_name[..file_name.len() - last.len()]).into_os_string();
+    file.push(std::path::MAIN_SEPARATOR_STR);
+    file.push(last);
+    PathBuf::from(file)
+}
+
+pub fn full_name(file: &Path) -> String {
+    file.to_string_lossy().rsplit(['/', std::path::MAIN_SEPARATOR]).next().unwrap_or_default().to_string()
 }
 
 pub(crate) fn load_children(schematic: &mut Schematic, parent: usize, ancestors: &mut Vec<usize>, legacy_root: Option<Kiid>) {
@@ -233,7 +251,7 @@ pub(crate) fn load_children(schematic: &mut Schematic, parent: usize, ancestors:
 fn load_children_with(schematic: &mut Schematic, parent: usize, ancestors: &mut Vec<usize>, legacy_root: Option<Kiid>, prefetched: &mut Prefetched) {
     let files = sheet_files(&schematic.screens[parent].screen, &schematic.screens[parent].file, legacy_root);
     for file in files {
-        if ancestors.iter().any(|&a| schematic.screens[a].file == file) {
+        if ancestors.iter().any(|&a| schematic.screens[a].file.as_os_str() == file.as_os_str()) {
             schematic.errors.push(format!(
                 "Could not load sheet '{}' because it already appears as a direct ancestor in the schematic hierarchy.",
                 file.display()
@@ -242,7 +260,7 @@ fn load_children_with(schematic: &mut Schematic, parent: usize, ancestors: &mut 
             schematic.sheet_screens[parent].push(index);
             continue;
         }
-        if let Some(existing) = schematic.screens.iter().position(|loaded| loaded.file == file) {
+        if let Some(existing) = schematic.screens.iter().position(|loaded| loaded.file.as_os_str() == file.as_os_str()) {
             schematic.sheet_screens[parent].push(existing);
             continue;
         }
@@ -364,25 +382,25 @@ fn build_sheet_list(schematic: &Schematic) -> Vec<SheetPath> {
     for top in &schematic.top_levels {
         let loaded = &schematic.screens[top.screen];
         let root_page = loaded.screen.root_page.clone().unwrap_or_default();
-        let root_file = loaded.file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let root_path = KiidPath(vec![top.uuid]);
         let mut list =
             vec![SheetPath { path: root_path.clone(), screen: top.screen, page_number: root_page, virtual_page_number: 1 }];
-        add_children(schematic, top.screen, &root_file, &root_path, &mut list);
+        add_children(schematic, top.screen, &root_path, &mut list);
         hierarchy.extend(list);
     }
     sort_by_page_numbers(&mut hierarchy);
     hierarchy
 }
 
-fn add_children(schematic: &Schematic, screen: usize, parent_file: &str, parent_path: &KiidPath, list: &mut Vec<SheetPath>) {
+fn sorted_sheets(schematic: &Schematic, screen: usize) -> Vec<(&Sheet, usize)> {
     let mut sheets: Vec<(&Sheet, usize)> =
         schematic.screens[screen].screen.sheets().zip(schematic.sheet_screens[screen].iter().copied()).collect();
     sheets.sort_by_key(|(sheet, _)| (sheet.position.x, sheet.position.y, sheet.uuid));
-    for (sheet, child_screen) in sheets {
-        if sheet.file_name() == parent_file {
-            continue;
-        }
+    sheets
+}
+
+fn add_children(schematic: &Schematic, screen: usize, parent_path: &KiidPath, list: &mut Vec<SheetPath>) {
+    for (sheet, child_screen) in sorted_sheets(schematic, screen) {
         let mut path = parent_path.clone();
         path.0.push(sheet.uuid);
         list.push(SheetPath {
@@ -391,7 +409,89 @@ fn add_children(schematic: &Schematic, screen: usize, parent_file: &str, parent_
             page_number: sheet.page_number(parent_path).to_string(),
             virtual_page_number: list.len() + 1,
         });
-        add_children(schematic, child_screen, sheet.file_name(), &path, list);
+        add_children(schematic, child_screen, &path, list);
+    }
+}
+
+pub(crate) struct IntegrityList {
+    pub new_index: Vec<Option<usize>>,
+    pub removed_items: Vec<(usize, usize)>,
+}
+
+pub(crate) fn remove_recursive_sheets(schematic: &mut Schematic) -> IntegrityList {
+    let root_dir = schematic.top_levels.first().and_then(|top| schematic.screens[top.screen].file.parent()).map(Path::to_path_buf).unwrap_or_default();
+    let mut walk = RecursionWalk {
+        root_dir,
+        files: Vec::new(),
+        cache: HashMap::new(),
+        paths: HashSet::new(),
+        removed_items: Vec::new(),
+    };
+    for top in schematic.top_levels.clone() {
+        let file = schematic.screens[top.screen].file.clone();
+        walk.visit(schematic, top.screen, file, vec![top.uuid]);
+    }
+    let mut kept = 0;
+    let new_index = schematic
+        .hierarchy
+        .iter()
+        .map(|sheet| {
+            walk.paths.contains(&sheet.path.0).then(|| {
+                kept += 1;
+                kept - 1
+            })
+        })
+        .collect();
+    schematic.hierarchy.retain(|sheet| walk.paths.contains(&sheet.path.0));
+    IntegrityList { new_index, removed_items: walk.removed_items }
+}
+
+struct RecursionWalk {
+    root_dir: PathBuf,
+    files: Vec<PathBuf>,
+    cache: HashMap<(PathBuf, PathBuf), bool>,
+    paths: HashSet<Vec<Kiid>>,
+    removed_items: Vec<(usize, usize)>,
+}
+
+impl RecursionWalk {
+    fn visit(&mut self, schematic: &mut Schematic, screen: usize, file: PathBuf, path: Vec<Kiid>) {
+        self.paths.insert(path.clone());
+        self.files.push(file.clone());
+        let children: Vec<(Kiid, PathBuf, usize)> = sorted_sheets(schematic, screen)
+            .into_iter()
+            .map(|(sheet, child)| (sheet.uuid, normalize(&self.root_dir.join(sheet.file_name())), child))
+            .collect();
+        let mut bad = Vec::new();
+        for (uuid, child_file, child) in children {
+            if self.test_for_recursion(&child_file, &file) {
+                bad.push(uuid);
+                continue;
+            }
+            let mut child_path = path.clone();
+            child_path.push(uuid);
+            self.visit(schematic, child, child_file, child_path);
+        }
+        for uuid in bad {
+            let items = &schematic.screens[screen].screen.items;
+            let Some(item) = items.iter().position(|item| matches!(item, SchItem::Sheet(sheet) if sheet.uuid == uuid)) else { continue };
+            let ordinal = items[..item].iter().filter(|item| matches!(item, SchItem::Sheet(_))).count();
+            schematic.screens[screen].screen.items.remove(item);
+            schematic.sheet_screens[screen].remove(ordinal);
+            self.removed_items.push((screen, item));
+        }
+        self.files.pop();
+    }
+
+    fn test_for_recursion(&mut self, source: &Path, destination: &Path) -> bool {
+        let key = (source.to_path_buf(), destination.to_path_buf());
+        if let Some(&known) = self.cache.get(&key) {
+            return known;
+        }
+        let recursion = source == destination
+            || self.files.iter().position(|file| file == destination).is_some_and(|at| self.files[..at].iter().any(|file| file == source));
+        self.cache.insert(key, recursion);
+        recursion
     }
 }
 

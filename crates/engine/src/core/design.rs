@@ -269,8 +269,8 @@ impl LiveConnectivity {
 
     fn within(&self, budget: std::time::Duration) -> Option<&ConnectivityData> {
         let until = std::time::Instant::now() + budget;
-        let running = || self.computing.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|computing| !computing.is_finished());
-        while self.ready.get().is_none() && running() {
+        let finished = || self.computing.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(std::thread::JoinHandle::is_finished);
+        while self.ready.get().is_none() && !finished() {
             if std::time::Instant::now() >= until {
                 return None;
             }

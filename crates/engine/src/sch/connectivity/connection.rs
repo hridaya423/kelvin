@@ -164,6 +164,10 @@ impl Connections {
     }
 
     pub fn configure_from_label(&mut self, id: ConnId, label: &str) {
+        self.configure_expanding(id, label, &mut Vec::new());
+    }
+
+    fn configure_expanding(&mut self, id: ConnId, label: &str, expanding: &mut Vec<String>) {
         let c = &mut self.list[id];
         c.members.clear();
         keep(&mut c.name, label);
@@ -192,18 +196,21 @@ impl Connections {
             let prefix = if prefix.is_empty() { prefix } else { format!("{prefix}.") };
             for group_member in &members {
                 match self.aliases.get(group_member).cloned() {
+                    Some(_) if expanding.contains(group_member) => {}
                     Some(alias_members) => {
+                        expanding.push(group_member.clone());
                         for alias_member in alias_members {
                             let member = self.create(parent, sheet);
                             self.set_prefix(member, &prefix);
-                            self.configure_from_label(member, &escape_net_name(&alias_member));
+                            self.configure_expanding(member, &escape_net_name(&alias_member), expanding);
                             self.list[id].members.push(member);
                         }
+                        expanding.pop();
                     }
                     None => {
                         let member = self.create(parent, sheet);
                         self.set_prefix(member, &prefix);
-                        self.configure_from_label(member, group_member);
+                        self.configure_expanding(member, group_member, expanding);
                         self.list[id].members.push(member);
                     }
                 }

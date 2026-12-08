@@ -404,12 +404,19 @@ pub trait Plotter {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlotImage {
+    pub kind: BitmapType,
     pub width: i32,
     pub height: i32,
     pub rgba: Vec<u8>,
     pub has_alpha: bool,
     pub palette: bool,
     pub resolution: Option<ImageResolution>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BitmapType {
+    Png,
+    Jpeg,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

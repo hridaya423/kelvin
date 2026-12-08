@@ -9,7 +9,7 @@ pub use decode::{Header, decode, header};
 pub use png_write::encode as encode_png;
 pub(crate) use png_write::deflate;
 
-use crate::plot::plotter::{ImageResolution, PlotImage};
+use crate::plot::plotter::{BitmapType, ImageResolution, PlotImage};
 
 pub fn plot_png(image: &PlotImage, color_mode: bool) -> Vec<u8> {
     let resolution = image.resolution.map_or_else(Resolution::default, |stated| Resolution { x: stated.x as i32, y: stated.y as i32, unit: if stated.per_cm { RESOLUTION_CM } else { 0 } });
@@ -32,6 +32,7 @@ pub fn load_for_plot(data: &[u8]) -> Option<PlotImage> {
     let image = decode(data)?;
     let Resolution { x, y, unit } = image.resolution;
     Some(PlotImage {
+        kind: BitmapType::Jpeg,
         width: image.width as i32,
         height: image.height as i32,
         rgba: image.rgb.chunks_exact(3).flat_map(|pixel| [pixel[0], pixel[1], pixel[2], 255]).collect(),

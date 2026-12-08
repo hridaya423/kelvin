@@ -74,3 +74,28 @@ fn a_jpeg_picture_is_an_image_of_the_pdf() {
     assert!(pdf.windows(15).any(|window| window == b"/Subtype /Image"));
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+fn image_objects(name: &str, pictures: [&[u8]; 2]) -> usize {
+    let directory = std::env::temp_dir().join(format!("kelvin-pdf-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("two.kicad_sch");
+    let [first, second] = pictures.map(crate::sch::items::base64_encode);
+    let two = format!("\"{first}\")\n\t)\n\t(image\n\t\t(at 101.6 50.8)\n\t\t(uuid \"44444444-4444-4444-8444-444444444444\")\n\t\t(data \"{second}\")");
+    std::fs::write(&file, SCHEMATIC.replace("\"bm90IGFuIGltYWdl\")", &two)).unwrap();
+    let mut job = ExportSchPlot::new(SchPlotFormat::Pdf);
+    job.plot.filename = file.to_string_lossy().into_owned();
+    let session = open_session(&job).unwrap_or_else(|error| panic!("{error:?}"));
+    let pdf = session.plot_pdf(&directory.join("two.pdf"));
+    let _ = std::fs::remove_dir_all(&directory);
+    pdf.windows(15).filter(|window| window == b"/Subtype /Image").count()
+}
+
+#[test]
+fn two_pictures_with_equal_pixels_share_one_image_only_when_their_file_type_is_the_same() {
+    let jpeg: &[u8] = include_bytes!("../../../tests/data/wximage/j420.jpg");
+    let png = crate::sch::wx_image::encode_png(&crate::sch::wx_image::decode(jpeg).unwrap());
+    let pixels = |data: &[u8]| crate::sch::wx_image::load_for_plot(data).unwrap().rgba;
+    assert_eq!(pixels(&png), pixels(jpeg));
+    assert_eq!(image_objects("png-twice", [&png, &png]), 1);
+    assert_eq!(image_objects("png-and-jpeg", [&png, jpeg]), 2);
+}

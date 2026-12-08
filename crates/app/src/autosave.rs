@@ -162,6 +162,9 @@ impl Autosave {
             if std::mem::take(&mut self.writing_for_tick) {
                 self.failed |= !written;
                 self.reported &= !written;
+                if !written {
+                    self.done_at_revision = None;
+                }
             }
         }
     }
@@ -1558,6 +1561,34 @@ mod tests {
         failing(&mut s, true);
         failing(&mut s, false);
         assert_eq!(told(&s), 2, "a failure after a success says so again");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_failed_timed_autosave_is_written_one_interval_later_without_another_edit() {
+        let directory = copied_pic("autosave-retry");
+        let mut s = opened(&directory);
+        let mut config = HistoryConfig::load();
+        config.enabled = false;
+        config.backup_enabled = true;
+        let copy = directory.join("_autosave-pic_programmer.kicad_sch");
+        std::fs::create_dir_all(copy.join("in the way")).unwrap();
+        retitle(&mut s, "kept after the retry");
+        let tick = |s: &mut State, now: f64| {
+            s.autosave.settings = Some(Loaded { config: config.clone(), interval: 10 });
+            s.autosave.read_at = now;
+            s.autosave_tick(now);
+            s.finish_autosave_for_test();
+        };
+        tick(&mut s, 0.0);
+        tick(&mut s, 11.0);
+        tick(&mut s, 12.0);
+        assert!(s.ui.toasts.iter().any(|toast| toast.title == "Autosave failed"), "the first write failed");
+        std::fs::remove_dir_all(&copy).unwrap();
+        for now in [13.0, 21.0, 24.0] {
+            tick(&mut s, now);
+        }
+        assert!(std::fs::read_to_string(&copy).is_ok_and(|text| text.contains("kept after the retry")), "the recovery copy is written by a later tick");
         let _ = std::fs::remove_dir_all(&directory);
     }
 

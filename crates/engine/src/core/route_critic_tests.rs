@@ -57,7 +57,7 @@ fn project(classes: &[(&str, f64, f64)]) -> String {
     format!(r#"{{"meta":{{"filename":"b.kicad_pro","version":3}},"net_settings":{{"classes":[{}],"meta":{{"version":4}},"netclass_patterns":[{}]}}}}"#, list.join(","), patterns.join(","))
 }
 
-fn on_disk(name: &str, items: &str, rules: &str, project: &str) -> (Engine, PathBuf) {
+pub(super) fn on_disk(name: &str, items: &str, rules: &str, project: &str) -> (Engine, PathBuf) {
     let dir = std::env::temp_dir().join(format!("kelvin-critic2-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -75,7 +75,7 @@ fn on_disk(name: &str, items: &str, rules: &str, project: &str) -> (Engine, Path
     (Engine::open(&file).unwrap(), file)
 }
 
-fn drc(path: &Path) -> BTreeMap<String, usize> {
+pub(super) fn drc(path: &Path) -> BTreeMap<String, usize> {
     let mut drc = DrcBoard::load(path).unwrap();
     drc.refill_zones();
     drc.rebuild_connectivity();

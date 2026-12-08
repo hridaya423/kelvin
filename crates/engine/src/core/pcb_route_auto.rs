@@ -24,7 +24,7 @@ use super::commit::Commit;
 use super::design::{Design, DocId};
 use super::job::Job;
 use super::pcb_autoroute::selected_items;
-use super::pcb_route_field::{self as field, Waypoint};
+use super::pcb_route_connect::{field_leg, field_route, FieldStats};
 use super::pcb_route_pairs::{match_pairs, route_leg, skew_of};
 use super::pcb_route_explain::explain;
 use super::pcb_route_limits::{Limit, ViaBan, apart, apply_to_board, limit, narrowed, refuse};
@@ -36,7 +36,7 @@ pub(super) struct Worlds<'a> {
     pub(super) tool: RouterTool,
     inputs: &'a RouterInputs,
     base: Board,
-    kept: Vec<BoardChange>,
+    pub(super) kept: Vec<BoardChange>,
     untouchable: HashSet<Kiid>,
     pub(super) rebuilt: bool,
 }
@@ -90,7 +90,6 @@ impl<'a> Worlds<'a> {
 }
 
 const WORK_PER_CONNECTION: u64 = 1_500_000;
-const END_TRIM: i64 = 400_000;
 const RIP_REACH: f64 = 1_000_000.0;
 const RIPS_PER_NECK: usize = 2;
 const LONG_CONNECTION: i64 = 20_000_000;
@@ -337,289 +336,6 @@ fn finish_variant(tool: &mut RouterTool, connection: &Connection, variant: &Vari
     tool.route_to(connection.to).map_err(|failure| failure.reason)
 }
 
-fn in_the_way(nets: &[String], failure: &crate::router::router_tool::RouteFailure) -> String {
-    use crate::router::pns_item::BoardItemKind;
-    failure.blocking.map_or_else(String::new, |item| {
-        let kind = match item.kind {
-            BoardItemKind::Pad { .. } => "a pad",
-            BoardItemKind::Zone { .. } => "a zone",
-            BoardItemKind::Text => "a text",
-            BoardItemKind::Other => "a track, via or shape",
-        };
-        let net = item.net.and_then(|net| net.0.checked_sub(2)).and_then(|code| nets.get(code)).filter(|name| !name.is_empty()).map_or("no net", |name| name.as_str());
-        format!("; in the way: {kind} of {net} ({})", item.uuid)
-    })
-}
-
-fn follow(tool: &mut RouterTool, nets: &[String], connection: &Connection, start_layer: PcbLayerId, points: &[Waypoint], on_target: &dyn Fn(V2) -> bool) -> Result<(), String> {
-    tool.set_active_layer(start_layer);
-    tool.start(connection.from, net_handle(connection.net)).map_err(|failure| failure.reason)?;
-    let snap = |tool: &mut RouterTool, on: bool| {
-        tool.change_settings(|settings| {
-            settings.snap_to_pads = on;
-            settings.snap_to_tracks = on;
-        });
-    };
-    snap(tool, false);
-    for point in points {
-        tool.move_to(point.at);
-        if let Some(failure) = tool.head_failure() {
-            snap(tool, true);
-            return Err(format!("{} at ({:.3}, {:.3}) mm, on the way to ({:.3}, {:.3}) mm{}", failure.reason, f64::from(failure.at.x) / 1e6, f64::from(failure.at.y) / 1e6, f64::from(point.at.x) / 1e6, f64::from(point.at.y) / 1e6, in_the_way(nets, &failure)));
-        }
-        if let Some(to) = point.via_to {
-            tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: Some(to) }).map_err(|failure| failure.reason)?;
-        }
-        if tool.fix(point.at) {
-            snap(tool, true);
-            return if on_target(point.at) { Ok(()) } else { Err("the route ended before its end point".to_string()) };
-        }
-    }
-    snap(tool, true);
-    tool.route_to(connection.to).map_err(|failure| format!("{} at ({:.3}, {:.3}) mm, on the way to the end{}", failure.reason, f64::from(failure.at.x) / 1e6, f64::from(failure.at.y) / 1e6, in_the_way(nets, &failure)))
-}
-
-fn field_layers(layers: &Layers) -> Vec<PcbLayerId> {
-    let mut found = layers.middle.clone();
-    for end in [&layers.source, &layers.target] {
-        if let [only] = end.as_slice() {
-            if !found.contains(only) {
-                found.push(*only);
-            }
-        }
-    }
-    found.sort_by_key(|layer| layer.0);
-    found
-}
-
-#[derive(Default)]
-pub(super) struct FieldStats {
-    searched: usize,
-    found: usize,
-    laid: usize,
-    vias: usize,
-    tight: usize,
-    ripped: usize,
-    lay_ns: u64,
-    neck: Option<Value>,
-    rips: Vec<Value>,
-    work: field::Work,
-}
-
-impl FieldStats {
-    fn json(&self) -> Value {
-        json!({
-            "searched": self.searched, "found": self.found, "laid": self.laid, "vias_planned": self.vias, "through_tight_cells": self.tight, "ripped": self.ripped, "rips": self.rips,
-            "cells_expanded": self.work.expanded, "tiles": self.work.tiles, "obstacles": self.work.obstacles, "cells_stamped": self.work.stamped,
-        })
-    }
-
-    fn times(&self) -> Value {
-        json!({ "stamp_ms": self.work.stamp_ns as f64 / 1e6, "search_ms": self.work.search_ns as f64 / 1e6, "lay_ms": self.lay_ns as f64 / 1e6 })
-    }
-}
-
-fn field_route(worlds: &mut Worlds, board: &Board, connection: &Connection, layers: &Layers, plan: &Plan, stats: &mut FieldStats) -> Result<Vec<BoardChange>, String> {
-    let route_layers = field_layers(layers);
-    let Some(&first) = layers.source.iter().find(|layer| route_layers.contains(layer)) else { return Err("the start pad is on no signal layer".to_string()) };
-    let tool = &mut worlds.tool;
-    tool.reset_sizes();
-    tool.set_mode(PnsMode::Walkaround);
-    tool.set_active_layer(first);
-    let started = tool.start(connection.from, net_handle(connection.net));
-    let (width, diameter, drill) = tool.route_sizes();
-    tool.abort();
-    worlds.clean()?;
-    started.map_err(|failure| failure.reason)?;
-    let pad_of = |item: ItemRef| match board.item(item) {
-        Item::Pad(pad) => Some(pad),
-        _ => None,
-    };
-    let (source_pad, target_pad) = (pad_of(connection.source), pad_of(connection.target));
-    let pads: Vec<(&Pad, i32)> = [source_pad, target_pad].into_iter().flatten().map(|pad| (pad, pad.bounding_radius(PAD_ERROR) + diameter)).collect();
-    let ban = ViaBan::of(board, &worlds.kept, diameter, drill, worlds.tool.hole_to_hole_min());
-    let no_via = |at: V2| !ban.clear(at) || pads.iter().any(|&(pad, reach)| (at.x - pad.pos.x).abs() <= reach && (at.y - pad.pos.y).abs() <= reach && pad.hit_test(at, diameter / 2, PAD_ERROR));
-    let on_source = |at: V2| source_pad.is_some_and(|pad| pad.hit_test(at, 0, PAD_ERROR));
-    let on_target = |at: V2| target_pad.is_some_and(|pad| pad.hit_test(at, 0, PAD_ERROR));
-    let request = field::Request { no_via: &no_via, partner: None, net: net_handle(connection.net), from: connection.from, to: connection.to, source: layers.source.clone(), target: layers.target.clone(), layers: route_layers, width, diameter, drill, vias: layers.vias, via_cost: plan.via_cost };
-    stats.searched += 1;
-    stats.neck = None;
-    let mut reasons: Vec<String> = Vec::new();
-    for (attempt, (pitch, strict)) in field::ATTEMPTS.into_iter().enumerate() {
-        let found = match field::search(&mut worlds.tool, &request, pitch, strict) {
-            Ok(found) => found,
-            Err(blocked) if attempt == 0 => {
-                stats.work.add(blocked.work);
-                let Some(neck) = blocked.neck else { return Err(blocked.reason) };
-                let what = if neck.layer.is_some() { format!("a {} um track", width / 1000) } else { format!("a via of {} um with a {} um hole", diameter / 1000, drill / 1000) };
-                let place = neck.layer.map_or_else(String::new, |layer| format!(" on {}", board.layer_name(layer)));
-                let short = (999 - neck.slack) / 1000;
-                let by = neck.blocker.map_or_else(String::new, |blocker| {
-                    let name = usize::try_from(blocker.net).ok().and_then(|net| board.nets.get(net)).map_or("an item without a net", |name| name.as_str());
-                    format!(": {name} is {} um away and the rules need {} um", blocker.gap / 1000, blocker.needed / 1000)
-                });
-                stats.neck = Some(json!({
-                    "at": [neck.at.x, neck.at.y], "layer": neck.layer.map(|layer| board.layer_name(layer)), "via": neck.layer.is_none(), "short_nm": -neck.slack, "proven": neck.proven,
-                    "blocker_net": neck.blocker.and_then(|blocker| usize::try_from(blocker.net).ok()).and_then(|net| board.nets.get(net)), "gap_nm": neck.blocker.map(|blocker| blocker.gap), "needed_nm": neck.blocker.map(|blocker| blocker.needed),
-                }));
-                return Err(format!(
-                    "no path: the widest way to the end is {short} um too narrow for {what} at ({:.3}, {:.3}) mm{place}{by}{}",
-                    f64::from(neck.at.x) / 1e6,
-                    f64::from(neck.at.y) / 1e6,
-                    if neck.proven { "" } else { "; not proven at this search pitch" }
-                ));
-            }
-            Err(blocked) => {
-                stats.work.add(blocked.work);
-                let short = blocked.neck.map_or_else(String::new, |neck| format!(": the widest way is {} um short at ({:.3}, {:.3}) mm", (999 - neck.slack) / 1000, f64::from(neck.at.x) / 1e6, f64::from(neck.at.y) / 1e6));
-                reasons.push(format!("at {} um{}: no path{short}", pitch / 1000, if strict { " with margin" } else { "" }));
-                continue;
-            }
-        };
-        stats.work.add(found.work);
-        let near_end = |point: &Waypoint| point.via_to.is_none() && (on_target(point.at) || i64::from(point.at.x - connection.to.x).abs().max(i64::from(point.at.y - connection.to.y).abs()) < END_TRIM);
-        let first = found.points.iter().take_while(|point| point.via_to.is_none() && on_source(point.at)).count();
-        let kept = found.points.len() - found.points[first..].iter().rev().take_while(|point| near_end(point)).count();
-        let started = std::time::Instant::now();
-        for points in [&found.points[first..kept], &found.points[first..], &found.points[..]] {
-            worlds.tool.reset_sizes();
-            worlds.tool.set_mode(PnsMode::Walkaround);
-            let outcome = follow(&mut worlds.tool, &board.nets, connection, found.start_layer, points, &on_target);
-            worlds.tool.change_settings(|settings| {
-                settings.snap_to_pads = true;
-                settings.snap_to_tracks = true;
-            });
-            match outcome {
-                Ok(()) => {
-                    let changes = worlds.tool.take_changes();
-                    worlds.keep(&changes)?;
-                    stats.found += 1;
-                    stats.laid += 1;
-                    stats.vias += found.vias;
-                    stats.tight += found.tight;
-                    stats.lay_ns += started.elapsed().as_nanos() as u64;
-                    return Ok(changes);
-                }
-                Err(why) => {
-                    reasons.push(format!("at {} um{}: {why}", pitch / 1000, if strict { " with margin" } else { "" }));
-                    worlds.clean()?;
-                }
-            }
-        }
-        stats.lay_ns += started.elapsed().as_nanos() as u64;
-    }
-    stats.found += 1;
-    reasons.dedup();
-    Err(format!("the router could not lay the path of the field search: {}", reasons.join("; ")))
-}
-
-const PAIR_TRIM: i64 = 1_000_000;
-
-fn follow_pair(tool: &mut RouterTool, from: V2, to: V2, start_layer: PcbLayerId, points: &[Waypoint]) -> Result<(), String> {
-    tool.reset_sizes();
-    tool.set_mode(PnsMode::Walkaround);
-    tool.set_diff_pair(true);
-    tool.set_active_layer(start_layer);
-    tool.start(from, crate::router::pns_item::NetHandle::NULL).map_err(|failure| failure.reason)?;
-    let stopped = |tool: &mut RouterTool, at: V2| {
-        let why = tool.head_failure().map_or("the pair does not fit".to_string(), |failure| format!("{} at ({:.3}, {:.3}) mm", failure.reason, f64::from(failure.at.x) / 1e6, f64::from(failure.at.y) / 1e6));
-        format!("{why}, on the way to ({:.3}, {:.3}) mm", f64::from(at.x) / 1e6, f64::from(at.y) / 1e6)
-    };
-    for point in points {
-        tool.move_to(point.at);
-        if let Some(layer) = point.via_to {
-            tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: Some(layer) }).map_err(|failure| failure.reason)?;
-        }
-        if !tool.pair_head_fixable() {
-            return Err(stopped(tool, point.at));
-        }
-        if tool.fix(point.at) {
-            return Err("the pair ended before its end".to_string());
-        }
-    }
-    tool.move_to(to);
-    if !tool.pair_head_fixable() {
-        return Err(stopped(tool, to));
-    }
-    if !tool.fix(to) {
-        return Err("the pair ends on no item of its two nets".to_string());
-    }
-    Ok(())
-}
-
-fn field_leg(worlds: &mut Worlds, board: &Board, plan: &Plan, leg: &super::pcb_route_pairs::PairLeg, stats: &mut FieldStats) -> Result<Vec<BoardChange>, String> {
-    let (p, n) = (&plan.connections[leg.p], &plan.connections[leg.n]);
-    let layers = &plan.layers_for[leg.p];
-    let route_layers = field_layers(layers);
-    let Some(&first) = layers.source.iter().find(|layer| route_layers.contains(layer)) else { return Err("the start pads are on no signal layer".to_string()) };
-    let tool = &mut worlds.tool;
-    tool.reset_sizes();
-    tool.set_mode(PnsMode::Walkaround);
-    tool.set_diff_pair(true);
-    tool.set_active_layer(first);
-    let started = tool.start(p.from, crate::router::pns_item::NetHandle::NULL);
-    let (_, via, drill) = tool.route_sizes();
-    let (width, gap, via_gap) = tool.pair_sizes();
-    tool.abort();
-    tool.set_diff_pair(false);
-    worlds.clean()?;
-    started.map_err(|failure| failure.reason)?;
-    let middle = |a: V2, b: V2| V2::new(((i64::from(a.x) + i64::from(b.x)) / 2) as i32, ((i64::from(a.y) + i64::from(b.y)) / 2) as i32);
-    let (from, to) = (middle(p.from, leg.n_from), middle(p.to, leg.n_to));
-    let ends: Vec<&Pad> = [p.source, p.target, n.source, n.target]
-        .into_iter()
-        .filter_map(|item| match board.item(item) {
-            Item::Pad(pad) => Some(pad),
-            _ => None,
-        })
-        .collect();
-    let pair_via = 2 * via + via_gap;
-    let ban = ViaBan::of(board, &worlds.kept, pair_via, via + via_gap + drill, worlds.tool.hole_to_hole_min());
-    let no_via = |at: V2| !ban.clear(at) || ends.iter().any(|pad| pad.hit_test(at, pair_via / 2, PAD_ERROR));
-    let request = field::Request { no_via: &no_via, net: net_handle(p.net), partner: Some(net_handle(n.net)), from, to, source: layers.source.clone(), target: layers.target.clone(), layers: route_layers, width: 2 * width + gap, diameter: pair_via, drill: via + via_gap + drill, vias: plan.vias, via_cost: plan.via_cost };
-    stats.searched += 1;
-    let found = match field::search(&mut worlds.tool, &request, field::ATTEMPTS[0].0, false) {
-        Ok(found) => found,
-        Err(blocked) => {
-            stats.work.add(blocked.work);
-            return Err(match blocked.neck {
-                Some(neck) => format!(
-                    "no way for the pair as one track of {} um{}: {} um too narrow at ({:.3}, {:.3}) mm{}",
-                    (2 * width + gap) / 1000,
-                    if neck.layer.is_some() { String::new() } else { format!(", a via pair needs {} um", pair_via / 1000) },
-                    (999 - neck.slack) / 1000,
-                    f64::from(neck.at.x) / 1e6,
-                    f64::from(neck.at.y) / 1e6,
-                    neck.layer.map_or_else(String::new, |layer| format!(" on {}", board.layer_name(layer)))
-                ),
-                None => blocked.reason,
-            });
-        }
-    };
-    stats.work.add(found.work);
-    stats.found += 1;
-    let far = |point: &Waypoint, end: V2| point.via_to.is_some() || i64::from(point.at.x - end.x).abs().max(i64::from(point.at.y - end.y).abs()) >= PAIR_TRIM;
-    let first_kept = found.points.iter().take_while(|point| !far(point, from)).count();
-    let last_kept = found.points.len() - found.points[first_kept..].iter().rev().take_while(|point| !far(point, to)).count();
-    let started = std::time::Instant::now();
-    let outcome = follow_pair(&mut worlds.tool, p.from, p.to, found.start_layer, &found.points[first_kept..last_kept]);
-    worlds.tool.set_diff_pair(false);
-    stats.lay_ns += started.elapsed().as_nanos() as u64;
-    match outcome {
-        Ok(()) => {
-            let changes = worlds.tool.take_changes();
-            worlds.keep(&changes)?;
-            stats.laid += 1;
-            stats.vias += found.vias;
-            Ok(changes)
-        }
-        Err(why) => {
-            worlds.clean()?;
-            Err(format!("the pair router could not lay the centre line of the field search: {why}"))
-        }
-    }
-}
-
 fn try_connection(worlds: &mut Worlds, board: &Board, connection: &Connection, layers: &Layers, plan: &Plan, mode: PnsMode, stats: &mut FieldStats) -> Result<Vec<BoardChange>, String> {
     let vias = layers.vias;
     let work_start = pns_counters::get(Counter::CollisionPairs);
@@ -679,14 +395,14 @@ pub(super) struct Plan {
     pub(super) connections: Vec<Connection>,
     pub(super) layers_for: Vec<Layers>,
     net_names: Vec<String>,
-    vias: bool,
+    pub(super) vias: bool,
     pairs: bool,
     shove: bool,
     explain: bool,
     timing: bool,
     field: bool,
     variants: bool,
-    via_cost: i64,
+    pub(super) via_cost: i64,
     pub(super) file: PathBuf,
 }
 

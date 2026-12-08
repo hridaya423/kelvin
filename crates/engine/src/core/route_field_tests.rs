@@ -17,6 +17,7 @@ use crate::router::router_tool::FieldProbe;
 use super::pcb_route::RouterInputs;
 use super::pcb_route_field::{CAP, TILE, stamp};
 use super::pcb_tests::{board, call};
+use super::route_critic_tests::{drc, on_disk};
 use super::Engine;
 
 fn fnv(name: &str) -> u64 {
@@ -212,4 +213,38 @@ fn the_field_and_the_router_agree_at_every_cell() {
     }
     assert!(blocked > 1_000 && checked - blocked > 1_000, "{checked} cells, {blocked} blocked");
     assert!(differ.is_empty(), "{} of {checked} cells differ, first {:?}", differ.len(), &differ[..differ.len().min(20)]);
+}
+
+fn channel(name: &str, gap: f64) -> Value {
+    let pad = |index: u32, at: (f64, f64), net: &str, kind: &str, size: f64| {
+        let (drill, layers) = if kind == "thru_hole" { ("(drill 1)", "*.Cu") } else { ("", "F.Cu") };
+        format!("(footprint \"P\" (layer \"F.Cu\") (uuid \"abababab-0001-4000-8000-{index:012}\") (at {} {}) (pad \"1\" {kind} circle (at 0 0) (size {size} {size}) {drill} (layers \"{layers}\") (net \"{net}\") (uuid \"abababab-0002-4000-8000-{index:012}\"))) ", at.0, at.1)
+    };
+    let middle = 100.013;
+    let items = [
+        pad(1, (96.0, 100.0), "N", "smd", 0.8),
+        pad(2, (104.0, 100.0), "N", "smd", 0.8),
+        pad(3, (100.0, middle - 15.0 - gap / 2.0), "P", "thru_hole", 30.0),
+        pad(4, (100.0, middle + 15.0 + gap / 2.0), "Q", "thru_hole", 30.0),
+    ]
+    .concat();
+    let rules = "(version 1)\n(rule w (constraint track_width (min 0.8mm) (opt 0.8mm)))\n(rule c (constraint clearance (min 0.4mm)))\n";
+    let (mut engine, path) = on_disk(name, &items, rules, "{}");
+    let output = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["N"], "variants": false }))]).unwrap().output.remove(0);
+    engine.save().unwrap();
+    assert!(!drc(&path).contains_key("Clearance"), "{name}");
+    output
+}
+
+#[test]
+fn a_channel_with_no_margin_is_routed_and_a_narrower_one_is_a_proven_neck() {
+    for (name, gap) in [("channel-exact", 1.6), ("channel-wide", 1.61)] {
+        let output = channel(name, gap);
+        assert_eq!(output["routed"], 1, "{name}: {output}");
+    }
+    let output = channel("channel-narrow", 1.59);
+    assert_eq!(output["routed"], 0, "{output}");
+    let neck = &output["failed"][0]["neck"];
+    assert_eq!(neck["proven"], true, "{output}");
+    assert!((4_400..=5_000).contains(&neck["short_nm"].as_i64().unwrap()), "{output}");
 }

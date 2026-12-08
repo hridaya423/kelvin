@@ -235,7 +235,7 @@ Jetson, PC perf profile, `what_the_frame_thread_waits_for_on_the_jetson_board`; 
 
 Select every footprint, split in the perf profile before the fix (1,125 footprints = 350,752 painted items, 1,364,144 scene handles): writing the highlight 220 ms (clear 200), collecting the items for the property panel about 200 (`Surroundings::of_board` copied the net list and the legacy settings and walked every pad, once for each selected item), the highlight list 45 to 56, the property rows 23 to 32. Now the surroundings are built once (`of_whole_board`, `for_item`), a change of 4,096 items or more is written into the scene in one pass (`Scene::set_emphasis_of_many`, equal to one write at a time by test; it asks for a full redraw, which the redraw list did anyway past 65,536 boxes), and the second item set is skipped when nothing was lit. The debug sample showed the tree inserts and missed the property half; only the perf split showed it.
 
-Later (not split after the fix): 171 ms remain, over the 100 ms line. What is left visits 1.36 million handles and 350,000 items one at a time. Under 16 ms needs the scene to hold "this whole footprint is lit" instead of a flag per handle, a change of the renderer's data and shaders.
+Later (split on 2026-12-08, see "Select all and clear on v02" below): 171 ms remain, over the 100 ms line. What is left visits 1.36 million handles and 350,000 items one at a time. Under 16 ms needs the scene to hold "this whole footprint is lit" instead of a flag per handle, a change of the renderer's data and shaders.
 
 The last PC run after the fix was slow everywhere (the harness took 209 s against 87 s); in it one click read 0.861 ms against 0.564 before the fix. A rerun on the merged head is to confirm.
 
@@ -260,6 +260,34 @@ The substrate of the layer list's cross-section is a strip of 8 pt under the cop
 The merge with pf-edit's scene (`t3/pf-ux-candidate-v02` e476d15ff): `Scene::set_emphasis_of_many` calls `note_lit` for each word that it lights, or `clear_emphasis` leaves it lit.
 
 `pc-sh <lane>` always snapshots `~/Honey/kelvin-wt/<lane>`, whatever directory it is called from.
+
+## Select all and clear on v02 with pf-edit's joined slots (2026-12-08), and the renderer design
+
+PC perf, jetson (1,125 footprints, 350,752 painted items), tree 34ba1f6aa (v02 a9afdd215 + t3/pf-ux-round3 at 56681c82e), temporary timers, five rounds, other lanes building on the PC. The items now take 390,514 scene handles (1,364,144 before the joined slots).
+
+| step | select all (ms) | clear (ms) |
+| --- | --- | --- |
+| `select_footprints` (field repaint; on clear it first writes the old highlight again) | 1.4 to 1.7 | 26.5 to 28.1 |
+| build the item list | 30.6 to 35.2 | 22.7 to 26.1 |
+| write the highlight into the scene | 42.5 to 46.6 | 35.8 to 41.0 |
+| describe the selection (property panel) | 26.1 to 27.5 | under 0.1 |
+| total | 106.8 to 110.1 | 85.3 to 94.6 |
+
+Select all is 7 to 10 ms over the 100 ms line. Clear is under it.
+
+### Design: a lit footprint is one bit (not built; the orchestrator decides)
+
+- A footprint selection lights every item of the footprint (`shell/pcb/tables.rs` `picks` gives it every `footprint_items` entry), so one bit per footprint draws the same set.
+- Shader (`coverage.wgsl`): the high 16 bits of `look_of[shape]` hold a group number (0 = none); the five reads of `look_of` mask them off. `emphasis_of` returns Highlight when the shape's own code is Normal and its group's bit is set; Dim, Keep, Hidden, FORCE_VISIBLE and MOVING of the shape keep their meaning.
+- The bits go in a uniform (`array<vec4<u32>, 512>`, 8 KB, 65,536 footprints), binding 6 of group 0. Not a storage buffer: the cull stage already binds 8, which is wgpu's default limit (`headless.rs` asks for the default limits).
+- `scene.rs`, `scene/query.rs`, `renderer/`: `Scene::set_group_lit`; each group keeps its slots per layer, which `highlighted_ranges` (the lit pass) and the damage list read.
+- `pcb/mod.rs`: every insert path (`commit_all`, `commit`) tags the slot with its footprint's group, so a repainted field keeps it. The group number is allocated per footprint and is not the board index: indices move on delete and undo.
+- `shell/pcb.rs`: `emphasize` keeps lit footprints as groups and everything else (nets, tracks, single pads) as items, as now.
+- Expected, from the split (not measured): select all about 30 to 35 ms (the property panel remains), clear under 10 ms.
+- Risk to settled pixels: a repaint path that forgets the tag leaves part of a footprint unlit; a stale group after a delete lights another footprint (the same class as the pick-cache failure that pf-edit has now); the lit pass's merged ranges must come out equal; the `look_of` packing needs fewer than 65,536 distinct looks, with a check. Proof before merge: byte-equal PNGs of the old and new path for select all, one footprint, a footprint with hidden items, net highlight over a selection, delete then undo, a drag, high contrast.
+- Not measured: the cost of the lit pass per redraw with everything selected (`highlighted_ranges` walks every lit slot).
+
+Recommendation: leave it under Later. The command is rare, it is 7 to 10 ms over the line, and the change touches the shader and the settled frame of every board. A smaller step for clear only, no renderer change: do not write the old highlight again in `with` when the closure repainted nothing (about 26 ms of 85); clear is under the line already, so not done.
 
 ## For the owner
 

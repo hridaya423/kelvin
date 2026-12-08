@@ -30,6 +30,7 @@ pub struct FtPath {
 pub struct FromToCache {
     endpoints: Vec<FtEndpoint>,
     paths: Vec<FtPath>,
+    nets_taken_as_routed: bool,
 }
 
 #[derive(PartialEq)]
@@ -43,6 +44,18 @@ fn pad_name(board: &Board, pad: ItemRef) -> String {
     let ItemRef::Pad { footprint, pad } = pad else { panic!("a from-to endpoint is a pad") };
     let footprint = &board.footprints[footprint as usize];
     format!("{}-{}", footprint.reference(), footprint.pads[pad as usize].number)
+}
+
+fn pads_of_net(board: &Board, net: i32) -> Vec<ItemRef> {
+    if net <= 0 {
+        return Vec::new();
+    }
+    board
+        .footprints
+        .iter()
+        .enumerate()
+        .flat_map(|(f, footprint)| footprint.pads.iter().enumerate().filter(move |(_, pad)| pad.net == net).map(move |(p, _)| ItemRef::Pad { footprint: f as u32, pad: p as u32 }))
+        .collect()
 }
 
 fn unique_path_between_nodes(list: &CnList, u: ItemId, v: ItemId) -> (PathStatus, Vec<ItemId>) {
@@ -102,7 +115,8 @@ impl FromToCache {
         for path in &mut paths {
             let mut count = 0;
             let from_name = pad_name(board, path.from);
-            for pitem in connectivity.connected_items_clean(board, path.from, false, true) {
+            let cluster = if self.nets_taken_as_routed { pads_of_net(board, path.net) } else { connectivity.connected_items_clean(board, path.from, false, true) };
+            for pitem in cluster {
                 if pitem == path.from || !matches!(pitem, ItemRef::Pad { .. }) {
                     continue;
                 }
@@ -125,6 +139,12 @@ impl FromToCache {
         let algo = &connectivity.algo;
         for mut path in paths {
             let Some(to) = path.to else { continue };
+            if self.nets_taken_as_routed {
+                path.path_items.extend([path.from, to]);
+                path.path_items.extend((0..board.tracks.len() as u32).filter(|&index| board.tracks[index as usize].net() == path.net).map(ItemRef::Track));
+                self.paths.push(path);
+                continue;
+            }
             let (cn_from, cn_to) = (algo.item_entry(path.from)[0], algo.item_entry(to)[0]);
             let (result, upath) = unique_path_between_nodes(&algo.list, cn_from, cn_to);
             path.is_unique = result == PathStatus::Ok;
@@ -163,6 +183,10 @@ impl FromToCache {
     pub fn rebuild(&mut self, board: &Board) {
         self.build_endpoint_list(board);
         self.paths.clear();
+    }
+
+    pub fn take_nets_as_routed(&mut self) {
+        self.nets_taken_as_routed = true;
     }
 
     pub fn query_from_to_path(&self, items: &BTreeSet<ItemRef>) -> Option<&FtPath> {

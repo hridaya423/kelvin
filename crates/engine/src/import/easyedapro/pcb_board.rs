@@ -423,7 +423,7 @@ pub fn parse_board(
                 } else {
                     text.base.set_text_angle(EdaAngle(angle));
                 }
-                board.drawings.push(Drawing::Text(text));
+                board.drawings.push(Drawing::Text(Box::new(text)));
             }
             "COMPONENT" | "PAD_NET" => component_lines.entry(string_at(line, 1)?).or_default().push(line),
             "ATTR" => component_lines.entry(string_at(line, 3)?).or_default().push(line),

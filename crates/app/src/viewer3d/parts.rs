@@ -67,7 +67,7 @@ impl State {
     pub(super) fn refresh_model_parts(&mut self) {
         let shown = self.viewer3d.built.is_some() || self.viewer3d.building();
         self.viewer3d.forget_models();
-        self.set_selection(self.selected.clone());
+        self.set_selection(std::collections::HashSet::clone(&self.selected));
         if shown {
             self.start_3d_build(true);
         }

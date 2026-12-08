@@ -560,7 +560,7 @@ impl BoardAdapter {
             settings.dash_length_ratio = self.board.plot_params.dashed_line_dash_ratio;
             settings.gap_length_ratio = self.board.plot_params.dashed_line_gap_ratio;
             let geometry = if base.shape == ShapeType::Bezier {
-                vec![GeomShape::LineChain(ShapeLineChain::from_points(&base.bezier_points(max_error), false))]
+                vec![GeomShape::LineChain(Box::new(ShapeLineChain::from_points(&base.bezier_points(max_error), false)))]
             } else {
                 base.make_effective_shapes(true, false, max_error)
             };

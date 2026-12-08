@@ -149,7 +149,7 @@ pub(in super::super) fn paste(commit: &mut Commit, args: &Args) -> Result<(), Co
             item.base.text = text.to_string();
             item.layer = pcb_property::layer_by_name(&holder, args.text("layer"))
                 .ok_or_else(|| CommandError::argument("layer", format!("{} is not a layer of the footprint", args.text("layer"))))?;
-            items.drawings.push(Drawing::Text(item));
+            items.drawings.push(Drawing::Text(Box::new(item)));
         }
     }
     retain_known_members(&mut items);

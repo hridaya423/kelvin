@@ -249,7 +249,7 @@ fn a_search_runs_beside_the_frame_and_an_outdated_result_is_dropped() {
     poll_until(&mut s, |s| !s.selected.is_empty());
     assert!(matches!(s.find_bar.as_ref().unwrap().status, find_bar::Status::Found { .. }));
 
-    s.selected.clear();
+    std::sync::Arc::make_mut(&mut s.selected).clear();
     s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("C1");
     find_bar::search(&mut s, true);
     move_first_footprint(&mut s, 1_270_000);

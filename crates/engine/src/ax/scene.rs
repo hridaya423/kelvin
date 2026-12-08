@@ -441,6 +441,11 @@ impl Scene {
     }
 
     #[cfg(test)]
+    pub fn release_caches(&self) {
+        self.scoped.run_caches().clear();
+    }
+
+    #[cfg(test)]
     pub fn layers_equal(&self, other: &Scene) -> bool {
         let (a, b) = (&*self.layers, &*other.layers);
         a.tracks == b.tracks && a.drawings == b.drawings && a.zones == b.zones && a.footprints.len() == b.footprints.len() && a.footprints.iter().zip(&b.footprints).all(|(x, y)| x.fields == y.fields && x.pads == y.pads && x.drawings == y.drawings && x.zones == y.zones)

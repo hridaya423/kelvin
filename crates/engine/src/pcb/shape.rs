@@ -173,21 +173,79 @@ pub fn poly_set_move(poly: &mut PolySet, offset: V2) {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct EdaShape {
-    pub shape: ShapeType,
-    pub start: V2,
-    pub end: V2,
+pub struct ShapeExtra {
     pub arc_center: V2,
     pub arc_mid_data: ArcMidData,
     pub bezier_c1: V2,
     pub bezier_c2: V2,
-    pub corner_radius: i32,
     pub poly: PolySet,
+    pub fill_color: StrokeColor,
+    pub stored_bezier_points: Option<Vec<V2>>,
+}
+
+static NO_EXTRA: ShapeExtra = ShapeExtra {
+    arc_center: V2::ZERO,
+    arc_mid_data: ArcMidData { start: V2::ZERO, end: V2::ZERO, center: V2::ZERO, mid: V2::ZERO },
+    bezier_c1: V2::ZERO,
+    bezier_c2: V2::ZERO,
+    poly: Vec::new(),
+    fill_color: StrokeColor { r: 0, g: 0, b: 0, a: 0.0 },
+    stored_bezier_points: None,
+};
+
+#[derive(Clone, Default)]
+pub struct Extra(Option<Box<ShapeExtra>>);
+
+impl Extra {
+    pub fn is_allocated(&self) -> bool {
+        self.0.is_some()
+    }
+
+    fn get(&self) -> &ShapeExtra {
+        self.0.as_deref().unwrap_or(&NO_EXTRA)
+    }
+
+    pub fn make_mut(&mut self) -> &mut ShapeExtra {
+        self.0.get_or_insert_with(|| Box::new(NO_EXTRA.clone()))
+    }
+}
+
+impl PartialEq for Extra {
+    fn eq(&self, other: &Extra) -> bool {
+        self.get() == other.get()
+    }
+}
+
+impl std::fmt::Debug for Extra {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        self.get().fmt(f)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdaShape {
+    pub shape: ShapeType,
+    pub start: V2,
+    pub end: V2,
+    pub corner_radius: i32,
     pub stroke: Stroke,
     pub fill: FillType,
-    pub fill_color: StrokeColor,
     pub proxy_item: bool,
-    pub stored_bezier_points: Option<Vec<V2>>,
+    pub extra: Extra,
+}
+
+impl std::ops::Deref for EdaShape {
+    type Target = ShapeExtra;
+
+    fn deref(&self) -> &ShapeExtra {
+        self.extra.get()
+    }
+}
+
+impl std::ops::DerefMut for EdaShape {
+    fn deref_mut(&mut self) -> &mut ShapeExtra {
+        self.extra.make_mut()
+    }
 }
 
 impl EdaShape {
@@ -196,17 +254,11 @@ impl EdaShape {
             shape,
             start: V2::default(),
             end: V2::default(),
-            arc_center: V2::default(),
-            arc_mid_data: ArcMidData::default(),
-            bezier_c1: V2::default(),
-            bezier_c2: V2::default(),
             corner_radius: 0,
-            poly: PolySet::new(),
             stroke: Stroke::new(mm_to_iu(DEFAULT_LINE_WIDTH_MM), LineStyle::Default),
             fill: FillType::NoFill,
-            fill_color: StrokeColor::default(),
             proxy_item: false,
-            stored_bezier_points: None,
+            extra: Extra::default(),
         }
     }
 
@@ -792,6 +844,10 @@ impl Out<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::pcb::footprint_flip::flip_eda_shape;
+    use crate::pcb::item::Drawing;
+
     #[test]
     fn near_zero_arc_of_reverse_via_does_not_overflow() {
         let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
@@ -799,5 +855,32 @@ mod tests {
         let source = std::fs::read_to_string(path).expect("the corpus file exists");
         let board = crate::pcb::parse_board(&source).expect("the board loads");
         assert!(crate::pcb::write_board(&board).contains("(gr_arc"));
+    }
+
+    #[test]
+    fn a_straight_shape_keeps_no_extra_fields_through_load_and_transforms() {
+        let drawn = |kind: &str, points: &str| format!("({kind} {points} (stroke (width 0.1) (type solid)) (layer \"F.SilkS\"))");
+        let text = format!(
+            "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (footprint \"t\" (layer \"F.Cu\") (at 10 10 45) {} {} {} {}))",
+            drawn("fp_line", "(start 0 0) (end 1 0)"),
+            drawn("fp_rect", "(start 0 0) (end 1 1)"),
+            drawn("fp_circle", "(center 0 0) (end 1 0)"),
+            drawn("fp_arc", "(start 0 0) (mid 1 1) (end 2 0)"),
+        );
+        let board = crate::pcb::parse_board(&text).unwrap();
+        let mut shapes: Vec<EdaShape> = board.footprints[0].drawings.iter().filter_map(|drawing| if let Drawing::Shape(shape) = drawing { Some(shape.base.clone()) } else { None }).collect();
+        assert_eq!(shapes.len(), 4);
+        for shape in &mut shapes {
+            shape.move_by(V2 { x: 1000, y: 2000 });
+            shape.rotate(V2::ZERO, EdaAngle(90.0), 5000);
+            shape.scale(2.0);
+            flip_eda_shape(shape, V2::ZERO);
+            assert_eq!(shape.extra.is_allocated(), shape.shape == ShapeType::Arc || shape.shape == ShapeType::Poly, "{:?}", shape.shape);
+        }
+        let plain = EdaShape::new(ShapeType::Segment);
+        let mut boxed = plain.clone();
+        boxed.extra.make_mut();
+        assert_eq!(plain, boxed);
+        assert_eq!(format!("{plain:?}"), format!("{boxed:?}"));
     }
 }

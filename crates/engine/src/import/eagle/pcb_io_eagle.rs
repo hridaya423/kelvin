@@ -456,7 +456,7 @@ impl PcbIoEagle {
                             false,
                             false,
                         );
-                        self.board.drawings.push(Drawing::Text(text));
+                        self.board.drawings.push(Drawing::Text(Box::new(text)));
                     }
                 }
                 "circle" => {

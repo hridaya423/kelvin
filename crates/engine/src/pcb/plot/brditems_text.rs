@@ -180,7 +180,7 @@ impl BrdItemsPlotter<'_> {
         }
         let fields = fp.fields.iter().filter(|f| f.id != FieldId::Reference && f.id != FieldId::Value && f.text.base.visible).map(|f| (&f.text, Some(f)));
         let graphics = fp.drawings.iter().filter_map(|d| match d {
-            Drawing::Text(text) => Some((text, None)),
+            Drawing::Text(text) => Some((&**text, None)),
             Drawing::Dimension(dim) => Some((&dim.text, None)),
             _ => None,
         });

@@ -12,20 +12,21 @@ pub fn run(rest: &[&str]) -> ExitCode {
     let mut total = FuzzReport::default();
     for seed in 1..=seeds {
         let report = fuzz_all(seed, per_kind, lowered);
-        println!("seed {seed}: {} cases, {} different, {} both panicked, {} reference would overflow, {} stripe builds", report.cases, report.different.len(), report.both_panicked, report.reference_would_overflow, report.stripe_builds);
+        println!("seed {seed}: {} cases, {} different, {} both panicked, {} reference would overflow, {} stripe builds, {} block splits", report.cases, report.different.len(), report.both_panicked, report.reference_would_overflow, report.stripe_builds, report.ael_block_splits);
         total.merge(report);
     }
     for case in total.different.iter().take(32) {
         println!("different: {case}");
     }
     println!(
-        "{} thresholds: {} cases, {} different, {} both panicked, {} reference would overflow, {} stripe builds, {:.1} s",
+        "{} thresholds: {} cases, {} different, {} both panicked, {} reference would overflow, {} stripe builds, {} block splits, {:.1} s",
         if lowered { "lowered" } else { "shipped" },
         total.cases,
         total.different.len(),
         total.both_panicked,
         total.reference_would_overflow,
         total.stripe_builds,
+        total.ael_block_splits,
         started.elapsed().as_secs_f64()
     );
     if total.different.is_empty() && total.cases > 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }

@@ -177,7 +177,7 @@ impl KicadIface<'_> {
                 None => {
                     let poly = pad_effective_polygon(pad, layer, max_error, ErrorLoc::Outside);
                     if poly.outline_count() > 0 {
-                        solid.set_shape(Shape::Simple(simple_from_outline(&poly, 0)));
+                        solid.set_shape(Shape::Simple(Box::new(simple_from_outline(&poly, 0))));
                     }
                 }
             }
@@ -295,7 +295,7 @@ impl KicadIface<'_> {
                     solid.base.set_layer(self.pns_layer(layer));
                     solid.base.net = crate::router::pns_item::NetHandle::NULL;
                     solid.base.set_parent(Some(self.parent_ref(zone.uuid, BoardItemKind::Zone { keepout: true }, layer, None)));
-                    solid.set_shape(Shape::Simple(shape));
+                    solid.set_shape(Shape::Simple(Box::new(shape)));
                     solid.base.is_compound_shape_primitive = true;
                     solid.base.routable = false;
                     world.add_solid(node, solid);
@@ -338,7 +338,7 @@ impl KicadIface<'_> {
         solid.base.set_layer(self.pns_layer(layer));
         solid.base.net = crate::router::pns_item::NetHandle::NULL;
         solid.base.set_parent(Some(self.parent_ref(uuid, BoardItemKind::Text, layer, None)));
-        solid.set_shape(Shape::Simple(simple_from_outline(&buffer, 0)));
+        solid.set_shape(Shape::Simple(Box::new(simple_from_outline(&buffer, 0))));
         solid.base.routable = false;
         world.add_solid(node, solid);
         true
@@ -350,7 +350,7 @@ impl KicadIface<'_> {
             solid.base.set_layer(self.pns_layer(layer));
             solid.base.net = crate::router::pns_item::NetHandle::NULL;
             solid.base.set_parent(Some(self.parent_ref(uuid, BoardItemKind::Other, layer, None)));
-            solid.set_shape(Shape::Simple(simple_from_outline(buffer, outline)));
+            solid.set_shape(Shape::Simple(Box::new(simple_from_outline(buffer, outline))));
             solid.base.routable = false;
             world.add_solid(node, solid);
         }

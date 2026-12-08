@@ -401,3 +401,37 @@ fn simplify_complex_chain() {
     chain.simplify(0);
     assert_eq!(chain.point_count(), 8);
 }
+
+#[test]
+fn insert_after_vertices_equals_one_insert_per_point() {
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    let mut below = move |bound: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % bound.max(1) as u64) as usize
+    };
+    for case in 0..20_000 {
+        let mut chain = ShapeLineChain::new();
+        for _ in 0..below(7) {
+            chain.append(V2::new(below(4) as i32, below(4) as i32), true);
+        }
+        chain.set_closed(case % 2 == 0);
+        let len = chain.point_count() as usize;
+        let mut pairs: Vec<(usize, V2)> = (0..below(9)).map(|_| (below(len + usize::from(case % 5 == 0)), V2::new(below(6) as i32, below(6) as i32))).collect();
+        if case % 3 == 0 && len > 0 {
+            let last = chain.cpoints()[len - 1];
+            pairs.extend([(len - 1, last), (len - 1, last)]);
+        }
+        pairs.sort_by(|a, b| b.0.cmp(&a.0));
+        let mut one_by_one = chain.clone();
+        for &(vertex, p) in &pairs {
+            one_by_one.insert(vertex + 1, p);
+        }
+        let mut at_once = chain.clone();
+        at_once.insert_after_vertices(&pairs);
+        assert_eq!(at_once.cpoints(), one_by_one.cpoints(), "case {case}: {pairs:?}");
+        assert_eq!(at_once.cached_bbox(), one_by_one.cached_bbox(), "case {case}: {pairs:?}");
+        assert_eq!(format!("{at_once:?}"), format!("{one_by_one:?}"), "case {case}: {pairs:?}");
+    }
+}

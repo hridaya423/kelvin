@@ -395,6 +395,21 @@ fn settle(s: &mut State) {
 }
 
 #[test]
+#[ignore = "times the shown selection with everything on the jetson board selected"]
+fn what_the_shown_selection_costs_with_everything_selected_on_jetson() {
+    let mut s = jetson();
+    s.run(super::Action::SelectAll);
+    eprintln!("kcount selected: {} ids, {} shown", s.selected.len(), s.shown_selection().len());
+    frames("shown-selection-after-a-write", 20, |_| {
+        Arc::make_mut(&mut s.selected);
+        std::hint::black_box(s.shown_selection());
+    });
+    frames("shown-selection-unchanged", 200, |_| {
+        std::hint::black_box(s.shown_selection());
+    });
+}
+
+#[test]
 #[ignore = "builds the jetson scene twice and compares it item for item after each edit"]
 fn an_edited_jetson_scene_equals_a_scene_built_from_scratch() {
     let (mut edited, mut whole) = (jetson(), jetson());

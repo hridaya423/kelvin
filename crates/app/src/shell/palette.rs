@@ -1044,7 +1044,7 @@ pub mod scenes {
             })
         });
         if let Some(id) = id {
-            s.selected.insert(id);
+            std::sync::Arc::make_mut(&mut s.selected).insert(id);
             s.edit_schematic_symbol();
             s.symbol_call("lib_field.set", serde_json::json!({ "field": "Value", "text": "EDITED" }));
         }

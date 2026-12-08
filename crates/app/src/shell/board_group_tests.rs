@@ -64,13 +64,13 @@ fn enter_group_selects_the_members_and_leave_group_selects_the_group_again() {
     assert!(disabled(&f.s, &Target::Command(Action::GroupLeave)).is_some(), "no group is entered yet");
     f.s.run(Action::GroupEnter);
     assert_eq!(f.s.entered_group(), Some(f.group));
-    assert_eq!(f.s.selected, HashSet::from([f.first, f.second]), "the members of the group are selected");
+    assert_eq!(*f.s.selected, HashSet::from([f.first, f.second]), "the members of the group are selected");
     let (x, y) = on(true);
     assert_eq!(picked(&f.s, x, y), [f.first], "inside the group a click takes the member");
     assert!(picked(&f.s, 155_000_000, 110_000_000).is_empty(), "an item outside the group cannot be taken");
     f.s.run(Action::GroupLeave);
     assert_eq!(f.s.entered_group(), None);
-    assert_eq!(f.s.selected, HashSet::from([f.group]), "leaving selects the group");
+    assert_eq!(*f.s.selected, HashSet::from([f.group]), "leaving selects the group");
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn a_click_outside_the_entered_group_leaves_it_and_escape_leaves_it_after_the_se
     f.s.ui.pointer = Some(screen(&f.s, V2::new(155_000_000, 110_000_000)));
     click_at_cursor(&mut f.s, false);
     assert_eq!(f.s.entered_group(), None, "a click outside the bounding box of the group leaves it");
-    assert_eq!(f.s.selected, HashSet::from([f.outside]), "and selects the item under the click");
+    assert_eq!(*f.s.selected, HashSet::from([f.outside]), "and selects the item under the click");
     f.s.set_selection(HashSet::from([f.group]));
     f.s.run(Action::GroupEnter);
     super::tools::cancel(&mut f.s);
@@ -96,10 +96,10 @@ fn a_double_click_on_a_member_of_a_group_enters_the_group() {
     let (x, y) = on(true);
     f.s.ui.pointer = Some(screen(&f.s, V2::new(x, y)));
     click_at_cursor(&mut f.s, false);
-    assert_eq!(f.s.selected, HashSet::from([f.group]), "the first click selects the group {:?} {:?}", f.first, f.second);
+    assert_eq!(*f.s.selected, HashSet::from([f.group]), "the first click selects the group {:?} {:?}", f.first, f.second);
     click_at_cursor(&mut f.s, true);
     assert_eq!(f.s.entered_group(), Some(f.group));
-    assert_eq!(f.s.selected, HashSet::from([f.first, f.second]));
+    assert_eq!(*f.s.selected, HashSet::from([f.first, f.second]));
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn a_group_that_is_selected_on_its_own_or_entered_gets_the_frame_of_kicads_paint
     f.s.zoom_to_selection(false);
     assert_eq!(frames(&f.s), 2, "a named group that is wide enough for its name has the tab and the name");
     f.s.run(Action::GroupEnter);
-    assert_eq!(f.s.selected, HashSet::from([f.first, f.second]));
+    assert_eq!(*f.s.selected, HashSet::from([f.first, f.second]));
     assert_eq!(frames(&f.s), 2, "the entered group keeps its frame while its members are selected");
     f.s.set_selection(HashSet::new());
     assert_eq!(frames(&f.s), 2, "the frame does not depend on the selection while the group is entered");
@@ -130,7 +130,7 @@ fn a_group_selected_on_its_own_and_an_entered_group_get_the_frame_and_the_member
     assert_eq!(super::tools::group_frame::overlay(&f.s).len(), 1, "a group selected on its own gets the frame");
     f.s.run(Action::GroupEnter);
     assert_eq!(f.s.entered_group(), Some(f.group));
-    assert_eq!(f.s.selected, HashSet::from([f.first, f.second]));
+    assert_eq!(*f.s.selected, HashSet::from([f.first, f.second]));
     assert_eq!(super::tools::group_frame::overlay(&f.s).len(), 1, "the entered group keeps its frame while its members are selected");
     f.s.run(Action::GroupLeave);
     f.s.set_selection(HashSet::from([f.outside]));

@@ -178,6 +178,28 @@ Fixed: the TEMP folder, the KiCad work folder and the staging folder of a cached
 
 On the merged head `1583da1f9` (v02 merged; PC, 2026-12-08): `netlist-compare` exit 0 (python-bom 239 equal, 0 different, 2 known KiCad failures), `plot-compare` exit 0, `cli-jobs-compare "sch export"` 351 of 351 equal, `cli-jobs-compare jobset` rerun 80 cases, 71 equal, 2 equal apart from the violation order, 7 different (all gencad `PART` order, 0 temp-folder failures), `comments` 0 forbidden. Built with the temporary jobset env switch in the tree, unset for the gates.
 
+## Minor items of c-exp (`de660605a`, `adb1ba883`, `33188e8be`)
+
+1. A drawing sheet with a bitmap that is not for the first page only, or an outline default font, sends the whole document down the serial path: the check runs once, and no page is plotted twice.
+2. `sch::plot::pdf_pages_tests` reaches the redo path (an image that does not decode, a minimum pen width that differs).
+3. `Child::Formatted` carries its syntax; both writers assert it, the XML writer also the depth. A test compares an early-formatted entry with the tree.
+4. `plot/pdf.rs` is 709 lines; the text functions are in `plot/pdf_text.rs`, the detached pages in `plot/pdf_detached.rs`.
+
+CPU seconds before and after (loaded PC, median of 5, `sch export pdf`; peak memory unchanged within 1 MB):
+
+| case | 1 thread | 2 threads | all threads |
+| --- | --- | --- | --- |
+| vme-wren, sheet with a logo | 2.56 to 2.16 | 2.05 to 2.06 | 2.58 to 1.66 |
+| vme-wren, `--default-font Arial` | 2.97 to 2.31 | 3.22 to 2.89 | 4.97 to 3.41 |
+| jetson, sheet with a logo | 1.28 to 1.27 | 1.12 to 1.09 | 1.72 to 1.88 |
+| jetson, `--default-font Arial` | 1.80 to 1.47 | 1.62 to 1.39 | 1.91 to 1.48 |
+
+Sample gate (2026-12-08): 40 PDF cases against the binary before the change (5 boards; default, black and white, logo sheet, Arial; 1 and all threads), 0 different. `plot-compare pdf` 5 roots equal. `netlist-compare` on video, kit-dev, jetson, vme-wren, complex_hierarchy: 0 different. `board-plot-compare --format pdf` on video, jetson, ecc83, pic_programmer: 0 different. `comments`: 0 forbidden. Engine tests `pdf xnode netlist`: 18 passed.
+
+## Found, not changed
+
+- A JPEG or an interlaced PNG image in a schematic is left out of the PDF without a message (`plot/png.rs` decodes only non-interlaced PNG; KiCad decodes both). A correctness item, found by critic c-exp. Interlaced PNG is a small Adam7 step in `plot/png.rs`; JPEG needs a decoder whose pixels equal libjpeg's.
+
 ## Later
 
 - `sch export pdf` on vme-wren, about 0.9 s: the rest is load, `plot_connectivity` (`screen_load_trees`, lane pf-sch's step) and the compression tail. Compressing inside the workers needs the font codes before plotting, which means a first pass over every text: a large change.

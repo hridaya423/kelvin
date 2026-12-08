@@ -14,7 +14,7 @@ use super::CommandError;
 
 pub(super) fn table_of_cell(drawings: &[Drawing], cell: Kiid) -> Option<&Table> {
     drawings.iter().find_map(|drawing| match drawing {
-        Drawing::Table(table) if table.cells.iter().any(|candidate| candidate.textbox.uuid == cell) => Some(table),
+        Drawing::Table(table) if table.cells.iter().any(|candidate| candidate.textbox.uuid == cell) => Some(&**table),
         _ => None,
     })
 }

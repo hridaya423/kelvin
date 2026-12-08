@@ -75,7 +75,7 @@ fn stroke_of(on: bool, width: Option<i64>, style: Option<&str>, current: &Stroke
 
 fn table_in(drawings: &[Drawing], id: Kiid) -> Option<&Table> {
     drawings.iter().find_map(|drawing| match drawing {
-        Drawing::Table(table) if table.uuid == id => Some(table),
+        Drawing::Table(table) if table.uuid == id => Some(&**table),
         _ => None,
     })
 }

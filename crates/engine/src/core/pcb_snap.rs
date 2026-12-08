@@ -201,16 +201,19 @@ struct Magnetic {
 struct Lookup<'a, 'i> {
     board: &'a Board,
     keys: &'i [Key],
-    ids: &'i HashMap<Kiid, u32>,
+    by_id: &'i [u32],
 }
 
 impl<'a, 'i> Lookup<'a, 'i> {
     fn get(&self, id: &Kiid) -> Option<View<'a>> {
-        self.ids.get(id).map(|&index| self.keys[index as usize].view(self.board))
+        let board = self.board;
+        let view = |index: u32| self.keys[index as usize].view(board);
+        let past = self.by_id.partition_point(|&index| view(index).uuid() <= *id);
+        self.by_id[..past].last().map(|&index| view(index)).filter(|found| found.uuid() == *id)
     }
 
     fn len(&self) -> usize {
-        self.ids.len()
+        self.keys.len()
     }
 
     fn layer_set(&self, view: View<'a>, depth: usize) -> Lset {
@@ -626,7 +629,7 @@ fn type_names(types: i32) -> Vec<&'static str> {
 
 pub(super) struct SnapIndex {
     keys: Vec<Key>,
-    ids: HashMap<Kiid, u32>,
+    by_id: Vec<u32>,
     boxed: BoxIndex,
     unboxed: Vec<usize>,
     skips: Mutex<Option<(Vec<Kiid>, Arc<HashSet<Kiid>>)>>,
@@ -635,24 +638,28 @@ pub(super) struct SnapIndex {
 const BOX_FANOUT: usize = 16;
 
 struct BoxIndex {
-    levels: Vec<Vec<[i64; 4]>>,
+    levels: Vec<Vec<[i32; 4]>>,
     ids: Vec<u32>,
 }
 
-fn boxes_overlap(a: &[i64; 4], b: &[i64; 4]) -> bool {
+fn narrow(corners: [i64; 4]) -> [i32; 4] {
+    corners.map(|value| value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32)
+}
+
+fn boxes_overlap(a: &[i32; 4], b: &[i32; 4]) -> bool {
     !(a[0] > b[2] || b[0] > a[2] || a[1] > b[3] || b[1] > a[3])
 }
 
 impl BoxIndex {
-    fn new(mut entries: Vec<([i64; 4], u32)>) -> BoxIndex {
+    fn new(mut entries: Vec<([i32; 4], u32)>) -> BoxIndex {
         let leaves = entries.len().div_ceil(BOX_FANOUT);
         let slice = (leaves as f64).sqrt().ceil().max(1.0) as usize * BOX_FANOUT;
-        entries.sort_unstable_by_key(|(b, id)| (b[0] as i128 + b[2] as i128, *id));
+        entries.sort_unstable_by_key(|(b, id)| (i64::from(b[0]) + i64::from(b[2]), *id));
         for part in entries.chunks_mut(slice) {
-            part.sort_unstable_by_key(|(b, id)| (b[1] as i128 + b[3] as i128, *id));
+            part.sort_unstable_by_key(|(b, id)| (i64::from(b[1]) + i64::from(b[3]), *id));
         }
         let ids = entries.iter().map(|(_, id)| *id).collect();
-        let mut ground: Vec<[i64; 4]> = entries.into_iter().map(|(b, _)| b).collect();
+        let mut ground: Vec<[i32; 4]> = entries.into_iter().map(|(b, _)| b).collect();
         ground.shrink_to_fit();
         let mut levels = vec![ground];
         while levels.last().is_some_and(|level| level.len() > BOX_FANOUT) {
@@ -665,13 +672,13 @@ impl BoxIndex {
         BoxIndex { levels, ids }
     }
 
-    fn search(&self, query: &[i64; 4], found: &mut Vec<usize>) {
+    fn search(&self, query: &[i32; 4], found: &mut Vec<usize>) {
         if let Some(top) = self.levels.len().checked_sub(1) {
             self.search_in(top, 0..self.levels[top].len(), query, found);
         }
     }
 
-    fn search_in(&self, level: usize, range: std::ops::Range<usize>, query: &[i64; 4], found: &mut Vec<usize>) {
+    fn search_in(&self, level: usize, range: std::ops::Range<usize>, query: &[i32; 4], found: &mut Vec<usize>) {
         let boxes = &self.levels[level];
         for i in range {
             if !boxes_overlap(&boxes[i], query) {
@@ -689,20 +696,24 @@ impl BoxIndex {
 
 impl SnapIndex {
     pub(super) fn build(board: &Board) -> SnapIndex {
-        let keys = view_keys(board);
-        let ids: HashMap<Kiid, u32> = keys.iter().enumerate().map(|(index, key)| (key.view(board).uuid(), index as u32)).collect();
-        let lookup = Lookup { board, keys: &keys, ids: &ids };
+        let mut keys = view_keys(board);
+        keys.shrink_to_fit();
+        let mut pairs: Vec<(Kiid, u32)> = keys.iter().enumerate().map(|(index, key)| (key.view(board).uuid(), index as u32)).collect();
+        pairs.sort_unstable();
+        let by_id: Vec<u32> = pairs.into_iter().map(|(_, index)| index).collect();
+        let lookup = Lookup { board, keys: &keys, by_id: &by_id };
         let (mut boxed, mut unboxed) = (Vec::new(), Vec::new());
         for (index, key) in keys.iter().enumerate() {
             match lookup.view_bbox(key.view(board)) {
                 Some(bbox) => {
                     let (lo, hi) = corners(&bbox);
-                    boxed.push(([lo[0], lo[1], hi[0], hi[1]], index as u32));
+                    boxed.push((narrow([lo[0], lo[1], hi[0], hi[1]]), index as u32));
                 }
                 None => unboxed.push(index),
             }
         }
-        SnapIndex { keys, ids, boxed: BoxIndex::new(boxed), unboxed, skips: Mutex::new(None) }
+        unboxed.shrink_to_fit();
+        SnapIndex { keys, by_id, boxed: BoxIndex::new(boxed), unboxed, skips: Mutex::new(None) }
     }
 
     fn is_boxed(&self, index: usize) -> bool {
@@ -710,7 +721,7 @@ impl SnapIndex {
     }
 
     fn layer_set(&self, board: &Board, index: usize) -> Lset {
-        Lookup { board, keys: &self.keys, ids: &self.ids }.layer_set(self.keys[index].view(board), 0)
+        Lookup { board, keys: &self.keys, by_id: &self.by_id }.layer_set(self.keys[index].view(board), 0)
     }
 
     fn skipped(&self, board: &Board, ids: &[Kiid]) -> Arc<HashSet<Kiid>> {
@@ -720,7 +731,7 @@ impl SnapIndex {
         {
             return set.clone();
         }
-        let lookup = Lookup { board, keys: &self.keys, ids: &self.ids };
+        let lookup = Lookup { board, keys: &self.keys, by_id: &self.by_id };
         let mut skipped: HashSet<Kiid> = HashSet::new();
         let mut pending: Vec<Kiid> = ids.to_vec();
         while let Some(id) = pending.pop() {
@@ -747,7 +758,7 @@ impl SnapIndex {
     fn near(&self, horizon: &Box2I) -> Vec<usize> {
         let (lo, hi) = corners(horizon);
         let mut found = self.unboxed.clone();
-        self.boxed.search(&[lo[0], lo[1], hi[0], hi[1]], &mut found);
+        self.boxed.search(&narrow([lo[0], lo[1], hi[0], hi[1]]), &mut found);
         found.sort_unstable();
         found
     }
@@ -799,7 +810,7 @@ fn snap_on(board: &Board, args: &Args, index: &SnapIndex) -> Result<Json, Comman
     let mut snapper = Snapper {
         involved: HashSet::new(),
         board,
-        lookup: Lookup { board, keys: &index.keys, ids: &index.ids },
+        lookup: Lookup { board, keys: &index.keys, by_id: &index.by_id },
         cursor,
         grid,
         magnetic,

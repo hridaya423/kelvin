@@ -1,7 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_track.cpp, with parsePCB_TRACK, parseARC, parsePCB_VIA and parseViastack from pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp and format( const PCB_TRACK* ) of pcb_io_kicad_sexpr.cpp.
 
-use std::collections::BTreeMap;
-
 use crate::geom::V2;
 use crate::kiid::Kiid;
 
@@ -10,7 +8,7 @@ use super::item::{PCB_ARC_T, PCB_TRACE_T, PCB_VIA_T};
 use super::layer::*;
 use super::lexer::{Result, Tok};
 use super::out::{iu, quote, xy, Out, CTL_OMIT_PAD_NETS};
-use super::pad::ZoneLayerOverride;
+use super::pad::{ZoneLayerOverride, ZoneLayerOverrides};
 use super::padstack::{PadShape, Padstack, PadstackMode, Teardrop, UnconnectedLayerMode, INNER_LAYERS};
 use super::parser::Parser;
 use super::shared::Shared;
@@ -50,9 +48,23 @@ pub struct Via {
     pub net: i32,
     pub locked: bool,
     pub is_free: bool,
-    pub zone_layer_overrides: BTreeMap<PcbLayerId, ZoneLayerOverride>,
+    pub zone_layer_overrides: ZoneLayerOverrides,
     pub teardrop: Teardrop,
     pub uuid: Kiid,
+}
+
+pub(crate) fn share_via_padstacks(board: &mut super::board::Board) {
+    let mut seen: std::collections::HashMap<String, Shared<Padstack>> = std::collections::HashMap::new();
+    for track in &mut board.tracks {
+        if let BoardTrack::Via(via) = track {
+            match seen.entry(format!("{:?}", via.padstack)) {
+                std::collections::hash_map::Entry::Occupied(kept) => via.padstack = kept.get().clone(),
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    slot.insert(via.padstack.clone());
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -188,7 +200,7 @@ impl Via {
             net: 0,
             locked: false,
             is_free: false,
-            zone_layer_overrides: BTreeMap::new(),
+            zone_layer_overrides: ZoneLayerOverrides::default(),
             teardrop: Teardrop::default(),
             uuid: Kiid::random(),
         }
@@ -611,7 +623,7 @@ impl Out<'_> {
         if ps.remove_unconnected() {
             self.print("(zone_layer_connections");
             for layer in board_cu_stack {
-                if via.zone_layer_overrides.get(layer) == Some(&ZoneLayerOverride::ForceFlashed) {
+                if via.zone_layer_overrides.get(*layer) == Some(ZoneLayerOverride::ForceFlashed) {
                     self.print(&format!(" {}", quote(&layer.name())));
                 }
             }
@@ -661,5 +673,32 @@ impl Out<'_> {
             self.format_teardrop_parameters(&via.teardrop);
         }
         self.format_track_tail(via.net, &via.uuid);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BoardTrack, Via};
+    use crate::pcb::shared::Shared;
+
+    #[test]
+    fn vias_of_one_specification_share_a_padstack_until_one_changes() {
+        let via = |x: i32, size: &str| format!("(via (at {x} 10) (size {size}) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net 0) (uuid \"00000000-0000-4000-8000-0000000000{x:02}\"))");
+        let text = format!("(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") {} {} {})", via(10, "0.6"), via(20, "0.6"), via(30, "0.8"));
+        let mut board = crate::pcb::parse_board(&text).unwrap();
+        let written = crate::pcb::write_board(&board);
+        let of = |track: &BoardTrack| -> Via {
+            let BoardTrack::Via(via) = track else { panic!("a via") };
+            via.clone()
+        };
+        let vias: Vec<Via> = board.tracks.iter().map(of).collect();
+        assert!(Shared::ptr_eq(&vias[0].padstack, &vias[1].padstack));
+        assert!(!Shared::ptr_eq(&vias[0].padstack, &vias[2].padstack));
+        let BoardTrack::Via(first) = &mut board.tracks[0] else { panic!("a via") };
+        first.padstack.drill.size.x += 1;
+        let after: Vec<Via> = board.tracks.iter().map(of).collect();
+        assert_eq!(after[1].padstack, vias[1].padstack);
+        assert_ne!(after[0].padstack, after[1].padstack);
+        assert_ne!(written, crate::pcb::write_board(&board));
     }
 }

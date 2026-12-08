@@ -267,7 +267,7 @@ impl AltiumPcb<'_> {
         let shown = shown_text(self.board, None, &text, 0);
         helper_set_text_alignment_and_pos(elem, &mut text.base, &shown);
         text.knockout = elem.is_inverted;
-        self.board.drawings.push(Drawing::Text(text));
+        self.board.drawings.push(Drawing::Text(Box::new(text)));
     }
 
     fn convert_texts6_to_footprint_item_on_layer(&mut self, footprint: usize, elem: &AText6, layer: PcbLayerId) {
@@ -305,7 +305,7 @@ impl AltiumPcb<'_> {
             FootprintTextTarget::TextBox(textbox) if !is_designator_or_comment => {
                 self.board.footprints[footprint].drawings.push(Drawing::TextBox(Box::new(textbox)));
             }
-            FootprintTextTarget::Text(text) => self.board.footprints[footprint].drawings.push(Drawing::Text(text)),
+            FootprintTextTarget::Text(text) => self.board.footprints[footprint].drawings.push(Drawing::Text(Box::new(text))),
             _ => {}
         }
     }

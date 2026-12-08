@@ -115,7 +115,7 @@ fn preload(s: &State) -> Option<String> {
     let field = board.footprints.iter().flat_map(|footprint| &footprint.fields).find(|field| field.text.uuid == id).map(|field| &field.text);
     let text = field.or_else(|| {
         board.drawings.iter().find_map(|drawing| match drawing {
-            kelvin_engine::pcb::item::Drawing::Text(text) if text.uuid == id => Some(text),
+            kelvin_engine::pcb::item::Drawing::Text(text) if text.uuid == id => Some(&**text),
             _ => None,
         })
     });

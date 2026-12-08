@@ -100,7 +100,7 @@ impl State {
             self.set_view(View::Board);
             return;
         }
-        self.selected.clear();
+        std::sync::Arc::make_mut(&mut self.selected).clear();
         self.set_view(View::Footprint);
         self.footprint_rows();
     }
@@ -199,7 +199,7 @@ impl State {
         }
         fe.open = Some(lib_id);
         fe.reveal = reveal;
-        self.selected.clear();
+        std::sync::Arc::make_mut(&mut self.selected).clear();
         self.footprint_rows();
         self.rebuild_footprint(true);
     }

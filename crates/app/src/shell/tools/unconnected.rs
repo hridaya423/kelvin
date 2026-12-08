@@ -17,7 +17,7 @@ pub fn select(s: &mut State) {
     if s.ui.view != View::Board {
         return;
     }
-    let mut selection = s.selected.clone();
+    let mut selection = std::collections::HashSet::clone(&s.selected);
     selection.extend(footprints(s, "board.select_unconnected"));
     s.set_selection(selection);
 }
@@ -44,7 +44,7 @@ pub fn deselect_net(s: &mut State) {
         select::select_point(s, point, select::Modifiers::default());
     }
     let ids = board::net_items(s);
-    let mut selection = s.selected.clone();
+    let mut selection = std::collections::HashSet::clone(&s.selected);
     selection.retain(|id| !ids.contains(id));
     s.set_selection(selection);
 }

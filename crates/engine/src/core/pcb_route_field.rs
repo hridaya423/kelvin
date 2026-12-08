@@ -1,7 +1,6 @@
 use std::cmp::Reverse;
 
 use crate::geom::seg::Seg;
-use crate::geom::shape::ShapeRef;
 use crate::geom::V2;
 use crate::pcb::layer::PcbLayerId;
 use crate::router::pns_item::NetHandle;
@@ -310,17 +309,28 @@ fn octile(dx: i32, dy: i32) -> u32 {
     STEP * dx.max(dy) + (DIAGONAL - STEP) * dx.min(dy)
 }
 
-fn turn_cost(from: u8, to: u8) -> Option<u32> {
-    if from >= 8 {
-        return Some(0);
+const NO_TURN: u32 = u32::MAX;
+const TURNS: [[u32; 8]; 9] = turns();
+
+const fn turns() -> [[u32; 8]; 9] {
+    let mut table = [[0; 8]; 9];
+    let mut from = 0;
+    while from < 8 {
+        let mut to = 0;
+        while to < 8 {
+            let delta = (from + 8 - to) % 8;
+            let eighths = if delta > 4 { 8 - delta } else { delta };
+            table[from][to] = match eighths {
+                0 => 0,
+                1 => TURN,
+                2 => SHARP,
+                _ => NO_TURN,
+            };
+            to += 1;
+        }
+        from += 1;
     }
-    let delta = (i32::from(from) - i32::from(to)).rem_euclid(8);
-    match delta.min(8 - delta) {
-        0 => Some(0),
-        1 => Some(TURN),
-        2 => Some(SHARP),
-        _ => None,
-    }
+    table
 }
 
 fn widest(field: &mut Field<'_>, goal: (i32, i32), is_target: &[bool], window: (i32, i32, i32, i32)) -> Option<Neck> {
@@ -462,12 +472,16 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
     let (min_y, max_y) = (0.min(goal.1) - reach, 0.max(goal.1) + reach);
     let estimate = |layer: u8, x: i32, y: i32| octile(goal.0 - x, goal.1 - y) + if is_target[layer as usize] { 0 } else { via_cost };
     let priority = |cost: u32, layer: u8, x: i32, y: i32| cost + octile(goal.0 - x, goal.1 - y) * greed / 4 + if is_target[layer as usize] { 0 } else { via_cost };
+    let layers = request.layers.len();
 
     let window = Window { min_x, max_x, min_y, max_y };
     let reuse = tool.clearances_read_only_item_classes();
     let mut field = Field { tool, request, pitch, tiles: Vec::new(), track_grid: Grid::new(window, request.layers.len()), via_grid: Grid::new(window, 1), via_tiles: Vec::new(), allowed_grid: Grid::new(window, 1), allowed_tiles: Vec::new(), closed, store, reuse, work: Work::default() };
     let mut open = Open::default();
-    let entry = |cost: u32, layer: u8, x: i32, y: i32| Entry { priority: priority(cost, layer, x, y), estimate: estimate(layer, x, y), layer, x, y };
+    let entry = |cost: u32, layer: u8, x: i32, y: i32| {
+        let (distance, change) = (octile(goal.0 - x, goal.1 - y), if is_target[layer as usize] { 0 } else { via_cost });
+        Entry { priority: cost + distance * greed / 4 + change, estimate: distance + change, layer, x, y }
+    };
     let mut started = false;
     for &layer in &request.source {
         let Some(layer) = layer_index(layer) else { continue };
@@ -501,9 +515,13 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
             break;
         }
         let arrived = field.tiles[tile][slot].from;
+        let turns = &TURNS[usize::from(arrived.min(8))];
         let (lx, ly) = (x.rem_euclid(TILE), y.rem_euclid(TILE));
         for direction in 0..8u8 {
-            let Some(turn) = turn_cost(arrived, direction) else { continue };
+            let turn = turns[usize::from(direction)];
+            if turn == NO_TURN {
+                continue;
+            }
             let (dx, dy) = (DX[direction as usize], DY[direction as usize]);
             let (nx, ny) = (x + dx, y + dy);
             if nx < min_x || nx > max_x || ny < min_y || ny > max_y {
@@ -524,11 +542,17 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
         let far_from_ends = x.abs().max(y.abs()) >= near && (x - goal.0).abs().max((y - goal.1).abs()) >= near;
         let via_slack = if request.vias && arrived < 8 && far_from_ends { field.via_slack(x, y) } else { floor - 1 };
         if via_slack >= floor && field.via_allowed(x, y) {
-            for other in 0..request.layers.len() as u8 {
+            let (tx, ty) = (x.div_euclid(TILE), y.div_euclid(TILE));
+            let under = field.track_grid.place(0, tx, ty);
+            let next_slot = (ly * TILE + lx) as usize;
+            for other in 0..layers as u8 {
                 if other == layer {
                     continue;
                 }
-                let (next_tile, next_slot) = field.at(other, x, y);
+                let next_tile = match field.track_grid.get(under + usize::from(other)) {
+                    Some(next_tile) => next_tile,
+                    None => field.tile(other, tx, ty),
+                };
                 let next = &mut field.tiles[next_tile][next_slot];
                 if next.slack < floor {
                     continue;

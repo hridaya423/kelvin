@@ -11,7 +11,9 @@ use crate::progress_reporter::ProgressReporter;
 fn copy_of(relative: &str) -> (PathBuf, Engine) {
     let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
     let source = PathBuf::from(reference).join("kicad/qa/data").join(relative);
-    let dir = std::env::temp_dir().join(format!("kelvin-zone-merge-{}-{}", std::process::id(), source.file_stem().unwrap().to_string_lossy()));
+    static COPIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let copy = COPIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("kelvin-zone-merge-{}-{copy}-{}", std::process::id(), source.file_stem().unwrap().to_string_lossy()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join(source.file_name().unwrap());

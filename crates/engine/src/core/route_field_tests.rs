@@ -11,8 +11,12 @@ use crate::pcb::board::Board;
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::track::BoardTrack;
 use crate::router::pns_counters::{self, Counter};
+use crate::router::pns_kicad_iface::net_handle;
+use crate::router::router_tool::FieldProbe;
 
-use super::pcb_tests::call;
+use super::pcb_route::RouterInputs;
+use super::pcb_route_field::{CAP, TILE, stamp};
+use super::pcb_tests::{board, call};
 use super::Engine;
 
 fn fnv(name: &str) -> u64 {
@@ -149,10 +153,63 @@ fn a_stamp_holds_the_distance_to_a_polygon_inside_its_clearance() {
     let pad = ShapeSimple::from_line_chain(&ShapeLineChain::from_points(&corners, true));
     let reach = 200_000;
     let mut cells = vec![i32::MAX; 32 * 32];
-    super::pcb_route_field::stamp(&mut cells, V2::new(0, 0), 50_000, &ShapeRef::Simple(&pad), reach);
+    stamp(&mut cells, V2::new(0, 0), 50_000, &ShapeRef::Simple(&pad), reach);
     let slack = |x: usize, y: usize| cells[y * 32 + x];
     assert!((slack(9, 9) - 12_132).abs() <= 1, "50 um outside the clearance: {}", slack(9, 9));
     assert!((slack(10, 10) + 58_579).abs() <= 1, "inside the clearance: {}", slack(10, 10));
     assert_eq!(slack(16, 16), -reach, "inside the pad");
     assert_eq!(slack(4, 4), i32::MAX, "out of reach");
+}
+
+#[test]
+fn the_field_and_the_router_agree_at_every_cell() {
+    let items = concat!(
+        "(footprint \"P\" (layer \"F.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000101\") (at 2 2) ",
+        "(pad \"1\" smd circle (at 0 0) (size 1.4 1.4) (layers \"F.Cu\") (net \"B\") (uuid \"eeeeeeee-0000-4000-8000-000000000201\")) ",
+        "(pad \"2\" smd rect (at 2.4 0 30) (size 1.2 0.6) (layers \"F.Cu\") (net \"B\") (uuid \"eeeeeeee-0000-4000-8000-000000000202\")) ",
+        "(pad \"3\" smd oval (at 0 2.4) (size 1.8 0.7) (layers \"F.Cu\") (net \"B\") (uuid \"eeeeeeee-0000-4000-8000-000000000203\")) ",
+        "(pad \"4\" smd roundrect (at 2.4 2.4) (size 1.1 1.1) (layers \"F.Cu\") (roundrect_rratio 0.25) (net \"B\") (uuid \"eeeeeeee-0000-4000-8000-000000000204\")) ",
+        "(pad \"\" np_thru_hole circle (at 4.4 1.2) (size 0.9 0.9) (drill 0.9) (layers \"*.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000205\"))) ",
+        "(footprint \"P\" (layer \"F.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000102\") (at 6 6) ",
+        "(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"A\") (uuid \"eeeeeeee-0000-4000-8000-000000000206\"))) ",
+        "(segment (start 0.5 5.3) (end 3.1 6.4) (width 0.3) (layer \"F.Cu\") (net \"B\") (uuid \"eeeeeeee-0000-4000-8000-000000000301\")) ",
+        "(via (at 4.6 4.2) (size 0.8) (drill 0.4) (layers \"F.Cu\" \"B.Cu\") (net \"B\") (uuid \"eeeeeeee-0000-4000-8000-000000000302\")) ",
+        "(gr_line (start 0 7.4) (end 7 7.4) (stroke (width 0.05) (type default)) (layer \"Edge.Cuts\") (uuid \"eeeeeeee-0000-4000-8000-000000000401\")) "
+    );
+    let engine = board("field-agrees", items);
+    let pcb = engine.design().pcb();
+    let net = net_handle(pcb.find_net_by_name("A").unwrap());
+    let mut tool = RouterInputs::of(engine.design(), engine.project.as_ref(), None, None).build(pcb).unwrap();
+    tool.use_command_settings();
+    let layer = crate::pcb::layer::F_CU;
+    let (width, pitch) = (200_000, 50_000);
+    let half = TILE * pitch / 2;
+    let radius = (f64::from(half) * std::f64::consts::SQRT_2).ceil() as i32 + width / 2 + CAP;
+    let (mut checked, mut blocked, mut differ) = (0, 0, Vec::new());
+    for ty in 0..5 {
+        for tx in 0..5 {
+            let corner = V2::new(tx * TILE * pitch, ty * TILE * pitch);
+            let mut cells = vec![CAP; (TILE * TILE) as usize];
+            tool.visit_obstacles(net, None, FieldProbe::Track { layer, width }, V2::new(corner.x + half, corner.y + half), radius, &mut |shape, reach, _| {
+                stamp(&mut cells, corner, pitch, &shape, reach);
+            });
+            for iy in 0..TILE {
+                for ix in 0..TILE {
+                    let slack = cells[(iy * TILE + ix) as usize];
+                    if slack.abs() <= 1_000 {
+                        continue;
+                    }
+                    let at = V2::new(corner.x + ix * pitch, corner.y + iy * pitch);
+                    let free = tool.segment_free(at, at, layer, net, width);
+                    checked += 1;
+                    blocked += usize::from(!free);
+                    if (slack > 0) != free {
+                        differ.push((at.x, at.y, slack, free));
+                    }
+                }
+            }
+        }
+    }
+    assert!(blocked > 1_000 && checked - blocked > 1_000, "{checked} cells, {blocked} blocked");
+    assert!(differ.is_empty(), "{} of {checked} cells differ, first {:?}", differ.len(), &differ[..differ.len().min(20)]);
 }

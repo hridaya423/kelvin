@@ -11,9 +11,9 @@ use crate::router::pns_item::NetHandle;
 use crate::router::router_tool::{FieldProbe, RouterTool};
 
 pub(super) const ATTEMPTS: [(i32, bool); 4] = [(50_000, false), (50_000, true), (25_000, false), (12_500, false)];
-const TILE: i32 = 32;
+pub(super) const TILE: i32 = 32;
 const CELLS: usize = (TILE * TILE) as usize;
-const CAP: i32 = 60_000;
+pub(super) const CAP: i32 = 60_000;
 const STEP: u32 = 100;
 const DIAGONAL: u32 = 141;
 const TURN: u32 = 80;

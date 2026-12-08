@@ -20,9 +20,8 @@ use crate::pcb::net_settings::NetSettings;
 use crate::pcb::pad::PadProp;
 use crate::pcb::setup::{is_prm_specified, Stackup, StackupItemType};
 use crate::pcb::track::BoardTrack;
-use crate::pcb::units::{mm_to_iu, IU_PER_MM};
+use crate::pcb::units::IU_PER_MM;
 use crate::project::project_file::ProjectFile;
-use crate::sch::connectivity::netclass::DEFAULT;
 
 use super::json::Json;
 
@@ -182,9 +181,9 @@ impl<'a> GerberJobfileWriter<'a> {
 
     fn json_design_rules(&self) -> Json {
         let board = self.board;
-        let (default_clearance, class_clearances) = class_clearances(self.project);
         let design = BoardDesignSettings::load(self.project, board);
         let net_settings = NetSettings::load(self.project, &board.legacy);
+        let default_clearance = net_settings.default_net_class.clearance.value.unwrap_or(-1);
         let mut expr = ExprBoard::new(board, &design, &net_settings, self.connectivity.built());
         let component_classes = combined_component_classes(&expr, &ComponentClassSettings::load(self.project));
         expr.set_component_classes(component_classes);
@@ -192,8 +191,8 @@ impl<'a> GerberJobfileWriter<'a> {
         let engine = DrcEngine::new(&expr, rules_file.exists().then_some(rules_file.as_path())).0;
         let mut minclearance_outer = default_clearance;
         let has_inner_layers = board.copper_layer_count > 2;
-        for &clearance in &class_clearances {
-            minclearance_outer = minclearance_outer.min(clearance);
+        for class in net_settings.net_classes.values() {
+            minclearance_outer = minclearance_outer.min(class.clearance.value.unwrap_or(-1));
         }
         let minclearance_track2track = minclearance_outer;
         let mut min_pad_clearance_outer = default_clearance;
@@ -427,21 +426,4 @@ fn synchronize_with_board(stackup: &Stackup, board: &Board) -> (Stackup, bool) {
         }
     }
     (synced, change)
-}
-
-fn class_clearances(project: Option<&ProjectFile>) -> (i32, Vec<i32>) {
-    let settings = project.map(ProjectFile::net_settings).unwrap_or_default();
-    let mut default_class_clearance = mm_to_iu(0.2);
-    let mut class_clearances = Vec::new();
-    for class in &settings.classes {
-        let clearance = class.clearance.map(mm_to_iu);
-        if class.name == DEFAULT {
-            if let Some(clearance) = clearance {
-                default_class_clearance = clearance;
-            }
-        } else {
-            class_clearances.push(clearance.unwrap_or(-1));
-        }
-    }
-    (default_class_clearance, class_clearances)
 }

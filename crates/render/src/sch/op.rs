@@ -15,6 +15,11 @@ use super::painter::Painter;
 use super::pins::pin_root;
 use kelvin_engine::sch::lib_symbol::Pin;
 
+const OP_LOD_HEIGHT: i32 = 50_000;
+const OP_LOD_WIDTH: i32 = 150_000;
+const SCREEN_DPI: f64 = 91.0;
+const SCH_WORLD_UNIT: f64 = 1e-7 / 0.0254;
+
 fn pen_size_for_demi_bold(text_size: i32) -> i32 {
     (f64::from(text_size) / 6.0).round() as i32
 }
@@ -37,8 +42,24 @@ impl Painter<'_> {
         }
     }
 
+    fn line_op_voltage_shown(&self, line: &Line) -> bool {
+        if line.start == line.end {
+            return false;
+        }
+        if self.settings.is_printing {
+            return true;
+        }
+        let height = (line.end.y - line.start.y).abs();
+        let (what, threshold) = if height > 0 { (height, OP_LOD_HEIGHT) } else { ((line.end.x - line.start.x).abs(), OP_LOD_WIDTH) };
+        let view_scale = 1.0 / (self.settings.world_per_pixel * SCREEN_DPI * SCH_WORLD_UNIT);
+        f64::from(threshold) / f64::from(what) < view_scale
+    }
+
     pub fn draw_line_operating_point(&self, out: &mut Vec<Prim>, item: usize, line: &Line) {
         let Some(text) = self.conn.operating_points.get(&line.uuid).filter(|t| !t.is_empty()) else { return };
+        if !self.line_op_voltage_shown(line) {
+            return;
+        }
         let text_size = self.operating_point_text_size();
         let mut pos = (line.start + line.end) / 2.0;
         let text_offset = (f64::from(text_size) * 0.22).round() as i32;

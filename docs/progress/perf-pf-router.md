@@ -589,6 +589,16 @@ StickHub `D19-1`, `D20-1`, `D21-1` cross their own copper before any tuning (two
 Later:
 
 - **I4 skew is not tuned.** The release notes must not claim skew matching.
-- **Skew check hole.** The post-run check compares violation counts. Net A routed (20 mm), net B open, `skew (max 1mm)`: routing B at 26 mm is reported `routed 1 of 1`, and the one violation moves from B to A (run on 2026-12-08 with a temporary test). `board.autoroute`'s description says it refuses skew violations.
 - M2: sizes by rule area (`Spec::sizes`) have no caller in the router.
 - The router's own branches of one net can cross each other (StickHub above).
+
+## Violations are compared by identity (2026-12-08)
+
+The post-run check compared counts for length, skew and via count, so a violation that moved to another item passed: net B laid at 26 mm beside net A at 20 mm with `skew (max 1mm)` was reported routed.
+
+- A violation is the same one only with the same code and the same items. One that is new refuses the routed nets it names; a skew violation refuses every routed net of its rule (the two of the pair for `within_diff_pairs`).
+- A net that stays open and was already flagged by that rule is left alone, and is not held to a minimum length or via count.
+- A via count over the maximum is still routed again without vias first.
+- Tests: `a_skew_violation_that_moves_to_the_partner_refuses_the_routed_net`, `a_via_count_violation_that_stays_on_the_routed_copper_refuses_the_net` (both failed before), `a_net_inside_the_skew_of_its_routed_partner_is_kept`.
+- A net that a shove only moved is judged too, and the refusal takes the entry that moved it. A refusal also takes every later entry that removes or changes copper of the refused one (`refuse`), and the tuner leaves a net alone whose copper a later entry replaces. The first version of this change broke both without the shove tests of `route_run_tests`.
+- Gate: route, matched_length and from_to tests 302 passed, 3 ignored; `check --workspace --all-targets` 0; comments 0. No bench rerun: the nine bench boards were not re-measured since head 2.

@@ -8,11 +8,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use kelvin_ax::attach::{MAX_LINE_BYTES, TOKEN_VAR, token_file};
+use kelvin_ax::attach::{DEFAULT_PORT, MAX_LINE_BYTES, TOKEN_VAR, token_file};
 use rune::Waker;
 use serde_json::{Value, json};
 
-pub const DEFAULT_PORT: u16 = 47913;
 pub const PORT_VAR: &str = "KELVIN_ATTACH_PORT";
 const MAX_CONNECTIONS: usize = 16;
 const MAX_UNAUTHENTICATED: usize = 8;

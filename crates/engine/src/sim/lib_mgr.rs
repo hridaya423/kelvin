@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::import::common::embedded_files::decompress_and_decode;
+use crate::project::EMBED_PREFIX;
 use crate::project::env_vars::{Environment, versioned_env_var_name};
 use crate::sch::embedded::EmbeddedFiles;
 use crate::sch::lib_symbol::str_num_cmp_ignore_case;
@@ -37,8 +38,6 @@ pub struct SimLibMgr {
     pub libraries: BTreeMap<String, SimLibrary>,
     embedded: Vec<(String, Vec<u8>)>,
 }
-
-pub const EMBED_PREFIX: &str = "kicad-embed://";
 
 pub fn sim_environment(text_variables: &BTreeMap<String, String>, project_dir: Option<&Path>) -> Environment {
     let mut environment = Environment::from_process();

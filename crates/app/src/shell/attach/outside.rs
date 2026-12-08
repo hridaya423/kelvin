@@ -1,5 +1,6 @@
 use std::sync::mpsc::Sender;
 
+use kelvin_ax::attach::tool_name;
 use kelvin_ax::ax::{Out, Syntax};
 use kelvin_ax::codemode;
 use kelvin_engine::ax::{self as facade, Edited};
@@ -7,7 +8,7 @@ use kelvin_engine::core::{Applied, Author, Call, Diff, Engine, QUERIES, Transact
 use kelvin_plugins::Failure;
 use serde_json::Value;
 
-use super::{BoardChange, State, to_value, tool_name};
+use super::{BoardChange, State, to_value};
 
 pub(super) fn said(failure: &Failure, named: Option<Out>) -> String {
     match named {

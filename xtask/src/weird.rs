@@ -302,7 +302,7 @@ struct Programs {
 
 #[derive(Clone)]
 struct Verdict {
-    job: &'static str,
+    job: String,
     class: &'static str,
     detail: String,
 }
@@ -331,7 +331,7 @@ fn fingerprint(folder: &Path, words: &[String]) -> String {
     format!("{:016x}", hasher.finish())
 }
 
-fn kicad_side(job: &Job, input: &str, source: &Path, folder: &Path) -> (Ran, bool) {
+fn kicad_side(job: &Job, input: &str, source: &Path, folder: &Path) -> Ran {
     let words = argv(job, input);
     let key = fingerprint(source, &words);
     let done = folder.with_file_name("kicad.done");
@@ -341,7 +341,7 @@ fn kicad_side(job: &Job, input: &str, source: &Path, folder: &Path) -> (Ran, boo
         && folder.is_dir()
     {
         let ended = code.parse().map_or(Ended::Limit, Ended::Code);
-        return (Ran { ended, seconds: seconds.parse().unwrap_or(0.0), stderr: tail(&folder.with_file_name("kicad.err")) }, true);
+        return Ran { ended, seconds: seconds.parse().unwrap_or(0.0), stderr: tail(&folder.with_file_name("kicad.err")) };
     }
     let _ = fs::remove_dir_all(folder);
     copy_tree(source, folder);
@@ -356,7 +356,7 @@ fn kicad_side(job: &Job, input: &str, source: &Path, folder: &Path) -> (Ran, boo
     if ran.ended != Ended::NotStarted {
         fs::write(&done, format!("{key} {code} {:.2}\n", ran.seconds)).expect("record the KiCad run");
     }
-    (ran, false)
+    ran
 }
 
 fn rewritten(kicad: &Path, kelvin: &Path, source: &Path) -> Vec<String> {
@@ -379,7 +379,7 @@ fn rewritten(kicad: &Path, kelvin: &Path, source: &Path) -> Vec<String> {
         let known: HashSet<&str> = uuids(&original).collect();
         let want = mask_new_uuids(&String::from_utf8_lossy(&theirs), &known);
         let got = mask_new_uuids(&String::from_utf8_lossy(&ours), &known);
-        if want == got || same_but_pointer_order(&want, &got) {
+        if want == got || same_but_pointer_order(&want, &got) || same_but_new_item_order(&want, &got) {
             continue;
         }
         let difference = crate::netlist::first_difference(&got, &want).unwrap_or_else(|| "line ends differ".to_string());
@@ -388,9 +388,37 @@ fn rewritten(kicad: &Path, kelvin: &Path, source: &Path) -> Vec<String> {
     differences
 }
 
-fn json(path: &Path) -> Result<Value, String> {
-    let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+fn same_but_new_item_order(want: &str, got: &str) -> bool {
+    let blocks = |text: &str| -> Vec<String> {
+        let mut blocks = vec![String::new()];
+        for line in text.split_inclusive('\n') {
+            if line.starts_with("\t(") {
+                blocks.push(String::new());
+            }
+            blocks.last_mut().expect("a block was pushed").push_str(line);
+        }
+        blocks
+    };
+    let (mut want, mut got) = (blocks(want), blocks(got));
+    let new = |block: &String| block.contains("(uuid \"*\"");
+    let in_place = want.len() == got.len() && want.iter().zip(&got).all(|(a, b)| a == b || (new(a) && new(b)));
+    want.sort();
+    got.sort();
+    in_place && want == got
+}
+
+fn json(path: &Path, run_folder: &str) -> Result<Value, String> {
+    let mut text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if let Some(job) = path.ancestors().nth(3).and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned()) {
+        for separator in ["\\\\", "/"] {
+            text = text.replace(&format!("{job}{separator}{run_folder}"), &format!("{job}{separator}run"));
+        }
+    }
     serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn folder_name(folder: &Path) -> String {
+    folder.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 fn output_files(kicad: &Path, kelvin: &Path, each: impl Fn(&str) -> Option<String>) -> Vec<String> {
@@ -405,12 +433,12 @@ fn compare_outputs(job: &Job, input: &str, kicad: &Path, kelvin: &Path, source: 
     let (want, got) = (kicad.join(job.out), kelvin.join(job.out));
     match job.compare {
         Compare::Rewritten => rewritten(kicad, kelvin, source),
-        Compare::DrcReport => match (json(&want), json(&got)) {
+        Compare::DrcReport => match (json(&want, &folder_name(kicad)), json(&got, &folder_name(kelvin))) {
             (Ok(theirs), Ok(ours)) => crate::drc::report_differences(&ours, &theirs, &source.join(input)),
             (Err(_), Err(_)) => Vec::new(),
             (theirs, ours) => vec![theirs.err().or(ours.err()).unwrap_or_default()],
         },
-        Compare::ErcReport => match (json(&want), json(&got)) {
+        Compare::ErcReport => match (json(&want, &folder_name(kicad)), json(&got, &folder_name(kelvin))) {
             (Ok(theirs), Ok(ours)) => crate::erc::report_differences(&theirs, &ours, source),
             (Err(_), Err(_)) => Vec::new(),
             (theirs, ours) => vec![theirs.err().or(ours.err()).unwrap_or_default()],
@@ -439,41 +467,92 @@ fn compare_outputs(job: &Job, input: &str, kicad: &Path, kelvin: &Path, source: 
     }
 }
 
-fn snapshot(input: &str, source: &Path, folder: &Path, programs: &Programs) -> Verdict {
+fn kelvin_side(job: &Job, input: &str, source: &Path, folder: &Path, programs: &Programs, threads: Option<usize>) -> Ran {
+    let _ = fs::remove_dir_all(folder);
+    copy_tree(source, folder);
+    let snapshot = job.compare == Compare::Snapshot;
+    let mut command = Command::new(if snapshot { &programs.app } else { &programs.kelvin });
+    if snapshot {
+        command.arg(input).args(["--snap", "snap.png", "--at", "1", "--scale", "1", "--size", "1440x900"]);
+    } else {
+        fs::create_dir_all(folder.join("out")).expect("create the output folder");
+        command.args(argv(job, input));
+    }
+    if let Some(threads) = threads {
+        command.env("RAYON_NUM_THREADS", threads.to_string());
+    }
+    execute(command, folder, KELVIN_LIMIT, &folder_name(folder))
+}
+
+fn snapshot(job: &Job, input: &str, source: &Path, folder: &Path, programs: &Programs) -> Verdict {
     let kelvin = folder.join("kelvin");
-    let _ = fs::remove_dir_all(&kelvin);
-    copy_tree(source, &kelvin);
-    let png = folder.join("snap.png");
-    let _ = fs::remove_file(&png);
-    let mut command = Command::new(&programs.app);
-    command.arg(input).arg("--snap").arg(&png).args(["--at", "1", "--scale", "1", "--size", "1440x900"]);
-    let ran = execute(command, &kelvin, KELVIN_LIMIT, "kelvin");
+    let ran = kelvin_side(job, input, source, &kelvin, programs, None);
     let (class, detail) = if ran.ended == Ended::Limit {
         ("hang", why(&ran))
     } else if ran.crashed() {
         ("crash", why(&ran))
-    } else if ran.ended != Ended::Code(0) || !png.is_file() {
+    } else if ran.ended != Ended::Code(0) || !kelvin.join("snap.png").is_file() {
         ("refuses", why(&ran))
     } else {
         ("equal", String::new())
     };
-    Verdict { job: "snap", class, detail }
+    Verdict { job: job.name.to_string(), class, detail }
+}
+
+fn judge_threads(job: &Job, input: &str, source: &Path, folder: &Path, programs: &Programs, counts: &[usize]) -> Vec<Verdict> {
+    fs::create_dir_all(folder).expect("create the job folder");
+    let base = folder.join("default");
+    let first = kelvin_side(job, input, source, &base, programs, None);
+    let mut verdicts = Vec::new();
+    for &threads in counts {
+        let other = folder.join(format!("threads{threads}"));
+        let ran = kelvin_side(job, input, source, &other, programs, Some(threads));
+        let (class, detail) = if ran.ended == Ended::Limit {
+            ("hang", format!("{} (default {:?} in {:.1} s)", why(&ran), first.ended, first.seconds))
+        } else if ran.crashed() {
+            ("crash", format!("{} (default {:?})", why(&ran), first.ended))
+        } else if first.ended == Ended::Limit || first.crashed() {
+            ("differs", format!("only the default run fails: {}", why(&first)))
+        } else if ran.ended != first.ended {
+            ("differs", format!("exit: default {:?}, {threads} threads {:?}", first.ended, ran.ended))
+        } else {
+            let differences = if job.compare == Compare::Snapshot {
+                let same = fs::read(base.join("snap.png")).ok() == fs::read(other.join("snap.png")).ok();
+                if same { Vec::new() } else { vec!["snap.png: the bytes differ".to_string()] }
+            } else if first.ended != Ended::Code(0) {
+                Vec::new()
+            } else {
+                let mut differences = compare_outputs(job, input, &base, &other, source);
+                if job.name == "drc" && base.join(input).is_file() && other.join(input).is_file() {
+                    differences.extend(rewritten(&base, &other, source));
+                }
+                differences
+            };
+            if differences.is_empty() {
+                let _ = fs::remove_dir_all(&other);
+                ("equal", String::new())
+            } else {
+                let _ = fs::write(folder.join(format!("threads{threads}.differences.txt")), differences.join("\n"));
+                ("differs", format!("{} difference(s): {}", differences.len(), one_line(&differences[0])))
+            }
+        };
+        verdicts.push(Verdict { job: format!("{}@{threads}", job.name), class, detail });
+    }
+    if verdicts.iter().all(|verdict| verdict.class == "equal") {
+        let _ = fs::remove_dir_all(&base);
+    }
+    verdicts
 }
 
 fn judge(job: &Job, input: &str, source: &Path, folder: &Path, programs: &Programs) -> Verdict {
     fs::create_dir_all(folder).expect("create the job folder");
     if job.compare == Compare::Snapshot {
-        return snapshot(input, source, folder, programs);
+        return snapshot(job, input, source, folder, programs);
     }
     let (kicad, kelvin) = (folder.join("kicad"), folder.join("kelvin"));
-    let (theirs, _) = kicad_side(job, input, source, &kicad);
-    let _ = fs::remove_dir_all(&kelvin);
-    copy_tree(source, &kelvin);
-    fs::create_dir_all(kelvin.join("out")).expect("create the output folder");
-    let mut command = Command::new(&programs.kelvin);
-    command.args(argv(job, input));
-    let ours = execute(command, &kelvin, KELVIN_LIMIT, "kelvin");
-    let verdict = |class, detail| Verdict { job: job.name, class, detail };
+    let theirs = kicad_side(job, input, source, &kicad);
+    let ours = kelvin_side(job, input, source, &kelvin, programs, None);
+    let verdict = |class, detail| Verdict { job: job.name.to_string(), class, detail };
     if ours.ended == Ended::Limit {
         return verdict("hang", format!("{} (KiCad {:?} in {:.1} s)", why(&ours), theirs.ended, theirs.seconds));
     }
@@ -499,7 +578,7 @@ fn judge(job: &Job, input: &str, source: &Path, folder: &Path, programs: &Progra
     }
 }
 
-fn run_case(case: &Case, work: &Path, programs: &Programs, wanted: &[String]) -> Vec<Verdict> {
+fn run_case(case: &Case, work: &Path, programs: &Programs, wanted: &[String], threads: &[usize]) -> Vec<Verdict> {
     let folder = work.join(&case.work);
     fs::create_dir_all(&folder).expect("create the case folder");
     fs::write(folder.join("case.txt"), format!("{}\n", case.id)).expect("write the case name");
@@ -510,6 +589,10 @@ fn run_case(case: &Case, work: &Path, programs: &Programs, wanted: &[String]) ->
             continue;
         }
         let job_folder = folder.join(job.name);
+        if !threads.is_empty() {
+            verdicts.extend(judge_threads(job, &input, &source, &job_folder, programs, threads));
+            continue;
+        }
         let verdict = judge(job, &input, &source, &job_folder, programs);
         let mut keep = verdict.class != "equal" || job.name == "snap";
         if case.kind == Kind::Board && job.name == "drc" {
@@ -518,7 +601,7 @@ fn run_case(case: &Case, work: &Path, programs: &Programs, wanted: &[String]) ->
                 let differences = rewritten(&saved, &ours, &source);
                 let class = if differences.is_empty() { "equal" } else { "differs" };
                 keep |= !differences.is_empty();
-                verdicts.push(Verdict { job: "fill", class, detail: differences.first().map(|d| one_line(d)).unwrap_or_default() });
+                verdicts.push(Verdict { job: "fill".to_string(), class, detail: differences.first().map(|d| one_line(d)).unwrap_or_default() });
                 let filled = folder.join("filled");
                 let _ = fs::remove_dir_all(&filled);
                 copy_tree(&source, &filled);
@@ -542,7 +625,7 @@ fn record(work: &Path, case: &Case, verdicts: &[Verdict]) {
         .filter_map(|line| line.split_once('\t').map(|(job, rest)| (job.to_string(), rest.to_string())))
         .collect();
     for verdict in verdicts {
-        lines.insert(verdict.job.to_string(), format!("{}\t{}", verdict.class, verdict.detail));
+        lines.insert(verdict.job.clone(), format!("{}\t{}", verdict.class, verdict.detail));
     }
     let text: String = lines.iter().map(|(job, rest)| format!("{job}\t{rest}\n")).collect();
     fs::write(path, text).expect("write the case result");
@@ -583,7 +666,7 @@ fn report(corpus: &Path, work: &Path) -> bool {
 
 pub fn run(args: &[&str]) -> ExitCode {
     let [corpus, work, rest @ ..] = args else {
-        eprintln!("usage: cargo xtask weird <corpus> <work> [filter,filter] [--jobs a,b] [--report]");
+        eprintln!("usage: cargo xtask weird <corpus> <work> [filter,filter] [--jobs a,b] [--threads 2,1] [--resume] [--per-group n] [--report]");
         return ExitCode::FAILURE;
     };
     let (corpus, work) = (PathBuf::from(corpus), PathBuf::from(work));
@@ -591,11 +674,17 @@ pub fn run(args: &[&str]) -> ExitCode {
     let mut filters: Vec<String> = Vec::new();
     let mut wanted: Vec<String> = Vec::new();
     let mut report_only = false;
+    let mut resume = false;
+    let mut threads: Vec<usize> = Vec::new();
+    let mut per_group = usize::MAX;
     let mut words = rest.iter();
     while let Some(&word) = words.next() {
         match word {
             "--jobs" => wanted = words.next().map(|list| list.split(',').map(str::to_string).collect()).unwrap_or_default(),
             "--report" => report_only = true,
+            "--resume" => resume = true,
+            "--threads" => threads = words.next().map(|list| list.split(',').filter_map(|n| n.parse().ok()).collect()).unwrap_or_default(),
+            "--per-group" => per_group = words.next().and_then(|n| n.parse().ok()).unwrap_or(usize::MAX),
             list => filters = list.split(',').map(str::to_string).collect(),
         }
     }
@@ -603,7 +692,17 @@ pub fn run(args: &[&str]) -> ExitCode {
         let beside = env::current_exe().expect("xtask has a path");
         let sibling = |name: &str| beside.with_file_name(format!("{name}{}", env::consts::EXE_SUFFIX));
         let programs = Programs { kelvin: sibling("kelvin"), app: sibling("kelvin-app") };
-        let selected: Vec<Case> = cases(&corpus).into_iter().filter(|case| filters.is_empty() || filters.iter().any(|f| case.id.contains(f.as_str()))).collect();
+        let mut taken = BTreeMap::<(String, &str), usize>::new();
+        let selected: Vec<Case> = cases(&corpus)
+            .into_iter()
+            .filter(|case| filters.is_empty() || filters.iter().any(|f| case.id.contains(f.as_str())))
+            .filter(|case| {
+                let seen = taken.entry((case.group.clone(), jobs_of(case.kind)[0].args[0])).or_default();
+                *seen += 1;
+                *seen <= per_group
+            })
+            .filter(|case| !resume || !work.join(&case.work).join("result.tsv").is_file())
+            .collect();
         let workers = env::var("WEIRD_WORKERS").ok().and_then(|n| n.parse().ok()).unwrap_or(6usize).max(1);
         println!("{} cases, {workers} at a time", selected.len());
         let next = AtomicUsize::new(0);
@@ -612,7 +711,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             for _ in 0..workers {
                 scope.spawn(|| {
                     while let Some(case) = selected.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let verdicts = run_case(case, &work, &programs, &wanted);
+                        let verdicts = run_case(case, &work, &programs, &wanted, &threads);
                         record(&work, case, &verdicts);
                         let bad: Vec<String> = verdicts.iter().filter(|v| v.class != "equal").map(|v| format!("  {} {}: {}", v.job, v.class, v.detail)).collect();
                         let _turn = printing.lock().expect("no worker panics while it prints");

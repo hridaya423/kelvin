@@ -282,7 +282,7 @@ What it does: in the local pass, the pad, track, edge item and disallow item loo
 
 Measured on the Mac (perf, default threads, loaded; indicative): the local pass of 20 track moves on jetson, filtered and unfiltered in one process: p50 87.6 to 36.7 ms, p95 124.0 to 49.6 ms.
 
-Checks: `ax:: pcb::drc::` 323 passed, 0 failed, 3 ignored, with the cross-check on. Walks on seven demos (`walks_on_a_sample_of_demos_give_the_scene_that_a_full_run_gives`): pic_programmer, complex_hierarchy, video, cm5_minima, royalblue54L_feather, stickhub, jetson: 96 edits, 61 updated, every one equal to a full run. With the free-pad exemption removed the cross-check fails (`the_track_that_claims_a_free_pad_is_walked_even_when_it_is_far_from_the_edit`). The shared-uuid exemption has no test of its own: it only walks more.
+Checks on the merged head `d2faf5638` (v02 `949103be0` merged in): `ax:: pcb::drc::` 325 passed, 0 failed, 4 ignored, with the cross-check on; `cargo xtask comments` 0 forbidden. Whole edit (input and scene), 20 track moves on jetson, load about 24: p50 251.9 ms, p95 297.3 ms, max 302.3 ms (before this round: 335.2, 447.5, 481.8 at load about 20, on a head without the newer v02 commits, so the two are not a clean pair). Walks on seven demos (`walks_on_a_sample_of_demos_give_the_scene_that_a_full_run_gives`): pic_programmer, complex_hierarchy, video, cm5_minima, royalblue54L_feather, stickhub, jetson: 96 edits, 61 updated, every one equal to a full run. With the near boxes cut to the bare boxes of the changes, 6 walk tests fail on the cross-check. With the free-pad exemption removed the cross-check fails (`the_track_that_claims_a_free_pad_is_walked_even_when_it_is_far_from_the_edit`). The shared-uuid exemption has no test of its own: it only walks more.
 
 ## Later (not built; the design above is the plan)
 
@@ -295,9 +295,9 @@ Checks: `ax:: pcb::drc::` 323 passed, 0 failed, 3 ignored, with the cross-check 
 
 The first speed target left in the whole pass: `silk_clearance` (about 100 ms) and `solder_mask` (about 90 ms), one thread, on an edit that reaches silk or mask.
 
-## State on 2026-12-08
+## State on 2026-12-08: lane closed (wind-down)
 
-Branches: `t3/drc-candidate` (the merge candidate with the fixes of both critic rounds) and `t3/drc-maintained` (maintained-state work, candidate merged in; the pf-mem interface contract above). `cargo xtask drc-compare` on `51614541f`: 301 equal, 0 different, 6 without oracle, 0 errors.
+`t3/drc-candidate` is merged (`cc4ac5bd9`). `t3/drc-maintained` is the last candidate: rounds 4 and 5 (courtyards and item layers kept in the scene, the barcode, edge and keepout shortcuts, the stage 1 filter). Its two kept pieces have no critic round yet. `cargo xtask drc-compare` on `51614541f` (all of its full-DRC changes): 301 equal, 0 different, 6 without oracle, 0 errors; not run again after the v02 merges. The memory of the kept courtyards and layers table was not measured.
 
 ### Mac measurements of 2026-12-07 night (jetson, one track moved, perf, one thread, loaded Mac; indicative)
 | Part | Before | After | Commit |

@@ -85,9 +85,8 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
     description: "Routes the unrouted connections of the board, of the given nets, or of the given items, with KiCad's \
                   push-and-shove router, and keeps the board's design rules. Connections go shortest first. Each one is \
                   tried on every copper layer that both of its ends share, then with vias at free sites near its ends, \
-                  outside the pads (one to the other layer, or two over a signal layer); a \
-                  connection that fails is retried last in shove mode, which may move tracks that the run laid and \
-                  tracks that were already there. The result does not depend on the machine or its load. All kept tracks are one undo step. \
+                  outside the pads (one to the other layer, or two over a signal layer). Tracks \
+                  and vias that were already there stay where they are, unless `shove` is on. The result does not depend on the machine or its load. All kept tracks are one undo step. \
                   The output gives the number routed, the vias placed, and for each connection that failed the net, the \
                   start point and the reason.",
     args: &[
@@ -96,7 +95,7 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
         ArgDef::new("vias", ArgKind::Bool, "Try through vias: to change layers, and to pass under or over an obstacle.").default("true"),
         ArgDef::new("pairs", ArgKind::Bool, "Experimental. Route the two nets of a differential pair (names ending in +/-, P/N or _P/_N) together with KiCad's differential pair router, through generated waypoints and vias. A pair leg that cannot be placed costs seconds of search before its nets fall back to single routes.").default("false"),
         ArgDef::new("explain", ArgKind::Bool, "For each connection that failed, add the stage that gave up, the work spent, and whether the pad can be left on any layer and a via placed near either end.").default("false"),
-        ArgDef::new("shove", ArgKind::Bool, "Retry the connections that still fail in shove mode.").default("true"),
+        ArgDef::new("shove", ArgKind::Bool, "Retry the connections that still fail in shove mode, which may move tracks and vias that were already there, of any net.").default("false"),
     ],
     kicad_actions: &["pcbnew.InteractiveRouter.Autoroute"],
     run: autoroute,

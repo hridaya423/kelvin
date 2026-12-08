@@ -22,7 +22,6 @@ use crate::pcb::expr::item::ItemId as BoardId;
 use crate::pcb::layer::{PcbLayerId, B_CU, F_CU, UNDEFINED_LAYER};
 use crate::pcb::length_delay::length_delay_calculation::LengthDelayCalculation;
 use crate::pcb::length_delay::tuning_profiles::read_tuning_profiles;
-use crate::pcb::track::BoardTrack;
 use crate::project::project_file::{NetClass as ProjectNetClass, ProjectFile};
 
 use super::pns_debug_decorator::DebugDecorator;

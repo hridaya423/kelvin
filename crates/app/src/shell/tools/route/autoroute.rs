@@ -218,14 +218,20 @@ mod tests {
             let footprints = s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.uuid).collect();
             s.set_selection(footprints);
         });
-        for _ in 0..120 {
+        let began = std::time::Instant::now();
+        for frame in 0.. {
             rt.frame(1.0 / 120.0);
+            if frame >= 120 && rt.state.away.is_none() && rt.state.engine.is_some() {
+                break;
+            }
+            assert!(began.elapsed() < std::time::Duration::from_secs(60), "the engine comes back after the delete");
         }
         rt.update(|s: &mut State, _| {
             tracks = s.engine.as_ref().unwrap().design().pcb().tracks.len();
             autoroute_selected(s);
         });
-        let job = rt.state.tools.autoroute_run.as_ref().expect("the run started").job.clone();
+        let s = &rt.state;
+        let job = s.tools.autoroute_run.as_ref().unwrap_or_else(|| panic!("the run started: engine {} away {} tool {} selected {}", s.engine.is_some(), s.away.is_some(), s.tools.active.is_some(), s.shown_selection().len())).job.clone();
         let mut times = Vec::new();
         for _ in 0..40 {
             let began = std::time::Instant::now();
@@ -236,7 +242,7 @@ mod tests {
         assert!(rt.state.away.is_none() && rt.state.engine.is_some(), "the engine stays with the frame");
         times.sort();
         assert!(times[times.len() - 2] < std::time::Duration::from_millis(16), "{times:?}");
-        rt.key(crate::shell::edit_tail_tests::key_of(&rt.state, "common.Interactive.cancel"));
+        rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() });
         rt.frame(1.0 / 120.0);
         assert!(job.cancelled(), "Esc reaches the app while it routes");
         let began = std::time::Instant::now();

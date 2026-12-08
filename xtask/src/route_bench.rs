@@ -129,7 +129,7 @@ struct Options {
 }
 
 fn parse(args: &[&str]) -> Result<Options, String> {
-    let mut options = Options { set: "small".into(), board: None, nets: 8, seed: 1, mode: "walkaround".into(), out: None, steps: false, drc: true, router: "today".into(), fresh: false, vias: true, shove: true, pairs: false, explain: false };
+    let mut options = Options { set: "small".into(), board: None, nets: 8, seed: 1, mode: "walkaround".into(), out: None, steps: false, drc: true, router: "today".into(), fresh: false, vias: true, shove: false, pairs: false, explain: false };
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         let mut value = |name: &str| iter.next().map(|v| v.to_string()).ok_or_else(|| format!("{name} needs a value"));
@@ -145,7 +145,7 @@ fn parse(args: &[&str]) -> Result<Options, String> {
             "--no-drc" => options.drc = false,
             "--fresh" => options.fresh = true,
             "--no-vias" => options.vias = false,
-            "--no-shove" => options.shove = false,
+            "--shove" => options.shove = true,
             "--pairs" => options.pairs = true,
             "--explain" => options.explain = true,
             other => return Err(format!("unknown option {other}")),
@@ -561,7 +561,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let options = match parse(args) {
         Ok(options) => options,
         Err(message) => {
-            eprintln!("route-bench: {message}\nusage: route-bench [--set small|medium|jetson|all] [--board SUBSTRING] [--nets N] [--seed S] [--mode walkaround|shove] [--router today|auto] [--no-vias] [--no-shove] [--pairs] [--explain] [--steps] [--fresh] [--no-drc] [--out FILE]");
+            eprintln!("route-bench: {message}\nusage: route-bench [--set small|medium|jetson|all] [--board SUBSTRING] [--nets N] [--seed S] [--mode walkaround|shove] [--router today|auto] [--no-vias] [--shove] [--pairs] [--explain] [--steps] [--fresh] [--no-drc] [--out FILE]");
             return ExitCode::FAILURE;
         }
     };

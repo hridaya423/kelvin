@@ -128,7 +128,7 @@ impl Board {
             enabled.set(layer);
         }
         self.enabled_layers = enabled;
-        self.copper_layer_count = mask.copper_only().count() as i32;
+        self.copper_layer_count = mask.clear_non_copper_layers().count() as i32;
     }
 
     pub fn set_copper_layer_count(&mut self, count: i32) {

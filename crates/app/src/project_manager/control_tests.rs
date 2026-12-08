@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::action::find_action;
 use kelvin_engine::jobs::jobset::Jobset;
+use kelvin_engine::project::backup::{AutoBackup, BackupFormat, BackupLocation};
 
 use super::files::{Files, activate};
 use super::tree_ops::edit_with;
@@ -282,4 +283,22 @@ fn the_new_project_form_names_only_what_is_missing_and_creates_nothing_until_it_
     assert_eq!(super::new::missing(&s), Some("Choose a folder."));
     s.manager.folder = rune::TextEdit::new("C:/projects");
     assert_eq!(super::new::missing(&s), None);
+}
+
+#[test]
+fn a_project_backup_that_fails_in_the_background_reaches_the_user() {
+    let dir = std::env::temp_dir().join(format!("kelvin-app-backup-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = dir.join("demo.kicad_pro");
+    std::fs::write(&project, "{}").unwrap();
+    std::fs::write(dir.join("demo-backups"), "not a folder").unwrap();
+    let settings = AutoBackup { enabled: true, format: BackupFormat::Zip, location: BackupLocation::ProjectDir, limit_total_files: 0, limit_daily_files: 0, min_interval: 0, limit_total_size: 0 };
+    let mut s = State::blank();
+    let failures = s.manager.backup_failures.0.clone();
+    std::thread::spawn(move || super::back_up(&project, &settings, &failures)).join().unwrap();
+    assert!(super::report_backup_failures(&mut s));
+    let toast = s.ui.toasts.last().expect("a toast");
+    assert!(toast.title == "Project backup failed" && toast.detail.contains("demo-backups"), "{}: {}", toast.title, toast.detail);
+    let _ = std::fs::remove_dir_all(&dir);
 }

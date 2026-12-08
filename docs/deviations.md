@@ -786,7 +786,7 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - KiCad does: no message. The user believes that backups are made.
 - Kelvin does: the project manager shows "Project backup failed" with the cause (`back_up`, `crates/app/src/project_manager/mod.rs`) and writes it to stderr. A backup that left a file out is still written, `BackupOutcome::Written` lists the file in `unread`, and `project.backup` returns that list.
 - Why: the user finds out only when the backup is needed.
-- Test: `project::manager_tests::a_backup_that_leaves_a_file_out_names_it`; `project_manager::a_project_backup_that_fails_in_the_background_reaches_the_user` (app).
+- Test: `project::manager_tests::a_backup_that_leaves_a_file_out_names_it`; `project_manager::control_tests::a_project_backup_that_fails_in_the_background_reaches_the_user` (app).
 - Outputs: the archive has the same entries and bytes. A backup that succeeds shows nothing and returns what it returned before.
 - Decided: 2026-12-08, the orchestrator (pre-approved class).
 

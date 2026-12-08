@@ -20,7 +20,7 @@ pub mod welcome;
 pub(crate) mod wordmark;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::mpsc;
 
 use kelvin_engine::core::project_op;
 use kelvin_engine::project::backup::{self, AutoBackup, BackupOutcome};
@@ -117,7 +117,7 @@ pub struct Manager {
     Window editing: Vec<PathBuf>,
     Window ask: Option<Ask>,
     Tab locks: Vec<Lockfile>,
-    Window backup_failures: Arc<Mutex<Vec<String>>>,
+    Window backup_failures: (mpsc::Sender<String>, mpsc::Receiver<String>),
 }
 }
 
@@ -152,7 +152,7 @@ impl Default for Manager {
             editing: Vec::new(),
             ask: None,
             locks: Vec::new(),
-            backup_failures: Arc::default(),
+            backup_failures: mpsc::channel(),
         }
     }
 }
@@ -273,7 +273,7 @@ pub(crate) fn close_current(s: &mut State) {
         && session()
         && project.extension().is_some_and(|e| e == "kicad_pro")
     {
-        back_up(&project, &AutoBackup::load(), &s.manager.backup_failures);
+        back_up(&project, &AutoBackup::load(), &s.manager.backup_failures.0);
         report_backup_failures(s);
         if let Some(directory) = project.parent() {
             LocalHistory::with_config(directory, HistoryConfig::load()).close_project(AutoBackup::load().limit_total_size);
@@ -326,7 +326,7 @@ pub fn saved(s: &State) {
     if !session() || project.extension().is_none_or(|e| e != "kicad_pro") {
         return;
     }
-    let (failures, waker) = (s.manager.backup_failures.clone(), s.waker.clone());
+    let (failures, waker) = (s.manager.backup_failures.0.clone(), s.waker.clone());
     std::thread::spawn(move || {
         back_up(&project, &AutoBackup::load(), &failures);
         if let Some(waker) = waker {
@@ -335,20 +335,19 @@ pub fn saved(s: &State) {
     });
 }
 
-fn back_up(project: &Path, settings: &AutoBackup, failures: &Mutex<Vec<String>>) {
+fn back_up(project: &Path, settings: &AutoBackup, failures: &mpsc::Sender<String>) {
     let failure = match backup::trigger_backup_if_needed(project, settings, LocalTime::now()) {
         Err(error) => error.to_string(),
         Ok(BackupOutcome::Written { unread, .. }) if !unread.is_empty() => unread.join("\n"),
         Ok(_) => return,
     };
     eprintln!("kelvin: backup of {}: {failure}", project.display());
-    failures.lock().unwrap_or_else(PoisonError::into_inner).push(failure);
+    let _ = failures.send(failure);
 }
 
 fn report_backup_failures(s: &mut State) -> bool {
-    let failures = std::mem::take(&mut *s.manager.backup_failures.lock().unwrap_or_else(PoisonError::into_inner));
-    let Some(latest) = failures.last() else { return false };
-    s.toast("Project backup failed", latest.clone(), false);
+    let Some(latest) = s.manager.backup_failures.1.try_iter().last() else { return false };
+    s.toast("Project backup failed", latest, false);
     true
 }
 
@@ -694,23 +693,3 @@ pub fn scene(s: &mut State, name: &str) {
         _ => {}
     }
 }
-
-#[cfg(test)]
-#[test]
-fn a_project_backup_that_fails_in_the_background_reaches_the_user() {
-    let dir = std::env::temp_dir().join(format!("kelvin-app-backup-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let project = dir.join("demo.kicad_pro");
-    std::fs::write(&project, "{}").unwrap();
-    std::fs::write(dir.join("demo-backups"), "not a folder").unwrap();
-    let settings = AutoBackup { enabled: true, format: backup::BackupFormat::Zip, location: backup::BackupLocation::ProjectDir, limit_total_files: 0, limit_daily_files: 0, min_interval: 0, limit_total_size: 0 };
-    let mut s = State::blank();
-    let failures = s.manager.backup_failures.clone();
-    std::thread::spawn(move || back_up(&project, &settings, &failures)).join().unwrap();
-    assert!(report_backup_failures(&mut s));
-    let toast = s.ui.toasts.last().expect("a toast");
-    assert!(toast.title == "Project backup failed" && toast.detail.contains("demo-backups"), "{}: {}", toast.title, toast.detail);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-

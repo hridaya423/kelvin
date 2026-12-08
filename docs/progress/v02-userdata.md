@@ -26,7 +26,7 @@ Source: `~/kelvin-build/gardening/app.md`, "Errors that need a decision". Items 
 
 | Item | KiCad 10.0.8 | Fix | Test |
 | --- | --- | --- | --- |
-| 1 project backup | silent (string reporter never shown, `NULL_REPORTER`) | toast "Project backup failed"; a file left out of the zip is listed in `unread` | `project::manager_tests::a_backup_that_leaves_a_file_out_names_it`, `project_manager::a_project_backup_that_fails_...` (deviation) |
+| 1 project backup | silent (string reporter never shown, `NULL_REPORTER`) | toast "Project backup failed"; a file left out of the zip is listed in `unread` | `project::manager_tests::a_backup_that_leaves_a_file_out_names_it`, `project_manager::control_tests::a_project_backup_that_fails_...` (deviation) |
 | 2 unreadable settings | saves defaults and removes the file (`JSON_SETTINGS::LoadFromFile`, read) | copy kept as `.unreadable` before a write; toast at start | `settings::tests::a_settings_file_that_does_not_parse_...` (deviation) |
 | 3 "Saved" after a failed copy save | no counterpart | "Not saved" with the cause | `symbol_editor::tests::a_symbol_save_to_the_schematic_that_fails_...` |
 | 4 Preferences reset | `ClearDoNotShowAgainDialogs` (`panel_maintenance.cpp`) | ported | `confirm::tests::the_reset_buttons_of_preferences_...` |

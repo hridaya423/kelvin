@@ -334,7 +334,7 @@ fn read_schematic_from_file(file: &Path) -> Result<LoadedSchematic, LoadError> {
     };
     let schematic = load_top_level_sheets(&[(sch_file.clone(), Kiid::NIL)], &project_name)?;
     let instance_project = if project_name.is_empty() { stem(&sch_file) } else { project_name };
-    Ok(loaded_from(schematic, vec![top_name.unwrap_or_else(|| "Root".to_string())], &instance_project, project, project_dir))
+    Ok(loaded_from(schematic, vec![top_name.unwrap_or_else(|| "Root".to_string())], &instance_project, project, project_dir, false))
 }
 
 pub fn board_drawing_sheet(board: &Path, contents: &Board, project: Option<&ProjectFile>, reporter: &mut Reporter) -> DrawingSheet {

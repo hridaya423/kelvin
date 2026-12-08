@@ -2,6 +2,7 @@
 // eeschema/sch_sheet.cpp (SCH_SHEET::ResolveTextVar), eeschema/schematic.cpp (SCHEMATIC::ResolveTextVar),
 // common/title_block.cpp (TITLE_BLOCK::TextVarResolver) and common/project.cpp (PROJECT::TextVarResolver).
 
+use crate::drawing_sheet::environment_text_var;
 use crate::sch::common::unescape_string;
 use crate::font::strings::{ExpandFlags, expand_text_vars, resolve_text_vars, restore_escaped_markers};
 use crate::sch::field::{Field, FieldId, FieldParent};
@@ -268,6 +269,10 @@ impl<'a> Design<'a> {
     fn resolve_project_var(&self, token: &mut String) -> bool {
         if token == "PROJECTNAME" {
             *token = self.schematic.project_name.clone();
+            return true;
+        }
+        let root = &self.schematic.screens[self.schematic.top_levels[0].screen].file;
+        if environment_text_var(token, &root.with_extension("kicad_pro")) {
             return true;
         }
         match self.text_vars.get(token.as_str()) {

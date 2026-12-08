@@ -816,3 +816,9 @@ fn a_rule_on_edge_clearance_sees_the_edge_without_its_line_width_as_kicad_does()
     let mut drc = DrcBoard::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/arc_edge_rule.kicad_pcb")).unwrap();
     assert_eq!(only(&mut drc, DrcCode::EdgeClearance).len(), 1);
 }
+
+#[test]
+fn a_zero_length_track_inside_the_box_of_another_track_crosses_it_as_kicad_reports() {
+    let mut drc = DrcBoard::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/point_track_crossing.kicad_pcb")).unwrap();
+    assert_eq!(run(&mut drc).iter().filter(|violation| violation.code == DrcCode::TracksCrossing).count(), 1);
+}

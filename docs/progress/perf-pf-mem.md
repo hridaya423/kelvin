@@ -17,8 +17,8 @@ Order from the orchestrator: cuts 0, 1, 2, then 4 before 3 (cut 3 waits until pf
 | 3 | none | one connectivity for design and scene | Later (agreed): both mutate theirs and build it differently; revisit after pf-drc round 5 |
 | 4 | `47f60febc` | `EdaShape` cold fields boxed, `Drawing` 232 to 104 B | in candidate `2318f3a33` |
 | 5 | `d20be68da`, `cc3007519` | sorted `LayerMap`, override bit masks, shared via padstacks, narrow snap index | in candidate `2318f3a33` |
-| 8 | `dadcd9d16` | triangulation vectors exact size, `u32` flat triangle ids; the outline copy stays (a hash costs time on a hot lookup) | 100 focused tests pass (Mac); heap and gates pending |
-| 7 | `e911c5150` | a chain without arcs stores no shape pairs (`geom/point_shapes.rs`) | 1014 focused tests pass (Mac), comments 0; heap and gates pending |
+| 8 | `dadcd9d16` | triangulation vectors exact size, `u32` flat triangle ids; the outline copy stays (a hash costs time on a hot lookup) | in the last candidate; gates below |
+| 7 | `e911c5150` | a chain without arcs stores no shape pairs (`geom/point_shapes.rs`) | in the last candidate; gates below |
 
 ### Candidate `2318f3a33` against `v02` `cc4ac5bd9` (PC, jetson, 2026-12-08)
 
@@ -47,6 +47,21 @@ Heap on jetson (PC, `perf` profile with `mem-probe`, `tools/mem/open_check.py`: 
 Time on the same PC, best of 5 alternating runs, `perf` profile, before to after: `open` and first scoped check 1.06 to 1.01 s, whole-board check 1.03 to 0.98 s, `kelvin pcb drc` 1345 to 1310 ms. The two `pcb drc` reports (2,131 lines) are equal but for the creation line.
 
 The +12 MB right after `open` is not real. That snapshot lands while the background build still allocates. Three runs each: right after `open` before 218.2, 230.4, 210.9 and after 215.1, 211.8, 211.8; 15 s after `open` with no other call, before 481.9 three times and after 408.3 three times (minus 73.6 MB, the after-check figure). Compare cuts on settled rows only.
+
+### Last candidate: cuts 8 and 7 (PC, jetson, 2026-12-08; base `v02` `eecbc1090`, candidate `1d9b690fa`)
+
+| Live heap, MB, 3 runs each | After the check | 45 s rest | Peak |
+| --- | ---: | ---: | ---: |
+| `v02` | 251.9 | 172.2 | 463 to 484 |
+| candidate | 227.8 | 148.4 | 395 to 438 |
+
+By cut, one run each, at rest: 172.2, then 166.4 with cut 8, then 148.4 with cut 7.
+
+Gates: message compare 145 identical, 0 differ, 0 failed (also `v02` `cc4ac5bd9` against `2318f3a33`: 145, 0, 0); `triangulation-digest` and `connectivity-digest` equal on 8 boards; `zones-digest` equal on 26 boards; `drc-compare` 12 sample boards equal; `pcb-roundtrip` sample 116 identical, 1 equal to the `kicad-cli` re-save only, 0 different; the jetson `pcb drc` report equals `v02`'s. Time, 3 runs of probe builds on a loaded PC, base then candidate: open and first check 2.44 to 2.55 s then 2.52 to 2.66 s, whole-board check 3.44 to 3.95 s then 3.73 to 4.10 s, `pcb drc` 4.04 to 4.06 s then 3.40 to 4.12 s. The ranges of the last two overlap; nothing notable.
+
+After that the branch took `v02` again (`f42455cb4`, pf-fill's triangulation fix among it): type-check of engine, api, ax, render and xtask, 604 focused engine tests passed 0 failed, comments 0 (Mac). The PC gates above were not repeated on that head.
+
+For a reviewer, first: `geom/point_shapes.rs` must answer as the `Vec` did (its random-edit test, and `from_clipper_path`, which writes through `set` so that clipper output stays compact); the `arc_entries_mut` callers must only change entries that name an arc; `ZoneLayer::tri` finds a flat id across empty polygons (its test in `connectivity/items.rs`).
 
 ## Later (wind-down of 2026-12-08: the lane closes after cuts 8 and 7)
 
@@ -152,8 +167,7 @@ Environment for every run on the Mac: `KELVIN_OFFLINE=1 KELVIN_REF=$HOME/kelvin-
 
 ## State
 
-First ledger reading taken (below). Job 2 edits written, not yet built or measured. Job 3 not written.
-The PC and the MacBook drop off the network about every hour: commit after every step.
+**Closed 2026-12-08** (wind-down). Candidate `2318f3a33` is in `v02` (`e7bd886b6`). Last candidate: cuts 8 and 7, branch head `t3/pf-mem-structures`. What was not done is under "Later".
 
 ## To measure after the current batch (from pf-edit through the orchestrator, 2026-12-08)
 

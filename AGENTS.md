@@ -54,7 +54,7 @@ Read `docs/plans/2026-11-16-agent-native-eda.md` for the architecture. Read `pro
 The user's order of 2026-11-22: "it should all still make working code but like extra stupid baggage can be removed". Working code stays, baggage goes. This section wins where it conflicts with the sections below it and with `docs/briefs/lanes.md` (rule 40 there has the detail).
 
 - The lanes build features, in the order of `python C:/kelvin-build/next-rows.py <lane>`, largest user-visible feature first.
-- A row is `done` when the feature works: the lane ran it and saw the correct result, its test passes, and where the row has a KiCad oracle, the lane's gate passes on the files that the feature touches. A row that only compiles is not `done`. L and XL rows close the same way.
+- A row is `done` when the feature works: the lane ran it and saw the correct result, and where the row has a KiCad oracle, the lane's gate passes on the files that the feature touches. A row needs no test of its own; a test is added only under the bar of the section "Verification". A row that only compiles is not `done`. L and XL rows close the same way.
 - A row whose gate ran on a sample and not on the whole corpus has a note that starts with `unverified: `. The polish phase starts from that list.
 - No round, no `dev-next`, no tags. The orchestrator merges each lane head into `main` when it has new commits. The only condition is `cargo check --workspace --all-targets`. The orchestrator runs the test suite on `main` in its free slot; a failing test is the first task of its lane, before new rows.
 - Moved to the polish and release phase: the full oracle gates on the whole corpus, look-backs, second comparisons, frame times, snapshot verdict lists, long reports, new rules.
@@ -63,7 +63,16 @@ The user's order of 2026-11-22: "it should all still make working code but like 
 
 ## Verification
 
-Four gates replace a broad unit-test suite. Add a unit test only for logic that no gate reaches, or to pin a bug.
+Four gates replace a broad unit-test suite. A test is code that must earn its place (the user's order of 2026-12-08, after a sample of the suite showed 30 % of its 6,220 tests, and 60 % of the app's, proved nothing: "if the test stays, it really proves its purpose").
+
+A test stays only when it does one of these, and its name says which:
+- pins a bug that happened: its commit or the commit it guards names the failure;
+- checks logic that no gate reaches against an expectation that does not come from the code under test: a hand-computed value, a value from KiCad's source or output, or a property over many inputs;
+- guards a contract that no gate checks: the user's files (no loss, no false "saved"), a file format case outside the corpus, the MCP, CLI or plugin API, a sandbox limit.
+
+Before a test is committed, its author breaks the behaviour it names (one changed line in the code under test) and sees it fail, then restores the code. A test that still passes is deleted or rewritten.
+
+No test of these kinds: one that restates the code (a setter then its getter, a constant against itself, a list against the list it was built from); one whose asserts would pass if the function under test returned nothing useful (only `is_some`, `!is_empty`, `contains` of a word, no panic); one that repeats a gate on corpus files; one that drives a dialog or button and checks the state that its handler sets when the engine command behind it is tested; one written to close a row or to fill an audit list.
 
 1. `cargo xtask roundtrip`: every corpus file that KiCad 10 wrote must re-save byte-identical. A file in an older format must equal what `kicad-cli ... upgrade` writes.
 2. `cargo xtask oracle <kind>`: engine output must equal `kicad-cli` output on the corpus.

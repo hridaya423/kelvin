@@ -394,10 +394,17 @@ impl State {
     pub(in crate::shell) fn show_markers(&mut self) {
         self.sync_checks();
         self.mark_board();
+        let mut sheet_changed = false;
         if let Some(sheets) = self.sheets.as_mut() {
-            sheets.markers = self.checks.erc_screen();
+            let markers = self.checks.erc_screen();
+            sheet_changed = sheets.markers != markers;
+            sheets.markers = markers;
         }
-        self.rebuild_sheet();
+        if sheet_changed {
+            self.rebuild_sheet();
+        } else {
+            self.emphasize();
+        }
     }
 
     pub(in crate::shell) fn sync_check_settings(&mut self) {

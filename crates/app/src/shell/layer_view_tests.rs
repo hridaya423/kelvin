@@ -80,9 +80,9 @@ fn showing_one_item_replaces_the_selection_with_it_and_an_empty_set_clears_the_s
     };
     let [first, second] = pads[..] else { panic!("the board has two pads") };
     s.set_selection(std::iter::once(first).collect());
-    assert_eq!(s.selected, std::iter::once(first).collect());
+    assert_eq!(*s.selected, std::iter::once(first).collect());
     s.set_selection(std::iter::once(second).collect());
-    assert_eq!(s.selected, std::iter::once(second).collect(), "the new item replaces the old one");
+    assert_eq!(*s.selected, std::iter::once(second).collect(), "the new item replaces the old one");
     assert_eq!(s.shown_selection(), vec![second], "the view shows the new item");
     s.set_selection(std::collections::HashSet::new());
     assert!(s.selected.is_empty() && s.shown_selection().is_empty(), "no item: the selection is cleared");

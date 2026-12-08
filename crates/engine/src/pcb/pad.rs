@@ -1,7 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/pad.cpp and the pad parts of pcbnew/pcb_io/kicad_sexpr.
 
-use std::collections::BTreeMap;
-
 use crate::geom::V2;
 use crate::kiid::Kiid;
 
@@ -12,6 +10,7 @@ use super::padstack::*;
 use super::parser::{FpFrame, Parser};
 use super::shape::{FillType, ShapeType};
 use super::trigo::{rotate_point, EdaAngle, ANGLE_45, ANGLE_90};
+pub use super::zone_layer_overrides::{ZoneLayerOverride, ZoneLayerOverrides};
 use super::units::{format_angle, format_double2str, mils_to_iu, mm_to_iu};
 
 pub const RECT_CHAMFER_TOP_LEFT: i32 = 1;
@@ -52,17 +51,10 @@ pub struct Pad {
     pub pin_type: String,
     pub pad_to_die_length: i32,
     pub pad_to_die_delay: i32,
-    pub zone_layer_overrides: BTreeMap<PcbLayerId, ZoneLayerOverride>,
+    pub zone_layer_overrides: ZoneLayerOverrides,
     pub teardrop: Teardrop,
     pub uuid: Kiid,
     pub entered: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ZoneLayerOverride {
-    None,
-    ForceFlashed,
-    ForceNoZoneConnection,
 }
 
 impl Pad {
@@ -941,7 +933,7 @@ impl Out<'_> {
                 if let Some(stack) = board_cu_stack {
                     self.print("(zone_layer_connections");
                     for layer in stack {
-                        if pad.zone_layer_overrides.get(layer) == Some(&ZoneLayerOverride::ForceFlashed) {
+                        if pad.zone_layer_overrides.get(*layer) == Some(ZoneLayerOverride::ForceFlashed) {
                             self.print(&format!(" {}", quote(&layer.name())));
                         }
                     }

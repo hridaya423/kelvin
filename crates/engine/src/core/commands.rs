@@ -863,7 +863,7 @@ fn filled_alike(old: &crate::pcb::footprint::Footprint, new: &crate::pcb::footpr
     let forced = |footprint: &crate::pcb::footprint::Footprint| {
         let mut footprint = footprint.clone();
         for pad in &mut footprint.pads {
-            pad.zone_layer_overrides.retain(|_, over| *over != crate::pcb::pad::ZoneLayerOverride::None);
+            pad.zone_layer_overrides.drop_unforced();
         }
         footprint
     };

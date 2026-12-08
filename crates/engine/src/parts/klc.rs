@@ -68,9 +68,14 @@ fn snapped_point(point: V2) -> V2 {
 
 fn snap_shape(shape: &mut Shape) {
     let base = &mut shape.base;
-    for point in [&mut base.start, &mut base.end, &mut base.bezier_c1, &mut base.bezier_c2] {
+    for point in [&mut base.start, &mut base.end] {
         *point = snapped_point(*point);
     }
+    if !base.extra.is_allocated() {
+        return;
+    }
+    base.bezier_c1 = snapped_point(base.bezier_c1);
+    base.bezier_c2 = snapped_point(base.bezier_c2);
     for chain in base.poly.iter_mut().flatten().filter(|chain| chain.arcs.is_empty()) {
         let mut moved = LineChain { closed: chain.closed, ..LineChain::default() };
         for point in &chain.points {

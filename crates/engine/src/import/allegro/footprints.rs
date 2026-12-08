@@ -140,7 +140,7 @@ impl<'a> Builder<'a> {
             } else if text_class == layer_class::COMPONENT_VALUE && is_silk {
                 push_user_field(&mut footprint, text, "Component Value", true);
             } else {
-                footprint.drawings.push(Drawing::Text(text));
+                footprint.drawings.push(Drawing::Text(Box::new(text)));
             }
         }
 

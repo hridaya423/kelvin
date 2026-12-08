@@ -58,7 +58,7 @@ fn footprint_child(board: &Board, id: Kiid) -> Option<BoardItem> {
             text.base.angle = draw_rotation(&field.text.base, true);
             text.layer = field.text.layer;
             text_without_tokens(footprint, &mut text);
-            return Some(BoardItem::Drawing(Drawing::Text(text)));
+            return Some(BoardItem::Drawing(Drawing::Text(Box::new(text))));
         }
         if let Some(pad) = footprint.pads.iter().find(|pad| pad.uuid == id) {
             let mut wrapper = Footprint::new();
@@ -266,7 +266,7 @@ pub(super) fn paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError
         item.base.text = text.to_string();
         item.layer = super::pcb_property::layer_by_name(commit.design().pcb(), args.text("layer"))
             .ok_or_else(|| CommandError::argument("layer", format!("{} is not a layer of the board", args.text("layer"))))?;
-        let mut item = BoardItem::Drawing(Drawing::Text(item));
+        let mut item = BoardItem::Drawing(Drawing::Text(Box::new(item)));
         if let Some(at) = at {
             pcb_item::move_item(&mut item, at);
         }

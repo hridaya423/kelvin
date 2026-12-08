@@ -401,14 +401,14 @@ impl CadstarPcbArchiveLoader {
                 if !group_id.is_empty() {
                     self.add_to_group(group_id, new_txt.uuid);
                 }
-                self.board.drawings.push(Drawing::Text(new_txt));
+                self.board.drawings.push(Drawing::Text(Box::new(new_txt)));
             }
         } else {
             txt.layer = self.get_kicad_layer(layers_to_draw_on);
             if !group_id.is_empty() {
                 self.add_to_group(group_id, txt.uuid);
             }
-            self.board.drawings.push(Drawing::Text(txt));
+            self.board.drawings.push(Drawing::Text(Box::new(txt)));
         }
     }
 }

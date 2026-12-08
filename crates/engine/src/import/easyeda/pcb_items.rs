@@ -186,7 +186,7 @@ impl PcbParser {
                 footprint.fields.iter_mut().find(|f| f.id == id).expect("mandatory fields exist").text = text;
             }
             Slot::Dropped => {}
-            Slot::Board => container.add_drawing(Drawing::Text(text)),
+            Slot::Board => container.add_drawing(Drawing::Text(Box::new(text))),
         }
         Ok(())
     }

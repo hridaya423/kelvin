@@ -150,7 +150,7 @@ fn create_board_items(layer: PcbLayerId, graphic: &GraphicItem, opposites: &Oppo
         GraphicShape::Text(src) => {
             let mut text = Text::new_on_board();
             setup_text(graphic, src, layer, &mut text, opposites, None);
-            items.push(Drawing::Text(text));
+            items.push(Drawing::Text(Box::new(text)));
         }
         GraphicShape::Cross { size_x, size_y } => {
             let centre = V2::new(graphic.start_x, graphic.start_y);

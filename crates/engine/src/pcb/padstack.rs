@@ -1,10 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/padstack.cpp and pcbnew/teardrop/teardrop_parameters.h, with their parsers and writers from pcbnew/pcb_io/kicad_sexpr.
 
-use std::collections::BTreeMap;
-
 use crate::geom::V2;
 
 use super::layer::*;
+use super::layer_map::LayerMap;
 use super::lexer::{Result, Tok};
 use super::out::{iu, Out};
 use super::parser::Parser;
@@ -121,7 +120,7 @@ pub struct Padstack {
     pub mode: PadstackMode,
     pub orientation: EdaAngle,
     pub layer_set: Lset,
-    pub copper_props: BTreeMap<PcbLayerId, CopperLayerProps>,
+    pub copper_props: LayerMap<CopperLayerProps>,
     pub front_mask: Option<bool>,
     pub back_mask: Option<bool>,
     pub front_covering: Option<bool>,
@@ -162,7 +161,7 @@ impl Padstack {
             mode: PadstackMode::Normal,
             orientation: EdaAngle(0.0),
             layer_set: Lset::EMPTY,
-            copper_props: BTreeMap::from([(F_CU, all)]),
+            copper_props: [(F_CU, all)].into_iter().collect(),
             front_mask: None,
             back_mask: None,
             front_covering: None,

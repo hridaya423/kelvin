@@ -442,7 +442,9 @@ impl State {
                 violation
             })
             .collect();
-        let texts: Vec<Vec<String>> = violations.iter().map(|violation| DrcInput::new(engine).map(|input| input.item_texts(units, &violation.items)).unwrap_or_default()).collect();
+        let items: Vec<_> = violations.iter().flat_map(|violation| violation.items.iter().copied()).collect();
+        let mut described = DrcInput::new(engine).map(|input| input.item_texts(units, &items)).unwrap_or_default().into_iter();
+        let texts: Vec<Vec<String>> = violations.iter().map(|violation| described.by_ref().take(violation.items.len()).collect()).collect();
         let finished = self.checks.drc.get_or_insert_with(|| Finished { markers: DrcMarkers::empty(), seconds: 0.0, cancelled: false });
         for (violation, texts) in violations.iter().zip(&texts) {
             finished.markers.inject(violation, texts);

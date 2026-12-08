@@ -62,7 +62,7 @@ impl Track {
         if let Some(mid) = self.mid {
             let arc = ShapeArc::new(self.start, mid, self.end, width);
             if !arc.is_effective_line() {
-                return GeomShape::Arc(arc);
+                return GeomShape::Arc(Box::new(arc));
             }
         }
         GeomShape::Segment(ShapeSegment::new(self.start, self.end, width))
@@ -168,7 +168,7 @@ impl Via {
     }
 
     pub fn zone_layer_override(&self, layer: PcbLayerId) -> ZoneLayerOverride {
-        self.zone_layer_overrides.get(&layer).copied().unwrap_or(ZoneLayerOverride::None)
+        self.zone_layer_overrides.get(layer).unwrap_or(ZoneLayerOverride::None)
     }
 
     pub fn is_backdrilled_or_post_machined(&self, layer: PcbLayerId, board: &Board) -> bool {

@@ -559,10 +559,10 @@ fn shape_from_value(value: &Value) -> Result<Shape, Failure> {
     let numbers: Vec<i64> = body.as_array().map(|parts| parts.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
     let need = |count: usize| if numbers.len() == count { Ok(()) } else { Err(bad_request(format!("a {kind} shape has {count} numbers"))) };
     Ok(match kind {
-        "arc" => Shape::Arc(arc_from_value(&body)?),
-        "chain" => Shape::LineChain(chain_from_value(&body)?),
-        "simple" => Shape::Simple(simple_from_value(&body)?),
-        "poly" => Shape::PolySet(poly_from_value(&body)?),
+        "arc" => Shape::Arc(Box::new(arc_from_value(&body)?)),
+        "chain" => Shape::LineChain(Box::new(chain_from_value(&body)?)),
+        "simple" => Shape::Simple(Box::new(simple_from_value(&body)?)),
+        "poly" => Shape::PolySet(Box::new(poly_from_value(&body)?)),
         "rect" => {
             need(5)?;
             let mut rect = ShapeRect::new(numbers[0] as i32, numbers[1] as i32, numbers[2] as i32, numbers[3] as i32);

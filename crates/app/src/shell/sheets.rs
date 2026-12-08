@@ -99,6 +99,7 @@ pub struct Sheets {
     pub(super) displaced: bool,
     pub zoom_seen: f64,
     pub zoom_moved_at: f64,
+    pub emphasis_stale: bool,
     hover_dangling: std::sync::Mutex<Option<(u64, usize, std::sync::Arc<Dangling>)>>,
     visits: Visits,
 }
@@ -155,6 +156,7 @@ impl Sheets {
             displaced: false,
             zoom_seen: 0.0,
             zoom_moved_at: 0.0,
+            emphasis_stale: false,
             hover_dangling: std::sync::Mutex::default(),
             visits: Visits::default(),
         }
@@ -195,6 +197,12 @@ impl Sheets {
         built.scene
     }
 
+    pub(super) fn before_nets(&self, schematic: &Schematic) -> Option<Sheets> {
+        let path = schematic.hierarchy.get(self.current)?.path.as_string();
+        let same = schematic.hierarchy.len() == self.entries.len() && self.entries[self.current].path == path;
+        same.then(|| Sheets { entered: self.entered, ..self.detached() })
+    }
+
     pub(super) fn detached(&self) -> Sheets {
         Sheets {
             override_item_colors: self.override_item_colors,
@@ -227,6 +235,7 @@ impl Sheets {
             displaced: false,
             zoom_seen: 0.0,
             zoom_moved_at: 0.0,
+            emphasis_stale: false,
             hover_dangling: std::sync::Mutex::default(),
             visits: Visits::default(),
         }

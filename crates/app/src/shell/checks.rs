@@ -648,7 +648,7 @@ fn inspected(s: &mut State, name: &str) {
     if name == "inspect-symbol" {
         s.set_view(super::View::Schematic);
         let first = s.doc.components.iter().find_map(|c| c.symbols.first().map(|r| r.id));
-        s.selected.extend(first);
+        std::sync::Arc::make_mut(&mut s.selected).extend(first);
         s.diff_selected_symbol();
         return;
     }
@@ -666,16 +666,18 @@ fn inspected(s: &mut State, name: &str) {
             }
         }
         "inspect-clearance" => {
-            s.selected.extend(rival_tracks(s).into_iter().flat_map(|(a, b)| [a, b]));
+            let rivals = rival_tracks(s);
+            std::sync::Arc::make_mut(&mut s.selected).extend(rivals.into_iter().flat_map(|(a, b)| [a, b]));
             s.inspect_clearance();
         }
         "inspect-constraints" => {
-            s.selected.extend(rival_tracks(s).map(|(a, _)| a));
+            let rival = rival_tracks(s);
+            std::sync::Arc::make_mut(&mut s.selected).extend(rival.map(|(a, _)| a));
             s.inspect_constraints();
         }
         "inspect-diff" => {
             let footprint = s.engine.as_ref().and_then(|engine| engine.design().pcb().footprints.first().map(|fp| fp.uuid));
-            s.selected.extend(footprint);
+            std::sync::Arc::make_mut(&mut s.selected).extend(footprint);
             s.diff_selected_footprint();
         }
         _ => s.inspect_clearance(),

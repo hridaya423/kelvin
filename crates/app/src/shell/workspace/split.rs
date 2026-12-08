@@ -71,6 +71,7 @@ pub fn toggle(s: &mut State) {
     if on && !matches!(s.ui.view, View::Board | View::Schematic) {
         s.set_view(View::Board);
     }
+    s.catch_up_sheet_emphasis();
 }
 
 pub fn toggle_model(s: &mut State) {
@@ -102,6 +103,7 @@ pub fn full_width(s: &mut State) {
     }
     let view = s.ui.view;
     s.workspace.split.full = if s.workspace.split.full == Some(view) { None } else { Some(view) };
+    s.catch_up_sheet_emphasis();
 }
 
 pub fn beside_focused(s: &State) -> f32 {

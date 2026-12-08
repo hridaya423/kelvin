@@ -12,6 +12,7 @@ pub struct Counting;
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 static BLOCKS: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
+static PROBE: AtomicUsize = AtomicUsize::new(0);
 static SAMPLING: AtomicBool = AtomicBool::new(true);
 static RATE: AtomicU64 = AtomicU64::new(131_072);
 const CLASSES: usize = 40;
@@ -99,7 +100,15 @@ fn sample(ptr: *mut u8, size: usize) {
     });
 }
 
+fn ours() -> bool {
+    BUSY.try_with(Cell::get) == Ok(true)
+}
+
 fn record(ptr: *mut u8, size: usize) {
+    if ours() {
+        PROBE.fetch_add(size, Relaxed);
+        return;
+    }
     let live = LIVE.fetch_add(size, Relaxed) + size;
     BLOCKS.fetch_add(1, Relaxed);
     CLASS_BLOCKS[class_of(size).min(CLASSES - 1)].fetch_add(1, Relaxed);
@@ -109,6 +118,10 @@ fn record(ptr: *mut u8, size: usize) {
 }
 
 fn forget(ptr: *mut u8, size: usize) {
+    if ours() {
+        PROBE.fetch_sub(size, Relaxed);
+        return;
+    }
     LIVE.fetch_sub(size, Relaxed);
     BLOCKS.fetch_sub(1, Relaxed);
     CLASS_BLOCKS[class_of(size).min(CLASSES - 1)].fetch_sub(1, Relaxed);
@@ -121,8 +134,8 @@ fn forget(ptr: *mut u8, size: usize) {
         if !busy.get() {
             busy.set(true);
             let removed = samples().lock().unwrap_or_else(PoisonError::into_inner).remove(&(ptr as usize));
-            busy.set(false);
             drop(removed);
+            busy.set(false);
         }
     });
 }
@@ -251,7 +264,7 @@ pub fn start() {
                     let light = format!("{trigger}.light");
                     if std::fs::remove_file(&light).is_ok() {
                         let mut text = String::new();
-                        let _ = writeln!(text, "H\tlive\t{}\tblocks\t{}\tpeak\t{}\trate\t{}", live(), blocks(), peak(), RATE.load(Relaxed));
+                        let _ = writeln!(text, "H\tlive\t{}\tblocks\t{}\tpeak\t{}\trate\t{}\tprobe\t{}", live(), blocks(), peak(), RATE.load(Relaxed), PROBE.load(Relaxed));
                         process_text(&mut text);
                         let _ = std::fs::write(format!("{light}.report"), text);
                     }
@@ -313,7 +326,7 @@ fn report() -> String {
     let rest = census();
     let (live_now, blocks_now, peak_now) = (live(), blocks(), peak());
     SAMPLING.store(false, Relaxed);
-    let _ = writeln!(out, "H\tlive\t{live_now}\tblocks\t{blocks_now}\tpeak\t{peak_now}\trate\t{}", RATE.load(Relaxed));
+    let _ = writeln!(out, "H\tlive\t{live_now}\tblocks\t{blocks_now}\tpeak\t{peak_now}\trate\t{}\tprobe\t{}", RATE.load(Relaxed), PROBE.load(Relaxed));
     for class in 0..CLASSES {
         let (count, bytes) = (CLASS_BLOCKS[class].load(Relaxed), CLASS_BYTES[class].load(Relaxed));
         if count > 0 {

@@ -272,10 +272,10 @@ pub fn board_table_preview(design: &Design, project: Option<&Project>, command: 
 
 fn add_board_characteristics(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let table = build_board_characteristics(commit.design(), commit.project(), args)?;
-    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Table(table))))
+    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Table(Box::new(table)))))
 }
 
 fn add_stackup_table(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let table = build_stackup_table(commit.design(), commit.project(), args)?;
-    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Table(table))))
+    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Table(Box::new(table)))))
 }

@@ -166,12 +166,12 @@ impl EdaShape {
         let solid_fill = !edge_only && (self.is_solid_fill() || self.is_hatched_fill() || proxy);
         match self.shape {
             ShapeType::Arc => {
-                shapes.push(GeomShape::Arc(ShapeArc::from_center(
+                shapes.push(GeomShape::Arc(Box::new(ShapeArc::from_center(
                     self.arc_center,
                     self.start,
                     geom_angle(self.arc_angle()),
                     width,
-                )));
+                ))));
             }
             ShapeType::Segment => shapes.push(GeomShape::Segment(ShapeSegment::new(self.start, self.end, width))),
             ShapeType::Rectangle if self.corner_radius > 0 => {
@@ -181,7 +181,7 @@ impl EdaShape {
                 rr.transform_to_polygon(&mut poly, max_error);
                 let outline = poly.coutline(0).clone();
                 if solid_fill {
-                    shapes.push(GeomShape::Simple(ShapeSimple::from_line_chain(&outline)));
+                    shapes.push(GeomShape::Simple(Box::new(ShapeSimple::from_line_chain(&outline))));
                 }
                 if width > 0 || !solid_fill {
                     let mut arcs_handled = BTreeSet::new();
@@ -189,7 +189,7 @@ impl EdaShape {
                         if outline.is_arc_segment(ii as usize) {
                             let arc_index = outline.arc_index(ii as usize) as usize;
                             if arcs_handled.insert(arc_index) {
-                                shapes.push(GeomShape::Arc(ShapeArc::with_width(outline.arc(arc_index), width)));
+                                shapes.push(GeomShape::Arc(Box::new(ShapeArc::with_width(outline.arc(arc_index), width))));
                             }
                         } else {
                             shapes.push(GeomShape::Segment(ShapeSegment::from_seg(outline.csegment(ii), width)));
@@ -200,7 +200,7 @@ impl EdaShape {
             ShapeType::Rectangle => {
                 let pts = self.rect_corners();
                 if solid_fill {
-                    shapes.push(GeomShape::Simple(ShapeSimple::from_line_chain(&ShapeLineChain::from_points(&pts, true))));
+                    shapes.push(GeomShape::Simple(Box::new(ShapeSimple::from_line_chain(&ShapeLineChain::from_points(&pts, true)))));
                 }
                 if width > 0 || !solid_fill {
                     for i in 0..4 {
@@ -214,7 +214,7 @@ impl EdaShape {
                     shapes.push(GeomShape::Circle(ShapeCircle::new(center, self.radius())));
                 }
                 if width > 0 || !solid_fill {
-                    shapes.push(GeomShape::Arc(ShapeArc::from_center(center, self.end, GeomAngle::degrees(360.0), width)));
+                    shapes.push(GeomShape::Arc(Box::new(ShapeArc::from_center(center, self.end, GeomAngle::degrees(360.0), width))));
                 }
             }
             ShapeType::Bezier => {
@@ -228,7 +228,7 @@ impl EdaShape {
                     let Some(outline) = polygon.first() else { continue };
                     let l = geom_chain(outline);
                     if solid_fill {
-                        shapes.push(GeomShape::Simple(ShapeSimple::from_line_chain(&l)));
+                        shapes.push(GeomShape::Simple(Box::new(ShapeSimple::from_line_chain(&l))));
                     }
                     if width > 0 || !self.is_solid_fill() || edge_only {
                         for jj in 0..l.segment_count() {

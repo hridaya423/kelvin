@@ -139,7 +139,7 @@ fn a_spline_with_a_wrong_knot_count_is_reported_and_dropped() {
 }
 
 fn texts(importer: &PcbImporter) -> Vec<&crate::pcb::text::Text> {
-    importer.items.iter().filter_map(|item| if let Drawing::Text(text) = item { Some(text) } else { None }).collect()
+    importer.items.iter().filter_map(|item| if let Drawing::Text(text) = item { Some(&**text) } else { None }).collect()
 }
 
 #[test]

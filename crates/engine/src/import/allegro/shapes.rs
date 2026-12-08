@@ -229,7 +229,7 @@ impl Builder<'_> {
             0x30 => {
                 let wrapper = data_as!(block, StrWrapper);
                 if let Some(text) = self.build_pcb_text(wrapper, block.key) {
-                    items.push(Drawing::Text(text));
+                    items.push(Drawing::Text(Box::new(text)));
                 }
             }
             _ => {}
@@ -481,7 +481,7 @@ impl Builder<'_> {
             if wrapper.group_ptr() != 0 {
                 continue;
             }
-            new_items.push(Drawing::Text(text));
+            new_items.push(Drawing::Text(Box::new(text)));
         }
         self.board.drawings.extend(new_items);
     }

@@ -4,7 +4,10 @@ use crate::core::pcb_item::{BoardRef, ids};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
+use crate::libeval::compiler::Compiler;
+use crate::libeval::drc_rules_parser::condition_texts;
 use crate::libeval::units::wild_compare_string;
+use crate::pcb::expr::PcbExpr;
 use crate::pcb::board::Board;
 use crate::pcb::board_bbox::zone_bbox;
 use crate::pcb::drc::item_props::clearance_overrides;
@@ -79,26 +82,25 @@ impl RuleReach {
     pub fn of(rules: Option<&str>) -> RuleReach {
         let mut reach = RuleReach { local: true, ..RuleReach::default() };
         let Some(rules) = rules else { return reach };
-        let text: String = rules.lines().filter(|line| !line.trim_start().starts_with('#')).collect::<Vec<_>>().join("\n");
-        for (at, _) in text.match_indices('(') {
-            let start = text[..at].rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(0, |found| found + 1);
-            let name = text[start..at].to_ascii_lowercase();
-            if name.is_empty() {
-                continue;
-            }
-            if AREA_FUNCTIONS.contains(&name.as_str()) {
-                reach.areas = true;
-            } else if COURTYARD_FUNCTIONS.contains(&name.as_str()) {
-                reach.courtyards = true;
-            } else if !LOCAL_FUNCTIONS.contains(&name.as_str()) {
-                reach.local = false;
-            }
-        }
-        if text.contains("solder_mask_expansion") {
+        reach.read(&condition_texts(rules));
+        if rules.contains("solder_mask_expansion") {
             reach.local = false;
         }
-        reach.literals = text.split('\'').skip(1).step_by(2).map(str::to_owned).collect();
         reach
+    }
+
+    pub fn read(&mut self, conditions: &[String]) {
+        for name in conditions.iter().flat_map(|condition| Compiler::<PcbExpr>::without_units().called_functions(condition)) {
+            let name = name.to_ascii_lowercase();
+            if AREA_FUNCTIONS.contains(&name.as_str()) {
+                self.areas = true;
+            } else if COURTYARD_FUNCTIONS.contains(&name.as_str()) {
+                self.courtyards = true;
+            } else if !LOCAL_FUNCTIONS.contains(&name.as_str()) {
+                self.local = false;
+            }
+        }
+        self.literals.extend(conditions.iter().flat_map(|condition| condition.split('\'').skip(1).step_by(2).map(str::to_owned)));
     }
 
     pub fn reads_places(&self) -> bool {
@@ -199,7 +201,7 @@ impl Region {
         }
     }
 
-    pub fn sub_board(&self, board: &Board, frame: &Board, named: &Named, names: &Names, margin: i32) -> (Board, Vec<bool>) {
+    pub fn members(&self, board: &Board, named: &Named, names: &Names, margin: i32) -> Members {
         let max_error = board.design.max_error;
         let mut reach: Vec<Box2I> = self.reach.iter().map(|bbox| bbox.inflated_by(margin)).collect();
         let wholes = names.whole_boxes(board);
@@ -231,22 +233,36 @@ impl Region {
             }
         }
         reach.append(&mut cut);
+        Members {
+            footprints: (0..board.footprints.len()).filter(|&index| kept(&reach, index)).collect(),
+            tracks: board.tracks.iter().zip(track_boxes).enumerate().filter(|(_, (_, bbox))| meets(&reach, bbox)).map(|(index, _)| index).collect(),
+            drawings: board.drawings.iter().enumerate().filter(|(_, drawing)| outline_layer(drawing.layer()) || drawing_bbox(board, None, drawing).is_some_and(|bbox| meets(&reach, &bbox))).map(|(index, _)| index).collect(),
+            hidden: board.zones.iter().map(|zone| !zone.is_rule_area && !meets(&reach, &zone_bbox(zone))).collect(),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn sub_board(&self, board: &Board, frame: &Board, named: &Named, names: &Names, margin: i32) -> (Board, Vec<bool>) {
+        let members = self.members(board, named, names, margin);
+        (self.build(board, frame, &members), members.hidden)
+    }
+
+    pub fn build(&self, board: &Board, frame: &Board, members: &Members) -> Board {
         let mut sub = frame.clone();
-        sub.footprints = (0..board.footprints.len()).filter(|&index| kept(&reach, index)).map(|index| board.footprints[index].clone()).collect();
-        sub.tracks = Shared::new(board.tracks.iter().zip(track_boxes).filter(|(_, bbox)| meets(&reach, bbox)).map(|(track, _)| track.clone()).collect());
-        sub.drawings = Shared::new(
-            board
-                .drawings
-                .iter()
-                .filter(|drawing| outline_layer(drawing.layer()) || drawing_bbox(board, None, drawing).is_some_and(|bbox| meets(&reach, &bbox)))
-                .cloned()
-                .collect(),
-        );
+        sub.footprints = members.footprints.iter().map(|&index| board.footprints[index].clone()).collect();
+        sub.tracks = Shared::new(members.tracks.iter().map(|&index| board.tracks[index].clone()).collect());
+        sub.drawings = Shared::new(members.drawings.iter().map(|&index| board.drawings[index].clone()).collect());
         sub.zones = board.zones.clone();
         sub.zone_triangulations = board.zone_triangulations.clone();
-        let hidden = board.zones.iter().map(|zone| !zone.is_rule_area && !meets(&reach, &zone_bbox(zone))).collect();
-        (sub, hidden)
+        sub
     }
+}
+
+pub struct Members {
+    pub footprints: Vec<usize>,
+    pub tracks: Vec<usize>,
+    pub drawings: Vec<usize>,
+    pub hidden: Vec<bool>,
 }
 
 pub fn frame(board: &Board) -> Board {

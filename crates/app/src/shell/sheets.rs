@@ -32,7 +32,6 @@ use super::{State, View};
 use super::keymap::Action;
 
 const FIT_PIXELS: f64 = 1400.0;
-const NM_PER_IU: f64 = 100.0;
 pub(super) const REPAINT_ZOOM_STEP: f64 = 0.05;
 pub(super) const ZOOM_SETTLE: f64 = 0.15;
 
@@ -95,6 +94,9 @@ pub struct Sheets {
     pub op_values: HashMap<String, f64>,
     operating: Vec<OperatingOverlay>,
     pub zoom: f64,
+    pub pixels_per_point: f64,
+    pub views: HashMap<std::path::PathBuf, ([f64; 2], f64)>,
+    pub(super) displaced: bool,
     pub zoom_seen: f64,
     pub zoom_moved_at: f64,
     pub emphasis_stale: bool,
@@ -149,6 +151,9 @@ impl Sheets {
             op_values: HashMap::new(),
             operating: Vec::new(),
             zoom: 0.0,
+            pixels_per_point: 1.0,
+            views: HashMap::new(),
+            displaced: false,
             zoom_seen: 0.0,
             zoom_moved_at: 0.0,
             emphasis_stale: false,
@@ -171,7 +176,7 @@ impl Sheets {
     }
 
     pub fn zoom_dependent(&self, schematic: &Schematic) -> bool {
-        !self.operating.is_empty() || self.screen(schematic).items.iter().any(|item| matches!(item, SchItem::Group(group) if !group.name.is_empty()))
+        !self.operating.is_empty() || self.highlights.get(self.current).is_some_and(|highlight| !highlight.items.is_empty()) || self.screen(schematic).items.iter().any(|item| matches!(item, SchItem::Group(group) if !group.name.is_empty()))
     }
 
     pub fn build(&mut self, design: &Design, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings) -> Scene {
@@ -219,6 +224,9 @@ impl Sheets {
             op_values: HashMap::new(),
             operating: only(&self.operating, self.current),
             zoom: self.zoom,
+            pixels_per_point: self.pixels_per_point,
+            views: HashMap::new(),
+            displaced: false,
             zoom_seen: 0.0,
             zoom_moved_at: 0.0,
             emphasis_stale: false,
@@ -250,7 +258,7 @@ impl Sheets {
     fn colored_settings(&self, context: &SheetContext, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings) -> SchRenderSettings {
         let mut render = self.render_settings(cfg);
         render.layer_colors = colors.into_iter().collect();
-        render.world_per_pixel = if self.zoom > 0.0 { 1.0 / (self.zoom * NM_PER_IU) } else { f64::from(context.page_size().x) / FIT_PIXELS };
+        render.world_per_pixel = if self.zoom > 0.0 { 1.0 / (self.zoom * self.pixels_per_point) } else { f64::from(context.page_size().x) / FIT_PIXELS };
         render
     }
 

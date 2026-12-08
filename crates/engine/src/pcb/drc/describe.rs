@@ -31,11 +31,7 @@ use super::super::track::{Track, ViaType};
 use super::super::trigo::calc_arc_center;
 use super::super::zone::{TeardropType, Zone};
 
-pub fn item_map(board: &Board) -> HashMap<Kiid, ItemId> {
-    let mut map = HashMap::new();
-    let mut add = |item: ItemId| {
-        map.insert(item.uuid(board), item);
-    };
+fn each_mapped(board: &Board, add: &mut impl FnMut(ItemId)) {
     (0..board.tracks.len() as u32).for_each(|i| add(ItemId::Track(i)));
     for (index, fp) in board.footprints.iter().enumerate() {
         let footprint = index as u32;
@@ -53,7 +49,25 @@ pub fn item_map(board: &Board) -> HashMap<Kiid, ItemId> {
     (0..board.groups.len() as u32).for_each(|i| add(ItemId::Group(i)));
     (0..board.points.len() as u32).for_each(|i| add(ItemId::Point(i)));
     (0..board.generators.len() as u32).for_each(|i| add(ItemId::Generator(i)));
+}
+
+pub fn item_map(board: &Board) -> HashMap<Kiid, ItemId> {
+    let mut map = HashMap::new();
+    each_mapped(board, &mut |item| {
+        map.insert(item.uuid(board), item);
+    });
     map
+}
+
+pub fn items_named(board: &Board, wanted: &std::collections::HashSet<Kiid>) -> HashMap<Kiid, ItemId> {
+    let mut found = HashMap::new();
+    each_mapped(board, &mut |item| {
+        let uuid = item.uuid(board);
+        if wanted.contains(&uuid) {
+            found.insert(uuid, item);
+        }
+    });
+    found
 }
 
 fn netname_msg(board: &Board, net: i32) -> String {

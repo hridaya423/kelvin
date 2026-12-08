@@ -199,7 +199,11 @@ pub fn run(run: &mut DrcRun) -> bool {
     let distinct_min_widths = run.engine.query_distinct_constraints(DrcConstraintType::ConnectionWidth);
     let mut keys: Vec<(i32, PcbLayerId)> = Vec::new();
     let mut dataset: HashMap<(i32, PcbLayerId), Vec<ItemId>> = HashMap::new();
+    let engine = run.engine;
     let mut add = |net: i32, layer: PcbLayerId, item: ItemId| {
+        if !engine.examines_net(net) {
+            return;
+        }
         let items = dataset.entry((net, layer)).or_insert_with(|| {
             keys.push((net, layer));
             Vec::new()

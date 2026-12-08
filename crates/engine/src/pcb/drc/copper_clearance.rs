@@ -25,6 +25,7 @@ use super::engine::Constraint;
 use super::eval::is_net_tie_exclusion;
 use super::geometry::flash_layer;
 use super::item_props::{self, is_connected, is_on_copper_layer, is_teardrop_area, map_pad_numbers_to_net_tie_groups, pad_of, zone_of};
+use super::phase::phase;
 use super::provider::DrcRun;
 use super::rtree::effective_parent_shape;
 
@@ -111,6 +112,25 @@ impl Clearance<'_, '_> {
         is_net_tie_exclusion(self.board, net, layer, pos, colliding)
     }
 
+    fn nothing_within(&self, item: ItemId, item_shape: &Shape, other: ItemId, other_shape: &Shape, bound: i32) -> bool {
+        let board = self.board;
+        if item_shape.as_ref().collide(&other_shape.as_ref(), bound, None, None) {
+            return false;
+        }
+        let holed = |x: ItemId| x.kicad_type(board.board) == PCB_VIA_T || has_hole(board, x);
+        for (holder, against) in [(item, other_shape), (other, item_shape)] {
+            if !holed(holder) {
+                continue;
+            }
+            if let Some(hole) = board.effective_hole_shape(holder)
+                && against.as_ref().collide(&ShapeRef::Segment(&hole), bound, None, None)
+            {
+                return false;
+            }
+        }
+        true
+    }
+
     fn test_single_layer_item_against_item(&mut self, item: ItemId, item_shape: &Shape, layer: PcbLayerId, other: ItemId) -> bool {
         let board = self.board;
         let pcb = board.board;
@@ -145,6 +165,10 @@ impl Clearance<'_, '_> {
             _ => {}
         }
         let other_shape = other_shape.unwrap_or_else(|| board.effective_shape(other, layer));
+        let bound = self.run.caches.item_clearance(self.run.engine, board);
+        if bound > 0 && self.nothing_within(item, item_shape, other, &other_shape, bound) {
+            return true;
+        }
         let (mut item, mut other) = (item, other);
         let (mut item_shape, mut other_shape) = (item_shape, &other_shape);
         if item.uuid(pcb) > other.uuid(pcb) {
@@ -784,12 +808,16 @@ impl ZoneSegments {
     }
 }
 
+
 fn test_track_clearances(run: &mut DrcRun, epsilon: i32) {
     let board = run.board;
     let pcb = board.board;
     let copper = Lset::all_cu_mask(pcb.copper_layer_count);
     let caches = run.caches;
+    let treeing = phase("copper: tree");
     let tree = caches.copper_item_tree(board);
+    drop(treeing);
+    let _tracks = phase("copper: tracks");
     let max_clearance = caches.max_clearance;
     let free_pads_usage: Mutex<HashMap<ItemId, i32>> = Mutex::default();
     let tracks: Vec<u32> = (0..pcb.tracks.len() as u32).collect();
@@ -803,6 +831,7 @@ fn test_track_clearances(run: &mut DrcRun, epsilon: i32) {
         let track = ItemId::Track(index);
         let track_net = track.net(pcb).unwrap_or(0);
         let track_uuid = track.uuid(pcb);
+        let track_bbox = board.bounding_box(track);
         for layer in track.layer_set(pcb).and(copper).seq() {
             let track_shape = board.effective_shape(track, layer);
             let mut filter = |other: ItemId| {
@@ -840,7 +869,7 @@ fn test_track_clearances(run: &mut DrcRun, epsilon: i32) {
                 test.run.require_ordered_run();
                 return;
             }
-            for &zone in &caches.copper_zones {
+            for zone in caches.copper_zones_within(track_bbox) {
                 test.test_item_against_zone(track, zone, layer);
             }
         }
@@ -855,6 +884,7 @@ fn test_pad_clearances(run: &mut DrcRun, epsilon: i32) {
     let pcb = board.board;
     let copper = Lset::all_cu_mask(pcb.copper_layer_count);
     let caches = run.caches;
+    let _pads = phase("copper: pads");
     let tree = caches.copper_item_tree(board);
     let max_clearance = caches.max_clearance;
     let footprints: Vec<usize> = (0..pcb.footprints.len()).collect();
@@ -866,6 +896,7 @@ fn test_pad_clearances(run: &mut DrcRun, epsilon: i32) {
         for p in 0..pcb.footprints[f].pads.len() as u32 {
             let pad = ItemId::Pad { footprint: f as u32, pad: p };
             let pad_uuid = pad.uuid(pcb);
+            let pad_bbox = board.bounding_box(pad);
             for layer in pad.layer_set(pcb).and(copper).seq() {
                 let pad_shape = board.effective_shape(pad, layer);
                 let mut filter = |other: ItemId| !(other.kicad_type(pcb) == PCB_PAD_T && pad_uuid > other.uuid(pcb));
@@ -874,7 +905,7 @@ fn test_pad_clearances(run: &mut DrcRun, epsilon: i32) {
                     true
                 };
                 tree.query_colliding(board, pad, layer, layer, Some(&mut filter), Some(&mut visitor), max_clearance);
-                for &zone in &caches.copper_zones {
+                for zone in caches.copper_zones_within(pad_bbox) {
                     test.test_item_against_zone(pad, zone, layer);
                 }
             }

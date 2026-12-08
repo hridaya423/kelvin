@@ -115,7 +115,7 @@ fn edit_library_symbol_opens_the_library_symbol_of_the_selected_schematic_symbol
             _ => None,
         })
         .unwrap();
-    s.selected.insert(symbol.0);
+    std::sync::Arc::make_mut(&mut s.selected).insert(symbol.0);
     s.edit_library_symbol();
     assert_eq!(s.ui.view, View::Symbol);
     assert_eq!(s.symbol_editor.open.as_deref(), Some(symbol.1.as_str()));
@@ -409,7 +409,7 @@ fn the_symbol_editor_action_toggles_the_view_and_edit_library_symbol_opens_the_s
             _ => None,
         })
         .expect("the schematic has a symbol of the project library");
-    s.selected = [id].into_iter().collect();
+    s.selected = std::sync::Arc::new([id].into_iter().collect());
     s.run(Action::EditLibSymbol);
     assert_eq!(s.ui.view, View::Symbol);
     assert_eq!(s.symbol_editor.open.as_deref(), Some(lib_id.as_str()));
@@ -1156,7 +1156,7 @@ fn edit_with_symbol_editor_runs_on_ctrl_e_and_opens_the_selected_symbol_in_the_s
         .unwrap();
     s.run(Action::EditWithSymbolEditor);
     assert_eq!(s.ui.view, View::Schematic, "nothing is selected");
-    s.selected.insert(symbol.0);
+    std::sync::Arc::make_mut(&mut s.selected).insert(symbol.0);
     s.run(Action::EditWithSymbolEditor);
     assert_eq!(s.ui.view, View::Symbol);
     assert_eq!(s.symbol_editor.schematic_symbol, Some(symbol.0), "Edit with Symbol Editor opens the schematic copy of the symbol");
@@ -1197,7 +1197,7 @@ fn edit_symbol_opens_the_schematic_copy_and_save_writes_the_edit_back_into_the_s
             })
             .unwrap()
     };
-    s.selected.insert(id);
+    std::sync::Arc::make_mut(&mut s.selected).insert(id);
     s.run(Action::EditWithSymbolEditor);
     assert_eq!(s.symbol_editor.schematic_symbol, Some(id));
     assert!(s.symbol_editor.drawn, "the schematic copy is drawn");
@@ -1232,7 +1232,7 @@ fn save_all_leaves_the_schematic_copy_alone_because_only_save_to_schematic_write
             _ => None,
         })
         .unwrap();
-    s.selected.insert(id);
+    std::sync::Arc::make_mut(&mut s.selected).insert(id);
     s.run(Action::EditWithSymbolEditor);
     assert!(s.symbol_call("lib_field.set", serde_json::json!({ "field": "Value", "text": "EDITED" })));
     s.run(Action::SaveAll);
@@ -1270,7 +1270,7 @@ fn a_changed_schematic_copy_is_titled_from_schematic_and_closing_the_editor_asks
     };
     let before = value(&s);
     s.manager.shown = false;
-    s.selected.insert(id);
+    std::sync::Arc::make_mut(&mut s.selected).insert(id);
     s.run(Action::EditWithSymbolEditor);
     assert!(s.schematic_copy_reference().is_some_and(|reference| !reference.is_empty()), "the copy has a reference");
     s.run(Action::QuitEditor);

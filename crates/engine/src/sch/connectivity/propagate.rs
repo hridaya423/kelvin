@@ -284,13 +284,15 @@ impl ConnectionGraph<'_> {
     fn update_item_connections(&mut self, sg: SgId) {
         let Some(driver_conn) = self.subgraphs[sg].driver_connection else { return };
         let sheet = self.subgraphs[sg].sheet;
-        for item in self.subgraphs[sg].items.clone() {
+        let items = std::mem::take(&mut self.subgraphs[sg].items);
+        for &item in &items {
             let Some(item_conn) = self.get_or_init_connection(item, sheet) else { continue };
             if (self.conns.is_bus(driver_conn) && self.conns.is_net(item_conn)) || (self.conns.is_net(driver_conn) && self.conns.is_bus(item_conn)) {
                 continue;
             }
             self.conns.clone_from(item_conn, driver_conn);
         }
+        self.subgraphs[sg].items = items;
     }
 
     pub(super) fn finish_connection_graph(&mut self) {

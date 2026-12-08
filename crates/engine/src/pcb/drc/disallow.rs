@@ -12,6 +12,7 @@ use super::code::DrcCode;
 use super::describe::item_position;
 use super::engine::Constraint;
 use super::item_props::is_keepout_zone;
+use super::phase::phase;
 use super::provider::{extract_layer, DrcRun};
 use super::rtree::DrcRtree;
 
@@ -102,6 +103,7 @@ fn check_item(run: &mut DrcRun, anti_track_keepouts: &DrcRtree, item: ItemId) {
 }
 
 pub fn run(run: &mut DrcRun) -> bool {
+    let setup = phase("disallow: setup");
     let mut anti_track_keepouts = DrcRtree::new();
     let mut zones = Vec::new();
     run.for_each_geometry_item(&[PCB_ZONE_T], Lset(u128::MAX), |item| {
@@ -130,6 +132,8 @@ pub fn run(run: &mut DrcRun) -> bool {
         true
     });
     let units: Vec<(usize, ItemId)> = items.into_iter().enumerate().collect();
+    drop(setup);
+    let _items = phase("disallow: items");
     run.for_each_unit(&units, |run, &(index, item)| {
         check_item(run, &anti_track_keepouts, item);
         run.report_progress_every(cached + index, total, 250);

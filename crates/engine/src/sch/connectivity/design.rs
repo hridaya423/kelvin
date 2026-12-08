@@ -31,6 +31,7 @@ pub struct Design<'a> {
     pub subpart_id_separator: u32,
     pub subpart_first_id: u32,
     pub pin_nets: std::sync::OnceLock<super::xref::PinNets>,
+    lib_names: std::sync::OnceLock<std::collections::HashMap<(usize, usize), String>>,
 }
 
 impl<'a> Design<'a> {
@@ -58,7 +59,7 @@ impl<'a> Design<'a> {
                 SheetInfo { path: entry.path.clone(), screen: entry.screen, top, chain, page_number: entry.page_number.clone() }
             })
             .collect();
-        Design { schematic, sheets, top_names, text_vars, subpart_id_separator: 0, subpart_first_id: 'A' as u32, pin_nets: std::sync::OnceLock::new() }
+        Design { schematic, sheets, top_names, text_vars, subpart_id_separator: 0, subpart_first_id: 'A' as u32, pin_nets: std::sync::OnceLock::new(), lib_names: std::sync::OnceLock::new() }
     }
 
     pub fn screen(&self, screen: usize) -> &'a Screen {
@@ -104,7 +105,20 @@ impl<'a> Design<'a> {
     }
 
     pub fn lib_symbol(&self, screen: usize, symbol: &Symbol) -> Option<&'a LibSymbol> {
-        self.screen(screen).lib_symbols.get(&symbol.sch_symbol_library_name())
+        let names = self.lib_names.get_or_init(|| {
+            let symbols = self.schematic.screens.iter().enumerate().flat_map(|(index, loaded)| loaded.screen.items.iter().map(move |item| (index, item)));
+            symbols
+                .filter_map(|(index, item)| match item {
+                    SchItem::Symbol(symbol) => Some(((index, std::ptr::from_ref::<Symbol>(symbol).addr()), symbol.sch_symbol_library_name())),
+                    _ => None,
+                })
+                .collect()
+        });
+        let libs = &self.screen(screen).lib_symbols;
+        match names.get(&(screen, std::ptr::from_ref(symbol).addr())) {
+            Some(name) => libs.get(name),
+            None => libs.get(&symbol.sch_symbol_library_name()),
+        }
     }
 
     pub fn sheet_name(&self, sheet: usize, level: usize) -> String {

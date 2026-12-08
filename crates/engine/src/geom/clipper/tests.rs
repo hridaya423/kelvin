@@ -92,3 +92,81 @@ fn the_reference_kernel_would_overflow_on_every_cycle_input_and_the_guard_fires_
         assert!(reference_overflows, "the reference kernel did not overflow: {case}");
     }
 }
+
+#[test]
+fn the_kinetic_list_equals_the_reference_on_the_triangles_that_leave_a_joined_edge_out_of_x_order() {
+    use crate::geom::clipper_oracle as oracle;
+    let triangles: [&str; 3] = ["-5,6 8,-2 7,-6", "5,-3 -4,6 -4,-7", "-10,12 -13,15 3,-2"];
+    let clip_types = [(ClipType::Union, oracle::ClipType::Union), (ClipType::Difference, oracle::ClipType::Difference), (ClipType::Intersection, oracle::ClipType::Intersection), (ClipType::Xor, oracle::ClipType::Xor)];
+    let fill_rules = [(FillRule::NonZero, oracle::FillRule::NonZero), (FillRule::EvenOdd, oracle::FillRule::EvenOdd), (FillRule::Positive, oracle::FillRule::Positive), (FillRule::Negative, oracle::FillRule::Negative)];
+    for sides in 0..8u8 {
+        let (mut subject, mut clip) = (Paths64::new(), Paths64::new());
+        for (i, triangle) in triangles.iter().enumerate() {
+            if sides >> i & 1 == 0 { subject.extend(rings(triangle)) } else { clip.extend(rings(triangle)) }
+        }
+        let to_oracle = |paths: &Paths64| -> oracle::Paths64 { paths.iter().map(|path| path.iter().map(|p| oracle::Point64::new(p.x, p.y)).collect()).collect() };
+        for (clip_type, oracle_clip_type) in clip_types {
+            for (fill_rule, oracle_fill_rule) in fill_rules {
+                for preserve_collinear in [false, true] {
+                    let mut clipper = Clipper64::new();
+                    clipper.set_preserve_collinear(preserve_collinear);
+                    clipper.add_subject(&subject);
+                    clipper.add_clip(&clip);
+                    let mut closed = Paths64::new();
+                    clipper.execute(clip_type, fill_rule, &mut closed, &mut Paths64::new());
+                    let mut reference = oracle::Clipper64::new();
+                    reference.set_preserve_collinear(preserve_collinear);
+                    reference.add_subject(&to_oracle(&subject));
+                    reference.add_clip(&to_oracle(&clip));
+                    let mut expected = oracle::Paths64::new();
+                    reference.execute(oracle_clip_type, oracle_fill_rule, &mut expected, &mut oracle::Paths64::new());
+                    let points = |paths: &Paths64| -> Vec<Vec<(i64, i64)>> { paths.iter().map(|path| path.iter().map(|p| (p.x, p.y)).collect()).collect() };
+                    let expected_points: Vec<Vec<(i64, i64)>> = expected.iter().map(|path| path.iter().map(|p| (p.x, p.y)).collect()).collect();
+                    assert_eq!(points(&closed), expected_points, "sides {sides} {clip_type:?} {fill_rule:?} preserve {preserve_collinear}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_kinetic_list_finds_the_crossing_of_two_triangles_with_coordinates_above_2_to_the_55() {
+    use crate::geom::clipper_oracle as oracle;
+    let subject = rings("44047323381641662,764 19167172823057120,-33791779473809077 44047323381641662,-33791779473809077;19167172823057120,744 19167172823057075,-33791779473809075 19167172823057120,-33791779473809084");
+    let mut clipper = Clipper64::new();
+    clipper.set_preserve_collinear(false);
+    clipper.add_subject(&subject);
+    let mut closed = Paths64::new();
+    clipper.execute(ClipType::Union, FillRule::NonZero, &mut closed, &mut Paths64::new());
+    let mut reference = oracle::Clipper64::new();
+    reference.set_preserve_collinear(false);
+    let reference_subject: oracle::Paths64 = subject.iter().map(|path| path.iter().map(|p| oracle::Point64::new(p.x, p.y)).collect()).collect();
+    reference.add_subject(&reference_subject);
+    let mut expected = oracle::Paths64::new();
+    reference.execute(oracle::ClipType::Union, oracle::FillRule::NonZero, &mut expected, &mut oracle::Paths64::new());
+    let points: Vec<Vec<(i64, i64)>> = closed.iter().map(|path| path.iter().map(|p| (p.x, p.y)).collect()).collect();
+    let expected_points: Vec<Vec<(i64, i64)>> = expected.iter().map(|path| path.iter().map(|p| (p.x, p.y)).collect()).collect();
+    assert_eq!(points, expected_points);
+}
+
+#[test]
+fn a_minimum_goes_where_the_linear_walk_puts_it_when_the_list_is_out_of_x_order() {
+    let mut clipper = Clipper64::new();
+    clipper.add_subject(&rings("10,100 9,0 11,0;20,100 19,0 21,0;30,100 29,0 31,0;60,50 59,0 61,0"));
+    clipper.cliptype = ClipType::Union;
+    clipper.fillrule = FillRule::NonZero;
+    clipper.reset();
+    clipper.curr_y = 100;
+    clipper.insert_local_minima_into_ael(100);
+    let order = |clipper: &Clipper64| std::iter::successors(clipper.actives, |&e| clipper.ae[e as usize].next_in_ael).collect::<Vec<u32>>();
+    let residents = order(&clipper);
+    for (&e, x) in residents.iter().zip([0, 100, 20, 30, 40, 50]) {
+        let a = &mut clipper.ae[e as usize];
+        (a.bot.x, a.top.x, a.dx) = (x, x, 0.0);
+    }
+    clipper.curr_y = 50;
+    clipper.insert_local_minima_into_ael(50);
+    let after = order(&clipper);
+    assert_eq!(after.len(), residents.len() + 2);
+    assert_eq!((after[0], after[3]), (residents[0], residents[1]), "the walk stops before the first edge to the right of the newcomer");
+}

@@ -51,7 +51,7 @@ impl State {
                 ids.extend(component.symbols.iter().map(|r| r.id));
             }
         }
-        self.selected = ids;
+        self.selected = std::sync::Arc::new(ids);
         self.selection_order.retain(|id| self.selected.contains(id));
         let mut added: Vec<Kiid> = self.selected.iter().filter(|id| !self.selection_order.contains(id)).copied().collect();
         added.sort();
@@ -101,14 +101,14 @@ impl State {
         super::symbol_editor::emphasize(&symbol.parts, &symbol.backgrounds, &mut self.canvases[SYMBOL].scene, &self.selected);
         let fe = &mut self.footprint_editor;
         if let Some(pcb) = fe.pcb.as_mut() {
-            let mut lit = self.selected.clone();
+            let mut lit = HashSet::clone(&self.selected);
             lit.extend(self.pad_table.as_ref().and_then(|table| table.rows.get(table.active.0)).and_then(|draft| Kiid::parse(&draft.id)));
             pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, &lit, &[]);
         }
     }
 
     pub(crate) fn board_emphasis(&self) -> super::pcb::BoardEmphasis {
-        let mut brightened = self.selected.clone();
+        let mut brightened = HashSet::clone(&self.selected);
         brightened.extend(self.ghost_lit().into_iter().flatten().copied());
         brightened.extend(super::tools::brightened(self));
         brightened.extend(self.focus_items.iter().copied());

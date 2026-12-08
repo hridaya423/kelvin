@@ -202,7 +202,7 @@ fn the_cross_probe_options_gate_what_a_click_on_a_violation_does() {
     let with_items: Vec<u32> = s.doc.violations.iter().filter(|v| !v.ids.is_empty()).map(|v| v.id).collect();
     assert!(with_items.len() > 1);
     s.toggle_erc_crossprobe();
-    s.selected.clear();
+    std::sync::Arc::make_mut(&mut s.selected).clear();
     s.click_violation(with_items[0]);
     assert_eq!(s.ui.selected_violation, Some(with_items[0]));
     assert!(s.selected.is_empty(), "with Cross-probe Selected Items off the click selects no item");

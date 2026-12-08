@@ -75,7 +75,7 @@ pub fn parse_netlist(text: &str) -> Result<Netlist, NetlistError> {
     Ok(parser.netlist)
 }
 
-pub fn read_netlist(root: &XNode) -> Result<Netlist, NetlistError> {
+pub fn read_netlist(root: XNode) -> Result<Netlist, NetlistError> {
     parse_netlist(&root.to_sexpr())
 }
 

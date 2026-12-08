@@ -119,6 +119,15 @@ The claim of 2.7 to 3.5 s for six jobs is not met: only the parse is shared. The
 
 Gate (PC, perf profile, the committed head, 2026-12-07): `comments` 0 forbidden; `cli-jobs-compare jobset` 80 cases, 71 equal, 2 equal apart from the violation order, 7 different. The 7 are the known gencad `PART` order. To show that the cache causes none of them, the gate ran twice with one binary, cache off and cache on (a temporary switch, not committed): the same counts, and the 257 Kelvin output files of the 7 cases are equal after masking dates, the scratch path and render times.
 
+Current numbers, on the merged code (`1583da1f9`, v02 with the runner-owned cache; PC, 2026-12-08, same script, a temporary env switch not committed). The four jobsets give equal files with and without the cache (44, 44, 44, 48). These replace the table above as the A1 figures; the machine was loaded and wall times swing by a factor of four, so read the CPU column.
+
+| jobset | wall best / median s | cpu median s | peak MB |
+| --- | --- | --- | --- |
+| light (7 runs) | 1.80 / 6.21 -> 1.31 / 3.80 | 10.81 -> 7.78 | 356-387 -> 352-362 |
+| release (4 runs) | 35.88 / 50.98 -> 26.70 / 38.69 | 43.46 -> 39.80 | 660-740 -> 648-664 |
+| drcfirst (7 runs) | 11.93 / 48.04 -> 10.91 / 31.71 | 38.41 -> 33.09 | 638-751 -> 632-755 |
+| verify (4 runs) | 30.23 / 58.86 -> 41.98 / 53.72 | 100.45 -> 95.82 | 666-781 -> 677-757 |
+
 ## What the command-line client would need from an engine host (host.md Finding 1, not ordered)
 
 - Request: the command words, the working directory, the absolute input and output paths, and every environment variable that changes output (`KICAD*` paths, text variables, `KELVIN_OFFLINE`).
@@ -126,6 +135,75 @@ Gate (PC, perf profile, the committed head, 2026-12-07): `comments` 0 forbidden;
 - Freshness: the host cannot see why a file changed, so size and modification time are not enough (the `verify` jobset changes a board and keeps both). It needs a content hash per input, including the schematic sheets, project file and library tables.
 - A build id in the handshake, so a client never uses a host of another build.
 - Commands that start programs (simulator, git, plugins, `special_execute`) stay in the client.
+
+## Parallel PDF pages (sch.md Finding 6, step 2)
+
+What it is: workers plot the pages of one window (2 x threads) into detached buffers; the main plotter takes them in page order, assigns the stroke-font codes, plots the bitmaps in their place, and allocates the objects. A page that needs an outline font or a bitmap in the drawing sheet is plotted on the main thread as before.
+
+Exactness: 444 corpus cases (148 projects from demos and qa/data/eeschema, three option sets), 1143 pages: 0 different from the serial binary, dates masked. 21 pages took the serial path.
+
+| `sch export pdf` (loaded PC, 7 runs, interleaved) | wall best / median s before -> after | peak MB |
+| --- | --- | --- |
+| vme-wren | 1.02 / 1.25 -> 0.89 / 0.92 | 195-198 -> 195-198 |
+| jetson-agx-thor-baseboard | 0.73 / 1.17 -> 0.67 / 0.88 | 105-109 -> 105-110 |
+| video | 0.167 / 0.260 -> 0.138 / 0.172 | 44-45 -> 46-48 |
+| kit-dev-coldfire | 0.093 / 0.115 -> 0.088 / 0.109 | 38-39 -> 37-41 |
+| pic_programmer | 0.065 / 0.087 -> 0.062 / 0.080 | 36 -> 35-37 |
+
+Peak rises by about 2 MB on `video`. Ruled exception (orchestrator, 2026-12-08): accepted, +2 MB on `video` only, unchanged on vme-wren and jetson, for the gain on the large PDFs. An earlier run of the same measurement on another build (without the bitmap step) gave 0.83 / 1.12 -> 0.63 / 0.79 on vme-wren: the loaded PC moves these by more than 20 %.
+
+sch.md claims: "stroke-only pages can deflate in the worker" is refuted (stroke-font codes are assigned document-wide in first-seen order, so a page's bytes depend on the pages before it). "150 to 180 ms cold" is not reached: the gain is 1.1x to 1.4x.
+
+## Netlist writers without the document tree (sch.md Finding 3, step 2)
+
+What it is: each `comp`, `libpart` and `net` is formatted when it is complete and kept as text; the tree is consumed while the document is written.
+
+Exactness: 444 corpus cases (`kicadsexpr`, `kicadxml`, `python-bom`): 0 different, dates masked.
+
+| (loaded PC, 5 runs, interleaved) | peak MB before -> after | wall median s |
+| --- | --- | --- |
+| vme-wren netlist | 275-276 -> 196-198 | 1.29 -> 1.05 |
+| vme-wren xml | 258-260 -> 197-198 | 1.08 -> 1.18 |
+| vme-wren python-bom | 258-260 -> 196-199 | 1.24 -> 1.03 |
+| jetson netlist | 115-118 -> 92-107 | 0.73 -> 0.67 |
+| video netlist | 46-47 -> 42-43 | 0.20 -> 0.18 |
+
+Wall time is unchanged within noise; CPU seconds fall a little (vme-wren 1.80 -> 1.64). sch.md claimed 146 MB less peak: changed, measured 61 to 78 MB on vme-wren.
+
+Gates for both (PC, perf profile, head `a8b5d5a7c`): `netlist-compare` exit 0 (python-bom 239 equal, 0 different, 2 known KiCad failures), `plot-compare` exit 0, `cli-jobs-compare "sch export"` 351 of 351 equal, `comments` 0 forbidden.
+
+Gate hazard (`xtask/src/cli_jobs.rs`, `run_in_copy`): every run of `cli-jobs-compare` uses the same `cli-jobs/tmp` folder and removes it around each case, and removes new identifier folders in `LOCALAPPDATA/Temp`. A second run at the same time takes the first one's TEMP away. One `jobset` run on this head showed 27 differences, all "Failed to create temporary directory", "Failed to create file" or "Could not write" under `<TEMP>`.
+
+Fixed: the TEMP folder, the KiCad work folder and the staging folder of a cached run are under the run's own `scratch-<pid>`; a LOCALAPPDATA identifier folder is deleted only when the child of that case named it (the only such folder on the PC on 2026-12-08 held a `swap.vhdx` that is not ours). Proof: two `cli-jobs-compare jobset` runs started 20 s apart, with two other `xtask` processes on the machine: each 80 cases, 71 equal, 2 equal apart from the violation order, 7 different (gencad `PART` order), 0 temp-folder failures. Unit test `the_folder_of_any_run_reads_as_the_folder_of_the_stored_kicad_run`. Still shared between runs: `cli-jobs/diff/<case>` (read after a run only).
+
+On the merged head `1583da1f9` (v02 merged; PC, 2026-12-08): `netlist-compare` exit 0 (python-bom 239 equal, 0 different, 2 known KiCad failures), `plot-compare` exit 0, `cli-jobs-compare "sch export"` 351 of 351 equal, `cli-jobs-compare jobset` rerun 80 cases, 71 equal, 2 equal apart from the violation order, 7 different (all gencad `PART` order, 0 temp-folder failures), `comments` 0 forbidden. Built with the temporary jobset env switch in the tree, unset for the gates.
+
+## Minor items of c-exp (`de660605a`, `adb1ba883`, `33188e8be`)
+
+1. A drawing sheet with a bitmap that is not for the first page only, or an outline default font, sends the whole document down the serial path: the check runs once, and no page is plotted twice.
+2. `sch::plot::pdf_pages_tests` reaches the redo path (an image that does not decode, a minimum pen width that differs).
+3. `Child::Formatted` carries its syntax; both writers assert it, the XML writer also the depth. A test compares an early-formatted entry with the tree.
+4. `plot/pdf.rs` is 709 lines; the text functions are in `plot/pdf_text.rs`, the detached pages in `plot/pdf_detached.rs`.
+
+CPU seconds before and after (loaded PC, median of 5, `sch export pdf`; peak memory unchanged within 1 MB):
+
+| case | 1 thread | 2 threads | all threads |
+| --- | --- | --- | --- |
+| vme-wren, sheet with a logo | 2.56 to 2.16 | 2.05 to 2.06 | 2.58 to 1.66 |
+| vme-wren, `--default-font Arial` | 2.97 to 2.31 | 3.22 to 2.89 | 4.97 to 3.41 |
+| jetson, sheet with a logo | 1.28 to 1.27 | 1.12 to 1.09 | 1.72 to 1.88 |
+| jetson, `--default-font Arial` | 1.80 to 1.47 | 1.62 to 1.39 | 1.91 to 1.48 |
+
+Sample gate (2026-12-08): 40 PDF cases against the binary before the change (5 boards; default, black and white, logo sheet, Arial; 1 and all threads), 0 different. `plot-compare pdf` 5 roots equal. `netlist-compare` on video, kit-dev, jetson, vme-wren, complex_hierarchy: 0 different. `board-plot-compare --format pdf` on video, jetson, ecc83, pic_programmer: 0 different. `comments`: 0 forbidden. Engine tests `pdf xnode netlist`: 18 passed.
+
+## Found, not changed
+
+- A JPEG or an interlaced PNG image in a schematic is left out of the PDF without a message (`plot/png.rs` decodes only non-interlaced PNG; KiCad decodes both). A correctness item, found by critic c-exp. Interlaced PNG is a small Adam7 step in `plot/png.rs`; JPEG needs a decoder whose pixels equal libjpeg's.
+
+## Later
+
+- `sch export pdf` on vme-wren, about 0.9 s: the rest is load, `plot_connectivity` (`screen_load_trees`, lane pf-sch's step) and the compression tail. Compressing inside the workers needs the font codes before plotting, which means a first pass over every text: a large change.
+- Outline-font and drawing-sheet-bitmap pages in the workers (21 of 1143 corpus pages): not worth a change.
 
 ## Gates
 

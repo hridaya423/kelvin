@@ -476,3 +476,4 @@ Wave 1 (2026-12-05): p001, p002, p003, p004, p005, p011. Task ids in `~/kelvin-b
 - 2026-12-08 07:07 Critic c-fill4 started on `pf-fill` 8d64f453f (triangulation memo key, parallel candidate replay, one-pass outline, pf-open stored triangulations, c-fill3 I1). 15 agents.
 - 2026-12-08 07:09 `p014` six-image gate on v02 3270d3098 (its (a) + pf-edit's renderer) against 0b3e58eac: Intel 6/6 and NVIDIA 6/6 at 0 px. Trim merged with v02 (e7d403cc9), building on the PC.
 - 2026-12-08 07:20 `pf-drc` gates on bc6d30cf5: byte comparison 240 identical + jetson 25 identical, 0 differ; drc-compare 301 equal, 0 different, 6 without oracle; comments pending. Lane woken to send the merge candidate.
+- 2026-12-08 07:23 PC merge check after the pf-exports merge (`ee10dba8f`): exit 0, 16 min 30 s.

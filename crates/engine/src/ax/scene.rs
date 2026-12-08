@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::{Duration, Instant};
 
 use crate::core::{BoardItems, carry_connectivity};
 use crate::core::checks::{DrcInput, Narrowing, ScopedDrc};
@@ -78,21 +79,57 @@ pub(super) struct State {
     pending: Option<Input>,
     working: bool,
     stores: u64,
+    used: Option<Instant>,
+    released: bool,
+    watching: bool,
 }
+
+const IDLE: Duration = if cfg!(test) { Duration::from_millis(400) } else { Duration::from_secs(30) };
+const TICK: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(5) };
 
 impl State {
     fn has(&self, revision: u64) -> bool {
         self.built.as_ref().is_some_and(|(built, _)| *built == revision) || self.building == Some(revision) || self.pending.as_ref().is_some_and(|input| input.revision == revision)
     }
 
-    pub(super) fn store(&mut self, revision: u64, scene: Arc<Scene>) {
+    pub(super) fn store(&mut self, slots: &Arc<Slots>, revision: u64, scene: Arc<Scene>) {
         self.built = Some((revision, scene));
         self.stores += 1;
+        self.touch(slots);
     }
 
-    pub(super) fn store_unless_stored_since(&mut self, stores: u64, revision: u64, scene: Arc<Scene>) {
+    fn touch(&mut self, slots: &Arc<Slots>) {
+        self.used = Some(Instant::now());
+        self.released = false;
+        if !self.watching {
+            let weak = Arc::downgrade(slots);
+            self.watching = crate::threads::spawn_or_give_back("kelvin-drc-scene-idle", move || release_when_idle(weak)).is_ok();
+        }
+    }
+
+    fn idle_wait(&mut self) -> Option<Duration> {
+        if self.working || self.building.is_some() {
+            return Some(TICK);
+        }
+        let Some(used) = self.used.filter(|_| self.built.is_some() && !self.released) else {
+            self.watching = false;
+            return None;
+        };
+        let remaining = IDLE.saturating_sub(used.elapsed());
+        if !remaining.is_zero() {
+            return Some(remaining);
+        }
+        if let Some((_, scene)) = &self.built {
+            scene.scoped.run_caches().clear();
+        }
+        self.released = true;
+        self.watching = false;
+        None
+    }
+
+    pub(super) fn store_unless_stored_since(&mut self, slots: &Arc<Slots>, stores: u64, revision: u64, scene: Arc<Scene>) {
         if self.stores == stores {
-            self.store(revision, scene);
+            self.store(slots, revision, scene);
         }
     }
 
@@ -114,6 +151,16 @@ impl Scenes {
     pub fn has(&self, revision: u64) -> bool {
         self.state().has(revision)
     }
+
+    #[cfg(test)]
+    pub(super) fn watching(&self) -> bool {
+        self.state().watching
+    }
+
+    #[cfg(test)]
+    pub(super) fn built(&self) -> Option<Arc<Scene>> {
+        self.state().built.as_ref().map(|(_, scene)| scene.clone())
+    }
 }
 
 pub fn request(slots: &Arc<Slots>, input: Input) {
@@ -121,6 +168,7 @@ pub fn request(slots: &Arc<Slots>, input: Input) {
     if state.has(input.revision) {
         return;
     }
+    state.touch(slots);
     state.pending = Some(input);
     if !state.working {
         state.working = true;
@@ -132,7 +180,21 @@ pub fn request(slots: &Arc<Slots>, input: Input) {
     }
 }
 
-fn work(slots: &Slots) {
+fn release_when_idle(slots: Weak<Slots>) {
+    loop {
+        let Some(live) = slots.upgrade() else {
+            return;
+        };
+        let wait = live.scenes.state().idle_wait();
+        drop(live);
+        match wait {
+            Some(wait) => std::thread::sleep(wait),
+            None => return,
+        }
+    }
+}
+
+fn work(slots: &Arc<Slots>) {
     let scenes = &slots.scenes;
     loop {
         let (input, base, stores) = {
@@ -149,13 +211,13 @@ fn work(slots: &Slots) {
         let mut state = scenes.state();
         state.building = None;
         if let Ok(scene) = built {
-            state.store_unless_stored_since(stores, revision, Arc::new(scene));
+            state.store_unless_stored_since(slots, stores, revision, Arc::new(scene));
         }
         scenes.done.notify_all();
     }
 }
 
-pub fn scene(slots: &Slots, input: Input) -> Arc<Scene> {
+pub fn scene(slots: &Arc<Slots>, input: Input) -> Arc<Scene> {
     let scenes = &slots.scenes;
     let revision = input.revision;
     let mut state = scenes.state();
@@ -163,7 +225,9 @@ pub fn scene(slots: &Slots, input: Input) -> Arc<Scene> {
         if let Some((built, scene)) = &state.built
             && *built == revision
         {
-            return scene.clone();
+            let scene = scene.clone();
+            state.touch(slots);
+            return scene;
         }
         if !state.has(revision) {
             break;
@@ -173,7 +237,7 @@ pub fn scene(slots: &Slots, input: Input) -> Arc<Scene> {
     let base = state.built.as_ref().map(|(_, scene)| scene.clone());
     drop(state);
     let scene = Arc::new(Scene::of(input, base.as_deref()));
-    scenes.state().store(revision, scene.clone());
+    scenes.state().store(slots, revision, scene.clone());
     scene
 }
 
@@ -267,6 +331,11 @@ impl Scene {
 
     fn take_connectivity(&self) -> Option<ConnectivityData> {
         self.connectivity.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+
+    #[cfg(test)]
+    pub fn cached_entries(&self) -> usize {
+        self.scoped.run_caches().entries()
     }
 
     #[cfg(test)]

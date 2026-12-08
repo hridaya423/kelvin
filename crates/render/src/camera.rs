@@ -52,6 +52,9 @@ impl Camera {
             dim: if scene.light_ground() { DIM_ON_LIGHT } else { DIM },
             clip: [0.0, 0.0, size.0 as f32, size.1 as f32],
             also: [0.0, 0.0, size.0 as f32, size.1 as f32],
+            visible_layers: [u32::MAX; 4],
+            elements: u32::MAX,
+            pad: [0; 3],
         }
     }
 }
@@ -73,4 +76,7 @@ pub(crate) struct View {
     pub dim: f32,
     pub clip: [f32; 4],
     pub also: [f32; 4],
+    pub visible_layers: [u32; 4],
+    pub elements: u32,
+    pub pad: [u32; 3],
 }

@@ -9,6 +9,7 @@ use crate::geom::clipper::{
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::eda_angle::FULL_CIRCLE;
 use crate::geom::geometry_utils::get_arc_to_segment_count;
+use crate::geom::op_trace;
 use crate::geom::seg::Seg;
 use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_line_chain::{ClipperZValue, ShapeLineChain};
@@ -92,15 +93,46 @@ fn execute_offset(mut c: ClipperOffset<'_>, amount: i32, circle_seg_count: i32, 
     tree
 }
 
+#[cfg(feature = "kernel-oracle")]
+fn shadow_offset(inputs: &[(crate::geom::kernel_diff::NeutralPaths, u8, u8)], amount: i32, circle_seg_count: i32, miter_limit: f64, simplify: bool, tree: &PolyTree64) {
+    if !crate::geom::kernel_diff::enabled() {
+        return;
+    }
+    let coeff = 1.0 - (PI / circle_seg_count.max(6) as f64).cos();
+    let case = crate::geom::kernel_diff::OffsetCase { delta: amount as f64, arc_tolerance: amount.wrapping_abs() as f64 * coeff, miter_limit, simplify };
+    crate::geom::kernel_diff::check_offset(inputs, &case, tree);
+}
+
+fn clip_type_name(clip_type: ClipType) -> &'static str {
+    match clip_type {
+        ClipType::Union => "union",
+        ClipType::Difference => "difference",
+        ClipType::Intersection => "intersection",
+        _ => "xor",
+    }
+}
+
 impl ShapePolySet {
     fn boolean_op(&mut self, clip_type: ClipType, other_shape: &ShapePolySet) {
+        self.boolean_op_named(clip_type_name(clip_type), clip_type, other_shape);
+    }
+
+    fn boolean_op_named(&mut self, name: &'static str, clip_type: ClipType, other_shape: &ShapePolySet) {
+        let probe = op_trace::start(name, || (self.total_vertices() + other_shape.total_vertices()) as u64);
         let (tree, buffers) = boolean_op_tree(clip_type, self, other_shape);
         self.import_tree(&tree, &buffers);
+        if let Some(probe) = probe {
+            probe.finish(self.total_vertices() as u64);
+        }
     }
 
     fn boolean_op_from(&mut self, clip_type: ClipType, shape: &ShapePolySet, other_shape: &ShapePolySet) {
+        let probe = op_trace::start(clip_type_name(clip_type), || (shape.total_vertices() + other_shape.total_vertices()) as u64);
         let (tree, buffers) = boolean_op_tree(clip_type, shape, other_shape);
         self.import_tree(&tree, &buffers);
+        if let Some(probe) = probe {
+            probe.finish(self.total_vertices() as u64);
+        }
     }
 
     pub fn boolean_add(&mut self, b: &ShapePolySet) {
@@ -142,15 +174,31 @@ impl ShapePolySet {
     }
 
     fn inflate2(&mut self, amount: i32, circle_seg_count: i32, corner_strategy: CornerStrategy, simplify: bool) {
+        let name = match (amount < 0, simplify) {
+            (false, false) => "inflate",
+            (false, true) => "inflate_simplify",
+            (true, false) => "deflate",
+            (true, true) => "deflate_simplify",
+        };
+        let probe = op_trace::start(name, || self.total_vertices() as u64);
         let (join_type, miter_limit) = join_type_and_miter_limit(corner_strategy);
         let mut buffers = ClipperBuffers::new();
         let mut c = ClipperOffset::default();
+        #[cfg(feature = "kernel-oracle")]
+        let mut shadow_inputs = Vec::new();
         for poly in &self.polys {
             let paths = buffers.convert_polygon(poly);
+            #[cfg(feature = "kernel-oracle")]
+            shadow_inputs.push((crate::geom::kernel_diff::neutral_from_shipped(&paths), crate::geom::kernel_diff::join_index(join_type), crate::geom::kernel_diff::end_index(EndType::Polygon)));
             c.add_paths(&paths, join_type, EndType::Polygon);
         }
         let tree = execute_offset(c, amount, circle_seg_count, miter_limit, simplify);
+        #[cfg(feature = "kernel-oracle")]
+        shadow_offset(&shadow_inputs, amount, circle_seg_count, miter_limit, simplify, &tree);
         self.import_tree(&tree, &buffers);
+        if let Some(probe) = probe {
+            probe.finish(self.total_vertices() as u64);
+        }
     }
 
     fn inflate_line2(&mut self, line: &ShapeLineChain, amount: i32, circle_seg_count: i32, corner_strategy: CornerStrategy, simplify: bool) {
@@ -160,6 +208,8 @@ impl ShapePolySet {
         let path = line.convert_to_clipper2(true, &mut buffers.z_values, &mut buffers.arc_buffer);
         c.add_path(&path, join_type, EndType::Butt);
         let tree = execute_offset(c, amount, circle_seg_count, miter_limit, simplify);
+        #[cfg(feature = "kernel-oracle")]
+        shadow_offset(&[(crate::geom::kernel_diff::neutral_from_shipped(&vec![path]), crate::geom::kernel_diff::join_index(join_type), crate::geom::kernel_diff::end_index(EndType::Butt))], amount, circle_seg_count, miter_limit, simplify, &tree);
         self.import_tree(&tree, &buffers);
     }
 
@@ -201,9 +251,13 @@ impl ShapePolySet {
     }
 
     pub fn simplify(&mut self) {
+        let probe = op_trace::start("split_collinear", || self.total_vertices() as u64);
         self.split_collinear_outlines();
+        if let Some(probe) = probe {
+            probe.finish(self.total_vertices() as u64);
+        }
         let empty = ShapePolySet::new();
-        self.boolean_op(ClipType::Union, &empty);
+        self.boolean_op_named("simplify_union", ClipType::Union, &empty);
     }
 
     pub fn normalize_area_outlines(&mut self) -> i32 {
@@ -233,7 +287,12 @@ impl ShapePolySet {
             .collect();
         clipper.add_subject(&paths);
         let fill_rule = if even_odd { FillRule::EvenOdd } else { FillRule::NonZero };
-        clipper.execute_tree(ClipType::Union, fill_rule, &mut tree, &mut Paths64::new());
+        let _accepted = clipper.execute_tree(ClipType::Union, fill_rule, &mut tree, &mut Paths64::new());
+        #[cfg(feature = "kernel-oracle")]
+        if crate::geom::kernel_diff::enabled() {
+            let case = crate::geom::kernel_diff::BooleanCase { clip_type: 0, fill_rule: even_odd as u8, preserve_collinear: true, reverse_solution: false };
+            crate::geom::kernel_diff::check_boolean(&case, &paths, &Paths64::new(), None, None, &tree, _accepted);
+        }
         self.import_tree(&tree, &ClipperBuffers::new());
     }
 }
@@ -320,7 +379,9 @@ fn boolean_op_tree(clip_type: ClipType, shape: &ShapePolySet, other_shape: &Shap
     let paths = buffers.convert_polys(&shape.polys);
     let clips = buffers.convert_polys(&other_shape.polys);
     let mut solution = PolyTree64::new();
-    {
+    #[cfg(feature = "kernel-oracle")]
+    let z_before = crate::geom::kernel_diff::enabled().then(|| buffers.z_values.clone());
+    let _accepted = {
         let z_values = &mut buffers.z_values;
         let mut c = Clipper64::new();
         c.add_subject(&paths);
@@ -328,7 +389,18 @@ fn boolean_op_tree(clip_type: ClipType, shape: &ShapePolySet, other_shape: &Shap
         c.set_z_callback(Some(Box::new(move |e1bot, e1top, e2bot, e2top, pt| {
             intersection_z_value(z_values, e1bot, e1top, e2bot, e2top, pt)
         })));
-        c.execute_tree(clip_type, FillRule::NonZero, &mut solution, &mut Paths64::new());
+        c.execute_tree(clip_type, FillRule::NonZero, &mut solution, &mut Paths64::new())
+    };
+    #[cfg(feature = "kernel-oracle")]
+    if let Some(z_before) = z_before {
+        let clip_index = match clip_type {
+            ClipType::Union => 0,
+            ClipType::Difference => 1,
+            ClipType::Intersection => 2,
+            _ => 3,
+        };
+        let case = crate::geom::kernel_diff::BooleanCase { clip_type: clip_index, fill_rule: 0, preserve_collinear: true, reverse_solution: false };
+        crate::geom::kernel_diff::check_boolean(&case, &paths, &clips, Some((&z_before, &intersection_z_value)), Some(&buffers.z_values), &solution, _accepted);
     }
     (solution, buffers)
 }

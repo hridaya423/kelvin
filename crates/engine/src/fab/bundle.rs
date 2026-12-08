@@ -123,7 +123,7 @@ pub fn build(options: &Options) -> Result<Bundle, FabError> {
     let output = |suffix: &str| options.out.join(format!("{base}{suffix}"));
     let zip = output("-gerbers.zip");
     let archived: Vec<(&str, &[u8])> = files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())).collect();
-    write(&zip, &archive::zip(&archived, &DateTime::now()))?;
+    write(&zip, &archive::zip(&archived, &DateTime::now()).map_err(|error| FabError::Export(error.to_string()))?)?;
 
     let assembly = assembly(house, &board, &parts(&board, &options.board), options.smd_only).map_err(FabError::Invalid)?;
     let (bom, cpl) = (output("-bom.csv"), output("-cpl.csv"));

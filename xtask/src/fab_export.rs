@@ -345,6 +345,7 @@ pub fn compare_all(args: &[&str]) -> ExitCode {
             argv.extend(arguments(case, &actual, &input));
             let started = Instant::now();
             let outcome = std::panic::catch_unwind(|| kelvin_ax::cli::execute(&argv));
+            kelvin_engine::cache::finish_writes();
             let elapsed = started.elapsed().as_secs_f64();
             let problems = match outcome {
                 Err(_) => vec!["kelvin panicked".to_string()],

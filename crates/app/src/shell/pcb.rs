@@ -34,7 +34,6 @@ use super::layers_panel::colors::Theme;
 use super::model::{LayerRow, Severity};
 use super::ratsnest::{self, Edge, Local, NetColorMode, Rules};
 use super::sheets::{box_of, join};
-use super::tools::board::footprint_owners;
 use super::tools::engine_item;
 
 mod jobs;
@@ -168,6 +167,7 @@ impl Pcb {
 
     fn built(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64, carry: Option<Carry>, indexed: bool) -> (Pcb, Scene) {
         let board: &Board = snapshot;
+        kelvin_engine::trace::mark("Pcb::built: start");
         let outline = outline_box(board);
         let zoom = outline.map_or(1e-5, |(lo, hi)| fit_scale(lo, hi, viewport, margin));
         let outline = outline.map(|(lo, hi)| if view.flipped { (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y)) } else { (lo, hi) });
@@ -184,6 +184,7 @@ impl Pcb {
             Some((builder, inputs, layers)) => (builder, inputs, Some(layers)),
             None => (BoardScene::build(board, &Inputs::default(), view, zoom), Inputs::default(), None),
         };
+        kelvin_engine::trace::mark("Pcb::built: board scene built");
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
         let restyle = kept.is_some();
@@ -191,6 +192,7 @@ impl Pcb {
             let (ratsnest, marker_layers) = add_view_layers(&builder, &mut scene);
             (ratsnest, marker_layers, Vec::new())
         });
+        kelvin_engine::trace::mark("Pcb::built: view layers added");
         if indexed {
             scene.build_hit_index();
         }
@@ -227,6 +229,7 @@ impl Pcb {
         if restyle {
             pcb.style_view_layers(&mut scene);
         }
+        kelvin_engine::trace::mark("Pcb::built: done");
         (pcb, scene)
     }
 
@@ -696,10 +699,6 @@ impl Pcb {
 
     pub fn holds(&self, geometry: &Arc<PickGeometry>) -> bool {
         Arc::ptr_eq(&self.tables.get().geometry, geometry)
-    }
-
-    pub fn footprint_owners(&self, build: impl FnOnce() -> HashMap<Kiid, usize>) -> &HashMap<Kiid, usize> {
-        self.tables.get().owners.get_or_init(build)
     }
 
     pub fn step_layer_alpha(&mut self, scene: &mut Scene, layer: i32, up: bool) -> bool {

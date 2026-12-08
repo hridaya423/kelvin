@@ -151,18 +151,33 @@ impl ShapePolySet {
     }
 
     pub fn cache_triangulation_with(&mut self, partition: bool, simplify: bool, threads: Threads) {
+        self.cache_triangulation_memo(partition, simplify, threads, None);
+    }
+
+    pub fn cache_triangulation_memo(&mut self, partition: bool, simplify: bool, threads: Threads, memo: Option<&crate::geom::memo::Memo>) {
         if self.triangulation_valid && self.hash_valid && self.hash == self.checksum() {
             return;
         }
         if self.failed_hash_valid && self.failed_hash == self.checksum() {
             return;
         }
+        let key = memo.and_then(|memo| memo.poly_key(7, &[self], &[partition as i64, simplify as i64]));
+        if let Some(done) = key.and_then(|key| memo?.get::<Vec<TriangulatedPolygon>>(key)) {
+            self.triangulated_polys = (*done).clone();
+            self.triangulation_valid = true;
+            self.hash = self.checksum();
+            self.hash_valid = true;
+            self.failed_hash_valid = false;
+            return;
+        }
+        let started = std::time::Instant::now();
+        let probe = crate::geom::op_trace::start("triangulate", || self.total_vertices() as u64);
         self.triangulation_valid = false;
         self.hash_valid = false;
         self.failed_hash_valid = false;
         let mut triangulated_polys = Vec::new();
         if partition {
-            for ii in 0..self.outline_count() {
+            let outline = |ii: i32| {
                 let mut flattened = ShapePolySet::from_outline(self.coutline(ii));
                 for jj in 0..self.hole_count(ii) {
                     flattened.add_hole(self.chole(ii, jj), -1);
@@ -175,7 +190,21 @@ impl ShapePolySet {
                     flattened.simplify();
                 }
                 let mut partitions = partition_poly_into_regular_cell_grid(&flattened, 10_000_000);
-                if triangulate_cells(&mut partitions, ii, &mut triangulated_polys, threads) {
+                let mut local = Vec::new();
+                let valid = triangulate_cells(&mut partitions, ii, &mut local, threads);
+                (local, valid)
+            };
+            let count = self.outline_count();
+            let results: Vec<(Vec<TriangulatedPolygon>, bool)> = match threads {
+                Threads::Pool if count > 1 => (0..count).into_par_iter().map(outline).collect(),
+                _ => (0..count).map(outline).collect(),
+            };
+            for (local, valid) in results {
+                if !local.is_empty() && triangulated_polys.last().is_some_and(|t: &TriangulatedPolygon| t.get_triangle_count() == 0) {
+                    triangulated_polys.pop();
+                }
+                triangulated_polys.extend(local);
+                if valid {
                     self.triangulation_valid = true;
                 }
             }
@@ -197,9 +226,17 @@ impl ShapePolySet {
             }
         }
         self.triangulated_polys = triangulated_polys;
+        if let Some(probe) = probe {
+            probe.finish(self.total_vertices() as u64);
+        }
         if self.triangulation_valid {
             self.hash = self.checksum();
             self.hash_valid = true;
+            if let (Some(key), Some(memo)) = (key, memo) {
+                let stored = self.triangulated_polys.clone();
+                let bytes = super::triangulated::triangulation_heap_bytes(&stored);
+                memo.put(key, stored, bytes, started.elapsed());
+            }
         } else {
             self.failed_hash = self.checksum();
             self.failed_hash_valid = true;

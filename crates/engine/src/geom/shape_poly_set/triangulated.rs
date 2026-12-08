@@ -26,8 +26,16 @@ pub struct TriRef<'a> {
 }
 
 impl TriangulatedPolygon {
+    pub fn heap_bytes(&self) -> usize {
+        self.triangles.capacity() * std::mem::size_of::<Tri>() + self.vertices.capacity() * std::mem::size_of::<V2>()
+    }
+
     pub fn new(source_outline: i32) -> TriangulatedPolygon {
         TriangulatedPolygon { source_outline, triangles: Vec::new(), vertices: Vec::new() }
+    }
+
+    pub fn from_parts(source_outline: i32, triangles: Vec<Tri>, vertices: Vec<V2>) -> TriangulatedPolygon {
+        TriangulatedPolygon { source_outline, triangles, vertices }
     }
 
     pub fn clear(&mut self) {
@@ -151,4 +159,8 @@ impl LineChainBase for TriRef<'_> {
     fn is_closed_base(&self) -> bool {
         true
     }
+}
+
+pub(crate) fn triangulation_heap_bytes(polys: &[TriangulatedPolygon]) -> usize {
+    polys.len() * std::mem::size_of::<TriangulatedPolygon>() + polys.iter().map(TriangulatedPolygon::heap_bytes).sum::<usize>()
 }

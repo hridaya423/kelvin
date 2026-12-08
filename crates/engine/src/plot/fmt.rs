@@ -4,37 +4,71 @@
 use std::fmt::Write;
 
 pub fn fixed(value: f64, precision: usize) -> String {
-    exact_fixed(value, precision).unwrap_or_else(|| format!("{value:.precision$}"))
+    let mut text = String::with_capacity(24 + precision);
+    write_fixed(&mut text, value, precision);
+    text
+}
+
+pub fn write_fixed(out: &mut String, value: f64, precision: usize) {
+    if !write_exact_fixed(out, value, precision) {
+        let _ = write!(out, "{value:.precision$}");
+    }
 }
 
 pub fn f6(value: f64) -> String {
     fixed(value, 6)
 }
 
-fn exact_fixed(value: f64, precision: usize) -> Option<String> {
-    const POWERS: [u64; 18] = [
-        1,
-        10,
-        100,
-        1_000,
-        10_000,
-        100_000,
-        1_000_000,
-        10_000_000,
-        100_000_000,
-        1_000_000_000,
-        10_000_000_000,
-        100_000_000_000,
-        1_000_000_000_000,
-        10_000_000_000_000,
-        100_000_000_000_000,
-        1_000_000_000_000_000,
-        10_000_000_000_000_000,
-        100_000_000_000_000_000,
-    ];
-    let scale = *POWERS.get(precision)?;
+const POWERS: [u64; 18] = [
+    1,
+    10,
+    100,
+    1_000,
+    10_000,
+    100_000,
+    1_000_000,
+    10_000_000,
+    100_000_000,
+    1_000_000_000,
+    10_000_000_000,
+    100_000_000_000,
+    1_000_000_000_000,
+    10_000_000_000_000,
+    100_000_000_000_000,
+    1_000_000_000_000_000,
+    10_000_000_000_000_000,
+    100_000_000_000_000_000,
+];
+
+fn push_decimal(out: &mut String, mut value: u64) {
+    let mut digits = [0u8; 20];
+    let mut at = digits.len();
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    out.push_str(std::str::from_utf8(&digits[at..]).expect("ASCII digits"));
+}
+
+fn push_padded_decimal(out: &mut String, mut value: u64, width: usize) {
+    let mut digits = [b'0'; 20];
+    let mut at = width;
+    while at > 0 {
+        at -= 1;
+        digits[at] = b'0' + (value % 10) as u8;
+        value /= 10;
+    }
+    out.push_str(std::str::from_utf8(&digits[..width]).expect("ASCII digits"));
+}
+
+fn write_exact_fixed(out: &mut String, value: f64, precision: usize) -> bool {
+    let Some(&scale) = POWERS.get(precision) else { return false };
     if !value.is_finite() {
-        return None;
+        return false;
     }
     let bits = value.to_bits();
     let biased = ((bits >> 52) & 0x7ff) as i32;
@@ -43,7 +77,7 @@ fn exact_fixed(value: f64, precision: usize) -> Option<String> {
     let product = mantissa as u128 * scale as u128;
     let scaled = match shift {
         0..=9 => product << shift,
-        10..=i32::MAX => return None,
+        10..=i32::MAX => return false,
         _ if mantissa == 0 => 0,
         -126..=-1 => {
             let down = -shift;
@@ -52,19 +86,24 @@ fn exact_fixed(value: f64, precision: usize) -> Option<String> {
             let half = 1u128 << (down - 1);
             if remainder > half || (remainder == half && quotient & 1 == 1) { quotient + 1 } else { quotient }
         }
-        _ => return None,
+        _ => return false,
     };
-    let whole = u64::try_from(scaled / scale as u128).ok()?;
-    let part = (scaled % scale as u128) as u64;
-    let mut text = String::with_capacity(24 + precision);
+    let (whole, part) = match u64::try_from(scaled) {
+        Ok(small) => (small / scale, small % scale),
+        Err(_) => match u64::try_from(scaled / scale as u128) {
+            Ok(whole) => (whole, (scaled % scale as u128) as u64),
+            Err(_) => return false,
+        },
+    };
     if value.is_sign_negative() {
-        text.push('-');
+        out.push('-');
     }
-    let _ = write!(text, "{whole}");
+    push_decimal(out, whole);
     if precision > 0 {
-        let _ = write!(text, ".{part:0precision$}");
+        out.push('.');
+        push_padded_decimal(out, part, precision);
     }
-    Some(text)
+    true
 }
 
 pub fn general(value: f64, precision: usize) -> String {

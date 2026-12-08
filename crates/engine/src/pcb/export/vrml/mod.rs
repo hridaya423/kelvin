@@ -20,12 +20,15 @@ use crate::project::env_vars::Environment;
 use crate::project::Project;
 use crate::project::project_file::ProjectFile;
 
-use super::jobs::{ensure_path_exists, full_output_path, get_board, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
+use super::jobs::{ensure_path_exists, full_output_path, get_board_in, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use super::{ExportError, Reporter, Severity};
 use exporter_vrml::{BoardScene, ExporterPcbVrml, ModelOptions, VrmlOptions};
 
 pub fn loaded_board(board: &Board, project: Option<&ProjectFile>) -> (Board, ConnectivityData) {
-    let mut board = board.clone();
+    loaded_board_owned(board.clone(), project)
+}
+
+pub fn loaded_board_owned(mut board: Board, project: Option<&ProjectFile>) -> (Board, ConnectivityData) {
     board.design.max_error = BoardDesignSettings::load(project, &board).max_error;
     let connectivity = ConnectivityData::build(&mut board);
     (board, connectivity)
@@ -88,7 +91,7 @@ pub fn board_vrml_text(
 }
 
 pub fn job_export_vrml(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
-    let Some((board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some((board, board_file)) = get_board_in(job.base.board_cache.as_ref(), &job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let mut base = job.base.clone();
     if base.output_path.is_empty() {
         base.working_output_path = format!("{}.wrl", board_file.name());

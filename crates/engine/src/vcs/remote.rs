@@ -1,7 +1,7 @@
 // Port of the remote functions of KiCad 10.0.8 common/git/libgit_backend.cpp (`Clone`, `Push`, `PerformFetch`,
 // `PerformPull` with its merge, fast-forward, and rebase paths, `ResetToUpstream`, `RebaseOntoUpstream`,
-// `SetupRemote`), of `KIGIT::IsPrivateKeyEncrypted` of common/git/kicad_git_common.cpp, and of `get_repo_name` of
-// common/dialogs/git/dialog_git_repository.cpp.
+// `SetupRemote`), of `KIGIT::IsPrivateKeyEncrypted` of common/git/kicad_git_common.cpp, and of `get_repo_name` and
+// `updateURLData` of common/dialogs/git/dialog_git_repository.cpp.
 //
 // KiCad runs libgit2 with its own credential callbacks. Here the `git` program runs, and the credential helper of
 // the system answers: an SSH agent, the SSH configuration, or `credential.helper`. A command never prompts.
@@ -101,13 +101,16 @@ impl ConnType {
     }
 }
 
-pub fn conn_type(remote: &str) -> ConnType {
-    if remote.starts_with("https://") || remote.starts_with("http://") {
-        ConnType::Https
-    } else if remote.starts_with("ssh://") || remote.starts_with("git@") || remote.starts_with("git+ssh://") || remote.ends_with(".git") {
-        ConnType::Ssh
-    } else {
-        ConnType::Local
+pub fn address_conn_type(address: &str) -> ConnType {
+    let address = address.trim();
+    let dos_drive_path = matches!(address.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic());
+    let scp_like = !dos_drive_path && address.find(':').is_some_and(|colon| address.find('/').is_none_or(|slash| colon < slash));
+    match address.split_once("://").map(|(scheme, _)| scheme) {
+        Some("https" | "http") => ConnType::Https,
+        Some("ssh" | "git+ssh") => ConnType::Ssh,
+        Some(_) => ConnType::Local,
+        None if address.starts_with("git@") || scp_like => ConnType::Ssh,
+        None => ConnType::Local,
     }
 }
 

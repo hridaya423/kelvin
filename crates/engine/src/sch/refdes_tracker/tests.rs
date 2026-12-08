@@ -38,8 +38,17 @@ fn no_reuse(preloads: &[&str]) -> RefDesTracker {
 }
 
 fn next(tracker: &mut RefDesTracker, target: &Reference, used: &BTreeMap<i32, Vec<Reference>>, units: &[i32], min: i32) -> i32 {
-    let by_number = used.iter().map(|(&number, references)| (number, references.iter().collect())).collect();
-    tracker.next_ref_des_for_units(target, &by_number, units, min)
+    let list: Vec<Reference> = used.values().flatten().cloned().collect();
+    let mut at = 0;
+    let by_number = used
+        .iter()
+        .map(|(&number, references)| {
+            let users = (at..at + references.len()).collect();
+            at += references.len();
+            (number, users)
+        })
+        .collect();
+    tracker.next_ref_des_for_units(target, &by_number, &list, units, min)
 }
 
 fn unused() -> BTreeMap<i32, Vec<Reference>> {

@@ -1,3 +1,5 @@
+#[cfg(feature = "mem-probe")]
+mod kprobe;
 mod autosave;
 mod navlib;
 mod report_dialog;
@@ -56,6 +58,10 @@ use rune::compose::{Compositor, Frame};
 
 use shell::{State, Viewer3dGpu};
 
+#[cfg(feature = "mem-probe")]
+#[global_allocator]
+static ALLOCATOR: kprobe::Counting = kprobe::Counting;
+
 struct ShellCompositor {
     canvas: CanvasCompositor<State>,
     viewer3d: Viewer3dGpu,
@@ -86,16 +92,23 @@ impl Compositor<State> for ShellCompositor {
             self.drawn = true;
             if let Some(started) = shell::STARTED.get() {
                 eprintln!("kelvin: first frame {:.0} ms after start", started.elapsed().as_secs_f64() * 1000.0);
+                kelvin_engine::trace::mark("first frame");
             }
         }
         shell::frame_drawn(&mut f.rt.state);
+        #[cfg(feature = "mem-probe")]
+        kprobe::frame(f.device);
         #[cfg(windows)]
         remote_panel::host::frame(f.rt);
     }
 }
 
 fn main() {
+    #[cfg(feature = "mem-probe")]
+    kprobe::start();
     let _ = shell::STARTED.set(Instant::now());
+    kelvin_engine::cache::hold_writes();
+    kelvin_engine::trace::mark("main");
     #[cfg(windows)]
     if let Some(base) = kelvin_engine::project::pcm::user_cache_base() {
         kelvin_render::keep_compiled_shaders_in(base.join("kelvin").join("10.0").join("shaders"));
@@ -105,6 +118,8 @@ fn main() {
     }
     if std::env::args().any(|argument| argument == "--scene") {
         kelvin_engine::offline::forbid_network();
+    } else if std::env::args().any(|argument| argument == "--snap") {
+        kelvin_engine::cache::turn_off();
     }
     let spec = AppSpec {
         min_size: Some((960.0, 640.0)),

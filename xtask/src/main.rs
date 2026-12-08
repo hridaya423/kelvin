@@ -1,3 +1,8 @@
+#[cfg(feature = "alloc-count")]
+mod alloc_count;
+#[cfg(feature = "alloc-count")]
+#[global_allocator]
+static ALLOCATOR: alloc_count::Counting = alloc_count::Counting;
 mod action_audit;
 mod actions;
 mod barcode;
@@ -90,8 +95,11 @@ mod rule_editor;
 mod vcs;
 mod text_vars;
 mod sync;
+mod kernel_fuzz;
 mod zones;
+mod zones_attack;
 mod api;
+mod cache_compare;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
@@ -130,8 +138,14 @@ fn network_check() -> ExitCode {
 
 fn main() -> ExitCode {
     keep_kicad_cli_out_of_the_user_settings();
+    zones::memo_from_env();
     let code = run();
     eprintln!("{}", oracle_run::child_process_line());
+    kelvin_engine::cache::finish_writes();
+    let (hits, misses, writes) = kelvin_engine::cache::counters();
+    if hits + misses + writes > 0 {
+        eprintln!("cache: {hits} hits, {misses} misses, {writes} writes");
+    }
     for path in PRIVATE_WORK.lock().expect("the work list is not poisoned").drain(..) {
         let _ = fs::remove_dir_all(path);
     }
@@ -210,6 +224,8 @@ fn run() -> ExitCode {
         ["pcbnew-compare", rest @ ..] => pcbnew_compare::gate(rest),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
+        ["cache-compare"] => cache_compare::compare(),
+        ["cache-compare-run", work] => cache_compare::run_boards(work.as_ref()),
         ["drc-proof", rest @ ..] => drc::proof(rest),
         ["drc-rules", rest @ ..] => drc_rules::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
@@ -265,6 +281,10 @@ fn run() -> ExitCode {
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
         ["zones-digest", rest @ ..] if rest.len() <= 1 => zones::digest(rest),
+        ["zones-incremental", rest @ ..] if rest.len() <= 1 => zones::incremental(rest),
+        ["zones-attack", rest @ ..] => zones_attack::run(rest),
+        ["kernel-diff", rest @ ..] if rest.len() <= 1 => zones::kernel_diff(rest),
+        ["kernel-fuzz", rest @ ..] if rest.len() <= 3 => kernel_fuzz::run(rest),
         ["sync-compare", rest @ ..] if rest.len() <= 1 => sync::compare(rest),
         ["sync-edit", rest @ ..] if rest.len() <= 1 => sync::edit_compare(rest),
         ["generators-compare", rest @ ..] if rest.len() <= 1 => generators::compare(rest),

@@ -52,6 +52,7 @@ impl EngineCommand {
 pub(super) enum Returned {
     Call(Vec<Call>, Result<Applied, BatchError>),
     History(bool, Option<Applied>),
+    Scrubbed(Option<Applied>),
     PutBack(Option<Applied>, Vec<Call>, Result<Applied, BatchError>),
     Script(Box<Session>, Progress),
     ScriptEnded(Box<Outcome>, Option<Seen>),
@@ -62,7 +63,7 @@ impl Returned {
     fn refreshed(&self) -> Option<&Diff> {
         match self {
             Returned::Call(_, Ok(applied)) if !applied.diff.is_empty() => Some(&applied.diff),
-            Returned::History(_, Some(applied)) => Some(&applied.diff),
+            Returned::History(_, Some(applied)) | Returned::Scrubbed(Some(applied)) => Some(&applied.diff),
             Returned::Settled(settled) => settled.diff().filter(|diff| !diff.is_empty()),
             _ => None,
         }
@@ -419,6 +420,7 @@ impl State {
                 let applied = self.engine_applied(&calls, applied);
                 self.toast_applied(&calls.iter().map(|call| call.command.as_str()).collect::<Vec<_>>(), applied);
             }
+            Returned::Scrubbed(applied) => drop(self.history_applied(applied)),
             Returned::History(redo, applied) => {
                 let applied = self.history_applied(applied);
                 self.history_toast(redo, applied);

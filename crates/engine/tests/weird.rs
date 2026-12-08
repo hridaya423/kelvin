@@ -173,3 +173,10 @@ fn an_erc_exclusion_in_the_old_form_is_migrated() {
     assert_eq!(settings.exclusions.iter().next().map(String::as_str), Some(first));
     assert_eq!(settings.exclusions.len(), 2);
 }
+
+#[test]
+fn a_stored_glyph_cache_outlives_the_load_only_on_a_board_text_box() {
+    let board = parse_board(include_str!("data/weird/stored_glyphs.kicad_pcb")).unwrap();
+    let model = format!("{board:?}");
+    assert_eq!(model.matches("RenderCache {").count(), 1);
+}

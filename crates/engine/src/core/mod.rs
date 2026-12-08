@@ -678,17 +678,21 @@ pub struct Early<'a> {
 
 impl Engine {
     pub fn aside(&self) -> Engine {
-        Engine { design: self.design.snapshot(), project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::empty() }
+        Engine { project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::around(self.design.snapshot()) }
     }
 
     pub fn board_aside(&self) -> Engine {
-        Engine { design: self.design.board_only(), project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::empty() }
+        Engine { project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::around(self.design.board_only()) }
     }
 
     pub fn empty() -> Engine {
+        Engine::around(Design::new(PathBuf::new(), None, None, no_libraries()))
+    }
+
+    fn around(design: Design) -> Engine {
         Engine {
             identity: Arc::default(),
-            design: Design::new(PathBuf::new(), None, None, no_libraries()),
+            design,
             project: None,
             route: route_steps::RouteSession::default(),
             undo: Vec::new(),

@@ -264,11 +264,16 @@ fn frames_of(rt: &mut rune::Runtime<State>, case: &Case, directory: &Path, edit_
     let press = Instant::now();
     rt.update(|s: &mut State, _| form::apply(s));
     let pressed = ms(press);
+    let mut late: Vec<(usize, f64)> = Vec::new();
     let (mut worst, mut frames, mut edit) = (0.0_f64, 0usize, None);
     loop {
         let frame = Instant::now();
         rt.frame(1.0 / 60.0);
-        worst = worst.max(ms(frame));
+        let took = ms(frame);
+        worst = worst.max(took);
+        if took >= FRAME_MS {
+            late.push((frames, took));
+        }
         frames += 1;
         if rt.state.palette.exports.is_empty() {
             break;
@@ -282,6 +287,7 @@ fn frames_of(rt: &mut rune::Runtime<State>, case: &Case, directory: &Path, edit_
         std::thread::sleep(Duration::from_millis(8));
     }
     let total = started.elapsed().as_secs_f64();
+    eprintln!("FRAME-BLOCK {}: {} of {frames} frames over {FRAME_MS} ms: {:?}", case.name, late.len(), late.iter().take(12).map(|(at, ms)| (*at, ms.round())).collect::<Vec<_>>());
     eprintln!("FRAME-BLOCK {}: press {pressed:.2} ms, {frames} frames, worst {worst:.2} ms, done after {total:.2} s: {}", case.name, outcome(&rt.state));
     if let Some(edit) = edit {
         eprintln!("FRAME-BLOCK {}: an edit of the board and the schematic while it runs: {edit:.2} ms", case.name);

@@ -176,12 +176,13 @@ Also fixed on the way (not in the design): `BoardScene::caught_up` left the scen
 The engine rebuilt both from nothing after every edit (`kelvin-board-lookups` thread), and the first pointer move of a tool waited for them. `core/lookup_carry.rs` now carries them:
 
 - `touch_of` is the one place that reads an edit's `Diff`: a changed board or project setting, an added or removed board item, or an id that is no uuid means a rebuild; otherwise the modified ids.
-- `Lineage` holds that answer for each revision step (the last 64). A revision that no step leads to (a rewound draft) means a rebuild.
+- `Lineage` holds that answer for each revision step: at most 64 steps and 16,384 ids (256 KB of ids). A step with more ids is a rebuild, and the oldest steps are dropped to stay under both limits. A revision that no step leads to (a rewound draft, a dropped step) means a rebuild.
 - `BoardItems::still_holds` keeps the item table only when the board has the same ids in the same places: all board-level lists, and the children of each touched footprint.
-- `SnapIndex::patch` rewrites the boxes of the touched items, and of every item whose box reads the board (a text that names another item, a dimension, a table, a text box, a barcode, a group), then the tree above them. A changed key means a rebuild.
+- The snap index is carried only over the item table that it was built over: it holds a `Weak` of that table, and a rebuilt table means a rebuilt index.
+- `SnapIndex::patch` (`core/pcb_snap/index.rs`) rewrites the boxes of the touched items, and of every item whose box reads the board (a text that names another item, a dimension, a table, a text box, a barcode, a group), then the tree above them. A changed key means a rebuild.
 - In a test or debug build each carried value is compared with a fresh one, and a difference panics.
 
-Memory: the carried state is the same two values that were held before. On jetson: item table 376,771 entries, 12.1 MB; snap index 19.2 MB (6.2 MB of tree boxes, 13.0 MB the rest). New: a list of the boxes that read the board (41 numbers on jetson) and at most 64 revision steps. While a patch runs on an index that another reader still holds, its tree boxes are copied.
+Memory: the carried state is the same two values that were held before. On jetson: item table 376,771 entries, 12.1 MB; snap index 19.2 MB (6.2 MB of tree boxes, 13.0 MB the rest). New: a list of the boxes that read the board (41 numbers on jetson) and the revision steps (above). While a patch runs on an index that another reader still holds, its tree boxes are copied.
 
 Each rule has a test in `core/lookup_carry_tests.rs` that was seen to fail with the rule switched off (debug test build): added, removed, board settings, project settings, unreadable id, untracked revision, table shape, snap keys, footprint boxes that read the board, group boxes. With the added, removed, untracked, footprint or group rule off, the cross-check itself panics (`the carried snap index differs from a fresh one`). For the settings reasons the shape check or the always-recomputed set still gives a right answer, so only the test of the reason fails.
 
@@ -191,6 +192,26 @@ Each rule has a test in `core/lookup_carry_tests.rs` that was seen to fail with 
 | carried against fresh after every edit on seven demo boards, jetson among them | equal on all. 46 of 48 edits carried. On `complex_hierarchy` the diff of the footprint move and rotate lists added items, so both rebuild. `interf_u` refuses the rotate (duplicate uuid), which the test skips |
 | engine `core::` and `ax::` (head before the last two merges of `v02`) | 987 passed, 1 failed: the writer census on `save.rs`, fixed on `v02` by `c76038495`; it passes in the run of the first row |
 | app tests matching `snap`, `move`, `undo` (same head) | 220 passed |
+| `cargo xtask comments` | 0 forbidden |
+
+## Critic `c-edit3` on `6f2bdb09c` (`~/kelvin-build/critic/pf-edit-3.md`): merge after fixes
+
+| Finding | What changed |
+| --- | --- |
+| B1, B2: `Lineage::snap` checked the old index against the table of the current revision, which might just have been rebuilt, so a diff that says "modified" while uuids or places change (delete and add in one batch, `item.replace`, Change Footprints, `board.repair_board`) panicked or left a stale index | confirmed. The critic's fix is applied: the index is carried only over the item table it was built over. With that line switched off five tests fail (out of bounds in `Key::view`, and the cross-check), with it they pass |
+| M1: a variant's field value that names another item was not seen | fixed (the critic's change) |
+| M2: `pcb_snap.rs` over 1,000 lines | the index is `core/pcb_snap/index.rs` (410 lines); `pcb_snap.rs` is 734 |
+| M3: no size bound on the kept steps | 16,384 ids, tested by `the_kept_steps_hold_a_bounded_number_of_ids` |
+| M4: no test changed a uuid or a place under a "modified" diff | `a_modified_diff_that_moves_an_item_in_its_list_keeps_neither`, and the critic's tests in `core/lookup_carry_attack_tests.rs` |
+
+The critic's probes that call `patch` as the old code did (`release_build_behaviour_*`, `brute_*`) are not kept: they measure the old call, not the fixed path. No timing was repeated in this round; the carried-edit count on the seven boards is in the gate below.
+
+| Gate (PC, perf profile, `5d93829b6`: the fixes on `v02` `3eb1c1534`) | Result |
+| --- | --- |
+| `core::lookup_carry` (with the attack tests), `core::pcb_snap`, `core::board_items`, `core::effects`, ignored ones included | 33 passed |
+| carried against fresh on the seven demo boards | equal; 46 of 48 edits carried, as before the fix |
+| engine `core::` and `ax::` | 1000 passed, 0 failed, 15 ignored |
+| `kelvin-app` test build | compiles |
 | `cargo xtask comments` | 0 forbidden |
 
 ## What remains

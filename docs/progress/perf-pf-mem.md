@@ -26,7 +26,9 @@ Heap on jetson (PC, `perf` profile with `mem-probe`, `tools/mem/open_check.py`: 
 | before (`2f49f76dd`) | 210.0 | 482.0 | 403.4 | 668.3 |
 | after (`ccbf0dfb2`) | 222.0 | 408.3 | 329.8 | 562.0 |
 
-Time on the same PC, best of 5 alternating runs, `perf` profile, before to after: `open` and first scoped check 1.06 to 1.01 s, whole-board check 1.03 to 0.98 s, `kelvin pcb drc` 1345 to 1310 ms. The two `pcb drc` reports (2,131 lines) are equal but for the creation line. The +12 MB after `open` comes from one run of each and has no explanation yet.
+Time on the same PC, best of 5 alternating runs, `perf` profile, before to after: `open` and first scoped check 1.06 to 1.01 s, whole-board check 1.03 to 0.98 s, `kelvin pcb drc` 1345 to 1310 ms. The two `pcb drc` reports (2,131 lines) are equal but for the creation line.
+
+The +12 MB right after `open` is not real. That snapshot lands while the background build still allocates. Three runs each: right after `open` before 218.2, 230.4, 210.9 and after 215.1, 211.8, 211.8; 15 s after `open` with no other call, before 481.9 three times and after 408.3 three times (minus 73.6 MB, the after-check figure). Compare cuts on settled rows only.
 
 ## For the investigator (2026-12-07, the lane is paused)
 

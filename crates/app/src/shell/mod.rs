@@ -1574,7 +1574,11 @@ impl State {
         hierarchy::reveal_current(self);
         self.arrive_at_sheet();
         self.doc.selection = None;
-        let ids = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.selected));
+        let mut ids = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.selected));
+        if self.ui.view == View::Schematic && let Some(sheets) = &self.sheets {
+            let parts = sheets.sub_selected(&ids);
+            ids.retain(|id| parts.contains(id) || sheets.items.iter().any(|item| item.uuid == *id));
+        }
         self.set_selection(ids);
     }
 

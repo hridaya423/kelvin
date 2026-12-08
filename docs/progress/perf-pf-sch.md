@@ -229,6 +229,12 @@ Review: `~/kelvin-build/critic/pf-sch.md`. Each fix has a test in `sheets/visite
 
 Snapshot, operating points on pic_programmer root, before above and after below: `~/kelvin-build/tmp-pf-sch/snaps/pair-op-lod.png`.
 
+## Rows for other work
+
+| Row | Owner | State |
+| --- | --- | --- |
+| `appearance.zoom_correction_factor` is read and shown in Preferences but no canvas applies it (KiCad multiplies the world scale by it; the default 1.0 gives KiCad's output). Seen at the operating-point level of detail | settings work | not code now (orchestrator, 2026-12-08); no deviation entry |
+
 ## Where the time is now, and what remains
 
 `sch erc` on vme-wren, Mac, quiet: about 340 ms against 351 to 440 ms for the start commit on the same machine; on the PC the stage sum fell from 1,321 to 811 ms (head3). Stages: parse about 47 ms (all files in parallel), load fix-ups 20, graph about 112, ERC checks about 110, report.

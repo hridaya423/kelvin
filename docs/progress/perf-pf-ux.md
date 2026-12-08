@@ -243,6 +243,12 @@ Edits outside the lane in this round: `render/src/scene.rs`, `render/src/pcb/mod
 
 The layer section rows ship option D (the owner's pick, relayed by the orchestrator): count in its own column, full muted colour, its right edge on the right edge of the opacity column and the chevron under the eyes. The row is shared with the net list, the 3D and the Gerber panels, which get the same. In the checks panel, which pads the row itself, the chevron sits 6 pt further in.
 
+## For the orchestrator
+
+2026-12-08 01:21: PC drive C had 19.5 GB free, under the floor of 20 GB, so the build guard refused the click rerun. My build folder there, `C:/kelvin-build/target-v02-pf-ux`, holds 6.1 GB (perf profile); my old `D:/kelvin/build/target-v02-pf-ux` is still there too and no call uses it since the move to C. Nothing deleted.
+
+The click reading of 0.861 ms is therefore not re-measured. In the same run, rows that the select-all change does not touch slowed as much: the check input 0.065 to 0.127 ms, the Run DRC key 0.117 to 0.170 ms.
+
 ## For the owner
 
 First minute with a project (audit item, nothing built): the audit measured 34 to 52 s of steps against 5 to 8 s that the machine needs. Proposal: open on the board with the checks collapsed, no dialog before the first view, and the one next step (for example "Update board from schematic") named where the work is, not in a menu. This is a product call; it adds or moves always-visible surface.

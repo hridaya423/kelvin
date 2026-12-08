@@ -91,10 +91,10 @@ fn scanlines(rows: &[Vec<u8>], bytes_per_pixel: usize, adaptive: bool) -> Vec<u8
     raw
 }
 
-fn deflate(raw: &[u8], window_bits: c_int, strategy: c_int) -> Vec<u8> {
+pub fn deflate(raw: &[u8], level: c_int, window_bits: c_int, strategy: c_int) -> Vec<u8> {
     let mut slot = std::mem::MaybeUninit::<z::z_stream>::zeroed();
     unsafe {
-        let started = z::deflateInit2_(slot.as_mut_ptr(), 6, z::Z_DEFLATED, window_bits, 8, strategy, z::zlibVersion(), std::mem::size_of::<z::z_stream>() as c_int);
+        let started = z::deflateInit2_(slot.as_mut_ptr(), level, z::Z_DEFLATED, window_bits, 8, strategy, z::zlibVersion(), std::mem::size_of::<z::z_stream>() as c_int);
         assert_eq!(started, z::Z_OK, "zlib starts");
         let stream = &mut *slot.as_mut_ptr();
         let mut out = vec![0u8; raw.len() + raw.len() / 100 + 1024];
@@ -243,7 +243,7 @@ pub fn encode(image: &WxImage) -> Vec<u8> {
     }
     let adaptive = palette.is_none();
     let raw = scanlines(&rows, bytes_per_pixel, adaptive);
-    let mut stream = deflate(&raw, libpng_window_bits(raw.len()), if adaptive { z::Z_FILTERED } else { z::Z_DEFAULT_STRATEGY });
+    let mut stream = deflate(&raw, 6, libpng_window_bits(raw.len()), if adaptive { z::Z_FILTERED } else { z::Z_DEFAULT_STRATEGY });
     tuned_header(&mut stream, width, height, bytes_per_pixel * 8);
     for part in stream.chunks(IDAT_SIZE) {
         chunk(&mut out, b"IDAT", part);

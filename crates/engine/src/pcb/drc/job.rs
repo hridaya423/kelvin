@@ -280,8 +280,12 @@ impl DrcBoard {
     }
 
     pub fn expr_board(&self) -> ExprBoard<'_> {
+        self.expr_board_carrying(&[])
+    }
+
+    pub fn expr_board_carrying(&self, carried: &[Option<std::sync::Arc<super::geometry::Courtyard>>]) -> ExprBoard<'_> {
         let building = phase("expr: board");
-        let mut board = ExprBoard::new(&self.board, &self.design, &self.net_settings, &self.connectivity);
+        let mut board = ExprBoard::carrying_courtyards(&self.board, &self.design, &self.net_settings, &self.connectivity, carried);
         drop(building);
         let _classes = phase("expr: component classes");
         let classes = combined_component_classes(&board, &ComponentClassSettings::load(self.project.as_ref()));

@@ -13,6 +13,7 @@ use crate::libeval::drc_rule::is_component_class_selector;
 use crate::libeval::drc_rules_parser::DrcRulesParser;
 use crate::libeval::dsn::DsnParseError;
 use crate::kiid::Kiid;
+use crate::geom::box2::Box2I;
 use crate::libeval::layers::LayerSet;
 
 use crate::pcb::text_cross_refs::convert_cross_references_to_kiids;
@@ -117,6 +118,7 @@ pub struct DrcEngine {
     examined_tracks: Option<Arc<HashSet<Kiid>>>,
     examined_nets: Option<Arc<HashSet<i32>>>,
     examined_items: Option<Arc<HashSet<Kiid>>>,
+    examined_near: Option<Arc<Vec<Box2I>>>,
 }
 
 impl DrcEngine {
@@ -154,6 +156,7 @@ impl DrcEngine {
             examined_tracks: None,
             examined_nets: None,
             examined_items: None,
+            examined_near: None,
         };
         engine.load_implicit_rules(board);
         let loaded = rules.map_or(Ok(()), |text| engine.load_rules(text, source)).and_then(|()| engine.compile_rules());
@@ -466,6 +469,21 @@ impl DrcEngine {
 
     pub fn examine_items(&mut self, items: Arc<HashSet<Kiid>>) {
         self.examined_items = Some(items);
+    }
+
+    pub fn examine_near(&mut self, boxes: Arc<Vec<Box2I>>) {
+        self.examined_near = Some(boxes);
+    }
+
+    pub(crate) fn examines_all_places(&self) -> bool {
+        self.examined_near.is_none()
+    }
+
+    pub(crate) fn examines_near(&self, bbox: impl FnOnce() -> Box2I) -> bool {
+        self.examined_near.as_ref().is_none_or(|boxes| {
+            let bbox = bbox();
+            boxes.iter().any(|dirty| dirty.intersects(&bbox))
+        })
     }
 
     pub(crate) fn examines_item(&self, uuid: Kiid) -> bool {

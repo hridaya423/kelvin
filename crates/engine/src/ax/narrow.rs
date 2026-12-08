@@ -74,7 +74,7 @@ pub(super) struct Narrowed {
 
 impl Narrowed {
     pub(super) fn narrowing(&self) -> Narrowing {
-        Narrowing { ignored: self.skipped.clone(), tracks: self.tracks.clone(), nets: self.nets.clone(), items: None, hidden_zones: Vec::new() }
+        Narrowing { ignored: self.skipped.clone(), tracks: self.tracks.clone(), nets: self.nets.clone(), items: None, courtyards: Vec::new(), layers: None, near: None, hidden_zones: Vec::new() }
     }
 
     pub(super) fn skips(&self, code: DrcCode) -> bool {

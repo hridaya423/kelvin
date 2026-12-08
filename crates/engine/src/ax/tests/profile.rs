@@ -36,15 +36,24 @@ fn a_profile_of_one_edit() {
     let mut base = Scene::of(input, None);
     eprintln!("== full scene: {:.1} ms, {} markers", ms(started), base.global.len() + base.local.len());
     let steps = std::env::var("KELVIN_PROFILE_STEPS").ok().and_then(|steps| steps.parse().ok()).unwrap_or(4usize);
+    let mut times = Vec::new();
     for step in 0..steps {
         let track = middle_track(&engine, step * 7);
         apply(&mut engine, json!({ "command": "item.move", "args": { "ids": [format!("id:{track}")], "dx": "0.1mm", "dy": "0.05mm" } }));
         let started = Instant::now();
-        let input = engine.ax().scene_input().unwrap();
+        let mut input = engine.ax().scene_input().unwrap();
         let input_ms = ms(started);
+        input.unchecked_walks = true;
         let started = Instant::now();
         let scene = Scene::of(input, Some(&base));
-        eprintln!("== step {step}: input {input_ms:.1} ms, scene {:.1} ms, dirty {:?}", ms(started), scene.dirty());
+        let scene_ms = ms(started);
+        times.push(input_ms + scene_ms);
+        eprintln!("== step {step}: input {input_ms:.1} ms, scene {scene_ms:.1} ms, dirty {:?}, {} markers", scene.dirty(), scene.global.len() + scene.local.len());
         base = scene;
+    }
+    times.sort_by(f64::total_cmp);
+    if let Some(&last) = times.last() {
+        let at = |percent: usize| times.get((times.len() * percent).div_ceil(100).saturating_sub(1)).copied().unwrap_or(last);
+        eprintln!("== {steps} steps: input and scene p50 {:.1} ms, p95 {:.1} ms, max {last:.1} ms", at(50), at(95));
     }
 }

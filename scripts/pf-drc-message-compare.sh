@@ -1,9 +1,9 @@
 #!/bin/bash
 # Usage: pf-drc-message-compare.sh <reference kelvin> <candidate kelvin> <scratch> <boards dir> <board>...
-# Runs `kelvin pcb drc` (json and report, with and without --all-track-errors) and `kelvin ax check --json`
-# of both programs on a copy of each board under every rule set below and compares the bytes. The normaliser
-# removes dates and run times, masks uuids that the board file does not hold (the outline marker draws one),
-# and drops the `ids` field that `ax check` rows carry since commit 20e7eed7a.
+# Runs `kelvin pcb drc` (json and report, with and without --all-track-errors; with --schematic-parity too
+# where a schematic stands beside the board) and `kelvin ax check --json` of both programs on a copy of each
+# board under every rule set below and compares the bytes. The normaliser removes dates and run times and
+# masks uuids that the board file does not hold (the outline marker draws one).
 # Run one instance per scratch folder.
 set -u
 ref=$1; cand=$2; scratch=$3; boards=$4; shift 4
@@ -36,7 +36,9 @@ run_one() {
     local d=$scratch/work; rm -rf "$d"; mkdir -p "$d"; cp -r "$dir"/. "$d"/
     [ -n "${RULESET:-}" ] && [ "${RULESET}" != existing ] && { if [ "${RULES[$RULESET]}" = "" ]; then rm -f "$d/$stem.kicad_dru"; else printf '%s\n' "${RULES[$RULESET]}" > "$d/$stem.kicad_dru"; fi; }
     local pcb=$d/$stem.kicad_pcb
-    for variant in "report:" "report:--all-track-errors" "json:" "json:--all-track-errors --severity-all"; do
+    local variants=("report:" "report:--all-track-errors" "json:" "json:--all-track-errors --severity-all")
+    [ -f "$d/$stem.kicad_sch" ] && variants+=("report:--schematic-parity" "json:--schematic-parity --all-track-errors --severity-all")
+    for variant in "${variants[@]}"; do
       local format=${variant%%:*} flags=${variant#*:}
       local name=$format$(echo "$flags" | tr -d ' -')
       timeout 900 "$bin" pcb drc --format "$format" $flags --output "$out/$which-$name.txt" "$pcb" > "$out/$which-$name.log" 2>&1

@@ -244,11 +244,11 @@ fn backups_are_written_once_per_change() {
     let _ = std::fs::remove_dir_all(&backups);
     let at = |second| LocalTime { year: 2026, month: 11, day: 17, hour: 12, minute: 0, second };
     let first = trigger_backup_if_needed(&project, &settings, at(1)).unwrap();
-    assert_eq!(first, BackupOutcome::Written { file: backups.join("demo-2026-11-17_120001.zip"), removed: vec![] });
+    assert_eq!(first, BackupOutcome::Written { file: backups.join("demo-2026-11-17_120001.zip"), removed: vec![], unread: vec![] });
     assert_eq!(trigger_backup_if_needed(&project, &settings, at(2)).unwrap(), BackupOutcome::Unchanged);
     std::fs::write(root.join("demo/demo.kicad_sch"), "(kicad_sch (version 2))").unwrap();
     let third = trigger_backup_if_needed(&project, &settings, at(3)).unwrap();
-    assert_eq!(third, BackupOutcome::Written { file: backups.join("demo-2026-11-17_120003.zip"), removed: vec![] });
+    assert_eq!(third, BackupOutcome::Written { file: backups.join("demo-2026-11-17_120003.zip"), removed: vec![], unread: vec![] });
     let small = AutoBackup { limit_total_size: 1, ..settings.clone() };
     std::fs::write(root.join("demo/demo.kicad_sch"), "(kicad_sch (version 3))").unwrap();
     let BackupOutcome::Written { removed, .. } = trigger_backup_if_needed(&project, &small, at(4)).unwrap() else { panic!("a backup") };
@@ -398,3 +398,32 @@ fn archiving_keeps_the_partial_archive_when_a_file_is_unreadable() {
     let names: BTreeSet<String> = zip::entries(&std::fs::read(&zip_path).unwrap()).unwrap().into_iter().map(|entry| entry.name).collect();
     assert_eq!(names, set(&["board.kicad_pcb"]));
 }
+
+#[test]
+fn a_backup_that_leaves_a_file_out_names_it() {
+    let dir = std::env::temp_dir().join(format!("kelvin-backup-unread-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = dir.join("demo.kicad_pro");
+    std::fs::write(&project, "{}").unwrap();
+    let board = dir.join("demo.kicad_pcb");
+    std::fs::write(&board, "(kicad_pcb)").unwrap();
+    #[cfg(windows)]
+    let held = {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().read(true).share_mode(0).open(&board).unwrap()
+    };
+    #[cfg(unix)]
+    let held = {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&board, std::fs::Permissions::from_mode(0)).unwrap();
+    };
+    let settings = AutoBackup { enabled: true, format: BackupFormat::Zip, location: BackupLocation::ProjectDir, limit_total_files: 0, limit_daily_files: 0, min_interval: 0, limit_total_size: 0 };
+    let at = LocalTime { year: 2026, month: 12, day: 8, hour: 1, minute: 2, second: 3 };
+    let outcome = trigger_backup_if_needed(&project, &settings, at).unwrap();
+    drop(held);
+    let BackupOutcome::Written { unread, .. } = outcome else { panic!("{outcome:?}") };
+    assert!(unread.len() == 1 && unread[0].contains("demo.kicad_pcb"), "{unread:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+

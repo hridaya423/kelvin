@@ -451,3 +451,74 @@ fn copies_of_a_dead_process_are_swept_at_open_and_a_fresh_one_stays() {
     assert!(!stale.exists());
     assert!(fresh.exists());
 }
+
+fn set_read_only(path: &Path, read_only: bool) {
+    let mut permissions = std::fs::metadata(path).unwrap().permissions();
+    permissions.set_readonly(read_only);
+    std::fs::set_permissions(path, permissions).unwrap();
+}
+
+#[test]
+fn a_history_write_or_add_that_fails_makes_no_commit_no_save_mark_and_says_so() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    let (first, second) = (Arc::new(Mutex::new("a1".to_string())), Arc::new(Mutex::new("b1".to_string())));
+    let mut manager = manager(&dir, HistoryConfig::default());
+    manager.register_saver(1, text_saver("a.kicad_sch", &first), Default::default());
+    manager.register_saver(2, text_saver("b.kicad_pcb", &second), Default::default());
+    assert!(manager.run_registered_savers_and_commit("Autosave", ""));
+    assert!(manager.wait_for_pending_save());
+    let head = history_git(&dir, &["rev-parse", "HEAD"]);
+    *first.lock().unwrap() = "a2".to_string();
+    *second.lock().unwrap() = "b2".to_string();
+    let unchanged = |what: &str| {
+        assert_eq!(history_git(&dir, &["log", "-1", "--format=%H %s"]).trim(), format!("{} Autosave", head.trim()), "{what}");
+        assert_eq!(history_git(&dir, &["tag", "--list"]), "", "{what}");
+    };
+
+    let copy = dir.join(".history").join("a.kicad_sch");
+    set_read_only(&copy, true);
+    assert!(!manager.run_registered_savers_and_commit("PCB Save", "pcb"));
+    unchanged("a copy that cannot be written");
+    assert!(manager.run_registered_savers_and_commit("Autosave", ""));
+    assert!(!manager.wait_for_pending_save());
+    set_read_only(&copy, false);
+
+    let attributes = dir.join(".history").join(".git").join("info").join("attributes");
+    history_git(&dir, &["config", "filter.refuse.clean", "false"]);
+    history_git(&dir, &["config", "filter.refuse.required", "true"]);
+    std::fs::create_dir_all(attributes.parent().unwrap()).unwrap();
+    std::fs::write(&attributes, "a.kicad_sch filter=refuse\n").unwrap();
+    assert!(!manager.run_registered_savers_and_commit("PCB Save", "pcb"));
+    unchanged("a git add that fails");
+    std::fs::remove_file(&attributes).unwrap();
+    assert!(manager.run_registered_savers_and_commit("PCB Save", "pcb"));
+    assert_eq!(history_git(&dir, &["show", "Last_Save_pcb:a.kicad_sch"]), "a2");
+}
+
+#[test]
+fn a_recovery_record_that_cannot_be_written_says_so_and_does_not_hide_the_offer() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    write(&dir, "board.kicad_pcb", "v1");
+    let history = LocalHistory::new(&dir);
+    assert!(history.mark_the_files_on_disk_as_saved("Saved"));
+    let unsaved = Arc::new(Mutex::new("v2".to_string()));
+    let mut manager = manager(&dir, HistoryConfig::default());
+    manager.register_saver(1, text_saver("board.kicad_pcb", &unsaved), Default::default());
+    assert!(manager.run_registered_savers_and_commit("Autosave", ""));
+    assert!(manager.wait_for_pending_save());
+    let opened = ["board.kicad_pcb".to_string()];
+    assert!(history.note_the_files_under_the_autosave(&opened));
+    write(&dir, "board.kicad_pcb", "v3");
+    let record = dir.join(".history").join("kelvin-disk-under-autosave");
+    set_read_only(&record, true);
+    assert!(!history.note_the_files_under_the_autosave(&opened));
+    assert!(history.recovery_offer().is_some(), "the record of the older tick would say that v3 was written over the auto-save");
+
+    assert_eq!(history.start_save_journal(&[]).unwrap().failure(), None);
+    history.drop_save_journal();
+    std::fs::create_dir(dir.join(".history").join("kelvin-save-journal")).unwrap();
+    let journal = history.start_save_journal(&[]).unwrap();
+    assert!(journal.failure().is_some_and(|failure| failure.contains("kelvin-save-journal")), "{:?}", journal.failure());
+}

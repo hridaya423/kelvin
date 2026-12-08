@@ -12,6 +12,7 @@ pub(super) type Deferred = Box<dyn FnOnce(&mut State)>;
 pub(super) struct Written {
     files: Vec<PathBuf>,
     failure: Option<String>,
+    unrecorded: Option<String>,
 }
 
 pub(super) struct Saving {
@@ -165,7 +166,8 @@ impl State {
                     if let Some(waker) = waker {
                         waker();
                     }
-                    Written { files: noted, failure }
+                    let unrecorded = journal.as_ref().and_then(|journal| journal.failure().map(str::to_owned));
+                    Written { files: noted, failure, unrecorded }
                 });
                 self.saving = Some(Saving { files, later, documents, texts, writing: Some(writing), again: None });
                 if self.waker.is_some() && self.first_frame {
@@ -267,13 +269,16 @@ impl State {
         if !writing.is_finished() {
             kelvin_engine::frame_guard::touch("wait for a thread", || "the save".into());
         }
-        let written = writing.join().unwrap_or_else(|_| Written { files: Vec::new(), failure: Some("The save stopped before it finished.".into()) });
+        let written = writing.join().unwrap_or_else(|_| Written { files: Vec::new(), failure: Some("The save stopped before it finished.".into()), unrecorded: None });
         if rune::is_headless() {
             eprintln!("kelvin: headless save wait {:.3} ms at {:.3} ms", started.elapsed().as_secs_f64() * 1000.0, self.ui.now * 1000.0);
         }
         match written.failure {
             None => {
                 self.saved(&saving.files);
+                if let Some(error) = written.unrecorded {
+                    self.toast("Recovery record not written", format!("Your files are saved. Kelvin could not write the record it uses to recover an interrupted save.\n{error}"), false);
+                }
                 saving.again
             }
             Some(error) => {

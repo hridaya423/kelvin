@@ -323,17 +323,37 @@ impl<T: Params + Default> JsonSettings<T> {
         }
 
         let payload = self.format_file_contents();
-        if !force {
-            if let Ok(current) = fs::read(&path) {
-                if current == payload.as_bytes() {
-                    self.doc.modified = false;
-                    return Ok(false);
-                }
+        if let Ok(current) = fs::read(&path) {
+            if !force && current == payload.as_bytes() {
+                self.doc.modified = false;
+                return Ok(false);
+            }
+            if unreadable(&current) {
+                keep_aside(&path, &current).map_err(|error| SettingsError::Io(path.clone(), error))?;
             }
         }
         crate::atomic_file::write(&path, payload.as_bytes()).map_err(|error| SettingsError::Io(path.clone(), error))?;
         self.doc.modified = false;
         Ok(true)
+    }
+}
+
+pub(super) fn unreadable(contents: &[u8]) -> bool {
+    !contents.trim_ascii().is_empty() && std::str::from_utf8(contents).ok().is_none_or(|text| json::parse(text).is_err())
+}
+
+fn keep_aside(path: &Path, contents: &[u8]) -> io::Result<()> {
+    let mut number = 0;
+    loop {
+        let mut name = path.as_os_str().to_os_string();
+        name.push(if number == 0 { ".unreadable".to_owned() } else { format!(".unreadable-{number}") });
+        let copy = PathBuf::from(name);
+        match fs::read(&copy) {
+            Ok(kept) if kept == contents => return Ok(()),
+            Ok(_) => number += 1,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return crate::atomic_file::write(&copy, contents),
+            Err(error) => return Err(error),
+        }
     }
 }
 

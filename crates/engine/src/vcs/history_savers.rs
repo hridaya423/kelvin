@@ -36,7 +36,7 @@ pub struct HistoryManager {
     history: LocalHistory,
     pending_files: BTreeSet<PathBuf>,
     savers: BTreeMap<u64, SaverEntry>,
-    pending: Option<JoinHandle<bool>>,
+    pending: Option<JoinHandle<Result<bool, String>>>,
     in_progress: Arc<AtomicBool>,
 }
 
@@ -136,29 +136,30 @@ pub fn collect_autosave_file_pairs(root: &Path, project: &Path, location: Backup
 }
 
 impl LocalHistory {
-    pub(super) fn commit_in_background(&self, title: &str, data: &[HistoryFileData], manual: bool) -> bool {
+    pub(super) fn commit_in_background(&self, title: &str, data: &[HistoryFileData], manual: bool) -> Result<bool, String> {
         let history = &self.history;
-        if std::fs::create_dir_all(history).is_err() {
-            return false;
-        }
+        let failed = |path: &Path, error: std::io::Error| format!("{}: {error}", path.display());
+        std::fs::create_dir_all(history).map_err(|error| failed(history, error))?;
         for entry in data {
             let destination = join_destination(history, &entry.relative_path);
-            if destination.parent().is_some_and(|parent| std::fs::create_dir_all(parent).is_err()) {
-                continue;
+            if let Some(parent) = destination.parent() {
+                std::fs::create_dir_all(parent).map_err(|error| failed(parent, error))?;
             }
-            if let Some(bytes) = payload(entry) {
-                let _ = std::fs::write(&destination, bytes);
+            match payload(entry) {
+                Some(bytes) => std::fs::write(&destination, bytes).map_err(|error| failed(&destination, error))?,
+                None if entry.source_path.is_some() => return Err(format!("{}: the file could not be read", entry.relative_path)),
+                None => {}
             }
         }
-        let Ok(_lock) = HistoryLock::acquire(history) else { return false };
+        let _lock = HistoryLock::acquire(history)?;
         let git = Git::with_git_dir(&history.join(".git"), history);
         for entry in data {
             let relative = entry.relative_path.replace('\\', "/");
             if join_destination(history, &entry.relative_path).is_file() {
-                let _ = git.run(&["add", "--force", "--", &relative]);
+                git.run(&["add", "--force", "--", &relative]).map_err(|error| error.to_string())?;
             }
         }
-        let Ok(index_tree) = git.run(&["write-tree"]) else { return false };
+        let index_tree = git.run(&["write-tree"]).map_err(|error| error.to_string())?;
         let index_tree = index_tree.trim();
         let head = git.try_run(&["rev-parse", "--verify", "-q", "HEAD"]).map(|oid| oid.trim().to_string());
         let has_changes = match &head {
@@ -173,10 +174,11 @@ impl LocalHistory {
             {
                 let _ = git.run(&["update-ref", "HEAD", &amended, head]);
             }
-            return false;
+            return Ok(false);
         }
         let message = if title.is_empty() { "Autosave" } else { title };
-        Repo::commit_index(&git, message, AUTHOR_NAME, AUTHOR_EMAIL, false).is_ok()
+        Repo::commit_index(&git, message, AUTHOR_NAME, AUTHOR_EMAIL, false).map_err(|error| error.to_string())?;
+        Ok(true)
     }
 }
 
@@ -236,9 +238,14 @@ impl HistoryManager {
         data
     }
 
-    pub fn wait_for_pending_save(&mut self) {
-        if let Some(handle) = self.pending.take() {
-            let _ = handle.join();
+    pub fn wait_for_pending_save(&mut self) -> bool {
+        match self.pending.take().map(JoinHandle::join) {
+            None | Some(Ok(Ok(_))) => true,
+            Some(Ok(Err(error))) => {
+                eprintln!("kelvin: local history: {error}");
+                false
+            }
+            Some(Err(_)) => false,
         }
     }
 
@@ -268,7 +275,7 @@ impl HistoryManager {
         let (history, flag, title, tag) = (self.history.clone(), self.in_progress.clone(), title.to_string(), tag_file_type.to_string());
         let spawned = std::thread::Builder::new().spawn(move || {
             let result = history.commit_in_background(&title, &data, !tag.is_empty());
-            if !tag.is_empty() {
+            if !tag.is_empty() && result.is_ok() {
                 history.tag_save(&tag);
             }
             flag.store(false, Ordering::Release);
@@ -281,10 +288,7 @@ impl HistoryManager {
                 return false;
             }
         }
-        if !tag_file_type.is_empty() {
-            self.wait_for_pending_save();
-        }
-        true
+        tag_file_type.is_empty() || self.wait_for_pending_save()
     }
 
     pub fn run_registered_savers_as_autosave_files(&mut self) -> bool {

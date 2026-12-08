@@ -1310,3 +1310,32 @@ fn import_symbol_with_no_library_selected_asks_for_a_library_and_goes_on_with_th
     assert!(s.symbol_editor.import_requested, "the choice goes on to the file dialog");
     assert!(s.symbol_editor.import_library.is_some(), "the chosen library is the target of the import");
 }
+
+#[test]
+fn a_symbol_save_to_the_schematic_that_fails_says_so_and_not_saved() {
+    let source = Path::new(pic_path()).parent().unwrap();
+    let directory = std::env::temp_dir().join(format!("kelvin-symbol-not-saved-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    for entry in std::fs::read_dir(source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
+        std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
+    }
+    let mut s = State::blank();
+    s.open_for_test(&directory.join("pic_programmer.kicad_pro"));
+    let _ = std::fs::remove_dir_all(directory.join(".history"));
+    std::fs::write(directory.join(".history"), "no folder for the history").unwrap();
+    std::fs::write(directory.join("pic_programmer-backups"), "no folder for the backups").unwrap();
+    let engine = s.engine.as_mut().unwrap();
+    let id = engine.design().schematic().screens.iter().flat_map(|loaded| &loaded.screen.items).find_map(|item| match item {
+        kelvin_engine::sch::screen::SchItem::Symbol(symbol) => Some(symbol.uuid),
+        _ => None,
+    });
+    let id = id.expect("the sheet has a symbol");
+    let name = engine.open_schematic_symbol(id).unwrap();
+    let args = serde_json::json!({ "library": "Schematic Copy", "symbol": name, "field": "Value", "text": "edited" });
+    engine.apply_batch(&[kelvin_engine::core::Call { command: "lib_field.set".into(), args }]).unwrap();
+    s.save_symbol_to_schematic(id);
+    let said: Vec<(&str, &str)> = s.ui.toasts.iter().map(|toast| (toast.title.as_str(), toast.detail.as_str())).collect();
+    assert!(said.iter().any(|(title, detail)| *title == "Not saved" && detail.contains("backup")) && !said.iter().any(|(title, _)| *title == "Saved"), "{said:?}");
+}
+

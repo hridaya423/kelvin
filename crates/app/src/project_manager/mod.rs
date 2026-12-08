@@ -20,9 +20,10 @@ pub mod welcome;
 pub(crate) mod wordmark;
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 
 use kelvin_engine::core::project_op;
-use kelvin_engine::project::backup::{self, AutoBackup};
+use kelvin_engine::project::backup::{self, AutoBackup, BackupOutcome};
 use kelvin_engine::project::history::ManagerSettings;
 use kelvin_engine::project::lockfile::Lockfile;
 use kelvin_engine::project::platform::{LocalTime, default_user_projects_path};
@@ -116,6 +117,7 @@ pub struct Manager {
     Window editing: Vec<PathBuf>,
     Window ask: Option<Ask>,
     Tab locks: Vec<Lockfile>,
+    Window backup_failures: (mpsc::Sender<String>, mpsc::Receiver<String>),
 }
 }
 
@@ -150,6 +152,7 @@ impl Default for Manager {
             editing: Vec::new(),
             ask: None,
             locks: Vec::new(),
+            backup_failures: mpsc::channel(),
         }
     }
 }
@@ -270,7 +273,8 @@ pub(crate) fn close_current(s: &mut State) {
         && session()
         && project.extension().is_some_and(|e| e == "kicad_pro")
     {
-        let _ = backup::trigger_backup_if_needed(&project, &AutoBackup::load(), LocalTime::now());
+        back_up(&project, &AutoBackup::load(), &s.manager.backup_failures.0);
+        report_backup_failures(s);
         if let Some(directory) = project.parent() {
             LocalHistory::with_config(directory, HistoryConfig::load()).close_project(AutoBackup::load().limit_total_size);
         }
@@ -322,9 +326,29 @@ pub fn saved(s: &State) {
     if !session() || project.extension().is_none_or(|e| e != "kicad_pro") {
         return;
     }
+    let (failures, waker) = (s.manager.backup_failures.0.clone(), s.waker.clone());
     std::thread::spawn(move || {
-        let _ = backup::trigger_backup_if_needed(&project, &AutoBackup::load(), LocalTime::now());
+        back_up(&project, &AutoBackup::load(), &failures);
+        if let Some(waker) = waker {
+            waker();
+        }
     });
+}
+
+fn back_up(project: &Path, settings: &AutoBackup, failures: &mpsc::Sender<String>) {
+    let failure = match backup::trigger_backup_if_needed(project, settings, LocalTime::now()) {
+        Err(error) => error.to_string(),
+        Ok(BackupOutcome::Written { unread, .. }) if !unread.is_empty() => unread.join("\n"),
+        Ok(_) => return,
+    };
+    eprintln!("kelvin: backup of {}: {failure}", project.display());
+    let _ = failures.send(failure);
+}
+
+fn report_backup_failures(s: &mut State) -> bool {
+    let Some(latest) = s.manager.backup_failures.1.try_iter().last() else { return false };
+    s.toast("Project backup failed", latest, false);
+    true
 }
 
 fn browse_directory(project: Option<&Path>) -> Option<PathBuf> {
@@ -437,7 +461,7 @@ pub(crate) fn archive(s: &mut State, project: &Path, zip: PathBuf) {
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let watched = s.manager.shown && s.manager.files.as_mut().is_some_and(|files| files.changed(now));
-    let finished = jobs::take(s) | repository::take(s) | welcome::poll(s) | watched;
+    let finished = jobs::take(s) | repository::take(s) | welcome::poll(s) | report_backup_failures(s) | watched;
     let Some(ask) = s.manager.ask.take() else { return finished };
     let project = s.manager.project().map(Path::to_path_buf);
     match ask {

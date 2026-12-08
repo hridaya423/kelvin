@@ -173,7 +173,7 @@ shell/palette/form_export.rs	whole design	2
 shell/palette/form_import.rs	file	1
 shell/palette/hotkeys.rs	file	1
 shell/pcb/jobs.rs	wait	1
-shell/pcb/tables.rs	wait	4
+shell/pcb/tables.rs	wait	5
 shell/plot.rs	file	4
 shell/plot.rs	settings	1
 shell/plot_board.rs	whole design	2

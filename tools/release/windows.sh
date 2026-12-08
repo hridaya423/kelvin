@@ -23,6 +23,7 @@ t snap-intro snap intro --scene intro --at 6
 t snap-board snap board --at 3 "$scratch/pic_programmer/pic_programmer.kicad_pro"
 
 cd "$out"
+echo "signing: none, waiting on a decision"
 t archive "$sevenzip" a -bso0 -bsp0 -t7z -mx=5 -mmt=8 -sfx7z.sfx "$exe" Kelvin
 t unpack "$sevenzip" x -bso0 -bsp0 -y "-o$scratch/unpacked" "$exe"
 "$scratch/unpacked/Kelvin/bin/kelvin.exe" version

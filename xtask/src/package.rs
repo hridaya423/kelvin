@@ -293,6 +293,65 @@ fn system_libraries_run(folder: &Path) -> Result<String, String> {
     Ok("the programs load system libraries only".into())
 }
 
+#[cfg(not(target_os = "macos"))]
+fn minimum_system_run(_: &Path) -> Result<String, String> {
+    Ok("not checked: macOS only".into())
+}
+
+#[cfg(target_os = "macos")]
+fn minimum_system_run(folder: &Path) -> Result<String, String> {
+    use std::io::Read;
+
+    let version = |text: &str| {
+        let mut parts = text.split('.').map(|part| part.parse::<u32>().unwrap_or(0));
+        (parts.next().unwrap_or(0), parts.next().unwrap_or(0))
+    };
+    let contents = folder.join(BUNDLE).join("Contents");
+    let plist = fs::read_to_string(contents.join("Info.plist")).map_err(|error| format!("read Info.plist: {error}"))?;
+    let declared = plist.split("<key>LSMinimumSystemVersion</key>").nth(1).and_then(|rest| rest.split("<string>").nth(1)).and_then(|rest| rest.split("</string>").next()).ok_or("Info.plist has no LSMinimumSystemVersion")?;
+    let mut folders = vec![contents.clone()];
+    let mut checked = 0;
+    let mut newer = Vec::new();
+    while let Some(next) = folders.pop() {
+        for entry in fs::read_dir(&next).map_err(|error| format!("read {}: {error}", next.display()))? {
+            let path = entry.map_err(|error| error.to_string())?.path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let mut magic = [0u8; 4];
+            let read = fs::File::open(&path).and_then(|mut file| file.read_exact(&mut magic));
+            if read.is_err() || !matches!(magic, [0xcf, 0xfa, 0xed, 0xfe] | [0xca, 0xfe, 0xba, 0xbe]) {
+                continue;
+            }
+            let listed = Command::new("otool").arg("-l").arg(&path).output().map_err(|error| format!("start otool: {error}"))?;
+            let text = String::from_utf8_lossy(&listed.stdout);
+            let mut command = "";
+            let mut needs = Vec::new();
+            for line in text.lines() {
+                let mut words = line.split_whitespace();
+                match (words.next(), words.next()) {
+                    (Some("cmd"), Some(name)) => command = name,
+                    (Some("minos"), Some(value)) if command == "LC_BUILD_VERSION" => needs.push(value),
+                    (Some("version"), Some(value)) if command == "LC_VERSION_MIN_MACOSX" => needs.push(value),
+                    _ => {}
+                }
+            }
+            checked += 1;
+            let name = path.strip_prefix(&contents).unwrap_or(&path).display().to_string();
+            match needs.iter().max_by_key(|value| version(value)) {
+                None => newer.push(format!("{name} declares no version")),
+                Some(highest) if version(highest) > version(declared) => newer.push(format!("{name} needs {highest}")),
+                Some(_) => {}
+            }
+        }
+    }
+    if !newer.is_empty() {
+        return Err(format!("Info.plist says {declared}, but {}", newer.join(", ")));
+    }
+    Ok(format!("all {checked} programs and libraries run on {declared}"))
+}
+
 pub fn check(folder: &str) -> ExitCode {
     let folder = PathBuf::from(folder);
     let scratch = env::temp_dir().join(format!("kelvin-package-check-{}", std::process::id()));
@@ -325,11 +384,13 @@ pub fn check(folder: &str) -> ExitCode {
         }
     };
     let mut failed = false;
-    match system_libraries_run(&folder) {
-        Ok(text) => println!("system libraries: {text}"),
-        Err(message) => {
-            println!("system libraries: failed: {message}");
-            failed = true;
+    for (subject, outcome) in [("system libraries", system_libraries_run(&folder)), ("macOS version", minimum_system_run(&folder))] {
+        match outcome {
+            Ok(text) => println!("{subject}: {text}"),
+            Err(message) => {
+                println!("{subject}: failed: {message}");
+                failed = true;
+            }
         }
     }
     for ((name, _), answer) in calls.iter().zip(&answers).skip(1) {

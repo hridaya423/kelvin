@@ -27,6 +27,8 @@ Order from the orchestrator: cuts 0, 1, 2, then 4 before 3 (cut 3 waits until pf
 | `v02` | 469.9 | 391.3 | 639 to 707 |
 | candidate | 251.9 | 172.2 | 451 to 469 |
 
+Merged into `v02` as `e7bd886b6`.
+
 Gates: engine tests 666 passed, 0 failed, 4 ignored; the silk marker test passes with `v02`'s provider; `drc-compare` on 12 sample boards 12 equal; `pcb-roundtrip` sample 116 identical, 1 equal to the `kicad-cli` re-save only, 0 different; comments 0. Time, best of 5: check after 45 s idle and an edit 1.10 to 0.72 s, `pcb drc` 1872 to 1642 ms, open and first check 1.19 to 1.31 s, whole-board check 1.27 to 1.38 s. The last two ran on a loaded PC and the medians disagree in direction: measure again.
 
 Two points where the code differs from the report: a silk constraint without a minimum evaluates to a minimum of 0, so the active layer set takes every silk rule that is not ignored, whatever its value; copper layer ids run to 62, so the override masks are 64 bits wide.
@@ -41,6 +43,27 @@ Heap on jetson (PC, `perf` profile with `mem-probe`, `tools/mem/open_check.py`: 
 Time on the same PC, best of 5 alternating runs, `perf` profile, before to after: `open` and first scoped check 1.06 to 1.01 s, whole-board check 1.03 to 0.98 s, `kelvin pcb drc` 1345 to 1310 ms. The two `pcb drc` reports (2,131 lines) are equal but for the creation line.
 
 The +12 MB right after `open` is not real. That snapshot lands while the background build still allocates. Three runs each: right after `open` before 218.2, 230.4, 210.9 and after 215.1, 211.8, 211.8; 15 s after `open` with no other call, before 481.9 three times and after 408.3 three times (minus 73.6 MB, the after-check figure). Compare cuts on settled rows only.
+
+## Later (wind-down of 2026-12-08: the lane closes after cuts 8 and 7)
+
+Not started or not finished. MB figures of cuts 9 to 14 are the estimates of the report (`~/kelvin-build/perf/neon-mem/memory.md`), not measurements of this lane.
+
+| Item | Expected gain on jetson | Size or note |
+| --- | --- | --- |
+| Cut 3: one connectivity for the design and the scene | 17.9 MB until the first edit | both mutate theirs and build it differently; revisit after pf-drc round 5 |
+| Cut 8, second half: share the fill outline points between `Zone::fills` and the triangulation cache | 4.2 MB | changes the model's chain type |
+| Cut 8: the outline copy of `ZoneTriangulations` as a hash | 4.2 MB | costs time on a hot lookup; changes a diagnostic text |
+| Cut 9: compact `ConnectivityData` | 17 MB (estimate) | about a day |
+| Cut 10: schematic loaded on first use of a board-only open, compact `SchItem` | 12 to 24 MB (estimate) | 1.25 days |
+| Cut 11: packed R-tree in `LayerTrees` and `DrcRtree` | 4.5 MB at rest, about 25 MB at the DRC peak (estimate) | KiCad's R-tree order must stay |
+| Cut 12: `pcb::expr::ItemId` to 8 bytes | 3 MB (estimate) | under the 5 MB line |
+| Cut 13: stroke text as segment lists during DRC | 15 to 22 MB at peak (estimate) | peak only |
+| Cut 14: footprint geometry templates | 14 MB (estimate), more with the GPU instancing of p014 | 3 to 4 days, many readers |
+| Router `pns_item::Item`: box `Via` and `Solid` | about 10 MB while routing (estimate) | pf-router's files |
+| Courtyard facts read by the courtyard session, `pcb_courtyard_conflicts` and the DRC scene | 22 to 44 MB | needs `ExprBoard::with_courtyards` from pf-drc; see the structures section below |
+| `SnapIndex` built on first use | not measured | would add a hitch on the first hover |
+| Pick caches clear whole at 512 entries (`f804aa901`, from pf-edit) | not measured | if a hover or click on jetson is notably slow, keep the cap and evict a part |
+| Open and first check, candidate `2318f3a33` against `v02`: 1.19 to 1.31 s best of 5 on a loaded PC | accepted by the orchestrator, not separated from noise | untested guess if it is real: the silk text stamp formats each text before it hashes it |
 
 ## For the investigator (2026-12-07, the lane is paused)
 

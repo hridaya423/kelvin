@@ -5,13 +5,43 @@ use std::io::Cursor;
 use super::{RESOLUTION_CM, Resolution, WxImage};
 
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+const JPEG_SIGNATURE: [u8; 2] = [0xff, 0xd8];
 const UNMASKED: [u8; 3] = [255, 0, 255];
 
 pub fn decode(bytes: &[u8]) -> Option<WxImage> {
     if bytes.starts_with(&PNG_SIGNATURE) {
         return decode_png(bytes);
     }
+    if bytes.starts_with(&JPEG_SIGNATURE) {
+        return decode_jpeg(bytes);
+    }
     decode_other(bytes)
+}
+
+fn libjpeg_samples(bytes: &[u8]) -> Option<(usize, usize, Vec<u8>, bool)> {
+    use mozjpeg::ColorSpace::{JCS_CMYK, JCS_RGB, JCS_YCCK};
+    let header = mozjpeg::Decompress::new_mem(bytes).ok()?;
+    let cmyk = matches!(header.color_space(), JCS_CMYK | JCS_YCCK);
+    let mut started = header.to_colorspace(if cmyk { JCS_CMYK } else { JCS_RGB }).ok()?;
+    let samples = started.read_scanlines::<u8>().ok()?;
+    let (width, height) = (started.width(), started.height());
+    started.finish().ok()?;
+    Some((width, height, samples, cmyk))
+}
+
+fn cmyk_to_rgb(pixel: &[u8]) -> [u8; 3] {
+    let k2 = i32::from(pixel[3]);
+    std::array::from_fn(|channel| {
+        let c = 255 - k2 + k2 * (255 - i32::from(pixel[channel])) / 255;
+        if c > 255 { 0 } else { (255 - c) as u8 }
+    })
+}
+
+fn decode_jpeg(bytes: &[u8]) -> Option<WxImage> {
+    // Forced by libjpeg: a fatal decoding error leaves mozjpeg as an unwind.
+    let (width, height, samples, cmyk) = std::panic::catch_unwind(|| libjpeg_samples(bytes)).ok()??;
+    let rgb = if cmyk { samples.chunks_exact(4).flat_map(cmyk_to_rgb).collect() } else { samples };
+    Some(WxImage { width, height, rgb, alpha: None, mask: None, palette: false, resolution: jfif_density(bytes) })
 }
 
 fn sample(row: &[u8], depth: png::BitDepth, at: usize) -> u8 {
@@ -155,7 +185,6 @@ fn decode_other(bytes: &[u8]) -> Option<WxImage> {
     let rgb: Vec<u8> = rgba.pixels().flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect();
     let mut image = WxImage { width, height, rgb, alpha: None, mask: None, palette: false, resolution: Resolution::default() };
     match format {
-        image::ImageFormat::Jpeg => image.resolution = jfif_density(bytes),
         image::ImageFormat::Bmp => {
             image.palette = bytes.get(28..30).is_some_and(|depth| u16::from_le_bytes([depth[0], depth[1]]) <= 8);
             if let Some(per_metre) = bytes.get(38..42) {

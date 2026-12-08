@@ -8,6 +8,23 @@ mod tests;
 pub use decode::{Header, decode, header};
 pub use png_write::encode as encode_png;
 
+use crate::plot::plotter::{ImageResolution, PlotImage};
+
+pub fn load_for_plot(data: &[u8]) -> Option<PlotImage> {
+    if !data.starts_with(&[0xff, 0xd8]) {
+        return crate::plot::png::decode(data).ok();
+    }
+    let image = decode(data)?;
+    let Resolution { x, y, unit } = image.resolution;
+    Some(PlotImage {
+        width: image.width as i32,
+        height: image.height as i32,
+        rgba: image.rgb.chunks_exact(3).flat_map(|pixel| [pixel[0], pixel[1], pixel[2], 255]).collect(),
+        has_alpha: false,
+        resolution: (x > 0 && y > 0).then(|| ImageResolution { x: x as u32, y: y as u32, per_cm: unit == RESOLUTION_CM }),
+    })
+}
+
 pub const RESOLUTION_CM: i32 = 2;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use super::*;
 
 mod narrow;
+mod profile;
 
 fn copied(project: &str, stem: &str) -> PathBuf {
     copied_from(&format!("demos/{project}"), stem, project)
@@ -251,6 +252,18 @@ fn the_rules_decide_where_a_scoped_check_runs() {
     assert!(!RuleReach::of(Some("(rule a (condition \"A.fromTo('U1-1', 'U2-1')\"))")).local);
     assert!(!RuleReach::of(Some("(rule a (constraint solder_mask_expansion (opt 0.1mm)))")).local);
     assert!(!RuleReach::of(Some("(rule a (condition \"A.noSuchFunction()\"))")).local);
+}
+
+#[test]
+fn a_space_before_the_parenthesis_of_a_rule_function_reads_the_same_as_none() {
+    use super::region::RuleReach;
+    let rule = |call: &str| format!("(version 1)\n(rule r (condition \"A.{call}\") (constraint clearance (min 1mm)))\n");
+    let tight = RuleReach::of(Some(&rule("intersectsCourtyard('U1')")));
+    let spaced = RuleReach::of(Some(&rule("intersectsCourtyard ('U1')")));
+    assert!(tight.reads_places() && spaced.reads_places());
+    assert!(tight.local && spaced.local);
+    assert!(!RuleReach::of(Some(&rule("someUnknownFunction ('U1')"))).local);
+    assert!(RuleReach::of(Some(&rule("insideArea ('KEEP')"))).reads_places());
 }
 
 fn whole_project(project: &str) -> PathBuf {
@@ -568,6 +581,23 @@ fn a_check_names_the_part_whose_pad_shares_a_uuid_where_the_error_is_and_edits_b
 }
 
 #[test]
+fn a_find_row_carries_the_angle_and_side_by_name() {
+    let engine = Engine::open(&copied_from("qa/data/pcbnew/issue8629", "issue8629", "qa-issue8629-fields")).unwrap();
+    let names = engine.ax().names;
+    let rows = |kind, fields: &[&str]| {
+        let query = super::Query { kind: Some(kind), fields: fields.iter().map(|field| (*field).to_owned()).collect(), limit: Some(3), ..super::Query::default() };
+        super::find::find(&engine, &names, &query).unwrap().rows
+    };
+    for row in rows(super::Kind::Part, &["ref", "angle", "side"]) {
+        let names: Vec<&str> = row.0.iter().map(|(name, _)| *name).collect();
+        assert_eq!(names, ["ref", "angle", "side"]);
+    }
+    for row in rows(super::Kind::Pad, &["pad", "side"]) {
+        assert!(row.0.iter().any(|(name, cell)| *name == "side" && matches!(cell, super::Cell::Text(side) if side == "front" || side == "back")));
+    }
+}
+
+#[test]
 fn an_updated_scene_keeps_a_keepout_error_marked_at_the_zone_far_from_the_keepout() {
     use super::scene::Scene;
     let mut engine = Engine::open(&copied("royalblue54L_feather", "RoyalBlue54L-Feather")).unwrap();
@@ -762,9 +792,9 @@ fn a_board_part_without_the_barcode_keeps_the_physical_reach_of_the_whole_board(
     let area = Box2I::by_corners(V2::new(90_000_000, 50_000_000), V2::new(100_000_000, 60_000_000));
     let (sub, _) = Region::around(board, ax.names(), area).sub_board(board, &frame(board), &RuleReach::of(None).named(board), ax.names(), EXACT_REACH);
     let (scoped, prepared) = ax.scene_input().unwrap().template.scoped();
-    let (whole, _, _, _) = scoped.run(prepared, true, &DrcCode::ALL, None, None, None, |_, _| Default::default(), |context, checker, _| max_clearances(checker, context.board));
+    let (whole, _, _, _) = scoped.run(prepared, true, &DrcCode::ALL, None, None, None, |_, _| Default::default(), |_, _| Default::default(), |context, checker, _| max_clearances(checker, context.board));
     assert_eq!(whole.physical, 1_000_000);
-    let reach = |given| scoped.run(sub.clone(), false, &DrcCode::ALL, None, None, given, |_, _| Default::default(), |context, checker, _| DrcCaches::generate(checker, context.board).max_physical_clearance).0;
+    let reach = |given| scoped.run(sub.clone(), false, &DrcCode::ALL, None, None, given, |_, _| Default::default(), |_, _| Default::default(), |context, checker, _| DrcCaches::generate(checker, context.board).max_physical_clearance).0;
     assert_eq!(reach(None), 0);
     assert_eq!(reach(Some(whole)), 1_000_000);
 }

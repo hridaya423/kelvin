@@ -132,6 +132,7 @@ pub fn pad_flash_layer(pad: &Pad, layer: PcbLayerId, is_connected: impl FnOnce(P
 
 impl ConnectivityData {
     pub fn build(board: &mut impl NetTarget) -> ConnectivityData {
+        let _building = crate::pcb::drc::phase::phase("connectivity: build");
         let mut data = ConnectivityData::default();
         data.algo.build(board.board());
         data.internal_recalculate_ratsnest(board);
@@ -139,6 +140,7 @@ impl ConnectivityData {
     }
 
     pub fn build_keeping_nets(board: &mut impl NetTarget) -> ConnectivityData {
+        let _building = crate::pcb::drc::phase::phase("connectivity: build keeping nets");
         let mut data = ConnectivityData::default();
         data.algo.build(board.board());
         data.algo.keep_nets = true;
@@ -148,6 +150,7 @@ impl ConnectivityData {
     }
 
     pub fn build_before_ratsnest(board: &mut impl NetTarget) -> (ConnectivityData, StaleNetRefs) {
+        let _building = crate::pcb::drc::phase::phase("connectivity: build before ratsnest");
         let mut data = ConnectivityData::default();
         crate::trace::mark("connectivity: build start");
         data.algo.build(board.board());

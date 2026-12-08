@@ -27,7 +27,23 @@ fn copy_of(relative: &str) -> (PathBuf, Engine) {
 }
 
 fn filled_parts(board: &Board) -> (Vec<crate::pcb::zone::Zone>, Vec<crate::pcb::footprint::Footprint>, Vec<crate::pcb::track::BoardTrack>) {
-    (board.zones.to_vec(), board.footprints.iter().map(|footprint| (**footprint).clone()).collect(), board.tracks.to_vec())
+    let forced = |footprint: &crate::pcb::footprint::Footprint| {
+        let mut footprint = footprint.clone();
+        for pad in &mut footprint.pads {
+            pad.zone_layer_overrides.retain(|_, over| *over != crate::pcb::pad::ZoneLayerOverride::None);
+        }
+        footprint
+    };
+    (board.zones.to_vec(), board.footprints.iter().map(|footprint| forced(footprint)).collect(), board.tracks.to_vec())
+}
+
+#[test]
+fn a_zone_fill_reports_no_footprint_as_modified_for_the_overrides_it_clears() {
+    let (dir, mut engine) = copy_of("cli/artwork_generation_regressions/ZoneFill-4.0.7.kicad_pcb");
+    assert!(!engine.design().pcb().footprints.is_empty());
+    let applied = engine.apply_batch(&[call("zone.fill", json!({}))]).unwrap();
+    assert!(applied.diff.modified.iter().all(|change| change.kind != "footprint"), "{:?}", applied.diff.modified.iter().filter(|change| change.kind == "footprint").count());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

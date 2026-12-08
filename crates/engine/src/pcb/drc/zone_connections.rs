@@ -208,7 +208,7 @@ pub fn run(run: &mut DrcRun) -> bool {
     let pcb = run.board.board;
     let mut zone_layers = Vec::new();
     for &zone in &run.caches.copper_zones {
-        if !is_teardrop_area(pcb, zone) {
+        if !is_teardrop_area(pcb, zone) && run.engine.examines_net(zone.net(pcb).unwrap_or(0)) {
             for layer in zone.layer_set(pcb).seq() {
                 zone_layers.push((zone, layer));
             }

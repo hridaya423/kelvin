@@ -15,11 +15,12 @@ use serde_json::json;
 
 use super::keymap::Action;
 use super::model::{ComponentEntry, Document, NetClassCache, NetEntry};
-use super::pcb::{Carry, Pcb};
+use super::pcb::{Carry, Connected, Pcb};
 use super::plugins::{Seen, Settled};
 use super::sheets::Sheets;
 use super::{BOARD, BoardChange, SHEET, State, View, board_change, board_only, built_document, carry_over, drop_later, edit_tail, fresh_sheets, sheet_colors, sheet_scene, tools};
 
+const RATSNEST_WAIT: std::time::Duration = std::time::Duration::from_millis(50);
 const COMMAND_STACK: usize = 8 << 20;
 
 pub(crate) struct EngineCommand {
@@ -121,6 +122,7 @@ pub(super) struct Carried {
     pub(super) change: BoardChange,
     pub(super) board: Arc<Board>,
     pub(super) carry: Option<Carry>,
+    pub(super) connected: Option<Connected>,
 }
 
 pub(super) struct Back {
@@ -167,12 +169,19 @@ impl Shown {
         } else if let Some(diff) = returned.refreshed().filter(|diff| board_only(engine, diff)) {
             let change = &board_change(engine, diff);
             let snapshot = engine.design().board_snapshot();
+            let design = engine.design();
             std::thread::scope(|scope| {
                 let carrying = match (snapshot, board.as_mut()) {
                     (Some(snapshot), Some((pcb, scene))) if *change != BoardChange::None => Some(scope.spawn(move || {
-                        let (kept, carry) = carry_over(pcb.take(), scene, &snapshot, change);
+                        let mut connected = None;
+                        let (kept, carry) = carry_over(pcb.take(), scene, &snapshot, change, |shown, scene| {
+                            connected = design.connectivity_within(RATSNEST_WAIT).map(|connectivity| Connected::from_connectivity(&snapshot, connectivity));
+                            if let Some(connected) = &connected {
+                                shown.follow_ratsnest(scene, connected);
+                            }
+                        });
                         *pcb = kept;
-                        Carried { change: change.clone(), board: snapshot, carry }
+                        Carried { change: change.clone(), board: snapshot, carry, connected }
                     })),
                     _ => None,
                 };

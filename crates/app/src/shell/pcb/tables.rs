@@ -213,7 +213,7 @@ pub(super) fn picks(board: &Board) -> Picks {
             }
         }
     }
-    for item in board_items(board) {
+    for item in board_item_iter(board) {
         let own = engine_item(item).map(|i| i.uuid(board));
         let by = owner(board, item);
         for id in by.into_iter().chain(own.filter(|&id| Some(id) != by)) {
@@ -260,7 +260,7 @@ mod tests {
                 }
             }
         }
-        for item in board_items(board) {
+        for item in board_item_iter(board) {
             let own = engine_item(item).map(|i| i.uuid(board));
             let by = owner(board, item);
             for id in by.into_iter().chain(own.filter(|&id| Some(id) != by)) {

@@ -174,6 +174,7 @@ pub struct JobBase {
     pub temp_output_directory: String,
     pub outputs: Vec<String>,
     pub output_path_is_directory: bool,
+    pub board_cache: Option<crate::pcb::board_cache::BoardCache>,
 }
 
 impl JobBase {
@@ -187,6 +188,7 @@ impl JobBase {
             temp_output_directory: String::new(),
             outputs: Vec::new(),
             output_path_is_directory,
+            board_cache: None,
         }
     }
 

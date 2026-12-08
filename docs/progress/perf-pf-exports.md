@@ -100,6 +100,89 @@ A zip with a member over 2 MiB is member-identical to the v02 and the KiCad writ
 
 Kelvin's archives are smaller than KiCad's on each of the five pairs that exist, so the chunking costs nothing against the reference. `zip` and `zip_stream` now return `ZipLimit` for a member over 4 GiB, a name over 65,535 bytes or 65,535 members (F2), and `threads::drop_later` is the one drop-later worker of the engine and the app (F3).
 
+## A1: one parsed board for the jobs of `kelvin jobset run` (host.md Finding 4)
+
+What it is: a `BoardCache` (`pcb/board_cache.rs`) holds the parsed `Board` per file while a jobset runs. The jobset runner owns it and hands it to each job in `JobBase`; outside a jobset the field is empty and a command reads as before. each job gets its own clone, so a job cannot change what the next one reads. Dropped after `special_execute`, `special_copyfiles`, upgrades, imports and a DRC job that saves the board. The last job that reads the board, and every job that refills zones, takes the cached board instead of cloning it. Connectivity, zone triangulation and the schematic are NOT shared.
+
+Exactness: four jetson jobsets (PC, 2026-12-07) give the same files with and without the cache (`cmp_dirs.py`, dates masked): `light` 44, `release` 44, `drcfirst` 44, `verify` 48 files. `verify` renames one reference through a `special_execute` that keeps the file's size and time; both runs show `Z288`.
+
+Numbers (loaded PC, wall times noisy, CPU seconds are the steadier figure; without -> with the cache, runs interleaved):
+
+| jobset | wall best / median s | cpu median s | peak MB |
+| --- | --- | --- | --- |
+| light: gerbers, drill, pos, stats, svg, ipcd356 (7 runs) | 1.86 / 2.10 -> 1.27 / 1.63 | 11.72 -> 8.08 | 366-377 -> 346-362 |
+| release: gerbers, drill, pos, odb, ipc2581, drc (4 runs) | 5.12 / 6.16 -> 4.34 / 9.84 | 35.98 -> 31.41 | 663-763 -> 664-704 |
+| drcfirst: drc first, then the exports (7 runs, before the refill rule) | 18.51 / 30.00 -> 7.59 / 11.70 | 46.78 -> 37.20 | 637-757 -> 639-730 |
+| verify: refills, special_execute, 11 jobs (4 runs) | 19.85 / 25.11 -> 19.39 / 24.18 | 101.00 -> 101.04 | 706-726 -> 655-746 |
+
+The claim of 2.7 to 3.5 s for six jobs is not met: only the parse is shared. The rest of the claim is `build_connectivity` and zone triangulation per job, which need `Clone` on the connectivity data and a board whose nets are already propagated.
+
+Gate (PC, perf profile, the committed head, 2026-12-07): `comments` 0 forbidden; `cli-jobs-compare jobset` 80 cases, 71 equal, 2 equal apart from the violation order, 7 different. The 7 are the known gencad `PART` order. To show that the cache causes none of them, the gate ran twice with one binary, cache off and cache on (a temporary switch, not committed): the same counts, and the 257 Kelvin output files of the 7 cases are equal after masking dates, the scratch path and render times.
+
+Current numbers, on the merged code (`1583da1f9`, v02 with the runner-owned cache; PC, 2026-12-08, same script, a temporary env switch not committed). The four jobsets give equal files with and without the cache (44, 44, 44, 48). These replace the table above as the A1 figures; the machine was loaded and wall times swing by a factor of four, so read the CPU column.
+
+| jobset | wall best / median s | cpu median s | peak MB |
+| --- | --- | --- | --- |
+| light (7 runs) | 1.80 / 6.21 -> 1.31 / 3.80 | 10.81 -> 7.78 | 356-387 -> 352-362 |
+| release (4 runs) | 35.88 / 50.98 -> 26.70 / 38.69 | 43.46 -> 39.80 | 660-740 -> 648-664 |
+| drcfirst (7 runs) | 11.93 / 48.04 -> 10.91 / 31.71 | 38.41 -> 33.09 | 638-751 -> 632-755 |
+| verify (4 runs) | 30.23 / 58.86 -> 41.98 / 53.72 | 100.45 -> 95.82 | 666-781 -> 677-757 |
+
+## What the command-line client would need from an engine host (host.md Finding 1, not ordered)
+
+- Request: the command words, the working directory, the absolute input and output paths, and every environment variable that changes output (`KICAD*` paths, text variables, `KELVIN_OFFLINE`).
+- Response: the exit code, stdout and stderr in their order, and the list of written files. The same command without a host must give the same bytes.
+- Freshness: the host cannot see why a file changed, so size and modification time are not enough (the `verify` jobset changes a board and keeps both). It needs a content hash per input, including the schematic sheets, project file and library tables.
+- A build id in the handshake, so a client never uses a host of another build.
+- Commands that start programs (simulator, git, plugins, `special_execute`) stay in the client.
+
+## Parallel PDF pages (sch.md Finding 6, step 2)
+
+What it is: workers plot the pages of one window (2 x threads) into detached buffers; the main plotter takes them in page order, assigns the stroke-font codes, plots the bitmaps in their place, and allocates the objects. A page that needs an outline font or a bitmap in the drawing sheet is plotted on the main thread as before.
+
+Exactness: 444 corpus cases (148 projects from demos and qa/data/eeschema, three option sets), 1143 pages: 0 different from the serial binary, dates masked. 21 pages took the serial path.
+
+| `sch export pdf` (loaded PC, 7 runs, interleaved) | wall best / median s before -> after | peak MB |
+| --- | --- | --- |
+| vme-wren | 1.02 / 1.25 -> 0.89 / 0.92 | 195-198 -> 195-198 |
+| jetson-agx-thor-baseboard | 0.73 / 1.17 -> 0.67 / 0.88 | 105-109 -> 105-110 |
+| video | 0.167 / 0.260 -> 0.138 / 0.172 | 44-45 -> 46-48 |
+| kit-dev-coldfire | 0.093 / 0.115 -> 0.088 / 0.109 | 38-39 -> 37-41 |
+| pic_programmer | 0.065 / 0.087 -> 0.062 / 0.080 | 36 -> 35-37 |
+
+Peak rises by about 2 MB on `video`. Ruled exception (orchestrator, 2026-12-08): accepted, +2 MB on `video` only, unchanged on vme-wren and jetson, for the gain on the large PDFs. An earlier run of the same measurement on another build (without the bitmap step) gave 0.83 / 1.12 -> 0.63 / 0.79 on vme-wren: the loaded PC moves these by more than 20 %.
+
+sch.md claims: "stroke-only pages can deflate in the worker" is refuted (stroke-font codes are assigned document-wide in first-seen order, so a page's bytes depend on the pages before it). "150 to 180 ms cold" is not reached: the gain is 1.1x to 1.4x.
+
+## Netlist writers without the document tree (sch.md Finding 3, step 2)
+
+What it is: each `comp`, `libpart` and `net` is formatted when it is complete and kept as text; the tree is consumed while the document is written.
+
+Exactness: 444 corpus cases (`kicadsexpr`, `kicadxml`, `python-bom`): 0 different, dates masked.
+
+| (loaded PC, 5 runs, interleaved) | peak MB before -> after | wall median s |
+| --- | --- | --- |
+| vme-wren netlist | 275-276 -> 196-198 | 1.29 -> 1.05 |
+| vme-wren xml | 258-260 -> 197-198 | 1.08 -> 1.18 |
+| vme-wren python-bom | 258-260 -> 196-199 | 1.24 -> 1.03 |
+| jetson netlist | 115-118 -> 92-107 | 0.73 -> 0.67 |
+| video netlist | 46-47 -> 42-43 | 0.20 -> 0.18 |
+
+Wall time is unchanged within noise; CPU seconds fall a little (vme-wren 1.80 -> 1.64). sch.md claimed 146 MB less peak: changed, measured 61 to 78 MB on vme-wren.
+
+Gates for both (PC, perf profile, head `a8b5d5a7c`): `netlist-compare` exit 0 (python-bom 239 equal, 0 different, 2 known KiCad failures), `plot-compare` exit 0, `cli-jobs-compare "sch export"` 351 of 351 equal, `comments` 0 forbidden.
+
+Gate hazard (`xtask/src/cli_jobs.rs`, `run_in_copy`): every run of `cli-jobs-compare` uses the same `cli-jobs/tmp` folder and removes it around each case, and removes new identifier folders in `LOCALAPPDATA/Temp`. A second run at the same time takes the first one's TEMP away. One `jobset` run on this head showed 27 differences, all "Failed to create temporary directory", "Failed to create file" or "Could not write" under `<TEMP>`.
+
+Fixed: the TEMP folder, the KiCad work folder and the staging folder of a cached run are under the run's own `scratch-<pid>`; a LOCALAPPDATA identifier folder is deleted only when the child of that case named it (the only such folder on the PC on 2026-12-08 held a `swap.vhdx` that is not ours). Proof: two `cli-jobs-compare jobset` runs started 20 s apart, with two other `xtask` processes on the machine: each 80 cases, 71 equal, 2 equal apart from the violation order, 7 different (gencad `PART` order), 0 temp-folder failures. Unit test `the_folder_of_any_run_reads_as_the_folder_of_the_stored_kicad_run`. Still shared between runs: `cli-jobs/diff/<case>` (read after a run only).
+
+On the merged head `1583da1f9` (v02 merged; PC, 2026-12-08): `netlist-compare` exit 0 (python-bom 239 equal, 0 different, 2 known KiCad failures), `plot-compare` exit 0, `cli-jobs-compare "sch export"` 351 of 351 equal, `cli-jobs-compare jobset` rerun 80 cases, 71 equal, 2 equal apart from the violation order, 7 different (all gencad `PART` order, 0 temp-folder failures), `comments` 0 forbidden. Built with the temporary jobset env switch in the tree, unset for the gates.
+
+## Later
+
+- `sch export pdf` on vme-wren, about 0.9 s: the rest is load, `plot_connectivity` (`screen_load_trees`, lane pf-sch's step) and the compression tail. Compressing inside the workers needs the font codes before plotting, which means a first pass over every text: a large change.
+- Outline-font and drawing-sheet-bitmap pages in the workers (21 of 1143 corpus pages): not worth a change.
+
 ## Gates
 
 On the tree of `88be49491` (v02 `91e9a0793` merged; PC, perf profile, 2026-12-07; `C:/kelvin-build/tmp-perf-pf-exports/gates-head2/summary.txt`):

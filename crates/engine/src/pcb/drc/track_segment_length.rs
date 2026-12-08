@@ -21,6 +21,9 @@ pub fn run(run: &mut DrcRun) -> bool {
         }
         let item = ItemId::Track(index);
         let ItemRef::Track(track) = item.view(run.board.board) else { continue };
+        if !run.engine.examines_item(track.uuid) {
+            continue;
+        }
         let actual = track_length(track) as i32;
         let p0 = if track.mid.is_some() { track.start } else { (track.start + track.end) / 2.0 };
         let constraint = run.engine.eval_rules(run.board, DrcConstraintType::TrackSegmentLength, Some(item), None, track.layer);

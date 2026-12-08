@@ -1247,22 +1247,19 @@ fn the_bom_dialog_runs_a_generator_over_the_netlist_and_keeps_its_list_and_its_m
     assert_eq!(dialog.name.text, "bom_csv_grouped_by_value");
     assert!(dialog.command.text.contains("bom_csv_grouped_by_value.py") && dialog.command.text.ends_with("\"%I\" \"%O.csv\""), "{}", dialog.command.text);
     assert!(dialog.messages.contains("Command line:"), "the Messages box shows the header of the script");
-    s.bom_dialog.as_mut().unwrap().command = rune::TextEdit::new("echo %B");
+    let (echo, run) = if cfg!(windows) { ("cmd /c echo %B", "cmd /c echo pic_programmer") } else { ("echo %B", "echo pic_programmer") };
+    s.bom_dialog.as_mut().unwrap().command = rune::TextEdit::new(echo);
     s.bom_dialog_command_edited();
     s.bom_dialog_generate();
     let dialog = s.bom_dialog.as_ref().unwrap();
-    assert_eq!(dialog.messages, "echo pic_programmer
-Done.
-pic_programmer
-", "{:?}", dialog.messages);
+    assert_eq!(dialog.messages, format!("{run}\nDone.\npic_programmer\n"), "{:?}", dialog.messages);
     assert!(dialog.error.is_none() && directory.join("pic_programmer.xml").is_file(), "the intermediate netlist is written next to the schematic");
-    s.bom_dialog.as_mut().unwrap().command = rune::TextEdit::new("exit 3");
+    let exit = if cfg!(windows) { "cmd /c exit 3" } else { "sh -c \"exit 3\"" };
+    s.bom_dialog.as_mut().unwrap().command = rune::TextEdit::new(exit);
     s.bom_dialog_command_edited();
     s.bom_dialog_generate();
     let dialog = s.bom_dialog.as_ref().unwrap();
-    assert_eq!((dialog.error.as_deref(), dialog.messages.as_str()), (Some("Failed to create file."), "exit 3
-Command error. Return code 3.
-"));
+    assert_eq!((dialog.error.as_deref(), dialog.messages.as_str()), (Some("Failed to create file."), format!("{exit}\nCommand error. Return code 3.\n").as_str()));
     s.bom_dialog_remove();
     assert_eq!(s.bom_dialog.as_ref().unwrap().entries.len(), 2);
     assert_eq!(s.bom_dialog.as_ref().unwrap().selected, Some(1), "the next entry is selected after a removal");

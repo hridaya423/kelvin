@@ -72,7 +72,7 @@ fn a_plugin_exporter_is_added_removed_kept_and_runs_its_command_line_on_the_inte
     let out = work.join("out-plugin");
     plugin_form(&mut s, &out);
     assert!(super::netlist::shown(&json!({ "format": "plugin" }), "plugin_title") && !super::netlist::shown(&json!({ "format": "spice" }), "plugin_command"));
-    let command = if cfg!(windows) { "type \"%I\" > \"%O\"" } else { "cat \"%I\" > \"%O\"" };
+    let command = if cfg!(windows) { "cmd /c type \"%I\" > \"%O\"" } else { "cp \"%I\" \"%O\"" };
     let form = s.palette.form.as_mut().unwrap();
     form.fill("plugin_title", "Copy");
     form.fill("plugin_command", command);
@@ -85,7 +85,7 @@ fn a_plugin_exporter_is_added_removed_kept_and_runs_its_command_line_on_the_inte
     s.netlist_pick_exporter(0);
     let values = s.palette.form.as_ref().unwrap().values();
     assert_eq!((values["plugin_title"].as_str(), values["plugin_command"].as_str()), (Some("Copy"), Some(command)), "a click on the exporter shows its title and command");
-    let edited = if cfg!(windows) { format!("{command} & rem edited") } else { format!("{command} ; true") };
+    let edited = if cfg!(windows) { format!("{command} & rem edited") } else { command.replacen("cp", "cp -f", 1) };
     s.palette.form.as_mut().unwrap().fill("plugin_command", &edited);
     form::check(&mut s);
     form::apply(&mut s);

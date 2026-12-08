@@ -6,6 +6,7 @@ pub mod bitmap2component;
 pub mod cache;
 pub mod calc;
 pub mod clipboard;
+pub mod command_line;
 #[cfg(test)]
 mod clipboard_tests;
 pub mod core;

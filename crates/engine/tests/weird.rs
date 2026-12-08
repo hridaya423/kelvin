@@ -15,6 +15,7 @@ use kelvin_engine::pcb::plot::layers::PlotConnectivity;
 use kelvin_engine::pcb::plot::start::board_uri_resolver;
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::pcb::{parse_board, write_board};
+use kelvin_engine::sch::{parse_symbol_lib, write_symbol_lib};
 use kelvin_engine::sexpr::{ParseErrorKind, parse};
 
 #[test]
@@ -76,4 +77,12 @@ fn a_plot_of_an_old_board_keeps_its_hidden_layers_hidden() {
     let board = parse_board(include_str!("data/weird/legacy_hidden_layer.kicad_pcb")).unwrap();
     let loaded = loaded_from(board, Path::new("/nowhere/legacy_hidden_layer.kicad_pcb"), None);
     assert!(!loaded.visibility.visible_layers.contains(F_FAB));
+}
+
+#[test]
+fn an_extends_that_would_close_a_cycle_is_dropped_as_set_parent_does() {
+    let lib = parse_symbol_lib(include_str!("data/weird/extends_cycle.kicad_sym")).unwrap();
+    let written = write_symbol_lib(&lib);
+    let lines: Vec<&str> = written.lines().filter(|line| line.starts_with("\t(symbol \"") || line.contains("(extends ")).map(str::trim).collect();
+    assert_eq!(lines, ["(symbol \"B\"", "(symbol \"C\"", "(symbol \"A\"", "(extends \"B\")"]);
 }

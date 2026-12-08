@@ -26,8 +26,17 @@ impl Baselines {
 }
 
 pub(super) struct SavedFiles {
-    open: Option<PathBuf>,
+    open: Option<(PathBuf, PathBuf)>,
     files: Vec<PathBuf>,
+}
+
+fn checked_file(engine: &Engine, erc: bool) -> Option<PathBuf> {
+    let design = engine.design();
+    if erc {
+        design.schematic.as_ref().filter(|schematic| !schematic.screens.is_empty()).map(|_| design.file(DocId::Screen(0)).to_path_buf())
+    } else {
+        design.board.as_ref().map(|(path, _)| path.clone())
+    }
 }
 
 impl SavedFiles {
@@ -36,8 +45,7 @@ impl SavedFiles {
         let board = design.board.as_ref().map(|(path, _)| path.clone());
         let sheets: Vec<PathBuf> = design.schematic.iter().flat_map(|schematic| 0..schematic.screens.len()).map(|index| design.file(DocId::Screen(index)).to_path_buf()).collect();
         let project = engine.project.as_ref().map(|project| project.path.clone());
-        let checked = if erc { sheets.first().cloned() } else { board.clone() };
-        let open = checked.filter(|file| file.is_file()).map(|file| project.clone().filter(|project| project.is_file()).unwrap_or(file));
+        let open = checked_file(engine, erc).filter(|file| file.is_file()).map(|file| (project.clone().filter(|project| project.is_file()).unwrap_or_else(|| file.clone()), file));
         SavedFiles { open, files: project.into_iter().chain(design.drc_rules_file()).chain(board).chain(sheets).collect() }
     }
 
@@ -52,7 +60,7 @@ impl SavedFiles {
     pub(super) fn report(&self, baselines: &Baselines, args: &CheckArgs) -> Report {
         let (erc, per_rule) = (args.erc, args.per_rule.unwrap_or(super::DEFAULT_PER_RULE));
         let checked = if erc { Checked::Erc } else { Checked::Drc };
-        let Some(path) = &self.open else { return Report::of_nothing(checked) };
+        let Some((path, expected)) = &self.open else { return Report::of_nothing(checked) };
         let stamp = self.stamp(per_rule);
         if let Some((held, report)) = &baselines.held(erc).disk
             && *held == stamp
@@ -60,6 +68,9 @@ impl SavedFiles {
             return (**report).clone();
         }
         let read = Engine::open(path).map_err(|error| error.to_string()).and_then(|engine| {
+            if checked_file(&engine, erc).as_ref() != Some(expected) {
+                return Err(format!("{} does not open {}", path.display(), expected.display()));
+            }
             let args = CheckArgs { saved: false, ..args.clone() };
             engine.ax().check(&args).map(|job| job.run_aside()).map_err(|error| error.cause)
         });

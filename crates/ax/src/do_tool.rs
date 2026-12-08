@@ -15,6 +15,7 @@ const SAME_PLACE_MM: f64 = 1.0;
 
 pub type Inner<S> = fn(&mut S, &str, Value) -> Result<Answer, String>;
 
+#[cfg(test)]
 fn said(text: String) -> Answer {
     Answer { text, png_base64: Vec::new() }
 }

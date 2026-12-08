@@ -176,6 +176,7 @@ impl<'a> Spot<'a> {
 
     fn same_names_here(&self, other: &Spot) -> bool {
         self.names == other.names
+            && (self.names != [""] || self.detail == other.detail)
             && match (self.at, other.at) {
                 (Some((x, y)), Some((u, v))) => (x - u).hypot(y - v) <= SAME_PLACE_MM,
                 (None, None) => true,
@@ -257,6 +258,13 @@ const RULES_CHANGED: &str = "the design rules changed too";
 const NOT_CHECKED: &str = "a check did not run";
 const PARITY: &str = "a pad's net no longer matches the schematic";
 const NO_CHECK_FOR_THE_FILE: &str = "the save would write a file that no check covers";
+const MOVED: &str = "the design changed while it was checked";
+
+type Stamp = (Option<u64>, Option<String>);
+
+fn stamp_of(report: &Value) -> Stamp {
+    (report["revision"].as_u64(), report["project"].as_str().map(str::to_owned))
+}
 
 pub fn run<S>(state: &mut S, inner: Inner<S>, args: Value) -> Result<Answer, String> {
     let Request { action, preview, verify, save } = parse(&args)?;
@@ -287,6 +295,8 @@ pub fn run<S>(state: &mut S, inner: Inner<S>, args: Value) -> Result<Answer, Str
     let mut verified = Map::new();
     let mut held: Vec<&str> = Vec::new();
     let mut unchecked = Vec::new();
+    let mut seen: Vec<Stamp> = Vec::new();
+    let mut clean = false;
     if save && let Some(Ok(facts)) = &facts {
         unchecked = unchecked_files(&facts.unsaved).into_iter().map(str::to_owned).collect();
         if !unchecked.is_empty() {
@@ -307,6 +317,7 @@ pub fn run<S>(state: &mut S, inner: Inner<S>, args: Value) -> Result<Answer, Str
                 });
                 let verdict = match before.map(|before| (before, check(state, inner, erc, false))) {
                     Ok((before, Ok(after))) => {
+                        seen.extend([stamp_of(&before), stamp_of(&after)]);
                         let (mut verdict, new_errors) = delta(&before, &after);
                         if verdict.get("not_countable").is_some() {
                             held.push(UNCOUNTED);
@@ -320,9 +331,9 @@ pub fn run<S>(state: &mut S, inner: Inner<S>, args: Value) -> Result<Answer, Str
                             held.push(NOT_CHECKED);
                             verdict["not_checked"] = after["not_checked"].clone();
                         }
-                        if !before["ruleset"].is_null() && before["ruleset"] != after["ruleset"] {
+                        if before["rules_changed"].as_array().is_some_and(|changed| !changed.is_empty()) {
                             held.push(RULES_CHANGED);
-                            verdict["rules_changed"] = json!(true);
+                            verdict["rules_changed"] = before["rules_changed"].clone();
                         }
                         verdict
                     }
@@ -338,7 +349,12 @@ pub fn run<S>(state: &mut S, inner: Inner<S>, args: Value) -> Result<Answer, Str
                 verified.insert(name.to_owned(), verdict);
             }
         }
-        _ => {}
+        Some(Ok(_)) => clean = true,
+        None => {}
+    }
+    seen.dedup();
+    if save && seen.len() > 1 {
+        held.push(MOVED);
     }
     let saved = if !save {
         None
@@ -346,9 +362,18 @@ pub fn run<S>(state: &mut S, inner: Inner<S>, args: Value) -> Result<Answer, Str
         Some(json!({ "no": "a preview changes nothing" }))
     } else if !held.is_empty() {
         held.dedup();
-        Some(json!({ "no": format!("{}. Nothing was written; fix it, or save with verify none to write as it is", held.join("; ")) }))
+        Some(json!({ "no": format!("{}. Nothing was written; fix what is named, or leave it unsaved for the user to review", held.join("; ")) }))
     } else {
-        Some(as_json(inner(state, "save", with_json(json!({})))?)?)
+        let mut args = json!({});
+        if checks {
+            let (revision, project) = seen.pop().unwrap_or_default();
+            args["checked"] = if clean { json!({ "clean": true }) } else { json!({ "revision": revision.unwrap_or_default(), "project": project }) };
+        }
+        match inner(state, "save", with_json(args)).and_then(as_json) {
+            Ok(saved) => Some(saved),
+            Err(why) if verified.is_empty() && reply.as_object().is_some_and(Map::is_empty) => return Err(why),
+            Err(why) => Some(json!({ "failed": why })),
+        }
     };
     if let Some(object) = reply.as_object_mut() {
         if !verified.is_empty() {

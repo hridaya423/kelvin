@@ -17,9 +17,6 @@ use crate::pcb::component_class::ComponentClassSettings;
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
-use crate::pcb::footprint::FP_BOARD_ONLY;
-use crate::pcb::pad::PadProp;
-use crate::pcb::padstack::ZONE_CONNECTION_INHERITED;
 use crate::pcb::drc::cache::{MaxClearances, RunCaches};
 use crate::pcb::expr::ExprBoard;
 use crate::pcb::drc::code::DrcCode;
@@ -110,52 +107,6 @@ fn severities_json<'a>(severities: impl Iterator<Item = (&'a str, i32)>) -> Valu
 
 fn project_file(engine: &Engine) -> Option<ProjectFile> {
     engine.project.as_ref().map(|project| project.file.clone())
-}
-
-pub(crate) fn rules_fingerprint(engine: &Engine, erc: bool) -> String {
-    use std::hash::{Hash, Hasher};
-    let sections: &[&str] = if erc { &["erc", "schematic.connection_grid_size"] } else { &["net_settings", "component_class_settings"] };
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    let project = project_file(engine);
-    for section in sections {
-        project.as_ref().and_then(|file| file.get(section)).map(ToString::to_string).hash(&mut hasher);
-    }
-    if !erc {
-        engine.design().drc_rules.hash(&mut hasher);
-        if let Some((_, board)) = &engine.design().board {
-            format!("{:?}", BoardDesignSettings::load(project.as_ref(), board)).hash(&mut hasher);
-            let design = &board.design;
-            (design.allow_soldermask_bridges_in_fps, design.tent_vias_front, design.tent_vias_back, format!("{:?}", board.enabled_layers)).hash(&mut hasher);
-            check_overrides(board).hash(&mut hasher);
-        }
-    }
-    format!("{:016x}", hasher.finish())
-}
-
-fn check_overrides(board: &Board) -> BTreeSet<String> {
-    let mut found = BTreeSet::new();
-    for footprint in &board.footprints {
-        let own = (footprint.clearance, footprint.solder_mask_margin, (footprint.zone_connection != ZONE_CONNECTION_INHERITED).then_some(footprint.zone_connection));
-        let allowed = (footprint.allow_solder_mask_bridges, footprint.allow_missing_courtyard, footprint.attributes & FP_BOARD_ONLY != 0);
-        let tied = (&footprint.net_tie_pad_groups, footprint.duplicate_pad_numbers_are_jumpers, &footprint.jumper_pad_groups);
-        if own != (None, None, None) || allowed != (false, false, false) || !tied.0.is_empty() || tied.1 || !tied.2.is_empty() {
-            found.insert(format!("{} {own:?} {allowed:?} {tied:?}", footprint.uuid));
-        }
-        for pad in &footprint.pads {
-            let layers: Vec<_> = pad.padstack.copper_props.iter().map(|(layer, props)| (layer, props.clearance, props.zone_connection.filter(|&to| to != ZONE_CONNECTION_INHERITED))).filter(|(_, clearance, to)| clearance.is_some() || to.is_some()).collect();
-            let masks = (pad.padstack.solder_mask_margin, pad.padstack.back_solder_mask_margin);
-            let die = (pad.pad_to_die_length, pad.pad_to_die_delay);
-            if !layers.is_empty() || masks != (None, None) || die != (0, 0) || pad.property != PadProp::None {
-                found.insert(format!("{} {layers:?} {masks:?} {die:?} {:?}", pad.uuid, pad.property));
-            }
-        }
-    }
-    let rule_areas = board.zones.iter().chain(board.footprints.iter().flat_map(|footprint| &footprint.zones)).filter(|zone| zone.is_rule_area);
-    for zone in rule_areas {
-        let allowed = (zone.do_not_allow_tracks, zone.do_not_allow_vias, zone.do_not_allow_pads, zone.do_not_allow_zone_fills, zone.do_not_allow_footprints);
-        found.insert(format!("{} {} {:?} {allowed:?} {:?}", zone.uuid, zone.name, zone.layers, zone.outline));
-    }
-    found
 }
 
 fn edit_checks(commit: &mut Commit, change: impl FnOnce(&mut CheckSettings)) -> Result<(), CommandError> {

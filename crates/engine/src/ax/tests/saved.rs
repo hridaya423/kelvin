@@ -64,10 +64,15 @@ fn the_saved_check_keys_on_what_the_files_say_and_not_on_their_size_or_time() {
     assert_ne!((second.errors, second.warnings), (first.errors, first.warnings), "one track went to the other side of the board");
 }
 
+fn rules_changed(engine: &Engine, erc: bool) -> Vec<String> {
+    let report = checked(engine, identities(erc, true));
+    assert!(report.unread.is_none(), "{:?}", report.unread);
+    report.rules_changed
+}
+
 #[test]
-fn every_override_that_changes_what_a_check_finds_changes_the_rules_fingerprint() {
+fn every_override_that_changes_what_a_check_finds_is_a_change_of_rules() {
     let mut engine = Engine::open(&project()).unwrap();
-    let fingerprint = |engine: &Engine, erc| checked(engine, identities(erc, false)).ruleset.expect("identity checks carry it");
     let board = engine.ax().board().unwrap().clone();
     let part = board.footprints.iter().find(|footprint| footprint.reference() == "U2").expect("U2");
     let (footprint, pad) = (part.uuid.to_string(), part.pads[0].uuid.to_string());
@@ -84,16 +89,53 @@ fn every_override_that_changes_what_a_check_finds_changes_the_rules_fingerprint(
         ("mask_paste.set", serde_json::json!({ "solder_mask_to_copper_clearance": 10000 })),
         ("mask_paste.set", serde_json::json!({ "tent_vias_front": false })),
     ];
-    let mut held = fingerprint(&engine, false);
+    assert_eq!(rules_changed(&engine, false), Vec::<String>::new());
     for (command, args) in calls {
         engine.apply_batch(&[crate::core::Call { command: command.into(), args: args.clone() }]).unwrap_or_else(|error| panic!("{command} {args}: {error:?}"));
-        let now = fingerprint(&engine, false);
-        assert_ne!(now, held, "{command} {args}");
-        held = now;
+        assert!(!rules_changed(&engine, false).is_empty(), "{command} {args}");
+        facade_undo(&mut engine);
+        assert_eq!(rules_changed(&engine, false), Vec::<String>::new(), "undone: {command} {args}");
     }
     edited(&mut engine, serde_json::json!([{ "command": "item.move", "args": { "ids": ["R1"], "dx": 0.1, "dy": 0.0 } }]));
-    assert_eq!(fingerprint(&engine, false), held, "moving a part is no change of rules");
-    let erc = fingerprint(&engine, true);
+    assert_eq!(rules_changed(&engine, false), Vec::<String>::new(), "moving a part is no change of rules");
     engine.apply_batch(&[crate::core::Call { command: "schematic_formatting.set".into(), args: serde_json::json!({ "connection_grid_size": 25400 }) }]).unwrap();
-    assert_ne!(fingerprint(&engine, true), erc, "schematic_formatting.set connection_grid_size");
+    assert!(!rules_changed(&engine, true).is_empty(), "schematic_formatting.set connection_grid_size");
+}
+
+fn facade_undo(engine: &mut Engine) {
+    crate::ax::undo(engine, false, None).unwrap_or_else(|error| panic!("{}", error.cause));
+}
+
+fn stamped(engine: &Engine) -> crate::ax::CheckedSave {
+    let report = checked(engine, identities(false, true));
+    crate::ax::CheckedSave { clean: false, revision: Some(report.revision), project: report.project }
+}
+
+#[test]
+fn a_checked_save_holds_for_a_later_edit_and_for_a_file_another_program_wrote() {
+    let board = copied("pic_programmer", "pic_programmer");
+    let mut engine = Engine::open(&board).unwrap();
+    let via = |x: f64| serde_json::json!([{ "command": "board.add_via", "args": { "at": [x, 20.0], "diameter": 0.6, "drill": 0.3 } }]);
+    edited(&mut engine, via(20.0));
+    let seen = stamped(&engine);
+    assert_eq!(engine.checked_save_holds(&seen), Ok(()));
+    edited(&mut engine, via(23.0));
+    assert!(engine.checked_save_holds(&seen).unwrap_err().contains("changed after it was checked"));
+    let seen = stamped(&engine);
+    let mut theirs = std::fs::read(&board).unwrap();
+    theirs.push(b'\n');
+    std::fs::write(&board, theirs).unwrap();
+    assert!(engine.checked_save_holds(&seen).unwrap_err().contains("was written on disk"));
+    engine.save().unwrap();
+    edited(&mut engine, via(26.0));
+    assert_eq!(engine.checked_save_holds(&stamped(&engine)), Ok(()), "Kelvin's own save moves the record");
+}
+
+#[test]
+fn a_project_whose_checked_file_is_gone_has_no_baseline() {
+    let project = project();
+    let engine = Engine::open(&project).unwrap();
+    std::fs::remove_file(project.with_extension("kicad_pcb")).unwrap();
+    let report = checked(&engine, identities(false, true));
+    assert!(report.unread.is_some_and(|why| why.contains("rules cannot be compared")));
 }

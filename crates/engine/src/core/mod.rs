@@ -24,6 +24,7 @@ pub use effects::{Effect, FileArg, ReadScope};
 pub mod drawing_sheet;
 pub mod footprint_edit;
 mod drc_rules;
+pub(crate) mod rule_state;
 mod item_effects;
 mod item_properties;
 pub mod library;
@@ -870,6 +871,7 @@ impl Engine {
             ax_cache: Default::default(),
             fill_memo_owner,
         };
+        engine.note_design_files();
         crate::trace::mark("engine open: done");
         Ok((engine, early))
     }

@@ -140,3 +140,54 @@ fn a_preview_of_a_redo_is_refused_and_reaches_no_tool() {
     assert!(refused.contains("no preview") && new.tools.is_empty(), "{refused} {:?}", new.tools);
     assert_eq!(board(&new), untouched);
 }
+
+fn user_draws_over_the_edge(driven: &mut Driven) {
+    let call = kelvin_engine::core::Call { command: "board.add_track".into(), args: json!({ "layer": "F.Cu", "start": [80_000_000, 43_000_000], "end": [80_000_000, 39_000_000] }) };
+    driven.s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+}
+
+fn tracks(bytes: &[u8]) -> usize {
+    String::from_utf8_lossy(bytes).matches("(segment").count()
+}
+
+const TITLE: &str = "kelvin.apply({command: 'board.set_page_settings', args: {title: 'agent'}}); return 1;";
+
+fn the_user_draws_between_check_and_save(driven: &mut Driven, tool: &str, args: Value) -> Result<Answer, String> {
+    if tool == "save" {
+        user_draws_over_the_edge(driven);
+    }
+    through(driven, tool, args)
+}
+
+#[test]
+fn attack3_an_edit_of_the_user_between_check_and_save_is_not_written() {
+    let mut new = driven("c3-between", true);
+    let clean = tracks(&board(&new));
+    let reply = do_tool::run(&mut new, the_user_draws_between_check_and_save, json!({ "code": TITLE, "save": true }));
+    println!("{reply:?}\ntools: {:?}", new.tools);
+    assert_eq!(tracks(&board(&new)), clean, "a track with an edge error, drawn after the check, is on disk: {reply:?}");
+}
+
+fn the_user_opens_another_project_before_the_save(driven: &mut Driven, tool: &str, args: Value) -> Result<Answer, String> {
+    if tool == "save" {
+        let other = driven.dir.parent().unwrap().join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        for entry in std::fs::read_dir(&driven.dir).unwrap().flatten().filter(|entry| entry.path().is_file()) {
+            std::fs::copy(entry.path(), other.join(entry.file_name())).unwrap();
+        }
+        let opened = open::open(&other.join("pic_programmer.kicad_pro"), driven.s.look(), None).unwrap();
+        driven.s.install(opened);
+        user_draws_over_the_edge(driven);
+    }
+    through(driven, tool, args)
+}
+
+#[test]
+fn attack3_the_save_of_a_do_does_not_write_a_project_it_never_checked() {
+    let mut new = driven("c3-switch", true);
+    let clean = tracks(&board(&new));
+    let reply = do_tool::run(&mut new, the_user_opens_another_project_before_the_save, json!({ "code": TITLE, "save": true }));
+    println!("{reply:?}\ntools: {:?}", new.tools);
+    let other = std::fs::read(new.dir.parent().unwrap().join("other/pic_programmer.kicad_pcb")).unwrap();
+    assert_eq!(tracks(&other), clean, "project B, never checked, was written with the user's unsaved error: {reply:?}");
+}

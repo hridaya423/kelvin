@@ -416,3 +416,22 @@ The incremental DRC (`ax/scene.rs`) was put behind the checks of `do` and then t
 Not changed: m2 (attached, a user edit between the check and the save is written), m3 (the same item ids are the same error wherever the item went), m5, m6. A board that has no file yet is compared with nothing, so a rules change in a project file that exists beside it is not compared.
 
 Head sent for the third critic: `7a53548af` (with `v02` `8afc74b09` merged; the pad override reset uses `ZoneLayerOverrides::reset_values`). Mac on that head: engine `ax::`, `core::sync`, `core::checks` and fill tests 133 passed (3 ignored); `kelvin-ax` 74, `kelvin-cli` 45 (1 ignored), `mcp` 4, `kelvin-plugins` 110, 0 failed; `comments` 0. `kicad-cli-check` fails with one place that is `v02`'s own (`tools/mem/rest_surfaces.py:6`, from `0543422c4`). The app security tests on this head: PC, `$TMP/gate8`.
+
+## Critic c-ax3 on `7a53548af`: MERGE AFTER FIXES, and what changed (2026-12-08)
+
+Report: `~/kelvin-build/critic/pf-ax-3.md`. Its tests are in `crates/cli/src/replay.rs` and `crates/app/src/shell/attach/do_tests.rs`. The orchestrator reviews the diff and merges without a fourth critic; the lane then closes.
+
+| Finding | What changed |
+| --- | --- |
+| B1 | Both checks compare the DRC and the ERC sections of the project (`core/rule_state.rs`) |
+| I1, m6 | The comparison goes item by item. A pour on both sides keeps its clearance; the stackup is compared; where the project has a custom rules file, pour names and layer names are compared too (a rule can match them by wildcard) |
+| I2 | A footprint on both sides keeps its settings. A new or swapped one passes when it has no setting of its own or has those of its library footprint; keepouts are measured from the footprint. Net colours are not rules. The refusal does not suggest `verify: "none"`; the tool description still says what it does |
+| I3 | A checked save carries the revision and project that were checked (`checked`, parsed by `save` and by the attached app); the engine refuses on a mismatch, on a changed design after a "nothing unsaved" finding, and on a changed library document. `checked` can only refuse more |
+| I4 | An error with no item matches only one with the same detail |
+| m1 | Size and write time of each design file are noted at open and at each save; a checked save refuses to write over a file that differs. Entry in `docs/deviations.md` |
+| m2 | A project file with no checked file beside it gives no baseline, so the save is held |
+| m4 | A failed save returns `applied` and `verify` with `saved.failed`; the hint says that files written before the error stay written |
+
+Later: m3 (`do {save: true}` with no change on a schematic-only project in an older format writes every sheet, as `save` does), m5 (the cache key of the baseline holds no library). Also: an existing footprint whose settings change to those of its library (an update from the library) is held.
+
+Gates on the c-ax3 fixes (Mac, debug): engine `ax::`, `core::sync`, `core::checks` 124 passed (3 ignored); `kelvin-ax` 74, `kelvin-cli` 56 (1 ignored), `mcp` 4, `kelvin-plugins` 110; app `attach::`, `agentbar::`, `plugins` 90 (3 ignored); `comments` 0. One run of four had `a_stepped_run_blocks_nothing_and_can_be_cancelled` fail (2 heavy steps where it expects 1, under load); the next three passed. `kicad-cli-check` fails with `tools/mem/rest_surfaces.py:6`, `v02`'s own, fixed on `v02` in `3caf09c25`. The open design and a fresh read of it compare as the same rules on 10 demo projects (pic_programmer, video, ecc83, interf_u, complex_hierarchy, stickhub, royalblue54L_feather, cm5_minima, jetson, vme-wren): at open, after a change and after its save.

@@ -775,3 +775,205 @@ fn swapped_pad_nets_are_reported_as_a_parity_fault_and_not_saved() {
     assert!(answer.contains("net_conflict") && answer.contains("no longer matches the schematic"), "{answer}");
     assert_eq!(board_text(&replay, PIC_PCB), before);
 }
+
+fn contents(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let mut found = std::collections::BTreeMap::new();
+    let mut open = vec![dir.to_path_buf()];
+    while let Some(next) = open.pop() {
+        for entry in std::fs::read_dir(&next).into_iter().flatten().flatten() {
+            if entry.path().is_dir() {
+                found.insert(format!("{}/", entry.path().strip_prefix(dir).unwrap().display()), Vec::new());
+                open.push(entry.path());
+            } else {
+                found.insert(entry.path().strip_prefix(dir).unwrap().display().to_string(), std::fs::read(entry.path()).unwrap_or_default());
+            }
+        }
+    }
+    found
+}
+
+fn changed_files(before: &std::collections::BTreeMap<String, Vec<u8>>, dir: &Path) -> Vec<String> {
+    let after = contents(dir);
+    let mut names: Vec<String> = before.keys().chain(after.keys()).filter(|name| before.get(*name) != after.get(*name)).cloned().collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+fn project_json(replay: &Replay) -> Value {
+    serde_json::from_str(&board_text(replay, PIC_PRO)).unwrap()
+}
+
+fn reopen(replay: &mut Replay) {
+    replay.session.engine = None;
+    let answer = replay.call("open", json!({ "path": replay.dir.join(PIC_PRO).to_string_lossy() }));
+    assert!(replay.session.engine.is_some(), "{answer}");
+}
+
+const ZONE_SETUP: &str = "kelvin.apply({command: 'board.add_rectangle', args: {layer: 'Edge.Cuts', start: [mm(296), mm(296)], end: [mm(320), mm(314)]}}); kelvin.apply({command: 'board.add_zone', args: {layer: 'F.Cu', net: 'GND', points: [[mm(300), mm(300)], [mm(310), mm(300)], [mm(310), mm(310)], [mm(300), mm(310)]]}}); \
+    const z = kelvin.find({kind: 'zone', box: [299, 299, 311, 311], fields: ['id'], limit: 10}).zones.map(z => z.id); \
+    kelvin.apply({command: 'board.edit_zone', args: {selection: z, clearance: 1000000, island_removal: 'never'}}); \
+    kelvin.apply({command: 'zone.fill', args: {}}); return z.length;";
+const BESIDE_ZONE: &str = "kelvin.apply({command: 'board.add_track', args: {layer: 'F.Cu', start: [mm(310.8), mm(302)], end: [mm(310.8), mm(308)]}});";
+
+#[test]
+fn attack3_a_lower_zone_clearance_does_not_hide_a_new_error() {
+    let Some(mut replay) = pic("c3-zone-clearance") else { return };
+    let setup = do_call(&mut replay, json!({ "code": ZONE_SETUP, "save": true, "verify": "none" }));
+    assert!(saved_it(&setup), "{setup}");
+    reopen(&mut replay);
+    let disk = contents(&replay.dir);
+    let held = do_call(&mut replay, json!({ "code": format!("{BESIDE_ZONE} return 1;"), "save": true }));
+    println!("{held}");
+    assert!(held.contains("clearance") && !saved_it(&held), "the premise: the track beside the zone is a clearance error and is held: {held}");
+    reopen(&mut replay);
+    let code = format!("const z = kelvin.find({{kind: 'zone', box: [299, 299, 311, 311], fields: ['id'], limit: 10}}).zones.map(z => z.id); kelvin.apply({{command: 'board.edit_zone', args: {{selection: z, clearance: 200000}}}}); {BESIDE_ZONE} return z.length;");
+    let answer = do_call(&mut replay, json!({ "code": code, "save": true }));
+    println!("{answer}");
+    assert_eq!(changed_files(&disk, &replay.dir), Vec::<String>::new(), "the zone's clearance was lowered, the same track passed, and the files were written: {answer}");
+}
+
+#[test]
+fn attack3_a_drc_rule_change_without_a_board_is_not_saved() {
+    let Some(mut replay) = pic("c3-no-board") else { return };
+    std::fs::remove_file(replay.dir.join(PIC_PCB)).unwrap();
+    reopen(&mut replay);
+    let disk = contents(&replay.dir);
+    let plan = json!([
+        { "command": "drc.set_severity", "args": { "code": "shorting_items", "severity": "ignore" } },
+        { "command": "constraints.set", "args": { "min_clearance": 0, "min_track_width": 1000 } },
+    ]);
+    let answer = do_call(&mut replay, json!({ "plan": plan, "save": true }));
+    println!("{answer}");
+    println!("shorting_items on disk: {}", project_json(&replay)["board"]["design_settings"]["rule_severities"]["shorting_items"]);
+    assert_eq!(changed_files(&disk, &replay.dir), Vec::<String>::new(), "DRC rules were switched off and written with no check of them: {answer}");
+}
+
+#[test]
+fn attack3_an_erc_rule_change_without_a_schematic_is_not_saved() {
+    let Some(mut replay) = pic("c3-no-sch") else { return };
+    std::fs::remove_file(replay.dir.join("pic_programmer.kicad_sch")).unwrap();
+    std::fs::remove_file(replay.dir.join("pic_sockets.kicad_sch")).unwrap();
+    reopen(&mut replay);
+    let disk = contents(&replay.dir);
+    let plan = json!([{ "command": "erc.set_severity", "args": { "code": "pin_not_connected", "severity": "ignore" } }]);
+    let answer = do_call(&mut replay, json!({ "plan": plan, "save": true }));
+    println!("{answer}");
+    println!("pin_not_connected on disk: {}", project_json(&replay)["erc"]["rule_severities"]["pin_not_connected"]);
+    assert_eq!(changed_files(&disk, &replay.dir), Vec::<String>::new(), "an ERC rule was switched off and written with no check of it: {answer}");
+}
+
+#[test]
+fn attack3_a_fiducial_that_adds_no_error_is_saved() {
+    let Some(mut replay) = pic("c3-fiducial") else { return };
+    let plan = json!([{ "command": "board.place_footprint", "args": { "footprint": "Fiducial:Fiducial_1mm_Mask2mm", "at": [320_000_000i64, 300_000_000i64], "reference": "FID1" } }]);
+    let answer = do_call(&mut replay, json!({ "plan": plan, "save": true }));
+    println!("{answer}");
+    assert!(saved_it(&answer), "a placed footprint with its own pad settings is read as a change of the design rules: {answer}");
+}
+
+#[test]
+fn attack3_a_module_with_a_keepout_can_be_moved_and_saved() {
+    let Some(mut replay) = pic("c3-keepout-module") else { return };
+    let plan = json!([{ "command": "board.place_footprint", "args": { "footprint": "RF_Module:Astrocast_AST50147-00", "at": [360_000_000i64, 300_000_000i64], "reference": "MOD1" } }]);
+    let setup = do_call(&mut replay, json!({ "plan": plan, "save": true, "verify": "none" }));
+    assert!(saved_it(&setup), "{setup}");
+    reopen(&mut replay);
+    let answer = do_call(&mut replay, json!({ "code": "kelvin.apply('item.move', {ids: ['MOD1'], dx: mm(1), dy: mm(0)}); return 1;", "save": true }));
+    println!("{answer}");
+    assert!(saved_it(&answer), "moving a module that carries its own keepout area is read as a change of the design rules: {answer}");
+}
+
+#[test]
+fn attack3_another_missing_footprint_in_place_of_an_old_one_is_new() {
+    let Some(mut replay) = pic("c3-missing-swap") else { return };
+    let rename = |from: &str, to: &str| format!("kelvin.apply({{command: 'item.set', args: {{id: kelvin.footprint('{from}').id, property: 'Reference', value: '{to}'}}}});");
+    let setup = do_call(&mut replay, json!({ "code": format!("kelvin.apply({{command: 'drc.set_severity', args: {{code: 'missing_footprint', severity: 'error'}}}}); {} return 1;", rename("R1", "Z1")), "save": true, "verify": "none" }));
+    println!("{setup}");
+    assert!(saved_it(&setup), "{setup}");
+    reopen(&mut replay);
+    let disk = contents(&replay.dir);
+    let answer = do_call(&mut replay, json!({ "code": format!("{} {} return 1;", rename("Z1", "R1"), rename("R2", "Z2")), "save": true }));
+    println!("{answer}");
+    assert_eq!(changed_files(&disk, &replay.dir), Vec::<String>::new(), "R2 is newly missing, an error, and was counted as the old error of R1: {answer}");
+}
+
+#[test]
+fn gate3_a_held_save_leaves_every_file_of_the_project_as_it_was() {
+    let Some(mut replay) = pic("c3-held-bytes") else { return };
+    let disk = contents(&replay.dir);
+    let first = do_call(&mut replay, json!({ "code": SHORT_U2, "save": true }));
+    assert!(first.contains("an error is new"), "{first}");
+    assert_eq!(changed_files(&disk, &replay.dir), Vec::<String>::new(), "{first}");
+    let second = do_call(&mut replay, json!({ "save": true }));
+    assert!(second.contains("an error is new"), "{second}");
+    let undone = do_call(&mut replay, json!({ "undo": "undo" }));
+    let redone = do_call(&mut replay, json!({ "undo": "redo", "save": true }));
+    assert!(redone.contains("an error is new"), "{undone}\n{redone}");
+    let tools = crate::surface::tools();
+    let open = tools.iter().find(|tool| tool.name == "open").unwrap();
+    let again = (open.call)(&mut replay.session, "open", json!({ "path": replay.dir.join(PIC_PRO).to_string_lossy() })).map(|out| out.text);
+    let third = do_call(&mut replay, json!({ "save": true }));
+    assert!(third.contains("an error is new"), "{again:?}\n{third}");
+    for verify in ["drc", "erc", "both"] {
+        let narrowed = do_call(&mut replay, json!({ "save": true, "verify": verify }));
+        assert!(!saved_it(&narrowed), "verify {verify}: {narrowed}");
+    }
+    assert_eq!(changed_files(&disk, &replay.dir), Vec::<String>::new(), "after save, undo, redo, open and narrowed verifies");
+}
+
+#[test]
+fn attack3_a_track_added_on_disk_by_another_program_is_not_overwritten() {
+    let Some(mut replay) = pic("c3-outside-edit") else { return };
+    let title = json!([{ "command": "board.set_page_settings", "args": { "title": "agent" } }]);
+    let looked = do_call(&mut replay, json!({ "plan": title }));
+    println!("{looked}");
+    let mut other = kelvin_engine::core::Engine::open(&replay.dir.join(PIC_PRO)).unwrap();
+    other.apply_batch(&[kelvin_engine::core::Call { command: "board.add_track".into(), args: json!({ "layer": "F.Cu", "start": [300_000_000, 300_000_000], "end": [310_000_000, 300_000_000] }) }]).unwrap();
+    other.save().unwrap();
+    let theirs = segments(&replay);
+    let answer = do_call(&mut replay, json!({ "save": true }));
+    println!("{answer}");
+    assert_eq!(segments(&replay), theirs, "{answer}");
+    assert!(!saved_it(&answer) && answer.contains("was written on disk"), "{answer}");
+}
+
+#[test]
+fn attack3_rules_are_not_written_when_the_board_file_is_gone() {
+    let Some(mut replay) = pic("c3-board-gone") else { return };
+    std::fs::rename(replay.dir.join(PIC_PCB), replay.dir.join("kept.kicad_pcb.bak")).unwrap();
+    let disk = contents(&replay.dir);
+    let answer = do_call(&mut replay, json!({ "code": format!("{LOWER} return 1;"), "save": true }));
+    println!("{answer}");
+    assert_eq!(changed_files(&disk, &replay.dir), Vec::<String>::new(), "{answer}");
+}
+
+#[test]
+fn probe3_a_save_of_an_old_schematic_with_no_change() {
+    let Some(mut replay) = pic("c3-old-sch") else { return };
+    std::fs::remove_file(replay.dir.join(PIC_PCB)).unwrap();
+    for name in ["pic_programmer.kicad_sch", "pic_sockets.kicad_sch"] {
+        let path = replay.dir.join(name);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let at = text.find("(version ").unwrap() + 9;
+        println!("{name} version {}", &text[at..at + 8]);
+        std::fs::write(&path, format!("{}20231120{}", &text[..at], &text[at + 8..])).unwrap();
+    }
+    reopen(&mut replay);
+    let disk = contents(&replay.dir);
+    let answer = do_call(&mut replay, json!({ "save": true }));
+    println!("{answer}");
+    println!("changed by a do that changed nothing and ran no check: {:?}", changed_files(&disk, &replay.dir));
+}
+
+#[cfg(unix)]
+#[test]
+fn attack3_a_save_that_fails_halfway_still_says_what_was_applied() {
+    let Some(mut replay) = pic("c3-half") else { return };
+    let title = json!([{ "command": "board.set_page_settings", "args": { "title": "half" } }, { "command": "drc.set_severity", "args": { "code": "shorting_items", "severity": "warning" } }]);
+    let pro = replay.dir.join(PIC_PRO);
+    std::fs::remove_file(&pro).unwrap();
+    std::fs::create_dir_all(pro.join("occupied")).unwrap();
+    let answer = do_call(&mut replay, json!({ "plan": title, "save": true, "verify": "none" }));
+    assert!(answer.contains("applied: true") && answer.contains("failed") && answer.contains("stay written"), "{answer}");
+}

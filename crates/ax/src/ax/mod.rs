@@ -9,7 +9,7 @@ mod tests;
 
 use std::path::Path;
 
-use kelvin_engine::ax::{self as facade, AxError, CheckArgs, DEFAULT_RADIUS_MM, Doc, Fault, Hint, Query, Report, ReviewArgs, mm, sch_mm};
+use kelvin_engine::ax::{self as facade, AxError, CheckArgs, DEFAULT_RADIUS_MM, Doc, Fault, Hint, Query, Report, ReviewArgs, SaveArgs, mm, sch_mm};
 use kelvin_engine::core::{Author, CREATE_PROJECT_CALL, Call, CommandError, Engine};
 use kelvin_engine::sch::items::base64_encode;
 use serde::{Deserialize, Serialize};
@@ -479,9 +479,11 @@ fn older_schematic_format(engine: &Engine) -> Option<i32> {
 }
 
 fn save(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
-    parse::<NoArgs>("save", args)?;
+    if let Some(checked) = parse::<SaveArgs>("save", args)?.checked {
+        engine.checked_save_holds(&checked).map_err(|why| AxError::new(Fault::Refused, None, format!("nothing was written: {why}"), "save again, which checks what is there now"))?;
+    }
     let older = older_schematic_format(engine);
-    let written = engine.save().map_err(|error| AxError::new(Fault::Refused, None, error.to_string(), "nothing was written past the error; fix the cause and save again"))?;
+    let written = engine.save().map_err(|error| AxError::new(Fault::Refused, None, error.to_string(), "the files written before the error stay written; fix the cause and save again"))?;
     let upgraded = older.filter(|_| written.iter().any(|path| path.extension().is_some_and(|ext| ext == "kicad_sch"))).map(|version| {
         format!("the schematic was in the older file format {version}; as in KiCad 10, a changed schematic writes every sheet in format {}", kelvin_engine::sch::SEXPR_SCHEMATIC_FILE_VERSION)
     });

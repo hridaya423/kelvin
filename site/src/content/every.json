@@ -1,0 +1,1262 @@
+[
+{
+"job": "board-load",
+"kind": "phase",
+"board": "pic_programmer",
+"kicad": 0.065,
+"kelvin": 0.038,
+"ratio": 0.5885,
+"status": "ok"
+},
+{
+"job": "zone-fill",
+"kind": "phase",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.519,
+"kelvin": 0.283,
+"ratio": 0.5455,
+"status": "ok"
+},
+{
+"job": "zone-fill",
+"kind": "phase",
+"board": "pic_programmer",
+"kicad": 0.324,
+"kelvin": 0.131,
+"ratio": 0.4044,
+"status": "ok"
+},
+{
+"job": "pcb export step",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 1.512,
+"kelvin": 0.555,
+"ratio": 0.3673,
+"status": "ok"
+},
+{
+"job": "board-load",
+"kind": "phase",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.146,
+"kelvin": 0.052,
+"ratio": 0.3558,
+"status": "ok"
+},
+{
+"job": "pcb render",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 1.202,
+"kelvin": 0.428,
+"ratio": 0.3556,
+"status": "ok"
+},
+{
+"job": "sch export pdf",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 2.384,
+"kelvin": 0.844,
+"ratio": 0.354,
+"status": "ok"
+},
+{
+"job": "connectivity",
+"kind": "phase",
+"board": "pic_programmer",
+"kicad": 0.008,
+"kelvin": 0.003,
+"ratio": 0.354,
+"status": "ok"
+},
+{
+"job": "pcb export pdf",
+"kind": "process",
+"board": "video",
+"kicad": 1.231,
+"kelvin": 0.43,
+"ratio": 0.3494,
+"status": "ok"
+},
+{
+"job": "pcb render",
+"kind": "process",
+"board": "video",
+"kicad": 1.996,
+"kelvin": 0.671,
+"ratio": 0.3359,
+"status": "ok"
+},
+{
+"job": "pcb export dxf",
+"kind": "process",
+"board": "video",
+"kicad": 1.031,
+"kelvin": 0.345,
+"ratio": 0.3347,
+"status": "ok"
+},
+{
+"job": "drc",
+"kind": "derived",
+"board": "video",
+"kicad": 0.544,
+"kelvin": 0.181,
+"ratio": 0.333,
+"status": "ok"
+},
+{
+"job": "pcb drc --refill-zones",
+"kind": "process",
+"board": "video",
+"kicad": 3.91,
+"kelvin": 1.28,
+"ratio": 0.3272,
+"status": "ok"
+},
+{
+"job": "zone-fill",
+"kind": "phase",
+"board": "video",
+"kicad": 3.055,
+"kelvin": 0.966,
+"ratio": 0.3162,
+"status": "ok"
+},
+{
+"job": "pcb upgrade --force",
+"kind": "process",
+"board": "video",
+"kicad": 0.849,
+"kelvin": 0.26,
+"ratio": 0.3068,
+"status": "ok"
+},
+{
+"job": "erc",
+"kind": "derived",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 1.477,
+"kelvin": 0.445,
+"ratio": 0.3012,
+"status": "ok"
+},
+{
+"job": "sch export svg",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.328,
+"kelvin": 0.097,
+"ratio": 0.2948,
+"status": "ok"
+},
+{
+"job": "pcb drc --refill-zones",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 1.607,
+"kelvin": 0.469,
+"ratio": 0.2917,
+"status": "ok"
+},
+{
+"job": "pcb export svg",
+"kind": "process",
+"board": "video",
+"kicad": 0.953,
+"kelvin": 0.272,
+"ratio": 0.2852,
+"status": "ok"
+},
+{
+"job": "pcb export dxf",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.515,
+"kelvin": 0.147,
+"ratio": 0.2849,
+"status": "ok"
+},
+{
+"job": "pcb export pdf",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.478,
+"kelvin": 0.133,
+"ratio": 0.2783,
+"status": "ok"
+},
+{
+"job": "pcb export gerbers",
+"kind": "process",
+"board": "video",
+"kicad": 1.343,
+"kelvin": 0.364,
+"ratio": 0.2708,
+"status": "ok"
+},
+{
+"job": "sch export pdf",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 5.097,
+"kelvin": 1.378,
+"ratio": 0.2703,
+"status": "ok"
+},
+{
+"job": "zone-fill",
+"kind": "phase",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 15.677,
+"kelvin": 4.148,
+"ratio": 0.2646,
+"status": "ok"
+},
+{
+"job": "sch export pdf",
+"kind": "process",
+"board": "video",
+"kicad": 1.435,
+"kelvin": 0.373,
+"ratio": 0.2602,
+"status": "ok"
+},
+{
+"job": "sch export bom",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 3.522,
+"kelvin": 0.915,
+"ratio": 0.2597,
+"status": "ok"
+},
+{
+"job": "sch export netlist",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 1.557,
+"kelvin": 0.386,
+"ratio": 0.2481,
+"status": "ok"
+},
+{
+"job": "connectivity",
+"kind": "phase",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.041,
+"kelvin": 0.01,
+"ratio": 0.2471,
+"status": "ok"
+},
+{
+"job": "pcb upgrade --force",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.366,
+"kelvin": 0.09,
+"ratio": 0.2467,
+"status": "ok"
+},
+{
+"job": "pcb export dxf",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.352,
+"kelvin": 0.084,
+"ratio": 0.238,
+"status": "ok"
+},
+{
+"job": "pcb render",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.846,
+"kelvin": 0.201,
+"ratio": 0.2379,
+"status": "ok"
+},
+{
+"job": "sch export netlist",
+"kind": "process",
+"board": "video",
+"kicad": 0.55,
+"kelvin": 0.127,
+"ratio": 0.2306,
+"status": "ok"
+},
+{
+"job": "sch export svg",
+"kind": "process",
+"board": "complex_hierarchy",
+"kicad": 0.324,
+"kelvin": 0.074,
+"ratio": 0.2289,
+"status": "ok"
+},
+{
+"job": "sch export pdf",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.58,
+"kelvin": 0.128,
+"ratio": 0.2206,
+"status": "ok"
+},
+{
+"job": "pcb export svg",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.477,
+"kelvin": 0.101,
+"ratio": 0.2124,
+"status": "ok"
+},
+{
+"job": "sch export bom",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 1.612,
+"kelvin": 0.335,
+"ratio": 0.2078,
+"status": "ok"
+},
+{
+"job": "pcb drc --refill-zones",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.997,
+"kelvin": 0.205,
+"ratio": 0.2053,
+"status": "ok"
+},
+{
+"job": "sch-load",
+"kind": "derived",
+"board": "video",
+"kicad": 0.318,
+"kelvin": 0.065,
+"ratio": 0.2041,
+"status": "ok"
+},
+{
+"job": "sch export svg",
+"kind": "process",
+"board": "video",
+"kicad": 0.856,
+"kelvin": 0.172,
+"ratio": 0.2006,
+"status": "ok"
+},
+{
+"job": "sch export bom",
+"kind": "process",
+"board": "video",
+"kicad": 0.556,
+"kelvin": 0.111,
+"ratio": 0.1995,
+"status": "ok"
+},
+{
+"job": "pcb drc",
+"kind": "process",
+"board": "video",
+"kicad": 1.844,
+"kelvin": 0.367,
+"ratio": 0.1989,
+"status": "ok"
+},
+{
+"job": "pcb export gerbers",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.718,
+"kelvin": 0.142,
+"ratio": 0.1982,
+"status": "ok"
+},
+{
+"job": "pcb upgrade --force",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.249,
+"kelvin": 0.048,
+"ratio": 0.1933,
+"status": "ok"
+},
+{
+"job": "pcb export pdf",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.337,
+"kelvin": 0.064,
+"ratio": 0.1907,
+"status": "ok"
+},
+{
+"job": "sch export netlist",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.358,
+"kelvin": 0.068,
+"ratio": 0.1905,
+"status": "ok"
+},
+{
+"job": "pcb export gerbers",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.53,
+"kelvin": 0.1,
+"ratio": 0.1888,
+"status": "ok"
+},
+{
+"job": "pcb export svg",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.294,
+"kelvin": 0.055,
+"ratio": 0.1883,
+"status": "ok"
+},
+{
+"job": "pcb export odb",
+"kind": "process",
+"board": "video",
+"kicad": 4.896,
+"kelvin": 0.878,
+"ratio": 0.1794,
+"status": "ok"
+},
+{
+"job": "zone-fill",
+"kind": "phase",
+"board": "vme-wren",
+"kicad": 112.499,
+"kelvin": 20.135,
+"ratio": 0.179,
+"status": "ok"
+},
+{
+"job": "sch export netlist",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.25,
+"kelvin": 0.044,
+"ratio": 0.1774,
+"status": "ok"
+},
+{
+"job": "sch export bom",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.369,
+"kelvin": 0.064,
+"ratio": 0.1738,
+"status": "ok"
+},
+{
+"job": "sch export netlist",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 4.737,
+"kelvin": 0.811,
+"ratio": 0.1712,
+"status": "ok"
+},
+{
+"job": "board-load",
+"kind": "phase",
+"board": "video",
+"kicad": 1.147,
+"kelvin": 0.195,
+"ratio": 0.1697,
+"status": "ok"
+},
+{
+"job": "pcb render",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 10.082,
+"kelvin": 1.708,
+"ratio": 0.1694,
+"status": "ok"
+},
+{
+"job": "sch-load",
+"kind": "derived",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 1.752,
+"kelvin": 0.282,
+"ratio": 0.1611,
+"status": "ok"
+},
+{
+"job": "sch export bom",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.285,
+"kelvin": 0.046,
+"ratio": 0.1604,
+"status": "ok"
+},
+{
+"job": "sch export svg",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.796,
+"kelvin": 0.126,
+"ratio": 0.1585,
+"status": "ok"
+},
+{
+"job": "sch export netlist",
+"kind": "process",
+"board": "complex_hierarchy",
+"kicad": 0.254,
+"kelvin": 0.04,
+"ratio": 0.1583,
+"status": "ok"
+},
+{
+"job": "sch export pdf",
+"kind": "process",
+"board": "complex_hierarchy",
+"kicad": 0.439,
+"kelvin": 0.068,
+"ratio": 0.1549,
+"status": "ok"
+},
+{
+"job": "pcb upgrade --force",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 11.284,
+"kelvin": 1.726,
+"ratio": 0.1529,
+"status": "ok"
+},
+{
+"job": "sch erc",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 3.383,
+"kelvin": 0.516,
+"ratio": 0.1526,
+"status": "ok"
+},
+{
+"job": "sch export svg",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 4.81,
+"kelvin": 0.722,
+"ratio": 0.1501,
+"status": "ok"
+},
+{
+"job": "pcb export odb",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 2.185,
+"kelvin": 0.327,
+"ratio": 0.1495,
+"status": "ok"
+},
+{
+"job": "sch export svg",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 4.55,
+"kelvin": 0.677,
+"ratio": 0.1487,
+"status": "ok"
+},
+{
+"job": "sch export bom",
+"kind": "process",
+"board": "complex_hierarchy",
+"kicad": 0.296,
+"kelvin": 0.043,
+"ratio": 0.144,
+"status": "ok"
+},
+{
+"job": "sch export pdf",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.553,
+"kelvin": 0.08,
+"ratio": 0.144,
+"status": "ok"
+},
+{
+"job": "connectivity",
+"kind": "phase",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 0.46,
+"kelvin": 0.066,
+"ratio": 0.1431,
+"status": "ok"
+},
+{
+"job": "pcb export gerbers",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 25.226,
+"kelvin": 3.426,
+"ratio": 0.1358,
+"status": "ok"
+},
+{
+"job": "erc",
+"kind": "derived",
+"board": "complex_hierarchy",
+"kicad": 0.033,
+"kelvin": 0.004,
+"ratio": 0.1325,
+"status": "ok"
+},
+{
+"job": "pcb render",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 23.879,
+"kelvin": 3.104,
+"ratio": 0.13,
+"status": "ok"
+},
+{
+"job": "pcb export dxf",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 6.865,
+"kelvin": 0.887,
+"ratio": 0.1291,
+"status": "ok"
+},
+{
+"job": "sch-load",
+"kind": "derived",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.261,
+"kelvin": 0.033,
+"ratio": 0.1282,
+"status": "ok"
+},
+{
+"job": "sch erc",
+"kind": "process",
+"board": "complex_hierarchy",
+"kicad": 0.404,
+"kelvin": 0.05,
+"ratio": 0.1239,
+"status": "ok"
+},
+{
+"job": "sch upgrade --force",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.35,
+"kelvin": 0.043,
+"ratio": 0.1235,
+"status": "ok"
+},
+{
+"job": "pcb drc",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 1.012,
+"kelvin": 0.125,
+"ratio": 0.1231,
+"status": "ok"
+},
+{
+"job": "connectivity",
+"kind": "phase",
+"board": "vme-wren",
+"kicad": 0.744,
+"kelvin": 0.091,
+"ratio": 0.122,
+"status": "ok"
+},
+{
+"job": "pcb export pdf",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 6.66,
+"kelvin": 0.799,
+"ratio": 0.12,
+"status": "ok"
+},
+{
+"job": "connectivity",
+"kind": "phase",
+"board": "video",
+"kicad": 0.19,
+"kelvin": 0.022,
+"ratio": 0.1182,
+"status": "ok"
+},
+{
+"job": "pcb export odb",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 51.17,
+"kelvin": 5.856,
+"ratio": 0.1144,
+"status": "ok"
+},
+{
+"job": "sch erc",
+"kind": "process",
+"board": "video",
+"kicad": 1.484,
+"kelvin": 0.163,
+"ratio": 0.1098,
+"status": "ok"
+},
+{
+"job": "pcb export odb",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 1.076,
+"kelvin": 0.11,
+"ratio": 0.1019,
+"status": "ok"
+},
+{
+"job": "sch erc",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.522,
+"kelvin": 0.052,
+"ratio": 0.1003,
+"status": "ok"
+},
+{
+"job": "pcb drc",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.705,
+"kelvin": 0.068,
+"ratio": 0.0964,
+"status": "ok"
+},
+{
+"job": "sch upgrade (load only)",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.449,
+"kelvin": 0.043,
+"ratio": 0.0952,
+"status": "ok"
+},
+{
+"job": "pcb export step",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 8.712,
+"kelvin": 0.829,
+"ratio": 0.0951,
+"status": "ok"
+},
+{
+"job": "sch upgrade --force",
+"kind": "process",
+"board": "complex_hierarchy",
+"kicad": 0.273,
+"kelvin": 0.026,
+"ratio": 0.0944,
+"status": "ok"
+},
+{
+"job": "pcb export odb",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 52.268,
+"kelvin": 4.894,
+"ratio": 0.0936,
+"status": "ok"
+},
+{
+"job": "sch upgrade --force",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.263,
+"kelvin": 0.024,
+"ratio": 0.0924,
+"status": "ok"
+},
+{
+"job": "pcb export svg",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 6.442,
+"kelvin": 0.593,
+"ratio": 0.092,
+"status": "ok"
+},
+{
+"job": "pcb drc --refill-zones",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 90.779,
+"kelvin": 8.066,
+"ratio": 0.0889,
+"status": "ok"
+},
+{
+"job": "sch erc",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 12.444,
+"kelvin": 1.1,
+"ratio": 0.0884,
+"status": "ok"
+},
+{
+"job": "pcb export step",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 5.901,
+"kelvin": 0.517,
+"ratio": 0.0876,
+"status": "ok"
+},
+{
+"job": "pcb export drill",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.217,
+"kelvin": 0.019,
+"ratio": 0.0862,
+"status": "ok"
+},
+{
+"job": "sch upgrade (load only)",
+"kind": "process",
+"board": "complex_hierarchy",
+"kicad": 0.372,
+"kelvin": 0.032,
+"ratio": 0.0855,
+"status": "ok"
+},
+{
+"job": "start (version)",
+"kind": "process",
+"board": "-",
+"kicad": 0.154,
+"kelvin": 0.013,
+"ratio": 0.0853,
+"status": "ok"
+},
+{
+"job": "pcb export pos",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 0.258,
+"kelvin": 0.022,
+"ratio": 0.0847,
+"status": "ok"
+},
+{
+"job": "pcb export pos",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.329,
+"kelvin": 0.028,
+"ratio": 0.084,
+"status": "ok"
+},
+{
+"job": "pcb export gerbers",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 14.279,
+"kelvin": 1.198,
+"ratio": 0.0839,
+"status": "ok"
+},
+{
+"job": "erc",
+"kind": "derived",
+"board": "pic_programmer",
+"kicad": 0.074,
+"kelvin": 0.006,
+"ratio": 0.0809,
+"status": "ok"
+},
+{
+"job": "sch upgrade (load only)",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.415,
+"kelvin": 0.033,
+"ratio": 0.0805,
+"status": "ok"
+},
+{
+"job": "sch-load",
+"kind": "derived",
+"board": "vme-wren",
+"kicad": 5.042,
+"kelvin": 0.399,
+"ratio": 0.0791,
+"status": "ok"
+},
+{
+"job": "pcb export drill",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.301,
+"kelvin": 0.023,
+"ratio": 0.0779,
+"status": "ok"
+},
+{
+"job": "sch-load",
+"kind": "derived",
+"board": "complex_hierarchy",
+"kicad": 0.218,
+"kelvin": 0.017,
+"ratio": 0.0773,
+"status": "ok"
+},
+{
+"job": "pcb export dxf",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 18.894,
+"kelvin": 1.458,
+"ratio": 0.0772,
+"status": "ok"
+},
+{
+"job": "pcb drc --refill-zones",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 246.067,
+"kelvin": 18.524,
+"ratio": 0.0753,
+"status": "ok"
+},
+{
+"job": "sch upgrade (load only)",
+"kind": "process",
+"board": "video",
+"kicad": 0.472,
+"kelvin": 0.034,
+"ratio": 0.0726,
+"status": "ok"
+},
+{
+"job": "erc",
+"kind": "derived",
+"board": "vme-wren",
+"kicad": 7.248,
+"kelvin": 0.505,
+"ratio": 0.0697,
+"status": "ok"
+},
+{
+"job": "drc",
+"kind": "derived",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.713,
+"kelvin": 0.049,
+"ratio": 0.069,
+"status": "ok"
+},
+{
+"job": "pcb export pdf",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 20.759,
+"kelvin": 1.401,
+"ratio": 0.0675,
+"status": "ok"
+},
+{
+"job": "pcb upgrade --force",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 25.948,
+"kelvin": 1.726,
+"ratio": 0.0665,
+"status": "ok"
+},
+{
+"job": "sch-load",
+"kind": "derived",
+"board": "pic_programmer",
+"kicad": 0.295,
+"kelvin": 0.019,
+"ratio": 0.0655,
+"status": "ok"
+},
+{
+"job": "drc",
+"kind": "derived",
+"board": "pic_programmer",
+"kicad": 0.486,
+"kelvin": 0.028,
+"ratio": 0.0573,
+"status": "ok"
+},
+{
+"job": "pcb export svg",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 16.352,
+"kelvin": 0.928,
+"ratio": 0.0568,
+"status": "ok"
+},
+{
+"job": "board-load",
+"kind": "phase",
+"board": "vme-wren",
+"kicad": 17.623,
+"kelvin": 0.966,
+"ratio": 0.0548,
+"status": "ok"
+},
+{
+"job": "sch upgrade --force",
+"kind": "process",
+"board": "video",
+"kicad": 0.544,
+"kelvin": 0.029,
+"ratio": 0.0536,
+"status": "ok"
+},
+{
+"job": "board-load",
+"kind": "phase",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 7.145,
+"kelvin": 0.383,
+"ratio": 0.0536,
+"status": "ok"
+},
+{
+"job": "sch erc",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 1.182,
+"kelvin": 0.062,
+"ratio": 0.0529,
+"status": "ok"
+},
+{
+"job": "pcb export drill",
+"kind": "process",
+"board": "video",
+"kicad": 0.737,
+"kelvin": 0.037,
+"ratio": 0.0496,
+"status": "ok"
+},
+{
+"job": "pcb export step",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 38.021,
+"kelvin": 1.826,
+"ratio": 0.048,
+"status": "ok"
+},
+{
+"job": "pcb export ipc2581",
+"kind": "process",
+"board": "pic_programmer",
+"kicad": 1.594,
+"kelvin": 0.074,
+"ratio": 0.0462,
+"status": "ok"
+},
+{
+"job": "pcb export pos",
+"kind": "process",
+"board": "video",
+"kicad": 0.839,
+"kelvin": 0.036,
+"ratio": 0.0433,
+"status": "ok"
+},
+{
+"job": "erc",
+"kind": "derived",
+"board": "video",
+"kicad": 1.012,
+"kelvin": 0.04,
+"ratio": 0.0396,
+"status": "ok"
+},
+{
+"job": "drc",
+"kind": "derived",
+"board": "vme-wren",
+"kicad": 73.921,
+"kelvin": 2.845,
+"ratio": 0.0385,
+"status": "ok"
+},
+{
+"job": "pcb drc",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 48.755,
+"kelvin": 1.831,
+"ratio": 0.0376,
+"status": "ok"
+},
+{
+"job": "sch upgrade --force",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 1.734,
+"kelvin": 0.063,
+"ratio": 0.0362,
+"status": "ok"
+},
+{
+"job": "sch upgrade (load only)",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 1.906,
+"kelvin": 0.068,
+"ratio": 0.0357,
+"status": "ok"
+},
+{
+"job": "pcb export pos",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 5.32,
+"kelvin": 0.179,
+"ratio": 0.0337,
+"status": "ok"
+},
+{
+"job": "sch upgrade --force",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 4.429,
+"kelvin": 0.134,
+"ratio": 0.0302,
+"status": "ok"
+},
+{
+"job": "pcb export drill",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 5.794,
+"kelvin": 0.173,
+"ratio": 0.0298,
+"status": "ok"
+},
+{
+"job": "pcb export ipc2581",
+"kind": "process",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 7.288,
+"kelvin": 0.215,
+"ratio": 0.0294,
+"status": "ok"
+},
+{
+"job": "pcb drc",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 91.698,
+"kelvin": 2.68,
+"ratio": 0.0292,
+"status": "ok"
+},
+{
+"job": "sch upgrade (load only)",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 5.196,
+"kelvin": 0.147,
+"ratio": 0.0283,
+"status": "ok"
+},
+{
+"job": "drc",
+"kind": "derived",
+"board": "jetson-agx-thor-baseboard",
+"kicad": 41.457,
+"kelvin": 1.156,
+"ratio": 0.0279,
+"status": "ok"
+},
+{
+"job": "pcb export ipc2581",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 120.532,
+"kelvin": 2.882,
+"ratio": 0.0239,
+"status": "ok"
+},
+{
+"job": "pcb export ipc2581",
+"kind": "process",
+"board": "video",
+"kicad": 19.911,
+"kelvin": 0.454,
+"ratio": 0.0228,
+"status": "ok"
+},
+{
+"job": "erc",
+"kind": "derived",
+"board": "kit-dev-coldfire-xilinx_5213",
+"kicad": 0.767,
+"kelvin": 0.015,
+"ratio": 0.0194,
+"status": "ok"
+},
+{
+"job": "pcb export drill",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 15.407,
+"kelvin": 0.219,
+"ratio": 0.0142,
+"status": "ok"
+},
+{
+"job": "pcb export pos",
+"kind": "process",
+"board": "vme-wren",
+"kicad": 15.892,
+"kelvin": 0.223,
+"ratio": 0.014,
+"status": "ok"
+},
+{
+"job": "pcb export ipc2581",
+"kind": "process",
+"board": "jetson-agx-thor-baseboard",
+"kicad": null,
+"kelvin": 3.619,
+"ratio": null,
+"status": "timeout"
+},
+{
+"job": "pcb export step",
+"kind": "process",
+"board": "video",
+"kicad": null,
+"kelvin": 1.049,
+"ratio": null,
+"status": "exit 2"
+}
+]

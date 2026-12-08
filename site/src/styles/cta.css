@@ -1,0 +1,273 @@
+.ico {
+  flex: none;
+  width: 1.05em;
+  height: 1.05em;
+}
+
+.late {
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+
+.late.is-here {
+  opacity: 1;
+}
+
+.hero-dl,
+.open-sponsor {
+  gap: 0.55em;
+}
+
+.nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nav-actions .btn {
+  margin-left: 6px;
+}
+
+.nav-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 14px 0 11px;
+  border-radius: var(--r-btn);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  font-size: var(--t-s);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--ink);
+  transition: box-shadow 180ms var(--ease), background-color 180ms var(--ease), transform 160ms var(--ease);
+}
+
+.nav-pill .ico {
+  width: 16px;
+  height: 16px;
+  margin-right: 7px;
+  overflow: visible;
+  transition: transform 520ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.ico--line path {
+  fill: transparent;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linejoin: round;
+  transition: fill 200ms var(--ease), stroke 200ms var(--ease);
+}
+
+.nav-count {
+  display: grid;
+  grid-template-columns: 0fr;
+  font-weight: 400;
+  color: var(--ink-2);
+  opacity: 0;
+  transition: grid-template-columns 360ms var(--ease), opacity 240ms var(--ease) 120ms;
+}
+
+.nav-count span {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.nav-count.is-here {
+  grid-template-columns: 1fr;
+  opacity: 1;
+}
+
+.nav-count.is-here span {
+  margin-left: 9px;
+  padding-left: 9px;
+  box-shadow: inset 1px 0 0 var(--hair);
+}
+
+.nav-pill:active {
+  transform: scale(0.97);
+}
+
+@keyframes nav-beat {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  22% {
+    transform: scale(1.22);
+  }
+  44% {
+    transform: scale(0.98);
+  }
+  62% {
+    transform: scale(1.14);
+  }
+}
+
+.open-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-right: 4px;
+}
+
+.dl-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dl-more {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 24px;
+}
+
+.dl-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  font-size: var(--t-s);
+  white-space: nowrap;
+  color: var(--ink-2);
+  transition: color 150ms var(--ease), transform 160ms var(--ease);
+}
+
+.dl-link:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .nav-pill:hover {
+    background: rgba(255, 255, 255, 0.55);
+    box-shadow: inset 0 0 0 1px rgba(26, 24, 21, 0.22);
+  }
+
+  .nav-star:hover .ico {
+    transform: rotate(72deg) scale(1.08);
+  }
+
+  .nav-star:hover path {
+    fill: #d99a3c;
+    stroke: #c4842a;
+  }
+
+  .nav-heart:hover .ico {
+    animation: nav-beat 700ms var(--ease-in-out);
+  }
+
+  .nav-heart:hover path {
+    fill: #d6506f;
+    stroke: #c4456b;
+  }
+
+  .dl-link:hover {
+    color: var(--copper);
+  }
+}
+
+@media (max-width: 599px) {
+  .dl-more {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 599px) {
+  .nav-pill {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .nav-pill .ico {
+    margin: 0;
+  }
+
+  .nav-pill-name,
+  .nav-count {
+    display: none;
+  }
+}
+
+@media (max-width: 479px) {
+  .nav-heart {
+    display: none;
+  }
+
+  .hero-cta {
+    flex-direction: column;
+  }
+}
+
+@media (min-width: 900px) and (orientation: landscape) {
+  .hero-cta .ico,
+  .open-sponsor .ico {
+    width: max(15px, calc(19 * var(--u)));
+    height: max(15px, calc(19 * var(--u)));
+  }
+
+  .open-buttons {
+    flex-wrap: nowrap;
+    gap: calc(14 * var(--u));
+    margin: 0;
+  }
+
+  .dl-stack {
+    align-items: center;
+    gap: calc(8 * var(--u));
+  }
+
+  .dl-more {
+    flex-wrap: nowrap;
+    column-gap: calc(32 * var(--u));
+  }
+
+  .dl-link {
+    min-height: max(28px, calc(40 * var(--u)));
+    font-size: max(var(--t-xs), calc(16 * var(--u)));
+  }
+
+  .dl-stack .dl-note {
+    font-size: max(var(--t-xs), calc(15 * var(--u)));
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1179px) and (orientation: landscape) {
+  #nav .nav-links {
+    gap: 28px;
+  }
+
+  .nav-pill {
+    padding: 0 11px;
+  }
+
+  .nav-pill .ico {
+    margin: 0;
+  }
+
+  .nav-pill-name {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .late {
+    transition: none;
+  }
+
+  .dl-link:active,
+  .nav-pill:active,
+  .nav-star:hover .ico {
+    transform: none;
+  }
+
+  .nav-heart:hover .ico {
+    animation: none;
+  }
+
+  .nav-count {
+    transition: none;
+  }
+}

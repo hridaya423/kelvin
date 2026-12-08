@@ -188,6 +188,18 @@ mod tests {
         assert_eq!(std::fs::read(directory.join("view.png")).unwrap()[..4], png);
         assert_eq!(std::fs::read(directory.join("view.JPG")).unwrap()[..2], [0xFF, 0xD8]);
         assert_eq!(std::fs::read(directory.join("plain.png")).unwrap()[..4], png, "a name without an extension gets .png");
+        assert_eq!(std::fs::read(directory.join("view.png")).unwrap(), encode_png(&rgba, (4, 4)));
+        assert_eq!(std::fs::read(directory.join("view.JPG")).unwrap(), encode_jpeg(&rgba, (4, 4), JPEG_QUALITY));
+        s.waker = Some(std::sync::Arc::new(|| {}));
+        s.save_3d_image(directory.join("beside.png"), &rgba, [4, 4]);
+        assert!(s.engine.is_none() && s.palette.exports.len() == 1, "the picture is written beside the frame, with or without a project");
+        let started = std::time::Instant::now();
+        while !s.palette.exports.is_empty() {
+            crate::shell::palette::form_export::poll(&mut s);
+            assert!(started.elapsed().as_secs() < 60, "the picture was not written");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(std::fs::read(directory.join("beside.png")).unwrap(), std::fs::read(directory.join("view.png")).unwrap());
         assert!(s.ui.toasts.iter().any(|toast| toast.title == "3D image saved"));
         s.save_3d_image(directory.join("missing/view.png"), &rgba, [4, 4]);
         assert!(toast_detail(&s, "3D image not saved").starts_with("Can't save file:"));

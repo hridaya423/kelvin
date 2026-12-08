@@ -184,6 +184,26 @@ fn an_export_goes_on_when_its_project_is_closed_and_writes_the_whole_file() {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+#[test]
+fn the_archive_of_a_project_is_written_beside_the_frame_with_the_bytes_of_the_command() {
+    let (directory, project) = super::plot_board_tests::board_copy("archive");
+    drop(project);
+    let source = std::fs::read_dir(&directory).unwrap().filter_map(Result::ok).map(|entry| entry.path()).find(|path| path.extension().is_some_and(|e| e == "kicad_pro")).unwrap();
+    let out = std::env::temp_dir().join(format!("kelvin-export-archive-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(&out).unwrap();
+    let mut s = State::blank();
+    s.waker = Some(Arc::new(|| {}));
+    crate::project_manager::archive(&mut s, &source, out.join("beside.zip"));
+    assert_eq!(s.palette.exports.len(), 1, "the archive is written beside the frame, with no project open");
+    drain(&mut s);
+    kelvin_engine::core::project_op("project.archive", &serde_json::json!({ "project": source, "output": out.join("blocking.zip") })).unwrap();
+    assert_eq!(std::fs::read(out.join("beside.zip")).unwrap(), std::fs::read(out.join("blocking.zip")).unwrap());
+    assert!(said(&s).starts_with("Project archived: "), "{}", said(&s));
+    let _ = std::fs::remove_dir_all(&directory);
+    let _ = std::fs::remove_dir_all(&out);
+}
+
 fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap().filter_map(Result::ok) {
@@ -269,6 +289,26 @@ fn frames_of(rt: &mut rune::Runtime<State>, case: &Case, directory: &Path, edit_
     vec![(format!("{} press", case.name), pressed), (format!("{} frame", case.name), worst)]
 }
 
+fn fields_table_press(s: &mut State, output: &Path) -> Vec<(String, f64)> {
+    let ms = |started: Instant| started.elapsed().as_secs_f64() * 1000.0;
+    s.palette.form = None;
+    s.set_view(View::Schematic);
+    s.open_fields_table();
+    let preview = Instant::now();
+    s.fields_table_tab(crate::fields_table::Tab::Export);
+    eprintln!("FRAME-BLOCK fields-table: the preview of the Export tab costs {:.2} ms", ms(preview));
+    crate::fields_table::table(s).export.output = rune::TextEdit::new(output.to_string_lossy().into_owned());
+    let press = Instant::now();
+    s.fields_table_export();
+    let pressed = ms(press);
+    let started = Instant::now();
+    drain(s);
+    eprintln!("FRAME-BLOCK fields-table: press {pressed:.2} ms, done after {:.2} s", started.elapsed().as_secs_f64());
+    assert!(output.is_file());
+    s.close_fields_table();
+    vec![("fields-table press".to_owned(), pressed)]
+}
+
 fn open_in_runtime(project: &str) -> rune::Runtime<State> {
     let mut rt = super::layout_tests::runtime(1440.0, 900.0);
     rt.update(|s: &mut State, _| {
@@ -336,6 +376,9 @@ fn what_the_frame_waits_for_during_each_export_on_the_jetson_board() {
         let out = directory.join(case.name);
         std::fs::create_dir_all(&out).unwrap();
         slow.extend(over(frames_of(&mut rt, case, &out, false)));
+    }
+    if wanted.is_empty() || wanted.split(',').any(|name| name == "fields-table") {
+        slow.extend(over(fields_table_press(&mut rt.state, &directory.join("fields.csv"))));
     }
     assert!(slow.is_empty(), "the interface thread was held:\n{}", slow.join("\n"));
     let _ = std::fs::remove_dir_all(&directory);

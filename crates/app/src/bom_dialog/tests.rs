@@ -123,6 +123,8 @@ fn the_generator_runs_beside_the_frame_and_its_messages_arrive_in_the_dialog() {
     }
     let dialog = s.bom_dialog.as_ref().unwrap();
     assert!(dialog.messages.contains("Done."), "{}", dialog.messages);
-    assert!(dir.join("t.xml").is_file());
+    let undated = |xml: &str| xml.lines().filter(|line| !line.contains("<date>")).collect::<Vec<_>>().join("\n");
+    let reply = s.engine.as_ref().unwrap().query("sch.bom_netlist", &serde_json::json!({})).unwrap();
+    assert_eq!(undated(&std::fs::read_to_string(dir.join("t.xml")).unwrap()), undated(reply["xml"].as_str().unwrap()));
     let _ = std::fs::remove_dir_all(dir);
 }

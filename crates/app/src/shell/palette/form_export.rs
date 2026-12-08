@@ -287,7 +287,7 @@ pub fn run(s: &mut State) {
             Runner::Now(run) => run(engine, &args, &first),
             Runner::Worker(prepare) => match prepare(engine, &args, &first) {
                 Err(message) => Err(message),
-                Ok(task) if crate::shell::find_bar::beside_the_frame(s) => {
+                Ok(task) if threaded(s) => {
                     let id = beside(s, job.title, first, !job.report.is_empty(), claimed, task, None);
                     attach(s, id);
                     return;
@@ -317,7 +317,7 @@ pub fn run(s: &mut State) {
             }
             let (title, target) = (form.title, paths[0].clone());
             let task = query_task(engine, spec, args, paths);
-            if crate::shell::find_bar::beside_the_frame(s) {
+            if threaded(s) {
                 let id = beside(s, title, target, false, claimed, task, None);
                 attach(s, id);
                 return;
@@ -396,7 +396,7 @@ pub(crate) fn off_the_frame<T: Send + 'static>(s: &mut State, title: &'static st
     if let Some(refusal) = busy(&s.palette.exports, &claimed) {
         return Err(refusal);
     }
-    if !crate::shell::find_bar::beside_the_frame(s) {
+    if !threaded(s) {
         let done = work();
         then(s, done);
         return Ok(());
@@ -412,6 +412,10 @@ pub(crate) fn off_the_frame<T: Send + 'static>(s: &mut State, title: &'static st
     });
     beside(s, title, file, false, claimed, task, Some(taken));
     Ok(())
+}
+
+fn threaded(s: &State) -> bool {
+    s.waker.is_some() && !rune::is_headless()
 }
 
 fn track(s: &mut State, title: &'static str, target: PathBuf, has_report: bool, files: Vec<PathBuf>, done: Receiver<Result<Written, String>>, then: Option<Then>) -> u64 {

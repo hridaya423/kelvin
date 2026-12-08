@@ -232,7 +232,7 @@ fn keep(s: &mut State, signature: &str, hits: &Rc<Vec<Value>>) {
     }
 }
 
-pub(super) fn beside_the_frame(s: &State) -> bool {
+fn beside_the_frame(s: &State) -> bool {
     s.waker.is_some() && !rune::is_headless() && s.engine.is_some()
 }
 

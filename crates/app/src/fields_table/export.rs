@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use kelvin_engine::core::Call;
+use kelvin_engine::atomic_file;
+use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::settings::bom_settings::BomFmtPreset;
 use kelvin_engine::settings::params::ParamValue;
 use rune::TextEdit;
@@ -12,6 +13,7 @@ use serde_json::{Value, json};
 use super::presets::Preset;
 use super::{FieldsTable, table};
 use crate::shell::State;
+use crate::shell::palette::form_export;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -130,13 +132,18 @@ impl State {
         }
     }
 
-    pub fn fields_table_preview(&mut self) {
-        let Some(t) = self.fields_table.as_ref().filter(|t| t.tab == Tab::Export) else { return };
+    fn fields_table_preview_args(&self) -> Option<Value> {
+        let t = self.fields_table.as_ref().filter(|t| t.tab == Tab::Export)?;
         let mut preset = t.preset();
         preset["include_excluded_from_bom"] = json!(false);
         let mut args = t.query_args();
         args["preset"] = preset;
         args["format"] = t.export.format_json("");
+        Some(args)
+    }
+
+    pub fn fields_table_preview(&mut self) {
+        let Some(args) = self.fields_table_preview_args() else { return };
         let result = self.engine.as_ref().map(|engine| engine.query("symbol.fields_table", &args));
         let t = table(self);
         match result {
@@ -224,20 +231,24 @@ impl State {
             variables.extend(block.comments.iter().enumerate().map(|(at, comment)| (format!("COMMENT{}", at + 1), comment.clone())));
         }
         let path = resolved(&kelvin_engine::jobs::expand_path_variables(&pattern, &variables), directory);
-        self.fields_table_preview();
-        let t = table(self);
-        let text = t.export.preview.clone();
-        if let Some(directory) = path.parent().filter(|directory| !directory.as_os_str().is_empty())
-            && std::fs::create_dir_all(directory).is_err()
-        {
-            t.refuse(format!("Could not open/create path '{}'.", directory.display()));
-            return;
+        let args = self.fields_table_preview_args();
+        let shown = table(self).export.preview.clone();
+        let Some(engine) = self.engine.as_ref().map(Engine::aside) else { return };
+        table(self).status = None;
+        let target = path.clone();
+        let work = move || write_bom(&engine, args, shown, &target);
+        let file = path.clone();
+        let then = move |s: &mut State, written: Result<(), String>| {
+            let done = written.map(|()| format!("Wrote BOM output to '{}'", file.display()));
+            match (s.fields_table.as_mut(), done) {
+                (Some(t), Ok(message)) => t.say(message, false),
+                (Some(t), Err(message)) => t.refuse(message),
+                (None, Ok(message) | Err(message)) => s.toast("Export BOM", message, false),
+            }
+        };
+        if let Err(refusal) = form_export::off_the_frame(self, "Export BOM", path, work, then) {
+            table(self).refuse(refusal);
         }
-        if std::fs::write(&path, text).is_err() {
-            t.refuse(format!("Could not create BOM output '{}'.", path.display()));
-            return;
-        }
-        t.say(format!("Wrote BOM output to '{}'", path.display()), false);
     }
 
     pub(super) fn fields_table_persist_export(&mut self) {
@@ -249,6 +260,19 @@ impl State {
         let args = json!({ "bom_fmt_settings": view.0, "bom_export_filename": view.1 });
         let _ = self.engine_apply(Call { command: "bom_presets.set".into(), args });
     }
+}
+
+fn write_bom(engine: &Engine, args: Option<Value>, shown: String, path: &Path) -> Result<(), String> {
+    let text = match args {
+        Some(args) => engine.query("symbol.fields_table", &args).map_err(|error| error.to_string())?["export"].as_str().unwrap_or_default().to_owned(),
+        None => shown,
+    };
+    if let Some(directory) = path.parent().filter(|directory| !directory.as_os_str().is_empty())
+        && std::fs::create_dir_all(directory).is_err()
+    {
+        return Err(format!("Could not open/create path '{}'.", directory.display()));
+    }
+    atomic_file::write(path, text.as_bytes()).map_err(|_| format!("Could not create BOM output '{}'.", path.display()))
 }
 
 fn resolved(path: &str, base: &Path) -> PathBuf {

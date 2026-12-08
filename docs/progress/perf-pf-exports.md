@@ -218,6 +218,14 @@ Found by the comparison above, both older than this lane.
 
 The receiver of a running export lived in the form, so closing the dialog dropped the result. Running exports now live in the window's palette state (`Session::exports`); a result whose form is gone becomes a toast with the file written or the error (a job with a report says how many messages it had). `an_export_that_ends_after_its_form_closed_still_says_whether_the_file_was_written` fails on the old code and passes; app tests `plot_tests`, `palette::`, `export`, `census`: all pass (Mac).
 
+## PDF image reuse (`f0216e6e2`)
+
+KiCad's `findHandleForImage` (`PDF_plotter.cpp`) also compares the bitmap type, so pixel-equal PNG and JPEG pictures keep two objects. `PlotImage::kind` carries it. The mask comparison has nothing to port: wxImage creates no mask for PNG or JPEG (`imagpng.cpp` allocates alpha at the first pixel that is not opaque), and Kelvin plots no other type. Without alpha the fourth byte of `rgba` is 255 from both decoders, so comparing `rgba` equals KiCad's RGB comparison. Test fails before (1 object, 2 expected); `kicad-cli` byte comparison 3 of 3 (two PNG and two JPEG pictures with equal pixels: 2 objects in both; jetson; vme-wren); `comments` 0.
+
+## Found, not changed
+
+- A BMP or GIF picture in a schematic is left out of the plot: `load_for_plot` reads PNG and JPEG only. KiCad 10 keeps the bytes of the file that was added (`BITMAP_BASE::SaveImageData` writes `m_imageData`), so such data can be in a schematic and KiCad plots it. From reading the source; not tried with `kicad-cli`. A GIF with a transparent colour would also need wxImage's mask in `PlotImage` and in the reuse test.
+
 ## Later
 
 - Exports that run on the frame (`Runner::Now` and the query exports in `shell/export.rs`: VRML, IDF, HyperLynx, Specctra DSN; schematic plot, print, BOM, reports). Longest on jetson: VRML, about 31 to 35 s of window freeze (CLI wall of `pcb export vrml`, perf build, board load of about 0.4 s included). Schematic plot is about 1 s warm (PDF 1.2 s, DXF 1.4 s, SVG 0.9 s). IDF, HyperLynx and DSN were not timed. The fix needs the query to run on a snapshot of the engine: not a few lines. For VRML it is a user-visible freeze, worth doing first.

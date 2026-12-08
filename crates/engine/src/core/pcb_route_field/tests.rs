@@ -2,6 +2,11 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use super::open::{Entry, Open};
+use super::{stamp, CAP, TILE};
+use crate::geom::seg::Seg;
+use crate::geom::shape::ShapeRef;
+use crate::geom::shape_arc::ShapeArc;
+use crate::geom::V2;
 
 struct Dice(u64);
 
@@ -39,4 +44,53 @@ fn the_bucket_open_list_gives_the_entries_in_the_order_of_one_heap() {
         }
         assert_eq!(open.pop(), None);
     }
+}
+
+fn one_cell_at_a_time(shape: &ShapeRef<'_>, corner: V2, pitch: i32, reach: i32) -> (Vec<i32>, usize) {
+    let mut cells = vec![CAP; (TILE * TILE) as usize];
+    let mut touched = 0;
+    let bbox = shape.bbox(reach + CAP);
+    for iy in 0..TILE {
+        for ix in 0..TILE {
+            let at = V2::new(corner.x + ix * pitch, corner.y + iy * pitch);
+            let near = |value: i32, low: i32, high: i32, origin: i32| value >= (low - origin).div_euclid(pitch) && value <= (high - origin).div_euclid(pitch);
+            if !(near(ix, bbox.left(), bbox.right(), corner.x) && near(iy, bbox.top(), bbox.bottom(), corner.y)) {
+                continue;
+            }
+            let mut actual = 0;
+            if shape.collide_seg(&Seg::new(at, at), reach + CAP, Some(&mut actual), None) {
+                let cell = &mut cells[(iy * TILE + ix) as usize];
+                *cell = (*cell).min(actual - reach);
+                touched += 1;
+            }
+        }
+    }
+    (cells, touched)
+}
+
+fn same_as_one_cell_at_a_time(shape: &ShapeRef<'_>, corner: V2, pitch: i32, reach: i32, what: &str) -> usize {
+    let mut cells = vec![CAP; (TILE * TILE) as usize];
+    let touched = stamp(&mut cells, corner, pitch, shape, reach);
+    let (expected, expected_touched) = one_cell_at_a_time(shape, corner, pitch, reach);
+    assert_eq!((cells, touched), (expected, expected_touched), "{what}");
+    touched
+}
+
+#[test]
+fn an_arc_stamp_is_the_distance_of_every_cell_to_the_arc() {
+    let mut dice = Dice(0x2545_f491_4f6c_dd1d);
+    let mut touched = 0;
+    for trial in 0..3_000 {
+        let mut point = |sides: u32| V2::new(dice.roll(sides) as i32 - sides as i32 / 2, dice.roll(sides) as i32 - sides as i32 / 2);
+        let sides = [200_000, 2_000_000, 20_000_000][trial % 3];
+        let (start, mid, end) = (point(sides), point(sides), point(sides));
+        let end = if trial % 17 == 0 { start } else if trial % 11 == 0 { V2::new(start.x + 3_000, start.y) } else { end };
+        let mid = if trial % 13 == 0 { V2::new((start.x + end.x) / 2, (start.y + end.y) / 2 + 1) } else { mid };
+        let arc = ShapeArc::new(start, mid, end, [0, 100_000, 800_000][dice.roll(3) as usize]);
+        let near = [start, mid, end][dice.roll(3) as usize];
+        let corner = V2::new(near.x - dice.roll(1_600_000) as i32, near.y - dice.roll(1_600_000) as i32);
+        let reach = dice.roll(600_000) as i32;
+        touched += same_as_one_cell_at_a_time(&ShapeRef::Arc(&arc), corner, 50_000, reach, &format!("trial {trial}: {arc:?} {corner:?} {reach}"));
+    }
+    assert!(touched > 100_000, "{touched}");
 }

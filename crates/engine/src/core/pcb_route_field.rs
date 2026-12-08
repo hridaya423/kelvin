@@ -10,10 +10,12 @@ use crate::router::router_tool::{FieldProbe, RouterTool};
 
 mod grid;
 mod open;
+mod stamp;
 mod store;
 
 use grid::{Grid, Window};
 use open::{Entry, Open};
+pub(super) use stamp::stamp;
 use store::Key;
 pub(super) use store::{TileStore, WorldStamp};
 
@@ -154,44 +156,6 @@ struct Field<'t> {
     store: &'t mut TileStore,
     reuse: bool,
     work: Work,
-}
-
-fn span(shape: &ShapeRef<'_>, reach: i32, y: i32, low: i32, high: i32) -> (i32, i32) {
-    let ShapeRef::Segment(segment) = shape else { return (low, high) };
-    let (a, b) = (segment.get_start(), segment.get_end());
-    let radius = f64::from(reach + CAP + (segment.width() + 1) / 2);
-    let (dx, dy) = (f64::from(b.x) - f64::from(a.x), f64::from(b.y) - f64::from(a.y));
-    if dy.abs() < 1.0 {
-        return (low, high);
-    }
-    let t = ((f64::from(y) - f64::from(a.y)) / dy).clamp(0.0, 1.0);
-    let centre = f64::from(a.x) + t * dx;
-    let half = radius * dx.hypot(dy) / dy.abs();
-    (low.max((centre - half).floor() as i32), high.min((centre + half).ceil() as i32))
-}
-
-pub(super) fn stamp(cells: &mut [i32], corner: V2, pitch: i32, shape: &ShapeRef<'_>, reach: i32) -> usize {
-    let limit = reach + CAP;
-    let bbox = shape.bbox(limit);
-    let first = |low: i32, origin: i32| (low - origin).div_euclid(pitch).max(0);
-    let last = |high: i32, origin: i32| (high - origin).div_euclid(pitch).min(TILE - 1);
-    let (x0, x1) = (first(bbox.left(), corner.x), last(bbox.right(), corner.x));
-    let (y0, y1) = (first(bbox.top(), corner.y), last(bbox.bottom(), corner.y));
-    let mut touched = 0;
-    for iy in y0..=y1 {
-        let y = corner.y + iy * pitch;
-        let (low, high) = span(shape, reach, y, bbox.left(), bbox.right());
-        for ix in first(low, corner.x).max(x0)..=last(high, corner.x).min(x1) {
-            let mut actual = 0;
-            let at = V2::new(corner.x + ix * pitch, y);
-            if shape.collide_seg(&Seg::new(at, at), limit, Some(&mut actual), None) {
-                let cell = &mut cells[(iy * TILE + ix) as usize];
-                *cell = (*cell).min(actual - reach);
-                touched += 1;
-            }
-        }
-    }
-    touched
 }
 
 impl Field<'_> {

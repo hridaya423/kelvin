@@ -26,6 +26,8 @@ The critic's engine attack tests on `66970e91a`: 19 of 20 pass. `critic_a_select
 
 ## For the orchestrator
 
+**PC drive D is under the build floor (2026-12-08 06:31): 12.3 GB free, floor 15 GB (rule 27).** The gate run waited from 05:44 in the build queue and `kelvin-engine/build.rs` stopped it at its first build. This lane's build directory is on D, so no PC build of this lane starts. Drive C has 23 GB free. Not run for this head: `pns-regressions`, `kicad7`, `route-oracle`, KiCad DRC on the routed copies, the route bench (`partial` set included), app route tests. Command file of the run: the h7 gate script of this lane.
+
 Ruled on 2026-12-08: the work-count clock has an entry in `docs/deviations.md` (Lane router). The kept routing world is not a deviation while each output equals a fresh world's; if a difference is found, the world is dropped in that case.
 
 ## Handoff to the autorouter agent (2026-12-07, written at the end of this lane)

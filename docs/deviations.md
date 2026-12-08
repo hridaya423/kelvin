@@ -595,8 +595,8 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 | `/home/ada/board.git` | SSH | unchanged (HTTPS at first) | Local | the dialog and the panel show Local; no key is offered for a folder |
 | `D:/remotes/board` | Local | SSH | Windows: Local. macOS, Linux: SSH | Windows: the dialog shows Local; no key is offered for a folder. Elsewhere `git` reads `D` as a host name |
 | `D:\remotes\board` | Local | SSH | Windows: Local. macOS, Linux: see the row above | as the row above |
-| `d:board` | Local | unchanged (HTTPS at first) | Windows: Local. macOS, Linux: SSH | Windows: a path on drive D, as `git` reads it |
-| `d:con`, `d:a:b`, `d:trailing.` | Local | unchanged (HTTPS at first) | SSH | on every platform host `d`, as `git` reads it |
+| `d:board` | Local | SSH | Windows: Local. macOS, Linux: SSH | Windows: a path on drive D, as `git` reads it |
+| `d:con`, `d:a:b`, `d:trailing.` | Local | SSH | SSH | on every platform host `d`, as `git` reads it |
 | `ada@host:repo` | Local | SSH | SSH | the chosen key is used (KiCad stores it and does not use it) |
 | `ada@host:repo.git` | SSH | SSH | SSH | none |
 | `git@host:repo` | SSH | unchanged (HTTPS at first) | SSH | the dialog shows SSH and the key fields |

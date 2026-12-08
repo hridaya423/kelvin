@@ -66,7 +66,7 @@ impl State {
 
     pub(super) fn catch_up_sheet_emphasis(&mut self) -> bool {
         let stale = self.sheets.as_ref().is_some_and(|sheets| sheets.emphasis_stale);
-        if stale && super::workspace::split::shows(self, View::Schematic) {
+        if stale && !self.sheet_ghost_shown() && super::workspace::split::shows(self, View::Schematic) {
             self.emphasize();
             return true;
         }

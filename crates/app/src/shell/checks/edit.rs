@@ -16,7 +16,7 @@ use serde_json::json;
 
 use super::super::keymap::Action;
 use super::super::palette::menu::{Menu, Pick, Row};
-use super::super::{State, View};
+use super::super::{SHEET, State, View};
 use crate::theme::space;
 use super::Checker;
 use super::run::PROGRESS_REPAINT;
@@ -400,7 +400,8 @@ impl State {
             sheet_changed = sheets.markers != markers;
             sheets.markers = markers;
         }
-        if sheet_changed {
+        let preview_on_the_sheet = self.sheets.as_ref().is_some_and(|sheets| self.tools.active.is_some() || !sheets.owns(&self.canvases[SHEET].scene));
+        if sheet_changed || preview_on_the_sheet {
             self.rebuild_sheet();
         } else {
             self.emphasize();

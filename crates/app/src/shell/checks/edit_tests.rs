@@ -466,3 +466,97 @@ fn a_check_rebuilds_the_sheet_only_when_the_sheet_markers_change() {
     assert_eq!(count(&s), probed, "deleting the board markers leaves the sheet");
     let _ = fs::remove_dir_all(&dir);
 }
+
+fn kux_drawn(s: &State) -> Vec<u64> {
+    s.canvases[crate::shell::SHEET].scene.digest_drawn()
+}
+
+fn kux_built_new(s: &mut State) -> Vec<u64> {
+    s.sheets.as_mut().unwrap().forget_visits();
+    s.rebuild_sheet();
+    kux_drawn(s)
+}
+
+#[test]
+fn kux_after_every_marker_path_the_shown_sheet_equals_a_sheet_built_new() {
+    let (mut s, dir) = opened("kux-fresh");
+    s.set_view(View::Schematic);
+    kux_built_new(&mut s);
+    let mut differing = Vec::new();
+    let mut check = |s: &mut State, what: &str| {
+        let kept = kux_drawn(s);
+        if kept != kux_built_new(s) {
+            differing.push(what.to_owned());
+        }
+    };
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    check(&mut s, "first DRC, no ERC yet");
+    s.run(Action::RunErc);
+    finish(&mut s);
+    check(&mut s, "ERC");
+    s.run(Action::RunErc);
+    finish(&mut s);
+    check(&mut s, "ERC again");
+    let current = s.sheets.as_ref().unwrap().current;
+    let symbol = s.doc.components.iter().flat_map(|c| &c.symbols).find(|r| r.sheet == current).unwrap().id;
+    s.set_selection([symbol].into_iter().collect());
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    check(&mut s, "DRC with a symbol selected");
+    s.delete_board_markers();
+    check(&mut s, "board markers deleted");
+    s.show_checker(Checker::Electrical);
+    let id = first(&s);
+    exclude(&mut s, id, "kux");
+    check(&mut s, "ERC exclusion");
+    s.go_to_sheet(1);
+    s.go_to_sheet(0);
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    s.go_to_sheet(1);
+    check(&mut s, "visited sheet after a DRC");
+    s.go_to_sheet(0);
+    s.run(Action::RunErc);
+    finish(&mut s);
+    s.go_to_sheet(1);
+    check(&mut s, "visited sheet after an ERC");
+    s.set_view(View::Board);
+    s.run(Action::RunErc);
+    finish(&mut s);
+    s.set_view(View::Schematic);
+    s.catch_up_sheet_emphasis();
+    check(&mut s, "ERC from the board, then the sheet");
+    s.set_view(View::Board);
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    s.set_view(View::Schematic);
+    s.catch_up_sheet_emphasis();
+    check(&mut s, "DRC from the board, then the sheet");
+    eprintln!("KUX marker paths that differ from a new sheet: {differing:?}");
+    assert!(differing.is_empty());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn kux_a_board_check_that_ends_under_a_sheet_tool_preview_leaves_the_preview_or_the_sheet() {
+    use kelvin_render::Emphasis;
+    let (mut s, dir) = opened("kux-preview");
+    s.set_view(View::Schematic);
+    let colors = crate::theme::schematic::sheet_colors(s.ui.layer_colors, &s.theme.c, s.ui.user_theme.as_deref());
+    let mut built = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        s.sheets.as_ref().unwrap().scene_of(schematic, colors, &s.ui.eeschema)
+    };
+    let marked: Vec<_> = built.items.iter().flat_map(|item| item.handles.iter().copied()).filter(|h| !built.backgrounds.contains(h)).collect();
+    marked.iter().for_each(|&h| built.scene.set_emphasis(h, Emphasis::Highlight));
+    s.canvases[crate::shell::SHEET].scene = built.scene;
+    let lit = |s: &State| marked.iter().filter(|&&h| s.canvases[crate::shell::SHEET].scene.emphasis(h) == Emphasis::Highlight).count();
+    let (preview, before) = (kux_drawn(&s), lit(&s));
+    s.delete_board_markers();
+    let (after, still, serial) = (kux_drawn(&s), lit(&s), s.canvases[crate::shell::SHEET].scene.serial());
+    let sheet = kux_built_new(&mut s);
+    eprintln!("KUX preview scene: {before} lit handles before, {still} after show_markers; kept the preview={}, drew the sheet={}, serial {serial}", after == preview, after == sheet);
+    assert!(after == preview || after == sheet, "the sheet's highlight was written over the tool preview by the handles of another scene");
+    let _ = fs::remove_dir_all(&dir);
+}

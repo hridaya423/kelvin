@@ -810,7 +810,6 @@ impl Scene {
     }
 
     pub fn set_emphasis_of_many(&mut self, changes: impl Iterator<Item = (Handle, Emphasis)>) {
-        self.damage = None;
         let words = Arc::make_mut(&mut self.emphasis.items);
         let mut touched: Vec<Vec<u32>> = vec![Vec::new(); self.layers.len()];
         let mut span: Option<(u32, u32)> = None;
@@ -833,6 +832,7 @@ impl Scene {
             }
         }
         if let Some((lo, hi)) = span {
+            self.damage = None;
             self.emphasis.mark(lo..hi + 1);
         }
         newly_lit.into_iter().for_each(|word| self.note_lit(word));

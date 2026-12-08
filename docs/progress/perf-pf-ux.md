@@ -241,7 +241,7 @@ The last PC run after the fix was slow everywhere (the harness took 209 s agains
 
 Edits outside the lane in this round: `render/src/scene.rs`, `render/src/pcb/mod.rs`, `engine/src/properties/single.rs`, `engine/src/core/checks.rs`.
 
-The layer section rows ship option D (the owner's pick, relayed by the orchestrator): count in its own column, full muted colour, its right edge on the right edge of the opacity column and the chevron under the eyes. The row is shared with the net list, the 3D and the Gerber panels, which get the same. In the checks panel, which pads the row itself, the chevron sits 6 pt further in.
+The layer section rows ship option D (the owner's pick, relayed by the orchestrator): count in its own column, full muted colour, its right edge on the right edge of the opacity column and the chevron under the eyes. The row is shared with the net list, the 3D and the Gerber panels, which get the same. In the checks panel, which pads the row itself, the chevron sits 6 pt further in. Judged pictures of option D, in `~/kelvin-build/tmp-pf-ux/judge/d/`: `default-light.png`, `default-dark.png`, `nets-light.png`, `nets-dark.png`, `layer-presets-light.png`, `layer-presets-dark.png`, `multi-light.png`, `multi-dark.png`, `overview.png`, `crops.png`, `crops2.png`, `cross-section.png`. The Gerber, 3D and checks panels were not pictured.
 
 ## Third round (branch `t3/pf-ux-round3` from the candidate 754aa9ec8, 2026-12-08)
 
@@ -275,7 +275,7 @@ PC perf, jetson (1,125 footprints, 350,752 painted items), tree 34ba1f6aa (v02 a
 
 Select all is 7 to 10 ms over the 100 ms line. Clear is under it.
 
-### Design: a lit footprint is one bit (not built; the orchestrator decides)
+### Design: a lit footprint is one bit (Later; decided by the orchestrator, 2026-12-08)
 
 - A footprint selection lights every item of the footprint (`shell/pcb/tables.rs` `picks` gives it every `footprint_items` entry), so one bit per footprint draws the same set.
 - Shader (`coverage.wgsl`): the high 16 bits of `look_of[shape]` hold a group number (0 = none); the five reads of `look_of` mask them off. `emphasis_of` returns Highlight when the shape's own code is Normal and its group's bit is set; Dim, Keep, Hidden, FORCE_VISIBLE and MOVING of the shape keep their meaning.
@@ -287,7 +287,23 @@ Select all is 7 to 10 ms over the 100 ms line. Clear is under it.
 - Risk to settled pixels: a repaint path that forgets the tag leaves part of a footprint unlit; a stale group after a delete lights another footprint (the same class as the pick-cache failure that pf-edit has now); the lit pass's merged ranges must come out equal; the `look_of` packing needs fewer than 65,536 distinct looks, with a check. Proof before merge: byte-equal PNGs of the old and new path for select all, one footprint, a footprint with hidden items, net highlight over a selection, delete then undo, a drag, high contrast.
 - Not measured: the cost of the lit pass per redraw with everything selected (`highlighted_ranges` walks every lit slot).
 
-Recommendation: leave it under Later. The command is rare, it is 7 to 10 ms over the line, and the change touches the shader and the settled frame of every board. A smaller step for clear only, no renderer change: do not write the old highlight again in `with` when the closure repainted nothing (about 26 ms of 85); clear is under the line already, so not done.
+Decision (orchestrator, 2026-12-08): the whole-footprint emphasis goes to Later; select all 107 to 110 ms, clear 85 to 95 ms. The command is rare, it is 7 to 10 ms over the line, and the change touches the shader and the settled frame of every board. A smaller step for clear only, no renderer change: do not write the old highlight again in `with` when the closure repainted nothing (about 26 ms of 85); clear is under the line already, so not done.
+
+## Review of critic `c-ux` on c76038495 (2026-12-08): merge after fixes
+
+Report `~/kelvin-build/critic/pf-ux.md`; its tests are in the tree (`kux_`), two of them ignored for their length (the sheet highlight fuzz, over a minute in a debug build; the differential against `git`, about a thousand starts). All of them passed on the Mac before the two were ignored.
+
+| Item | Fix | Seen failing first |
+| --- | --- | --- |
+| B1 a waiting sheet proposal repainted on every poll | `catch_up_sheet_emphasis` does nothing while the sheet ghost is shown | 20 of 20 polls |
+| I1 a check that ended under a sheet tool preview wrote the live sheet's highlight into it | `show_markers` builds the sheet again when the canvas is not the sheet's own | 6,021 lit handles, then 0 |
+| the same with a sheet drag, which draws into the sheet's own scene (not in the report) | also while a tool runs, as v02 did | `a_board_check_that_ends_under_a_sheet_drag_leaves_the_drag_or_the_sheet` |
+| M1 a bulk highlight that changes nothing dropped the damage list | the list is dropped only when a word changes | by the critic's test |
+| M2 the sheet kept the old highlight until the next poll after the split toggle or a full-width change | both handlers catch up | by the critic's fuzz (prints only) |
+| M3 the dialog column of `docs/deviations.md`, and no test of `d:trailing.` | column says SSH; row added | read |
+| M4 the text said A ships; option D pictures not listed | corrected above | read |
+| M5 "only the app's save thread reaches the queue" leaves one way out | a KiCad API client can run `common.Control.save` (`RunAction`), which is the app's Save and writes through the queue, only for the open project, as KiCad's RunAction does. No Effect is missing. The message of c76038495 stays as it is | the critic's test |
+| M6 `render/src/scene.rs` is over 1,000 lines | not done: it was over before the lane (1,015 on v02), and moving the emphasis code to its own file is not a line or two while other lanes edit the file | |
 
 ## For the owner
 
@@ -296,7 +312,7 @@ First minute with a project (audit item, nothing built): the audit measured 34 t
 Contrast: the table of Part 4 is on `t3/pf-ux-contrast`, not on the candidate. The two light-look changes are listed there for a choice.
 
 
-The section rows at the foot of the layers panel, four looks in both themes: `~/kelvin-build/tmp-pf-ux/judge/owner/layer-sections-options.png` (variant code was throwaway, not committed). The candidate ships A.
+The section rows at the foot of the layers panel, four looks in both themes: `~/kelvin-build/tmp-pf-ux/judge/owner/layer-sections-options.png` (variant code was throwaway, not committed). The owner picked D, which ships.
 
 | Option | What changes | What the lane sees |
 | --- | --- | --- |

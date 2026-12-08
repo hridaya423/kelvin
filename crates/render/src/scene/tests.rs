@@ -93,3 +93,77 @@ fn many_highlights_at_once_leave_the_scene_as_one_at_a_time_does() {
         }
     }
 }
+
+#[test]
+fn kux_random_batches_with_removes_moves_and_clears_equal_single_writes() {
+    let kinds = [Emphasis::Highlight, Emphasis::Keep, Emphasis::Hidden, Emphasis::Dim, Emphasis::Normal, Emphasis::Highlight];
+    for seed in 1u64..200 {
+        let mut state = seed;
+        let mut next = |n: usize| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (state >> 33) as usize % n
+        };
+        let mut one = Scene::new([0.0; 3]);
+        let layers = [(); 3].map(|()| one.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true }));
+        let mut live: Vec<Handle> = (0..40).map(|k| one.insert(layers[k % 3], &Shape::Circle { center: V2::new(k as i32 * 50_000, 0), radius: 21_000 })).collect();
+        let mut many = one.clone();
+        for step in 0..60 {
+            assert!(many.lit_words_cover_the_lit(), "seed {seed} before step {step}: a lit word is not noted");
+            assert!(many.lit_words.len() <= many.emphasis.items.len() + 1, "seed {seed} step {step}: lit_words grows without bound");
+            match next(8) {
+                0 => {
+                    let at = next(live.len());
+                    let h = live.swap_remove(at);
+                    one.remove(h);
+                    many.remove(h);
+                }
+                1 => {
+                    let layer = layers[next(3)];
+                    let shape = Shape::Circle { center: V2::new(next(1000) as i32 * 1000, 5), radius: 9_000 };
+                    let a = one.insert(layer, &shape);
+                    assert!(a == many.insert(layer, &shape));
+                    live.push(a);
+                }
+                2 => {
+                    let picked: Vec<Handle> = live.iter().copied().filter(|_| next(3) == 0).collect();
+                    one.translate_all(&picked, V2::new(10, 20));
+                    many.translate_all(&picked, V2::new(10, 20));
+                }
+                3 => {
+                    one.clear_emphasis();
+                    many.clear_emphasis();
+                    assert!(many.emphasis.items.iter().all(|&w| w == 0), "seed {seed} step {step}: a slot stays lit after clear_emphasis");
+                }
+                _ => {
+                    let changes: Vec<(Handle, Emphasis)> = (0..next(60)).map(|_| (live[next(live.len())], kinds[next(6)])).collect();
+                    let before = many.emphasis.items.clone();
+                    many.emphasis.take_dirty();
+                    changes.iter().for_each(|&(h, e)| one.set_emphasis(h, e));
+                    many.set_emphasis_of_many(changes.iter().copied());
+                    let dirty = many.emphasis.take_dirty();
+                    for (word, (a, b)) in before.iter().zip(many.emphasis.items.iter()).enumerate() {
+                        assert!(a == b || dirty.iter().any(|r| r.contains(&(word as u32))), "seed {seed} step {step}: word {word} changed and is not uploaded");
+                    }
+                }
+            }
+            assert_eq!(one.emphasis.items, many.emphasis.items, "seed {seed} step {step}");
+            for (k, (a, b)) in one.layers.iter().zip(&many.layers).enumerate() {
+                assert_eq!(a.highlighted, b.highlighted, "seed {seed} step {step} layer {k}");
+                assert_eq!(one.highlighted_ranges(k), many.highlighted_ranges(k));
+            }
+        }
+    }
+}
+
+#[test]
+fn kux_a_batch_that_changes_nothing_keeps_the_damage_list() {
+    let mut scene = Scene::new([0.0; 3]);
+    let layer = scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true });
+    let h = scene.insert(layer, &Shape::Circle { center: V2::new(0, 0), radius: 21_000 });
+    scene.set_emphasis(h, Emphasis::Highlight);
+    scene.take_damage();
+    scene.set_emphasis(h, Emphasis::Highlight);
+    assert!(scene.damage.is_some(), "one write of the same value");
+    scene.set_emphasis_of_many([(h, Emphasis::Highlight)].into_iter());
+    assert!(scene.damage.is_some(), "a batch of the same values dropped the damage list: the next edit redraws the whole canvas");
+}

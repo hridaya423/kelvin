@@ -9,6 +9,7 @@ use super::layer::*;
 use super::lexer::{Lexer, Result, Tok};
 use super::out::{iu, quote, Out};
 use super::parser::{FpFrame, Parser};
+use super::board::Board;
 use super::footprint::Footprint;
 use super::polyline::LineChain;
 use super::render_cache::render_cache_polygons;
@@ -518,13 +519,11 @@ impl Out<'_> {
         self.format_uuid(&text.uuid);
         text.base.format(self);
         if text.base.is_outline_font() {
-            match self.board {
-                Some(board) => {
-                    let shown = shown_text(board, footprint, text, 0);
-                    self.format_generated_render_cache(&text.base, &shown, text.draw_rotation(frame));
-                }
-                None => self.format_render_cache(&text.base, text.draw_rotation(frame)),
-            }
+            let shown = match self.board {
+                Some(board) => shown_text(board, footprint, text, 0),
+                None => shown_text(&Board::default(), footprint, text, 0),
+            };
+            self.format_generated_render_cache(&text.base, &shown, text.draw_rotation(frame));
         }
         if !field {
             self.print(")");

@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::drawing_sheet::Clock;
+use crate::font::strings::ExpandFlags;
 use crate::pcb::board::Board;
 use crate::plot::gerber_metadata::gbr_make_project_guid_from_string;
 use crate::pcb::export::{DateTime, BUILD_VERSION};
@@ -93,6 +95,11 @@ pub fn gbr_make_creation_date_attribute_string(x1: bool, date: &DateTime) -> Str
     }
 }
 
+pub(super) fn expanded_revision(board: &Board) -> String {
+    let revision = &board.title_block.revision;
+    board.project.as_ref().map_or_else(|| revision.clone(), |project| project.vars.expand(revision, &Clock::utc_now(), ExpandFlags::default()))
+}
+
 pub fn add_gerber_x2_header(plotter: &mut dyn Plotter, board: &Board, board_path: &Path, use_x1_compatibility_mode: bool, date: &DateTime) {
     let text = format!("%TF.GenerationSoftware,KiCad,Pcbnew,{BUILD_VERSION}*%");
     plotter.add_line_to_header(&make_string_compat_x1(&text, use_x1_compatibility_mode));
@@ -100,7 +107,7 @@ pub fn add_gerber_x2_header(plotter: &mut dyn Plotter, board: &Board, board_path
     let full_name = board_path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let guid = gbr_make_project_guid_from_string(&full_name);
     let name = replace_reserved_chars_field(&board_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
-    let mut rev = replace_reserved_chars_field(&board.title_block.revision);
+    let mut rev = replace_reserved_chars_field(&expanded_revision(board));
     if rev.is_empty() {
         rev = "rev?".to_string();
     }

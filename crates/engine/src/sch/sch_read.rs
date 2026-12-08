@@ -18,6 +18,7 @@ use super::read::{
 use super::sch_read_items::GroupInfo;
 use super::screen::{LegacySymbolInstance, PageInfo, PageType, SchItem, Screen, TitleBlock};
 use super::sheet::{Sheet, SheetInstance, SheetPin, SheetSide};
+use super::plot::{inverse_transform, transform_coordinate};
 use super::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, Symbol, SymbolInstance, SymbolPin, Transform, Variant};
 use super::{SEXPR_SCHEMATIC_FILE_VERSION, SchError};
 
@@ -341,19 +342,24 @@ impl SchReader {
                     for field in &mut symbol.fields {
                         field.text.pos = field.text.pos + delta;
                     }
-                    symbol.transform = match f64_arg(child, 2)? as i32 {
+                    let transform = match f64_arg(child, 2)? as i32 {
                         0 => Transform::IDENTITY,
                         90 => Transform::new(0, 1, -1, 0),
                         180 => Transform::new(-1, 0, 0, -1),
                         270 => Transform::new(0, -1, 1, 0),
                         _ => return Err(parse_err(child.span.start, "Expecting 0, 90, 180, or 270")),
                     };
+                    set_transform(&mut symbol, transform);
                 }
-                "mirror" => match child.args().first().and_then(token) {
-                    Some("x") => symbol.transform.set_orientation(SYM_MIRROR_X),
-                    Some("y") => symbol.transform.set_orientation(SYM_MIRROR_Y),
-                    _ => return Err(parse_err(child.span.start, "Expecting x or y")),
-                },
+                "mirror" => {
+                    let mut transform = symbol.transform;
+                    match child.args().first().and_then(token) {
+                        Some("x") => transform.set_orientation(SYM_MIRROR_X),
+                        Some("y") => transform.set_orientation(SYM_MIRROR_Y),
+                        _ => return Err(parse_err(child.span.start, "Expecting x or y")),
+                    }
+                    set_transform(&mut symbol, transform);
+                }
                 "unit" => symbol.unit = int_arg(child, 0)?,
                 "convert" | "body_style" => symbol.body_style = int_arg(child, 0)?,
                 "exclude_from_sim" => symbol.excluded_from_sim = bool_arg(child, 0)?,
@@ -697,4 +703,13 @@ impl SchReader {
 
 pub(super) fn child_lists_from<'b, 'a>(list: &'b List<'a>, skip: usize) -> impl Iterator<Item = R<&'b List<'a>>> {
     list.args().iter().skip(skip).map(expect_list)
+}
+
+fn set_transform(symbol: &mut Symbol, transform: Transform) {
+    let back = inverse_transform(&symbol.transform);
+    for field in &mut symbol.fields {
+        let relative = transform_coordinate(&back, field.text.pos - symbol.position);
+        field.text.pos = transform_coordinate(&transform, relative) + symbol.position;
+    }
+    symbol.transform = transform;
 }

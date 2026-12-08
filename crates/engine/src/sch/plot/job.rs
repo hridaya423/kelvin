@@ -28,6 +28,8 @@ use crate::project::embedded_sheet::embedded_sheet_path;
 use crate::font::strings::{ExpandFlags, expand_text_vars};
 use crate::project::env_vars::Environment;
 use crate::project::{Project, user_settings_dir};
+use crate::sch::erc::settings::ErcSettings;
+use crate::sch::tree::exclusion_markers;
 use crate::sch::eeschema_helpers::{LoadedSchematic, SymbolsBefore, changed_symbols, load_schematic};
 use crate::kiid::Kiid;
 use crate::sch::bbox::label_text_box;
@@ -209,6 +211,7 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
         subpart_id_separator: subpart("subpart_id_separator").unwrap_or(0),
         subpart_first_id: subpart("subpart_first_id").unwrap_or('A' as u32),
         top_level_names,
+        erc_markers: exclusion_markers(&schematic, &ErcSettings::from_project(project.as_ref().map(|project| &project.file)).exclusions),
     };
 
     let variant = if !plot.variant.is_empty() { plot.variant.clone() } else { plot.variant_names.first().cloned().unwrap_or_default() };

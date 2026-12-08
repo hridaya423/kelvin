@@ -188,7 +188,7 @@ impl Pad {
     }
 
     fn set_net_code(&mut self, code: i32, net_count: usize) -> bool {
-        let code = if self.padstack.layer_set.and(Lset::all_cu()).any() { code } else { 0 };
+        let code = if self.is_on_copper_layer() { code } else { 0 };
         if code < 0 || net_count == 0 {
             self.net = 0;
             true

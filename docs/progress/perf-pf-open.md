@@ -553,3 +553,8 @@ Later, from the same review:
 - `shell::saving`, `vcs::tests_dialogs`, `shell::attach`: 54 passed, 0 failed, 1 ignored. Engine `cache::` `richio::`: 34 passed. `comments`: 0 forbidden.
 - pic_programmer, 1440x900 at scale 1, against `v02` `9cda18617`: both `--scene board --snap` runs and the settled frames of a cold and a warm open are byte-equal.
 - First frame of a warm open: the first form of the fit check drew the picture one frame late (the first view had no layout and no adapter); with `Cx::viewport` it is in frame 0 (99 and 158 ms after start in two runs of the attack test's warm open). Two earlier runs on a loaded PC had no picture in frame 0; their logs were not kept.
+- The `tables.rs` census failure was `v02`'s own (fixed there in `c45a8fa74`). After the later merges of `v02`: on `bf20cd4f0` the first-picture unit tests 21 passed, the three modules 54 passed and 1 ignored, the 5 binary attacks and the end-to-end test passed; on `f5730524e` `first_picture` and `theme::` 32 passed, 0 failed, 1 ignored.
+- The adapted attack tests are not committed: `~/kelvin-build/critic/pf-open-2-attacks-adapted.diff` on the Mac.
+
+The lane closes with the merge of this head.
+

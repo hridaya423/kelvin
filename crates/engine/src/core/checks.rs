@@ -303,9 +303,15 @@ pub struct DrcInput {
     project: Option<ProjectFile>,
     rules: Option<String>,
     rules_file: String,
+    netlist: Option<crate::pcb::netlist_reader::Netlist>,
 }
 
 impl DrcInput {
+    pub(crate) fn test_parity_with_the_open_schematic(&mut self, engine: &Engine) -> Result<(), CommandError> {
+        self.netlist = Some(super::sync::netlist_of_schematic(engine.design(), engine.project.as_ref())?);
+        Ok(())
+    }
+
     pub fn new(engine: &Engine) -> Result<DrcInput, CommandError> {
         let board = engine.design().board.as_ref().map(|(_, board)| (**board).clone());
         DrcInput::with_board(engine, board.ok_or_else(|| CommandError::Refused("the design has no board to check".to_string()))?)
@@ -322,6 +328,7 @@ impl DrcInput {
             project: project_file(engine),
             rules: design.drc_rules.clone(),
             rules_file: design.drc_rules_file().map(|file| file.to_string_lossy().into_owned()).unwrap_or_default(),
+            netlist: None,
         })
     }
 
@@ -337,13 +344,16 @@ impl DrcInput {
     }
 
     pub fn run<T>(self, mut options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {
-        let DrcInput { path, mut board, project, rules, rules_file } = self;
+        let DrcInput { path, mut board, project, rules, rules_file, netlist } = self;
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let drawing_sheet = board_drawing_sheet(&path, &board, project.as_ref(), &mut Reporter::default());
         let mut drc = DrcBoard::new(&path, board, project);
         drc.state.drawing_sheet = Some(drawing_sheet);
-        if options.test_footprints {
+        if netlist.is_some() {
+            drc.state.netlist = netlist;
+            options.test_footprints = true;
+        } else if options.test_footprints {
             match schematic_netlist(&path.with_extension("kicad_sch")) {
                 Ok(netlist) => drc.state.netlist = Some(netlist),
                 Err(_) => options.test_footprints = false,
@@ -384,7 +394,7 @@ impl DrcInput {
     }
 
     pub fn scoped(self) -> (ScopedDrc, Board) {
-        let DrcInput { path, mut board, project, rules, rules_file } = self;
+        let DrcInput { path, mut board, project, rules, rules_file, netlist: _ } = self;
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let drawing_sheet = board_drawing_sheet(&path, &board, project.as_ref(), &mut Reporter::default());
@@ -464,7 +474,7 @@ impl DrcInput {
         for footprint in self.board.footprints.iter_mut().filter(|footprint| moved.contains(&footprint.uuid)) {
             super::pcb_item::move_footprint(footprint, offset);
         }
-        let DrcInput { path, mut board, project, rules, rules_file } = self;
+        let DrcInput { path, mut board, project, rules, rules_file, netlist: _ } = self;
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let moving: Vec<usize> = board.footprints.iter().enumerate().filter(|(_, footprint)| moved.contains(&footprint.uuid)).map(|(index, _)| index).collect();
@@ -476,7 +486,7 @@ impl DrcInput {
     }
 
     pub fn matching_items(self, text: Option<&str>, index: usize, units: EdaUnits) -> Result<(String, Vec<(Kiid, String)>), CommandError> {
-        let DrcInput { path, mut board, project, rules, rules_file } = self;
+        let DrcInput { path, mut board, project, rules, rules_file, netlist: _ } = self;
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let mut drc = DrcBoard::new(&path, board, project);
@@ -508,7 +518,7 @@ impl DrcInput {
     }
 
     pub fn inspect<T>(self, units: EdaUnits, active: &str, use_inspector: impl FnOnce(&Inspector) -> T) -> T {
-        let DrcInput { path, mut board, project, rules, rules_file } = self;
+        let DrcInput { path, mut board, project, rules, rules_file, netlist: _ } = self;
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let mut drc = DrcBoard::new(&path, board, project);

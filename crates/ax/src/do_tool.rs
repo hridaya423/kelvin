@@ -123,14 +123,18 @@ fn parse(args: &Value) -> Result<Request, String> {
 struct Facts {
     board: bool,
     schematic: bool,
-    unsaved: bool,
+    unsaved: Vec<String>,
+}
+
+fn unchecked_files(unsaved: &[String]) -> Vec<&str> {
+    unsaved.iter().map(String::as_str).filter(|file| !file.ends_with(".kicad_pcb") && !file.ends_with(".kicad_sch")).collect()
 }
 
 fn facts_of<S>(state: &mut S, inner: Inner<S>) -> Result<Facts, String> {
     let summary = inner(state, "summary", with_json(json!({}))).and_then(as_json)?;
     let (board, schematic) = (summary.get("board").is_some(), summary.get("schematic").is_some());
     let unknown = !board && !schematic;
-    Ok(Facts { board: board || unknown, schematic: schematic || unknown, unsaved: summary["unsaved"].as_array().is_some_and(|files| !files.is_empty()) })
+    Ok(Facts { board: board || unknown, schematic: schematic || unknown, unsaved: summary["unsaved"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect() })
 }
 
 fn check<S>(state: &mut S, inner: Inner<S>, erc: bool) -> Result<Value, String> {
@@ -254,6 +258,7 @@ const UNCOUNTED: &str = "a rule has more errors than are listed, so a new one ca
 const RULES_CHANGED: &str = "the design rules changed too";
 const NOT_CHECKED: &str = "a check did not run";
 const NO_BASELINE: &str = "unsaved changes were there before this session checked the design";
+const NO_CHECK_FOR_THE_FILE: &str = "the save would write a file that no check covers";
 
 pub fn run<S>(state: &mut S, inner: Inner<S>, args: Value) -> Result<Answer, String> {
     run_with(state, inner, &mut None, args)
@@ -265,7 +270,7 @@ pub fn run_with<S>(state: &mut S, inner: Inner<S>, baseline: &mut Option<Baselin
     let unchecked_save = save && verify == Verify::Off;
     let facts = if preview || unchecked_save || !(changes || save) { None } else { Some(facts_of(state, inner)) };
     if let Some(Ok(facts)) = &facts
-        && !facts.unsaved
+        && facts.unsaved.is_empty()
     {
         let mut clean = Baseline::default();
         if changes {
@@ -296,12 +301,28 @@ pub fn run_with<S>(state: &mut S, inner: Inner<S>, baseline: &mut Option<Baselin
         object.remove("ok");
     }
     let applied = !preview && (reply["applied"] == true || matches!(action, Some(Action::Undo { .. })));
-    let left_unsaved = save && action.is_some() && facts.is_some() && !applied && facts_of(state, inner).map_or(true, |after| after.unsaved);
+    let unsaved_after = match &facts {
+        Some(Ok(_)) if save && action.is_some() => Some(facts_of(state, inner).map(|after| after.unsaved)),
+        Some(Ok(before)) => Some(Ok(before.unsaved.clone())),
+        _ => None,
+    };
+    let dirty = match &unsaved_after {
+        Some(Ok(files)) => !files.is_empty(),
+        Some(Err(_)) => true,
+        None => false,
+    };
     let mut verified = Map::new();
     let mut held: Vec<&str> = Vec::new();
+    let mut unchecked = Vec::new();
+    if save && let Some(Ok(files)) = &unsaved_after {
+        unchecked = unchecked_files(files).into_iter().map(str::to_owned).collect();
+        if !unchecked.is_empty() {
+            held.push(NO_CHECK_FOR_THE_FILE);
+        }
+    }
     match &facts {
         Some(Err(_)) => held.push(NOT_CHECKED),
-        Some(Ok(facts)) if applied || left_unsaved || (save && facts.unsaved) => {
+        Some(Ok(facts)) if applied || (save && dirty) => {
             for (name, erc, present, asked) in [("drc", false, facts.board, Verify::Drc), ("erc", true, facts.schematic, Verify::Erc)] {
                 let gated = save && present;
                 if !gated && !(verify == asked || (verify == Verify::All && present)) {
@@ -319,6 +340,10 @@ pub fn run_with<S>(state: &mut S, inner: Inner<S>, baseline: &mut Option<Baselin
                             held.push(UNCOUNTED);
                         } else if new_errors {
                             held.push(NEW_ERROR);
+                        }
+                        if before["not_checked"].is_null() && !after["not_checked"].is_null() {
+                            held.push(NOT_CHECKED);
+                            verdict["not_checked"] = after["not_checked"].clone();
                         }
                         if before["ruleset"] != after["ruleset"] {
                             held.push(RULES_CHANGED);
@@ -355,6 +380,9 @@ pub fn run_with<S>(state: &mut S, inner: Inner<S>, baseline: &mut Option<Baselin
     if let Some(object) = reply.as_object_mut() {
         if !verified.is_empty() {
             object.insert("verify".into(), Value::Object(verified));
+        }
+        if !unchecked.is_empty() {
+            object.insert("no_check_covers".into(), json!(unchecked));
         }
         if let Some(saved) = saved {
             object.insert("saved".into(), saved);
@@ -437,6 +465,24 @@ mod tests {
             return Err("error: the check could not run".to_owned());
         }
         recorded(log, tool, args)
+    }
+
+    fn writes_a_library(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
+        log.push((tool.to_owned(), args));
+        let changed = log.iter().any(|call| call.0 == "execute");
+        Ok(said(match tool {
+            "summary" => json!({ "board": {}, "unsaved": if changed { json!(["a.kicad_pcb", "parts.kicad_sym"]) } else { json!([]) } }).to_string(),
+            "execute" => json!({ "applied": true }).to_string(),
+            "check" => json!({ "errors": 0, "warnings": 0, "rules": [] }).to_string(),
+            _ => json!({ "saved": [] }).to_string(),
+        }))
+    }
+
+    #[test]
+    fn a_save_that_would_write_a_library_is_held_back() {
+        let mut log = Log::new();
+        let reply = run(&mut log, writes_a_library, json!({ "code": "x", "save": true })).unwrap().text;
+        assert!(reply.contains("no check covers") && reply.contains("parts.kicad_sym") && log.iter().all(|call| call.0 != "save"), "{reply}");
     }
 
     #[test]

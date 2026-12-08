@@ -196,6 +196,7 @@ pub struct CheckJob {
     slots: Arc<Slots>,
     drafted: bool,
     ruleset: Option<String>,
+    unmatched_parity: Option<&'static str>,
 }
 
 enum Run {
@@ -239,6 +240,7 @@ impl Ax<'_> {
             Ok(Value::Object(map)) => map.into_iter().filter_map(|(key, value)| ["erc", "box", "near", "radius", "parts"].into_iter().find(|name| *name == key).map(|name| (name, value))).collect(),
             _ => Vec::new(),
         };
+        let mut unmatched_parity = None;
         let run = if args.erc {
             if self.engine.design().schematic.is_none() {
                 return Err(AxError::no_schematic());
@@ -258,7 +260,13 @@ impl Ax<'_> {
                 }
             };
             match region {
-                None => Run::Board { input: DrcInput::new(self.engine).map_err(refused)?, board, items: self.engine.board_items() },
+                None => {
+                    let mut input = DrcInput::new(self.engine).map_err(refused)?;
+                    if args.identities && self.engine.design().schematic.is_some() && input.test_parity_with_the_open_schematic(self.engine).is_err() {
+                        unmatched_parity = Some("schematic parity: the netlist of the schematic could not be made");
+                    }
+                    Run::Board { input, board, items: self.engine.board_items() }
+                }
                 Some(region) => {
                     self.prepare_check();
                     Run::Region { input: self.scene_input()?, region }
@@ -266,7 +274,7 @@ impl Ax<'_> {
             }
         };
         let ruleset = args.identities.then(|| crate::core::checks::rules_fingerprint(self.engine, args.erc));
-        Ok(CheckJob { ruleset, run, per_rule, scope: scope_text(&scope, args.erc), scope_args, revision: self.engine.revision(), names: self.names.clone(), slots: self.engine.ax_cache.0.clone(), drafted: self.engine.drafting() })
+        Ok(CheckJob { unmatched_parity, ruleset, run, per_rule, scope: scope_text(&scope, args.erc), scope_args, revision: self.engine.revision(), names: self.names.clone(), slots: self.engine.ax_cache.0.clone(), drafted: self.engine.drafting() })
     }
 
     pub(super) fn scene_input(&self) -> Result<Input, AxError> {
@@ -327,13 +335,13 @@ impl CheckJob {
 
     pub fn run_aside(self) -> Report {
         let started = Instant::now();
-        let CheckJob { run, per_rule, scope, scope_args, revision, names, slots, drafted, ruleset } = self;
+        let CheckJob { run, per_rule, scope, scope_args, revision, names, slots, drafted, ruleset, unmatched_parity } = self;
         let (check, found, capped) = match run {
             Run::Board { input, board, items } => {
                 let options = RunOptions { report_all_track_errors: ruleset.is_some(), ..drc_options() };
-                let (found, capped) = input.run(options, None, |context, checker, violations, _| {
-                    let markers = DrcMarkers::new(context, checker, violations, false);
-                    (found(&markers, &board, &names, &items), capped_codes(checker, context.board.design, &markers))
+                let (found, capped) = input.run(options, None, |context, checker, violations, parity| {
+                    let markers = DrcMarkers::new(context, checker, violations, parity);
+                    (found(&markers, parity, &board, &names, &items), capped_codes(checker, context.board.design, &markers))
                 });
                 (Checked::Drc, found, capped)
             }
@@ -347,6 +355,7 @@ impl CheckJob {
         let mut report = report(check, scope, revision, found, &capped, per_rule, &names, ruleset.is_some(), started);
         let identities = ruleset.is_some();
         report.ruleset = ruleset;
+        report.not_checked = unmatched_parity;
         for hint in report.next.iter_mut().filter(|hint| hint.tool == "check" && !hint.args.iter().any(|(name, _)| *name == "box")) {
             let mut args = scope_args.clone();
             args.append(&mut hint.args);
@@ -377,14 +386,14 @@ fn drc_options() -> RunOptions {
 }
 
 pub(super) fn collect(context: &ReportContext, checker: &DrcEngine, violations: &[Marked], board: &Board, names: &Names, items: &BoardItems) -> Vec<Found> {
-    found(&DrcMarkers::new(context, checker, violations, false), board, names, items)
+    found(&DrcMarkers::new(context, checker, violations, false), false, board, names, items)
 }
 
-fn found(markers: &DrcMarkers, board: &Board, names: &Names, items: &BoardItems) -> Vec<Found> {
+fn found(markers: &DrcMarkers, parity: bool, board: &Board, names: &Names, items: &BoardItems) -> Vec<Found> {
     markers
         .markers
         .iter()
-        .filter(|marker| marker.page != DrcPage::Parity && marker.node.severity & (RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING) != 0)
+        .filter(|marker| (parity || marker.page != DrcPage::Parity) && marker.node.severity & (RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING) != 0)
         .map(|marker| {
             let uuids: Vec<Kiid> = marker.node.items.iter().map(|(uuid, _)| *uuid).collect();
             let resolved: Vec<Option<ItemId>> = uuids.iter().map(|uuid| item_at(items, uuid, marker.position, board, names)).collect();

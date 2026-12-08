@@ -29,6 +29,7 @@ use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::pcb_create::coordinate;
 use super::pcb_item::{BoardItem, shape_position};
+use super::pcb_route_why::mm;
 use super::pcb_via_drc::violates_drc;
 use super::CommandError;
 
@@ -49,7 +50,9 @@ pub(super) const ADD_VIA: CommandDef = CommandDef {
         ArgDef::new(
             "net",
             ArgKind::Text,
-            "The net to take when filled zones of more than one net cover the point, as KiCad asks in a menu.",
+            "The via's net where no copper is at the point (the via is then free, so it keeps the net), or the one \
+             to take when filled zones of more than one net cover it. Refused where a track, pad, copper graphic or \
+             single zone gives another net.",
         ),
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.via"],
@@ -276,7 +279,10 @@ fn add_via(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             let nets = stitched_zone_nets(board, &via, lset);
             asked = nets.len() > 1;
             via.net = match nets.first() {
-                None => 0,
+                None => match args.opt_text("net") {
+                    Some(name) => board.find_net_by_name(name).ok_or_else(|| CommandError::argument("net", format!("the board has no net {name:?}")))?,
+                    None => 0,
+                },
                 Some(&net) if !asked => net,
                 Some(_) => chosen_net(board, &nets, args)?,
             };
@@ -287,8 +293,10 @@ fn add_via(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::argument("net", format!("the via at this point takes the net {:?}; leave `net` out, or move the point", board.net_name(via.net))));
     }
     let rules_path = commit.design().file(DocId::Board).with_extension("kicad_dru");
-    if !args.opt_bool("allow_drc_violations").unwrap_or(false) && violates_drc(board, commit.project(), rules_path.is_file().then_some(rules_path.as_path()), via.clone()) {
-        return Err(CommandError::Refused("Via location violates DRC.".to_string()));
+    if !args.opt_bool("allow_drc_violations").unwrap_or(false)
+        && let Some(cause) = violates_drc(board, commit.project(), rules_path.is_file().then_some(rules_path.as_path()), via.clone())
+    {
+        return Err(CommandError::Refused(format!("Via location violates DRC: at {}, {cause}; next: move the via, or pass allow_drc_violations:true", mm(at))));
     }
     commit.add(DocId::Board, Item::Board(BoardItem::Track(BoardTrack::Via(via))))?;
     let Some(track) = track else { return Ok(()) };

@@ -7,6 +7,7 @@ use crate::geom::seg::Seg;
 use crate::kiid::Kiid;
 use crate::libeval::drc_rule::Severity;
 use crate::libeval::units::EdaUnits;
+use crate::pcb::drc::describe::track_length;
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::drc::code::DrcCode;
@@ -54,7 +55,7 @@ const AMPLITUDES: [Option<i32>; 3] = [None, Some(2_000_000), Some(4_000_000)];
 const MIN_STRETCH: i64 = 1_000_000;
 const END_INSET: f64 = 50_000.0;
 const SIDE_OFFSET: f64 = 20_000.0;
-const MIN_GAIN: i64 = 100_000;
+pub(super) const MIN_GAIN: i64 = 100_000;
 const CLOSE: i64 = 500_000;
 const REACH: i32 = 10_000_000;
 
@@ -108,6 +109,14 @@ impl Sheet<'_> {
         windows
             .iter()
             .map(|window| {
+                if window.rule.is_empty() {
+                    let own: Vec<&Track> = board.tracks.iter().filter_map(|track| match track {
+                        BoardTrack::Track(track) if track.net == net => Some(track),
+                        _ => None,
+                    }).collect();
+                    let length = own.iter().map(|track| track_length(track)).sum::<f64>().round() as i64;
+                    return Ok(Measured { length, items: own.iter().map(|track| track.uuid).collect() });
+                }
                 let ruled = by_rule.iter().find(|&(&index, _)| engine.rules[index].name == window.rule);
                 let Some((_, found)) = ruled else { return Err(format!("rule '{}' matches no copper of the net", window.rule)) };
                 let measured: Vec<ItemId> = found.iter().copied().collect();

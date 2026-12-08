@@ -161,8 +161,8 @@ pub fn text_bbox(board: &Board, footprint: Option<&Footprint>, text: &Text) -> B
     rect.bounding_box_rotated(base.pos, geom_angle(rotation))
 }
 
-fn via_hole(via: &Via, board: &Board) -> ShapeSegment {
-    ShapeSegment::new(via.pos, via.pos, via.drill_value(&board.legacy, board.net_name(via.net)))
+fn via_hole(via: &Via) -> ShapeSegment {
+    ShapeSegment::new(via.pos, via.pos, via.padstack.drill.size.x)
 }
 
 impl ExprBoard<'_> {
@@ -404,7 +404,7 @@ impl ExprBoard<'_> {
                 let ItemId::Pad { footprint, pad } = item else { unreachable!() };
                 Some(self.pad_shapes(footprint, pad).hole.clone())
             }
-            ItemRef::Via(via) => Some(via_hole(via, self.board)),
+            ItemRef::Via(via) => Some(via_hole(via)),
             _ => None,
         }
     }

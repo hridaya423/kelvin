@@ -253,8 +253,8 @@ impl Via {
 
     pub fn drill_value(&self, legacy: &LegacySettings, net_name: &str) -> i32 {
         match self.padstack.drill.size.x {
-            UNDEFINED_DRILL_DIAMETER => legacy.via_drill(net_name, self.via_type == ViaType::Micro),
-            drill => drill,
+            drill if drill > 0 => drill,
+            _ => legacy.via_drill(net_name, self.via_type == ViaType::Micro),
         }
     }
 
@@ -567,9 +567,10 @@ impl Out<'_> {
             ViaType::Micro => self.print(" micro "),
         }
         self.print(&format!("(at {}) (size {})", xy(via.pos), iu(ps.copper_layer(F_CU).shape.size.x)));
-        let drill = match self.legacy {
-            Some(legacy) => via.drill_value(legacy, self.net_name(via.net)),
-            None => via.drill_value(&LegacySettings::default(), ""),
+        let drill = match (ps.drill.size.x, self.legacy) {
+            (UNDEFINED_DRILL_DIAMETER, Some(legacy)) => via.drill_value(legacy, self.net_name(via.net)),
+            (UNDEFINED_DRILL_DIAMETER, None) => via.drill_value(&LegacySettings::default(), ""),
+            (stored, _) => stored,
         };
         self.print(&format!("(drill {})", iu(drill)));
         for (key, drill) in [("backdrill", &ps.secondary_drill), ("tertiary_drill", &ps.tertiary_drill)] {

@@ -594,14 +594,15 @@ fn try_connection(worlds: &mut Worlds, board: &Board, connection: &Connection, l
     let vias = plan.vias;
     let work_start = pns_counters::get(Counter::CollisionPairs);
     let mut reason = "the connection has no layer to route on".to_string();
+    let mut by_field = None;
     if plan.field && mode == PnsMode::Walkaround {
         match field_route(worlds, board, connection, layers, plan, stats) {
             Ok(changes) => return Ok(changes),
-            Err(why) => reason = why,
+            Err(why) => by_field = Some(why),
         }
     }
     if !plan.variants {
-        return Err(reason);
+        return Err(by_field.unwrap_or(reason));
     }
     let mut queue: VecDeque<Variant> = direct_variants(layers).collect();
     let mut hops_left = vias;
@@ -615,7 +616,7 @@ fn try_connection(worlds: &mut Worlds, board: &Board, connection: &Connection, l
             continue;
         };
         if pns_counters::get(Counter::CollisionPairs) - work_start > WORK_PER_CONNECTION {
-            return Err(format!("{reason}; the search budget is spent"));
+            return Err(by_field.unwrap_or_else(|| format!("{reason}; the search budget is spent")));
         }
         worlds.tool.reset_sizes();
         worlds.tool.set_mode(mode);
@@ -632,7 +633,7 @@ fn try_connection(worlds: &mut Worlds, board: &Board, connection: &Connection, l
             }
         }
     }
-    Err(reason)
+    Err(by_field.unwrap_or(reason))
 }
 
 fn apply_to_board(board: &mut Board, changes: &[BoardChange]) {

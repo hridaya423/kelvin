@@ -139,6 +139,8 @@ mod palette_rank_tests;
 #[cfg(test)]
 mod right_drag_tests;
 #[cfg(test)]
+mod first_picture_tests;
+#[cfg(test)]
 mod chrome_feel_tests;
 #[cfg(test)]
 mod mouse_drag_tests;
@@ -2731,7 +2733,7 @@ pub fn grid_slot(view: View) -> usize {
     }
 }
 
-pub fn frame_drawn(s: &mut State) {
+pub fn frame_drawn(s: &mut State, presses: u64) {
     if !matches!(s.opening, Opening::Ready) {
         return;
     }
@@ -2741,10 +2743,10 @@ pub fn frame_drawn(s: &mut State) {
     if s.canvases[BOARD].drawn_whole {
         s.cover_picture = None;
     }
-    let untouched = s.ui.view == View::Board && s.engine.as_ref().is_some_and(|engine| engine.modified().is_empty());
+    let untouched = s.ui.view == View::Board && s.selected.is_empty() && s.engine.as_ref().is_some_and(|engine| engine.modified().is_empty());
     let connected = s.connecting.is_none();
     match &mut s.canvases[BOARD].capture {
-        Some(capture) if untouched => capture.settled = connected,
+        Some(capture) if untouched && *capture.presses.get_or_insert(presses) == presses => capture.settled = connected,
         capture => *capture = None,
     }
     if s.first_frame {

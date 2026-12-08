@@ -95,7 +95,8 @@ impl Compositor<State> for ShellCompositor {
                 kelvin_engine::trace::mark("first frame");
             }
         }
-        shell::frame_drawn(&mut f.rt.state);
+        let presses = f.rt.pressed_and_typed();
+        shell::frame_drawn(&mut f.rt.state, presses);
         #[cfg(feature = "mem-probe")]
         kprobe::frame(f.device);
         #[cfg(windows)]

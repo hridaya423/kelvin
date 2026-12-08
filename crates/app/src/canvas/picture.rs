@@ -5,12 +5,13 @@ type Done = Box<dyn FnOnce([u32; 2], [u32; 2], Vec<u8>) + Send>;
 pub struct Capture {
     pub settled: bool,
     pub camera: Option<Camera>,
+    pub presses: Option<u64>,
     done: Done,
 }
 
 impl Capture {
     pub fn new(done: impl FnOnce([u32; 2], [u32; 2], Vec<u8>) + Send + 'static) -> Capture {
-        Capture { settled: false, camera: None, done: Box::new(done) }
+        Capture { settled: false, camera: None, presses: None, done: Box::new(done) }
     }
 
     pub(super) fn take(self, device: &wgpu::Device, queue: &wgpu::Queue, renderer: &mut Renderer, (format, linear): (wgpu::TextureFormat, bool), size: (u32, u32), scale: f64) {

@@ -27,6 +27,12 @@ pub struct Shown {
 }
 
 impl Shown {
+    pub fn new(picture: kpic::Picture) -> Shown {
+        let pixels = Pixels::new();
+        pixels.set(picture.size[0], picture.size[1], picture.rgba);
+        Shown { pixels, points: [picture.points[0] as f32, picture.points[1] as f32] }
+    }
+
     pub fn view(&self) -> El {
         let [width, height] = self.points;
         el().size(width, height).pixels(&self.pixels).key("first-picture").transition(motion::at_once()).role("img").label("The board as it was drawn when it was last opened")
@@ -118,9 +124,7 @@ impl Lookup {
         self.found = None;
         match picture {
             Some(picture) => {
-                let pixels = Pixels::new();
-                pixels.set(picture.size[0], picture.size[1], picture.rgba);
-                self.shown = Some(Shown { pixels, points: [picture.points[0] as f32, picture.points[1] as f32] });
+                self.shown = Some(Shown::new(picture));
                 kelvin_engine::trace::mark("first picture: shown");
                 true
             }

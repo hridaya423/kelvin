@@ -54,3 +54,19 @@ Targets raised on 2026-12-08 by the orchestrator: cost-weighted at most 0.5x KiC
 - Task 6 is `ax-place`'s: `autoroute {pairs: true}` finishes within the 120 s wall (83 s) and routes 3 of 4; the neck is 83 um short for one via.
 - Engine `ax::` tests: the first run hung at 0 % CPU after 33 CPU minutes and was stopped by PID.
 - Full 12-task pass, then 3 repeats.
+
+## Full pass axeff4-full (2026-12-08, binary ceaa10439, one repeat)
+
+10/12 passed. Cost-weighted tokens against the KiCad 3-repeat medians: dev 1 to 8 606.6k vs 817k (0.74x), held-out 9 to 12 137.2k vs 225.7k (0.61x).
+
+| Task | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Kelvin, k | 65.9 | 48.2 | 28.5 | 33.4 | 12.3 | 343.0 | 44.6 | 30.7 | 36.5 | 42.6 | 40.4 | 17.7 |
+| Calls | 8 | 9 | 4 | 5 | 2 | 26 | 4 | 6 | 5 | 9 | 7 | 3 |
+| Pass | yes | yes | yes | yes | yes | yes | no | yes | yes | yes | yes | no |
+
+Task 7: the BOM command in the notes wrote reference ranges; fixed with `--ref-range-delimiter ''`. Task 12 (read by the orchestrator, not by this lane): `kelvin.export.render3d` draws no surface layers; the notes now send a plain 3D render to `kelvin pcb render`, and the studio picture itself has another owner. Held-out transcripts stay unread.
+
+Also in this head: DRC violation items carry `at` and `box` (tracks `from`, `to`, `width`) in mm, from task 2 where 4 of 9 calls looked up positions (replay estimate 4 calls, about 15k); the notes advise `preview` over apply then undo (task 6: 4 undo calls).
+
+Engine `ax::` at e68775f4f: 114 passed, 0 failed, 7 ignored; the two walk tests `a_track_angle_rule_walk_...` and `a_walk_with_a_firing_rule_for_every_restricted_provider_...` were still busy when a 900 s limit stopped the run.

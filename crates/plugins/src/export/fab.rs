@@ -67,7 +67,7 @@ pub(crate) fn fab(engine: &Engine, reach: &Reach, written: &mut Outputs, args: F
     let mut sheet = std::fs::read(&bundle.preflight).map_err(|error| Failure::new("cannot read the preflight sheet", OP, error.to_string(), ""))?;
     let mut note = Value::Null;
     if args.view3d {
-        let shot = Shot { size: (1536, 760), ..Shot::default() };
+        let shot = Shot { width: 1536, height: Some(760), ..Shot::default() };
         let source = outputs::board_path(engine, OP)?;
         let composed = super::studio(engine, &source, shot).and_then(|view| {
             let flat = Image::decode(&sheet)?;

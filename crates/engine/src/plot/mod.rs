@@ -19,8 +19,6 @@ pub mod ps_font_widths;
 pub mod pslike;
 pub mod render_settings;
 pub mod svg;
-pub mod zlib;
-pub mod zlib_trees;
 
 pub use plotter::{FillT, PageSettings, PlotData, PlotFormat, PlotTextMode, Plotter, PlotterBase, TextSpec};
 pub use render_settings::RenderSettings;

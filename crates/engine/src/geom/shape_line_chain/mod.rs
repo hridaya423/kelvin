@@ -10,6 +10,7 @@ pub use simplify::{PointInsideTracker, simplify_points};
 use super::box2::Box2I;
 use super::clipper::{Path64, Point64};
 use super::eda_angle::EdaAngle;
+use super::point_shapes::PointShapes;
 use super::seg::Seg;
 use super::shape::FlipDirection;
 use super::shape_arc::ShapeArc;
@@ -58,7 +59,7 @@ impl Default for Intersection {
 #[derive(Debug, Clone, Default)]
 pub struct ShapeLineChain {
     points: Vec<V2>,
-    shapes: Vec<(isize, isize)>,
+    shapes: PointShapes,
     arcs: Vec<ShapeArc>,
     closed: bool,
     width: i32,
@@ -77,7 +78,7 @@ fn run_on_pair(p: &mut (isize, isize), mut f: impl FnMut(&mut isize)) {
 impl ShapeLineChain {
     pub fn heap_bytes(&self) -> usize {
         self.points.capacity() * std::mem::size_of::<V2>()
-            + self.shapes.capacity() * std::mem::size_of::<(isize, isize)>()
+            + self.shapes.heap_bytes()
             + self.arcs.capacity() * std::mem::size_of::<ShapeArc>()
     }
 
@@ -96,15 +97,15 @@ impl ShapeLineChain {
     pub fn from_points(v: &[V2], closed: bool) -> ShapeLineChain {
         let mut c = ShapeLineChain {
             points: v.to_vec(),
-            shapes: vec![SHAPES_ARE_PT; v.len()],
+            shapes: PointShapes::plain(v.len()),
             ..ShapeLineChain::default()
         };
         c.set_closed(closed);
         c
     }
 
-    pub fn from_parts(points: Vec<V2>, shapes: Vec<(isize, isize)>, arcs: Vec<ShapeArc>, closed: bool, width: i32, bbox: Box2I) -> ShapeLineChain {
-        ShapeLineChain { points, shapes, arcs, closed, width, bbox }
+    pub fn from_parts(points: Vec<V2>, shapes: impl Into<PointShapes>, arcs: Vec<ShapeArc>, closed: bool, width: i32, bbox: Box2I) -> ShapeLineChain {
+        ShapeLineChain { points, shapes: shapes.into(), arcs, closed, width, bbox }
     }
 
     pub fn from_arc(arc: &ShapeArc, closed: bool, max_error: Option<i32>) -> ShapeLineChain {
@@ -138,8 +139,9 @@ impl ShapeLineChain {
                 })
             };
             let zv = z_value_buffer[idx_z as usize];
-            c.shapes[ii].0 = load_arc(zv.first_arc_idx, &mut c.arcs);
-            c.shapes[ii].1 = load_arc(zv.second_arc_idx, &mut c.arcs);
+            let first = load_arc(zv.first_arc_idx, &mut c.arcs);
+            let second = load_arc(zv.second_arc_idx, &mut c.arcs);
+            c.shapes.set(ii, (first, second));
         }
         c.fix_indices_rotation();
         c
@@ -210,7 +212,7 @@ impl ShapeLineChain {
         if arc_index >= self.arcs.len() as isize {
             return;
         }
-        for sh in self.shapes.iter_mut() {
+        for sh in self.shapes.arc_entries_mut() {
             run_on_pair(sh, |i| {
                 if *i == arc_index {
                     *i = SHAPE_IS_PT;
@@ -224,6 +226,9 @@ impl ShapeLineChain {
             }
         }
         self.arcs.remove(arc_index as usize);
+        if self.arcs.is_empty() {
+            self.shapes.compact();
+        }
     }
 
     pub(crate) fn amend_arc(&mut self, arc_index: usize, new_start: V2, new_end: V2) {
@@ -461,7 +466,7 @@ impl ShapeLineChain {
         &self.arcs
     }
 
-    pub fn cshapes(&self) -> &[(isize, isize)] {
+    pub fn cshapes(&self) -> &PointShapes {
         &self.shapes
     }
 
@@ -491,7 +496,7 @@ impl ShapeLineChain {
         a.shapes.reverse();
         a.arcs.reverse();
         let n = a.arcs.len() as isize;
-        for sh in a.shapes.iter_mut() {
+        for sh in a.shapes.arc_entries_mut() {
             if *sh != SHAPES_ARE_PT {
                 run_on_pair(sh, |i| {
                     if *i != SHAPE_IS_PT {
@@ -602,7 +607,7 @@ impl ShapeLineChain {
             let mut a = arc.clone();
             a.set_width(0);
             chain.arcs.push(a);
-            for sh in chain.shapes.iter_mut() {
+            for sh in chain.shapes.all_mut() {
                 sh.0 = 0;
             }
         }
@@ -641,9 +646,9 @@ impl ShapeLineChain {
             self.bbox.merge_point(pairs[0].1);
         }
         let mut points = Vec::with_capacity(len + pairs.len());
-        let mut shapes = Vec::with_capacity(len + pairs.len());
+        let mut shapes = PointShapes::default();
         let mut next = pairs.iter().rev().peekable();
-        for (index, (&point, &shape)) in self.points.iter().zip(&self.shapes).enumerate() {
+        for (index, (&point, &shape)) in self.points.iter().zip(self.shapes.iter()).enumerate() {
             points.push(point);
             shapes.push(shape);
             while let Some(&(_, p)) = next.next_if(|&&(vertex, _)| vertex == index) {
@@ -672,7 +677,7 @@ impl ShapeLineChain {
                 arc_pos = sh.0.max(sh.1) + 1;
             }
         }
-        for sh in self.shapes.iter_mut() {
+        for sh in self.shapes.arc_entries_mut() {
             run_on_pair(sh, |i| {
                 if *i >= arc_pos {
                     *i += 1;
@@ -685,7 +690,7 @@ impl ShapeLineChain {
         let chain = arc.convert_to_polyline(max_error, None);
         let n = chain.points.len();
         self.points.splice(vertex..vertex, chain.points.iter().copied());
-        self.shapes.splice(vertex..vertex, std::iter::repeat_n((arc_pos, SHAPE_IS_PT), n));
+        self.shapes.insert_all(vertex, std::iter::repeat_n((arc_pos, SHAPE_IS_PT), n));
     }
 
     pub fn replace_with_point(&mut self, start_index: i32, end_index: i32, p: V2) {
@@ -725,7 +730,7 @@ impl ShapeLineChain {
         }
         let prev_arc_count = self.arcs.len() as isize;
         let mut new_shapes = new_line.shapes.clone();
-        for sp in new_shapes.iter_mut() {
+        for sp in new_shapes.arc_entries_mut() {
             run_on_pair(sp, |s| {
                 if *s != SHAPE_IS_PT {
                     *s += prev_arc_count;
@@ -733,7 +738,7 @@ impl ShapeLineChain {
             });
         }
         let si = start_index as usize;
-        self.shapes.splice(si..si, new_shapes);
+        self.shapes.insert_all(si, new_shapes.iter().copied());
         self.points.splice(si..si, new_line.points.iter().copied());
         self.arcs.extend(new_line.arcs.iter().cloned());
     }
@@ -800,7 +805,7 @@ impl ShapeLineChain {
             self.convert_arc(arc);
         }
         let (s, e) = (start_index as usize, end_index as usize + 1);
-        self.shapes.drain(s..e);
+        self.shapes.remove_range(s..e);
         self.points.drain(s..e);
         self.set_closed(closed_state);
     }

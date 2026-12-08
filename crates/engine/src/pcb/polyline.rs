@@ -2,6 +2,7 @@
 
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
+use crate::geom::point_shapes::PointShapes;
 
 use super::shape::PolySet;
 use super::trigo::{calc_arc_center, rotate_point_about, EdaAngle, ANGLE_0, ANGLE_360};
@@ -166,7 +167,7 @@ pub fn file_poly(set: &ShapePolySet) -> PolySet {
                 .iter()
                 .map(|chain| {
                     let points = chain.cpoints().to_vec();
-                    let mut chain = LineChain { shapes: vec![SHAPES_ARE_PT; points.len()], points, ..LineChain::default() };
+                    let mut chain = LineChain { shapes: PointShapes::plain(points.len()), points, ..LineChain::default() };
                     chain.set_closed(true);
                     chain
                 })
@@ -178,7 +179,7 @@ pub fn file_poly(set: &ShapePolySet) -> PolySet {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LineChain {
     pub points: Vec<V2>,
-    pub shapes: Vec<(isize, isize)>,
+    pub shapes: PointShapes,
     pub arcs: Vec<ShapeArc>,
     pub closed: bool,
 }
@@ -227,7 +228,7 @@ impl LineChain {
         if arc_index >= self.arcs.len() as isize {
             return;
         }
-        for shape in &mut self.shapes {
+        for shape in self.shapes.arc_entries_mut() {
             for slot in [&mut shape.0, &mut shape.1] {
                 if *slot == arc_index {
                     *slot = SHAPE_IS_PT;
@@ -241,6 +242,9 @@ impl LineChain {
             }
         }
         self.arcs.remove(arc_index as usize);
+        if self.arcs.is_empty() {
+            self.shapes.compact();
+        }
     }
 
     pub fn append(&mut self, point: V2) {
@@ -252,10 +256,10 @@ impl LineChain {
 
     pub fn append_arc(&mut self, arc: ShapeArc) {
         let points = arc.convert_to_polyline(ARC_HIGH_DEF / 5);
-        let mut chain = LineChain { shapes: vec![SHAPES_ARE_PT; points.len()], points, ..LineChain::default() };
+        let mut chain = LineChain { shapes: PointShapes::plain(points.len()), points, ..LineChain::default() };
         if chain.points.len() > 2 {
             chain.arcs.push(arc);
-            for shape in &mut chain.shapes {
+            for shape in chain.shapes.all_mut() {
                 shape.0 = 0;
             }
         }
@@ -276,7 +280,8 @@ impl LineChain {
             self.points.push(other.points[0]);
             self.shapes.push(fix(other.shapes[0]));
         } else if other.is_arc_segment(0) {
-            let last = self.shapes.last_mut().expect("not empty");
+            let at = self.shapes.len().checked_sub(1).expect("not empty");
+            let last = &mut self.shapes[at];
             if *last == SHAPES_ARE_PT {
                 last.0 = other.shapes[0].0 + num_arcs;
             } else {

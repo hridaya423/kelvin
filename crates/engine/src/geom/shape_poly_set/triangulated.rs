@@ -30,6 +30,11 @@ impl TriangulatedPolygon {
         self.triangles.capacity() * std::mem::size_of::<Tri>() + self.vertices.capacity() * std::mem::size_of::<V2>()
     }
 
+    pub fn shrink_to_fit(&mut self) {
+        self.triangles.shrink_to_fit();
+        self.vertices.shrink_to_fit();
+    }
+
     pub fn new(source_outline: i32) -> TriangulatedPolygon {
         TriangulatedPolygon { source_outline, triangles: Vec::new(), vertices: Vec::new() }
     }
@@ -163,4 +168,9 @@ impl LineChainBase for TriRef<'_> {
 
 pub(crate) fn triangulation_heap_bytes(polys: &[TriangulatedPolygon]) -> usize {
     polys.len() * std::mem::size_of::<TriangulatedPolygon>() + polys.iter().map(TriangulatedPolygon::heap_bytes).sum::<usize>()
+}
+
+pub(crate) fn shrink_triangulation(polys: &mut Vec<TriangulatedPolygon>) {
+    polys.iter_mut().for_each(TriangulatedPolygon::shrink_to_fit);
+    polys.shrink_to_fit();
 }

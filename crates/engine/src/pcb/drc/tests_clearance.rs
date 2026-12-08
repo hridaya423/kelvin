@@ -810,3 +810,9 @@ fn a_zone_fill_far_from_a_nearly_straight_edge_arc_collides_as_kicad_does() {
     let mut drc = DrcBoard::from_board(crate::pcb::parse_board(include_str!("../../../tests/data/weird/wide_edge_arc.kicad_pcb")).unwrap());
     assert_eq!(only(&mut drc, DrcCode::EdgeClearance).len(), 1);
 }
+
+#[test]
+fn a_rule_on_edge_clearance_sees_the_edge_without_its_line_width_as_kicad_does() {
+    let mut drc = DrcBoard::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/arc_edge_rule.kicad_pcb")).unwrap();
+    assert_eq!(only(&mut drc, DrcCode::EdgeClearance).len(), 1);
+}

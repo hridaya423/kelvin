@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::geom::shape::{ErrorLoc, ShapeRef};
+use crate::geom::shape::{ErrorLoc, Shape, ShapeRef};
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::kiid::Kiid;
 use crate::libeval::drc_rule::DrcConstraintType;
@@ -183,13 +183,17 @@ fn test_footprint_selector(board: &ExprBoard, footprint: usize, selector: &str) 
     }
 }
 
-fn collides_with_courtyard(board: &ExprBoard, item: ItemId, layer: PcbLayerId, footprint: usize, side: PcbLayerId) -> bool {
+fn collides_with_courtyard(board: &ExprBoard, item: ItemId, thin: Option<&Shape>, layer: PcbLayerId, footprint: usize, side: PcbLayerId) -> bool {
     let courtyard = board.courtyard(footprint, side);
     if courtyard.outline_count() == 0 {
         return false;
     }
-    if !courtyard.bbox(0).intersects(&board.bounding_box(item)) {
+    let bbox = thin.map_or_else(|| board.bounding_box(item), |shape| shape.as_ref().bbox(0));
+    if !courtyard.bbox(0).intersects(&bbox) {
         return false;
+    }
+    if let Some(shape) = thin {
+        return courtyard.collide_shape(shape.as_ref(), 0, None, None);
     }
     if item.kicad_type(board.board) == PCB_ZONE_T {
         return courtyard.collide_shape(ShapeRef::PolySet(&board.zone_outline(item)), 0, None, None);
@@ -240,7 +244,8 @@ fn courtyard_function(
         return;
     };
     let layer = ctx.env.layer;
-    let transient = board.is_transient(item);
+    let thin = ctx.env.thin_edge(item);
+    let transient = board.is_transient(item) || thin.is_some();
     let memoize = !transient && selector != "A" && selector != "B";
     let key = (item, selector.clone(), layer, ctx.env.constraint);
     if memoize {
@@ -256,7 +261,7 @@ fn courtyard_function(
             }
         }
         let flipped = board.board.footprints[footprint].is_flipped();
-        let hit = sides(flipped).iter().any(|&side| collides_with_courtyard(board, item, layer, footprint, side));
+        let hit = sides(flipped).iter().any(|&side| collides_with_courtyard(board, item, thin.as_deref(), layer, footprint, side));
         if !transient {
             board.memo.courtyard[which as usize].insert((footprint, item), hit);
         }
@@ -293,7 +298,7 @@ fn collides_with_area(
     let area_outline = board.deflated_zone_outline(area);
     let item_type = item.kicad_type(board.board);
     let collides = |shape: ShapeRef| area_outline.collide_shape(shape, 0, None, None);
-    if ctx.env.hole_proxy == Some(item) {
+    if ctx.env.is_hole_proxy(item) {
         if item_type == PCB_PAD_T {
             return board.effective_hole_shape(item).is_some_and(|hole| collides(ShapeRef::Segment(&hole)));
         }
@@ -342,7 +347,10 @@ fn collides_with_area(
     if !area_layers.contains(layer) {
         return false;
     }
-    collides(board.effective_shape(item, layer).as_ref())
+    match ctx.env.thin_edge(item) {
+        Some(shape) => collides(shape.as_ref().as_ref()),
+        None => collides(board.effective_shape(item, layer).as_ref()),
+    }
 }
 
 pub(crate) fn sniff_kiid(candidate: &str) -> bool {
@@ -377,7 +385,7 @@ fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, 
         return;
     };
     let layer = ctx.env.layer;
-    let transient = board.is_transient(item);
+    let transient = board.is_transient(item) || ctx.env.thin_edge(item).is_some();
     let memoize = !transient && selector != "A" && selector != "B";
     let key = (item, selector.clone(), layer, ctx.env.constraint);
     if memoize {

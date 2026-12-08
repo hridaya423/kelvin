@@ -26,7 +26,7 @@ API (`search` finds more): kelvin.find({kind, ref, value, net, layer, near, radi
 .drc(), .erc(), .footprints(\"R*\"), .footprint(ref), .pads(refs), .symbols(), .layers(), .items({kind, box}), .properties(id), .board.outline(), .board.zonesAt(points), \
 .apply(calls, {preview}), .query(name, args), .commands(words), .help(name); mm, toMm; a failure throws {error, cause, hint}. \
 find, summary and drc take mm or \"87.63mm\" (toMm(x) for a read). apply and query take names (U1, U1.3, id:<uuid>) and lengths as whole nm, mm(1.27) or \"1.27mm\". Reads give nm and ids. All changes of a run are one undo step; a throw changes nothing. \
-Limits: 5 s of script, 30 s in all. A result over 3 KB comes back with long lists cut.";
+Limits: 5 s of script, 30 s in all. A result over 6 KB comes back with long lists cut.";
 
 pub const PLUGIN: &str = "Plugins: a folder with kelvin-plugin.toml and a JS or Python script. list; scaffold {id} writes a working plugin; test {id or dir, params} runs it on a copy and gives errors, the DRC change and a picture; run applies it (one undo step); reload. \
 Python has no sandbox, also in test; a project's Python plugin runs only after the user runs `kelvin plugin trust DIR`.";
@@ -366,7 +366,7 @@ mod tests {
         assert!(reply["result"].to_string().len() <= REPLY_RESULT_BYTES, "{text}");
         assert_eq!((&reply["result_bytes"], &reply["result"]["count"]), (&json!(bytes), &json!(40_000)));
         assert!(reply.get("result_start").is_none() && reply.get("ok").is_none(), "{text}");
-        assert!(super::EXECUTE.contains("over 3 KB"));
+        assert!(super::EXECUTE.contains("over 6 KB"));
     }
 
     #[test]

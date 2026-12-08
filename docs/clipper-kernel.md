@@ -51,7 +51,7 @@ Blocks hold 64 edges. In tests and with the feature `kernel-oracle`, the lowered
 
 ## Claims that the intersection scheduling relies on
 
-The claims hold while every input coordinate has a magnitude of at most 2^31, which covers every KiCad coordinate. A `Clipper64` that was given a larger one builds each scanbeam's nodes from a sort of the whole list, as the reference does, and schedules no events. Without that rule, intersections are missed above about 2^54 (a test holds such an input).
+The claims hold while every input coordinate has a magnitude of at most 2^31, which covers every KiCad coordinate. A `Clipper64` that was given a larger one builds each scanbeam's nodes from a sort of the whole list, as the reference does, and schedules no events. Without that rule, intersections are missed from about 2^53 (a test holds such an input).
 
 `schedule_pair` skips a pair of neighbours only when the order of the pair cannot invert before the scanline where the pair would be visited anyway. It uses four facts, all checked against the oracle by the gates above and by nothing else:
 

@@ -36,8 +36,8 @@ pub(super) const ROUTE: CommandDef = CommandDef {
                   default); else the track width of the net class. A route that does not reach `to` is refused with \
                   the point where it stops and the item that blocks it.",
     args: &[
-        ArgDef::new("from", ArgKind::Point, "A pad name such as C50.1, or [x, y] in nanometres.").required(),
-        ArgDef::new("to", ArgKind::Point, "A pad name such as U2.14, or [x, y] in nanometres.").required(),
+        ArgDef::new("from", ArgKind::Point, "The start point, [x, y] in nanometres.").required(),
+        ArgDef::new("to", ArgKind::Point, "The end point, [x, y] in nanometres.").required(),
         ArgDef::new("net", ArgKind::Text, "A net name: only an item of this net starts the route."),
         ArgDef::new(
             "layer",
@@ -103,8 +103,8 @@ pub(super) fn size(args: &Args, name: &str) -> Result<Option<i32>, CommandError>
 
 pub(super) fn refusal(failure: RouteFailure) -> CommandError {
     let RouteFailure { reason, at, blocking } = failure;
-    let blocked = blocking.map_or(String::new(), |item| format!(", blocked by item {} (kelvin.item(that id) says what it is)", item.uuid));
-    CommandError::Refused(format!("{reason}: the route stops at {}, {} mm{blocked}; try the other copper layer, mode shove, or board.autoroute", f64::from(at.x) / 1e6, f64::from(at.y) / 1e6))
+    let blocked = blocking.map_or(String::new(), |item| format!(", blocked by item {}", item.uuid));
+    CommandError::Refused(format!("{reason}: the route stops at [{}, {}]{blocked}", at.x, at.y))
 }
 
 fn auto_track_width(project: Option<&Project>) -> bool {

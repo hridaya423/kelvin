@@ -173,10 +173,9 @@ fn test_footprint_selector(board: &ExprBoard, footprint: usize, selector: &str) 
     if selector.is_empty() {
         return false;
     }
-    if selector.starts_with('$') && selector.ends_with('}') && selector.to_uppercase().starts_with("${CLASS:") {
-        let chars: Vec<char> = selector.chars().collect();
-        let name: String = chars[8..chars.len() - 1].iter().collect();
-        board.component_class(footprint).contains_class_name(&name)
+    let class = b"${CLASS:";
+    if selector.ends_with('}') && selector.as_bytes().get(..class.len()).is_some_and(|head| head.eq_ignore_ascii_case(class)) {
+        board.component_class(footprint).contains_class_name(&selector[class.len()..selector.len() - 1])
     } else if wild_compare_string(selector, &fp.reference(), true) {
         true
     } else {

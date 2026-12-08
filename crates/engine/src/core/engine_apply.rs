@@ -138,6 +138,10 @@ impl Engine {
         self.drc_rules_modified
     }
 
+    pub fn settings_modified(&self) -> bool {
+        self.project_modified || self.drc_rules_modified
+    }
+
     pub fn query(&self, name: &str, args: &Value) -> Result<Value, CommandError> {
         crate::frame_guard::touch("query", || name.to_owned());
         let def = find_query(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;

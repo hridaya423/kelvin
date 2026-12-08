@@ -29,7 +29,7 @@ pub fn condition_texts(source: &str) -> Vec<String> {
         if after_condition && token.is_symbol() {
             conditions.push(lexer.cur_str());
         }
-        after_condition = token == Tok::Keyword(Kw::Condition);
+        after_condition = token == Tok::Keyword(Kw::Condition) || token == Tok::Keyword(Kw::Assertion);
     }
     conditions
 }

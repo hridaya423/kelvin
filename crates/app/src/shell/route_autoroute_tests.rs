@@ -5,7 +5,7 @@ use kelvin_engine::pcb::track::BoardTrack;
 use serde_json::json;
 
 use super::tools::{self, Active};
-use super::{State, open};
+use super::{State, View, open};
 
 fn pic_path() -> &'static str {
     crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
@@ -89,6 +89,25 @@ fn bar_the_way(s: &mut State) {
         d = y + half_y,
     );
     s.engine_apply(Call { command: "item.add".into(), args: json!({ "document": "pic_programmer.kicad_pcb", "text": text }) }).unwrap();
+}
+
+#[test]
+fn the_neck_ring_of_a_connection_goes_when_the_connection_is_completed_by_hand() {
+    let (mut s, _) = board_with_one_open_connection();
+    s.ui.view = View::Board;
+    let (net, a, b) = {
+        let design = s.engine.as_ref().unwrap().design();
+        let edge = design.connectivity().unwrap().unconnected_edges().into_iter().next().unwrap();
+        (design.pcb().nets[edge.net as usize].clone(), edge.source_pos, edge.target_pos)
+    };
+    let neck = json!({ "at": [a.x, a.y], "layer": "F.Cu", "short_nm": 48_000, "blocker_net": "GND" });
+    tools::autoroute_card_report(&mut s, 0, &[json!({ "net": net, "at": [a.x, a.y], "to": [b.x, b.y], "reason": "no way", "neck": neck })]);
+    assert_eq!(tools::autoroute_necks(&s).len(), 1);
+    let mm = |nm: i32| f64::from(nm) / 1e6;
+    let text = format!("(segment (start {} {}) (end {} {}) (width 0.25) (layer \"B.Cu\") (net \"{net}\") (uuid \"eeeeeeee-0000-4000-8000-000000000502\"))", mm(a.x), mm(a.y), mm(b.x), mm(b.y));
+    s.engine_apply(Call { command: "item.add".into(), args: json!({ "document": "pic_programmer.kicad_pcb", "text": text }) }).unwrap();
+    assert!(tools::autoroute_necks(&s).is_empty());
+    assert!(tools::autoroute_summary(&s).is_some(), "the card stays");
 }
 
 #[test]

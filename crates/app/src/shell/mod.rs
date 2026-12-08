@@ -1370,6 +1370,7 @@ impl State {
         if board != BoardChange::None {
             rebuild = self.prepare_board_rebuild_beside(board, &mut documents);
             self.viewer3d.board_changed();
+            tools::forget_completed_necks(self);
             if (self.ui.view == View::Board3d || workspace::split::model_beside(self)) && self.ui.pcbnew.pcb_display_live_3d_refresh {
                 self.start_3d_build(false);
             }

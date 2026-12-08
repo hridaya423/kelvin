@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::board_connected_item::ItemRef;
 use rune::{Color, Cursor, El, ScrollSpec, Shape, canvas, col, el, row, spacer, text};
 use rune_kit::glyphs;
 use serde_json::Value;
@@ -23,6 +24,7 @@ pub struct Failure {
     net: String,
     reason: String,
     at: V2,
+    to: Option<V2>,
     neck: Option<Neck>,
 }
 
@@ -56,9 +58,30 @@ fn neck(value: &Value) -> Option<Neck> {
 pub fn report(s: &mut State, routed: u64, failed: &[Value]) {
     let failed: Vec<Failure> = failed
         .iter()
-        .filter_map(|entry| Some(Failure { net: entry["net"].as_str().unwrap_or_default().to_owned(), reason: entry["reason"].as_str().unwrap_or_default().to_owned(), at: point(&entry["at"])?, neck: neck(&entry["neck"]) }))
+        .filter_map(|entry| Some(Failure { net: entry["net"].as_str().unwrap_or_default().to_owned(), reason: entry["reason"].as_str().unwrap_or_default().to_owned(), at: point(&entry["at"])?, to: point(&entry["to"]), neck: neck(&entry["neck"]) }))
         .collect();
     s.tools.autoroute_card = (!failed.is_empty()).then_some(AutorouteCard { routed, failed, items: Vec::new(), moves: false });
+}
+
+pub fn forget_completed(s: &mut State) {
+    let Some(card) = s.tools.autoroute_card.as_mut() else { return };
+    let Some(design) = s.engine.as_ref().map(|engine| engine.design()) else { return };
+    let Some((connectivity, board)) = design.connectivity().zip(design.board.as_ref().map(|(_, board)| &**board)) else { return };
+    for failure in card.failed.iter_mut().filter(|failure| failure.neck.is_some()) {
+        let pad_at = |at: V2| {
+            board.footprints.iter().enumerate().find_map(|(footprint, held)| {
+                let pad = held.pads.iter().position(|pad| pad.pos == at && usize::try_from(pad.net).ok().and_then(|net| board.nets.get(net)) == Some(&failure.net))?;
+                Some(ItemRef::Pad { footprint: footprint as u32, pad: pad as u32 })
+            })
+        };
+        let joined = match (pad_at(failure.at), failure.to.and_then(pad_at)) {
+            (Some(from), Some(to)) => connectivity.connected_items_clean(board, from, false, false).contains(&to),
+            _ => !connectivity.unconnected_edges().iter().any(|edge| edge.source_pos == failure.at || edge.target_pos == failure.at),
+        };
+        if joined {
+            failure.neck = None;
+        }
+    }
 }
 
 pub fn offer_again(s: &mut State, items: Vec<Kiid>, moves: bool) {

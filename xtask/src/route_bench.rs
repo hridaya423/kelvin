@@ -101,11 +101,26 @@ const MEDIUM: [&str; 2] = ["multichannel/multichannel_mixer.kicad_pcb", "cm5_min
 const PAIRS: [&str; 1] = ["stickhub/StickHub.kicad_pcb"];
 const PAIR_NETS: [&str; 2] = ["/D+", "/D-"];
 const JETSON: [&str; 1] = ["jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb"];
+const DDR4: [&str; 1] = ["vme-wren/vme-wren.kicad_pcb"];
+const PARTIAL: [&str; 11] = [
+    "ecc83/ecc83-pp.kicad_pcb",
+    "ecc83/ecc83-pp_v2.kicad_pcb",
+    "pic_programmer/pic_programmer.kicad_pcb",
+    "complex_hierarchy/complex_hierarchy.kicad_pcb",
+    "stickhub/StickHub.kicad_pcb",
+    "multichannel/multichannel_mixer.kicad_pcb",
+    "royalblue54L_feather/RoyalBlue54L-Feather.kicad_pcb",
+    "openair-max/One-Air-Max.kicad_pcb",
+    "kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb",
+    "interf_u/interf_u.kicad_pcb",
+    "cm5_minima/CM5_MINIMA_3.kicad_pcb",
+];
+const DDR4_NETS: [&str; 9] = ["/DDR4-PS.DQ0", "/DDR4-PS.DQ1", "/DDR4-PS.DQ2", "/DDR4-PS.DQ3", "/DDR4-PS.DQ4", "/DDR4-PS.DQ5", "/DDR4-PS.DQ6", "/DDR4-PS.DQ7", "/DDR4-PS.DM0"];
 
 fn boards_of(set: &str) -> Vec<(&'static str, &'static str)> {
-    let list: Vec<(&str, &str)> = [("small", SMALL.as_slice()), ("medium", MEDIUM.as_slice()), ("jetson", JETSON.as_slice()), ("pairs", PAIRS.as_slice())]
+    let list: Vec<(&str, &str)> = [("small", SMALL.as_slice()), ("medium", MEDIUM.as_slice()), ("jetson", JETSON.as_slice()), ("pairs", PAIRS.as_slice()), ("ddr4", DDR4.as_slice()), ("partial", PARTIAL.as_slice())]
         .into_iter()
-        .filter(|(name, _)| set == "all" || set == *name)
+        .filter(|(name, _)| (set == "all" && *name != "partial") || set == *name)
         .flat_map(|(name, boards)| boards.iter().map(move |board| (name, *board)))
         .collect();
     list
@@ -126,10 +141,15 @@ struct Options {
     shove: bool,
     pairs: bool,
     explain: bool,
+    field: bool,
+    variants: bool,
+    keep: Option<PathBuf>,
+    via_cost: i64,
+    kicad_drc: bool,
 }
 
 fn parse(args: &[&str]) -> Result<Options, String> {
-    let mut options = Options { set: "small".into(), board: None, nets: 8, seed: 1, mode: "walkaround".into(), out: None, steps: false, drc: true, router: "today".into(), fresh: false, vias: true, shove: false, pairs: false, explain: false };
+    let mut options = Options { set: "small".into(), board: None, nets: 8, seed: 1, mode: "walkaround".into(), out: None, steps: false, drc: true, router: "today".into(), fresh: false, vias: true, shove: false, pairs: false, explain: false, field: true, variants: true, keep: None, via_cost: 30_000_000, kicad_drc: false };
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         let mut value = |name: &str| iter.next().map(|v| v.to_string()).ok_or_else(|| format!("{name} needs a value"));
@@ -143,9 +163,14 @@ fn parse(args: &[&str]) -> Result<Options, String> {
             "--router" => options.router = value("--router")?,
             "--steps" => options.steps = true,
             "--no-drc" => options.drc = false,
+            "--kicad-drc" => options.kicad_drc = true,
             "--fresh" => options.fresh = true,
             "--no-vias" => options.vias = false,
             "--shove" => options.shove = true,
+            "--no-field" => options.field = false,
+            "--via-cost" => options.via_cost = value("--via-cost")?.parse().map_err(|_| "--via-cost is a length in nanometres".to_string())?,
+            "--keep" => options.keep = Some(PathBuf::from(value("--keep")?)),
+            "--no-variants" => options.variants = false,
             "--pairs" => options.pairs = true,
             "--explain" => options.explain = true,
             other => return Err(format!("unknown option {other}")),
@@ -202,15 +227,34 @@ fn reference_of(board: &Board, nets: &BTreeSet<i32>) -> BTreeMap<i32, Reference>
     out
 }
 
+fn track_line(track: &BoardTrack) -> String {
+    match track {
+        BoardTrack::Track(t) => format!("T {} {} {} {} {:?} {:?} {:?}", t.net, t.layer.0, t.width, t.locked, t.start, t.mid, t.end),
+        BoardTrack::Via(v) => format!("V {} {:?} {:?} {:?} {:?}", v.net, v.pos, v.via_type, v.padstack.drill.start, v.padstack.drill.end),
+    }
+}
+
+struct Existing {
+    copper: BTreeMap<Kiid, BoardTrack>,
+    groups: BTreeMap<Kiid, Vec<Kiid>>,
+}
+
+fn existing(board: &Board) -> Existing {
+    Existing {
+        copper: board.tracks.iter().map(|track| (track.uuid(), track.clone())).collect(),
+        groups: board.groups.iter().map(|group| (group.uuid, group.members.clone())).collect(),
+    }
+}
+
+fn existing_changed(before: &Existing, after: &Existing, nets: &BTreeSet<i32>) -> usize {
+    let changed = before.copper.iter().filter(|(uuid, track)| after.copper.get(*uuid) != Some(*track)).count();
+    let strangers = after.copper.iter().filter(|(uuid, track)| !before.copper.contains_key(*uuid) && !nets.contains(&track_net(track))).count();
+    let regrouped = before.groups.iter().filter(|(uuid, members)| after.groups.get(*uuid) != Some(*members)).count();
+    changed + strangers + regrouped
+}
+
 fn result_hash(board: &Board) -> String {
-    let mut lines: Vec<String> = board
-        .tracks
-        .iter()
-        .map(|track| match track {
-            BoardTrack::Track(t) => format!("T {} {} {} {} {:?} {:?} {:?}", t.net, t.layer.0, t.width, t.locked, t.start, t.mid, t.end),
-            BoardTrack::Via(v) => format!("V {} {:?} {:?} {:?} {:?}", v.net, v.pos, v.via_type, v.padstack.drill.start, v.padstack.drill.end),
-        })
-        .collect();
+    let mut lines: Vec<String> = board.tracks.iter().map(track_line).collect();
     lines.sort();
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     for line in &lines {
@@ -311,7 +355,7 @@ fn route_auto(engine: &mut Engine, nets: &BTreeSet<i32>, options: &Options) -> (
     pns_counters::reset();
     let mark = alloc_mark();
     let started = Instant::now();
-    let args = json!({ "nets": names, "vias": options.vias, "shove": options.shove, "pairs": options.pairs, "explain": options.explain });
+    let args = json!({ "nets": names, "vias": options.vias, "shove": options.shove, "pairs": options.pairs, "explain": options.explain, "field": options.field, "variants": options.variants, "via_cost": options.via_cost, "timing": true });
     let result = engine.apply_batch(&[Call { command: "board.autoroute".into(), args }]);
     let seconds = started.elapsed().as_secs_f64();
     match result {
@@ -319,7 +363,7 @@ fn route_auto(engine: &mut Engine, nets: &BTreeSet<i32>, options: &Options) -> (
             let output = &applied.output[0];
             let routed = output["routed"].as_u64().unwrap_or(0) as usize;
             let failed = output["failed"].as_array().map_or(0, Vec::len);
-            let record = json!({ "seconds": seconds, "routed": routed, "failed": failed, "vias_placed": output["vias"], "passes": output["passes"], "failures": output["failed"], "counts": counts_json(), "alloc": alloc_since(mark) });
+            let record = json!({ "seconds": seconds, "routed": routed, "failed": failed, "vias_placed": output["vias"], "passes": output["passes"], "field": output["field"], "floor": output["floor"], "timing": output["timing"], "failures": output["failed"], "counts": counts_json(), "alloc": alloc_since(mark) });
             (vec![record], routed)
         }
         Err(e) => (vec![json!({ "error": e.error.to_string(), "seconds": seconds })], 0),
@@ -372,8 +416,13 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
     let open_seconds = opened.elapsed().as_secs_f64();
     let live_after_open = LIVE.load(Ordering::Relaxed);
 
-    let nets: BTreeSet<i32> = if set == "pairs" {
-        PAIR_NETS.iter().filter_map(|name| engine.design().pcb().find_net_by_name(name)).collect()
+    let named: Option<&[&str]> = match set {
+        "pairs" => Some(&PAIR_NETS),
+        "ddr4" => Some(&DDR4_NETS),
+        _ => None,
+    };
+    let nets: BTreeSet<i32> = if let Some(named) = named {
+        named.iter().filter_map(|name| engine.design().pcb().find_net_by_name(name)).collect()
     } else {
         pick_nets(engine.design().pcb(), options.nets, options.seed)
     };
@@ -381,10 +430,24 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
         return Err("no routed net of two to eight pads without a zone".into());
     }
     let reference = reference_of(engine.design().pcb(), &nets);
-    let ids: Vec<String> = engine.design().pcb().tracks.iter().filter(|t| nets.contains(&track_net(t))).map(|t| t.uuid().to_string()).collect();
+    let mut seen: BTreeMap<i32, usize> = BTreeMap::new();
+    let ids: Vec<String> = engine
+        .design()
+        .pcb()
+        .tracks
+        .iter()
+        .filter(|t| nets.contains(&track_net(t)))
+        .filter(|t| {
+            let index = seen.entry(track_net(t)).or_insert(0);
+            *index += 1;
+            set != "partial" || *index % 7 == 4
+        })
+        .map(|t| t.uuid().to_string())
+        .collect();
     engine.apply_batch(&[Call { command: "item.delete".into(), args: json!({ "ids": ids }) }]).map_err(|e| format!("delete: {}", e.error))?;
     let edges_before = edges_of(&engine, &nets);
     let connections = edges_before.len();
+    let was = existing(engine.design().pcb());
     let names: Vec<String> = nets.iter().map(|code| engine.design().pcb().nets[*code as usize].clone()).collect();
 
     if options.steps {
@@ -411,6 +474,7 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
     let done = engine.design().pcb();
     let routed_now = reference_of(done, &nets);
     let hash = result_hash(done);
+    let moved = existing_changed(&was, &existing(done), &nets);
     let skew = if set == "pairs" { pair_skew(done, &nets) } else { Value::Null };
     let complete: BTreeSet<i32> = nets.iter().copied().filter(|net| !remaining.iter().any(|e| e.net == *net)).collect();
     let (mut length, mut vias, mut segments) = (0.0, 0, 0);
@@ -444,10 +508,27 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
             engine.save().map_err(|e| format!("save: {e}"))?;
             let after = drc_counts(&board_path)?;
             let new = added(&before.markers, &after.markers);
-            json!({ "before": before.markers.values().sum::<usize>(), "after": after.markers.values().sum::<usize>(), "added": new.values().sum::<usize>(), "added_types": new, "unconnected_before": before.unconnected, "unconnected_after": after.unconnected })
+            let rules: BTreeMap<&str, usize> = ["LengthOutOfRange", "SkewOutOfRange", "DiffPairGapOutOfRange", "DiffPairUncoupledLengthTooLong", "ViaCountOutOfRange"].into_iter().map(|code| (code, new.get(code).copied().unwrap_or(0))).collect();
+            let other_nets_cut = after.unconnected.saturating_sub(before.unconnected + remaining.len());
+            json!({ "before": before.markers.values().sum::<usize>(), "after": after.markers.values().sum::<usize>(), "added": new.values().sum::<usize>(), "added_types": new, "rules": rules, "other_nets_cut": other_nets_cut, "unconnected_before": before.unconnected, "unconnected_after": after.unconnected })
         }
         None => Value::Null,
     };
+
+    let kicad = if options.kicad_drc {
+        engine.save().map_err(|e| format!("save: {e}"))?;
+        let (designer, routed) = (kicad_drc(&original_path, &dir.join("designer.json"))?, kicad_drc(&board_path, &dir.join("routed.json"))?);
+        let new = added(&designer, &routed);
+        json!({ "designer": designer, "routed": routed, "added_types": new })
+    } else {
+        Value::Null
+    };
+
+    if let Some(keep) = &options.keep {
+        engine.save().map_err(|e| format!("save: {e}"))?;
+        copy_project(&board_path, &keep.join(&stem).join("routed"));
+        copy_project(&original_path, &keep.join(&stem).join("designer"));
+    }
 
     let failed: Vec<Value> = records.iter().filter(|r| r["failed"].as_u64().unwrap_or(0) > 0 || r.get("error").is_some()).cloned().collect();
     Ok(json!({
@@ -473,6 +554,7 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
         "alloc": routing_alloc,
         "peak_live_bytes": peak,
         "result_hash": hash,
+        "existing_changed": moved,
         "segments": segments,
         "vias": vias,
         "designer_vias": designer_vias,
@@ -481,9 +563,26 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
         "pair_skew_nm": skew,
         "length_ratio_complete_nets": if length_ref_done > 0.0 { length_done / length_ref_done } else { 0.0 },
         "drc": drc,
+        "kicad_drc": kicad,
         "failed": failed.iter().take(8).collect::<Vec<_>>(),
         "per_connection": records,
     }))
+}
+
+fn kicad_drc(board: &Path, report: &Path) -> Result<BTreeMap<String, usize>, String> {
+    let mut command = crate::kicad_cli::command();
+    command.args(["pcb", "drc", "--format", "json", "--severity-all", "--refill-zones", "--output"]).arg(report).arg(board);
+    command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    crate::oracle_run::run_oracle(&mut command, std::time::Duration::from_secs(900), &[0]).and_then(|()| crate::oracle_run::json_output(report))?;
+    let text = fs::read_to_string(report).map_err(|e| e.to_string())?;
+    let found: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let mut counts = BTreeMap::new();
+    for list in ["violations", "unconnected_items"] {
+        for item in found[list].as_array().into_iter().flatten() {
+            *counts.entry(item["type"].as_str().unwrap_or("unknown").to_string()).or_insert(0) += 1;
+        }
+    }
+    Ok(counts)
 }
 
 fn pair_skew(board: &Board, nets: &BTreeSet<i32>) -> Value {
@@ -561,7 +660,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let options = match parse(args) {
         Ok(options) => options,
         Err(message) => {
-            eprintln!("route-bench: {message}\nusage: route-bench [--set small|medium|jetson|all] [--board SUBSTRING] [--nets N] [--seed S] [--mode walkaround|shove] [--router today|auto] [--no-vias] [--shove] [--pairs] [--explain] [--steps] [--fresh] [--no-drc] [--out FILE]");
+            eprintln!("route-bench: {message}\nusage: route-bench [--set small|medium|jetson|pairs|ddr4|partial|all] [--board SUBSTRING] [--nets N] [--seed S] [--mode walkaround|shove] [--router today|auto] [--no-vias] [--shove] [--pairs] [--explain] [--steps] [--fresh] [--no-drc] [--kicad-drc] [--out FILE]");
             return ExitCode::FAILURE;
         }
     };

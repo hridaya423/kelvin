@@ -117,6 +117,33 @@ fn placement_added(before: &BTreeMap<String, usize>, after: &BTreeMap<String, us
     added(before, after).into_iter().filter(|line| PLACEMENT.iter().any(|code| line.starts_with(&format!("{code} ")))).collect()
 }
 
+fn across_a_zone(name: &str, end: (f64, f64)) -> Value {
+    let items = [
+        "(gr_rect (start 100 96) (end 120 114) (stroke (width 0.05) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"eeeeeeee-0000-4000-8000-000000000401\")) ".to_string(),
+        "(zone (net \"GND\") (layer \"F.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000402\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (filled_areas_thickness no) (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts (xy 100 100) (xy 120 100) (xy 120 110) (xy 100 110)))) ".to_string(),
+        pad(1, (103.0, 105.0), "GND"),
+        pad(2, (117.0, 105.0), "GND"),
+        pad(3, (110.0, 98.0), "A"),
+        pad(4, end, "A"),
+    ]
+    .concat();
+    let (mut engine, _) = on_disk(name, &items, "", "{}");
+    engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["A"], "vias": false }))]).unwrap().output[0].clone()
+}
+
+#[test]
+fn a_track_that_would_cut_a_zone_in_two_is_refused() {
+    let output = across_a_zone("zone-cut", (110.0, 112.0));
+    assert_eq!(output["routed"], 0, "{output}");
+    assert!(output["failed"][0]["reason"].as_str().unwrap().contains("cut a zone of GND"), "{output}");
+}
+
+#[test]
+fn a_track_that_leaves_a_zone_in_one_piece_is_laid() {
+    let output = across_a_zone("zone-whole", (110.0, 105.0));
+    assert_eq!(output["routed"], 1, "{output}");
+}
+
 fn stripped(relative: &str, tag: &str, every: usize, max_nets: usize) -> (Engine, PathBuf, Vec<String>) {
     let source = crate::test_ref::reference("kicad/demos").join(relative);
     let stem = source.file_stem().unwrap().to_string_lossy().into_owned();

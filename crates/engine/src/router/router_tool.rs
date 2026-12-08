@@ -34,8 +34,10 @@ use super::pns_segment::Segment;
 use super::pns_tool_base::{pick_single_item, snap_to_item, ToolBase};
 use super::pns_via::ViaType;
 
+mod field;
 mod meter;
 
+pub use field::FieldProbe;
 pub use meter::{RouteMeter, RouteNear, RouteNet};
 
 #[derive(Clone, Debug, PartialEq)]

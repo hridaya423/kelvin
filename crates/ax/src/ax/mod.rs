@@ -1,3 +1,4 @@
+mod clients;
 mod diff;
 mod install;
 mod picture;
@@ -15,6 +16,8 @@ use kelvin_engine::sch::items::base64_encode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub use clients::{Client, Link, Machine, Os, Seen, find_program, search_dirs, survey};
+pub use install::connect;
 pub use picture::{Drawing, Picture, RenderArgs, Views};
 pub use reply::{Format, Out, Syntax, format_of, parse};
 pub use surface::{SCRIPTED, TOOLS, ToolDef};

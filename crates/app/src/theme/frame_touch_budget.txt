@@ -242,7 +242,6 @@ simulator/mod.rs	file	2
 simulator/mod.rs	whole design	2
 simulator/tabs.rs	file	1
 simulator/tabs.rs	whole design	2
-start_wizard/mod.rs	settings	1
 start_wizard/scenes.rs	file	2
 symbol_checker/mod.rs	whole design	1
 symbol_editor/edit.rs	whole design	1

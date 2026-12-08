@@ -59,7 +59,11 @@ fn check(board: &ExprBoard, expr: &str, expected: Expect, a: Option<ItemId>, b: 
 }
 
 fn with_board(test: impl FnOnce(&ExprBoard)) {
-    let mut board = crate::pcb::parse_board(BOARD).expect("the test board parses");
+    with_board_text(BOARD, test);
+}
+
+fn with_board_text(text: &str, test: impl FnOnce(&ExprBoard)) {
+    let mut board = crate::pcb::parse_board(text).expect("the test board parses");
     let connectivity = ConnectivityData::build(&mut board);
     let design = BoardDesignSettings::load(None, &board);
     let mut net_settings = NetSettings::default();
@@ -130,4 +134,15 @@ fn the_rules_editor_lists_the_properties_that_it_does_not_hide_with_underscores_
     assert!(names.contains("Pad_Type") || names.contains("Type"), "{names:?}");
     assert!(!names.iter().any(|name| name.contains(' ')));
     assert!(!names.contains("Net_Class"), "the Net Class property is hidden from the rules editor");
+}
+
+#[test]
+fn a_class_selector_that_grows_when_uppercased_is_a_reference_pattern() {
+    let board = "(kicad_pcb (version 20241229) (generator \"pcbnew\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal)) (footprint \"T:P\" (layer \"F.Cu\") (uuid \"00000000-0000-0000-0000-0000000000f1\") (at 0 0) (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (uuid \"00000000-0000-0000-0000-0000000000f2\"))))";
+    with_board_text(board, |board| {
+        let pad = Some(ItemId::Pad { footprint: 0, pad: 0 });
+        for selector in ["${cla\u{df}:}", "${CLA\u{df}:x}", "${class:}", "${CLASS:\u{e9}}"] {
+            check(board, &format!("A.memberOfFootprint('{selector}')"), Expect::Number(0.0), pad, None);
+        }
+    });
 }

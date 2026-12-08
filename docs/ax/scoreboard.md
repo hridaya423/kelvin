@@ -64,6 +64,29 @@ Totals are the median of the three per-repeat totals, as in `release-0.2.0.md`. 
 
 The lane that tuned Kelvin read no held-out transcript. Earlier single passes had two held-out failures (task 12, the studio 3D picture; since fixed), which the orchestrator read and passed on in generic terms. Task 9's one failure here (repeat 1) is not yet explained. Calibration passes are in `docs/progress/v02-ax-eff.md`.
 
+### Addendum 2026-12-08: tasks 6 and 9 again, on `v02` `e5abe24fd`
+
+Release build (`bin/axeff9r`, runs `axeff9-r1..r3`), Kelvin arm, same harness, model and Claude Code version, warm cache, KiCad baseline unchanged. Two fixes since `2b8ff1030` bear on these tasks: autorouted vias stay out of the courtyard of a footprint with edge-connector contacts, and `find` gives symbol rows `x` and `y` by default. **Task 9 is no longer unseen:** the second fix came from reading its failed run in repeat 1 (a sort by an undefined `x` renumbered nothing).
+
+| # | Per repeat | Median | KiCad | Median / KiCad | Calls per repeat | Pass | Before (median, pass) |
+| --- | --- | ---: | ---: | ---: | --- | --- | --- |
+| 6 | 69,200 / 41,950 / 33,000 | 41,950 | 287,800 | 0.15 | 10 / 8 / 4 | 3/3 | 46,350, 3/3 |
+| 9 (held out) | 42,300 / 42,700 / 36,000 | 42,300 | 42,100 | 1.00 | 6 / 6 / 5 | 3/3 | 44,750, 2/3 |
+
+No task 6 run undid the autoroute or routed by hand.
+
+Totals with these six runs in place of the old ones. **They mix two binaries:** the other ten tasks were not run again.
+
+| | Kelvin | KiCad | Ratio | Sum of per-task medians |
+| --- | ---: | ---: | ---: | --- |
+| Passed | 36 of 36 | 36 of 36 | | |
+| Dev 1 to 8 | 295,100 | 823,450 | 0.36 | 296,100 / 816,750 = 0.36 |
+| Held out 9 to 12 | 141,500 | 225,700 | 0.63 | 145,250 / 202,700 = 0.72 |
+| All 12 | 433,550 | 1,044,650 | 0.42 | 441,350 / 1,019,450 = 0.43 |
+| Tool calls, all 12 | 63 | 90 | 0.70 | 69 / 86 |
+
+Repeat totals pair each new run with the old repeat of the same number, which is arbitrary; the per-task column does not depend on it.
+
 ## run1: one run per task and arm (2026-12-04)
 
 Checked with the hardened checks of 2026-12-05, the KiCad arm passes 12 of 12 and the Kelvin arm 5 of 12. Every Kelvin failure is the same fault: Kelvin's save rewrote the older-format schematic sheets on tasks that change only the board (1, 2, 3, 4, 6, 8, 11). pcbnew never writes a sheet, and the old checks did not look. The fix (save writes only the documents that changed, commit `d38596fe9`) postdates run1. The other checks pass on the Kelvin runs: each run did its task.

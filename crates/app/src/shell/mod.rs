@@ -1610,6 +1610,9 @@ impl State {
     }
 
     fn navigate(&mut self, step: impl FnOnce(&mut Sheets) -> bool) {
+        if tools::moving(self) {
+            tools::selection_tool(self);
+        }
         let left = self.sheet_view();
         if self.sheets.as_mut().is_some_and(step) {
             if let (Some((file, view)), Some(sheets)) = (left, self.sheets.as_mut()) {
@@ -2298,9 +2301,11 @@ impl State {
                         Action::MirrorH => ("item.mirror", json!({ "flip": "left_right" })),
                         _ => ("item.mirror", json!({ "flip": "top_bottom" })),
                     };
-                    let mut args = extra;
-                    args["ids"] = json!(ids);
-                    self.engine_call(Call { command: command.into(), args });
+                    if !tools::turn(self, command, extra.clone()) {
+                        let mut args = extra;
+                        args["ids"] = json!(ids);
+                        self.engine_call(Call { command: command.into(), args });
+                    }
                 }
             }
             Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if self.ui.view == View::Symbol => {
@@ -2310,7 +2315,9 @@ impl State {
                     Action::MirrorH => ("lib_item.mirror", json!({ "flip": "left_right" })),
                     _ => ("lib_item.mirror", json!({ "flip": "top_bottom" })),
                 };
-                self.symbol_edit_selection(command, extra);
+                if !tools::turn(self, command, extra.clone()) {
+                    self.symbol_edit_selection(command, extra);
+                }
             }
             Action::View3d if self.ui.view == View::Board3d => self.set_view(View::Board),
             Action::View3d => self.show_3d_view(),
@@ -2342,12 +2349,14 @@ impl State {
             Action::UnselectAll => self.set_selection(HashSet::new()),
             Action::HelpOnline | Action::GettingStarted | Action::GetInvolved | Action::Donate => self.open_help(a),
             Action::ReportBug => self.report_bug(),
+            Action::Redo | Action::Cut | Action::Paste | Action::PasteSpecial if tools::moving(self) => bell::ring(),
             Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
             Action::DrawSheetOnClipboard => self.request_clipboard(clipboard::Clip::SheetImage),
             Action::CopyAsText => self.request_clipboard(clipboard::Clip::CopyAsText),
             Action::Cut => self.request_clipboard(clipboard::Clip::Cut),
             Action::Paste => self.request_clipboard(clipboard::Clip::Paste),
             Action::PasteSpecial => self.request_clipboard(clipboard::Clip::PasteSpecial),
+            Action::Delete if tools::moving(self) => tools::delete_moving(self),
             Action::Delete if self.ui.view == View::Symbol => {
                 if self.symbol_edit_selection("lib_item.delete", json!({})) {
                     std::sync::Arc::make_mut(&mut self.selected).clear();

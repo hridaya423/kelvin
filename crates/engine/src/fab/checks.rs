@@ -186,15 +186,20 @@ pub(crate) enum Rules<'a> {
 
 pub(crate) struct Examined {
     pub board: DrcBoard,
+    built: bool,
 }
 
 impl Examined {
     pub fn new(path: &Path, board: Board, project: Option<ProjectFile>) -> Examined {
-        Examined { board: DrcBoard::new(path, board, project) }
+        Examined { board: DrcBoard::new(path, board, project), built: true }
     }
 
     pub fn run(&mut self, rules: Rules, every_error: bool) -> Vec<Violation> {
-        self.board.rebuild_connectivity();
+        if std::mem::take(&mut self.built) {
+            self.board.finish_connectivity();
+        } else {
+            self.board.rebuild_connectivity();
+        }
         let expr = self.board.expr_board();
         let mut engine = match rules {
             Rules::Beside => self.board.engine(&expr),

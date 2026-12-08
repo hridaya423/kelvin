@@ -148,11 +148,12 @@ impl<'a> PolygonTriangulation<'a> {
                 let pn = self.next(p);
                 self.set.remove(pn);
                 retval = Some(p);
-                if p == self.next(p) {
+                if self.v(p).next == Some(p) {
                     break;
                 }
                 if self.v(start).next.is_none() {
-                    start = self.prev(p);
+                    let Some(prev) = self.v(p).prev else { break };
+                    start = prev;
                 }
                 continue;
             }

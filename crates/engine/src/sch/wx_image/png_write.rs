@@ -91,10 +91,10 @@ fn scanlines(rows: &[Vec<u8>], bytes_per_pixel: usize, adaptive: bool) -> Vec<u8
     raw
 }
 
-fn deflate(raw: &[u8], window_bits: c_int, strategy: c_int) -> Vec<u8> {
+pub fn deflate(raw: &[u8], level: c_int, window_bits: c_int, strategy: c_int) -> Vec<u8> {
     let mut slot = std::mem::MaybeUninit::<z::z_stream>::zeroed();
     unsafe {
-        let started = z::deflateInit2_(slot.as_mut_ptr(), 6, z::Z_DEFLATED, window_bits, 8, strategy, z::zlibVersion(), std::mem::size_of::<z::z_stream>() as c_int);
+        let started = z::deflateInit2_(slot.as_mut_ptr(), level, z::Z_DEFLATED, window_bits, 8, strategy, z::zlibVersion(), std::mem::size_of::<z::z_stream>() as c_int);
         assert_eq!(started, z::Z_OK, "zlib starts");
         let stream = &mut *slot.as_mut_ptr();
         let mut out = vec![0u8; raw.len() + raw.len() / 100 + 1024];
@@ -198,6 +198,9 @@ fn palette_of(image: &WxImage) -> Option<Palette> {
         };
         indices.push(index as u8);
     }
+    if image.alpha.is_none() && image.mask.is_some() && !indices.contains(&0) {
+        colours[0] = [0; 3];
+    }
     Some(Palette { colours, alpha, indices })
 }
 
@@ -234,8 +237,10 @@ pub fn encode(image: &WxImage) -> Vec<u8> {
     chunk(&mut out, b"sBIT", &vec![8u8; if colour_type == 6 { 4 } else { 3 }]);
     if let Some(palette) = &palette {
         chunk(&mut out, b"PLTE", &palette.colours.iter().flatten().copied().collect::<Vec<u8>>());
-        if let Some(last) = palette.alpha.iter().rposition(|&level| level != 255) {
-            chunk(&mut out, b"tRNS", &palette.alpha[..=last]);
+        if image.alpha.is_some() {
+            chunk(&mut out, b"tRNS", &palette.alpha);
+        } else if image.mask.is_some() {
+            chunk(&mut out, b"tRNS", &[0]);
         }
     }
     if let Some(body) = physical_dimensions(image.resolution) {
@@ -243,7 +248,7 @@ pub fn encode(image: &WxImage) -> Vec<u8> {
     }
     let adaptive = palette.is_none();
     let raw = scanlines(&rows, bytes_per_pixel, adaptive);
-    let mut stream = deflate(&raw, libpng_window_bits(raw.len()), if adaptive { z::Z_FILTERED } else { z::Z_DEFAULT_STRATEGY });
+    let mut stream = deflate(&raw, 6, libpng_window_bits(raw.len()), if adaptive { z::Z_FILTERED } else { z::Z_DEFAULT_STRATEGY });
     tuned_header(&mut stream, width, height, bytes_per_pixel * 8);
     for part in stream.chunks(IDAT_SIZE) {
         chunk(&mut out, b"IDAT", part);

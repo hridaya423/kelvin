@@ -82,6 +82,49 @@ pub(super) struct OutRec {
     pub pip_index: Option<StripeIndex>,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) struct CrossEvent {
+    pub y_wake: i64,
+    pub e1: u32,
+    pub e2: u32,
+    pub gen1: u32,
+    pub gen2: u32,
+}
+
+impl Ord for CrossEvent {
+    #[inline]
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.y_wake.cmp(&other.y_wake)
+    }
+}
+
+impl PartialOrd for CrossEvent {
+    #[inline]
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) struct TopEvent {
+    pub top_y: i64,
+    pub edge: u32,
+}
+
+impl Ord for TopEvent {
+    #[inline]
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.top_y.cmp(&other.top_y)
+    }
+}
+
+impl PartialOrd for TopEvent {
+    #[inline]
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 pub(super) struct Active {
     pub bot: Point64,
     pub top: Point64,
@@ -96,6 +139,7 @@ pub(super) struct Active {
     pub next_in_sel: Option<u32>,
     pub vertex_top: u32,
     pub local_min: u32,
+    pub epoch: u32,
     pub is_left_bound: bool,
     pub join_with: JoinWith,
 }
@@ -111,7 +155,6 @@ pub(super) struct IntersectNode {
 pub(super) struct SelEntry {
     pub x: i64,
     pub edge: u32,
-    pub at_top: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -132,10 +175,20 @@ pub struct Clipper64<'a> {
     pub(super) fillrule: FillRule,
     pub(super) fillpos: FillRule,
     pub(super) bot_y: i64,
+    pub(super) curr_y: i64,
+    pub(super) non_monotone: bool,
+    pub(super) wide: bool,
+    pub(super) next_gen: u32,
     pub(super) minima_list_sorted: bool,
     pub(super) using_polytree: bool,
     pub(super) actives: Option<u32>,
     pub(super) sel: Option<u32>,
+    pub(super) ael_blocks: super::ael_blocks::AelBlocks,
+    pub(super) cross_heap: super::heap4::MaxHeap4<CrossEvent>,
+    pub(super) top_heap: super::heap4::MaxHeap4<TopEvent>,
+    pub(super) dirty_pairs: Vec<(u32, u32)>,
+    pub(super) dirty_clusters: Vec<(usize, usize, u32, u32, i64, i64)>,
+    pub(super) cluster_stack: Vec<(usize, usize, u32, u32, i64, i64)>,
     pub(super) verts: Vec<Vertex>,
     pub(super) locmins: Vec<LocalMinima>,
     pub(super) minima_list: Vec<u32>,
@@ -149,7 +202,6 @@ pub struct Clipper64<'a> {
     pub(super) ae_free: Vec<u32>,
     pub(super) sel_order: Vec<SelEntry>,
     pub(super) sel_merged: Vec<SelEntry>,
-    pub(super) sel_order_y: Option<i64>,
     pub(super) top_edges: Vec<u32>,
     pub(super) op: Vec<OutPt>,
     pub(super) outrec_list: Vec<OutRec>,
@@ -228,10 +280,20 @@ impl<'a> Clipper64<'a> {
             fillrule: FillRule::EvenOdd,
             fillpos: FillRule::Positive,
             bot_y: 0,
+            curr_y: 0,
+            non_monotone: false,
+            wide: false,
+            next_gen: 1,
             minima_list_sorted: false,
             using_polytree: false,
             actives: None,
             sel: None,
+            ael_blocks: super::ael_blocks::AelBlocks::default(),
+            cross_heap: super::heap4::MaxHeap4::default(),
+            top_heap: super::heap4::MaxHeap4::default(),
+            dirty_pairs: Vec::new(),
+            dirty_clusters: Vec::new(),
+            cluster_stack: Vec::new(),
             verts: Vec::new(),
             locmins: Vec::new(),
             minima_list: Vec::new(),
@@ -245,7 +307,6 @@ impl<'a> Clipper64<'a> {
             ae_free: Vec::new(),
             sel_order: Vec::new(),
             sel_merged: Vec::new(),
-            sel_order_y: None,
             top_edges: Vec::new(),
             op: Vec::new(),
             outrec_list: Vec::new(),
@@ -327,6 +388,13 @@ impl<'a> Clipper64<'a> {
         self.actives = None;
         self.ae.clear();
         self.ae_free.clear();
+        self.ael_blocks.clear();
+        self.cross_heap.clear();
+        self.top_heap.clear();
+        self.dirty_pairs.clear();
+        self.dirty_clusters.clear();
+        self.cluster_stack.clear();
+        self.next_gen = 1;
         self.scanline_list.clear();
         self.minima_ys.clear();
         self.intersect_nodes.clear();
@@ -346,6 +414,7 @@ impl<'a> Clipper64<'a> {
         self.current_locmin_iter = 0;
         self.minima_list_sorted = false;
         self.has_open_paths = false;
+        self.wide = false;
     }
 
     pub(super) fn reset(&mut self) {
@@ -367,6 +436,13 @@ impl<'a> Clipper64<'a> {
         self.current_locmin_iter = 0;
         self.actives = None;
         self.sel = None;
+        self.ael_blocks.clear();
+        self.cross_heap.clear();
+        self.top_heap.clear();
+        self.dirty_pairs.clear();
+        self.dirty_clusters.clear();
+        self.cluster_stack.clear();
+        self.next_gen = 1;
         self.succeeded = true;
     }
 
@@ -427,122 +503,6 @@ impl<'a> Clipper64<'a> {
             self.call_z(e2bot, e2top, e1bot, e1top, &mut ip);
         }
         self.op[op as usize].pt = ip;
-    }
-
-    pub(super) fn add_loc_min(&mut self, vert: u32, polytype: PathType, is_open: bool) {
-        if self.verts[vert as usize].flags & LOCAL_MIN != 0 {
-            return;
-        }
-        self.verts[vert as usize].flags |= LOCAL_MIN;
-        self.minima_list.push(self.locmins.len() as u32);
-        self.locmins.push(LocalMinima { vertex: vert, polytype, is_open });
-    }
-
-    pub(super) fn add_paths_internal(&mut self, paths: &[Path64], polytype: PathType, is_open: bool) {
-        let total_vertex_count: usize = paths.iter().map(|p| p.len()).sum();
-        if total_vertex_count == 0 {
-            return;
-        }
-        let base = self.verts.len() as u32;
-        self.verts.resize(
-            self.verts.len() + total_vertex_count,
-            Vertex { pt: Point64::default(), next: NIL, prev: NIL, flags: 0 },
-        );
-        let mut v = base;
-        for path in paths {
-            let v0 = v;
-            let mut curr_v = v;
-            let mut prev_v = NIL;
-
-            if path.is_empty() {
-                continue;
-            }
-
-            self.verts[v as usize].prev = NIL;
-            let mut cnt = 0;
-            for &pt in path {
-                if prev_v != NIL {
-                    if self.verts[prev_v as usize].pt == pt {
-                        continue;
-                    }
-                    self.verts[prev_v as usize].next = curr_v;
-                }
-                let cv = &mut self.verts[curr_v as usize];
-                cv.prev = prev_v;
-                cv.pt = pt;
-                cv.flags = 0;
-                prev_v = curr_v;
-                curr_v += 1;
-                cnt += 1;
-            }
-            if prev_v == NIL || self.verts[prev_v as usize].prev == NIL {
-                continue;
-            }
-            if !is_open && self.verts[prev_v as usize].pt == self.verts[v0 as usize].pt {
-                prev_v = self.verts[prev_v as usize].prev;
-            }
-            self.verts[prev_v as usize].next = v0;
-            self.verts[v0 as usize].prev = prev_v;
-            v = curr_v;
-            if cnt < 2 || (cnt == 2 && !is_open) {
-                continue;
-            }
-
-            let mut going_up;
-            if is_open {
-                curr_v = self.verts[v0 as usize].next;
-                while curr_v != v0 && self.verts[curr_v as usize].pt.y == self.verts[v0 as usize].pt.y {
-                    curr_v = self.verts[curr_v as usize].next;
-                }
-                going_up = self.verts[curr_v as usize].pt.y <= self.verts[v0 as usize].pt.y;
-                if going_up {
-                    self.verts[v0 as usize].flags = OPEN_START;
-                    self.add_loc_min(v0, polytype, true);
-                } else {
-                    self.verts[v0 as usize].flags = OPEN_START | LOCAL_MAX;
-                }
-            } else {
-                prev_v = self.verts[v0 as usize].prev;
-                while prev_v != v0 && self.verts[prev_v as usize].pt.y == self.verts[v0 as usize].pt.y {
-                    prev_v = self.verts[prev_v as usize].prev;
-                }
-                if prev_v == v0 {
-                    continue;
-                }
-                going_up = self.verts[prev_v as usize].pt.y > self.verts[v0 as usize].pt.y;
-            }
-
-            let going_up0 = going_up;
-            prev_v = v0;
-            curr_v = self.verts[v0 as usize].next;
-            while curr_v != v0 {
-                let (cy, py) = (self.verts[curr_v as usize].pt.y, self.verts[prev_v as usize].pt.y);
-                if cy > py && going_up {
-                    self.verts[prev_v as usize].flags |= LOCAL_MAX;
-                    going_up = false;
-                } else if cy < py && !going_up {
-                    going_up = true;
-                    self.add_loc_min(prev_v, polytype, is_open);
-                }
-                prev_v = curr_v;
-                curr_v = self.verts[curr_v as usize].next;
-            }
-
-            if is_open {
-                self.verts[prev_v as usize].flags |= OPEN_END;
-                if going_up {
-                    self.verts[prev_v as usize].flags |= LOCAL_MAX;
-                } else {
-                    self.add_loc_min(prev_v, polytype, is_open);
-                }
-            } else if going_up != going_up0 {
-                if going_up0 {
-                    self.add_loc_min(prev_v, polytype, false);
-                } else {
-                    self.verts[prev_v as usize].flags |= LOCAL_MAX;
-                }
-            }
-        }
     }
 
     #[inline]

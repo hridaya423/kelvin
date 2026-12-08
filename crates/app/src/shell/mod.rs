@@ -296,6 +296,8 @@ mod board_display_tests;
 #[cfg(test)]
 mod board_rebuild_tests;
 #[cfg(test)]
+mod edit_counts_tests;
+#[cfg(test)]
 mod pick_pin_tests;
 #[cfg(test)]
 mod shown_board_tests;
@@ -548,7 +550,7 @@ pub struct State {
     Tab pub pcb: Option<Box<Pcb>>,
     Tab pub canvases: Vec<Canvas>,
     Tab pub opening: Opening,
-    Tab pub selected: HashSet<Kiid>,
+    Tab pub selected: std::sync::Arc<HashSet<Kiid>>,
     Tab pub selection_order: Vec<Kiid>,
     Tab pub net: Option<i32>,
     Tab pub also_nets: Vec<i32>,
@@ -839,7 +841,7 @@ impl State {
             pcb: None,
             canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
-            selected: HashSet::new(),
+            selected: Default::default(),
             selection_order: Vec::new(),
             net: None,
             also_nets: Vec::new(),
@@ -1202,20 +1204,21 @@ impl State {
         }
         let now = self.ui.now;
         let zoom = self.canvases[SHEET].points_per_nm;
+        let scale = self.canvases[SHEET].pixels_per_point;
         let Some(sheets) = self.sheets.as_mut() else { return false };
         if (zoom / sheets.zoom_seen).ln().abs() > 1e-9 {
             sheets.zoom_seen = zoom;
             sheets.zoom_moved_at = now;
         }
         let first = sheets.zoom <= 0.0;
-        let stale = first || (zoom / sheets.zoom).ln().abs() >= sheets::REPAINT_ZOOM_STEP;
+        let stale = first || scale != sheets.pixels_per_point || (zoom / sheets.zoom).ln().abs() >= sheets::REPAINT_ZOOM_STEP;
         if !stale || !self.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).is_some_and(|schematic| sheets.zoom_dependent(schematic)) {
             return false;
         }
         if !first && now - sheets.zoom_moved_at < sheets::ZOOM_SETTLE {
             return true;
         }
-        self.rebuild_sheet();
+        self.paint_sheet();
         true
     }
 
@@ -1399,7 +1402,7 @@ impl State {
         }
         self.rebuild_footprint(false);
         self.rebuild_symbol(false);
-        let ids = std::mem::take(&mut self.selected);
+        let ids = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.selected));
         self.set_selection(ids);
         self.sync_check_settings();
         net_navigator::refresh(self);
@@ -1483,18 +1486,20 @@ impl State {
         if in_background {
             let board = board.clone();
             let carried = self.returned.as_mut().and_then(|returned| returned.carried.take()).filter(|carried| carried.change == change && std::sync::Arc::ptr_eq(&carried.board, &board));
+            let mut connected = None;
             let carry = match carried {
                 Some(carried) => {
                     if let Some(beside) = beside.take() {
                         beside(self);
                     }
+                    connected = carried.connected;
                     carried.carry
                 }
                 None => {
                     let mut scene = std::mem::replace(&mut self.canvases[BOARD].scene, Scene::new([0.0; 3]));
                     let pcb = self.pcb.take();
                     let (pcb, carry) = std::thread::scope(|scope| {
-                        let carrying = scope.spawn(|| carry_over(pcb, &mut scene, &board, &change));
+                        let carrying = scope.spawn(|| carry_over(pcb, &mut scene, &board, &change, |_, _| {}));
                         if let Some(beside) = beside.take() {
                             beside(self);
                         }
@@ -1506,7 +1511,7 @@ impl State {
                 }
             };
             let canvas = &mut self.canvases[BOARD];
-            let job = Rebuild { snapshot: board, view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, hidden_nets, emphasis, uploaded: canvas.scene.clone(), stager: canvas.stager.clone() };
+            let job = Rebuild { snapshot: board, view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, connected, rules, hidden_nets, emphasis, uploaded: canvas.scene.clone(), stager: canvas.stager.clone() };
             self.connecting = None;
             return Some(job);
         }
@@ -1544,9 +1549,18 @@ impl State {
     }
 
     pub(crate) fn rebuild_sheet(&mut self) {
+        let mut displaced = false;
         if let Some(sheets) = self.sheets.as_mut() {
             sheets.forget_visits();
+            displaced = std::mem::take(&mut sheets.displaced);
         }
+        if displaced {
+            self.restore_sheet_view();
+        }
+        self.paint_sheet();
+    }
+
+    fn paint_sheet(&mut self) {
         if self.ghost() {
             return;
         }
@@ -1555,6 +1569,7 @@ impl State {
             return;
         }
         let zoom = self.canvases[SHEET].points_per_nm;
+        sheets.pixels_per_point = self.canvases[SHEET].pixels_per_point;
         let prepared = self.returned.as_mut().and_then(|returned| returned.sheet.as_mut()).filter(|sheet| sheet.zoom == zoom).and_then(|sheet| sheet.scene.take());
         self.canvases[SHEET].scene = match prepared {
             Some(scene) => scene,
@@ -1564,22 +1579,23 @@ impl State {
     }
 
     pub fn go_to_sheet(&mut self, index: usize) {
-        if self.sheets.as_mut().is_some_and(|s| s.go(index)) {
-            self.show_sheet();
-        }
+        self.navigate(|sheets| sheets.go(index));
     }
 
     fn show_sheet(&mut self) {
         hierarchy::reveal_current(self);
         self.arrive_at_sheet();
-        self.fit(self.ui.view, false);
         self.doc.selection = None;
-        let ids = std::mem::take(&mut self.selected);
+        let ids = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.selected));
         self.set_selection(ids);
     }
 
     fn navigate(&mut self, step: impl FnOnce(&mut Sheets) -> bool) {
+        let left = self.sheet_view();
         if self.sheets.as_mut().is_some_and(step) {
+            if let (Some((file, view)), Some(sheets)) = (left, self.sheets.as_mut()) {
+                sheets.views.insert(file, view);
+            }
             self.show_sheet();
         }
     }
@@ -1681,7 +1697,7 @@ impl State {
         if probe && view == View::Schematic {
             self.go_to_selected_sheet();
         }
-        let mut ids = std::mem::take(&mut self.selected);
+        let mut ids = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.selected));
         if marked && !probe {
             ids.clear();
         }
@@ -2289,13 +2305,13 @@ impl State {
             Action::PasteSpecial => self.request_clipboard(clipboard::Clip::PasteSpecial),
             Action::Delete if self.ui.view == View::Symbol => {
                 if self.symbol_edit_selection("lib_item.delete", json!({})) {
-                    self.selected.clear();
+                    std::sync::Arc::make_mut(&mut self.selected).clear();
                 }
             }
             Action::Delete => {
                 let ids: Vec<String> = self.shown_selection().iter().map(Kiid::to_string).collect();
                 if !ids.is_empty() {
-                    self.selected.clear();
+                    std::sync::Arc::make_mut(&mut self.selected).clear();
                     let command = if self.ui.view == View::Footprint { "footprint_item.delete" } else { "item.delete" };
                     self.engine_call(Call { command: command.into(), args: json!({ "ids": ids }) });
                 }
@@ -2899,7 +2915,9 @@ fn built_document(engine: &Engine, paths: &[String], shown: Option<&kelvin_engin
 fn fresh_sheets(old: &mut Sheets, schematic: &kelvin_engine::sch::hierarchy::Schematic, project: Option<&kelvin_engine::project::Project>) -> Sheets {
     let mut fresh = Sheets::new(schematic, project);
     let path = &old.entries[old.current].path;
-    fresh.current = fresh.entries.iter().position(|e| e.path == *path).unwrap_or(0);
+    let kept = fresh.entries.iter().position(|e| e.path == *path);
+    fresh.current = kept.unwrap_or(0);
+    fresh.displaced = old.displaced || kept.is_none();
     if fresh.entries == old.entries {
         fresh.back = std::mem::take(&mut old.back);
         fresh.forward = std::mem::take(&mut old.forward);
@@ -2907,6 +2925,8 @@ fn fresh_sheets(old: &mut Sheets, schematic: &kelvin_engine::sch::hierarchy::Sch
     fresh.markers = std::mem::take(&mut old.markers);
     fresh.status_text = old.status_text.take();
     fresh.bus_members = old.bus_members;
+    fresh.views = std::mem::take(&mut old.views);
+    fresh.pixels_per_point = old.pixels_per_point;
     fresh.highlight(schematic, std::mem::take(&mut old.highlighted));
     fresh.set_operating_points(schematic, std::mem::take(&mut old.op_values));
     fresh
@@ -2922,7 +2942,7 @@ fn sheet_scene(sheets: &mut Sheets, design: &kelvin_engine::core::Design, projec
     sheets.build(design, colors, eeschema)
 }
 
-fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::Arc<kelvin_engine::pcb::board::Board>, change: &BoardChange) -> (Option<Box<Pcb>>, Option<pcb::Carry>) {
+fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::Arc<kelvin_engine::pcb::board::Board>, change: &BoardChange, carried: impl FnOnce(&mut Pcb, &mut Scene)) -> (Option<Box<Pcb>>, Option<pcb::Carry>) {
     if let Some(old) = &pcb {
         old.stop_fill();
     }
@@ -2931,7 +2951,12 @@ fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::A
         _ => None,
     };
     match (carry, pcb) {
-        (Some(carry), old) => (old, Some(carry)),
+        (Some(carry), mut old) => {
+            if let Some(shown) = old.as_mut() {
+                carried(shown, scene);
+            }
+            (old, Some(carry))
+        }
         (None, Some(mut old)) => {
             let carry = match change {
                 BoardChange::Items(ids) => Some(old.hand_over(scene, board, ids)),
@@ -2940,6 +2965,7 @@ fn carry_over(mut pcb: Option<Box<Pcb>>, scene: &mut Scene, board: &std::sync::A
                     None
                 }
             };
+            carried(&mut old, scene);
             drop_later(old);
             (None, carry)
         }
@@ -2964,7 +2990,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.ui.now = now;
     if s.engine_running() {
         s.hand_shown_board_over();
-        return false;
+        return s.show_first_sheet();
     }
     let queued = s.next_step.is_some();
     if s.run_queued() {
@@ -2986,7 +3012,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
-    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.poll_stand_in_note() | workspace::poll(s, now);
+    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.catch_up_sheet_emphasis() | s.poll_stand_in_note() | workspace::poll(s, now);
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
@@ -3285,7 +3311,7 @@ fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], 
 fn select_footprints(s: &mut State, references: &[&str]) {
     s.set_view(View::Board);
     let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
-    s.selected = board.footprints.iter().filter(|f| references.contains(&f.reference())).map(|f| f.uuid).collect();
+    s.selected = std::sync::Arc::new(board.footprints.iter().filter(|f| references.contains(&f.reference())).map(|f| f.uuid).collect());
 }
 
 fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
@@ -4009,7 +4035,7 @@ Produce PCB")),
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);
         let odd = s.footprint_editor.board.as_ref().and_then(|board| board.footprints[0].pads.first()).map(|pad| pad.uuid);
-        s.selected = odd.into_iter().collect();
+        s.selected = std::sync::Arc::new(odd.into_iter().collect());
         s.run(Action::PushPadSettings);
     }),
     ("footprint-properties", |s| {
@@ -4235,6 +4261,7 @@ Produce PCB")),
         let target = tools::screen(s, away);
         tools::moved(s, target, &mut rune::Tx::default());
     }),
+    ("clarify-highlight", tools::clarify_highlight_scene),
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-selected", |s| tools::route_scene(s, "selected")),
@@ -4247,7 +4274,7 @@ Produce PCB")),
         let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
         let mut seen = HashSet::new();
         let pads: Vec<Kiid> = board.footprints.iter().flat_map(|f| f.pads.iter()).filter(|pad| pad.net > 0 && seen.insert(pad.net)).take(2).map(|pad| pad.uuid).collect();
-        s.selected = pads.into_iter().collect();
+        s.selected = std::sync::Arc::new(pads.into_iter().collect());
         s.run(Action::HighlightNetSelection);
     }),
     ("route-sizes", |s| tools::sizes_scene(s, "open")),
@@ -4550,7 +4577,7 @@ Produce PCB")),
     ("checks", |s| s.run(Action::RunErc)),
     ("compare-symbol", |s| {
         s.set_view(View::Schematic);
-        s.selected = s.doc.components.iter().flat_map(|c| c.symbols.iter()).map(|symbol| symbol.id).take(1).collect();
+        s.selected = std::sync::Arc::new(s.doc.components.iter().flat_map(|c| c.symbols.iter()).map(|symbol| symbol.id).take(1).collect());
         s.diff_selected_symbol();
         if let Some(report) = s.checks.inspection.as_mut() {
             report.page = report.pages.len().saturating_sub(1);
@@ -4560,7 +4587,7 @@ Produce PCB")),
         s.set_view(View::Board);
         let Some(engine) = s.engine.as_ref() else { return };
         let Some(id) = engine.design().pcb().footprints.iter().map(|footprint| footprint.uuid).find(|&id| engine.footprint_diff_pair(id).is_some()) else { return };
-        s.selected = std::iter::once(id).collect();
+        s.selected = std::sync::Arc::new(std::iter::once(id).collect());
         s.diff_selected_footprint();
         if let Some(report) = s.checks.inspection.as_mut() {
             report.page = report.pages.len().saturating_sub(1);

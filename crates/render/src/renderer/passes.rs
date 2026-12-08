@@ -31,7 +31,8 @@ impl Renderer {
         let coverage = self.coverage.as_ref().expect("coverage target made in render_layers");
         let whole = only.is_none() && matches!(regions, [(_, None)]);
         let load = if whole { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
-        for (slice, view) in coverage.slices.iter().enumerate().take(slices.end as usize).skip(slices.start as usize) {
+        let views = coverage.slices.iter().chain(self.more_coverage.iter().flat_map(|c| &c.slices));
+        for (slice, view) in views.enumerate().take(slices.end as usize).skip(slices.start as usize) {
             let lanes = slice * 4..(slice * 4 + 4).min(visible.len());
             let items: Vec<(usize, usize)> = lanes.map(|k| (visible[k].0, k % 4)).filter(|&(i, _)| only.is_none_or(|only| only[i])).collect();
             let clear = match only {

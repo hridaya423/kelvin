@@ -14,7 +14,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId, PCB_LAYER_ID_COUNT};
-use kelvin_engine::pcb::pad::ZoneLayerOverride;
+use kelvin_engine::pcb::pad::{ZoneLayerOverride, ZoneLayerOverrides};
 use kelvin_engine::pcb::padstack::Teardrop;
 
 pub use dimension::{new_dimension, pack_dimension, unpack_dimension};
@@ -140,7 +140,7 @@ pub fn unpack_teardrop(params: &mut Teardrop, proto: &bt::PadTeardropSettings) {
     params.filter_ratio = proto.max_track_width_ratio;
 }
 
-pub fn pack_zone_layer_overrides(overrides: &BTreeMap<PcbLayerId, ZoneLayerOverride>) -> Vec<bt::ZoneLayerOverrideEntry> {
+pub fn pack_zone_layer_overrides(overrides: &ZoneLayerOverrides) -> Vec<bt::ZoneLayerOverrideEntry> {
     overrides
         .iter()
         .filter_map(|(layer, value)| {
@@ -149,12 +149,12 @@ pub fn pack_zone_layer_overrides(overrides: &BTreeMap<PcbLayerId, ZoneLayerOverr
                 ZoneLayerOverride::ForceNoZoneConnection => bt::ZoneLayerOverride::ZloForceNoZoneConnection,
                 ZoneLayerOverride::None => return None,
             };
-            Some(bt::ZoneLayerOverrideEntry { layer: layer_to_proto(*layer), r#override: proto as i32 })
+            Some(bt::ZoneLayerOverrideEntry { layer: layer_to_proto(layer), r#override: proto as i32 })
         })
         .collect()
 }
 
-pub fn unpack_zone_layer_overrides(overrides: &mut BTreeMap<PcbLayerId, ZoneLayerOverride>, entries: &[bt::ZoneLayerOverrideEntry]) {
+pub fn unpack_zone_layer_overrides(overrides: &mut ZoneLayerOverrides, entries: &[bt::ZoneLayerOverrideEntry]) {
     for entry in entries {
         let value = match entry.r#override() {
             bt::ZoneLayerOverride::ZloForceFlashed => ZoneLayerOverride::ForceFlashed,

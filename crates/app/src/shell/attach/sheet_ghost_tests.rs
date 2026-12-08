@@ -184,3 +184,133 @@ fn a_parked_script_ghost_is_built_beside_the_frame() {
     s.settle_proposal(true);
     assert!(s.engine.as_ref().unwrap().revision() != revision, "inspecting the parked change for the ghost left it whole");
 }
+
+#[test]
+fn kux_a_ghost_over_a_stale_sheet_does_not_repaint_the_canvases_on_every_poll() {
+    let mut s = opened("kux-loop");
+    let doomed = symbols(&s)[0];
+    s.set_view(View::Board);
+    let (reply, _answer) = channel();
+    s.propose(1, vec![Call { command: "item.delete".into(), args: json!({ "ids": [doomed.to_string()] }) }], None, None, reply);
+    until(&mut s, "the proposal", |s| s.agents.pending.is_some(), |s| {
+        s.proposal_tick();
+    });
+    let view_stays_board = s.ui.view == View::Board;
+    until(&mut s, "the ghost", State::sheet_ghost_shown, |s| {
+        s.agent_events();
+    });
+    until(&mut s, "the last ghost", |s| s.agents.sheet_ghost.job.is_none(), |s| {
+        s.agent_events();
+    });
+    let stale_on_board = s.sheets.as_ref().unwrap().emphasis_stale;
+    s.set_view(View::Schematic);
+    until(&mut s, "the last ghost", |s| s.agents.sheet_ghost.job.is_none(), |s| {
+        s.agent_events();
+    });
+    let (shown, stale) = (s.sheet_ghost_shown(), s.sheets.as_ref().unwrap().emphasis_stale);
+    let again = (0..20).filter(|_| s.catch_up_sheet_emphasis()).count();
+    let polls = (0..20).filter(|k| crate::shell::poll(&mut s, 100.0 + f64::from(*k) * 0.016, &mut rune::Tx::default())).count();
+    eprintln!("KUX removal proposal: view stays board={view_stays_board} stale on board={stale_on_board}; on the sheet: ghost shown={shown} stale={stale}, catch-ups that repainted={again} of 20, polls that asked for a frame={polls} of 20");
+    assert_eq!(again, 0, "the highlight pass runs again on every poll while the proposal waits");
+}
+
+#[test]
+#[ignore = "600 random steps, over a minute in a debug build"]
+fn kux_whenever_the_sheet_is_shown_its_highlight_is_the_current_one() {
+    use crate::shell::workspace::split;
+    let mut s = opened("kux-fuzz");
+    s.agents.sessions.clear();
+    let every: Vec<(usize, Kiid)> = s.doc.components.iter().flat_map(|c| &c.symbols).map(|r| (r.sheet, r.id)).collect();
+    let sheets = s.sheets.as_ref().unwrap().entries.len();
+    let mut state = 7u64;
+    let mut next = |n: usize| {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (state >> 33) as usize % n
+    };
+    let (mut shown_steps, mut stale_before_poll) = (0, Vec::new());
+    for step in 0..600 {
+        let op = next(9);
+        match op {
+            0 => s.set_view(View::Board),
+            1 => s.set_view(View::Schematic),
+            2 => s.set_selection((0..next(3) + 1).map(|_| every[next(every.len())].1).collect()),
+            3 => s.set_selection(Default::default()),
+            4 => s.go_to_sheet(next(sheets)),
+            5 => split::toggle(&mut s),
+            6 => s.rebuild_sheet(),
+            7 => s.focus_on_items(if next(2) == 0 { Vec::new() } else { vec![every[next(every.len())].1] }),
+            _ => {
+                if split::showing_both(&s) {
+                    s.workspace.split.full = Some(View::Board);
+                } else {
+                    s.workspace.split.full = None;
+                }
+            }
+        }
+        if !split::shows(&s, View::Schematic) {
+            s.catch_up_sheet_emphasis();
+            continue;
+        }
+        shown_steps += 1;
+        let repaint = |s: &mut State| {
+            let (selected, focus) = (s.selected.clone(), s.focus_items.clone());
+            s.sheets.as_ref().unwrap().emphasize(&mut s.canvases[SHEET].scene, &selected, &focus);
+            drawn(s)
+        };
+        let before_poll = drawn(&s);
+        s.catch_up_sheet_emphasis();
+        let got = drawn(&s);
+        if before_poll != got {
+            stale_before_poll.push(op);
+        }
+        assert_eq!(got, repaint(&mut s), "step {step}, op {op}: the shown sheet has an old highlight");
+        let lit = |s: &State| {
+            let sheets = s.sheets.as_ref().unwrap();
+            let scene = &s.canvases[SHEET].scene;
+            let mut lit: Vec<(String, Vec<u8>)> = sheets.items.iter().map(|item| (item.uuid.to_string(), item.handles.iter().map(|&h| scene.emphasis(h) as u8).collect())).collect();
+            lit.sort();
+            (sheets.current, scene.dim_normal, lit)
+        };
+        let kept = lit(&s);
+        s.sheets.as_mut().unwrap().forget_visits();
+        s.rebuild_sheet();
+        assert_eq!(kept, lit(&s), "step {step}, op {op}: the highlight differs from a sheet built new");
+    }
+    stale_before_poll.sort_unstable();
+    stale_before_poll.dedup();
+    eprintln!("KUX sheet fuzz: {shown_steps} steps with the sheet shown; ops after which the sheet was stale until the next poll: {stale_before_poll:?}");
+}
+
+#[test]
+fn kux_select_every_footprint_then_nothing_leaves_no_board_slot_highlighted() {
+    let source = crate::test_ref::reference("kicad/demos/video");
+    let copy = std::env::temp_dir().join(format!("kelvin-kux-video-{}", std::process::id()));
+    std::fs::create_dir_all(&copy).unwrap();
+    for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
+        std::fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
+    }
+    let mut s = State::blank();
+    s.install(open::open(&copy.join("video.kicad_pro"), s.look(), None).unwrap());
+    s.set_view(View::Board);
+    let board = s.engine.as_ref().unwrap().design().board_snapshot().unwrap();
+    let items = kelvin_render::pcb::board_items(&board);
+    let every: std::collections::HashSet<Kiid> = board.footprints.iter().map(|f| f.uuid).chain(board.tracks.iter().map(|t| t.uuid())).collect();
+    let lit = |s: &State| {
+        let pcb = s.pcb.as_ref().unwrap();
+        items.iter().flat_map(|&item| pcb.handles(item)).filter(|&&h| s.canvases[crate::shell::BOARD].scene.emphasis(h) == Emphasis::Highlight).count()
+    };
+    assert_eq!(lit(&s), 0);
+    s.set_selection(every.clone());
+    let selected = lit(&s);
+    let listed = s.pcb.as_ref().unwrap().highlighted_count();
+    s.set_selection(Default::default());
+    let after = lit(&s);
+    s.set_selection(every);
+    s.canvases[crate::shell::BOARD].scene.clear_emphasis();
+    let cleared = lit(&s);
+    eprintln!("KUX app video board: {listed} highlighted items, {selected} lit slots, {after} after deselect, {cleared} after clear_emphasis");
+    assert!(listed >= 4096, "the single path was taken");
+    assert!(selected > 0);
+    assert_eq!((after, cleared), (0, 0));
+    let _ = std::fs::remove_dir_all(&copy);
+}

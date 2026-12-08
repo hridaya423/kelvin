@@ -36,13 +36,18 @@ impl Arm {
         let stock = stock_dir(self).map(|path| path.display().to_string()).unwrap_or_else(|| "not installed".into());
         match self {
             Arm::Kelvin => format!(
-                "Your tools: Kelvin, a design engine that reads and writes KiCad 10 files. Use it through the `kelvin` MCP tools (`open` the project first; `save` writes it) or the `kelvin ax` shell command (run `kelvin ax` in this folder to start). Do not use KiCad's own programs (kicad-cli, pcbnew), even if you find them. KiCad's stock libraries are in {stock} (footprints, symbols, 3dmodels)."
+                "Your tools: Kelvin, a design engine that reads and writes KiCad 10 files. Use it through the `kelvin` MCP tools (`open` the project first; {writes}) or the `kelvin ax` shell command (run `kelvin ax` in this folder to start). Do not use KiCad's own programs (kicad-cli, pcbnew), even if you find them. KiCad's stock libraries are in {stock} (footprints, symbols, 3dmodels).",
+                writes = if mcp_tools() == "legacy" { "`save` writes it" } else { "`do` with `save: true` writes it" }
             ),
             Arm::Kicad => format!(
                 "Your tools: KiCad 10.0.8 without its GUI: `kicad-cli` and KiCad's Python with the `pcbnew` module (`kipython script.py`), both on PATH. KiCad's stock libraries are in {stock} (footprints, symbols, 3dmodels)."
             ),
         }
     }
+}
+
+pub fn mcp_tools() -> &'static str {
+    if std::env::var("KELVIN_MCP_TOOLS").is_ok_and(|word| word == "legacy") { "legacy" } else { "default" }
 }
 
 fn stock_dir(arm: Arm) -> Option<PathBuf> {
@@ -116,6 +121,9 @@ pub fn run(arm: Arm, run_dir: &Path, kelvin: Option<&Path>, limit: Duration) -> 
     let text = fs::read_to_string(&transcript).map_err(|e| e.to_string())?;
     let mut record = summarize(&text);
     record["arm"] = json!(arm.name());
+    if arm == Arm::Kelvin {
+        record["mcp_tools"] = json!(mcp_tools());
+    }
     record["wall_s"] = json!((wall_s * 10.0).round() / 10.0);
     record["started_unix"] = json!(started_at);
     record["host"] = json!(if cfg!(windows) { "windows-pc" } else { "macbook" });

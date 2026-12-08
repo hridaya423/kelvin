@@ -71,6 +71,10 @@ pub struct DrcMarker {
 }
 
 impl DrcMarker {
+    pub fn provider(&self) -> u8 {
+        self.violation.provider
+    }
+
     pub fn drawn(&self) -> bool {
         self.page != DrcPage::Unconnected
     }

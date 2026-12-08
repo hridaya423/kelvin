@@ -186,7 +186,7 @@ fn fresh(revision: u64, source: &Board, file: Option<&ProjectFile>, rules_path: 
     let design = BoardDesignSettings::load(file, &board);
     let net_settings = NetSettings::load(file, &board.legacy);
     let connectivity = ConnectivityData::default();
-    let courtyards = board.footprints.iter().map(|footprint| Courtyard::build(footprint, design.max_error)).collect();
+    let courtyards = board.footprints.iter().map(|footprint| std::sync::Arc::new(Courtyard::build(footprint, design.max_error))).collect();
     let mut expr = ExprBoard::with_courtyards(&board, &design, &net_settings, &connectivity, courtyards);
     let classes = combined_component_classes(&expr, &ComponentClassSettings::load(file));
     expr.set_component_classes(classes);

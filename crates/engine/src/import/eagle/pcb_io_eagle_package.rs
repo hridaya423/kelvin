@@ -174,7 +174,7 @@ impl PcbIoEagle {
         } else {
             let mut text = Text::new_in_footprint(footprint.pos, footprint.layer);
             text.base.text = interpret_text(&t.text);
-            footprint.drawings.push(Drawing::Text(text));
+            footprint.drawings.push(Drawing::Text(Box::new(text)));
             let Some(Drawing::Text(text)) = footprint.drawings.last_mut() else { unreachable!() };
             text
         };

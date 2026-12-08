@@ -17,6 +17,7 @@ use super::super::expr::sharded::OnceMap;
 use super::super::board::Board;
 use super::super::expr::ExprBoard;
 use super::super::item::{
+    Drawing,
     PCB_ARC_T, PCB_BARCODE_T, PCB_DIMENSION_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TABLE_T, PCB_TEXTBOX_T, PCB_TEXT_T,
     PCB_TRACE_T, PCB_VIA_T,
 };
@@ -51,6 +52,8 @@ pub struct DrcCaches {
     pub max_physical_clearance: i32,
     pub zones: Vec<ItemId>,
     pub copper_zones: Vec<ItemId>,
+    copper_zone_boxes: Vec<(ItemId, Box2I)>,
+    item_clearance: OnceLock<i32>,
     zone_bboxes: HashMap<ItemId, Box2I>,
     copper_items: OnceLock<Arc<DrcRtree>>,
     copper_zone_trees: OnceMap<ItemId, Option<Arc<DrcRtree>>>,
@@ -286,7 +289,11 @@ pub struct MaxClearances {
 }
 
 pub fn max_clearances(engine: &DrcEngine, board: &ExprBoard) -> MaxClearances {
-    MaxClearances { clearance: max_clearance_value(engine, board), physical: max_physical_clearance_value(engine, board) }
+    let value = super::phase::phase("plan: max clearance");
+    let clearance = max_clearance_value(engine, board);
+    drop(value);
+    let _physical = super::phase::phase("plan: max physical");
+    MaxClearances { clearance, physical: max_physical_clearance_value(engine, board) }
 }
 
 fn max_physical_clearance_value(engine: &DrcEngine, board: &ExprBoard) -> i32 {
@@ -309,11 +316,8 @@ fn max_physical_clearance_value(engine: &DrcEngine, board: &ExprBoard) -> i32 {
             if engine.has_user_defined_physical_constraint() {
                 largest_physical = conditional;
             } else {
-                let mut has_barcode = false;
-                for_each_geometry_item(board, &[PCB_BARCODE_T], Lset(u128::MAX), &mut |_| {
-                    has_barcode = true;
-                    false
-                });
+                let pcb = board.board;
+                let has_barcode = pcb.drawings.iter().zip(0..).any(|(drawing, index)| matches!(drawing, Drawing::Barcode(_)) && ItemId::Drawing(index).layer_set(pcb).any());
                 if has_barcode {
                     largest_physical = conditional;
                 }
@@ -326,12 +330,16 @@ fn max_physical_clearance_value(engine: &DrcEngine, board: &ExprBoard) -> i32 {
 impl DrcCaches {
     pub fn generate(engine: &DrcEngine, board: &ExprBoard) -> DrcCaches {
         let pcb = board.board;
+        let measuring = super::phase::phase("caches: max clearances");
         let whole = engine.board_max_clearances().unwrap_or_else(|| max_clearances(engine, board));
+        drop(measuring);
+        let _listing = super::phase::phase("caches: zone lists");
         let largest_clearance = whole.clearance.min(i32::MAX / 3);
         let largest_physical = whole.physical.min(i32::MAX / 3);
         let copper = Lset::all_cu_mask(pcb.copper_layer_count);
         let mut zones = Vec::new();
         let mut copper_zones = Vec::new();
+        let mut copper_zone_boxes = Vec::new();
         let mut zone_bboxes = HashMap::new();
         let board_zones = (0..pcb.zones.len() as u32).map(ItemId::Zone);
         let footprint_zones = pcb
@@ -351,6 +359,7 @@ impl DrcCaches {
             zone_bboxes.insert(item, zone_bbox(zone));
             if zone.layers.and(copper).any() {
                 copper_zones.push(item);
+                copper_zone_boxes.push((item, zone_bbox(zone)));
             }
         }
         DrcCaches {
@@ -358,12 +367,38 @@ impl DrcCaches {
             max_physical_clearance: largest_physical,
             zones,
             copper_zones,
+            copper_zone_boxes,
+            item_clearance: OnceLock::new(),
             zone_bboxes,
             copper_items: OnceLock::new(),
             copper_zone_trees: OnceMap::default(),
             copper_slivers: OnceLock::new(),
             run_caches: engine.run_caches(),
         }
+    }
+
+    pub fn item_clearance(&self, engine: &DrcEngine, board: &ExprBoard) -> i32 {
+        *self.item_clearance.get_or_init(|| {
+            let pcb = board.board;
+            let design = board.design;
+            let mut worst = design.min_clearance.max(design.hole_clearance);
+            worst = worst.max(engine.worst_clearance_between_items(DrcConstraintType::Clearance));
+            worst = worst.max(engine.worst_clearance_between_items(DrcConstraintType::HoleClearance));
+            for (f, fp) in pcb.footprints.iter().enumerate() {
+                for pad in 0..fp.pads.len() as u32 {
+                    if let Some((value, _)) = clearance_overrides(pcb, ItemId::Pad { footprint: f as u32, pad }) {
+                        worst = worst.max(value);
+                    }
+                }
+            }
+            worst
+        })
+    }
+
+    pub fn copper_zones_within(&self, item_bbox: Box2I) -> impl Iterator<Item = ItemId> + '_ {
+        let mut reach = item_bbox;
+        reach.inflate_by(self.max_clearance);
+        self.copper_zone_boxes.iter().filter(move |(_, bbox)| reach.intersects(bbox)).map(|&(zone, _)| zone)
     }
 
     pub fn zone_bbox(&self, zone: ItemId) -> Box2I {

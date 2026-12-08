@@ -551,6 +551,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_zone_priorities::SET_ZONE_PRIORITIES,
     super::pcb_cleanup_graphics::CLEANUP_GRAPHICS,
     super::pcb_multichannel::REPEAT_LAYOUT,
+    super::pcb_multichannel_sheet::REPEAT_SHEET,
     super::pcb_multichannel_generate::GENERATE_RULE_AREAS,
     super::pcb_cleanup_tracks::CLEANUP_TRACKS_AND_VIAS,
     super::pcb_associations::FOOTPRINT_ASSOCIATIONS,
@@ -855,6 +856,20 @@ fn zone_merge_filled(commit: &mut Commit, _args: &Args) -> Result<(), CommandErr
     merge_filled(commit, &filled)
 }
 
+fn filled_alike(old: &crate::pcb::footprint::Footprint, new: &crate::pcb::footprint::Footprint) -> bool {
+    if old == new {
+        return true;
+    }
+    let forced = |footprint: &crate::pcb::footprint::Footprint| {
+        let mut footprint = footprint.clone();
+        for pad in &mut footprint.pads {
+            pad.zone_layer_overrides.drop_unforced();
+        }
+        footprint
+    };
+    forced(old) == forced(new)
+}
+
 pub(super) fn merge_filled(commit: &mut Commit, filled: &crate::pcb::board::Board) -> Result<(), CommandError> {
     commit.skip_teardrops();
     let Some((_, board)) = &commit.design().board else {
@@ -883,7 +898,7 @@ pub(super) fn merge_filled(commit: &mut Commit, filled: &crate::pcb::board::Boar
         }
     }
     for (index, (old, new)) in board.footprints.iter().zip(&filled.footprints).enumerate() {
-        if old != new {
+        if !filled_alike(old, new) {
             changes.push((Slot { list: List::Footprints, index }, BoardItem::Footprint(crate::pcb::footprint::Footprint::clone(new))));
         }
     }

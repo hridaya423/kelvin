@@ -44,14 +44,13 @@ fn area((lo, hi): (V2, V2)) -> f64 {
 
 fn board_probe(s: &State, at: V2) -> Option<Painted> {
     let host = board::host(s)?;
-    let scene = &s.canvases[host.canvas].scene;
     let pixel = per_point(s);
     let (item, ..) = board::under(s, at, HOVER_PIXELS * pixel)
         .into_iter()
-        .filter_map(|(handle, distance)| Some((host.pcb.item_of(handle)?, handle, distance)))
+        .filter_map(|(handle, distance, bounds)| Some((host.pcb.item_of(handle)?, bounds, distance)))
         .filter(|(item, ..)| !matches!(item, Painted::Zone(_) | Painted::FpZone(..) | Painted::BoardOutline))
         .min_by(|a, b| {
-            let rank = |(_, handle, distance): &(Painted, _, f64)| ((distance / pixel) as i64, scene.bounds(*handle).map_or(f64::MAX, area));
+            let rank = |(_, bounds, distance): &(Painted, (V2, V2), f64)| ((distance / pixel) as i64, area(*bounds));
             let (a, b) = (rank(a), rank(b));
             a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
         })?;

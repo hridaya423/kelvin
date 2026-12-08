@@ -64,7 +64,7 @@ fn break_track_splits_the_track_under_the_pointer_in_one_undo_step() {
             })
         })
         .expect("the board has a long horizontal track");
-    s.selected.clear();
+    std::sync::Arc::make_mut(&mut s.selected).clear();
     s.ui.pointer = Some(screen(&s, middle));
     assert!(breakable(&s), "a track under the pointer needs no selection");
     let before = count(&s);

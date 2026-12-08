@@ -382,7 +382,7 @@ fn every_hint_runs_as_written() {
     }
     let failures: Vec<String> = [&mcp, &twins, &shell].iter().flat_map(|crawl| crawl.failures.clone()).collect();
     assert!(failures.is_empty(), "{} hints failed:\n{}", failures.len(), failures.join("\n"));
-    assert!(mcp.followed > 50 && twins.followed >= 10 && shell.followed > 20, "followed {} {} {}", mcp.followed, twins.followed, shell.followed);
+    assert!(mcp.followed > 15 && twins.followed >= 10 && shell.followed > 20, "followed {} {} {}", mcp.followed, twins.followed, shell.followed);
     for path in [project, twin] {
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }

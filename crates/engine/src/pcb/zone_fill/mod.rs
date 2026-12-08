@@ -48,7 +48,7 @@ use super::expr::ExprBoard;
 use super::layer::{Lset, PcbLayerId, EDGE_CUTS, MARGIN};
 use super::net_settings::NetSettings;
 use super::pad::ZoneLayerOverride;
-use super::polyline::{LineChain, SHAPE_IS_PT};
+use super::polyline::LineChain;
 use super::teardrop::update_teardrops;
 use super::track::BoardTrack;
 use super::zone::{CornerSmoothing, IslandRemovalMode, Zone};
@@ -140,7 +140,11 @@ pub fn update_board_teardrops(board: &mut Board, path: &Path, project: &ProjectF
 }
 
 pub(crate) fn with_board_rules(board: &mut Board, path: &Path, run: impl FnOnce(&mut Board, &FillRules) -> FillReport) -> FillReport {
+    let started = std::time::Instant::now();
     let project = std::fs::read_to_string(path.with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+    if op_trace::enabled() {
+        eprintln!("TRACE before the fill: project file {:.3} s", started.elapsed().as_secs_f64());
+    }
     with_project_rules(board, path, project, run)
 }
 
@@ -153,6 +157,7 @@ fn with_project_rules(board: &mut Board, path: &Path, project: Option<ProjectFil
     let net_settings = NetSettings::load(project.as_ref(), &board.legacy);
     let rules_path = path.with_extension("kicad_dru");
     let memo = memo::for_board(path);
+    board.zone_triangulations.fill_memo = memo.as_ref().map(std::sync::Arc::downgrade).unwrap_or_default();
     let rules = FillRules {
         design: &design,
         net_settings: &net_settings,
@@ -166,8 +171,12 @@ fn with_project_rules(board: &mut Board, path: &Path, project: Option<ProjectFil
     drop(_scope);
     let _scope = op_trace::scope("run");
     let report = run(board, &rules);
+    let started = std::time::Instant::now();
     if memo.is_some() {
         memo::finish_fill(path);
+    }
+    if op_trace::enabled() {
+        eprintln!("TRACE after the fill: memo pass {:.3} s", started.elapsed().as_secs_f64());
     }
     report
 }
@@ -426,7 +435,7 @@ pub(crate) fn expr_board<'a>(board: &'a Board, rules: &'a FillRules, connectivit
 }
 
 struct RuleParts {
-    courtyards: Vec<Courtyard>,
+    courtyards: Vec<Arc<Courtyard>>,
     component_classes: Vec<Arc<ComponentClass>>,
 }
 
@@ -670,7 +679,7 @@ fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity
     }
 
     stages.next("outside_board");
-    flashing::remove_islands_outside_board(board, zones, &mut state);
+    flashing::remove_islands_outside_board(board, zones, &mut state, rules.memo);
     stages.next("publish_final");
     publish_fills(board, &state, &to_fill);
     stages.next("reevaluate_flashing");
@@ -686,7 +695,7 @@ fn published_outlines(fill: &ShapePolySet) -> Vec<LineChain> {
     (0..fill.outline_count())
         .map(|i| {
             let points = fill.coutline(i).cpoints().to_vec();
-            LineChain { shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], points, arcs: Vec::new(), closed: true }
+            LineChain { shapes: crate::geom::point_shapes::PointShapes::plain(points.len()), points, arcs: Vec::new(), closed: true }
         })
         .collect()
 }

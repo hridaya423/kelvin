@@ -680,7 +680,7 @@ impl LegacyBoard {
                 break;
             }
         }
-        self.board.drawings.push(Drawing::Text(text));
+        self.board.drawings.push(Drawing::Text(Box::new(text)));
         result
     }
 

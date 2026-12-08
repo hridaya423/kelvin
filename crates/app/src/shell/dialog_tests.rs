@@ -139,7 +139,7 @@ fn outset_offers_the_board_layers_and_layer_default_sets_the_width_of_the_chosen
 fn select_first_pad(s: &mut State) {
     select_footprints(s, &["U1"]);
     let pad = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().find(|f| f.reference() == "U1")).and_then(|f| f.pads.first().map(|pad| pad.uuid));
-    s.selected = pad.into_iter().collect();
+    s.selected = std::sync::Arc::new(pad.into_iter().collect());
 }
 
 #[test]
@@ -567,7 +567,7 @@ fn push_pad_properties_gives_the_pads_of_the_footprint_the_settings_of_the_selec
     let pads = |s: &State| s.footprint_editor.board.as_ref().unwrap().footprints[0].pads.iter().map(|pad| (pad.uuid, pad.shape(kelvin_engine::pcb::layer::F_CU))).collect::<Vec<_>>();
     let before = pads(&s);
     let odd = before.iter().find(|(_, shape)| *shape != before[0].1).expect("TO-92 has pads of two shapes").0;
-    s.selected = std::iter::once(odd).collect();
+    s.selected = std::sync::Arc::new(std::iter::once(odd).collect());
     s.run(Action::PushPadSettings);
     let form = s.palette.form.as_ref().expect("a selected pad opens the dialog");
     assert_eq!(form.name, "footprint.push_pad_settings");
@@ -2996,7 +2996,7 @@ fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_
     let call = kelvin_engine::core::Call { command: "net_classes.set".into(), args: json!({ "classes": [{ "name": "Default" }, { "name": "Power" }], "patterns": [] }) };
     s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
     let label = crate::dialogs::sch::assign_netclass::first_label_on_sheet(&s).expect("the sheet has a label");
-    s.selected = std::iter::once(label).collect();
+    s.selected = std::sync::Arc::new(std::iter::once(label).collect());
     s.run(Action::AssignNetclass);
     let form = s.palette.form.as_ref().expect("the dialog opens for a labeled net");
     let text = |form: &form::Form, name: &str| match &form.fields.iter().find(|f| f.def.name == name).unwrap().input {
@@ -3055,7 +3055,7 @@ fn board_assign_netclass_selects_the_nets_of_the_selection_lists_the_matches_and
             })
             .expect("the board has a track on a named net")
     };
-    s.selected = std::iter::once(track).collect();
+    s.selected = std::sync::Arc::new(std::iter::once(track).collect());
     s.run(Action::BoardAssignNetclass);
     let form = s.palette.form.as_ref().expect("the dialog opens for a labeled net");
     assert_eq!(form.values().get("pattern"), Some(&json!(net)));
@@ -3549,7 +3549,7 @@ fn edit_page_number_opens_the_form_for_the_selected_sheet_and_sets_its_page_numb
             _ => None,
         })
         .expect("the schematic has a sheet");
-    s.selected = std::iter::once(sheet).collect();
+    s.selected = std::sync::Arc::new(std::iter::once(sheet).collect());
     super::palette::open_form(&mut s, "sheet.set_page_number");
     let form = s.palette.form.as_mut().expect("the command form opens");
     assert_eq!(form.values().get("id"), Some(&json!(sheet.to_string())), "the selected sheet fills the sheet field");

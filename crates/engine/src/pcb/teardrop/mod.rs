@@ -31,7 +31,7 @@ use super::expr::item::ItemId;
 use super::expr::{ExprBoard, ExprState};
 use super::layer::{Lset, PcbLayerId, B_MASK, F_CU, F_MASK};
 use super::padstack::Teardrop;
-use super::polyline::{LineChain, SHAPE_IS_PT};
+use super::polyline::LineChain;
 use super::track::{BoardTrack, Track};
 use super::units::mm_to_iu;
 use super::zone::{HatchStyle, IslandRemovalMode, TeardropType, Zone, ZoneConnection, ZoneFill};
@@ -162,7 +162,7 @@ fn build_crossing_stub(track: &Track, crossed_pos: V2) -> TdTrack {
 }
 
 fn line_chain(points: &[V2]) -> LineChain {
-    LineChain { shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], points: points.to_vec(), arcs: Vec::new(), closed: true }
+    LineChain { shapes: crate::geom::point_shapes::PointShapes::plain(points.len()), points: points.to_vec(), arcs: Vec::new(), closed: true }
 }
 
 fn outline_of(points: &[V2]) -> ShapePolySet {

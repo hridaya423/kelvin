@@ -271,7 +271,7 @@ impl Fabmaster {
                     text.base.visible = false;
                     fp.fields.push(Field { text, id: FieldId::User, ordinal: FieldId::User as i32, name: String::new() });
                 } else {
-                    fp.drawings.push(Drawing::Text(text));
+                    fp.drawings.push(Drawing::Text(Box::new(text)));
                 }
             }
             GraphicShape::Oblong { .. } | GraphicShape::Cross { .. } | GraphicShape::Polygon { .. } => {}
@@ -312,7 +312,7 @@ impl Fabmaster {
             } else {
                 let mut text = Text::new_in_footprint(fp.pos, fp.layer);
                 setup_text(first, gtext, layer, &mut text, &context.opposites, flip_point);
-                fp.drawings.push(Drawing::Text(text));
+                fp.drawings.push(Drawing::Text(Box::new(text)));
             }
         }
         fp.layer = F_CU;

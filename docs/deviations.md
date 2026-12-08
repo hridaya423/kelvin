@@ -583,7 +583,7 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Reason class: none of the three. Kelvin drives the `git` program where KiCad calls libgit2, the type decides which credentials are offered, and KiCad's own two tests disagree, which makes it ignore a chosen SSH key; the orchestrator ruled it a deviation.
 - KiCad source: `common/git/kicad_git_common.cpp` 800-821 (`KIGIT_COMMON::GetConnType`: prefix tests, and "ends with .git" means SSH), `common/dialogs/git/dialog_git_repository.cpp` 178-205 and 245-301 (`isValidHTTPS`, `isValidSSH`, `updateURLData`: "contains" tests, then a colon before the first slash means SSH; a failed match leaves the choice as it was, which starts at HTTPS).
 - KiCad does: the first test serves the stored remote and its credentials, the second the selection of the repository dialog.
-- Kelvin does: `address_conn_type` (`crates/engine/src/vcs/remote.rs`) serves both: the trimmed address, by its scheme (`https`, `http`: HTTPS; `ssh`, `git+ssh`: SSH; any other: Local); without a scheme Local for a drive path (one letter, `:`, then `/` or `\`, as git's `has_dos_drive_prefix` reads it on Windows), else SSH for `git@` or a colon before the first slash, else Local.
+- Kelvin does: `address_conn_type` (`crates/engine/src/vcs/remote.rs`) serves both: the trimmed address, by its scheme (`https`, `http`: HTTPS; `ssh`, `git+ssh`: SSH; any other: Local); without a scheme, on Windows only, Local for an address that git reads as a drive path there (any one character, then `:`, and every part between `/` and `\` a name Windows accepts: no `: < > " | ? *` or control character, no trailing space or `.` except `.` and `..`, no device name `AUX`, `CON`, `CONIN$`, `CONOUT$`, `NUL`, `PRN`, `COM1` to `COM9`, `LPT0` to `LPT9`, also with spaces, an extension or a stream after it), as git's `url_is_local_not_ssh` does with `core.protectNTFS` at its default; else SSH for `git@` or a colon before the first slash, else Local.
 - Why: with two tests a key chosen in the dialog is stored and then not used, and the one test that was ported alone sent a local folder `/home/ada/board.git` to `ssh://`.
 - Test: `vcs::tests_remote::connection_types_and_remote_addresses_follow_kicad` (every row of the table), `vcs::tests_remote::the_clone_command_returns_the_name_and_the_projects_of_the_repository`
 - Outputs: no file that Kelvin writes differs. A clone passes the typed address on as KiCad does, except where a user name is typed for SSH or HTTPS (as before this entry).
@@ -593,8 +593,10 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 | --- | --- | --- | --- | --- |
 | `/home/ada/board` | Local | unchanged (HTTPS at first) | Local | the dialog shows Local, with no user, password or key fields |
 | `/home/ada/board.git` | SSH | unchanged (HTTPS at first) | Local | the dialog and the panel show Local; no key is offered for a folder |
-| `D:/remotes/board` | Local | SSH | Local | the dialog shows Local; no key is offered for a folder (on macOS and Linux `git` itself reads `D:` as a host name) |
-| `D:\remotes\board` | Local | SSH | Local | as the row above |
+| `D:/remotes/board` | Local | SSH | Windows: Local. macOS, Linux: SSH | Windows: the dialog shows Local; no key is offered for a folder. Elsewhere `git` reads `D` as a host name |
+| `D:\remotes\board` | Local | SSH | Windows: Local. macOS, Linux: see the row above | as the row above |
+| `d:board` | Local | SSH | Windows: Local. macOS, Linux: SSH | Windows: a path on drive D, as `git` reads it |
+| `d:con`, `d:a:b`, `d:trailing.` | Local | SSH | SSH | on every platform host `d`, as `git` reads it |
 | `ada@host:repo` | Local | SSH | SSH | the chosen key is used (KiCad stores it and does not use it) |
 | `ada@host:repo.git` | SSH | SSH | SSH | none |
 | `git@host:repo` | SSH | unchanged (HTTPS at first) | SSH | the dialog shows SSH and the key fields |
@@ -604,3 +606,17 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 | `git+https://host/repo` | Local | HTTPS | Local | no password fields; the address reaches `git` unchanged, which has no such transport and says so |
 | `file:///home/ada/board` | Local | SSH | Local | the dialog shows Local |
 | ` https://host/repo` (leading space) | Local | HTTPS | HTTPS | the space is removed and the stored password is used |
+
+## Lane pf-ax
+
+### An agent's checked save does not overwrite a file that another program wrote
+
+- Lane: pf-ax
+- Reason class: loses or corrupts work
+- KiCad source: `pcbnew/files.cpp`, `PCB_EDIT_FRAME::SavePcbFile`; `eeschema/files-io.cpp`, `SCH_EDIT_FRAME::SaveProject`
+- KiCad does: it writes its own copy over the file, whatever the file on disk holds by then.
+- Kelvin does: `do` with `save: true` writes nothing when the size or write time of a file that the save would write differs from what Kelvin read at open or wrote at its last save, and names the file (`note_design_files`, `checked_save_holds` in `crates/engine/src/ax/saved.rs`). The save of the user, the `save` tool without `checked`, and `do` with `verify: "none"` write as KiCad does.
+- Why: an agent that saves over a change made outside Kelvin loses that work, and nobody is there to see it.
+- Test: `attack3_a_track_added_on_disk_by_another_program_is_not_overwritten` (`crates/cli/src/replay.rs`), `a_checked_save_holds_for_a_later_edit_and_for_a_file_another_program_wrote` (`crates/engine/src/ax/tests/saved.rs`).
+- Outputs: no file that Kelvin writes differs. The save either writes what the exact port writes or writes nothing.
+- Decided: 2026-12-08, the orchestrator (order after the third critic, c-ax3).

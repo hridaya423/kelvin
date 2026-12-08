@@ -220,7 +220,7 @@ impl Draw {
         item.base.pos = V2::new(0, 0);
         item.base.size = V2::new(size as i32, size as i32);
         item.base.text = text.to_string();
-        self.footprint.drawings.push(Drawing::Text(item));
+        self.footprint.drawings.push(Drawing::Text(Box::new(item)));
     }
 
     pub(super) fn box_(&mut self, x: f64, y: f64, w: f64, h: f64) {

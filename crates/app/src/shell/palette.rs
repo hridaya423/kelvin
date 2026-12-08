@@ -84,6 +84,8 @@ pub struct Session {
     Window pub alt_down: Option<i64>,
     Window pub dialogs: Option<std::collections::HashMap<String, crate::dialogs::Values>>,
     Tab pub import_layers: Option<ImportLayers>,
+    Window pub exports: Vec<form::Running>,
+    Window pub exports_started: u64,
 }
 }
 
@@ -1044,7 +1046,7 @@ pub mod scenes {
             })
         });
         if let Some(id) = id {
-            s.selected.insert(id);
+            std::sync::Arc::make_mut(&mut s.selected).insert(id);
             s.edit_schematic_symbol();
             s.symbol_call("lib_field.set", serde_json::json!({ "field": "Value", "text": "EDITED" }));
         }

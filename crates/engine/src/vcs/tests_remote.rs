@@ -2,6 +2,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::tests::{Temp, git_in, repository, tracked, write};
+use super::remote::conn_type_where;
 use super::*;
 
 const LIMIT: Duration = Duration::from_secs(300);
@@ -54,10 +55,6 @@ fn connection_types_and_remote_addresses_follow_kicad() {
         ("git@example.com:a/b", ConnType::Ssh),
         ("example.com:a/b.git", ConnType::Ssh),
         ("ada@example.com:a/b", ConnType::Ssh),
-        ("D:/remotes/board", ConnType::Local),
-        (r"D:\remotes\board", ConnType::Local),
-        (r"d:\board.git", ConnType::Local),
-        ("d:board", ConnType::Ssh),
         ("/home/ada/board", ConnType::Local),
         ("/home/ada/board.git", ConnType::Local),
         ("ada@host:repo", ConnType::Ssh),
@@ -76,6 +73,39 @@ fn connection_types_and_remote_addresses_follow_kicad() {
         ("example.com/a/b.git", ConnType::Local),
     ] {
         assert_eq!(address_conn_type(address), kind, "{address}");
+    }
+    use ConnType::{Local, Ssh};
+    for (address, on_windows, elsewhere) in [
+        ("D:/remotes/board", Local, Ssh),
+        (r"D:\remotes\board", Local, Ssh),
+        (r"d:\board.git", Local, Ssh),
+        ("d:board", Local, Ssh),
+        ("1:board", Local, Ssh),
+        ("\u{e4}:board", Local, Ssh),
+        ("d:", Local, Ssh),
+        ("d:./a/../b", Local, Ssh),
+        ("d:console/lpt/com0/aux_1", Local, Ssh),
+        ("d:con", Ssh, Ssh),
+        ("d:a/NUL.txt", Ssh, Ssh),
+        (r"d:a\prn  .x", Ssh, Ssh),
+        ("d:CONIN$", Ssh, Ssh),
+        ("d:conout$:x", Ssh, Ssh),
+        ("d:com1", Ssh, Ssh),
+        ("d:lpt0/x", Ssh, Ssh),
+        ("d:a:b", Ssh, Ssh),
+        ("d:a<b", Ssh, Ssh),
+        ("d:what?", Ssh, Ssh),
+        ("d:a\u{1}b", Ssh, Ssh),
+        ("d:trailing.", Ssh, Ssh),
+        ("d:trailing./x", Ssh, Ssh),
+        ("d:trailing /x", Ssh, Ssh),
+        ("d:.../x", Ssh, Ssh),
+        ("dd:board", Ssh, Ssh),
+        ("/home/a:b", Local, Local),
+    ] {
+        assert_eq!(conn_type_where(address, true), on_windows, "{address} on Windows");
+        assert_eq!(conn_type_where(address, false), elsewhere, "{address} elsewhere");
+        assert_eq!(address_conn_type(address), if cfg!(windows) { on_windows } else { elsewhere }, "{address}");
     }
     assert_eq!(remote_url("https://example.com/a/b", "ada", ConnType::Https), "https://ada@example.com/a/b");
     assert_eq!(remote_url("example.com/a/b", "", ConnType::Https), "http://example.com/a/b");
@@ -309,4 +339,56 @@ fn a_command_that_outlives_its_limit_is_killed() {
     let result = repo.git().run_with(&["-c", "alias.slow=!sleep 60", "slow"], &[], b"", Some(Duration::from_secs(2)));
     assert!(result.is_err());
     assert!(started.elapsed() < Duration::from_secs(30), "{:?}", started.elapsed());
+}
+
+#[test]
+#[ignore = "starts the git on PATH about a thousand times"]
+fn kux_git_itself_reads_each_address_as_the_connection_type_says() {
+    let temp = Temp::new();
+    let empty = temp.path().join("gitconfig");
+    std::fs::write(&empty, "").unwrap();
+    let prefixes = ["d:", "1:", "\u{e4}:", "::", "d", "dd:", "[d]:"];
+    let segments = [
+        "a", "con", "CON", "con.txt", "con ", "con  x", "con .x", "con.", "aux", "AUXx", "nul", "prn", "com0", "com1", "com9", "com10", "com\u{b9}", "lpt0", "lpt1", "lpt10", "conin$", "conin$x", "conin$.t", "conout$ ", "conin", "a.", "a ", ".", "..", "...", ". ", " .", ".x", "a:b", "a<", "a>", "a\"b", "a|", "a?", "a*", "a\tb", "a\u{7f}", "", "CLOCK$", "com", "trailing.",
+    ];
+    let mut addresses = Vec::new();
+    for prefix in prefixes {
+        for segment in segments {
+            addresses.push(format!("{prefix}{segment}"));
+            addresses.push(format!("{prefix}x/{segment}"));
+            addresses.push(format!("{prefix}{segment}/x"));
+            addresses.push(format!("{prefix}x\\{segment}"));
+            addresses.push(format!("{prefix}/{segment}"));
+        }
+    }
+    let mut wrong = Vec::new();
+    let mut ran = 0;
+    for address in &addresses {
+        let trimmed = address.trim();
+        if trimmed != address || address.contains("://") || address.starts_with("git@") || address.starts_with("::") {
+            continue;
+        }
+        let output = std::process::Command::new("git")
+            .args(["ls-remote", "--", address])
+            .current_dir(temp.path())
+            .env("GIT_SSH_COMMAND", "echo KUX-SSH >&2; false")
+            .env("GIT_SSH_VARIANT", "simple")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", &empty)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("LC_ALL", "C")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        let git_ssh = ["KUX-SSH", "strange hostname", "strange pathname", "No path specified"].iter().any(|mark| said.contains(mark));
+        let git_local = output.status.success() || said.contains("does not appear to be a git repository");
+        ran += 1;
+        let ours = address_conn_type(address) == ConnType::Ssh;
+        if !(git_ssh || git_local) || git_ssh != ours {
+            wrong.push(format!("{address:?}: ours ssh={ours}, git ssh={git_ssh} local={git_local}: {}", said.lines().next().unwrap_or_default()));
+        }
+    }
+    eprintln!("KUX git differential: {ran} addresses, {} differ", wrong.len());
+    wrong.iter().take(200).for_each(|line| eprintln!("KUX {line}"));
+    assert!(wrong.is_empty(), "{} of {ran} addresses differ from git", wrong.len());
 }

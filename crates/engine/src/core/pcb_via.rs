@@ -283,8 +283,8 @@ fn add_via(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             via.is_free = via.net > 0;
         }
     }
-    if !asked && args.opt_text("net").is_some() {
-        return Err(CommandError::argument("net", "only a point covered by filled zones of more than one net takes a net".to_string()));
+    if !asked && args.opt_text("net").is_some_and(|name| name != board.net_name(via.net)) {
+        return Err(CommandError::argument("net", format!("the via at this point takes the net {:?}; leave `net` out, or move the point", board.net_name(via.net))));
     }
     let rules_path = commit.design().file(DocId::Board).with_extension("kicad_dru");
     if !args.opt_bool("allow_drc_violations").unwrap_or(false) && violates_drc(board, commit.project(), rules_path.is_file().then_some(rules_path.as_path()), via.clone()) {

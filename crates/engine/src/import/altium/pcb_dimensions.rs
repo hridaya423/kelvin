@@ -185,7 +185,7 @@ impl AltiumPcb<'_> {
         text.base.stroke_width = elem.textlinewidth as i32;
         text.base.h_align = HAlign::Left;
         text.base.v_align = VAlign::Bottom;
-        self.board.drawings.push(Drawing::Text(text));
+        self.board.drawings.push(Drawing::Text(Box::new(text)));
     }
 
     fn helper_parse_dimensions6_center(&mut self, elem: &ADimension6) {

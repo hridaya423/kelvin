@@ -345,13 +345,13 @@ impl ExprBoard<'_> {
             }
             ItemRef::Barcode(barcode) => {
                 let footprint = item.parent_footprint().map(|index| &*board.footprints[index]);
-                Shape::PolySet(barcode.effective_shape(board, footprint, layer))
+                Shape::PolySet(Box::new(barcode.effective_shape(board, footprint, layer)))
             }
             ItemRef::Zone(zone) => {
                 if zone.is_rule_area {
-                    Shape::PolySet((*self.zone_outline(item)).clone())
+                    Shape::PolySet(Box::new((*self.zone_outline(item)).clone()))
                 } else if zone.fills.contains_key(&layer) {
-                    Shape::PolySet((*self.zone_fill(item, layer)).clone())
+                    Shape::PolySet(Box::new((*self.zone_fill(item, layer)).clone()))
                 } else {
                     Shape::Null
                 }
@@ -382,7 +382,7 @@ impl ExprBoard<'_> {
         if layer == F_CRTYD || layer == B_CRTYD {
             let courtyard = self.courtyard(index, layer);
             if courtyard.outline_count() > 0 {
-                compound.add_shape(Shape::Simple(ShapeSimple::from_line_chain(courtyard.coutline(0))));
+                compound.add_shape(Shape::Simple(Box::new(ShapeSimple::from_line_chain(courtyard.coutline(0)))));
             }
             return Shape::Compound(compound);
         }

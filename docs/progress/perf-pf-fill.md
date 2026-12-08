@@ -303,3 +303,84 @@ On the head with `v02` `12cf575c4` merged (`02f451e0f`), PC:
 - `zones-compare`: 159 boards, 6,769 zones equal, memo off and on.
 - No file under `D:/kelvin/ref/kicad` was written by these runs or since 2026-12-06 20:00.
 - Not repeated on the merged head: `kernel-diff`, `zones-attack`, `drc-compare`, the other digests and `roundtrip`. The merge brought no change under `geom/` or `pcb/zone_fill/`.
+
+## Kernel step C: kinetic active edge list (branch `t3/pf-fill-stepc2`)
+
+PC, drive D, builds of `930c3e0f5` on `v02`:
+
+- `kernel-diff` memo off: 159 boards, 353,211 boolean and 57,678 offset calls, 0 different, 0 guard hits. Memo on (min 1): 346,163 and 55,384 calls, 0 different, 0 guard hits.
+- `kernel-fuzz 10000 40`: lowered 4,132,000 cases, 0 different, 473 reference would overflow, 643,223 stripe builds, 50,101,898 block splits. Shipped: 4,132,000, 0 different, 473, 6,405 stripe builds, 133,381 block splits.
+- `zones-attack gate`: 349 steps, 54,111 hits, 0 mismatches, 0 undo without hit.
+- Zones, triangulation and connectivity digests equal to base with the memo off, on and warm. `zones-compare` 159 boards and 6,769 zones equal in all three. `drc-compare` 301 equal, 0 different, 6 without oracle, memo off and on.
+- `roundtrip`: the 3 failures of the base. `comments`: 0. `cargo check --workspace --all-targets`: exit 0.
+
+Cold fill, memo off, step C merged with `v02` `530b277b2` against that `v02`, both built the same day, PC, all runs under foreign load (indicative only). The ratio is the median of the per-pair ratios. An earlier table here gave 1.9, 1.5 and 1.3: its baseline had outliers and it is withdrawn.
+
+| board | pairs | v02 median | step C median | v02 / step C |
+| --- | --- | --- | --- | --- |
+| jetson | 28 | 5.18 s | 4.18 s | 1.22 |
+| vme-wren | 19 | 13.74 s | 10.33 s | 1.18 |
+| video | 33 | 0.81 s | 0.69 s | 1.19 |
+| CM5 | 40 | 0.55 s | 0.49 s | 1.11 |
+
+Peak working set is about flat (at most 10 MB more on the large boards). On the merged tree `f71665f71`: `kernel-diff` 159 boards, 0 different with the memo off and on; `zones-compare` 6,769 zones equal with the memo off and on.
+
+### Third critic (`~/kelvin-build/critic/pf-fill-stepc.md`)
+
+Verdict: merge after fixes, no blocker. Fixed in `9c827cb83`: above a coordinate magnitude of 2^31 the intersections are built from the whole list (they were missed from about 2^53 on, outside the product's `i32` range); a test for the per-phase ordering scan; the minor items. Slower crossing-heavy unions: measured on the corpus and put under "Later" (numbers in `docs/clipper-kernel.md`).
+
+## Refill after an edit
+
+- Connectivity triangulation from the fill memo (`4de9f8adb`). The connectivity build triangulated zone fills again on each refill because its cache is keyed by zone index and teardrop zones shift it. Mac, medians of 24 runs with and without, warm refill: jetson 0.84 to 0.67 s, video 0.81 to 0.67 s, CM5 0.59 to 0.49 s, vme-wren 1.96 to 2.05 s (no gain). The memo holds 8 to 10 MB more on the large boards.
+- `connect_nearby_polys` (`50b33b79d`): parallel candidate search with the same sequential replay, and one rebuild of each outline in place of one insert per point. Mac, 5 alternating runs, medians: vme-wren refill after a moved via 5.9 to 3.5 s, cold fill 9.3 to 5.7 s; jetson 2.7 to 2.2 s and 3.3 to 2.7 s.
+- A moved via changes the inputs of the largest zone, so its stages run again. A re-sweep of only the changed region is not the same output (scanbeams are set by vertices anywhere in the input), so there is no incremental prune.
+
+Gates on `50b33b79d` (third critic's fixes and both changes above), PC, 2026-12-08:
+
+- Clipper and kernel unit tests pass. With the per-phase ordering scan removed exactly its test fails; with the large-coordinate fallback off exactly its test fails (Mac).
+- `kernel-diff` memo off: 159 boards, 353,211 boolean and 57,678 offset calls, 0 different, 0 guard hits. Memo on (min 1): 346,196 and 55,430, 0 different.
+- `kernel-fuzz 10000 40`: lowered and shipped, 4,132,000 cases each, 0 different, 473 reference would overflow.
+- Zones, triangulation (both) and connectivity digests of 26 boards equal to `v02` `530b277b2` with the memo off, on and warm at min 1.
+- `zones-compare`: 159 boards, 6,769 zones equal in all three. `drc-compare`: 301 equal, 0 different, 6 without oracle, memo off and on.
+- `zones-attack gate`: 349 steps, 61,561 hits, 0 mismatches, 0 undo without hit.
+- `roundtrip`: the 3 failures of the base. `comments`: 0. `cargo check -p kelvin-engine -p xtask --all-targets`: exit 0. No file under the reference corpus was written.
+
+## After step C (branch `t3/pf-fill-wild2`, merged into `v02` as `ea3b72263`)
+
+- Wildcard match of rule conditions without allocation (`b69730534`): jetson warm refill about 7 % less (Mac, indicative).
+- Fourth critic's follow-ups (`3dd7e6aed`): parallel-search test, order assertion on `insert_after_vertices`, `geom/clipper/engine.rs` under 1,000 lines, "about 2^53" in `docs/clipper-kernel.md`.
+- Sample gate on `0c49b0299`: 103 focused tests; `zones-compare` jetson, video, issue5093, vme-wren equal with the memo off and on; `drc-compare` 8 boards with custom rules equal; `comments` 0.
+
+## "vertex is linked" panics (fourth critic)
+
+- Triangulation: a port fault, fixed. When `remove_null_triangles` empties a list, KiCad compares `p == p->next` (false on a removed vertex), leaves the loop and returns success with no triangles. Any ring that the 50 nm simplification makes collinear reaches it, for example a sliver a few nanometres wide.
+- Known KiCad crash path, ported as it is (no deviation entry, orchestrator's ruling of 2026-12-08): `connect_nearby_polys` in the post-knockout prune. `VERTEX_SET::createList` returns the vertex that it removed when the first outline keeps one vertex after the 50 nm filter, and the next `createList` or `updateList` dereferences null. The closing-duplicate test of `createList` can also remove the head vertex, which `FindResults` starts from. In the first fill pass the island extent filter deletes such outlines before the connector. The post-knockout prune has no filter: it takes a leftover about (min_thickness - 0.002 mm) square, within 50 nm, to reach it. No board was built that reaches it and no corpus board does. A user report of a fill panic with "vertex is linked" in `VertexConnector` points here.
+
+## Last candidate and close (the user's wind-down order of 2026-12-08)
+
+- `ebb65f3a9` sliver ring panic fixed; `0aecd659c` the outside-board island test comes from the fill memo (key: board outline points and island points; bounded by the memo's byte budget).
+- Sample gate on `0aecd659c`, PC drive D: 340 engine tests, 0 failed; `zones-compare` jetson, video, vme-wren, issue5093 equal with the memo off, on and warm at min 1; `drc-compare` jetson, vme-wren, issue6945 equal; both triangulation digests of 26 boards equal to base; `comments` 0.
+- No before/after number for the island memo: skipped on the orchestrator's order under the wind-down. The expected gain (about 0.13 s of a 0.93 s vme-wren refill) is the stage's measured time before the change, not a measurement of the change.
+- Merged into `v02` as `a465e1477`. Closed 2026-12-08. Open items are under "Later"; no correctness item is open in this lane.
+- Build folders removed: `D:/kelvin/build/target-v02-pf-fill`, the lane's gate folders and binaries on the PC, and the test binaries on the Mac. `D:/kelvin/build/v02-pf-fill` (source checkout) and `tmp-v02-pf-fill` (scratch) remain.
+
+## Later
+
+| item | measured gain | size of change |
+| --- | --- | --- |
+| the union inside the inflate | it is 0.35 to 0.86 s of the 3.5 s vme-wren via move (offset generation 0.015 s at most) | a faster sweep; one sweep cannot be split exactly |
+| incremental prune | up to the prune time of a via move | checkpoints of the Clipper sweep |
+| crossing-heavy unions slower than before step C | none on the corpus beyond tens of milliseconds | a cheaper path for equal intersection points |
+| release the memo when the app goes to the background | memory only; the idle release covers it after 60 s | a focus callback in Rune |
+| stalls seen by the first critic with the trace off | not reproduced | unknown |
+| containment indexes of large planes are rebuilt on every warm refill (vme-wren) | six or seven indexes of 22 to 45 MB are built again each time, longest 0.12 to 0.14 s, in parallel; the memo (192 MB budget, about 190 MB full) evicts them | a smaller index than an R-tree entry per edge, or a budget decision |
+| rule conditions in item clearances | about 19 % of warm refill CPU on vme-wren; passed to pf-drc | in the rule engine |
+
+## Stalls outside the traced fill (first critic, item 7)
+
+`zones-attack repeat 40` on CM5. Two trace lines now time the project file read before the traced fill and the memo pass after it.
+
+- Not the project file read (0.098 s at most), not the memo pass (0.001 s at most), not the harness rewriting the project files: with the rewrite off, one plain fill took 13.9 s, of which 0.57 s were traced.
+- With the trace off: 240 fills, none over 0.81 s. Trace discarded: 240 fills, longest 1.19 s. Trace written to drive D (hard disk, about 150 KB per fill): longest 3.1 s in that series, 13.9 s in the series before it. In traced runs the lost time is the trace writing its own report.
+- Open: the critic also saw stalls with the trace off (up to 5.6 s). They did not reproduce here at 4 to 5 foreign rustc, so their cause is not known.
+

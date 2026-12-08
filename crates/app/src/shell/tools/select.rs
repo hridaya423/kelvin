@@ -224,7 +224,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
 fn selected_cells(s: &State) -> Option<usize> {
     let host = board::host(s).filter(|host| !host.footprint_editor)?;
     let mut table = None;
-    for id in &s.selected {
+    for id in s.selected.iter() {
         let (t, _) = board::cell_of(host.board, *id)?;
         if table.is_some_and(|known| known != t) {
             return None;
@@ -244,7 +244,7 @@ fn begin_cells(s: &mut State, start: [f32; 2], mods: Modifiers) -> bool {
     }
     let anchor = world(s, start);
     let Some((table, _)) = board::cell_at(s, anchor, 0) else { return false };
-    s.tools.select.cells = Some(CellDrag { table, anchor, base: s.selected.clone(), mods });
+    s.tools.select.cells = Some(CellDrag { table, anchor, base: HashSet::clone(&s.selected), mods });
     true
 }
 
@@ -261,7 +261,7 @@ fn update_cells(s: &mut State, at: V2) {
             selection.insert(id);
         }
     }
-    if selection != s.selected {
+    if selection != *s.selected {
         s.set_selection(selection);
     }
 }
@@ -294,7 +294,7 @@ fn toggle_cell(s: &mut State, point: [f32; 2]) -> bool {
     if selected_cells(s) != Some(table) {
         return false;
     }
-    let mut selection = s.selected.clone();
+    let mut selection = HashSet::clone(&s.selected);
     if !selection.remove(&id) {
         selection.insert(id);
     }
@@ -580,7 +580,7 @@ fn leave_group_for(s: &mut State, at: V2, kept: &[Candidate]) {
 }
 
 pub fn apply(s: &mut State, ids: &[Kiid], mods: Modifiers) {
-    let mut selection = if mods.any() { s.selected.clone() } else { HashSet::new() };
+    let mut selection = if mods.any() { HashSet::clone(&s.selected) } else { HashSet::new() };
     for &id in ids {
         if mods.subtractive || (mods.exclusive_or && selection.contains(&id)) {
             selection.remove(&id);
@@ -596,7 +596,7 @@ pub fn apply(s: &mut State, ids: &[Kiid], mods: Modifiers) {
             selection.insert(id);
         }
     }
-    let changed = s.selected != selection;
+    let changed = *s.selected != selection;
     s.set_selection(selection);
     if changed {
         s.stage_inspector();
@@ -619,7 +619,7 @@ pub fn select_poly(s: &mut State, points: &[V2], mods: Modifiers) {
 
 fn select_multiple(s: &mut State, area: &Area, mods: Modifiers) {
     let ids = editor(s).area(s, area);
-    let mut selection = s.selected.clone();
+    let mut selection = HashSet::clone(&s.selected);
     for id in ids {
         if mods.subtractive || (mods.exclusive_or && selection.contains(&id)) {
             selection.remove(&id);
@@ -627,7 +627,7 @@ fn select_multiple(s: &mut State, area: &Area, mods: Modifiers) {
             selection.insert(id);
         }
     }
-    let changed = s.selected != selection;
+    let changed = *s.selected != selection;
     s.set_selection(selection);
     if changed {
         s.stage_inspector();
@@ -687,7 +687,7 @@ pub fn select_net(s: &mut State) {
         select_point(s, point, Modifiers::default());
     }
     let ids = board::net_items(s);
-    let mut selection = s.selected.clone();
+    let mut selection = HashSet::clone(&s.selected);
     selection.extend(ids);
     s.set_selection(selection);
 }
@@ -699,7 +699,7 @@ fn symbol_part_is(s: &State, id: Kiid, kinds: &[&str]) -> bool {
 pub fn select_node(s: &mut State) {
     if s.ui.view == View::Symbol {
         if let Some(point) = s.ui.pointer {
-            let before = s.selected.clone();
+            let before = HashSet::clone(&s.selected);
             select_point_where(s, point, Modifiers::default(), |s, c| symbol_part_is(s, c.id, &["pin"]));
             if s.shown_selection().is_empty() {
                 s.set_selection(before);
@@ -749,7 +749,7 @@ pub fn select_connection(s: &mut State) {
     }
     let (query, key) = if board { ("board.expand_connection", "ids") } else { ("schematic.expand_connection", "items") };
     let Some(Ok(answer)) = s.engine.as_ref().map(|engine| engine.query(query, &args)) else { return };
-    let mut selection = s.selected.clone();
+    let mut selection = HashSet::clone(&s.selected);
     selection.extend(answer[key].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)));
     selection.extend(answer["pins"].as_array().into_iter().flatten().filter_map(|pin| Kiid::parse(pin["uuid"].as_str()?)));
     s.set_selection(selection);
@@ -809,7 +809,7 @@ fn cells_overlay(s: &State) -> Vec<El> {
     let c = &s.theme.c;
     let mut shape = Shape::new();
     let mut any = false;
-    for id in &s.selected {
+    for id in s.selected.iter() {
         let Some((table, cell)) = board::cell_of(host.board, *id) else { continue };
         let Some(b) = board::cell_box(host.board, table, cell) else { continue };
         let (lo, hi) = (b.origin(), b.end());
@@ -1103,12 +1103,12 @@ mod tests {
         let end = centre(&s, 1);
         update_cells(&mut s, end);
         s.tools.select.cells = None;
-        assert_eq!(s.selected, [cells[0], cells[1]].into_iter().collect::<HashSet<_>>(), "the drag takes the cells between its ends");
+        assert_eq!(*s.selected, [cells[0], cells[1]].into_iter().collect::<HashSet<_>>(), "the drag takes the cells between its ends");
         assert_eq!(s.shown_selection().len(), 2);
 
         let point = screen(&s, centre(&s, columns + 1));
         assert!(extend_cells(&mut s, point), "shift+click extends from the first cell to the clicked one");
-        assert_eq!(s.selected, [cells[0], cells[1], cells[columns], cells[columns + 1]].into_iter().collect::<HashSet<_>>());
+        assert_eq!(*s.selected, [cells[0], cells[1], cells[columns], cells[columns + 1]].into_iter().collect::<HashSet<_>>());
 
         s.set_selection(HashSet::new());
         let away = screen(&s, V2::new(-50_000_000, -50_000_000));

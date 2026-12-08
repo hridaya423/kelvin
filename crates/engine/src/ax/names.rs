@@ -43,6 +43,67 @@ pub struct Names {
     track_boxes: OnceLock<Vec<Box2I>>,
 }
 
+#[derive(Debug, Clone)]
+pub(super) struct Boxes {
+    pub(super) parts: Vec<Box2I>,
+    pub(super) wholes: Vec<Box2I>,
+    pub(super) tracks: Vec<Box2I>,
+}
+
+pub(super) fn lone_box(board: &Board, item: ItemId) -> Option<Box2I> {
+    let max_error = board.design.max_error;
+    let outline = |drawing: &Drawing| drawing.layer() == EDGE_CUTS || drawing.layer() == MARGIN;
+    match item {
+        ItemId::Footprint(index) => Some(part_box(board, &board.footprints[index as usize])),
+        ItemId::Pad { footprint, pad } => Some(pad_bbox(&board.footprints[footprint as usize].pads[pad as usize], max_error)),
+        ItemId::Field { footprint, field } => {
+            let footprint = &board.footprints[footprint as usize];
+            Some(text_bbox(board, Some(footprint), &footprint.fields[field as usize].text))
+        }
+        ItemId::FpDrawing { footprint, drawing } => {
+            let footprint = &board.footprints[footprint as usize];
+            let drawing = &footprint.drawings[drawing as usize];
+            if outline(drawing) { None } else { drawing_bbox(board, Some(footprint), drawing) }
+        }
+        ItemId::Track(index) => Some(track_bbox(board, &board.tracks[index as usize])),
+        ItemId::Drawing(index) => {
+            let drawing = &board.drawings[index as usize];
+            if outline(drawing) { None } else { drawing_bbox(board, None, drawing) }
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn part_box(board: &Board, footprint: &Footprint) -> Box2I {
+    footprint_bbox(board, footprint, false).unwrap_or_else(|| Box2I::by_corners(footprint.pos, footprint.pos))
+}
+
+pub(super) fn whole_box(board: &Board, footprint: &Footprint) -> Box2I {
+    shown_footprint_bbox(board, &BoardVisibility::default(), footprint, true)
+}
+
+impl Boxes {
+    pub(super) fn of(board: &Board) -> Boxes {
+        Boxes {
+            parts: board.footprints.iter().map(|footprint| part_box(board, footprint)).collect(),
+            wholes: board.footprints.iter().map(|footprint| whole_box(board, footprint)).collect(),
+            tracks: board.tracks.iter().map(|track| track_bbox(board, track)).collect(),
+        }
+    }
+
+    pub(super) fn patched(&self, board: &Board, footprints: &[usize], tracks: &[usize]) -> Boxes {
+        let mut boxes = self.clone();
+        for &index in footprints {
+            boxes.parts[index] = part_box(board, &board.footprints[index]);
+            boxes.wholes[index] = whole_box(board, &board.footprints[index]);
+        }
+        for &index in tracks {
+            boxes.tracks[index] = track_bbox(board, &board.tracks[index]);
+        }
+        boxes
+    }
+}
+
 pub fn id_of(text: &str) -> Option<Kiid> {
     match text.strip_prefix("id:") {
         Some(id) => Kiid::parse(id.trim()),
@@ -84,6 +145,16 @@ impl Names {
             }
         }
         names
+    }
+
+    pub fn dotted<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
+        if ["id:", "pcb:", "sch:", "#"].iter().any(|prefix| text.starts_with(prefix)) || self.is_part(text) || self.is_symbol(text) {
+            return std::borrow::Cow::Borrowed(text);
+        }
+        match text.rsplit_once(':') {
+            Some((reference, pin)) if !pin.is_empty() && (self.is_part(reference) || self.is_symbol(reference)) => std::borrow::Cow::Owned(format!("{reference}.{pin}")),
+            _ => std::borrow::Cow::Borrowed(text),
+        }
     }
 
     pub fn part_count(&self) -> usize {
@@ -155,7 +226,7 @@ impl Names {
     }
 
     pub fn part_boxes(&self, board: &Board) -> &[Box2I] {
-        self.part_boxes.get_or_init(|| board.footprints.iter().map(|footprint| footprint_bbox(board, footprint, false).unwrap_or_else(|| Box2I::by_corners(footprint.pos, footprint.pos))).collect())
+        self.part_boxes.get_or_init(|| board.footprints.iter().map(|footprint| part_box(board, footprint)).collect())
     }
 
     pub fn track_boxes(&self, board: &Board) -> &[Box2I] {
@@ -163,33 +234,19 @@ impl Names {
     }
 
     pub fn whole_boxes(&self, board: &Board) -> &[Box2I] {
-        self.whole_boxes.get_or_init(|| {
-            let visibility = BoardVisibility::default();
-            board.footprints.iter().map(|footprint| shown_footprint_bbox(board, &visibility, footprint, true)).collect()
-        })
+        self.whole_boxes.get_or_init(|| board.footprints.iter().map(|footprint| whole_box(board, footprint)).collect())
+    }
+
+    pub(super) fn seed_boxes(&self, boxes: &Boxes) {
+        let _ = self.part_boxes.set(boxes.parts.clone());
+        let _ = self.whole_boxes.set(boxes.wholes.clone());
+        let _ = self.track_boxes.set(boxes.tracks.clone());
     }
 
     pub fn item_box(&self, board: &Board, item: ItemId) -> Option<Box2I> {
-        let max_error = board.design.max_error;
-        let outline = |drawing: &Drawing| drawing.layer() == EDGE_CUTS || drawing.layer() == MARGIN;
         match item {
             ItemId::Footprint(index) => Some(self.part_boxes(board)[index as usize]),
-            ItemId::Pad { footprint, pad } => Some(pad_bbox(&board.footprints[footprint as usize].pads[pad as usize], max_error)),
-            ItemId::Field { footprint, field } => {
-                let footprint = &board.footprints[footprint as usize];
-                Some(text_bbox(board, Some(footprint), &footprint.fields[field as usize].text))
-            }
-            ItemId::FpDrawing { footprint, drawing } => {
-                let footprint = &board.footprints[footprint as usize];
-                let drawing = &footprint.drawings[drawing as usize];
-                if outline(drawing) { None } else { drawing_bbox(board, Some(footprint), drawing) }
-            }
-            ItemId::Track(index) => Some(track_bbox(board, &board.tracks[index as usize])),
-            ItemId::Drawing(index) => {
-                let drawing = &board.drawings[index as usize];
-                if outline(drawing) { None } else { drawing_bbox(board, None, drawing) }
-            }
-            _ => None,
+            _ => lone_box(board, item),
         }
     }
 
@@ -395,6 +452,15 @@ pub fn sch_name(schematic: &Schematic, uuid: Kiid) -> String {
         }
     }
     uuid.to_string()
+}
+
+pub fn sch_is_part_or_pin(schematic: &Schematic, uuid: Kiid) -> bool {
+    schematic.hierarchy.iter().any(|path| {
+        schematic.screens[path.screen].screen.items.iter().any(|item| match item {
+            SchItem::Symbol(symbol) => symbol.uuid == uuid || symbol.pins.iter().any(|pin| pin.uuid == uuid),
+            _ => false,
+        })
+    })
 }
 
 fn sch_item_name(item: &SchItem, uuid: Kiid, path: &crate::sch::hierarchy::SheetPath) -> Option<String> {

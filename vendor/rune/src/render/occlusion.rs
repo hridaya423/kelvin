@@ -324,6 +324,16 @@ fn in_scope(scopes: &[(u32, u32)], at: u32) -> bool {
 }
 
 impl Occlusion {
+    /// Drops the kept texture and returns its bytes; the next frame makes it and draws every region.
+    pub(super) fn release(&mut self) -> u64 {
+        let kept = self.kept.get_mut().unwrap();
+        let bytes = kept.texture.take().map_or(0, |(t, _)| u64::from(t.width()) * u64::from(t.height()) * 4);
+        kept.held.clear();
+        kept.pending = false;
+        self.last_key = None;
+        bytes
+    }
+
     fn make_texture(&mut self, device: &wgpu::Device, viewport: (u32, u32), format: wgpu::TextureFormat) {
         let kept = self.kept.get_mut().unwrap();
         let size = wgpu::Extent3d { width: viewport.0.max(1), height: viewport.1.max(1), depth_or_array_layers: 1 };

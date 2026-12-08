@@ -52,7 +52,7 @@ fn footprint_effective_shape(board: &Board, footprint: &Footprint) -> ShapeCompo
     for item in &footprint.drawings {
         match item {
             Drawing::Shape(shape) => compound.add_shape(GeomShape::Compound(shape.effective_shape(max_error))),
-            Drawing::Barcode(barcode) => compound.add_shape(GeomShape::PolySet(barcode.effective_shape(board, Some(footprint), UNDEFINED_LAYER))),
+            Drawing::Barcode(barcode) => compound.add_shape(GeomShape::PolySet(Box::new(barcode.effective_shape(board, Some(footprint), UNDEFINED_LAYER)))),
             _ => {}
         }
     }

@@ -377,7 +377,7 @@ fn the_zoom_submenu_of_the_board_and_schematic_menus_lists_the_zoom_factors_of_k
     let mut s = board();
     for (view, canvas, iu_per_mm, app, current) in [(View::Board, BOARD, 1e6, "pcbnew", 8), (View::Schematic, super::SHEET, 1e4, "eeschema", 9)] {
         s.set_view(view);
-        s.selected.clear();
+        std::sync::Arc::make_mut(&mut s.selected).clear();
         s.doc.selection = None;
         let list = default_zoom_list(app);
         assert_eq!(s.zoom_factors(), list, "{app}");

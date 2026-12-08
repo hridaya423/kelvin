@@ -158,20 +158,19 @@ fn make_work(shown: &str, tag: &str) -> Option<(Work, State)> {
 }
 
 fn write_files(work: &Work, state: &State) {
-    match &state.pro {
-        Some(text) => {
-            let _ = fs::write(work.pcb.with_extension("kicad_pro"), text);
-        }
-        None => {
-            let _ = fs::remove_file(work.pcb.with_extension("kicad_pro"));
-        }
-    }
-    match &state.dru {
-        Some(text) => {
-            let _ = fs::write(work.pcb.with_extension("kicad_dru"), text);
-        }
-        None => {
-            let _ = fs::remove_file(work.pcb.with_extension("kicad_dru"));
+    for (extension, content) in [("kicad_pro", &state.pro), ("kicad_dru", &state.dru)] {
+        let path = work.pcb.with_extension(extension);
+        match content {
+            Some(text) => {
+                if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+                    let _ = fs::write(&path, text);
+                }
+            }
+            None => {
+                if path.exists() {
+                    let _ = fs::remove_file(&path);
+                }
+            }
         }
     }
 }
@@ -447,7 +446,7 @@ fn apply_edit(kind: usize, state: &mut State, random: &mut Random) -> bool {
             zone.do_not_allow_zone_fills = true;
             zone.net = 0;
             zone.layers = Lset::of(&[layers[random.below(layers.len())]]);
-            zone.outline = vec![LineChain { shapes: vec![(-1, -1); points.len()], points, arcs: Vec::new(), closed: true }];
+            zone.outline = vec![LineChain { shapes: kelvin_engine::geom::point_shapes::PointShapes::plain(points.len()), points, arcs: Vec::new(), closed: true }];
             board.zones.push(zone);
             true
         }

@@ -225,6 +225,7 @@ impl ShapePolySet {
                 }
             }
         }
+        super::triangulated::shrink_triangulation(&mut triangulated_polys);
         self.triangulated_polys = triangulated_polys;
         if let Some(probe) = probe {
             probe.finish(self.total_vertices() as u64);

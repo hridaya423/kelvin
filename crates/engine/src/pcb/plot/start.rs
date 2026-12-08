@@ -21,7 +21,7 @@ use crate::plot::render_settings::RenderSettings;
 use crate::plot::svg::SvgPlotter;
 use crate::plot::PlotFormat;
 use crate::settings::color4d::Color4d;
-use crate::settings::layer_ids::LAYER_DRAWINGSHEET;
+use crate::settings::layer_ids::{LAYER_DRAWINGSHEET, LAYER_PCB_BACKGROUND};
 
 use super::brditems::{AnyPlotter, BoardPlotter};
 use super::layers::PlotBoard;
@@ -225,6 +225,7 @@ pub fn start_plot_board(
     let mut render_settings = RenderSettings::default();
     render_settings.layer_colors = opts.colors.colors.iter().map(|(&layer, color)| (layer, color.clone())).collect();
     render_settings.default_pen_width = mm_to_iu(0.0212);
+    render_settings.background_color = render_settings.layer_color(LAYER_PCB_BACKGROUND);
     render_settings.layer_name = layer_name.to_string();
     render_settings.dash_length_ratio = opts.dashed_line_dash_ratio;
     render_settings.gap_length_ratio = opts.dashed_line_gap_ratio;

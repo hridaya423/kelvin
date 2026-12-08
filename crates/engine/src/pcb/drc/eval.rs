@@ -186,6 +186,20 @@ impl<'e> Eval<'e, '_, '_> {
         true
     }
 
+    fn keepout_reaches(&self, c: &EngineConstraint) -> bool {
+        let (Some(zone), Some(item)) = (c.implicit_keepout_zone, self.a) else { return true };
+        let board = self.board;
+        let Some(ItemRef::Zone(data)) = Some(zone.view(board.board)) else { return true };
+        if board.item_by_uuid(&data.uuid) != Some(zone) {
+            return true;
+        }
+        let is_area_of_item = zone == item || matches!((zone, item), (ItemId::FpZone { footprint, .. }, ItemId::Footprint(index)) if footprint == index);
+        if is_area_of_item {
+            return false;
+        }
+        zone.layer_set(board.board).and(item.layer_set(board.board)).any() && board.bounding_box(zone).intersects(&board.bounding_box(item))
+    }
+
     fn process_constraint(&mut self, c: &'e EngineConstraint) {
         let rule = &self.engine.rules[c.rule];
         let source_ty = self.engine.source_constraint(c).ty;
@@ -232,6 +246,9 @@ impl<'e> Eval<'e, '_, '_> {
                 report!(self.report, "{text} is not a drilled hole; rule ignored.");
                 return;
             }
+        }
+        if source_ty == DrcConstraintType::Disallow && self.report.is_none() && !self.keepout_reaches(c) {
+            return;
         }
         if self.engine.condition(c).is_none() {
             if self.report.is_some() {
@@ -290,6 +307,41 @@ impl<'e> Eval<'e, '_, '_> {
         self.constraint.parent_rule = None;
         self.constraint.name = name.to_string();
         self.constraint.value.set_min(min);
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct RuleSide {
+    ty: i32,
+    net: Option<i32>,
+    layer: PcbLayerId,
+    footprint_layer: Option<PcbLayerId>,
+    connected: bool,
+    non_copper: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct RuleMemoKey {
+    ty: i32,
+    layer: PcbLayerId,
+    a: Option<RuleSide>,
+    b: Option<RuleSide>,
+}
+
+impl RuleMemoKey {
+    fn of(board: &ExprBoard, ty: DrcConstraintType, a: Option<ItemId>, b: Option<ItemId>, layer: PcbLayerId, a_non_copper: bool, b_non_copper: bool) -> RuleMemoKey {
+        let pcb = board.board;
+        let side = |item: Option<ItemId>, non_copper: bool| {
+            item.map(|item| RuleSide {
+                ty: if item.kicad_type(pcb) == PCB_ZONE_T && is_teardrop_area(pcb, item) { PCB_TRACE_T } else { item.kicad_type(pcb) },
+                net: item.net(pcb),
+                layer: item.layer(pcb),
+                footprint_layer: item.parent_footprint().map(|footprint| pcb.footprints[footprint].layer),
+                connected: is_connected(pcb, item),
+                non_copper,
+            })
+        };
+        RuleMemoKey { ty: ty as i32, layer, a: side(a, a_non_copper), b: side(b, b_non_copper) }
     }
 }
 
@@ -528,7 +580,17 @@ impl DrcEngine {
                 eval.constraint.implicit_min = true;
             }
         } else {
-            eval.process_all();
+            let key = (eval.report.is_none() && hole_proxy.is_none() && self.memoises(ty) && eval.constraint == Constraint::new(ty))
+                .then(|| RuleMemoKey::of(board, ty, a, b, layer, a_is_non_copper, b_is_non_copper));
+            match key.as_ref().and_then(|key| self.rule_memo.get(key)) {
+                Some(constraint) => eval.constraint = constraint,
+                None => {
+                    eval.process_all();
+                    if let Some(key) = key {
+                        self.remember(key, &eval.constraint);
+                    }
+                }
+            }
         }
 
         if eval.has_explicit_parent_rule() {

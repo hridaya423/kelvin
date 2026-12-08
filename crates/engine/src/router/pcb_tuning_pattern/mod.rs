@@ -86,7 +86,7 @@ fn file_range<T: MinOptMaxValue>(range: &MinOptMax<T>) -> generator::MinOptMax<T
 fn file_chain(chain: &ShapeLineChain) -> LineChain {
     LineChain {
         points: chain.cpoints().to_vec(),
-        shapes: chain.cshapes().to_vec(),
+        shapes: chain.cshapes().clone(),
         arcs: chain.carcs().iter().map(|arc| FileArc::new(arc.p0(), arc.arc_mid(), arc.p1())).collect(),
         closed: chain.is_closed(),
     }
@@ -487,7 +487,7 @@ impl PcbTuningPattern {
     fn recover_baseline(&self, board: &Board, router: &mut Router<'_>, pns_layer: i32) -> bool {
         let chain = self.get_outline();
         let mut query_item = Solid::default();
-        query_item.set_shape(Shape::LineChain(chain.clone()));
+        query_item.set_shape(Shape::LineChain(Box::new(chain.clone())));
         query_item.base.set_layer(pns_layer);
 
         let recover_net = board.nets.iter().position(|name| *name == self.last_net_name).map_or(NetHandle::NULL, |code| net_handle(code as i32));

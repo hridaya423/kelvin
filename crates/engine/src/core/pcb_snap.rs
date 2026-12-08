@@ -49,6 +49,10 @@ use super::pcb_transform::corners_in_sequence;
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
+mod index;
+pub(super) use index::SnapIndex;
+use index::Key;
+
 pub(super) const SNAP: QueryDef = QueryDef {
     name: "board.snap",
     effects: &[],
@@ -123,61 +127,6 @@ impl<'a> View<'a> {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Key {
-    Footprint(u32),
-    Pad(u32, u32),
-    FpDrawing(u32, u32),
-    FpZone(u32, u32),
-    FpPoint(u32, u32),
-    FpGroup(u32, u32),
-    Drawing(u32),
-    Track(u32),
-    Zone(u32),
-    Point(u32),
-    Group(u32),
-}
-
-impl Key {
-    fn view(self, board: &Board) -> View<'_> {
-        let footprint = |index: u32| &board.footprints[index as usize];
-        match self {
-            Key::Footprint(f) => View::Footprint(footprint(f)),
-            Key::Pad(f, k) => View::Pad(&footprint(f).pads[k as usize]),
-            Key::FpDrawing(f, k) => View::Drawing(Some(footprint(f)), &footprint(f).drawings[k as usize]),
-            Key::FpZone(f, k) => View::Zone(Some(footprint(f)), &footprint(f).zones[k as usize]),
-            Key::FpPoint(f, k) => View::Point(Some(footprint(f)), &footprint(f).points[k as usize]),
-            Key::FpGroup(f, k) => View::Group(&footprint(f).groups[k as usize]),
-            Key::Drawing(k) => View::Drawing(None, &board.drawings[k as usize]),
-            Key::Track(k) => View::Track(&board.tracks[k as usize]),
-            Key::Zone(k) => View::Zone(None, &board.zones[k as usize]),
-            Key::Point(k) => View::Point(None, &board.points[k as usize]),
-            Key::Group(k) => View::Group(&board.groups[k as usize]),
-        }
-    }
-}
-
-fn view_keys(board: &Board) -> Vec<Key> {
-    let n = |index: usize| index as u32;
-    let shown = |drawings: &[Drawing]| -> Vec<u32> { drawings.iter().enumerate().filter(|(_, drawing)| !matches!(drawing, Drawing::Text(_))).map(|(k, _)| n(k)).collect() };
-    let mut list = Vec::new();
-    for (f, footprint) in board.footprints.iter().enumerate() {
-        let f = n(f);
-        list.push(Key::Footprint(f));
-        list.extend((0..footprint.pads.len()).map(|k| Key::Pad(f, n(k))));
-        list.extend(shown(&footprint.drawings).into_iter().map(|k| Key::FpDrawing(f, k)));
-        list.extend((0..footprint.zones.len()).map(|k| Key::FpZone(f, n(k))));
-        list.extend((0..footprint.points.len()).map(|k| Key::FpPoint(f, n(k))));
-        list.extend((0..footprint.groups.len()).map(|k| Key::FpGroup(f, n(k))));
-    }
-    list.extend(shown(&board.drawings).into_iter().map(Key::Drawing));
-    list.extend((0..board.tracks.len()).map(|k| Key::Track(n(k))));
-    list.extend((0..board.zones.len()).map(|k| Key::Zone(n(k))));
-    list.extend((0..board.points.len()).map(|k| Key::Point(n(k))));
-    list.extend((0..board.groups.len()).map(|k| Key::Group(n(k))));
-    list
-}
-
 struct Anchor {
     pos: V2,
     constructed: bool,
@@ -201,16 +150,19 @@ struct Magnetic {
 struct Lookup<'a, 'i> {
     board: &'a Board,
     keys: &'i [Key],
-    ids: &'i HashMap<Kiid, u32>,
+    by_id: &'i [u32],
 }
 
 impl<'a, 'i> Lookup<'a, 'i> {
     fn get(&self, id: &Kiid) -> Option<View<'a>> {
-        self.ids.get(id).map(|&index| self.keys[index as usize].view(self.board))
+        let board = self.board;
+        let view = |index: u32| self.keys[index as usize].view(board);
+        let past = self.by_id.partition_point(|&index| view(index).uuid() <= *id);
+        self.by_id[..past].last().map(|&index| view(index)).filter(|found| found.uuid() == *id)
     }
 
     fn len(&self) -> usize {
-        self.ids.len()
+        self.keys.len()
     }
 
     fn layer_set(&self, view: View<'a>, depth: usize) -> Lset {
@@ -624,145 +576,10 @@ fn type_names(types: i32) -> Vec<&'static str> {
     .collect()
 }
 
-pub(super) struct SnapIndex {
-    keys: Vec<Key>,
-    ids: HashMap<Kiid, u32>,
-    boxed: BoxIndex,
-    unboxed: Vec<usize>,
-    skips: Mutex<Option<(Vec<Kiid>, Arc<HashSet<Kiid>>)>>,
-}
-
-const BOX_FANOUT: usize = 16;
-
-struct BoxIndex {
-    levels: Vec<Vec<[i64; 4]>>,
-    ids: Vec<u32>,
-}
-
-fn boxes_overlap(a: &[i64; 4], b: &[i64; 4]) -> bool {
-    !(a[0] > b[2] || b[0] > a[2] || a[1] > b[3] || b[1] > a[3])
-}
-
-impl BoxIndex {
-    fn new(mut entries: Vec<([i64; 4], u32)>) -> BoxIndex {
-        let leaves = entries.len().div_ceil(BOX_FANOUT);
-        let slice = (leaves as f64).sqrt().ceil().max(1.0) as usize * BOX_FANOUT;
-        entries.sort_unstable_by_key(|(b, id)| (b[0] as i128 + b[2] as i128, *id));
-        for part in entries.chunks_mut(slice) {
-            part.sort_unstable_by_key(|(b, id)| (b[1] as i128 + b[3] as i128, *id));
-        }
-        let ids = entries.iter().map(|(_, id)| *id).collect();
-        let mut ground: Vec<[i64; 4]> = entries.into_iter().map(|(b, _)| b).collect();
-        ground.shrink_to_fit();
-        let mut levels = vec![ground];
-        while levels.last().is_some_and(|level| level.len() > BOX_FANOUT) {
-            let next = levels[levels.len() - 1]
-                .chunks(BOX_FANOUT)
-                .map(|group| group.iter().fold(group[0], |c, b| [c[0].min(b[0]), c[1].min(b[1]), c[2].max(b[2]), c[3].max(b[3])]))
-                .collect();
-            levels.push(next);
-        }
-        BoxIndex { levels, ids }
-    }
-
-    fn search(&self, query: &[i64; 4], found: &mut Vec<usize>) {
-        if let Some(top) = self.levels.len().checked_sub(1) {
-            self.search_in(top, 0..self.levels[top].len(), query, found);
-        }
-    }
-
-    fn search_in(&self, level: usize, range: std::ops::Range<usize>, query: &[i64; 4], found: &mut Vec<usize>) {
-        let boxes = &self.levels[level];
-        for i in range {
-            if !boxes_overlap(&boxes[i], query) {
-                continue;
-            }
-            if level == 0 {
-                found.push(self.ids[i] as usize);
-            } else {
-                let below = self.levels[level - 1].len();
-                self.search_in(level - 1, i * BOX_FANOUT..((i + 1) * BOX_FANOUT).min(below), query, found);
-            }
-        }
-    }
-}
-
-impl SnapIndex {
-    pub(super) fn build(board: &Board) -> SnapIndex {
-        let keys = view_keys(board);
-        let ids: HashMap<Kiid, u32> = keys.iter().enumerate().map(|(index, key)| (key.view(board).uuid(), index as u32)).collect();
-        let lookup = Lookup { board, keys: &keys, ids: &ids };
-        let (mut boxed, mut unboxed) = (Vec::new(), Vec::new());
-        for (index, key) in keys.iter().enumerate() {
-            match lookup.view_bbox(key.view(board)) {
-                Some(bbox) => {
-                    let (lo, hi) = corners(&bbox);
-                    boxed.push(([lo[0], lo[1], hi[0], hi[1]], index as u32));
-                }
-                None => unboxed.push(index),
-            }
-        }
-        SnapIndex { keys, ids, boxed: BoxIndex::new(boxed), unboxed, skips: Mutex::new(None) }
-    }
-
-    fn is_boxed(&self, index: usize) -> bool {
-        self.unboxed.binary_search(&index).is_err()
-    }
-
-    fn layer_set(&self, board: &Board, index: usize) -> Lset {
-        Lookup { board, keys: &self.keys, ids: &self.ids }.layer_set(self.keys[index].view(board), 0)
-    }
-
-    fn skipped(&self, board: &Board, ids: &[Kiid]) -> Arc<HashSet<Kiid>> {
-        let mut last = self.skips.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some((key, set)) = last.as_ref()
-            && key.as_slice() == ids
-        {
-            return set.clone();
-        }
-        let lookup = Lookup { board, keys: &self.keys, ids: &self.ids };
-        let mut skipped: HashSet<Kiid> = HashSet::new();
-        let mut pending: Vec<Kiid> = ids.to_vec();
-        while let Some(id) = pending.pop() {
-            if !skipped.insert(id) {
-                continue;
-            }
-            match lookup.get(&id) {
-                Some(View::Footprint(footprint)) => {
-                    pending.extend(footprint.pads.iter().map(|pad| pad.uuid));
-                    pending.extend(footprint.drawings.iter().map(Drawing::uuid));
-                    pending.extend(footprint.zones.iter().map(|zone| zone.uuid));
-                    pending.extend(footprint.points.iter().map(|point| point.uuid));
-                    pending.extend(footprint.groups.iter().map(|group| group.uuid));
-                }
-                Some(View::Group(group)) => pending.extend(group.members.iter().copied()),
-                _ => {}
-            }
-        }
-        let skipped = Arc::new(skipped);
-        *last = Some((ids.to_vec(), skipped.clone()));
-        skipped
-    }
-
-    fn near(&self, horizon: &Box2I) -> Vec<usize> {
-        let (lo, hi) = corners(horizon);
-        let mut found = self.unboxed.clone();
-        self.boxed.search(&[lo[0], lo[1], hi[0], hi[1]], &mut found);
-        found.sort_unstable();
-        found
-    }
-}
-
-fn corners(bbox: &Box2I) -> ([i64; 2], [i64; 2]) {
-    let mut bbox = *bbox;
-    bbox.normalize();
-    let (origin, size) = (bbox.origin(), bbox.size());
-    let (x, y) = (i64::from(origin.x), i64::from(origin.y));
-    ([x, y], [x + size.x, y + size.y])
-}
-
 pub(super) fn snap_index(engine: &Engine) -> std::sync::Arc<SnapIndex> {
-    engine.snap_index.get(engine.revision(), || SnapIndex::build(engine.design().pcb()))
+    let items = engine.board_items();
+    let board = engine.design().pcb();
+    engine.snap_index.get_from(engine.revision(), |previous| engine.board_lineage.snap(previous, board, &items, engine.revision()))
 }
 
 fn snap(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
@@ -799,7 +616,7 @@ fn snap_on(board: &Board, args: &Args, index: &SnapIndex) -> Result<Json, Comman
     let mut snapper = Snapper {
         involved: HashSet::new(),
         board,
-        lookup: Lookup { board, keys: &index.keys, ids: &index.ids },
+        lookup: Lookup { board, keys: &index.keys, by_id: &index.by_id },
         cursor,
         grid,
         magnetic,

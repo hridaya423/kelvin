@@ -464,6 +464,7 @@ pub struct FuzzReport {
     pub both_panicked: u64,
     pub reference_would_overflow: u64,
     pub stripe_builds: u64,
+    pub ael_block_splits: u64,
     pub different: Vec<String>,
 }
 
@@ -473,6 +474,7 @@ impl FuzzReport {
         self.both_panicked += other.both_panicked;
         self.reference_would_overflow += other.reference_would_overflow;
         self.stripe_builds += other.stripe_builds;
+        self.ael_block_splits += other.ael_block_splits;
         self.different.extend(other.different);
     }
 }
@@ -486,6 +488,7 @@ pub fn fuzz_kind(kind: &'static str, seed: u64, count: usize) -> FuzzReport {
         let ran_shipped = run_shipped_guarded(|| run_shipped(&case));
         let guard_hits = take_thread_guard_hits();
         report.stripe_builds += shipped::take_stripe_builds_on_this_thread();
+        report.ael_block_splits += shipped::take_ael_block_splits_on_this_thread();
         compare(&mut report, ran_shipped, guard_hits, run_reference_guarded(|| run_oracle(&case)), || format_case(&case));
     }
     report
@@ -500,6 +503,7 @@ pub fn fuzz_offsets(seed: u64, count: usize) -> FuzzReport {
         let ran_shipped = run_shipped_guarded(|| offset_shipped(&case));
         let guard_hits = take_thread_guard_hits();
         report.stripe_builds += shipped::take_stripe_builds_on_this_thread();
+        report.ael_block_splits += shipped::take_ael_block_splits_on_this_thread();
         compare(&mut report, ran_shipped, guard_hits, run_reference_guarded(|| offset_oracle(&case)), || {
             format!("offset {:?} delta {} join {} end {} arc {} miter {} simplify {}", case.rings, case.delta, case.join, case.end, case.arc_tolerance, case.miter_limit, case.simplify)
         });
@@ -567,6 +571,7 @@ mod tests {
             let report = std::thread::Builder::new().stack_size(256 << 20).spawn(move || fuzz_kind(kind, 1, BIG_KIND_SHARE * 3)).expect("the thread starts").join().expect("the fuzz returns");
             assert!(report.different.is_empty(), "{kind}: {:?}", report.different.first());
             assert!(report.stripe_builds > 0, "{kind} never built the stripe index");
+            assert!(report.ael_block_splits > 0, "{kind} never split a block of the active edge list");
         }
     }
 

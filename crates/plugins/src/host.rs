@@ -121,6 +121,7 @@ fn writes_or_starts(op: &str) -> Option<&'static str> {
         "export_fab" => "kelvin.export.fab",
         "export_ibom" => "kelvin.export.ibom",
         "export_model" => "kelvin.export.model",
+        "export_render3d" => "kelvin.export.render3d",
         "panel_write" => "kelvin.panel.write",
         "part_import" => "kelvin.parts.import",
         "part_create" => "kelvin.parts.create",
@@ -254,6 +255,12 @@ impl Host<'_> {
                 let args = parse(op, args)?;
                 export::model(self.engine, &self.state.reach, &mut self.state.outputs, args)
             }
+            "export_render3d" => {
+                permissions.require(Permission::BoardRead, "kelvin.export.render3d")?;
+                permissions.require(Permission::FilesWrite, "kelvin.export.render3d")?;
+                let args = parse(op, args)?;
+                export::render3d(self.engine, &self.state.reach, &mut self.state.outputs, args)
+            }
             "panel_plan" => {
                 permissions.require(Permission::BoardRead, "kelvin.panel.plan")?;
                 if args["also"].as_str().is_some_and(|also| !also.is_empty()) {
@@ -338,6 +345,9 @@ impl Host<'_> {
             Some(permission) => self.state.permissions.require(permission, op.name)?,
             None => self.state.permissions.require_any_read(op.name)?,
         }
+        if let Some(permission) = op.also_reads() {
+            self.state.permissions.require(permission, op.name)?;
+        }
         if let Some(reason) = op.refusal() {
             return Err(Failure::new("not allowed in a script", op.name, reason, ""));
         }
@@ -403,7 +413,8 @@ impl Host<'_> {
             });
             Failure::new("command failed", format!("calls[{}] {}", error.index, error.command), cause, hint)
         })?;
-        let warnings = old.map_or_else(Vec::new, |old| kelvin_engine::ax::net_warnings(&old, self.engine, &applied.diff, &calls));
+        let warnings = old.as_ref().map_or_else(Vec::new, |old| kelvin_engine::ax::net_warnings(old, self.engine, &applied.diff, &calls));
+        let touched = old.as_ref().and_then(|old| kelvin_engine::ax::touched_box(old, self.engine, &applied.diff));
         if apply.preview {
             self.engine.rewind_draft(&mut self.state.draft, mark);
         } else if let Err(denied) = self.state.permissions.require_writes(self.engine, "kelvin.apply", &applied.diff) {
@@ -413,6 +424,10 @@ impl Host<'_> {
         let mut value = serde_json::to_value(applied).expect("engine results serialize");
         if !warnings.is_empty() {
             value["warnings"] = json!(warnings);
+        }
+        if let Some(area) = touched {
+            let mm = |nm: i32| kelvin_engine::ax::mm(nm.into());
+            value["touched"] = json!([mm(area.left()), mm(area.top()), mm(area.right()), mm(area.bottom())]);
         }
         Ok(value)
     }

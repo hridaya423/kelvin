@@ -47,8 +47,70 @@ pub struct BoardFacts {
     pub tracks: usize,
     pub vias: usize,
     pub zones: usize,
+    pub pours: Vec<PourRow>,
+    pub classes: Vec<ClassRow>,
+    pub refs: String,
     pub unrouted: usize,
     pub drc: Status,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PourRow {
+    pub net: String,
+    pub layers: String,
+    pub count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ClassRow {
+    pub name: String,
+    pub track: f64,
+    pub clearance: f64,
+    pub via: String,
+    pub pair: String,
+}
+
+fn pours(board: &Board) -> Vec<PourRow> {
+    let mut rows: Vec<PourRow> = Vec::new();
+    for zone in board.zones.iter().filter(|zone| !zone.is_rule_area && !zone.is_teardrop_area() && zone.is_on_copper_layer()) {
+        let layers = copper_layers(board, zone.layers.seq()).join("+");
+        let net = board.net_name(zone.net).to_owned();
+        match rows.iter_mut().find(|row| row.net == net && row.layers == layers) {
+            Some(row) => row.count += 1,
+            None => rows.push(PourRow { net, layers, count: 1 }),
+        }
+    }
+    rows
+}
+
+fn classes(engine: &Engine, board: &Board) -> Vec<ClassRow> {
+    let settings = crate::pcb::net_settings::NetSettings::load(engine.project.as_ref().map(|project| &project.file), &board.legacy);
+    let row = |class: &crate::pcb::netclass::NetClass| {
+        let size = |value: i32| mm(value.into());
+        ClassRow {
+            name: class.name(),
+            track: size(class.track_width.get()),
+            clearance: size(class.clearance.get()),
+            via: format!("{}/{}", size(class.via_diameter.get()), size(class.via_drill.get())),
+            pair: if class.diff_pair_width.has() && class.diff_pair_gap.has() { format!("{}/{}", size(class.diff_pair_width.get()), size(class.diff_pair_gap.get())) } else { String::new() },
+        }
+    };
+    std::iter::once(&settings.default_net_class).chain(settings.net_classes.values()).map(row).collect()
+}
+
+fn reference_ranges(board: &Board) -> String {
+    let mut ranges: std::collections::BTreeMap<String, (u64, u64)> = std::collections::BTreeMap::new();
+    for footprint in board.footprints.iter() {
+        let reference = footprint.reference();
+        let digits = reference.len() - reference.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+        let (prefix, number) = reference.split_at(reference.len() - digits);
+        if let (false, Ok(number)) = (prefix.is_empty() || prefix.starts_with('#'), number.parse::<u64>()) {
+            let range = ranges.entry(prefix.to_owned()).or_insert((number, number));
+            range.0 = range.0.min(number);
+            range.1 = range.1.max(number);
+        }
+    }
+    ranges.into_iter().map(|(prefix, (low, high))| if low == high { format!("{prefix}{low}") } else { format!("{prefix}{low}-{high}") }).collect::<Vec<_>>().join(" ")
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -106,6 +168,9 @@ pub fn summary(engine: &Engine, names: &Names) -> Summary {
             tracks,
             vias,
             zones: board.zones.len(),
+            pours: pours(board),
+            classes: classes(engine, board),
+            refs: reference_ranges(board),
             unrouted: design.connectivity().map_or(0, |connectivity| connectivity.unconnected_count(false)),
             drc: status(cache.held(engine.drafting(), |verdicts| verdicts.drc.peek(revision)), revision),
         }
@@ -145,12 +210,20 @@ pub fn summary(engine: &Engine, names: &Names) -> Summary {
     Summary {
         project: engine.project.as_ref().map_or_else(|| design.dir.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned()), |project| project.name.clone()),
         revision,
-        unsaved: engine.modified().iter().map(|&doc| design.name(doc)).collect(),
+        unsaved: unsaved(engine),
         board,
         schematic,
         load_errors: engine.load_errors(),
         next,
     }
+}
+
+fn unsaved(engine: &Engine) -> Vec<String> {
+    let design = engine.design();
+    let file_name = |path: std::path::PathBuf| path.file_name().map(|name| name.to_string_lossy().into_owned());
+    let project = engine.project_modified().then(|| engine.project.as_ref().and_then(|project| file_name(project.path.clone())).unwrap_or_else(|| "project.kicad_pro".to_owned()));
+    let rules = engine.drc_rules_modified().then(|| design.drc_rules_file().and_then(file_name).unwrap_or_else(|| "rules.kicad_dru".to_owned()));
+    engine.modified().iter().map(|&doc| design.name(doc)).chain(project).chain(rules).collect()
 }
 
 fn largest_part(engine: &Engine, names: &Names) -> Option<String> {
@@ -258,6 +331,7 @@ pub struct SymbolFacts {
 }
 
 pub fn inspect(engine: &Engine, names: &Names, target: &str) -> Result<(Inspected, Vec<Hint>), AxError> {
+    let target = &*names.dotted(target);
     let design = engine.design();
     let Some((_, board)) = &design.board else {
         return inspect_symbol(engine, names, target);
@@ -323,7 +397,7 @@ pub fn inspect(engine: &Engine, names: &Names, target: &str) -> Result<(Inspecte
     if names.is_symbol(target) {
         return inspect_symbol(engine, names, target);
     }
-    if let Some(item) = id_of(target).and_then(|uuid| engine.board_item(&uuid)) {
+    if let Some(item) = super::handles::lookup(engine, target)?.or_else(|| id_of(target)).and_then(|uuid| engine.board_item(&uuid)) {
         if let crate::pcb::expr::item::ItemId::Pad { footprint, pad } = item {
             let label = pad_label(&board.footprints[footprint as usize], pad as usize);
             let alone = names.pads(board, &label).is_ok_and(|(found, pads)| found == footprint && pads == [pad]);

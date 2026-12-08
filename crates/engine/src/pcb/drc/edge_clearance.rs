@@ -25,6 +25,7 @@ use super::super::shape::{EdaShape, ShapeType};
 use super::super::trigo::calc_arc_center;
 use super::code::DrcCode;
 use super::item_props::{has_hole, is_on_copper_layer, pad_of, zone_of};
+use super::phase::phase;
 use super::provider::DrcRun;
 
 pub const ALL_BASIC_ITEMS: [i32; 14] = [
@@ -127,6 +128,18 @@ impl EdgeTree {
         self.entries.push((edge, shape));
         let index = (self.entries.len() - 1) as u32;
         self.trees.entry(layer).or_insert_with(RTree::new).insert([bbox.x(), bbox.y()], [bbox.right(), bbox.bottom()], index);
+    }
+
+    fn reaches(&self, bbox: &Box2I, layer: PcbLayerId, clearance: i32) -> bool {
+        let Some(tree) = self.trees.get(&layer) else { return false };
+        let mut bbox = *bbox;
+        bbox.inflate_by(clearance);
+        let mut found = false;
+        tree.search([bbox.x(), bbox.y()], [bbox.right(), bbox.bottom()], |_| {
+            found = true;
+            false
+        });
+        found
     }
 
     fn query_colliding(&self, bbox: &Box2I, ref_shape: ShapeRef, layer: PcbLayerId, clearance: i32, mut visitor: impl FnMut(usize) -> bool) {
@@ -398,6 +411,7 @@ pub fn run(run: &mut DrcRun) -> bool {
     let max_error = board.design.max_error;
     let largest_edge_clearance =
         run.engine.query_worst_constraint(DrcConstraintType::EdgeClearance, false).map_or(0, |worst| worst.value.min());
+    let building = phase("edge: tree");
     let mut tree = EdgeTree { edges: Vec::new(), entries: Vec::new(), trees: HashMap::new() };
     let mut sources = Vec::new();
     run.for_each_geometry_item(&[PCB_SHAPE_T], Lset::of(&[EDGE_CUTS, MARGIN]), |item| {
@@ -440,10 +454,14 @@ pub fn run(run: &mut DrcRun) -> bool {
             }
         }
     }
+    drop(building);
+    let outlining = phase("edge: outline");
     let (has_outline, mut outline) = board_polygon_outlines(pcb, false);
     if has_outline {
         outline.fracture(false);
     }
+    drop(outlining);
+    let _items = phase("edge: items");
     let epsilon = board.drc_epsilon();
     let mut items = Vec::new();
     run.for_each_geometry_item(&ALL_BASIC_ITEMS, Lset(u128::MAX), |item| {
@@ -461,6 +479,9 @@ pub fn run(run: &mut DrcRun) -> bool {
         let shared_uuid = uuid_counts[&item.uuid(pcb)] > 1;
         if shared_uuid && run.is_speculative() {
             run.require_ordered_run();
+            return;
+        }
+        if !shared_uuid && !run.engine.examines_near(|| run.board.bounding_box(item)) {
             return;
         }
         let mut test = EdgeClearance {
@@ -484,6 +505,7 @@ pub fn run(run: &mut DrcRun) -> bool {
 }
 
 fn test_item(test: &mut EdgeClearance, item: ItemId, done: usize, count: usize, outline: &ShapePolySet) {
+    let _item = super::phase::accrue("edge item");
     let board = test.run.board;
     let pcb = board.board;
     let test_copper = !test.run.is_error_limit_exceeded(DrcCode::EdgeClearance);
@@ -513,7 +535,15 @@ fn test_item(test: &mut EdgeClearance, item: ItemId, done: usize, count: usize, 
     };
     let on_silk = item.is_on_layer(pcb, F_SILKS) || item.is_on_layer(pcb, B_SILKS);
     let on_copper = is_on_copper_layer(pcb, item);
+    let wants_copper = test_copper && on_copper;
+    let wants_silk = test_silk && on_silk;
+    if !wants_copper && !wants_silk {
+        return;
+    }
     let item_bbox = board.bounding_box(item);
+    if !wants_silk && ![EDGE_CUTS, MARGIN].iter().any(|&layer| test.tree.reaches(&item_bbox, layer, test.largest_edge_clearance)) {
+        return;
+    }
     for shape_layer in layers_to_test {
         let fill = zone_of(pcb, item).filter(|zone| zone.fills.contains_key(&shape_layer)).map(|_| board.zone_fill(item, shape_layer));
         let owned_shape = if fill.is_some() { Shape::Null } else { board.effective_shape(item, shape_layer) };
@@ -521,8 +551,8 @@ fn test_item(test: &mut EdgeClearance, item: ItemId, done: usize, count: usize, 
         let clearance = test.largest_edge_clearance;
         for test_layer in [EDGE_CUTS, MARGIN] {
             for (wanted, ty, code) in [
-                (test_copper && on_copper, DrcConstraintType::EdgeClearance, DrcCode::EdgeClearance),
-                (test_silk && on_silk, DrcConstraintType::SilkClearance, DrcCode::SilkEdgeClearance),
+                (wants_copper, DrcConstraintType::EdgeClearance, DrcCode::EdgeClearance),
+                (wants_silk, DrcConstraintType::SilkClearance, DrcCode::SilkEdgeClearance),
             ] {
                 if !wanted {
                     continue;
@@ -539,7 +569,7 @@ fn test_item(test: &mut EdgeClearance, item: ItemId, done: usize, count: usize, 
                 }
             }
         }
-        if test_silk && on_silk {
+        if wants_silk {
             let unknown = test.silk_disposition.get(&item).is_none_or(|&d| d == SilkDisposition::Unknown);
             if unknown && !outline.is_empty() {
                 test.resolve_silk_disposition(item, item_shape, outline);

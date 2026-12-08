@@ -130,6 +130,9 @@ class Export:
     def model(self, **options):
         return self._call("export_model", options)
 
+    def render3d(self, **options):
+        return self._call("export_render3d", options)
+
 
 class Blender:
     def __init__(self, call):

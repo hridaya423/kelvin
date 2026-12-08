@@ -39,7 +39,7 @@ pub fn spawn_connectivity(snapshot: Arc<Board>, waker: Option<Waker>) -> Receive
 }
 
 pub struct BoardEmphasis {
-    pub selected: HashSet<Kiid>,
+    pub selected: Arc<HashSet<Kiid>>,
     pub brightened: HashSet<Kiid>,
     pub nets: Vec<i32>,
 }
@@ -50,6 +50,7 @@ pub struct Rebuild {
     pub viewport: [f64; 2],
     pub margin: f64,
     pub carry: Option<Carry>,
+    pub connected: Option<Connected>,
     pub rules: Rules,
     pub hidden_nets: HashSet<i32>,
     pub emphasis: BoardEmphasis,
@@ -126,10 +127,10 @@ pub fn spawn_rebuild(job: Rebuild, waker: Option<Waker>) -> Receiver<(Pcb, Scene
     std::thread::Builder::new()
         .name("kelvin-board-rebuild".into())
         .spawn(move || {
-            let connecting = spawn_connectivity(job.snapshot.clone(), None);
+            let connecting = job.connected.is_none().then(|| spawn_connectivity(job.snapshot.clone(), None));
             let (mut pcb, mut scene) = Pcb::rebuilt(&job.snapshot, job.view, job.viewport, job.margin, job.carry);
             pcb.hide_nets(&mut scene, job.hidden_nets);
-            if let Ok(connected) = connecting.recv() {
+            if let Some(connected) = job.connected.or_else(|| connecting.and_then(|connecting| connecting.recv().ok())) {
                 pcb.set_ratsnest_rules(&mut scene, job.rules);
                 pcb.connect(&mut scene, &job.snapshot, connected);
             }
@@ -163,9 +164,13 @@ pub struct Shown {
 pub(super) type ViewLayers = (LayerId, [LayerId; 5], Vec<(LayerId, [f32; 4])>);
 
 impl Shown {
-    pub(super) fn patched(self, board: &Board, view: ViewOptions, zoom: f64) -> Option<(BoardScene, Inputs, ViewLayers)> {
+    pub(super) fn patched(self, board: &Board, view: ViewOptions, zoom: f64, in_place: bool) -> Option<(BoardScene, Inputs, ViewLayers)> {
         let Shown { mut builder, inputs, board: old, changed, ratsnest, marker_layers, colored, drawn } = self;
         drawn.into_iter().for_each(|h| builder.scene.remove(h));
+        builder.scene.clear_emphasis();
+        if in_place && builder.caught_up(board, &inputs, &view, zoom, &changed) {
+            return Some((builder, inputs, (ratsnest, marker_layers, colored)));
+        }
         let builder = builder.patched(&old, board, &inputs, view, zoom, &changed).ok()?;
         Some((builder, inputs, (ratsnest, marker_layers, colored)))
     }
@@ -194,7 +199,7 @@ pub(super) fn same_lists(a: &Board, b: &Board) -> bool {
 
 pub(super) fn same_footprint_parts(a: &Footprint, b: &Footprint) -> bool {
     let fields = |f: &Footprint| f.fields.iter().map(|field| (field.text.base.text.clone(), field.text.base.visible)).collect::<Vec<_>>();
-    let pads = |f: &Footprint| f.pads.iter().map(|pad| (pad.uuid, pad.net)).collect::<Vec<_>>();
+    let pads = |f: &Footprint| f.pads.iter().map(|pad| pad.uuid).collect::<Vec<_>>();
     let drawings = |f: &Footprint| f.drawings.iter().map(|drawing| (drawing.uuid(), std::mem::discriminant(drawing))).collect::<Vec<_>>();
     a.uuid == b.uuid
         && fields(a) == fields(b)

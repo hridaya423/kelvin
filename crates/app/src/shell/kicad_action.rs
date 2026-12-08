@@ -122,7 +122,7 @@ impl State {
 
     fn delete_full(&mut self) {
         if let Some(ids) = self.expanded_selection() {
-            self.selected.clear();
+            std::sync::Arc::make_mut(&mut self.selected).clear();
             let command = format!("{}.delete", family(self));
             self.engine_call(Call { command, args: json!({ "ids": ids }) });
         }

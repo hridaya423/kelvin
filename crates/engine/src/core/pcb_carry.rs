@@ -18,9 +18,13 @@ struct Plan {
     changed: Vec<(usize, usize)>,
 }
 
-fn plan<T>(list: List, old: &[T], new: &[T], uuid: impl Fn(&T) -> Kiid, same: impl Fn(&T, &T) -> bool) -> Option<Plan> {
+fn plan<T>(list: List, old: &[T], new: &[T], unique: bool, uuid: impl Fn(&T) -> Kiid, same: impl Fn(&T, &T) -> bool) -> Option<Plan> {
     let mut plan = Plan { list, old_len: old.len(), kept: old.len(), removed: Vec::new(), inserted: Vec::new(), changed: Vec::new() };
     if std::ptr::eq(old, new) {
+        return Some(plan);
+    }
+    if unique && old.len() == new.len() && old.iter().zip(new).all(|(was, now)| uuid(was) == uuid(now)) {
+        plan.changed = old.iter().zip(new).enumerate().filter(|(_, (was, now))| !same(was, now)).map(|(index, _)| (index, index)).collect();
         return Some(plan);
     }
     let old_at: HashMap<Kiid, usize> = old.iter().enumerate().map(|(index, item)| (uuid(item), index)).collect();
@@ -49,12 +53,20 @@ fn plan<T>(list: List, old: &[T], new: &[T], uuid: impl Fn(&T) -> Kiid, same: im
     Some(plan)
 }
 
-pub fn carry_connectivity(mut data: ConnectivityData, old: &Board, new: &Board) -> Option<ConnectivityData> {
+pub fn carry_connectivity(data: ConnectivityData, old: &Board, new: &Board) -> Option<ConnectivityData> {
+    carry(data, old, new, false)
+}
+
+pub fn carry_connectivity_of_unique_items(data: ConnectivityData, old: &Board, new: &Board) -> Option<ConnectivityData> {
+    carry(data, old, new, true)
+}
+
+fn carry(mut data: ConnectivityData, old: &Board, new: &Board, unique: bool) -> Option<ConnectivityData> {
     let plans = [
-        plan(List::Footprints, &old.footprints, &new.footprints, |footprint| footprint.uuid, |a, b| std::ptr::eq(&**a, &**b) || **a == **b)?,
-        plan(List::Tracks, &old.tracks, &new.tracks, BoardTrack::uuid, |a, b| a == b)?,
-        plan(List::Zones, &old.zones, &new.zones, |zone| zone.uuid, |a, b| a == b)?,
-        plan(List::Drawings, &old.drawings, &new.drawings, Drawing::uuid, |a, b| a == b)?,
+        plan(List::Footprints, &old.footprints, &new.footprints, unique, |footprint| footprint.uuid, |a, b| std::ptr::eq(&**a, &**b) || **a == **b)?,
+        plan(List::Tracks, &old.tracks, &new.tracks, unique, BoardTrack::uuid, |a, b| a == b)?,
+        plan(List::Zones, &old.zones, &new.zones, unique, |zone| zone.uuid, |a, b| a == b)?,
+        plan(List::Drawings, &old.drawings, &new.drawings, unique, Drawing::uuid, |a, b| a == b)?,
     ];
     for plan in &plans {
         for &(at, _) in &plan.changed {

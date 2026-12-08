@@ -12,8 +12,10 @@ use crate::pcb::board::Board;
 use crate::pcb::board_bbox::zone_bbox;
 use crate::pcb::drc::describe::track_length;
 use crate::pcb::expr::item::ItemId;
+use crate::pcb::footprint::Footprint;
+use crate::pcb::footprint_courtyard::courtyard;
 use crate::pcb::item_bbox::{pad_bbox, track_bbox};
-use crate::pcb::layer::{B_CU, F_CU, PcbLayerId};
+use crate::pcb::layer::{B_CRTYD, B_CU, F_CRTYD, F_CU, PcbLayerId};
 use crate::pcb::track::BoardTrack;
 use crate::sch::field::FieldId;
 use crate::sch::screen::SchItem;
@@ -33,6 +35,7 @@ pub enum Kind {
     Net,
     Track,
     Via,
+    #[serde(alias = "rule_area", alias = "keepout")]
     Zone,
 }
 
@@ -55,9 +58,9 @@ impl Kind {
 
     pub fn fields(self) -> (&'static [&'static str], &'static [&'static str]) {
         match self {
-            Kind::Part => (&["ref", "value", "x", "y", "side"], &["footprint", "rot", "pads", "dnp", "id", "x1", "y1", "x2", "y2"]),
+            Kind::Part => (&["ref", "value", "x", "y", "side"], &["footprint", "angle", "rot", "pads", "dnp", "id", "x1", "y1", "x2", "y2", "sheet_path", "models", "courtyard"]),
             Kind::Symbol => (&["ref", "value", "sheet"], &["lib", "x", "y", "unit", "dnp", "id"]),
-            Kind::Pad => (&["pad", "net", "x", "y"], &["type", "layers", "id"]),
+            Kind::Pad => (&["pad", "net", "x", "y"], &["side", "type", "layers", "id"]),
             Kind::Net => (&["net", "pads", "unrouted"], &["class", "tracks", "vias", "length"]),
             Kind::Track => (&["id", "net", "layer", "width", "x1", "y1", "x2", "y2", "xm", "ym"], &["length"]),
             Kind::Via => (&["id", "net", "x", "y", "size", "drill"], &["layers"]),
@@ -238,15 +241,19 @@ impl Filter<'_> {
 pub fn target(engine: &Engine, board: &Board, names: &Names, place: &Place) -> Result<Target, AxError> {
     let max_error = board.design.max_error;
     let one = |bbox: Box2I| Target { boxes: vec![bbox], own_part: None, own_net: None, own_items: HashSet::new() };
+    let dotted;
     let name = match place {
         Place::Point([x, y]) => return Ok(one(Box2I::by_corners(V2::new(nm(*x), nm(*y)), V2::new(nm(*x), nm(*y))))),
-        Place::Name(name) => name.as_str(),
+        Place::Name(name) => {
+            dotted = names.dotted(name);
+            &*dotted
+        }
     };
     if names.is_part(name) {
         let index = names.part(name)? as usize;
         return Ok(Target { own_part: Some(index), ..one(names.part_boxes(board)[index]) });
     }
-    if let Some(uuid) = id_of(name) {
+    if let Some(uuid) = super::handles::lookup(engine, name)?.or_else(|| id_of(name)) {
         let item = engine.board_item(&uuid).ok_or_else(|| AxError::new(Fault::NotFound, Some(name), "no item of the board has this id", "find with fields [id] lists ids"))?;
         let bbox = match item {
             ItemId::Zone(index) => Some(zone_bbox(&board.zones[index as usize])),
@@ -294,8 +301,9 @@ pub fn net_box(board: &Board, names: &Names, net: &str) -> Result<Box2I, AxError
 pub fn find(engine: &Engine, names: &Names, query: &Query) -> Result<Found, AxError> {
     let kind = query.kind.unwrap_or_default();
     let (defaults, extras) = kind.fields();
-    for field in &query.fields {
-        if !defaults.contains(&field.as_str()) && !extras.contains(&field.as_str()) && field != "dist" {
+    let fields: Vec<&str> = query.fields.iter().flat_map(|field| if field == "at" { vec!["x", "y"] } else { vec![field.as_str()] }).collect();
+    for &field in &fields {
+        if !defaults.contains(&field) && !extras.contains(&field) && field != "dist" {
             let all: Vec<&str> = defaults.iter().chain(extras).copied().collect();
             return Err(AxError::argument("fields", format!("{field:?} is not a field of a {} row", kind.singular()), format!("the fields are {}", all.join(", "))));
         }
@@ -306,7 +314,7 @@ pub fn find(engine: &Engine, names: &Names, query: &Query) -> Result<Found, AxEr
     let limit = query.limit.unwrap_or(DEFAULT_LIMIT);
     let candidates = candidates(engine, names, query, kind)?;
     let matches = candidates.len();
-    let wanted: Vec<&str> = if query.fields.is_empty() { defaults.to_vec() } else { query.fields.iter().map(String::as_str).collect() };
+    let wanted: Vec<&str> = if fields.is_empty() { defaults.to_vec() } else { fields };
     let shown: Vec<&Candidate> = candidates.iter().take(limit).collect();
     let arcs = shown.iter().any(|candidate| candidate.row.iter().any(|(name, cell)| *name == "xm" && *cell != Cell::Empty));
     let rows = shown
@@ -387,7 +395,7 @@ fn candidates(engine: &Engine, names: &Names, query: &Query, kind: Kind) -> Resu
             let board = engine.design().board.as_ref().map(|(_, board)| &**board).ok_or_else(AxError::no_board)?;
             let filter = filter(engine, board, names, query, kind)?;
             let mut found = match kind {
-                Kind::Part => parts(board, names, &filter),
+                Kind::Part => parts(board, names, &filter, query.fields.iter().any(|field| field == "courtyard")),
                 Kind::Pad => pads(board, &filter),
                 Kind::Net => nets(engine, board, &filter),
                 Kind::Track | Kind::Via => tracks(board, &filter, kind),
@@ -478,7 +486,16 @@ fn filter<'a>(engine: &Engine, board: &Board, names: &Names, query: &'a Query, k
     Ok(Filter { reference: query.reference.as_deref().map(Glob), value: query.value.as_deref().map(Glob), net: query.net.as_deref().map(Glob), layer, area, near })
 }
 
-fn parts(board: &Board, names: &Names, filter: &Filter) -> Vec<Candidate> {
+fn courtyard_cell(footprint: &Footprint) -> Cell {
+    let polygon = courtyard(footprint, if footprint.layer == B_CU { B_CRTYD } else { F_CRTYD });
+    if polygon.is_empty() {
+        return Cell::Empty;
+    }
+    let bbox = polygon.bbox(0);
+    Cell::Text([bbox.left(), bbox.top(), bbox.right(), bbox.bottom()].map(|value| mm(value.into()).to_string()).join(","))
+}
+
+fn parts(board: &Board, names: &Names, filter: &Filter, with_courtyard: bool) -> Vec<Candidate> {
     let boxes = names.part_boxes(board);
     board
         .footprints
@@ -491,13 +508,14 @@ fn parts(board: &Board, names: &Names, filter: &Filter) -> Vec<Candidate> {
         .filter_map(|(index, footprint)| {
             let bbox = boxes[index];
             let distance = filter.keep(&bbox, |target| target.distance_box(&bbox))?;
-            let row = vec![
+            let mut row = vec![
                 ("ref", Cell::Text(footprint.reference().to_owned())),
                 ("value", Cell::Text(footprint.value().to_owned())),
                 ("x", Cell::Number(mm(footprint.pos.x.into()))),
                 ("y", Cell::Number(mm(footprint.pos.y.into()))),
                 ("side", Cell::Text(if footprint.layer == B_CU { "back" } else { "front" }.to_owned())),
                 ("footprint", Cell::Text(footprint.fpid.format())),
+                ("angle", Cell::Number(footprint.orient.degrees())),
                 ("rot", Cell::Number(footprint.orient.degrees())),
                 ("pads", Cell::Count(footprint.pads.len())),
                 ("dnp", Cell::Flag(footprint.is_dnp())),
@@ -506,7 +524,12 @@ fn parts(board: &Board, names: &Names, filter: &Filter) -> Vec<Candidate> {
                 ("y1", Cell::Number(mm(bbox.top().into()))),
                 ("x2", Cell::Number(mm(bbox.right().into()))),
                 ("y2", Cell::Number(mm(bbox.bottom().into()))),
+                ("sheet_path", Cell::Text(footprint.sheetname.clone())),
+                ("models", Cell::Text(footprint.models.iter().map(|model| model.filename.as_str()).collect::<Vec<_>>().join(", "))),
             ];
+            if with_courtyard {
+                row.push(("courtyard", courtyard_cell(footprint)));
+            }
             Some(Candidate { distance, uuid: footprint.uuid, part: Some(index), net: None, row })
         })
         .collect()
@@ -537,6 +560,7 @@ fn pads(board: &Board, filter: &Filter) -> Vec<Candidate> {
                 ("net", Cell::Text(net.to_owned())),
                 ("x", Cell::Number(mm(pad.pos.x.into()))),
                 ("y", Cell::Number(mm(pad.pos.y.into()))),
+                ("side", Cell::Text(if footprint.layer == B_CU { "back" } else { "front" }.to_owned())),
                 ("type", Cell::Text(format!("{:?}", pad.attribute).to_lowercase())),
                 ("layers", Cell::Text(copper_layers(board, pad.padstack.layer_set.seq()).join(" "))),
                 ("id", Cell::Text(pad.uuid.to_string())),

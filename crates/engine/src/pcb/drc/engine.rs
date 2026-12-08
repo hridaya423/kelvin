@@ -13,6 +13,7 @@ use crate::libeval::drc_rule::is_component_class_selector;
 use crate::libeval::drc_rules_parser::DrcRulesParser;
 use crate::libeval::dsn::DsnParseError;
 use crate::kiid::Kiid;
+use crate::geom::box2::Box2I;
 use crate::libeval::layers::LayerSet;
 
 use crate::pcb::text_cross_refs::convert_cross_references_to_kiids;
@@ -31,6 +32,7 @@ use super::super::zone::Zone;
 use super::code::DrcCode;
 use super::item_props::is_keepout_zone;
 
+const RULE_MEMO_LIMIT: usize = 250_000;
 pub const ERROR_LIMIT: i32 = 199;
 pub const EXTENDED_ERROR_LIMIT: i32 = 499;
 
@@ -98,6 +100,9 @@ pub struct DrcEngine {
     pub rules: Vec<DrcRule<PcbExpr>>,
     constraint_map: Vec<Vec<EngineConstraint>>,
     pub(crate) has_explicit_clearance_rules: bool,
+    memoised_types: [bool; 2],
+    pub(crate) rule_memo: super::super::expr::sharded::ShardedMap<super::eval::RuleMemoKey, Constraint>,
+    rule_memo_size: std::sync::atomic::AtomicUsize,
     pub(crate) has_diff_pair_clearance_overrides: bool,
     pub has_geometry_dependent_rules: bool,
     pub(crate) netclass_clearances: HashMap<String, i32>,
@@ -111,6 +116,9 @@ pub struct DrcEngine {
     silk_hits: Option<Mutex<Option<Arc<super::silk_clearance::SilkHits>>>>,
     board_max_clearances: Option<super::cache::MaxClearances>,
     examined_tracks: Option<Arc<HashSet<Kiid>>>,
+    examined_nets: Option<Arc<HashSet<i32>>>,
+    examined_items: Option<Arc<HashSet<Kiid>>>,
+    examined_near: Option<Arc<Vec<Box2I>>>,
 }
 
 impl DrcEngine {
@@ -130,6 +138,9 @@ impl DrcEngine {
             rules: Vec::new(),
             constraint_map: (0..CONSTRAINT_TYPE_COUNT).map(|_| Vec::new()).collect(),
             has_explicit_clearance_rules: false,
+            memoised_types: [false; 2],
+            rule_memo: Default::default(),
+            rule_memo_size: std::sync::atomic::AtomicUsize::new(0),
             has_diff_pair_clearance_overrides: false,
             has_geometry_dependent_rules: false,
             netclass_clearances: HashMap::new(),
@@ -143,6 +154,9 @@ impl DrcEngine {
             silk_hits: None,
             board_max_clearances: None,
             examined_tracks: None,
+            examined_nets: None,
+            examined_items: None,
+            examined_near: None,
         };
         engine.load_implicit_rules(board);
         let loaded = rules.map_or(Ok(()), |text| engine.load_rules(text, source)).and_then(|()| engine.compile_rules());
@@ -271,6 +285,11 @@ impl DrcEngine {
                 });
             }
         }
+        self.rule_memo.clear();
+        self.rule_memo_size.store(0, std::sync::atomic::Ordering::Relaxed);
+        for (slot, ty) in [DrcConstraintType::Clearance, DrcConstraintType::HoleClearance].into_iter().enumerate() {
+            self.memoised_types[slot] = self.constraint_map[ty as usize].iter().all(|c| self.condition(c).is_none_or(DrcRuleCondition::reads_only_item_classes));
+        }
         self.has_explicit_clearance_rules = false;
         self.has_geometry_dependent_rules = false;
         for (ty, constraints) in self.constraint_map.iter().enumerate() {
@@ -334,6 +353,34 @@ impl DrcEngine {
             }
         }
         found
+    }
+
+    #[cfg(test)]
+    pub(crate) fn without_memo(mut self) -> DrcEngine {
+        self.memoised_types = [false; 2];
+        self
+    }
+
+    pub(crate) fn memoises(&self, ty: DrcConstraintType) -> bool {
+        match ty {
+            DrcConstraintType::Clearance => self.memoised_types[0],
+            DrcConstraintType::HoleClearance => self.memoised_types[1],
+            _ => false,
+        }
+    }
+
+    pub(crate) fn remember(&self, key: super::eval::RuleMemoKey, constraint: &Constraint) {
+        if self.rule_memo_size.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < RULE_MEMO_LIMIT {
+            self.rule_memo.insert(key, constraint.clone());
+        }
+    }
+
+    pub fn worst_clearance_between_items(&self, ty: DrcConstraintType) -> i32 {
+        self.constraints(ty)
+            .iter()
+            .filter(|c| !self.condition(c).is_some_and(|condition| requires_a_zone(condition.expression())))
+            .map(|c| self.source_constraint(c).value.min())
+            .fold(0, i32::max)
     }
 
     pub fn has_conditional_constraint(&self, ty: DrcConstraintType) -> bool {
@@ -414,6 +461,37 @@ impl DrcEngine {
 
     pub fn examine_only(&mut self, tracks: Arc<HashSet<Kiid>>) {
         self.examined_tracks = Some(tracks);
+    }
+
+    pub fn examine_only_nets(&mut self, nets: Arc<HashSet<i32>>) {
+        self.examined_nets = Some(nets);
+    }
+
+    pub fn examine_items(&mut self, items: Arc<HashSet<Kiid>>) {
+        self.examined_items = Some(items);
+    }
+
+    pub fn examine_near(&mut self, boxes: Arc<Vec<Box2I>>) {
+        self.examined_near = Some(boxes);
+    }
+
+    pub(crate) fn examines_all_places(&self) -> bool {
+        self.examined_near.is_none()
+    }
+
+    pub(crate) fn examines_near(&self, bbox: impl FnOnce() -> Box2I) -> bool {
+        self.examined_near.as_ref().is_none_or(|boxes| {
+            let bbox = bbox();
+            boxes.iter().any(|dirty| dirty.intersects(&bbox))
+        })
+    }
+
+    pub(crate) fn examines_item(&self, uuid: Kiid) -> bool {
+        self.examined_items.as_ref().is_none_or(|items| items.contains(&uuid))
+    }
+
+    pub(crate) fn examines_net(&self, net: i32) -> bool {
+        self.examined_nets.as_ref().is_none_or(|nets| nets.contains(&net))
     }
 
     pub(crate) fn examines_track(&self, uuid: Kiid) -> bool {
@@ -616,5 +694,83 @@ impl NetclassRules {
                 min_opt(HoleSize, bds.micro_vias_min_drill, drill),
             ));
         }
+    }
+}
+
+fn requires_a_zone(expression: &str) -> bool {
+    let compact: String = expression.to_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
+    let negates = compact.char_indices().any(|(at, c)| c == '!' && !compact[at + 1..].starts_with('='));
+    if compact.contains("||") || compact.contains('?') || negates {
+        return false;
+    }
+    top_level_terms(&compact).into_iter().any(|term| {
+        let mut term = term;
+        while term.starts_with('(') && term.ends_with(')') && wraps_whole(term) {
+            term = &term[1..term.len() - 1];
+        }
+        matches!(term, "a.type=='zone'" | "b.type=='zone'" | "a.type==\"zone\"" | "b.type==\"zone\"")
+    })
+}
+
+fn top_level_terms(expression: &str) -> Vec<&str> {
+    let mut terms = Vec::new();
+    let (mut depth, mut start) = (0i32, 0);
+    let mut chars = expression.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '\'' | '"' => {
+                chars.by_ref().find(|&(_, next)| next == c);
+            }
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            '&' if depth == 0 && chars.next_if(|&(_, next)| next == '&').is_some() => {
+                terms.push(&expression[start..at]);
+                start = at + 2;
+            }
+            _ => {}
+        }
+    }
+    terms.push(&expression[start..]);
+    terms
+}
+
+fn wraps_whole(term: &str) -> bool {
+    let mut depth = 0;
+    for (at, c) in term.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 && at + 1 != term.len() {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    depth == 0
+}
+
+#[cfg(test)]
+mod zone_rule_tests {
+    use super::requires_a_zone;
+
+    #[test]
+    fn only_a_conjunction_with_a_zone_term_needs_a_zone() {
+        assert!(requires_a_zone("(A.NetClass == '*diff*')&&(B.Type == 'Zone')&&(A.Layer == B.Layer)&&(A.NetName != '*USB*')"));
+        assert!(requires_a_zone("A.Type == \"Zone\""));
+        assert!(requires_a_zone("((b.Type=='zone')) && A.NetName == 'x'"));
+        assert!(!requires_a_zone("A.Type == 'Zone' || B.Type == 'Track'"));
+        assert!(!requires_a_zone("!(B.Type == 'Zone') && A.NetName == 'x'"));
+        assert!(!requires_a_zone("(B.Type == 'Zone') == false"));
+        assert!(!requires_a_zone("B.Type != 'Zone'"));
+        assert!(!requires_a_zone("B.Type == 'Z*'"));
+        assert!(!requires_a_zone("A.NetName == 'x' ? B.Type == 'Zone' : true"));
+        assert!(!requires_a_zone(""));
+        assert!(!requires_a_zone("(A.NetName != 'p' && B.Type == 'Zone' && A.NetName != 'q') * 0 + 1"));
+        assert!(!requires_a_zone("1 - (A.NetName != 'p' && B.Type == 'Zone' && A.NetName != 'q')"));
+        assert!(!requires_a_zone("(A.NetName != 'p' && B.Type == 'Zone' && A.NetName != 'q') == 0"));
+        assert!(!requires_a_zone("A.NetName == \"&&B.Type=='Zone'&&\""));
+        assert!(requires_a_zone("A.NetName == '(' && B.Type == 'Zone'"));
     }
 }

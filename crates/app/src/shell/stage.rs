@@ -51,7 +51,7 @@ impl State {
                 ids.extend(component.symbols.iter().map(|r| r.id));
             }
         }
-        self.selected = ids;
+        self.selected = std::sync::Arc::new(ids);
         self.selection_order.retain(|id| self.selected.contains(id));
         let mut added: Vec<Kiid> = self.selected.iter().filter(|id| !self.selection_order.contains(id)).copied().collect();
         added.sort();
@@ -64,6 +64,15 @@ impl State {
         super::net_navigator::follow(self);
     }
 
+    pub(super) fn catch_up_sheet_emphasis(&mut self) -> bool {
+        let stale = self.sheets.as_ref().is_some_and(|sheets| sheets.emphasis_stale);
+        if stale && !self.sheet_ghost_shown() && super::workspace::split::shows(self, View::Schematic) {
+            self.emphasize();
+            return true;
+        }
+        false
+    }
+
     pub fn focus_on_items(&mut self, items: Vec<Kiid>) {
         self.focus_items = items;
         self.emphasize();
@@ -72,8 +81,12 @@ impl State {
     pub fn emphasize(&mut self) {
         self.tools.select.hover = None;
         let ghost = self.sheet_ghost_shown();
-        if let Some(sheets) = self.sheets.as_ref().filter(|_| !ghost) {
-            sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected, &self.focus_items);
+        let sheet_shown = super::workspace::split::shows(self, View::Schematic);
+        if let Some(sheets) = self.sheets.as_mut().filter(|_| !ghost) {
+            if sheet_shown {
+                sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected, &self.focus_items);
+            }
+            sheets.emphasis_stale = !sheet_shown;
         }
         let emphasis = self.board_emphasis();
         if let Some(pcb) = self.pcb.as_mut() {
@@ -88,14 +101,14 @@ impl State {
         super::symbol_editor::emphasize(&symbol.parts, &symbol.backgrounds, &mut self.canvases[SYMBOL].scene, &self.selected);
         let fe = &mut self.footprint_editor;
         if let Some(pcb) = fe.pcb.as_mut() {
-            let mut lit = self.selected.clone();
+            let mut lit = HashSet::clone(&self.selected);
             lit.extend(self.pad_table.as_ref().and_then(|table| table.rows.get(table.active.0)).and_then(|draft| Kiid::parse(&draft.id)));
             pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, &lit, &[]);
         }
     }
 
     pub(crate) fn board_emphasis(&self) -> super::pcb::BoardEmphasis {
-        let mut brightened = self.selected.clone();
+        let mut brightened = HashSet::clone(&self.selected);
         brightened.extend(self.ghost_lit().into_iter().flatten().copied());
         brightened.extend(super::tools::brightened(self));
         brightened.extend(self.focus_items.iter().copied());

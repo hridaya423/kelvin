@@ -20,6 +20,7 @@ use crate::sch::eeschema_helpers::{loaded_from, same_file, LoadedSchematic};
 use crate::sch::hierarchy::{load_schematic, load_top_level_sheets, project_top_level_sheets, LoadError};
 use crate::sch::netlist::with_loaded;
 use crate::sch::netlist::xml::{XmlExporter, GNL_ALL, GNL_OPT_KICAD};
+use crate::sch::netlist::xnode::Syntax;
 use crate::sch::SchError;
 use crate::sexpr::{ParseError, ParseErrorKind};
 
@@ -43,6 +44,7 @@ use super::super::write_board;
 use super::super::zone::TeardropType;
 use super::super::zone_fill::{fill_board_zones, FillReport, MAX_REFILL_ITERATIONS};
 use super::engine::DrcEngine;
+use super::phase::phase;
 use super::library_parity::FootprintLibraries;
 use super::provider::{BoardState, RunOptions};
 use super::report::{effective_exclusions, resolve_exclusions, Providers, ReportContext};
@@ -191,7 +193,10 @@ impl DrcBoard {
     }
 
     pub fn with_loaded_settings(path: &Path, mut board: Board, project: Option<ProjectFile>, settings: BoardSettings, keep_nets: bool, carried: Option<ConnectivityData>) -> DrcBoard {
+        let triangulating = phase("load: zone triangulations");
         cache_zone_triangulations(&board);
+        drop(triangulating);
+        let propagating = phase("load: connectivity");
         let connectivity = match (keep_nets, carried) {
             (true, _) => ConnectivityData::build_keeping_nets(&mut board),
             (false, None) => ConnectivityData::build_before_ratsnest(&mut board).0,
@@ -201,6 +206,8 @@ impl DrcBoard {
                 carried
             }
         };
+        drop(propagating);
+        let _state = phase("load: state");
         DrcBoard::with_connectivity(path, board, project, settings, connectivity)
     }
 
@@ -250,6 +257,10 @@ impl DrcBoard {
     pub fn rebuild_connectivity(&mut self) {
         self.connectivity = ConnectivityData::default();
         self.connectivity = ConnectivityData::build(&mut self.board);
+        self.finish_connectivity();
+    }
+
+    pub fn finish_connectivity(&mut self) {
         self.find_isolated_islands();
         self.state.unconnected = self.connectivity.unconnected_edges();
     }
@@ -269,7 +280,14 @@ impl DrcBoard {
     }
 
     pub fn expr_board(&self) -> ExprBoard<'_> {
-        let mut board = ExprBoard::new(&self.board, &self.design, &self.net_settings, &self.connectivity);
+        self.expr_board_carrying(&[])
+    }
+
+    pub fn expr_board_carrying(&self, carried: &[Option<std::sync::Arc<super::geometry::Courtyard>>]) -> ExprBoard<'_> {
+        let building = phase("expr: board");
+        let mut board = ExprBoard::carrying_courtyards(&self.board, &self.design, &self.net_settings, &self.connectivity, carried);
+        drop(building);
+        let _classes = phase("expr: component classes");
         let classes = combined_component_classes(&board, &ComponentClassSettings::load(self.project.as_ref()));
         board.set_component_classes(classes);
         board
@@ -294,7 +312,7 @@ pub fn refill_warning(max_iterations: usize) -> String {
 
 pub fn schematic_netlist(schematic: &Path) -> Result<Netlist, String> {
     let loaded = read_schematic_from_file(schematic).map_err(|error| error.to_string())?;
-    with_loaded(&loaded, |netlist| read_netlist(&XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD)).map_err(|error| error.0))
+    with_loaded(&loaded, |netlist| read_netlist(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD, Syntax::Sexpr)).map_err(|error| error.0))
 }
 
 fn read_schematic_from_file(file: &Path) -> Result<LoadedSchematic, LoadError> {
@@ -398,11 +416,14 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
         }
     }
 
-    if job.refill_zones && !drc.refill_zones().refill_converged {
-        reporter.report(refill_warning(MAX_REFILL_ITERATIONS), Severity::Warning);
+    if job.refill_zones {
+        if !drc.refill_zones().refill_converged {
+            reporter.report(refill_warning(MAX_REFILL_ITERATIONS), Severity::Warning);
+        }
+        drc.rebuild_connectivity();
+    } else {
+        drc.finish_connectivity();
     }
-
-    drc.rebuild_connectivity();
     let expr = drc.expr_board();
     let engine = drc.engine(&expr);
     let exclusions = effective_exclusions(&expr);

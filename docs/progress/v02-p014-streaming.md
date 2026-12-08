@@ -197,3 +197,52 @@ Check that rules the new bindings out: a build with a switch that removes the pa
 | hover | 0.062 (0.06-0.07) | 0.060 (0.06-0.06) | 0.064 (0.05-0.07) |
 
 The drag strip and the 2x redraw are at or under base. GPU is equal on every strip. The one strip above base is the 1x redraw (+0.06 ms, with base's own range reaching 0.25); the build without both bindings shows the same value, so it is not them, and it is inside what the same binary moves between rounds. `vis_preds` is written only by `set_vis_preds` (never on the default path) and the `View` words travel in the one view write that every frame already makes.
+
+## 522 MB, step (a): coverage only for layers with something in view (`t3/p014-view-channels`)
+
+A layer gets a coverage channel only while one of its items can reach the window: per item bounds, with the proven-empty rectangle kept per layer so that a pan rescans a dropped layer only when the window leaves it. Knockout, tinted and image layers always keep theirs. Settled pixels are unchanged.
+
+Allocation: the main array is sized when it is first made and resized only on the rest frame. Slices needed mid-gesture go to a second array (`more_coverage`). Reallocating the whole array mid-pan took 96 ms of CPU on the UHD 770 (17 ms on the RTX 4070 Ti); the second array takes that pan frame to 2.0 ms and 0.8 ms. Creating an array on the UHD 770 costs about 1.1 ms per 20 MB slice (30.7 ms for 522 MB).
+
+Composite: the slice's array is the sign of its index, and a pipeline constant removes the second read while no second array is held. A `textureNumLayers` query inside the loop had cost 6 ms of GPU per full redraw on the UHD 770 (75.4 to 81.3 ms); a branch alone cost 1.5 ms.
+
+Coverage bytes, 2880x1744, without and with (a), Mac:
+
+| view | jetson | pic_programmer |
+| --- | --- | --- |
+| fit | 522.4 / 522.4 | 180.8 / 180.8 |
+| 2x | 522.4 / 482.2 | 200.9 / 180.8 |
+| 4x | 542.5 / 421.9 | 200.9 / 120.5 |
+| 8x | 542.5 / 361.6 | 200.9 / 120.5 |
+| 32x | 562.5 / 200.9 | 200.9 / 80.4 |
+
+## 522 MB, step (b): rejected forms
+
+- Copy form (full-screen scratch, bit copy of each slice's rectangle into an atlas): exact, but the copy alone costs p50 11.4 ms (p95 11.8) at jetson fit on the UHD 770, 4.5 ms at 0.5x, 19.9 ms at 2x. The orchestrator's bar was under 1 ms. RTX 4070 Ti: 6.7 / 0.38 / 0.95 ms.
+- Whole-pixel viewport offset: 1 to 24 px differ on jetson (UHD 770 and RTX), 5 to 30 on Metal. The source is the fixed-function viewport transform rounding vertex positions from a different float sum, not a shader input.
+
+What remains exact and copy-free is a rectangle anchored at the top left (today's viewport, a smaller target): `t3/p014-trim`.
+
+## 522 MB, step (b): the anchored trim (`t3/p014-trim`, measured at `e7d403cc9`)
+
+Slices whose layers all end above and left of one smaller size go to a third array. One trimmed size is used, only where it saves at least two full slices. Six-image gate against `v02` `3270d3098`: 0 differing pixels in 12 of 12. Lockstep tests at `a74bdcacf` (test-only commit on top): pass on the UHD 770 and the RTX 4070 Ti; both require the two sides to come to rest and to agree there. In the 200 ms split case the trimmed side rests after 14 still frames on the RTX and 7 on the UHD 770, the whole-slice side after 1.
+
+Coverage MB on the PC, jetson and pic_programmer, 2880x1744, identical on both adapters:
+
+| view | jetson | pic_programmer |
+| --- | --- | --- |
+| fit | 436.5 (522.4 whole, 22 slices trimmed) | 180.8 (no trim) |
+| 0.5x | 284.3 (24 trimmed) | 110.9 (180.8 whole) |
+| 2x | 502.3 (none trimmed, one spare slice held) | 180.8 |
+| 32x | 221.0 | 80.4 |
+
+UHD 770, jetson, three rounds pinned to the P cores, median frame in ms, base then trim: zoom strip GPU 84.5 to 88.4 (worst CPU frame 26.6 to 53.2), full redraw at 1x GPU 74.7 to 76.8, drag GPU 67.2 to 69.7, full redraw at 2x 95.1 to 95.4, pan 7.0 to 7.2, hover 2.2 to 2.3.
+
+## Single-frame snapshots at 2x show an empty canvas on an integrated GPU
+
+Not a fault in a running app. The first picture of a scene is split into parts when its estimated draw is over the frame budget (`renderer/frame.rs`, `opening`, since `d7e3d1244`), and `--snap` without `--at` renders one frame. On the UHD 770, pic_programmer at 1440x900 and scale 2 is empty after 1 and 2 frames and complete after 3 (`--at 0.034`); scale 1 and the RTX 4070 Ti are complete in 1. A running app keeps asking for frames while the renderer reports `pending()`. Snapshot commands that judge the canvas pass `--at 1`.
+
+## Later
+
+- Full redraw on the UHD 770, about 75 ms at jetson fit. Not measured per pass: `spike/redraw` holds a timestamp test (`the_gpu_time_of_each_pass_of_a_full_redraw_is_listed`) that has not run on the PC. Size and gain unknown.
+- Resting coverage of 0 bytes (`t3/p014-rest`, `af71a3dc7`, unmerged): gives back a rested or hidden canvas's coverage. Measured as form D above: the interaction peak does not change, and the first frame after a rest costs 47 to 67 ms of CPU on the UHD 770.

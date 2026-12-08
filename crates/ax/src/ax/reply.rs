@@ -49,6 +49,13 @@ struct JsonHint<'a> {
 }
 
 impl Out {
+    pub fn hints(&self, next: &[Hint], keep: impl Fn(&Hint) -> bool) -> Vec<Hint> {
+        match self.syntax {
+            Syntax::Shell => next.to_vec(),
+            Syntax::Mcp => next.iter().filter(|hint| keep(hint)).cloned().collect(),
+        }
+    }
+
     pub fn text<T: Serialize + ?Sized>(&self, body: &T, next: &[Hint]) -> String {
         match self.format {
             Format::Toon => {

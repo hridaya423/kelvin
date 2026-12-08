@@ -26,6 +26,7 @@ pub fn status_item(s: &State) -> Option<El> {
             .cursor(Cursor::Pointer)
             .help("Show the background jobs")
             .on_press(|s: &mut State| s.background_list = !s.background_list)
+            .opacity(if s.background_list { 0.0 } else { 1.0 })
             .child(text(job.status.clone()).font(ty::LABEL).color(c.ink_muted).truncate().max_w(240.0))
             .child(gauge(c, "background-fill".into(), GAUGE_WIDTH, job.fraction())),
     )
@@ -93,7 +94,7 @@ pub fn fill_scene(s: &mut State) {
 
 pub fn notices_scene(s: &mut State) {
     s.toast("Fill all zones", "The board changed during the 8.9 s of the fill, so the new fills were not kept. Fill again.", false);
-    s.toast("Kelvin is still open", "Close the open dialog first, then quit.", false);
+    s.toast("Close the open dialog first, then quit", "Kelvin is still open.", false);
     s.toast("Fill all zones", "The project was left, so the running fill was stopped.", false);
     s.toast("Saving", "Kelvin saves again as soon as the running save ends.", false);
 }

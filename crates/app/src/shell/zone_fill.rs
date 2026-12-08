@@ -4,8 +4,9 @@ use std::time::Instant;
 
 use kelvin_engine::background_jobs::BackgroundJob;
 use kelvin_engine::core::{Call, Stamp};
+use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
-use kelvin_engine::pcb::zone_fill::{REFILL_PHASES, has_no_hatch_pitch};
+use kelvin_engine::pcb::zone_fill::{REFILL_PHASES, refused_zone_warning};
 use kelvin_engine::progress_reporter::ProgressReporter;
 use serde_json::json;
 
@@ -14,7 +15,7 @@ use super::State;
 pub(in crate::shell) struct Run {
     pub(super) job: Arc<BackgroundJob>,
     pub(super) progress: Arc<ProgressReporter>,
-    result: Receiver<Option<Board>>,
+    result: Receiver<Option<(Board, Vec<Kiid>)>>,
     of: Stamp,
     started: Instant,
 }
@@ -100,14 +101,13 @@ impl State {
         }
     }
 
-    pub(in crate::shell) fn keep_filled_zones(&mut self, filled: Board, of: &Stamp, seconds: f64) {
+    pub(in crate::shell) fn keep_filled_zones(&mut self, (filled, refused): (Board, Vec<Kiid>), of: &Stamp, seconds: f64) {
         let handed = self.engine.as_mut().is_some_and(|engine| engine.hand_over_filled_board(filled, of));
         if handed {
-            let refused = self.engine.as_ref().map_or(0, |engine| engine.design().pcb().zones.iter().filter(|zone| has_no_hatch_pitch(zone)).count());
             self.defer_refresh = true;
             self.engine_call(Call { command: "zone.merge_filled".into(), args: json!({}) });
-            if refused > 0 {
-                self.toast("Hatched zone not filled", format!("{refused} zone(s) have a hatch width plus hatch gap of zero or less. They keep their previous fill."), false);
+            if !refused.is_empty() {
+                self.toast("Hatched zone not filled", refused.into_iter().map(refused_zone_warning).collect::<Vec<_>>().join(" "), false);
             }
         } else {
             self.toast("Fill all zones", format!("The board changed during the {seconds:.1} s of the fill, so the new fills were not kept. Fill again."), false);

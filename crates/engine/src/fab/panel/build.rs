@@ -346,8 +346,9 @@ pub fn build(sources: &[Source], spec: &Spec, plan: &Plan, beside: &Path) -> Res
         push(&mut board, item);
     }
     if spec.separation == Separation::Tabs && !plan.tabs.is_empty() && !board.zones.is_empty() {
-        crate::pcb::zone_fill::fill_zones_with_project(&mut board, beside, &project);
+        let report = crate::pcb::zone_fill::fill_zones_with_project(&mut board, beside, &project);
         notes.push("copper zones are refilled around the mouse bite holes".to_string());
+        notes.extend(report.refused.into_iter().map(crate::pcb::zone_fill::refused_zone_warning));
     }
     if !plan.scores.is_empty() {
         notes.push("V-score lines are drawn on User.Comments: send that layer to the fab with the Gerbers".to_string());

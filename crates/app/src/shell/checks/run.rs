@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
+use kelvin_engine::kiid::Kiid;
 use kelvin_engine::core::Call;
 use kelvin_engine::core::checks::{DrcInput, erc_input, run_erc};
 use kelvin_engine::core::Stamp;
@@ -161,7 +162,7 @@ pub struct Finished<T> {
 }
 
 enum Outcome {
-    Design(Finished<DrcMarkers>, Option<Board>, Stamp),
+    Design(Finished<DrcMarkers>, Option<(Board, Vec<Kiid>)>, Stamp),
     Electrical(Finished<ErcMarkers>, Vec<Option<ScreenMarker>>),
 }
 

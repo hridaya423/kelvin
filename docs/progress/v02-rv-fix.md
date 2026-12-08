@@ -24,9 +24,11 @@ Branch `t3/rv-fix-astra-findings`. Report: `~/kelvin-build/review/rv-astra.md`. 
 ## Decisions
 
 - B1, Rune: no change. `WindowEvent::CloseRequested` ignores `AppSpec::hold` but calls the close guard (`vendor/rune/src/window/events.rs:244`), `rt.update` runs `asked` during a hold, and the macOS quit flag is recomputed from the same guard. Read, not run: no test drives a native close without a window.
-- B5: the refusal is not applied to a copper zone under `prototype_zone_fills`, because KiCad does not hatch there and so does not crash. The app's toast counts from the zones and does not know that setting. `fab` stitch, panel and bundle keep the previous fill without a message.
-- B5: with a negative pitch larger than the zone, KiCad's loop does not run and KiCad ends with an unhatched fill. Kelvin refuses that zone too (the order says <= 0).
+- B5 follow-up (supersedes the first B5 commit's rule): the hatch loops wrap as KiCad's `int` loops do, so a negative pitch gives KiCad's fill. Refused: pitch 0, or a negative pitch whose grid has more than 2,000,000 holes. Measured with `kicad-cli` 10.0.8 on 2026-12-08: pitch 0 and -0.7 mm not done at 90 s; -5, -3, -2 mm done in 4, 16, 63 s. The bound is a judgement; `docs/deviations.md` states it.
+- B5: the refusal is decided inside `add_hatch_fill_type_on_zone`, and the zone is put back as it was before the fill. In the same run, a zone that reads the refused zone's fill sees it solid.
 
-## Seen, not changed
+## Follow-ups of 2026-12-08
 
-- With local history on, `run_registered_savers_and_commit` returns true once the commit thread starts, so a commit that fails later is not reported or retried. KiCad does the same.
+- "Window close while the engine is away skips the save prompt" (rv-fix2, read): this is B1, fixed in `670a07a37`. The guard answers hold while a command is away or queued, whatever `unsaved_work` says then, and asks about unsaved work when the engine is back. Its test failed before the fix.
+- Local history: a commit that fails after its thread starts is not reported or retried. KiCad does the same; left.
+

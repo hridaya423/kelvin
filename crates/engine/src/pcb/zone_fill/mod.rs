@@ -56,7 +56,7 @@ use super::zone::{CornerSmoothing, IslandRemovalMode, Zone};
 
 pub use memo::{enabled as fill_memo_policy, for_board as fill_memo_for_board, Owner as FillMemoOwner, owned_stats as fill_memo_stats, release as release_fill_memo, release_all as release_all_fill_memos, release_idle as release_idle_fill_memos, set_enabled as set_fill_memo_enabled, set_min_vertices as set_fill_memo_min_vertices};
 
-pub use hatch::{has_no_hatch_pitch, refused_zone_warning};
+pub use hatch::{is_refused_zone_warning, refused_zone_warning};
 pub use zone_geom::higher_priority;
 
 const EXTRA_CLEARANCE: i32 = 500;
@@ -229,6 +229,7 @@ struct FillState {
     same_net_apron: HashMap<FillKey, ShapePolySet>,
     pre_hatch_solid_fill: HashMap<FillKey, ShapePolySet>,
     refill_results: HashMap<FillKey, (u128, ShapePolySet)>,
+    refused: Mutex<BTreeSet<usize>>,
 }
 
 #[derive(Default)]
@@ -547,12 +548,8 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
 }
 
 fn fill_with_connectivity(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity: Option<ConnectivityData>) -> FillReport {
-    let (refused, zones): (Vec<u32>, Vec<u32>) = zones.iter().partition(|&&z| {
-        let zone = &board.zones[z as usize];
-        has_no_hatch_pitch(zone) && !(rules.prototype_zone_fill && zone.is_on_copper_layer())
-    });
-    let refused: Vec<Kiid> = refused.iter().map(|&z| board.zones[z as usize].uuid).collect();
-    let refill_converged = fill_traced(board, rules, &zones, connectivity);
+    let mut refused = Vec::new();
+    let refill_converged = fill_traced(board, rules, zones, connectivity, &mut refused);
     op_trace::report("zone fill");
     if op_trace::enabled() {
         match rules.memo {
@@ -566,7 +563,7 @@ fn fill_with_connectivity(board: &mut Board, rules: &FillRules, zones: &[u32], c
     FillReport { refill_converged, refused }
 }
 
-fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity: Option<ConnectivityData>) -> bool {
+fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity: Option<ConnectivityData>, refused: &mut Vec<Kiid>) -> bool {
     let mut stages = Stages::new();
     stages.next("connectivity_build");
     let mut connectivity = connectivity.unwrap_or_else(|| ConnectivityData::build(board));
@@ -578,10 +575,14 @@ fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity
     let mut to_fill: Vec<FillKey> = Vec::new();
     let mut islands_map: BTreeMap<u32, BTreeMap<PcbLayerId, IsolatedIslands>> = BTreeMap::new();
     let mut state = FillState { prototype_zone_fill: rules.prototype_zone_fill, ..FillState::default() };
+    let mut as_before = Vec::new();
     for &z in zones {
         let zone = &mut board.zones[z as usize];
         if zone.is_rule_area || zone.total_vertices() <= 2 {
             continue;
+        }
+        if hatch::may_be_refused(zone) {
+            as_before.push((z as usize, zone.clone()));
         }
         for layer in zone.layers.seq() {
             to_fill.push((z as usize, layer));
@@ -690,6 +691,13 @@ fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity
     flashing::remove_islands_outside_board(board, zones, &mut state, rules.memo);
     stages.next("publish_final");
     publish_fills(board, &state, &to_fill);
+    let not_filled = std::mem::take(&mut state.refused).into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+    for (z, zone) in as_before {
+        if not_filled.contains(&z) {
+            refused.push(zone.uuid);
+            board.zones[z] = zone;
+        }
+    }
     stages.next("reevaluate_flashing");
     flashing::reevaluate_flashing(board, board_cu, rules.memo);
     refill_converged

@@ -124,3 +124,52 @@ fn the_finish_action_ends_the_route_session_and_keeps_the_tracks_that_it_laid() 
     assert!(tracks[tracks_before..].iter().all(|t| matches!(t, BoardTrack::Track(t) if t.net == 1)), "the new tracks carry the net of the connection");
     assert!(matches!(&tracks[tracks_before], BoardTrack::Track(t) if t.start == at), "the first track starts at the failed connection");
 }
+
+#[test]
+fn a_connection_with_a_neck_is_marked_where_it_is_too_narrow() {
+    let (mut s, at) = board_with_one_open_connection();
+    let neck = json!({ "at": [at.x + 1_000_000, at.y], "layer": null, "via": true, "short_nm": 47_200, "proven": true, "blocker_net": "+3.3V", "gap_nm": 351_000, "needed_nm": 399_000 });
+    let track = json!({ "at": [at.x, at.y], "layer": "B.Cu", "via": false, "short_nm": 70_000, "proven": false, "blocker_net": null, "gap_nm": null, "needed_nm": null });
+    let failed = [
+        json!({ "net": "RX_CE", "at": [at.x, at.y], "reason": "no path", "neck": neck }),
+        json!({ "net": "TX", "at": [at.x, at.y], "reason": "no path", "neck": track }),
+        json!({ "net": "GND", "at": [0, 0], "reason": "no way" }),
+    ];
+    tools::autoroute_card_report(&mut s, 0, &failed);
+    let (_, rows) = tools::autoroute_summary(&s).unwrap();
+    assert_eq!(rows, ["RX_CE · via 48 µm short at +3.3V", "TX · B.Cu 70 µm short", "GND · no way"]);
+    let marks = tools::autoroute_necks(&s);
+    assert_eq!(marks, [(kelvin_engine::geom::V2::new(at.x + 1_000_000, at.y), "48 µm short".to_owned()), (at, "70 µm short".to_owned())]);
+    s.ui.view = super::View::Schematic;
+    assert!(tools::autoroute_necks(&s).is_empty(), "the marks belong to the board");
+    s.ui.view = super::View::Board;
+    tools::cancel(&mut s);
+    assert!(tools::autoroute_necks(&s).is_empty(), "closing the card takes the marks away");
+}
+
+fn board_with_a_walled_in_connection() -> (State, kelvin_engine::kiid::Kiid) {
+    let (mut s, _) = board_with_one_open_connection();
+    let (pad, far) = {
+        let design = s.engine.as_ref().unwrap().design();
+        let board = design.board.as_ref().map(|(_, board)| &**board).unwrap();
+        let edge = design.connectivity().unwrap().unconnected_edges().into_iter().next().unwrap();
+        (board.item_uuid(edge.source), edge.target_pos)
+    };
+    let square = [(-1, -1), (1, -1), (1, 1), (-1, 1)].map(|(x, y)| [far.x + x * 1_500_000, far.y + y * 1_500_000]);
+    let args = json!({ "layer": "F.Cu", "points": square, "settings": { "layers": ["F.Cu", "B.Cu"], "keepout_tracks": true, "keepout_vias": true } });
+    s.engine_apply(Call { command: "board.add_rule_area".into(), args }).unwrap();
+    (s, pad)
+}
+
+#[test]
+fn route_again_runs_the_same_items_and_the_new_card_keeps_the_tick() {
+    let (mut s, pad) = board_with_a_walled_in_connection();
+    s.set_selection(std::iter::once(pad).collect());
+    tools::autoroute_selected(&mut s);
+    assert_eq!(tools::autoroute_moves(&s), Some(false), "a run starts without leave to move tracks: {}", s.last_output);
+    tools::toggle_autoroute_moves(&mut s);
+    assert_eq!(tools::autoroute_moves(&s), Some(true));
+    tools::autoroute_again(&mut s);
+    assert_eq!(s.last_output["failed"].as_array().map(Vec::len), Some(1), "the wall holds with leave to move tracks: {}", s.last_output);
+    assert_eq!(tools::autoroute_moves(&s), Some(true), "{}", s.last_output);
+}

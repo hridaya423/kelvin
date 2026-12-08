@@ -1146,7 +1146,7 @@ pub fn tune_scene(s: &mut State, state: &str) {
 pub use autoroute_card::running as autoroute_running;
 
 #[cfg(test)]
-pub use autoroute_card::{reach as reach_failed_connection, report as autoroute_card_report, summary as autoroute_summary};
+pub use autoroute_card::{again as autoroute_again, moves as autoroute_moves, necks as autoroute_necks, reach as reach_failed_connection, report as autoroute_card_report, summary as autoroute_summary, toggle_moves as toggle_autoroute_moves};
 
 pub use route::{forget_autoroute, take_autoroute};
 
@@ -1559,6 +1559,7 @@ pub fn overlay(s: &State) -> Vec<El> {
     out.extend(super::ghost_diff::overlay(s));
     out.extend(bounding_boxes::overlay(s));
     out.extend(group_frame::overlay(s));
+    out.extend(autoroute_card::overlay(s));
     out.extend(hint::view(s));
     out
 }

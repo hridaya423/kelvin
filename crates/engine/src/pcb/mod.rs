@@ -102,6 +102,7 @@ pub mod variants;
 pub mod zone;
 pub mod zone_fill;
 pub mod zone_utils;
+pub mod zone_layer_overrides;
 
 use crate::sexpr::FormatMode;
 

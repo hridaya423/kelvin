@@ -669,6 +669,8 @@ fn an_updated_scene_carries_the_silk_pairs_and_layer_trees_of_unchanged_items_an
     assert!(!parts.is_empty());
     let others: Vec<String> = engine.ax().board().unwrap().footprints.iter().map(|footprint| footprint.reference().to_owned()).filter(|reference| !parts.contains(reference)).take(3).collect();
     parts.extend(others);
+    let back = serde_json::json!([{ "command": "board.add_line", "args": { "layer": "B.SilkS", "start": [10.0, 10.0], "end": [11.0, 10.0] } }]);
+    base = step_equals_full(&mut engine, &base, "silk, a line on the back silk", Some(back));
     for (step, part) in parts.iter().enumerate() {
         let calls = serde_json::json!([{ "command": "item.move", "args": { "ids": [part], "dx": 0.4, "dy": -0.3 } }]);
         if step % 2 == 1 {

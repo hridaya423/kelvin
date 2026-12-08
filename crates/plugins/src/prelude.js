@@ -207,14 +207,15 @@
 
   const found = (reply, kind, name) => {
     const rows = reply[name].map((value) => row(kind, value));
-    const body = { ...reply, [name]: rows };
+    const plain = rows.slice();
+    const body = { ...reply, [name]: plain };
     return hide(rows, {
       kind,
       matches: reply.matches,
       showing: reply.showing,
-      [name]: rows,
-      items: rows,
-      rows,
+      [name]: plain,
+      items: plain,
+      rows: plain,
       toJSON: () => ({ ...body, [name]: rows.slice() }),
     });
   };

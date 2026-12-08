@@ -32,6 +32,7 @@ struct Plan {
 pub(super) struct Shared {
     interpreter: PathBuf,
     environments: PathBuf,
+    pub(super) offline: bool,
     python_plugins: BTreeMap<String, PathBuf>,
     pub(super) ready: BTreeSet<String>,
     busy: BTreeSet<String>,
@@ -75,6 +76,7 @@ impl Shared {
         Shared {
             interpreter: interpreter.to_path_buf(),
             environments: environments.to_path_buf(),
+            offline: kelvin_engine::offline::network_is_forbidden(),
             python_plugins: BTreeMap::new(),
             ready: BTreeSet::new(),
             busy: BTreeSet::new(),
@@ -106,6 +108,15 @@ impl Shared {
             }
             let plugin_path = plugin.base_path().to_path_buf();
             let Some(environment) = python::python_environment(&self.environments, identifier) else { continue };
+            if self.offline {
+                self.refuse(identifier);
+                if environment.join("pyvenv.cfg").is_file() && python::is_venv_usable(&environment) && !python::is_venv_stale(&environment, &self.interpreter.to_string_lossy()) {
+                    self.ready.insert(identifier.clone());
+                } else {
+                    self.report_offline(identifier);
+                }
+                continue;
+            }
             self.busy.insert(identifier.clone());
             let job = |kind| Job { kind, identifier: identifier.clone(), plugin_path: plugin_path.clone() };
             if environment.join("pyvenv.cfg").is_file() {
@@ -127,6 +138,11 @@ impl Shared {
     pub(super) fn recreate_plugin_environment(&mut self, identifier: &str) -> bool {
         let Some(plugin_path) = self.python_plugins.get(identifier).cloned() else { return false };
         let Some(environment) = python::python_environment(&self.environments, identifier) else { return false };
+        if self.offline {
+            self.refuse(identifier);
+            self.report_offline(identifier);
+            return false;
+        }
         if environment.is_dir() && fs::remove_dir_all(&environment).is_ok() {
             self.jobs.push_back(Job { kind: JobType::CreateEnv, identifier: identifier.to_string(), plugin_path });
             return true;
@@ -178,6 +194,14 @@ impl Shared {
             }
         }
         added_any_jobs
+    }
+
+    fn refuse(&self, identifier: &str) {
+        kelvin_engine::offline::record_refusal(&format!("pip {identifier}"));
+    }
+
+    fn report_offline(&mut self, identifier: &str) {
+        self.messages.push(format!("Plugin '{identifier}': network access is off, so its Python environment is not made"));
     }
 
     fn report(&mut self, job: &Job, message: &str) {

@@ -40,7 +40,9 @@ fn log(path: &Path) -> Vec<String> {
 }
 
 fn manager(root: &Path, python: &Path) -> Option<PluginManager> {
-    Some(PluginManager::new(&schema_file()?, python, &root.join("environments")).expect("the schema loads"))
+    let mut manager = PluginManager::new(&schema_file()?, python, &root.join("environments")).expect("the schema loads");
+    manager.set_offline(false);
+    Some(manager)
 }
 
 #[test]
@@ -90,6 +92,7 @@ fn a_python_plugin_becomes_ready_after_its_environment_jobs() {
     let run = log(&venv_python);
     assert!(run.contains(&"socket ipc:///tmp/kicad.sock".to_string()), "{run:?}");
     assert!(run.contains(&directory.join("main.py").display().to_string()), "{run:?}");
+    assert!(venv_python.with_extension("offline").is_file(), "a Python child of an offline run is told so, also under a cleared environment");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -179,5 +182,24 @@ fn an_action_of_a_plugin_that_is_not_ready_does_not_start() {
     plugin(&root, "good", "org.example.python", Some("requests\n"));
     manager.reload_plugins(&[root.join("plugins")]);
     assert!(manager.invoke_action("org.example.python.run", "", "", Arc::new(|_| {})).is_none());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn no_environment_job_starts_while_the_network_is_forbidden() {
+    kelvin_engine::offline::forbid_network();
+    let root = scratch("offline");
+    let python = interpreter(&root, "python");
+    let Some(schema) = schema_file() else { return };
+    let mut manager = PluginManager::new(&schema, &python, &root.join("environments")).expect("the schema loads");
+    let identifier = format!("org.{}.p{}", kelvin_engine::offline::SELF_TEST_HOST, std::process::id());
+    plugin(&root, "net", &identifier, Some("requests\n"));
+    manager.reload_plugins(&[root.join("plugins")]);
+    let messages = manager.run_jobs();
+    assert_eq!(log(&python), Vec::<String>::new(), "no process starts");
+    assert_eq!(messages, [format!("Plugin '{identifier}': network access is off, so its Python environment is not made")]);
+    assert!(!manager.is_ready(&identifier));
+    let refused = fs::read_to_string(std::env::temp_dir().join(kelvin_engine::offline::LOG_NAME)).expect("the refusal is recorded");
+    assert!(refused.lines().any(|line| line.starts_with(&format!("pip {identifier} |"))), "{refused}");
     let _ = fs::remove_dir_all(&root);
 }

@@ -1,4 +1,5 @@
 use std::io::Write;
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const LOG_NAME: &str = "kelvin-network-refused.log";
@@ -12,6 +13,12 @@ pub fn forbid_network() {
 
 pub fn network_is_forbidden() -> bool {
     FORBIDDEN.load(Ordering::Relaxed) || std::env::var_os("KELVIN_OFFLINE").is_some_and(|value| value == "1")
+}
+
+pub fn tell_child(command: &mut Command) {
+    if network_is_forbidden() {
+        command.env("KELVIN_OFFLINE", "1");
+    }
 }
 
 pub fn record_refusal(attempt: &str) {

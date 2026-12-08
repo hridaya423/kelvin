@@ -13,7 +13,7 @@
  * fraction is refused.
  * Limits of one run: 5 s of script time, 120 s in all, 256 MB of
  * script memory for the run and its nested plugins, 100,000 kelvin calls, 20,000 applied commands,
- * 32 KB of logs. A result comes back cut, with its size, when it is over 3 KB in the reply of the
+ * 32 KB of logs. A result comes back cut, with its size, when it is over 6 KB in the reply of the
  * execute tool or of a plugin run in the MCP server, or over 24 KB elsewhere.
  */
 

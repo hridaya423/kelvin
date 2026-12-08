@@ -29,9 +29,36 @@ The Kelvin arm runs Kelvin as a user installs it, and the prompt carries no work
 | Kelvin tool note in the prompt | "Use it through the `kelvin` MCP tools (`open` the project first; ...)" | Names the tools only, as KiCad's note does (`88b77607f`) |
 | MCP registration | written by the harness | written by `kelvin ax setup --install claude-code` into `<run>/client/.claude` (`CLAUDE_CONFIG_DIR`), then passed with `--strict-mcp-config` |
 | Skill | none | Kelvin's own `SKILL.md` and `kelvin.d.ts` from the same installer, added with `--add-dir <run>/client`; `Skill` is in the built-in tools |
-| Claude settings | `--setting-sources ""`, `--disable-slash-commands` | `--setting-sources project` (the run folder has none), `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1`; the machine user's settings and skills stay out. The agent lists two skills: `kelvin` and `plugin-authoring` |
+| Claude settings | `--setting-sources ""`, `--disable-slash-commands` | `--setting-sources project` (the run folder has none), `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1`; the machine user's settings and skills stay out. The agent lists four skills: `kelvin`, and Claude Code's own `design`, `doctor` and `plugin-authoring` |
 
 The login stays in the machine's default Claude folder; no credential is copied.
+
+## ax-eff, one repeat per task, Kelvin arm (2026-12-08)
+
+Not the final scoreboard: one repeat, two binaries, and the three repeats have not run. The KiCad column is the per-task median of the three repeats in `release-0.2.0.md`; that arm did not run again. Binaries on the PC under `C:/kelvin-build/tmp-v02-bench/bin/`: `axeff4` (source `ceaa10439`, pass `axeff4-full`, all 12 tasks) and `axeff5` (source `b62bcfa56`, pass `axeff5-check`, tasks 2, 7, 9 to 12). Cost-weighted tokens, thousands. `*` marks a run that started with a cold prompt cache, which adds about 17 k.
+
+| Task | `axeff4` | `axeff5` | KiCad | `axeff4` / KiCad | `axeff5` / KiCad | Latest calls | KiCad calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 65.9* | | 42.0 | 1.57 | | 8 | 4 |
+| 2 | 48.2 | 54.1* | 71.7 | 0.67 | 0.75 | 7 | 5 |
+| 3 | 28.5 | | 42.6 | 0.67 | | 4 | 6 |
+| 4 | 33.4 | | 137.7 | 0.24 | | 5 | 12 |
+| 5 | 12.3 | | 20.5 | 0.60 | | 2 | 3 |
+| 6 | 343.0 | | 287.8 | 1.19 | | 26 | 17 |
+| 7 | 44.6 (fail) | 50.8 | 136.3 | 0.33 | 0.37 | 4 | 9 |
+| 8 | 30.7 | | 78.3 | 0.39 | | 6 | 11 |
+| 9 (held out) | 36.5 | 52.3* | 42.1 | 0.87 | 1.24 | 5 | 4 |
+| 10 (held out) | 42.6 | 45.2 | 41.3 | 1.03 | 1.09 | 8 | 3 |
+| 11 (held out) | 40.4 | 54.6* | 60.6 | 0.67 | 0.90 | 6 | 4 |
+| 12 (held out) | 17.7 (fail) | 18.9 | 58.8 | 0.30 | 0.32 | 3 | 8 |
+
+| | Dev 1 to 8 | Held out 9 to 12 | Passed |
+| --- | ---: | ---: | --- |
+| `axeff4-full` | 606.6 k, 0.74x | 137.2 k, 0.61x | 10/12 (7 and 12 failed) |
+| latest run of each task | 618.5 k, 0.75x | 170.9 k, 0.76x (two cold starts) | 12/12, over two binaries |
+| KiCad, as `release-0.2.0.md` totals it (median of repeat totals) | 823.5 k | 225.7 k | |
+
+The ratios in the second table divide by the totals of `release-0.2.0.md`. The per-task medians add up to 816.8 k (dev) and 202.7 k (held out); against that held-out sum `axeff4` is 0.68x and the latest runs 0.84x. Tool calls of the latest runs: 84 (62 dev, 22 held out) against 86 summed per task (90 in the release totals). Held-out transcripts were not read by the lane; the orchestrator read task 12's failed run and passed on the defect in generic terms.
 
 ## run1: one run per task and arm (2026-12-04)
 

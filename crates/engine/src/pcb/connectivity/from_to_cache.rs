@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/connectivity/from_to_cache.cpp.
 
 use std::collections::{BTreeSet, VecDeque};
+use std::sync::{Arc, Mutex};
 
 use crate::libeval::units::wild_compare_string;
 use crate::pcb::board::Board;
@@ -28,7 +29,7 @@ pub struct FtPath {
 
 #[derive(Default)]
 pub struct FromToCache {
-    endpoints: Vec<FtEndpoint>,
+    endpoints: Arc<Vec<FtEndpoint>>,
     paths: Vec<FtPath>,
 }
 
@@ -70,92 +71,105 @@ fn unique_path_between_nodes(list: &CnList, u: ItemId, v: ItemId) -> (PathStatus
     (if path_found { PathStatus::Ok } else { PathStatus::NoPath }, out_path)
 }
 
-impl FromToCache {
-    fn build_endpoint_list(&mut self, board: &Board) {
-        self.endpoints.clear();
-        for (f, footprint) in board.footprints.iter().enumerate() {
-            for (p, pad) in footprint.pads.iter().enumerate() {
-                let parent = ItemRef::Pad { footprint: f as u32, pad: p as u32 };
-                self.endpoints.push(FtEndpoint { name: format!("{}-{}", footprint.reference(), pad.number), parent });
-                self.endpoints.push(FtEndpoint { name: footprint.reference().to_string(), parent });
+fn paths_between(endpoints: &[FtEndpoint], board: &Board, connectivity: &ConnectivityData, from: &str, to: &str) -> Vec<FtPath> {
+    let mut paths: Vec<FtPath> = endpoints
+        .iter()
+        .filter(|e| wild_compare_string(from, &e.name, false))
+        .map(|e| FtPath {
+            net: board.item_net(e.parent),
+            from: e.parent,
+            to: None,
+            from_name: String::new(),
+            to_name: String::new(),
+            from_wildcard: String::new(),
+            to_wildcard: String::new(),
+            is_unique: false,
+            path_items: BTreeSet::new(),
+        })
+        .collect();
+    for path in &mut paths {
+        let mut count = 0;
+        let from_name = pad_name(board, path.from);
+        for pitem in connectivity.connected_items_clean(board, path.from, false, true) {
+            if pitem == path.from || !matches!(pitem, ItemRef::Pad { .. }) {
+                continue;
             }
-        }
-    }
-
-    fn cache_from_to_paths(&mut self, board: &Board, connectivity: &ConnectivityData, from: &str, to: &str) {
-        let mut paths: Vec<FtPath> = self
-            .endpoints
-            .iter()
-            .filter(|e| wild_compare_string(from, &e.name, false))
-            .map(|e| FtPath {
-                net: board.item_net(e.parent),
-                from: e.parent,
-                to: None,
-                from_name: String::new(),
-                to_name: String::new(),
-                from_wildcard: String::new(),
-                to_wildcard: String::new(),
-                is_unique: false,
-                path_items: BTreeSet::new(),
-            })
-            .collect();
-        for path in &mut paths {
-            let mut count = 0;
-            let from_name = pad_name(board, path.from);
-            for pitem in connectivity.connected_items_clean(board, path.from, false, true) {
-                if pitem == path.from || !matches!(pitem, ItemRef::Pad { .. }) {
-                    continue;
-                }
-                let to_name = pad_name(board, pitem);
-                for endpoint in self.endpoints.iter().filter(|e| e.parent == pitem) {
-                    if wild_compare_string(to, &endpoint.name, false) {
-                        count += 1;
-                        path.to = Some(endpoint.parent);
-                        path.from_name = from_name.clone();
-                        path.to_name = to_name.clone();
-                        path.from_wildcard = from.to_string();
-                        path.to_wildcard = to.to_string();
-                        if count >= 2 {
-                            path.to = None;
-                        }
+            let to_name = pad_name(board, pitem);
+            for endpoint in endpoints.iter().filter(|e| e.parent == pitem) {
+                if wild_compare_string(to, &endpoint.name, false) {
+                    count += 1;
+                    path.to = Some(endpoint.parent);
+                    path.from_name = from_name.clone();
+                    path.to_name = to_name.clone();
+                    path.from_wildcard = from.to_string();
+                    path.to_wildcard = to.to_string();
+                    if count >= 2 {
+                        path.to = None;
                     }
                 }
             }
         }
-        let algo = &connectivity.algo;
-        for mut path in paths {
-            let Some(to) = path.to else { continue };
-            let (cn_from, cn_to) = (algo.item_entry(path.from)[0], algo.item_entry(to)[0]);
-            let (result, upath) = unique_path_between_nodes(&algo.list, cn_from, cn_to);
-            path.is_unique = result == PathStatus::Ok;
-            if result == PathStatus::NoPath {
-                continue;
+    }
+    let algo = &connectivity.algo;
+    let mut found = Vec::new();
+    for mut path in paths {
+        let Some(to) = path.to else { continue };
+        let (cn_from, cn_to) = (algo.item_entry(path.from)[0], algo.item_entry(to)[0]);
+        let (result, upath) = unique_path_between_nodes(&algo.list, cn_from, cn_to);
+        path.is_unique = result == PathStatus::Ok;
+        if result == PathStatus::NoPath {
+            continue;
+        }
+        path.path_items.extend(upath.iter().map(|&item| algo.list.items[item].parent));
+        found.push(path);
+    }
+    found
+}
+
+impl FromToCache {
+    fn build_endpoint_list(&mut self, board: &Board) {
+        let mut endpoints = Vec::new();
+        for (f, footprint) in board.footprints.iter().enumerate() {
+            for (p, pad) in footprint.pads.iter().enumerate() {
+                let parent = ItemRef::Pad { footprint: f as u32, pad: p as u32 };
+                endpoints.push(FtEndpoint { name: format!("{}-{}", footprint.reference(), pad.number), parent });
+                endpoints.push(FtEndpoint { name: footprint.reference().to_string(), parent });
             }
-            path.path_items.extend(upath.iter().map(|&item| algo.list.items[item].parent));
-            self.paths.push(path);
+        }
+        self.endpoints = Arc::new(endpoints);
+    }
+
+    fn known(&self, item: ItemRef, from: &str, to: &str) -> Option<bool> {
+        let mut paths = self.paths.iter().filter(|p| p.from_wildcard == from && p.to_wildcard == to).peekable();
+        paths.peek()?;
+        Some(paths.any(|path| path.path_items.contains(&item)))
+    }
+
+    fn keep(&mut self, from: &str, to: &str, found: Vec<FtPath>) {
+        if !self.paths.iter().any(|p| p.from_wildcard == from && p.to_wildcard == to) {
+            self.paths.extend(found);
         }
     }
 
-    pub fn is_on_from_to_path(
-        &mut self,
-        board: &Board,
-        connectivity: &ConnectivityData,
-        item: ItemRef,
-        from: &str,
-        to: &str,
-    ) -> bool {
-        let mut n_from_tos_found = 0;
-        for _attempt in 0..2 {
-            for path in self.paths.iter().filter(|p| p.from_wildcard == from && p.to_wildcard == to) {
-                n_from_tos_found += 1;
-                if path.path_items.contains(&item) {
-                    return true;
+    pub fn is_on_from_to_path(shared: &Mutex<Option<FromToCache>>, board: &Board, connectivity: &ConnectivityData, item: ItemRef, from: &str, to: &str) -> bool {
+        let lock = || shared.lock().expect("the lock is not poisoned");
+        for attempt in 0..2 {
+            let endpoints = {
+                let guard = lock();
+                let Some(cache) = guard.as_ref() else { return false };
+                if let Some(on) = cache.known(item, from, to) {
+                    return on;
                 }
+                if attempt > 0 {
+                    return false;
+                }
+                Arc::clone(&cache.endpoints)
+            };
+            // Forced by rayon: the cluster search runs on the pool, and a worker that waits there may take another job that asks for a path, so no lock is held here.
+            let found = paths_between(&endpoints, board, connectivity, from, to);
+            if let Some(cache) = lock().as_mut() {
+                cache.keep(from, to, found);
             }
-            if n_from_tos_found != 0 {
-                return false;
-            }
-            self.cache_from_to_paths(board, connectivity, from, to);
         }
         false
     }
@@ -196,14 +210,19 @@ mod tests {
         let connectivity = build_connectivity(&mut board);
         let mut cache = FromToCache::default();
         cache.rebuild(&board);
+        let shared = Mutex::new(Some(cache));
         let first = ItemRef::Track(0);
-        assert!(cache.is_on_from_to_path(&board, &connectivity, first, "R1-1", "R3-1"));
-        assert!(!cache.is_on_from_to_path(&board, &connectivity, first, "R2-1", "R3-1"));
+        let on = |from: &str, to: &str| FromToCache::is_on_from_to_path(&shared, &board, &connectivity, first, from, to);
+        assert!(on("R1-1", "R3-1"));
+        assert!(!on("R2-1", "R3-1"));
         let pads = |f| ItemRef::Pad { footprint: f, pad: 0 };
         let items = BTreeSet::from([pads(0), pads(2), ItemRef::Track(0), ItemRef::Track(1)]);
-        let path = cache.query_from_to_path(&items).expect("the R1-1 to R3-1 path is cached");
-        assert!(path.is_unique);
-        assert_eq!((path.from_name.as_str(), path.to_name.as_str()), ("R1-1", "R3-1"));
-        assert!(!cache.is_on_from_to_path(&board, &connectivity, first, "R1-1", "R3*"));
+        {
+            let guard = shared.lock().unwrap();
+            let path = guard.as_ref().unwrap().query_from_to_path(&items).expect("the R1-1 to R3-1 path is cached");
+            assert!(path.is_unique);
+            assert_eq!((path.from_name.as_str(), path.to_name.as_str()), ("R1-1", "R3-1"));
+        }
+        assert!(!on("R1-1", "R3*"));
     }
 }

@@ -198,10 +198,7 @@ impl<'a> Netlist<'a> {
                 let info = &d.sheets[sheet];
                 let name = d.top_names.get(info.top).cloned().unwrap_or_default();
                 let file = &self.loaded.schematic.screens[info.screen].file;
-                let file = match self.loaded.project {
-                    Some(_) => file.strip_prefix(&self.loaded.project_dir).unwrap_or(file),
-                    None => file,
-                };
+                let file = file.strip_prefix(&self.loaded.project_dir).unwrap_or(file);
                 vec![("Sheetname".to_string(), name), ("Sheetfile".to_string(), file.to_string_lossy().replace('\\', "/"))]
             }
         }

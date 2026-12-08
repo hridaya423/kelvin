@@ -72,9 +72,8 @@ pub fn get_board_in(cache: Option<&BoardCache>, path: &str, reporter: &mut Repor
     let file = Path::new(path);
     crate::jobs::project_files::load_project(path);
     let loaded = parse_cached(cache, file, || {
-        fs::read(file)
+        crate::richio::read_utf8_text(file)
             .map_err(|_| format!("Unable to open {path} for reading."))
-            .and_then(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
             .and_then(|text| crate::pcb::parse_board(&text).map(|board| (board, true)).map_err(|error| error.to_string()))
     });
     match loaded {

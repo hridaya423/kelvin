@@ -346,8 +346,8 @@ pub(super) fn layout(block: &DesignBlock) -> Result<serde_json::Value, CommandEr
     let Some(file) = block.board_file.clone().filter(|file| file.is_file()) else {
         return Err(CommandError::Refused("Design block has no layout to place.".to_string()));
     };
-    let text = std::fs::read_to_string(&file).map_err(|_| CommandError::Refused("Error loading board.".to_string()))?;
-    let loaded = crate::pcb::parse_board(&String::from_utf8_lossy(text.as_bytes()))
+    let text = crate::richio::read_utf8_text(&file).map_err(|_| CommandError::Refused("Error loading board.".to_string()))?;
+    let loaded = crate::pcb::parse_board(&text)
         .map_err(|error| CommandError::Refused(format!("Error loading board.\n{error}")))?;
     let all: Vec<BoardRef> = loaded
         .footprints
@@ -387,8 +387,8 @@ pub(super) fn place(commit: &mut Commit, block: &DesignBlock, placement: &Placem
         return Err(CommandError::Refused("Design block has no layout to place.".to_string()));
     };
     has_board(commit.design())?;
-    let text = std::fs::read_to_string(&file).map_err(|_| CommandError::Refused("Error loading board.".to_string()))?;
-    let loaded = crate::pcb::parse_board(&String::from_utf8_lossy(text.as_bytes()))
+    let text = crate::richio::read_utf8_text(&file).map_err(|_| CommandError::Refused("Error loading board.".to_string()))?;
+    let loaded = crate::pcb::parse_board(&text)
         .map_err(|error| CommandError::Refused(format!("Error loading board.\n{error}")))?;
     let items = appended_items(commit, &loaded)?;
     let grouped: BTreeSet<Kiid> = items.iter().filter_map(BoardItem::members).flatten().copied().collect();

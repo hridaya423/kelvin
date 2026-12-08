@@ -476,7 +476,8 @@ impl RecursionWalk {
             let items = &schematic.screens[screen].screen.items;
             let Some(item) = items.iter().position(|item| matches!(item, SchItem::Sheet(sheet) if sheet.uuid == uuid)) else { continue };
             let ordinal = items[..item].iter().filter(|item| matches!(item, SchItem::Sheet(_))).count();
-            schematic.screens[screen].screen.items.remove(item);
+            let removed = schematic.screens[screen].screen.items.remove(item);
+            schematic.screens[screen].screen.removed_sheets.push((item, removed));
             schematic.sheet_screens[screen].remove(ordinal);
             self.removed_items.push((screen, item));
         }

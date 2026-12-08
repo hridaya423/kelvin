@@ -191,6 +191,16 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
         at
     }
 
+    pub fn renumber(&mut self, data: impl Fn(D) -> D) {
+        for node in &mut self.nodes {
+            for branch in node.branch.iter_mut().take(node.count as usize) {
+                if let Link::Data(id) = branch.link {
+                    branch.link = Link::Data(data(id));
+                }
+            }
+        }
+    }
+
     fn alloc_node(&mut self) -> usize {
         self.nodes.push(Node::new(-1));
         self.nodes.len() - 1

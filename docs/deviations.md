@@ -689,3 +689,15 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Test: `a_bus_alias_that_reaches_itself_expands_the_rest_of_its_members` (`crates/engine/tests/weird_bus_alias.rs`).
 - Outputs: no change for any file KiCad can process.
 - Decided: 2026-12-08, the orchestrator.
+
+### A byte that is not UTF-8 in a board or footprint is read as Latin-1
+
+- Lane: weird
+- Reason class: loses or corrupts work
+- KiCad source: `pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp` (`FROMUTF8()` on the token text)
+- KiCad does: it loads the file, turns a string that holds such a byte into the empty string without a message, and the next save writes `""`.
+- Kelvin does: each byte that is not part of a UTF-8 sequence is read as the Latin-1 character of that value, and the save writes it as UTF-8 (`latin1_where_not_utf8` in `crates/engine/src/richio.rs`). A file that is valid UTF-8 loads exactly as before.
+- Why: the exact port deletes the user's text.
+- Test: `a_board_byte_that_is_not_utf8_is_read_as_latin1_and_saved_as_utf8` (`crates/engine/src/jobs/upgrade.rs`), `utf8_text_borrows_valid_bytes_and_reads_the_others_as_latin1` (`crates/engine/src/richio.rs`).
+- Outputs: they differ from KiCad only for a file with such a byte.
+- Decided: 2026-12-08, the orchestrator.

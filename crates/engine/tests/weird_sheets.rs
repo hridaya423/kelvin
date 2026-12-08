@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use kelvin_engine::jobs::{ExportSchPlot, SchNetlistFormat, SchPlotFormat};
 use kelvin_engine::sch::load_schematic;
 use kelvin_engine::sch::netlist::export_file;
-use kelvin_engine::sch::plot::job::open_session;
+use kelvin_engine::sch::plot::job::{open_session, run_export};
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/sheet_recursion").join(name)
@@ -32,4 +32,18 @@ fn a_sheet_file_that_names_no_file_keeps_its_last_part() {
     let netlist = export_file(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/sheet_files/folders.kicad_sch"), SchNetlistFormat::KicadSexpr, &[]).unwrap();
     let sources: Vec<&str> = netlist.lines().map(str::trim).filter(|line| line.starts_with("(source")).skip(1).collect();
     assert_eq!(sources, ["(source \"folders.kicad_sch\")", "(source)", "(source \".\")"]);
+}
+
+#[test]
+fn a_removed_recursive_sheet_leaves_the_plot_order_that_the_item_tree_has_after_removal() {
+    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("self_first");
+    std::fs::create_dir_all(&out).unwrap();
+    let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
+    job.plot.filename = fixture("self_first.kicad_sch").to_string_lossy().into_owned();
+    job.base.output_path = format!("{}/", out.display());
+    run_export(&job).unwrap();
+    let svg = std::fs::read_to_string(out.join("self_first.svg")).unwrap();
+    let mut words = ["one", "two", "three"];
+    words.sort_by_key(|word| svg.find(&format!("<desc>{word}</desc>")).unwrap());
+    assert_eq!(words, ["three", "one", "two"]);
 }

@@ -68,12 +68,14 @@ pub fn connect(machine: &Machine, client: Client, exe: &str, skill: &str, replac
 enum Skill {
     Current,
     Absent,
+    Earlier,
     Theirs(String),
 }
 
 fn with_skill(path: &Path, skill: &str, force: bool, register: impl FnOnce() -> Result<String, AxError>) -> Result<Vec<String>, AxError> {
     let held = match std::fs::read_to_string(path) {
         Ok(text) if text == skill => Skill::Current,
+        Ok(text) if super::shell::EARLIER_SKILL_OPENINGS.iter().any(|opening| text.starts_with(opening)) => Skill::Earlier,
         Ok(text) => Skill::Theirs(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Skill::Absent,
         Err(error) => return Err(io_error(path, &error, "nothing was installed")),
@@ -92,12 +94,20 @@ fn with_skill(path: &Path, skill: &str, force: bool, register: impl FnOnce() -> 
 }
 
 fn write_skill(path: &Path, skill: &str, held: Skill) -> Result<String, AxError> {
+    let current = matches!(held, Skill::Current);
     let backup = match held {
-        Skill::Current => return Ok(format!("kept {}, already current", path.display())),
-        Skill::Absent => None,
+        Skill::Current | Skill::Absent | Skill::Earlier => None,
         Skill::Theirs(text) => Some(backed_up(path, &text)?),
     };
-    std::fs::create_dir_all(path.parent().expect("a skill path has a folder")).map_err(|error| io_error(path, &error, "nothing was written"))?;
+    let folder = path.parent().expect("a skill path has a folder");
+    std::fs::create_dir_all(folder).map_err(|error| io_error(path, &error, "nothing was written"))?;
+    let api = folder.join(super::shell::SKILL_API_FILE);
+    if std::fs::read_to_string(&api).ok().as_deref() != Some(kelvin_plugins::reference::TYPES) {
+        replace(&api, kelvin_plugins::reference::TYPES)?;
+    }
+    if current {
+        return Ok(format!("kept {}, already current", path.display()));
+    }
     replace(path, skill)?;
     Ok(match backup {
         Some(backup) => format!("wrote {}, the old one is {}", path.display(), backup.display()),
@@ -505,6 +515,27 @@ mod tests {
         assert_eq!(std::fs::read_to_string(path.with_extension("md.bak")).unwrap(), "my own notes");
         assert_eq!(std::fs::read_to_string(path.with_extension("md.bak2")).unwrap(), "generated");
         assert_eq!(write_skill(&path, "newer", Skill::Current).unwrap(), format!("kept {}, already current", path.display()));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_earlier_kelvin_skill_is_replaced_without_force_and_the_api_lands_beside_it() {
+        let dir = scratch("skill-earlier");
+        let path = dir.join("kelvin/SKILL.md");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let earlier = format!("{}\n---\n\n# Kelvin\nold tools: summary, check, edit\n", super::super::shell::EARLIER_SKILL_OPENINGS[0]);
+        std::fs::write(&path, &earlier).unwrap();
+        let skill = super::super::shell::skill();
+        let done = with_skill(&path, &skill, false, || Ok("registered".to_owned())).unwrap();
+        assert_eq!(done[1], format!("wrote {}", path.display()));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), skill);
+        assert!(!path.with_extension("md.bak").exists());
+        let api = path.with_file_name(super::super::shell::SKILL_API_FILE);
+        assert_eq!(std::fs::read_to_string(&api).unwrap(), kelvin_plugins::reference::TYPES);
+        std::fs::write(&api, "stale").unwrap();
+        with_skill(&path, &skill, false, || Ok("registered".to_owned())).unwrap();
+        assert_eq!(std::fs::read_to_string(&api).unwrap(), kelvin_plugins::reference::TYPES);
+        assert!(skill.contains("`open`, `do`, `render` and `search`") && skill.contains(crate::do_tool::INSTRUCTIONS));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

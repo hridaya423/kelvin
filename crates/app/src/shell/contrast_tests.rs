@@ -100,7 +100,7 @@ fn pairs_of(rt: &rune::Runtime<State>, ground: [f32; 3], found: &mut BTreeMap<St
 }
 
 #[test]
-#[ignore = "fails until the tokens of branch t3/pf-ux-contrast land: cold `ink_muted` lightness 0.756, cold `pressed` alpha 0.115, porcelain kit `text_faint` = `ink_muted`, the layer-count text at full `ink_muted`, the current sheet page number in `ink`, `plot::trace_on_light_ground`"]
+#[ignore = "fails until the tokens of branch t3/pf-ux-contrast land: cold `ink_muted` lightness 0.756, cold `pressed` alpha 0.115, porcelain kit `text_faint` = `ink_muted`, the current sheet page number in `ink`, `plot::trace_on_light_ground`"]
 fn text_and_icons_that_the_shell_draws_meet_the_contrast_floor_in_both_themes() {
     let mut faults = Vec::new();
     for appearance in Appearance::ALL {

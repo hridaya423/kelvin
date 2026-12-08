@@ -292,6 +292,16 @@ impl Placed {
     }
 }
 
+fn emphasis_code(emphasis: Emphasis) -> u32 {
+    match emphasis {
+        Emphasis::Normal => 0,
+        Emphasis::Highlight => 1,
+        Emphasis::Dim => 2,
+        Emphasis::Keep => 3,
+        Emphasis::Hidden => 4,
+    }
+}
+
 #[cfg(test)]
 impl Scene {
     pub(crate) fn set_look_pred(&mut self, handle: Handle, pred: u32) {
@@ -799,6 +809,41 @@ impl Scene {
         self.write_emphasis(handle.0, emphasis);
     }
 
+    pub fn set_emphasis_of_many(&mut self, changes: impl Iterator<Item = (Handle, Emphasis)>) {
+        let words = Arc::make_mut(&mut self.emphasis.items);
+        let mut touched: Vec<Vec<u32>> = vec![Vec::new(); self.layers.len()];
+        let mut span: Option<(u32, u32)> = None;
+        let mut newly_lit: Vec<u32> = Vec::new();
+        for (Handle(id), emphasis) in changes {
+            let (word, shift) = (id / 4, (id % 4) * 8);
+            let old = words[word as usize];
+            let was = (old >> shift) & 0xFF;
+            let code = emphasis_code(emphasis);
+            let value = (old & !(0xFF << shift)) | ((code | (was & MOVING)) << shift);
+            if (was & !MOVING == 1) != (code == 1) {
+                touched[self.slots[id as usize].layer() as usize].push(id);
+            }
+            if value != old {
+                if old == 0 {
+                    newly_lit.push(word);
+                }
+                words[word as usize] = value;
+                span = Some(span.map_or((word, word), |(lo, hi)| (lo.min(word), hi.max(word))));
+            }
+        }
+        if let Some((lo, hi)) = span {
+            self.damage = None;
+            self.emphasis.mark(lo..hi + 1);
+        }
+        newly_lit.into_iter().for_each(|word| self.note_lit(word));
+        let words = &self.emphasis.items;
+        let lit = |id: u32| (words[(id / 4) as usize] >> ((id % 4) * 8)) & 0xFF & !MOVING == 1;
+        for (layer, ids) in self.layers.iter_mut().zip(touched).filter(|(_, ids)| !ids.is_empty()) {
+            layer.highlighted.retain(|&id| lit(id));
+            layer.highlighted.append(&mut ids.into_iter().filter(|&id| lit(id)).collect());
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn emphasis_words(&self) -> &[u32] {
         &self.emphasis.items
@@ -848,13 +893,7 @@ impl Scene {
     }
 
     fn write_emphasis(&mut self, id: u32, emphasis: Emphasis) {
-        let code = match emphasis {
-            Emphasis::Normal => 0,
-            Emphasis::Highlight => 1,
-            Emphasis::Dim => 2,
-            Emphasis::Keep => 3,
-            Emphasis::Hidden => 4,
-        };
+        let code = emphasis_code(emphasis);
         let word = id / 4;
         let shift = (id % 4) * 8;
         let was = (self.emphasis.items[word as usize] >> shift) & 0xFF;

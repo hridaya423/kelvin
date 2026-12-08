@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 
 use kelvin_engine::project::paths::installed_stock_data_path;
-use rune::{Color, El, Player, PlayerState, SurfaceFit, Tx, Waker, el, text};
+use rune::{El, Player, PlayerState, SurfaceFit, Tx, Waker, el, text};
 
 use crate::shell::State;
-use crate::theme::{motion, text as ty};
+use crate::theme::{Appearance, motion, text as ty};
 
 pub const FILM_VAR: &str = "KELVIN_INTRO_FILM";
 pub const FILM_FOLDER: &str = "intro";
@@ -67,11 +67,12 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) {
 
 pub fn view(s: &State, reduced_motion: bool) -> Option<El> {
     let intro = s.intro.as_ref().filter(|_| !reduced_motion)?;
-    let hint = text("Press any key to skip").font(ty::LABEL).color(Color::WHITE.alpha(0.42));
+    let porcelain = Appearance::Porcelain.colors();
+    let hint = text("Press any key to skip").font(ty::LABEL).color(porcelain.ink_muted);
     Some(
         el().key("intro")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .fill(Color::BLACK)
+            .fill(porcelain.well)
             .role("button")
             .label("Skip the intro film")
             .transition(motion::hand_over())
@@ -82,7 +83,7 @@ pub fn view(s: &State, reduced_motion: bool) -> Option<El> {
             .on_press(|s: &mut State| {
                 s.end_intro();
             })
-            .child(el().key("intro-film").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).video(&intro.player, SurfaceFit::Fit))
+            .child(el().key("intro-film").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).video(&intro.player, SurfaceFit::Fill))
             .child(el().key("intro-hint").pin(None, None, Some(HINT_EDGE), Some(HINT_EDGE)).child(hint)),
     )
 }

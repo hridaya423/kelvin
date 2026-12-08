@@ -641,6 +641,9 @@ fn an_updated_scene_carries_the_silk_pairs_and_layer_trees_of_unchanged_items_an
     parts.extend(others);
     for (step, part) in parts.iter().enumerate() {
         let calls = serde_json::json!([{ "command": "item.move", "args": { "ids": [part], "dx": 0.4, "dy": -0.3 } }]);
+        if step % 2 == 1 {
+            base.release_caches();
+        }
         base = step_equals_full(&mut engine, &base, &format!("silk, {part} moved"), Some(calls));
         assert!(base.carried_silk(), "step {step}: the silk pass was carried");
         assert!(base.reused_silk_tree_layers() > 0, "step {step}: the layers that the move left alone keep their trees");

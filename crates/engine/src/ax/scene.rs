@@ -339,6 +339,11 @@ impl Scene {
     }
 
     #[cfg(test)]
+    pub fn release_caches(&self) {
+        self.scoped.run_caches().clear();
+    }
+
+    #[cfg(test)]
     pub fn carried_silk(&self) -> bool {
         self.silk.as_ref().is_some_and(|hits| hits.carried())
     }

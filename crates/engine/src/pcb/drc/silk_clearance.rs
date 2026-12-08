@@ -1,18 +1,20 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_silk_clearance.cpp.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write;
 use std::sync::{Arc, OnceLock};
 
 use rayon::prelude::*;
 
 use crate::geom::box2::Box2I;
-use crate::geom::shape::{Shape, ShapeRef};
+use crate::geom::shape::ShapeRef;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::vector2d::V2;
 use crate::kiid::Kiid;
 use crate::libeval::drc_rule::{DrcConstraintType, Severity};
 use crate::properties::ItemRef;
 use super::super::text::Text;
+use super::super::text_vars::shown_text;
 
 use super::super::board_outline::update_board_outline;
 use super::super::expr::item::ItemId;
@@ -305,7 +307,7 @@ struct EntryKey {
 pub struct SilkHits {
     largest: i32,
     check_individual_mask_items: bool,
-    texts: HashMap<Kiid, Arc<Shape>>,
+    texts: HashMap<Kiid, u128>,
     hits: Vec<(usize, EntryKey, EntryKey)>,
     carried: bool,
     judged: Lset,
@@ -397,18 +399,39 @@ fn carried_kind(pcb: &crate::pcb::board::Board, item: ItemId) -> bool {
     matches!(item.kicad_type(pcb), PCB_TRACE_T | PCB_ARC_T | PCB_VIA_T | PCB_PAD_T | PCB_SHAPE_T | PCB_ZONE_T)
 }
 
-fn text_shapes(run: &DrcRun, tree: &DrcRtree) -> HashMap<Kiid, Arc<Shape>> {
+struct Stamp(u128);
+
+impl Write for Stamp {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        for byte in text.bytes() {
+            self.0 = (self.0 ^ u128::from(byte)).wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013B);
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn shape_stamp(text: &Text, shown: &str, in_footprint: bool, max_error: i32) -> u128 {
+    let mut stamp = Stamp(0x6C62_272E_07BB_0142_62B8_2175_6295_C58D);
+    write!(stamp, "{text:?}\0{shown}\0{in_footprint}\0{max_error}").expect("a stamp takes every string");
+    stamp.0
+}
+
+fn text_stamp(run: &DrcRun, item: ItemId, text: &Text) -> u128 {
     let pcb = run.board.board;
-    let mut texts = HashMap::new();
+    let footprint = item.parent_footprint().map(|index| &*pcb.footprints[index]);
+    shape_stamp(text, &shown_text(pcb, footprint, text, 0), footprint.is_some(), run.board.design.max_error)
+}
+
+fn text_stamps(run: &DrcRun, tree: &DrcRtree) -> HashMap<Kiid, u128> {
+    let pcb = run.board.board;
+    let mut stamps = HashMap::new();
     for index in 0..tree.size() as u32 {
-        let entry = tree.entry(index);
-        if cached_text(run, entry.parent).is_some()
-            && let Some(shape) = entry.parent_arc()
-        {
-            texts.entry(entry.parent.uuid(pcb)).or_insert_with(|| shape.clone());
+        let item = tree.entry(index).parent;
+        if let Some(text) = cached_text(run, item) {
+            stamps.entry(item.uuid(pcb)).or_insert_with(|| text_stamp(run, item, text));
         }
     }
-    texts
+    stamps
 }
 
 impl SilkHits {
@@ -417,7 +440,7 @@ impl SilkHits {
         let (silk_wanted, target_wanted): (HashSet<&EntryKey>, HashSet<&EntryKey>) = (keyed.iter().map(|hit| &hit.1).collect(), keyed.iter().map(|hit| &hit.2).collect());
         layout.unique(&silk_wanted)?;
         layout.unique(&target_wanted)?;
-        let texts = text_shapes(run, &tree);
+        let texts = text_stamps(run, &tree);
         let tree = tree.into_layer_trees(rects);
         Some(SilkHits { largest, check_individual_mask_items, texts, hits: keyed, carried, judged, tree })
     }
@@ -431,8 +454,8 @@ fn candidates_from(run: &DrcRun, carry: &SilkCarry, tree: &DrcRtree, layout: &La
         if carry.changed.contains(&uuid) {
             return true;
         }
-        if cached_text(run, entry.parent).is_some() {
-            return base.texts.get(&uuid).zip(entry.parent_arc()).is_none_or(|(old, new)| !Arc::ptr_eq(old, new));
+        if let Some(text) = cached_text(run, entry.parent) {
+            return base.texts.get(&uuid) != Some(&text_stamp(run, entry.parent, text));
         }
         !carried_kind(pcb, entry.parent)
     });

@@ -183,6 +183,21 @@ fn run_with_rules(drc: &mut DrcBoard, rules: &Path) -> Vec<Violation> {
 }
 
 #[test]
+fn the_silk_stamp_of_a_text_changes_with_each_input_of_its_shape() {
+    use crate::pcb::text::Text;
+    use super::silk_clearance::shape_stamp;
+    let text = Text::new_on_board();
+    let base = shape_stamp(&text, "R1", true, 5000);
+    assert_eq!(base, shape_stamp(&text.clone(), "R1", true, 5000));
+    let mut moved = text.clone();
+    moved.base.pos.x += 1;
+    let mut knocked = text.clone();
+    knocked.knockout = true;
+    let others = [shape_stamp(&moved, "R1", true, 5000), shape_stamp(&knocked, "R1", true, 5000), shape_stamp(&text, "R2", true, 5000), shape_stamp(&text, "R1", false, 5000), shape_stamp(&text, "R1", true, 5001)];
+    assert!(others.iter().all(|&other| other != base), "{base} {others:?}");
+}
+
+#[test]
 fn skew_minimum_not_tested_against_reference_net() {
     assert_eq!(inline_skew_rule("0.05", "0.55", "kicad_drc_skew_min_ref"), 0);
 }

@@ -6,7 +6,7 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 
 use super::board::SEXPR_BOARD_FILE_VERSION;
-use super::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
+use super::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles, drawing_text, fonts_to_embed};
 use super::footprint_variant::FootprintVariant;
 use super::item::*;
 use super::layer::*;
@@ -1010,11 +1010,19 @@ impl Out<'_> {
         self.format_bool("embedded_fonts", fp.embedded_fonts);
         let for_board = self.ctl & CTL_FOR_BOARD != 0;
         let library_drops_fonts = !for_board && !fp.embedded_fonts;
-        let files: Vec<&EmbeddedFile> = fp
+        let fonts = if !for_board && fp.embedded_fonts {
+            let texts = fp.drawings.iter().filter_map(drawing_text).chain(fp.fields.iter().map(|field| &field.text.base));
+            fonts_to_embed(&fp.embedded_files, texts)
+        } else {
+            EmbeddedFiles::new()
+        };
+        let mut files: Vec<&EmbeddedFile> = fp
             .embedded_files
             .values()
+            .chain(fonts.values())
             .filter(|file| !(library_drops_fonts && file.file_type == EmbeddedFileType::Font))
             .collect();
+        files.sort_by(|a, b| a.name.cmp(&b.name));
         if !files.is_empty() {
             self.format_embedded_files(files.into_iter(), !for_board);
         }

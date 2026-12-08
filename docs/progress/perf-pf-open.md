@@ -514,3 +514,15 @@ Fault 2 (the cover) is refuted for presses: without `inert()` all 6 tests pass, 
 
 Open: the stored pic_programmer picture of this build (debug) differs from that of `d7c01b1a4` (perf) in 1,644 bytes: 934 pixels, RGB by 1 to 4 levels, alpha equal. The renderer sources are equal in the two. Cause not established.
 
+### The two open points of the candidate: closed
+
+1. The 5 failures of the full run: `shell::saving::tests`, `vcs::tests_dialogs` and `shell::attach::tests::a_check_runs_beside_the_frame_and_later_calls_wait_their_turn` run alone: 11 passed, 0 failed on `1885d8d2d`, and the same on `v02` `82aa8183b`.
+2. A picture of one build is never shown by another: `build_id()` is in every key (`cache/mod.rs`, `Key::builder`). Run on the PC: the `d7c01b1a4` binary shows the picture in its own cache (twice); the `1885d8d2d` binary given that cache shows nothing and writes its own entry.
+3. The 934 pixels: two runs of the new binary store equal pictures; at 925 of the 934 pixels its live canvas equals its own picture and at none the old one. The two binaries draw slightly differently (RGB by 1 to 4 levels) from equal renderer sources; one is a `perf` build and one a debug build. The profile as the cause is an inference: no one commit was built in both.
+
+Not in the picture's key: the GPU adapter and driver, and the display scale factor.
+
+### Wind-down
+
+No new speed item. `t3/pf-open-join-path` (`68aebcf42`: sheet net graph and history step off the serial part of the open) was never compiled or measured; not to be merged. Its numbers, scene step 4 and the one triangulation stay under Later.
+

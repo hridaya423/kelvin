@@ -360,14 +360,16 @@ pub fn effective_pad_number(number: &str) -> String {
 }
 
 pub fn symbol_pins(table: &ItemTable, d: &Design, screen: usize, index: usize, symbol: &Symbol, sheet: usize) -> Vec<ItemId> {
-    let Some(first) = table.first[screen][index] else { return Vec::new() };
+    pins_of_unit(table, d, screen, index, symbol, sheet).collect()
+}
+
+fn pins_of_unit<'t>(table: &'t ItemTable, d: &Design, screen: usize, index: usize, symbol: &Symbol, sheet: usize) -> impl Iterator<Item = ItemId> + 't {
+    let pins = table.first[screen][index].map_or(0..0, |first| first..first + symbol.pins.len());
     let unit = d.unit_selection(symbol, sheet);
-    (first..first + symbol.pins.len())
-        .filter(|&id| {
-            let pin_unit = table.items[id].pin.as_ref().map_or(0, |p| p.unit);
-            !(unit != 0 && pin_unit != 0 && pin_unit != unit)
-        })
-        .collect()
+    pins.filter(move |&id| {
+        let pin_unit = table.items[id].pin.as_ref().map_or(0, |p| p.unit);
+        !(unit != 0 && pin_unit != 0 && pin_unit != unit)
+    })
 }
 
 pub fn default_net_name(table: &ItemTable, d: &Design, pin_id: ItemId, sheet: usize, force_no_connect: bool) -> String {
@@ -382,35 +384,35 @@ pub fn default_net_name(table: &ItemTable, d: &Design, pin_id: ItemId, sheet: us
     }
     let unconnected = force_no_connect || pin.electrical == PinType::Nc;
     let mut name = String::from(if unconnected { "unconnected-(" } else { "Net-(" });
-    let has_multiple = symbol_pins(table, d, item.screen, item.index, symbol, sheet).iter().any(|&other| {
+    let has_multiple = pins_of_unit(table, d, item.screen, item.index, symbol, sheet).any(|other| {
         let o = table.items[other].pin.as_ref().expect("a pin item has pin data");
         o.shown_name == pin.shown_name && o.number != pin.number && unconnected == (o.electrical == PinType::Nc)
     });
-    let lib_shown_name = pin.lib.as_ref().map_or("??".to_string(), |lib| lib.name.clone());
-    let lib_shown_number = pin.lib.as_ref().map_or("??".to_string(), |lib| lib.number.clone());
-    let effective = pin.lib.as_ref().map_or(lib_shown_number.clone(), |lib| lib.effective_pad_number.clone());
+    let lib_shown_name = pin.lib.as_ref().map_or("??", |lib| lib.name.as_str());
+    let lib_shown_number = pin.lib.as_ref().map_or("??", |lib| lib.number.as_str());
+    let effective = pin.lib.as_ref().map_or(lib_shown_number, |lib| lib.effective_pad_number.as_str());
     let reference = d.symbol_ref(item.screen, symbol, sheet, false);
     if reference.ends_with('?') {
         name.push_str(&reference);
         name.push_str(&format!("-{:08x}", kiid_hash(&symbol.uuid) as u32));
-        let mut lib_number = pin.lib.as_ref().map_or("??".to_string(), |lib| lib.number.clone());
+        let mut lib_number = lib_shown_number;
         if effective != lib_shown_number && !effective.is_empty() {
-            lib_number = effective.clone();
+            lib_number = effective;
         }
         name.push_str(&format!("-Pad{lib_number})"));
     } else if !lib_shown_name.is_empty() && lib_shown_name != lib_shown_number {
         name.push_str(&d.symbol_ref(item.screen, symbol, sheet, true));
         name.push('-');
-        name.push_str(&escape_net_name(&lib_shown_name));
+        name.push_str(&escape_net_name(lib_shown_name));
         if unconnected || has_multiple {
             name.push_str("-Pad");
-            name.push_str(&escape_net_name(&effective));
+            name.push_str(&escape_net_name(effective));
         }
         name.push(')');
     } else {
         name.push_str(&reference);
         name.push_str("-Pad");
-        name.push_str(&escape_net_name(&effective));
+        name.push_str(&escape_net_name(effective));
         name.push(')');
     }
     name

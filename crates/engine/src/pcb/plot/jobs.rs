@@ -14,6 +14,7 @@ use crate::jobs::{
 use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::{Footprint, LibId};
+use crate::pcb::board_cache::{BoardCache, parse_cached};
 use crate::pcb::connectivity::{build_connectivity, layer_reads_connectivity, ConnectivityData};
 use crate::pcb::export::jobs::{absolute, ensure_path_exists, fill_all_zones, full_output_path, native, output_file_path, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use crate::pcb::export::{BoardFile, DateTime, Reporter, Severity};
@@ -137,19 +138,21 @@ fn load_drawing_sheet(board_path: &Path, board: &Board, name: &str) -> Option<Dr
 }
 
 pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
-    read_board(path, reporter, true)
+    read_board(None, path, reporter, true)
 }
 
-fn get_board_deferred(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
-    read_board(path, reporter, false)
+fn get_board_deferred(cache: Option<&BoardCache>, path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
+    read_board(cache, path, reporter, false)
 }
 
-fn read_board(path: &str, reporter: &mut Reporter, connect: bool) -> Option<LoadedBoard> {
+fn read_board(cache: Option<&BoardCache>, path: &str, reporter: &mut Reporter, connect: bool) -> Option<LoadedBoard> {
     let file = Path::new(path);
-    let loaded = fs::read(file)
-        .map_err(|error| error.to_string())
-        .and_then(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
-        .and_then(|text| crate::pcb::parse_board(&text).map_err(|error| error.to_string()));
+    let loaded = parse_cached(cache, file, || {
+        fs::read(file)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
+            .and_then(|text| crate::pcb::parse_board(&text).map(|board| (board, true)).map_err(|error| error.to_string()))
+    });
     match loaded {
         Ok(board) => {
             let project = fs::read_to_string(BoardFile::new(&absolute(file)).path.with_extension("kicad_pro"))
@@ -256,7 +259,7 @@ pub fn resolve_layer_refs(refs: &[LayerRef]) -> Vec<PcbLayerId> {
 }
 
 fn job_export_pos_gerber(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
-    let Some(loaded) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some(loaded) = read_board(job.base.board_cache.as_ref(), &job.filename, reporter, true) else { return ERR_INVALID_INPUT_FILE };
     let loaded = DropLater::new(loaded);
     let out_path = output_file_path(&job.base, &loaded.file, "gbr");
     if !ensure_path_exists(&out_path, true) {
@@ -316,7 +319,7 @@ fn output_directory_failed(reporter: &mut Reporter) -> i32 {
 }
 
 fn job_export_svg(job: &ExportPcbSvg, reporter: &mut Reporter) -> i32 {
-    let Some(loaded) = get_board_deferred(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some(loaded) = get_board_deferred(job.base.board_cache.as_ref(), &job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let loaded = DropLater::new(loaded);
     plot_svg(job, loaded, reporter)
 }
@@ -352,7 +355,7 @@ fn plot_svg(job: &ExportPcbSvg, mut loaded: DropLater<LoadedBoard>, reporter: &m
 }
 
 fn job_export_dxf(job: &ExportPcbDxf, text_mode: PlotTextMode, reporter: &mut Reporter) -> i32 {
-    let Some(loaded) = get_board_deferred(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some(loaded) = get_board_deferred(job.base.board_cache.as_ref(), &job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let mut loaded = DropLater::new(loaded);
     loaded.select_variant(&job.plot.variant);
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
@@ -385,7 +388,7 @@ pub fn run_print_pdf(job: &ExportPcbPdf, hidden_items: &[i32]) -> JobOutcome {
 }
 
 fn job_export_pdf(job: &ExportPcbPdf, hidden_items: &[i32], reporter: &mut Reporter) -> i32 {
-    let Some(loaded) = get_board_deferred(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some(loaded) = get_board_deferred(job.base.board_cache.as_ref(), &job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let mut loaded = DropLater::new(loaded);
     loaded.select_variant(&job.plot.variant);
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
@@ -416,7 +419,7 @@ fn job_export_pdf(job: &ExportPcbPdf, hidden_items: &[i32], reporter: &mut Repor
 }
 
 fn job_export_ps(job: &ExportPcbPs, reporter: &mut Reporter) -> i32 {
-    let Some(loaded) = get_board_deferred(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some(loaded) = get_board_deferred(job.base.board_cache.as_ref(), &job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let mut loaded = DropLater::new(loaded);
     loaded.select_variant(&job.plot.variant);
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
@@ -451,7 +454,7 @@ struct GerberLayerPlan {
 }
 
 fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
-    let Some(loaded) = get_board_deferred(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some(loaded) = get_board_deferred(job.base.board_cache.as_ref(), &job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let mut loaded = DropLater::new(loaded);
     loaded.select_variant(&job.plot.variant);
     loaded.load_override_drawing_sheet(&job.plot.drawing_sheet, reporter);

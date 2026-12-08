@@ -3,7 +3,7 @@
 
 Usage: first_drag.py <kelvin-app> <project folder> <scratch folder>
 
-Needs the same environment as any run of the app (KICAD_CLI, stock data, KELVIN_OFFLINE=1).
+Needs the same environment as any run of the app (the variable that points at the KiCad install, stock data, KELVIN_OFFLINE=1).
 Five moves of the footprint with the most pads: right after the open; with the move key 20 ms
 after a placement; with the move key 3 s after
 a placement; with the move key 15 s after one (the courtyard session is dropped after 10 s idle),

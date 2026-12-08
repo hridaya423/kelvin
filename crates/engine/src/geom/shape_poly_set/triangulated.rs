@@ -34,6 +34,10 @@ impl TriangulatedPolygon {
         TriangulatedPolygon { source_outline, triangles: Vec::new(), vertices: Vec::new() }
     }
 
+    pub fn from_parts(source_outline: i32, triangles: Vec<Tri>, vertices: Vec<V2>) -> TriangulatedPolygon {
+        TriangulatedPolygon { source_outline, triangles, vertices }
+    }
+
     pub fn clear(&mut self) {
         self.vertices.clear();
         self.triangles.clear();

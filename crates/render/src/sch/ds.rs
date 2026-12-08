@@ -83,7 +83,7 @@ impl Painter<'_> {
             gal.is_stroke = true;
             gal.stroke_color = self.settings.layer_color(LAYER_SCHEMATIC_PAGE_LIMITS);
             gal.is_fill = false;
-            gal.line_width = self.settings.world_per_pixel.max(1.0);
+            gal.line_width = 1.0;
             let size = self.sheet.page_size();
             let end = V2D::new(f64::from(size.x), f64::from(size.y));
             gal.draw_rectangle(V2D::new(0.0, 0.0), end);

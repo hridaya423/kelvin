@@ -120,12 +120,14 @@ fn a_pick_cache_carried_over_an_edit_of_one_footprint_equals_a_fresh_one() {
         text.base.pos = text.base.pos + V2::new(500_000, 0);
     }
     let carried = PickGeometry::carried(old, &before, &after);
+    assert_eq!(carried.wrong_entries(&after), Vec::<String>::new(), "what the carry keeps is right for the new board");
     let fresh = PickGeometry::new(&after);
     for geometry in [&carried, &fresh] {
         geometry.fill(&after, || true);
         geometry.warm(&after, &(0..after.footprints.len() as u32).map(crate::pcb::expr::item::ItemId::Footprint).collect::<Vec<_>>(), 2_000.0);
     }
     assert_eq!(carried.differing_content(&fresh), Vec::<String>::new());
+    assert_eq!(carried.wrong_entries(&after), Vec::<String>::new());
 }
 
 #[test]
@@ -180,10 +182,12 @@ fn a_pick_cache_carried_over_deletes_undos_and_moves_equals_a_fresh_one_after_ea
             let carried = PickGeometry::carried(geometry, &before, &after);
             let footprints: Vec<ItemId> = (0..after.footprints.len() as u32).map(ItemId::Footprint).collect();
             assert!(carried.cold(&after, &footprints, 2_000.0).len() <= 1, "{name}: {step} keeps the footprints that it does not change");
+            assert_eq!(carried.wrong_entries(&after), Vec::<String>::new(), "{name}: {step}: what the carry keeps");
             let fresh = PickGeometry::new(&after);
             filled(&carried, &after);
             filled(&fresh, &after);
             assert_eq!(carried.differing_content(&fresh), Vec::<String>::new(), "{name}: {step}");
+            assert_eq!(carried.wrong_entries(&after), Vec::<String>::new(), "{name}: {step}: after a fill");
             geometry = Arc::new(carried);
             before = after;
         }

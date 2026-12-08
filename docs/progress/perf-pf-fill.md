@@ -356,6 +356,14 @@ Gates on `50b33b79d` (third critic's fixes and both changes above), PC, 2026-12-
 - Triangulation: a port fault, fixed. When `remove_null_triangles` empties a list, KiCad compares `p == p->next` (false on a removed vertex), leaves the loop and returns success with no triangles. Any ring that the 50 nm simplification makes collinear reaches it, for example a sliver a few nanometres wide.
 - Known KiCad crash path, ported as it is (no deviation entry, orchestrator's ruling of 2026-12-08): `connect_nearby_polys` in the post-knockout prune. `VERTEX_SET::createList` returns the vertex that it removed when the first outline keeps one vertex after the 50 nm filter, and the next `createList` or `updateList` dereferences null. The closing-duplicate test of `createList` can also remove the head vertex, which `FindResults` starts from. In the first fill pass the island extent filter deletes such outlines before the connector. The post-knockout prune has no filter: it takes a leftover about (min_thickness - 0.002 mm) square, within 50 nm, to reach it. No board was built that reaches it and no corpus board does. A user report of a fill panic with "vertex is linked" in `VertexConnector` points here.
 
+## Last candidate and close (the user's wind-down order of 2026-12-08)
+
+- `ebb65f3a9` sliver ring panic fixed; `0aecd659c` the outside-board island test comes from the fill memo (key: board outline points and island points; bounded by the memo's byte budget).
+- Sample gate on `0aecd659c`, PC drive D: 340 engine tests, 0 failed; `zones-compare` jetson, video, vme-wren, issue5093 equal with the memo off, on and warm at min 1; `drc-compare` jetson, vme-wren, issue6945 equal; both triangulation digests of 26 boards equal to base; `comments` 0.
+- No before/after number for the island memo: skipped on the orchestrator's order under the wind-down. The expected gain (about 0.13 s of a 0.93 s vme-wren refill) is the stage's measured time before the change, not a measurement of the change.
+- Merged into `v02` as `a465e1477`. Closed 2026-12-08. Open items are under "Later"; no correctness item is open in this lane.
+- Build folders removed: `D:/kelvin/build/target-v02-pf-fill`, the lane's gate folders and binaries on the PC, and the test binaries on the Mac. `D:/kelvin/build/v02-pf-fill` (source checkout) and `tmp-v02-pf-fill` (scratch) remain.
+
 ## Later
 
 | item | measured gain | size of change |
@@ -365,6 +373,8 @@ Gates on `50b33b79d` (third critic's fixes and both changes above), PC, 2026-12-
 | crossing-heavy unions slower than before step C | none on the corpus beyond tens of milliseconds | a cheaper path for equal intersection points |
 | release the memo when the app goes to the background | memory only; the idle release covers it after 60 s | a focus callback in Rune |
 | stalls seen by the first critic with the trace off | not reproduced | unknown |
+| containment indexes of large planes are rebuilt on every warm refill (vme-wren) | six or seven indexes of 22 to 45 MB are built again each time, longest 0.12 to 0.14 s, in parallel; the memo (192 MB budget, about 190 MB full) evicts them | a smaller index than an R-tree entry per edge, or a budget decision |
+| rule conditions in item clearances | about 19 % of warm refill CPU on vme-wren; passed to pf-drc | in the rule engine |
 
 ## Stalls outside the traced fill (first critic, item 7)
 

@@ -337,6 +337,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
             .collect();
         let started = Instant::now();
         let outcome = super::execute_in_reference(&argv);
+        kelvin_engine::cache::finish_writes();
         let elapsed = started.elapsed().as_secs_f64();
         let ours = match (outcome, fs::read_to_string(&out)) {
             (Err(_), _) => {

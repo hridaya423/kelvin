@@ -64,6 +64,7 @@ Gate counts on the starting commit (`gates-base`, PC): `roundtrip` 768 byte-iden
 | connection clone copies every string through a temporary (the "bus member clone cascade" of the finish stage) | confirmed, partly | finish vme-wren 43.9 to 35.5 ms, graph 104.8 to 97.4 ms; jetson finish 21.4 to 18.5 ms; netlist and ERC equal to base in all 386 corpus cases | this commit |
 | every connection object owns copies of its net's strings (138,177 connections and 557,736 strings on vme-wren, about 70 MB of a 198 MB footprint) | confirmed: the nine strings are shared `Arc<str>` | peak footprint vme-wren erc 184.3 to 162.7 MB, netlist 273.9 to 245.3 MB (best of 3, Mac); finish stage 43.5/46.8 to 35.2/34.3 ms, graph 125/131 to 117/112 ms; jetson and video footprint unchanged within noise; outputs equal to base on 193 corpus roots | this commit |
 | sim migration skip test builds every field's display name twelve times per symbol | confirmed (the first version of the skip was itself the cost) | load fix-up vme-wren 22.5 to 2.6 ms, jetson 9.1 to 1.2 ms (Mac) | `6fcb5a11d` |
+| neighbour lists of the graph in a hash map keyed by (item, sheet), one `<NO NET>` string per connection | confirmed: lists indexed by item, one shared string | item connectivity jetson 27.2 to 17.9 ms, vme-wren 38.8 to 37.2 ms (Mac); memory unchanged; netlist and ERC equal to base on 193 corpus roots | `fb08e9053` |
 | ERC checks in parallel | refuted by reading: every marker is inserted into the screen's R-tree, which later checks walk, so a check's item order depends on all markers before it (KiCad does the same) | no code | |
 | `LibSymbol` sharing between screens (wave 2) | too small | one extra copy of every screen's `lib_symbols` costs 13 MB of a 260 MB peak on vme-wren, 1 MB on video; sharing duplicates saves about 7 MB (3 %), against a type change at 222 use sites. Not done. | |
 
@@ -138,6 +139,39 @@ For every item instance of a fresh graph: its net name. For every editable objec
 
 Consequence: "about 1 ms per edit" can hold for the median edit only. One edit in four to five touches a power net and rebuilds a quarter of the design with KiCad's closure; for those the bound is that rebuild. A narrower closure for global-driver nets (their name is fixed by the global driver, so only the touched subgraphs change) is the structure that would move it; it needs its own proof and test.
 
+## Wave 2: sheet scenes kept for a revisit (2026-12-07)
+
+`shell/sheets/visited.rs`: a sheet reached by navigation (`go_to_sheet`, back, forward) is kept as it was built (the scene shares its buffers, `SheetLayers::reissue` gives each revisit a new scene id), with the item, sub-item and group tables. Key: sheet instance, engine revision, build zoom, colours, `EeschemaSettings`. Every other `rebuild_sheet` call (edit, marker, highlight, operating point, preference) forgets all of them, and a new `Sheets` starts empty. At most 200,000 primitives are kept, the most recent first.
+
+One change of behaviour: a sheet reached by navigation is now painted for the zoom of its fit view, not for the zoom of the sheet that was left (page limit line, highlight shadows, group tabs, operating point text follow the build zoom). That also removes the second build that a sheet with a named group had after each navigation.
+
+| Measure | before | after |
+| --- | --- | --- |
+| PC, debug app test, jetson (15 sheets), `go_to_sheet` median / max | 152.8 / 246.0 ms (build) | 2.8 / 5.7 ms (revisit) |
+| same, vme-wren (73) | 25.4 / 138.8 ms | 0.95 / 4.7 ms |
+| same, pic_programmer (2), complex_hierarchy (3), median | 50.0, 23.9 ms | 0.35, 1.3 ms |
+| Mac, perf, `build_sheet_scene` against a scene clone, median / max (render only) | vme-wren 2.4 / 12.4, jetson 11.3 / 23.3 ms | 0.01 / 0.05 ms |
+| memory if every sheet were kept (Mac footprint) | | vme-wren +43 MB (1.03 M primitives), jetson +122 MB (0.54 M), video +12 MB |
+
+The limit of 200,000 primitives holds about 5 jetson sheets (about 45 MB, estimated from the line above) or about 14 vme-wren sheets (about 9 MB). The release-profile app time of a revisit was not measured.
+
+Gates: app test `a_revisited_sheet_is_the_sheet_that_a_build_gives_and_an_edit_or_a_rebuild_forgets_it` (every sheet of the four projects: drawn digest, handle tables, sub-items, page size and build zoom of a revisit equal those of a build; after a delete the shown sheet equals a build). Whole app suite on the PC: 1,895 passed, 36 ignored, 1 failed, the known `board_display_tests::the_board_draws_the_drawing_sheet_that_the_project_names_with_the_file_name_variable` (os error 32), which passes alone.
+
+## Wave 2: root sheet first at open (measured 2026-12-07, not built)
+
+A project with a board opens on the board view (`shell/mod.rs` `install`: `View::Board` when a board is drawn), so no sheet is on screen at open. The schematic load runs beside the board load in `Engine::open_early` and ends long before it. Mac, perf, loaded (load average about 20), `open_times open` with `KELVIN_OPEN_TRACE=1`, times from `engine open: start`:
+
+| project | schematic loaded | board parsed | engine open done |
+| --- | ---: | ---: | ---: |
+| vme-wren | 180 ms | 262 ms | 934 ms |
+| jetson | 56 ms | 188 ms | 544 ms |
+
+`Sheets::new` runs in the early hook beside the board connectivity, and the first sheet scene is built beside the board upload. PC, release app of `5f4439333`, three runs each: first sheet scene 41 to 83 ms against board scene 55 to 95 ms (jetson), 45 to 56 ms against 258 to 321 ms (vme-wren). Loading the sub-sheets after the root would take 0 ms off the open of either project. It could only matter for a schematic opened without a board, where the app would have to show a document whose hierarchy is not complete (navigation, nets, ERC and cross-probe all read it). Not built.
+
+## Found, not changed: the sheet painter's `world_per_pixel` is 100 times too small in the app
+
+`shell/sheets.rs` `colored_settings` gives `1 / (zoom * 100)`. The sheet scene's world unit is the schematic internal unit (`view_extent` frames `page_size`, which is in IU), and `crates/render/examples/sch_snap.rs` uses `1 / camera.pixels_per_nm`. So selection and highlight shadows, group name tabs, operating point text and the page limit line are painted as for a view 100 times closer. The first sheet of an open is painted with another rule (`page width / 1400`). It changes settled pixels, so it waits for the orchestrator's decision.
+
 ## Where the time is now, and what remains
 
 `sch erc` on vme-wren, Mac, quiet: about 340 ms against 351 to 440 ms for the start commit on the same machine; on the PC the stage sum fell from 1,321 to 811 ms (head3). Stages: parse about 47 ms (all files in parallel), load fix-ups 20, graph about 112, ERC checks about 110, report.
@@ -146,8 +180,8 @@ Not done, with the reason:
 
 | Item | State |
 | --- | --- |
-| Wave 2: cached sheet scenes with pre-warm | not started. `build_sheet_scene` is 1.9 ms median and 10.8 ms max on vme-wren, 9.2 and 19.0 ms on jetson; a cache must cost memory for scenes that are not shown. Needs app builds (PC) |
-| Wave 2: root sheet first at open | not started. The sheet side of the open runs beside the board side (`shell/open.rs`), so it is on the critical path only for a project without a board; the nets (`sheet_nets`) are the part to defer |
+| Wave 2: pre-warm of sheets not yet visited | not built: a first visit costs the build (2 to 23 ms in the perf profile); kept sheets are done, see above |
+| Wave 2: root sheet first at open | not built: measured 0 ms to gain on the two boards, see "Wave 2: root sheet first" |
 | Wave 3: maintained graph and ERC | design note above, accepted by the orchestrator on 2026-12-07; no code yet |
 | 100 times on ERC or netlist from a one-shot process | not reachable by this lane's means: the process must parse 21 MB of files (47 ms on all cores) and build the graph once (about 112 ms, one thread). A session that keeps the graph (wave 3) is the way |
 

@@ -13,6 +13,7 @@ use super::{CommandError, Engine};
 use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use crate::libeval::drc_rule::Severity;
 use crate::libeval::units::EdaUnits;
+use crate::pcb::component_class::ComponentClassSettings;
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
@@ -414,6 +415,10 @@ impl ScopedDrc {
 
     pub fn rules_text(&self) -> Option<&str> {
         self.rules.as_deref()
+    }
+
+    pub fn component_class_conditions(&self) -> Vec<String> {
+        ComponentClassSettings::load(self.project.as_ref()).custom_conditions()
     }
 
     pub fn same_source(&self, other: &ScopedDrc) -> bool {

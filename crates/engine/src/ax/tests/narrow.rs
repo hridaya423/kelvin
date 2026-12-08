@@ -754,3 +754,33 @@ fn an_assertion_that_reads_a_courtyard_follows_the_courtyard() {
     assert!(seen.iter().any(|&(_, full)| full > 0), "the assertion raises no finding on the track: {seen:?}");
     assert!(seen.iter().all(|&(updated, full)| updated == full), "{seen:?}");
 }
+
+fn class_board() -> String {
+    format!(
+        "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n  (general (thickness 1.6))\n  (paper \"A4\")\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (1 \"F.Mask\" user) (31 \"F.CrtYd\" user) (25 \"Edge.Cuts\" user))\n  (setup (pad_to_mask_clearance 0))\n  (net 0 \"\")\n  (net 1 \"A\")\n  (footprint \"BIG\" (layer \"F.Cu\") (uuid \"{COURTYARD_U1}\") (at 100 100)\n    (property \"Reference\" \"U1\" (at 0 -12 0) (layer \"F.SilkS\") (uuid \"77777777-0000-4000-8000-000000000002\") (effects (font (size 2 2) (thickness 0.3))))\n    (fp_rect (start -10 -10) (end 10 10) (stroke (width 0.05) (type solid)) (fill none) (layer \"F.CrtYd\") (uuid \"77777777-0000-4000-8000-000000000003\"))\n  )\n  (footprint \"SMALL\" (layer \"F.Cu\") (uuid \"77777777-0000-4000-8000-000000000004\") (at 105 100)\n    (property \"Reference\" \"R1\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"77777777-0000-4000-8000-000000000005\") (effects (font (size 1 1) (thickness 0.15))))\n    (fp_rect (start -1 -1) (end 1 1) (stroke (width 0.05) (type solid)) (fill none) (layer \"F.CrtYd\") (uuid \"77777777-0000-4000-8000-000000000007\"))\n    (pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.5) (layers \"*.Cu\" \"*.Mask\") (net 1 \"A\") (uuid \"77777777-0000-4000-8000-000000000006\"))\n  )\n)\n"
+    )
+}
+
+#[test]
+fn a_component_class_from_a_courtyard_condition_follows_the_courtyard() {
+    let rules = "(version 1)\n(rule nearh (condition \"A.hasComponentClass('near')\") (constraint hole_size (min 1mm)))\n(rule neart (condition \"A.hasComponentClass('near')\") (constraint text_height (min 1.5mm)))\n";
+    let path = reporting(ruled("class-courtyard", &class_board(), rules), &[DrcCode::DrillOutOfRange, DrcCode::TextHeight]);
+    let pro = path.with_extension("kicad_pro");
+    let mut project: Value = serde_json::from_str(&std::fs::read_to_string(&pro).unwrap()).unwrap();
+    project["component_class_settings"] = json!({ "assignments": [ { "component_class": "near", "conditions_operator": "ALL", "conditions": { "CUSTOM": { "primary": "A.intersectsCourtyard('U1')" } } } ], "meta": { "version": 0 }, "sheet_component_classes": { "enabled": false } });
+    std::fs::write(&pro, serde_json::to_string_pretty(&project).unwrap()).unwrap();
+    let mut engine = Engine::open(&path).unwrap();
+    let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    let count = |scene: &Scene| scene.global.iter().chain(&scene.local).filter(|found| found.code == "drill_out_of_range" || found.code == "text_height").count();
+    let mut seen = vec![(count(&base), count(&base))];
+    for (step, edit) in [moves(COURTYARD_U1, "60mm", "0mm"), moves(COURTYARD_U1, "-60mm", "0mm"), moves(COURTYARD_U1, "60mm", "0mm")].into_iter().enumerate() {
+        apply_edit(&mut engine, edit).unwrap_or_else(|error| panic!("edit {step}: {error}"));
+        let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+        let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+        assert_eq!(compared(&updated), compared(&full), "step {step}");
+        seen.push((count(&updated), count(&full)));
+        base = updated;
+    }
+    assert!(seen.iter().any(|&(_, full)| full > 0), "the rules raise no finding: {seen:?}");
+    assert!(seen.iter().all(|&(updated, full)| updated == full), "{seen:?}");
+}

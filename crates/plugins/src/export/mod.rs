@@ -25,7 +25,7 @@ fn studio(engine: &Engine, board: &Path, shot: Shot) -> Result<Image, String> {
     let input = Input { board: engine.design().pcb(), project: engine.project.as_ref(), file: board, name: &name };
     let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| studio_picture(&input, shot, &mut Reporter::default())));
     match drawn {
-        Ok(Ok(rgba)) => Ok(Image { size: shot.size, rgba }),
+        Ok(Ok((size, rgba))) => Ok(Image { size, rgba }),
         Ok(Err(error)) => Err(error.to_string()),
         Err(_) => Err("this machine has no graphics adapter that can draw it".to_string()),
     }

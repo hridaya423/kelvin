@@ -2,7 +2,9 @@ import copy from '../content/copy.json';
 import { svg, el } from './dom';
 import { section, T, X0 } from './stage';
 
-const SMALL_X = 726;
+const BX = 1040;
+const BY = 200;
+const BIG = 440;
 
 const ARROW =
   '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8h11M9.5 4l4 4-4 4"/></svg>';
@@ -20,12 +22,15 @@ export function buildMemory(): HTMLElement {
   const heading = place(el('h2', 'h2 m0', c.h2), { x: X0, y: 96, w: 820, fs: T.title });
   const sub = place(el('p', 'sub m0', c.sub), { x: X0, y: 184, w: 520, fs: T.lead });
 
+  const small = BIG * Math.sqrt(c.pair.kelvin_mb / c.pair.kicad_mb);
+  const sx = BX - 60 - small;
+  const sy = BY + BIG - small;
   const pair = el('div', 'mem-pair');
-  const big = place(el('p', 'pair-line pair-big'), { x: 960, y: 146, w: 520, fs: T.small });
+  const big = place(el('p', 'pair-line pair-big'), { x: BX, y: BY - 54, w: BIG, fs: T.small });
   big.append(el('span', 'pair-kicad', 'KiCad\u00a010'), figure('span', '', c.pair.kicad_mb));
-  const name = place(el('p', 'pair-line pair-name', 'Kelvin'), { x: SMALL_X, y: 470, fs: T.small });
-  const mb = place(figure('p', 'pair-mb', c.pair.kelvin_mb), { x: SMALL_X, y: 504, fs: T.figure });
-  const job = place(el('p', 'pair-job', c.pair.job), { x: 960, y: 734, fs: T.small });
+  const name = place(el('p', 'pair-line pair-name', 'Kelvin'), { x: sx, y: sy - 86, fs: T.small });
+  const mb = place(figure('p', 'pair-mb', c.pair.kelvin_mb), { x: sx, y: sy - 52, fs: T.figure });
+  const job = place(el('p', 'pair-job', c.pair.job), { x: BX, y: BY + BIG + 14, fs: T.small });
   pair.append(big, name, mb, job);
 
   const side = place(el('div', 'mem-side'), { x: X0, y: 316, w: 520, fs: T.body });

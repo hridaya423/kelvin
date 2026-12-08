@@ -71,12 +71,12 @@
     "chart_caption": "The best measured speedup for each kind of job."
   },
   "memory": {
-    "h2": "Up to 90% less memory.",
-    "sub": "Peak memory of each whole process, measured in the same run as the speed numbers.",
+    "h2": "2.5× less memory.",
+    "sub": "The Jetson AGX Thor board open with nothing drawn, median of 3 runs. The table shows peak memory per job from the speed run.",
     "pair": {
-      "job": "Open the Jetson AGX Thor schematic",
-      "kicad_mb": 1019,
-      "kelvin_mb": 101
+      "job": "Board open: kelvin mcp and KiCad’s pcbnew",
+      "kicad_mb": 594,
+      "kelvin_mb": 240
     },
     "rows": [
       {
@@ -109,7 +109,7 @@
     },
     "stats": [
       {
-        "value": "650",
+        "value": "670",
         "unit": "",
         "label": "MCP tools"
       },
@@ -215,7 +215,7 @@
   "alts": {
     "hero.sub": [
       "Kelvin ports KiCad 10.0.8 to Rust for people and AI agents. It beat KiCad on all 138 measured jobs, 7× faster on median.",
-      "A PCB design tool in Rust that opens and saves KiCad 10 projects. Runs 7× faster on median with 650 agent tools."
+      "A PCB design tool in Rust that opens and saves KiCad 10 projects. Runs 7× faster on median with 670 agent tools."
     ],
     "speed.h2": [
       "138 jobs tested. Kelvin won every one.",
@@ -227,7 +227,7 @@
     ],
     "agents.h2": [
       "Hand the board to your agent.",
-      "650 tools for your AI agent."
+      "670 tools for your AI agent."
     ],
     "views.h2": [
       "Six views in one GPU window.",
@@ -246,7 +246,7 @@
       "Search every command and part."
     ],
     "open.h2": [
-      "About 855,000 lines of Rust. GPL-3.0-or-later.",
+      "About 858,000 lines of Rust. GPL-3.0-or-later.",
       "Free software, under KiCad’s licence."
     ]
   },
@@ -315,7 +315,7 @@
     "items": [
       {
         "q": "Is Kelvin a fork of KiCad?",
-        "a": "No. Kelvin is about 855,000 lines of Rust porting KiCad 10.0.8 file by file, with a new GPU canvas and single-window UI. It is an independent project; the KiCad project does not endorse it."
+        "a": "No. Kelvin is about 858,000 lines of Rust porting KiCad 10.0.8 file by file, with a new GPU canvas and single-window UI. It is an independent project; the KiCad project does not endorse it."
       },
       {
         "q": "Can I move a project back to KiCad?",

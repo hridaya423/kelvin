@@ -248,17 +248,7 @@ export async function mountSlabs(): Promise<void> {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const portrait = window.innerHeight > window.innerWidth;
   const canvases = Array.from(document.querySelectorAll<HTMLCanvasElement>('canvas[data-slab]'));
-  const io = new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) {
-        const slab = slabs.find((s) => s.canvas === e.target);
-        if (!slab) continue;
-        slab.visible = e.isIntersecting;
-        slab.dirty = true;
-      }
-    },
-    { rootMargin: '10% 0px' },
-  );
+  let measure = true;
 
   const boot = async (canvas: HTMLCanvasElement) => {
     const key = canvas.dataset.slab!;
@@ -284,7 +274,7 @@ export async function mountSlabs(): Promise<void> {
     applyView();
     band.addEventListener('change', applyView);
     slabs.push(slab);
-    io.observe(canvas);
+    measure = true;
     scenes[key]?.(slab, reduced);
     slab.dirty = true;
   };
@@ -328,6 +318,17 @@ export async function mountSlabs(): Promise<void> {
     const want = Math.max(lastY < 0 ? 0 : Math.min(1, Math.abs(y - lastY) / dt / 1600), flow.open > 0 && flow.open < 1 ? 0.9 : 0);
     flow.heat += (want - flow.heat) * (want > flow.heat ? 0.4 : 1 - Math.exp(-dt / 0.45));
     const flowing = flow.heat > 0.004;
+    if (moved || measure) {
+      measure = false;
+      for (const slab of slabs) {
+        const r = slab.canvas.getBoundingClientRect();
+        const visible = r.bottom > -0.1 * vh && r.top < 1.1 * vh;
+        if (visible !== slab.visible) slab.dirty = true;
+        slab.visible = visible;
+        const far = r.bottom < -reach * vh || r.top > (reach + 1) * vh;
+        if (far !== slab.parked && slab.name !== 'intro' && slab.name !== 'intro-m') slab.park(far);
+      }
+    }
     let front = NaN;
     for (const slab of slabs) {
       if (!slab.visible || !slab.ready || slab.rail[1] > 9e4 || !(moved || flowing || slab.dirty)) continue;
@@ -346,12 +347,7 @@ export async function mountSlabs(): Promise<void> {
     if (moved) {
       movingUntil = clock + 0.14;
       lastY = y;
-      for (const slab of slabs) {
-        const r = slab.canvas.getBoundingClientRect();
-        const far = r.bottom < -reach * vh || r.top > (reach + 1) * vh;
-        if (far !== slab.parked && slab.name !== 'intro' && slab.name !== 'intro-m') slab.park(far);
-        if (slab.visible) slab.dirty = true;
-      }
+      for (const slab of slabs) if (slab.visible) slab.dirty = true;
     }
     const moving = clock < movingUntil;
     for (const slab of slabs) {
@@ -374,6 +370,7 @@ export async function mountSlabs(): Promise<void> {
     });
   }
   window.addEventListener('resize', () => {
+    measure = true;
     for (const slab of slabs) slab.dirty = true;
   });
 

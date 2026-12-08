@@ -191,11 +191,11 @@ def memory():
     H = 840
     s = Slab('memory', 1600, H)
     pair = COPY['memory']['pair']
-    big = 520.0
+    big = 440.0
     small = big * math.sqrt(pair['kelvin_mb'] / pair['kicad_mb'])
     T0, dur = 0.5, 3.4
     dmax = math.hypot(big, big / 2)
-    bx, by = 960.0, 200.0
+    bx, by = 1040.0, 200.0
     for i in range(8):
         y = 404 + i * 16
         s.track([(1612, y), (bx + big - 12, y)], w=W8, t0=T0 - 0.16 + i * 0.01, speed=FAST, grp=101, r=0)
@@ -203,12 +203,12 @@ def memory():
     sx, sy = bx - 60 - small, by + big - small
     s.track([(sx + small / 2, H + 12), (sx + small / 2, by + big - 4)], w=W8, t0=T0 - 0.22, speed=FAST, grp=2, r=0)
     s.rrect(sx, sy, small, small, 10, grp=2, arrival=lambda X, Y: T0 + (np.hypot(X - sx - small / 2, Y - by - big) / dmax) ** 2 * dur)
-    for c in [(1090, 322), (1352, 300), (1170, 596), (1388, 612), (1260, 452)]:
+    for c in [(1082, 303), (1304, 285), (1150, 538), (1338, 552), (1228, 417)]:
         s.island(c, 19)
         s.circle(c, 8, t0=0.0, grp=3)
     feed_through(s, FEED_A)
     k_end = T0 + (math.hypot(small / 2, small) / dmax) ** 2 * dur
-    s.finish({'t0': T0, 'kicad_done': T0 + dur, 'kelvin_done': k_end, 'small': small, 'sx': sx, 'view': [1110, 460, 900]})
+    s.finish({'t0': T0, 'kicad_done': T0 + dur, 'kelvin_done': k_end, 'small': small, 'sx': sx, 'view': [1090, 420, 900]})
 
 
 def agents():

@@ -1,6 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
+use super::levels::{Levels, Spot};
 use super::open::{Entry, Open};
 use super::{stamp, CAP, TILE};
 use crate::geom::seg::Seg;
@@ -93,4 +94,31 @@ fn an_arc_stamp_is_the_distance_of_every_cell_to_the_arc() {
         touched += same_as_one_cell_at_a_time(&ShapeRef::Arc(&arc), corner, 50_000, reach, &format!("trial {trial}: {arc:?} {corner:?} {reach}"));
     }
     assert!(touched > 100_000, "{touched}");
+}
+
+#[test]
+fn the_levels_of_the_neck_search_give_the_spots_in_the_order_of_one_heap() {
+    for seed in 1..300u64 {
+        let mut dice = Dice(seed.wrapping_mul(0xd6e8_feb8_6659_fd93));
+        let mut open = Levels::default();
+        let mut model: BinaryHeap<Reverse<(u32, u32, Spot)>> = BinaryHeap::new();
+        let start = (dice.roll(5), 0, (dice.roll(3) as u8, 0, 0));
+        open.push(start.0, start.1, start.2);
+        model.push(Reverse(start));
+        let mut pushed = 1;
+        loop {
+            let expected = model.pop().map(|Reverse(entry)| entry);
+            assert_eq!(open.pop(), expected, "seed {seed}");
+            let Some((worst, steps, _)) = expected else { break };
+            for _ in 0..dice.roll(4) {
+                if pushed < 500 {
+                    let worse = worst + if dice.roll(4) == 0 { dice.roll(4) } else { 0 };
+                    let spot = (dice.roll(3) as u8, dice.roll(40) as i32 - 20, dice.roll(40) as i32 - 20);
+                    open.push(worse, steps + 1, spot);
+                    model.push(Reverse((worse, steps + 1, spot)));
+                    pushed += 1;
+                }
+            }
+        }
+    }
 }

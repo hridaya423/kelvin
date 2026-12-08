@@ -1,5 +1,4 @@
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
 
 use crate::geom::seg::Seg;
 use crate::geom::shape::ShapeRef;
@@ -9,11 +8,13 @@ use crate::router::pns_item::NetHandle;
 use crate::router::router_tool::{FieldProbe, RouterTool};
 
 mod grid;
+mod levels;
 mod open;
 mod stamp;
 mod store;
 
 use grid::{Grid, Window};
+use levels::Levels;
 use open::{Entry, Open};
 pub(super) use stamp::stamp;
 use store::Key;
@@ -139,10 +140,6 @@ struct Cell {
     from: u8,
 }
 
-struct ViaTile {
-    slack: Box<[i32]>,
-    open: Box<[u8]>,
-}
 
 struct Field<'t> {
     tool: &'t mut RouterTool,
@@ -151,7 +148,9 @@ struct Field<'t> {
     tiles: Vec<Box<[Cell]>>,
     track_grid: Grid,
     via_grid: Grid,
-    via_tiles: Vec<ViaTile>,
+    via_tiles: Vec<Box<[i32]>>,
+    allowed_grid: Grid,
+    allowed_tiles: Vec<Box<[u8]>>,
     closed: &'t [Closed],
     store: &'t mut TileStore,
     reuse: bool,
@@ -222,7 +221,7 @@ impl Field<'_> {
         (tile, (y.rem_euclid(TILE) * TILE + x.rem_euclid(TILE)) as usize)
     }
 
-    fn via_at(&mut self, x: i32, y: i32) -> (usize, usize) {
+    fn via_slack(&mut self, x: i32, y: i32) -> i32 {
         let (tx, ty) = (x.div_euclid(TILE), y.div_euclid(TILE));
         let place = self.via_grid.place(0, tx, ty);
         let tile = match self.via_grid.get(place) {
@@ -231,26 +230,27 @@ impl Field<'_> {
                 let (diameter, drill) = (self.request.diameter, self.request.drill);
                 let mut slack = self.board_tile(FieldProbe::Via { diameter, drill }, tx, ty, diameter / 2);
                 self.close(&mut slack, None, tx, ty);
-                self.via_tiles.push(ViaTile { slack, open: vec![UNKNOWN; CELLS].into_boxed_slice() });
+                self.via_tiles.push(slack);
                 self.via_grid.set(place, self.via_tiles.len() - 1);
                 self.via_tiles.len() - 1
             }
         };
-        (tile, (y.rem_euclid(TILE) * TILE + x.rem_euclid(TILE)) as usize)
-    }
-
-    fn via_slack(&mut self, x: i32, y: i32) -> i32 {
-        let (tile, slot) = self.via_at(x, y);
-        self.via_tiles[tile].slack[slot]
+        self.via_tiles[tile][(y.rem_euclid(TILE) * TILE + x.rem_euclid(TILE)) as usize]
     }
 
     fn via_allowed(&mut self, x: i32, y: i32) -> bool {
-        let (tile, slot) = self.via_at(x, y);
-        if self.via_tiles[tile].open[slot] == UNKNOWN {
+        let place = self.allowed_grid.place(0, x.div_euclid(TILE), y.div_euclid(TILE));
+        let tile = self.allowed_grid.get(place).unwrap_or_else(|| {
+            self.allowed_tiles.push(vec![UNKNOWN; CELLS].into_boxed_slice());
+            self.allowed_grid.set(place, self.allowed_tiles.len() - 1);
+            self.allowed_tiles.len() - 1
+        });
+        let slot = (y.rem_euclid(TILE) * TILE + x.rem_euclid(TILE)) as usize;
+        if self.allowed_tiles[tile][slot] == UNKNOWN {
             let here = V2::new(self.request.from.x + x * self.pitch, self.request.from.y + y * self.pitch);
-            self.via_tiles[tile].open[slot] = u8::from(!(self.request.no_via)(here));
+            self.allowed_tiles[tile][slot] = u8::from(!(self.request.no_via)(here));
         }
-        self.via_tiles[tile].open[slot] == 1
+        self.allowed_tiles[tile][slot] == 1
     }
 
     fn refine(&mut self, probes: &[(FieldProbe, i32)], at: V2) -> (i32, V2) {
@@ -331,7 +331,7 @@ fn widest(field: &mut Field<'_>, goal: (i32, i32), is_target: &[bool], window: (
     let request = field.request;
     let floor = CAP + request.width.max(request.diameter);
     let badness = |slack: i32| (floor - slack.min(CAP)).max(0) as u32;
-    let mut open: BinaryHeap<Reverse<(u32, u32, u8, i32, i32)>> = BinaryHeap::new();
+    let mut open = Levels::default();
     for &layer in &request.source {
         let Some(layer) = request.layers.iter().position(|&known| known == layer) else { continue };
         let (tile, slot) = field.at(layer as u8, 0, 0);
@@ -339,11 +339,11 @@ fn widest(field: &mut Field<'_>, goal: (i32, i32), is_target: &[bool], window: (
         let worst = badness(cell.slack);
         cell.cost = worst;
         cell.from = START;
-        open.push(Reverse((worst, 0, layer as u8, 0, 0)));
+        open.push(worst, 0, (layer as u8, 0, 0));
     }
     let mut expanded = 0;
     let mut reached = None;
-    while let Some(Reverse((worst, steps, layer, x, y))) = open.pop() {
+    while let Some((worst, steps, (layer, x, y))) = open.pop() {
         let (tile, slot) = field.at(layer, x, y);
         if field.tiles[tile][slot].cost != worst || field.tiles[tile][slot].from == UNSEEN {
             continue;
@@ -367,12 +367,11 @@ fn widest(field: &mut Field<'_>, goal: (i32, i32), is_target: &[bool], window: (
             if next_worst < next.cost {
                 next.cost = next_worst;
                 next.from = direction;
-                open.push(Reverse((next_worst, steps + 1, layer, nx, ny)));
+                open.push(next_worst, steps + 1, (layer, nx, ny));
             }
         }
         let near = VIA_NEAR_END / field.pitch;
-        let here = V2::new(request.from.x + x * field.pitch, request.from.y + y * field.pitch);
-        if request.vias && x.abs().max(y.abs()) >= near && (x - goal.0).abs().max((y - goal.1).abs()) >= near && !(request.no_via)(here) {
+        if request.vias && x.abs().max(y.abs()) >= near && (x - goal.0).abs().max((y - goal.1).abs()) >= near && field.via_allowed(x, y) {
             let via = badness(field.via_slack(x, y));
             for other in 0..request.layers.len() as u8 {
                 if other == layer {
@@ -384,7 +383,7 @@ fn widest(field: &mut Field<'_>, goal: (i32, i32), is_target: &[bool], window: (
                 if next_worst < next.cost {
                     next.cost = next_worst;
                     next.from = 8 + layer;
-                    open.push(Reverse((next_worst, steps + 1, other, x, y)));
+                    open.push(next_worst, steps + 1, (other, x, y));
                 }
             }
         }
@@ -466,7 +465,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
 
     let window = Window { min_x, max_x, min_y, max_y };
     let reuse = tool.clearances_read_only_item_classes();
-    let mut field = Field { tool, request, pitch, tiles: Vec::new(), track_grid: Grid::new(window, request.layers.len()), via_grid: Grid::new(window, 1), via_tiles: Vec::new(), closed, store, reuse, work: Work::default() };
+    let mut field = Field { tool, request, pitch, tiles: Vec::new(), track_grid: Grid::new(window, request.layers.len()), via_grid: Grid::new(window, 1), via_tiles: Vec::new(), allowed_grid: Grid::new(window, 1), allowed_tiles: Vec::new(), closed, store, reuse, work: Work::default() };
     let mut open = Open::default();
     let entry = |cost: u32, layer: u8, x: i32, y: i32| Entry { priority: priority(cost, layer, x, y), estimate: estimate(layer, x, y), layer, x, y };
     let mut started = false;

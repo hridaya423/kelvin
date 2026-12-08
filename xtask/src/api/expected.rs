@@ -65,7 +65,8 @@ fn deserialized_text_box(textbox: &mut TextBox) {
     let shape = &mut textbox.shape;
     shape.stroke = TextBox::default().shape.stroke;
     if shape.shape == ShapeType::Poly {
-        shape.start = poly_set_vertices(&shape.poly).next().unwrap_or_default();
+        let first = poly_set_vertices(&shape.poly).next().unwrap_or_default();
+        shape.start = first;
         shape.shape = ShapeType::Rectangle;
         shape.poly.clear();
     }

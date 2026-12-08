@@ -103,7 +103,7 @@ fn add_glyph_triangles(compound: &mut ShapeCompound, mut glyph: ShapePolySet) {
             for point in [a, b, c] {
                 triangle.append(point);
             }
-            compound.add_shape(Shape::Simple(triangle));
+            compound.add_shape(Shape::Simple(Box::new(triangle)));
         }
     }
 }
@@ -149,7 +149,7 @@ pub fn text_effective_shape(board: &Board, footprint: Option<&Footprint>, text: 
     if text.knockout {
         let mut shape = ShapePolySet::new();
         text_to_poly_set(board, footprint, text, true, &mut shape, 0, max_error, ErrorLoc::Inside);
-        return Shape::PolySet(shape);
+        return Shape::PolySet(Box::new(shape));
     }
     Shape::Compound(effective_text_shape(board, footprint, text))
 }

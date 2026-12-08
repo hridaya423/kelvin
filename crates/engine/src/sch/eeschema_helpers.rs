@@ -107,7 +107,7 @@ pub fn load_schematic_with(
         (read(&[(sch_file.clone(), Kiid::NIL)], &project_name)?, vec![name])
     };
     let instance_project = if project_name.is_empty() { stem(&sch_file) } else { project_name };
-    Ok(loaded_from(schematic, top_names, &instance_project, project, project_dir))
+    Ok(loaded_from(schematic, top_names, &instance_project, project, project_dir, true))
 }
 
 pub fn loaded_from(
@@ -116,6 +116,7 @@ pub fn loaded_from(
     instance_project: &str,
     project: Option<ProjectFile>,
     project_dir: PathBuf,
+    repair_pages: bool,
 ) -> LoadedSchematic {
     let project_aliases = project.as_ref().map(ProjectFile::bus_aliases).unwrap_or_default();
     schematic.bus_aliases = schematic_bus_aliases(&project_aliases, std::mem::take(&mut schematic.bus_aliases));
@@ -139,12 +140,14 @@ pub fn loaded_from(
     schematic.load_variants(super::variants::descriptions_from_json(project.as_ref().and_then(|p| p.get("schematic.variants"))));
     check_for_missing_symbol_instances(&mut schematic, instance_project);
     crate::trace::mark("fixups: missing instances");
-    if schematic.hierarchy.iter().all(|path| path.page_number.is_empty()) {
-        for index in 0..schematic.hierarchy.len() {
-            set_page_number(&mut schematic, index, &(index + 1).to_string());
+    if repair_pages {
+        if schematic.hierarchy.iter().all(|path| path.page_number.is_empty()) {
+            for index in 0..schematic.hierarchy.len() {
+                set_page_number(&mut schematic, index, &(index + 1).to_string());
+            }
+        } else {
+            repair_page_numbers(&mut schematic);
         }
-    } else {
-        repair_page_numbers(&mut schematic);
     }
     let mut hierarchy: Vec<usize> = (0..schematic.hierarchy.len()).collect();
     hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));

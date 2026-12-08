@@ -98,12 +98,13 @@ fn run_tests_and_exclusions(mut erc: Erc, progress: Option<&ProgressReporter>) -
         })
     });
     let settings = erc.settings;
-    for marker in report::unmatched_exclusion_markers(erc.netlist, &erc.screens.markers, settings) {
-        erc.screens.add(marker);
-    }
     erc.netlist.item_orders = (0..erc.netlist.loaded.schematic.screens.len()).map(|screen| erc.screens.items(screen)).collect();
-    let mut markers = erc.screens.into_markers();
-    report::resolve_exclusions(erc.netlist, &mut markers, settings);
+    let netlist = &*erc.netlist;
+    let mut markers = erc.screens.into_markers(|index| {
+        let serialized = netlist.load_exclusions().get(index).filter(|serialized| settings.exclusions.contains(*serialized))?;
+        report::exclusion_marker(netlist, serialized, settings)
+    });
+    report::resolve_exclusions(netlist, &mut markers, settings);
     markers
 }
 

@@ -827,7 +827,7 @@ fn compare_with_kicad(engine: &mut Engine, dir: &Path, top_names: &[String]) -> 
     let schematic = engine.design().schematic();
     let root = schematic.screens[schematic.top_levels[0].screen].file.to_string_lossy().into_owned();
     let project = engine.project.as_ref().map(|project| project.file.clone());
-    let loaded = loaded_from(as_saved(in_file_order(schematic.clone())), top_names.to_vec(), &schematic.project_name, project, dir.to_path_buf());
+    let loaded = loaded_from(as_saved(in_file_order(schematic.clone())), top_names.to_vec(), &schematic.project_name, project, dir.to_path_buf(), true);
     let port = export_loaded(&loaded, SchNetlistFormat::KicadSexpr)?;
     if let Err(error) = run_kicad(dir, &["sch", "export", "netlist", "--format", "kicadsexpr", "--output", "kicad.net", &root], "netlist.log") {
         return Ok(Some(error));

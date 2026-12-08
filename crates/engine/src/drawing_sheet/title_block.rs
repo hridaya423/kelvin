@@ -1,7 +1,9 @@
 // Port of KiCad 10.0.8 common/title_block.cpp and include/title_block.h, and of the project text variables of common/project.cpp.
 use std::collections::HashMap;
+use std::path::Path;
 
 use crate::font::strings::{expand_text_vars, ExpandFlags};
+use crate::text_eval::vcs;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TitleBlock {
@@ -58,6 +60,19 @@ pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let day = day_of_year - (153 * month_index + 2) / 5 + 1;
     let month = if month_index < 10 { month_index + 3 } else { month_index - 9 };
     (year_of_era + era * 400 + i64::from(month <= 2), month, day)
+}
+
+pub fn environment_text_var(token: &mut String, project_file: &Path) -> bool {
+    let value = match token.as_str() {
+        "CURRENT_DATE" => Clock::utc_now().date,
+        "CURRENT_TIME_HH_MM_SS" => Clock::utc_now().time_hh_mm_ss,
+        "CURRENT_TIME_LOCALE" => Clock::utc_now().time_locale,
+        "VCSHASH" => vcs::current_hash(project_file, false),
+        "VCSSHORTHASH" => vcs::current_hash(project_file, true),
+        _ => return false,
+    };
+    *token = value;
+    true
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

@@ -13,7 +13,9 @@ Read `docs/plans/2026-11-16-agent-native-eda.md` for the architecture. Read `pro
 | `crates/app` | Rune shell, canvas host, panels, theme | everything |
 | `crates/ax` | the library behind the `kelvin` commands and the agent tools: AX tool surface, code mode, the job commands (`cli::execute`), exports; shared by the binary, the app, and `xtask` | `kelvin-engine`, `kelvin-render`, `kelvin-plugins`, `kelvin-api` |
 | `crates/cli` | the `kelvin` binary: `main`, MCP server and sessions | `kelvin-ax`, `kelvin-engine`, `kelvin-render` |
-| `xtask` | corpus harness and KiCad oracle | `kelvin-engine` |
+| `crates/plugins` | the JavaScript plugin host: sandbox, permissions, trust list, plugin exports | `kelvin-engine`, `kelvin-render` |
+| `crates/api` | KiCad's IPC API and Python action plugins: manifests, server, the Python bridge | `kelvin-engine` |
+| `xtask` | corpus harness, KiCad oracle, agent benchmark | `kelvin-engine`, `kelvin-ax`, `kelvin-api` |
 
 ## This machine
 
@@ -54,7 +56,7 @@ Read `docs/plans/2026-11-16-agent-native-eda.md` for the architecture. Read `pro
 The user's order of 2026-11-22: "it should all still make working code but like extra stupid baggage can be removed". Working code stays, baggage goes. This section wins where it conflicts with the sections below it and with `docs/briefs/lanes.md` (rule 40 there has the detail).
 
 - The lanes build features, in the order of `python C:/kelvin-build/next-rows.py <lane>`, largest user-visible feature first.
-- A row is `done` when the feature works: the lane ran it and saw the correct result, its test passes, and where the row has a KiCad oracle, the lane's gate passes on the files that the feature touches. A row that only compiles is not `done`. L and XL rows close the same way.
+- A row is `done` when the feature works: the lane ran it and saw the correct result, and where the row has a KiCad oracle, the lane's gate passes on the files that the feature touches. A row needs no test of its own; a test is added only under the bar of the section "Verification". A row that only compiles is not `done`. L and XL rows close the same way.
 - A row whose gate ran on a sample and not on the whole corpus has a note that starts with `unverified: `. The polish phase starts from that list.
 - No round, no `dev-next`, no tags. The orchestrator merges each lane head into `main` when it has new commits. The only condition is `cargo check --workspace --all-targets`. The orchestrator runs the test suite on `main` in its free slot; a failing test is the first task of its lane, before new rows.
 - Moved to the polish and release phase: the full oracle gates on the whole corpus, look-backs, second comparisons, frame times, snapshot verdict lists, long reports, new rules.
@@ -63,7 +65,16 @@ The user's order of 2026-11-22: "it should all still make working code but like 
 
 ## Verification
 
-Four gates replace a broad unit-test suite. Add a unit test only for logic that no gate reaches, or to pin a bug.
+Four gates replace a broad unit-test suite. A test is code that must earn its place (the user's order of 2026-12-08, after a sample of the suite showed 30 % of its 6,220 tests, and 60 % of the app's, proved nothing: "if the test stays, it really proves its purpose").
+
+A test stays only when it does one of these, and its name says which:
+- pins a bug that happened: its commit or the commit it guards names the failure;
+- checks logic that no gate reaches against an expectation that does not come from the code under test: a hand-computed value, a value from KiCad's source or output, or a property over many inputs;
+- guards a contract that no gate checks: the user's files (no loss, no false "saved"), a file format case outside the corpus, the MCP, CLI or plugin API, a sandbox limit.
+
+Before a test is committed, its author breaks the behaviour it names (one changed line in the code under test) and sees it fail, then restores the code. A test that still passes is deleted or rewritten.
+
+No test of these kinds: one that restates the code (a setter then its getter, a constant against itself, a list against the list it was built from); one whose asserts would pass if the function under test returned nothing useful (only `is_some`, `!is_empty`, `contains` of a word, no panic); one that repeats a gate on corpus files; one that drives a dialog or button and checks the state that its handler sets when the engine command behind it is tested; one written to close a row or to fill an audit list.
 
 1. `cargo xtask roundtrip`: every corpus file that KiCad 10 wrote must re-save byte-identical. A file in an older format must equal what `kicad-cli ... upgrade` writes.
 2. `cargo xtask oracle <kind>`: engine output must equal `kicad-cli` output on the corpus.
@@ -91,6 +102,8 @@ Report a gate result with its real numbers. If a gate fails, say so and list wha
 The user set a cap of seven child agents on 2026-11-18 and raised it to eight on 2026-11-21 (the user's words: "maybe u can increase to another sonnet 5.5 subagent ... i think ill lift it from 7 to 8. so u can just work and work on it more?"), and to ten on 2026-11-23 (the user's words: "can you make sure it is working as much as possible bro. like you can raise it to about 2 more lanes. so 10 lanes. i want it done ASAP"). The user raised the cap to fifteen on 2026-11-23 19:58 (the user's words: "cap is going to be raised to 15. and use C more ykwim? ++ and feel free to use macbook + mac mini both. i need this finished up as fast as possible"). At most fifteen child agents run at one time; an agent on one of the user's Macs counts. The work is organized as lanes (`docs/briefs/lanes.md`): one agent, one branch, one worktree, and one build directory `C:/kelvin-build/target-<lane>` per lane. Never start a sixteenth agent, and start no helper agent from inside a lane. The orchestrator's own merge builds and gates are extra to the fifteen and run one at a time. A lane does not end its turn at a slice boundary and does not wait for a verdict (rule 32 of `docs/briefs/lanes.md`); the orchestrator reads the state of every lane thread at each round and each status note and starts each lane that does not run. A lane agent keeps the `docs/progress/<scope>.md` file of each of its scopes current.
 
 The user set this rule on 2026-11-19: every child agent runs on Claude Sonnet 5.5, to save usage. Start each lane with `delegate_task` and the target `{"providerInstanceId": "claudeAgent", "model": "claude-sonnet-5-5"}`, and confirm that the response reports `claude-sonnet-5-5`. Do not use Fable, Opus, Sonnet 5, or an alias such as `sonnet`. If a lane cannot start on that model, do not change the model: report it to the relay thread. The orchestrator keeps its own model. The merge condition is the one of the section "Prototype mode".
+
+One exception, the user's of 2026-12-08, for the gardening of the codebase (cleanup, bloat, slop, the test cut; `docs/briefs/gardening-scout.md`): scouts on Claude Sonnet 5.5 write the work packages, executors on Muse Ember 1.1 (`{"providerInstanceId": "muse", "model": "muse-ember-1.1"}`) carry them out, and a reviewer on Claude Sonnet 5.5 checks each package before the merge.
 
 ## Orchestrator failover
 

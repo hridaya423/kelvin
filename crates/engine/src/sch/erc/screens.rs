@@ -3,6 +3,7 @@
 
 use crate::geom::V2;
 use crate::geom::rtree::{Cursor, RTree};
+use crate::sch::tree::FIRST_MARKER_INDEX;
 
 use super::item::Marker;
 
@@ -70,16 +71,22 @@ impl Screens {
         out
     }
 
-    pub fn into_markers(mut self) -> Vec<Marker> {
+    pub fn into_markers(mut self, loaded: impl Fn(usize) -> Option<Marker>) -> Vec<Marker> {
         let mut order = Vec::with_capacity(self.markers.len());
         for screen in 0..self.trees.len() {
             let mut cursor = self.of_type(screen, SCH_MARKER_T);
             while let Some(data) = self.trees[screen].current(&cursor) {
-                order.extend(data.checked_sub(self.item_counts[screen]).filter(|&marker| marker < self.markers.len()));
+                order.push((screen, data));
                 self.advance(screen, &mut cursor);
             }
         }
         let mut slots: Vec<Option<Marker>> = self.markers.drain(..).map(Some).collect();
-        order.into_iter().map(|m| slots[m].take().expect("each marker is in one tree")).collect()
+        order
+            .into_iter()
+            .filter_map(|(screen, data)| match data.checked_sub(FIRST_MARKER_INDEX) {
+                Some(index) => loaded(index),
+                None => slots[data - self.item_counts[screen]].take(),
+            })
+            .collect()
     }
 }

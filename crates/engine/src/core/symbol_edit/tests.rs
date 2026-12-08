@@ -822,10 +822,15 @@ fn the_symbols_derived_from_a_name_follow_names_through_every_level_and_a_name_t
 #[test]
 fn a_name_cycle_in_a_hand_edited_library_never_reports_the_root_as_its_own_descendant() {
     let mut engine = hand_written_library("derived-cycle", &[("A", Some("B")), ("B", Some("A"))]);
-    let lib = engine.design().library_view("Lib").unwrap().into_owned();
+    let mut lib = engine.design().library_view("Lib").unwrap().into_owned();
+    assert_eq!(crate::sch::symbol_editor::derived_symbol_names(&lib, "B"), ["A"]);
+    assert!(crate::sch::symbol_editor::derived_symbol_names(&lib, "A").is_empty());
+    for symbol in &mut lib.symbols {
+        symbol.is_derived = true;
+    }
     assert_eq!(crate::sch::symbol_editor::derived_symbol_names(&lib, "A"), ["B"]);
     apply(&mut engine, "lib_symbol.delete", json!({ "library": "Lib", "symbol": "A" }));
-    assert!(library_names(&engine).is_empty());
+    assert_eq!(library_names(&engine), ["B"]);
 }
 
 fn lib_fields(engine: &Engine, symbol: &str) -> Vec<(String, String, bool)> {

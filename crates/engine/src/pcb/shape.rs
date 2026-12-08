@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 common/eda_shape.cpp, common/stroke_params.cpp, pcbnew/pcb_shape.cpp and the shape parts of pcbnew/pcb_io/kicad_sexpr.
 
+use crate::geom::box2::Box2I;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 
@@ -439,9 +440,9 @@ impl EdaShape {
 
     pub fn normalize_rect(&mut self) {
         if self.shape == ShapeType::Rectangle {
-            let (a, b) = (self.start, self.end);
-            self.start = V2 { x: a.x.min(b.x), y: a.y.min(b.y) };
-            self.end = V2 { x: a.x.max(b.x), y: a.y.max(b.y) };
+            let rect = Box2I::by_corners(self.start, self.end);
+            self.start = rect.position();
+            self.end = rect.end();
         }
     }
 

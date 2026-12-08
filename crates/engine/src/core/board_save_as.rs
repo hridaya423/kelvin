@@ -24,6 +24,15 @@ pub fn ensure_board_extension(path: &Path) -> PathBuf {
 }
 
 impl Engine {
+    pub fn save_all_but_board(&mut self) -> Result<Vec<PathBuf>, SaveError> {
+        let held = self.modified.remove(&super::DocId::Board);
+        let saved = self.save();
+        if held {
+            self.mark_unsaved(super::DocId::Board);
+        }
+        saved
+    }
+
     pub fn save_board_copy(&self, path: &Path, create_project: bool) -> Result<Vec<PathBuf>, SaveError> {
         let target = ensure_board_extension(path);
         let io = |path: &Path, error| SaveError { path: path.to_path_buf(), error };

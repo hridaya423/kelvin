@@ -2,9 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
+use kelvin_engine::core::DocId;
 use rune::{FileDialogOptions, Tx};
 
-use super::{State, View};
+use super::{State, View, workspace};
 
 impl State {
     pub(super) fn request_save_board(&mut self, copy: bool) {
@@ -61,6 +62,43 @@ impl State {
     }
 
     pub fn save_board_to(&mut self, path: &Path, copy: bool) {
+        self.finish_saving();
+        if !copy && self.unsaved_beside_the_board() {
+            let path = path.to_path_buf();
+            return self.before_dropping_the_project("closing", State::save_beside_the_board, move |s| s.write_board_to(&path, false));
+        }
+        self.write_board_to(path, copy);
+    }
+
+    fn unsaved_beside_the_board(&self) -> bool {
+        let documents = self.engine.as_ref().is_some_and(|engine| {
+            let documents = engine.design().documents();
+            let edited = engine.modified().iter().any(|&doc| match doc {
+                DocId::Board => false,
+                DocId::SymbolLib(_) => !engine.design().file(doc).as_os_str().is_empty(),
+                _ => documents.contains(&doc),
+            });
+            edited || engine.drc_rules_modified()
+        });
+        documents || (self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited)
+    }
+
+    fn save_beside_the_board(&mut self) -> bool {
+        if workspace::shared::holds_back_save(self) {
+            return false;
+        }
+        let Some(engine) = self.engine.as_mut() else { return false };
+        let saved = engine.save_all_but_board();
+        let kept = engine.kept_sheets().to_vec();
+        self.warn_of_kept_sheets(&kept);
+        if let Err(error) = saved {
+            self.toast_save_failed(&error.to_string());
+            return false;
+        }
+        !self.unsaved_beside_the_board()
+    }
+
+    fn write_board_to(&mut self, path: &Path, copy: bool) {
         let Some(engine) = self.engine.as_ref() else { return };
         let written = match engine.save_board_copy(path, engine.project.is_some()) {
             Ok(written) => written,

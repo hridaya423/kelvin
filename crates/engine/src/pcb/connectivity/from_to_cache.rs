@@ -153,25 +153,21 @@ impl FromToCache {
 
     pub fn is_on_from_to_path(shared: &Mutex<Option<FromToCache>>, board: &Board, connectivity: &ConnectivityData, item: ItemRef, from: &str, to: &str) -> bool {
         let lock = || shared.lock().expect("the lock is not poisoned");
-        for attempt in 0..2 {
-            let endpoints = {
-                let guard = lock();
-                let Some(cache) = guard.as_ref() else { return false };
-                if let Some(on) = cache.known(item, from, to) {
-                    return on;
-                }
-                if attempt > 0 {
-                    return false;
-                }
-                Arc::clone(&cache.endpoints)
-            };
-            // Forced by rayon: the cluster search runs on the pool, and a worker that waits there may take another job that asks for a path, so no lock is held here.
-            let found = paths_between(&endpoints, board, connectivity, from, to);
-            if let Some(cache) = lock().as_mut() {
-                cache.keep(from, to, found);
+        let endpoints = {
+            let guard = lock();
+            let Some(cache) = guard.as_ref() else { return false };
+            if let Some(on) = cache.known(item, from, to) {
+                return on;
             }
+            Arc::clone(&cache.endpoints)
+        };
+        // Forced by rayon: the cluster search runs on the pool, and a worker that waits there may take another job that asks for a path, so no lock is held here.
+        let found = paths_between(&endpoints, board, connectivity, from, to);
+        let on = found.iter().any(|path| path.path_items.contains(&item));
+        if let Some(cache) = lock().as_mut() {
+            cache.keep(from, to, found);
         }
-        false
+        on
     }
 
     pub fn rebuild(&mut self, board: &Board) {
@@ -224,5 +220,29 @@ mod tests {
             assert_eq!((path.from_name.as_str(), path.to_name.as_str()), ("R1-1", "R3-1"));
         }
         assert!(!on("R1-1", "R3*"));
+    }
+
+    #[test]
+    fn a_rebuild_beside_a_query_does_not_change_the_answer() {
+        let mut board = crate::pcb::parse_board(BOARD).expect("the test board parses");
+        let connectivity = build_connectivity(&mut board);
+        let fresh = || {
+            let mut cache = FromToCache::default();
+            cache.rebuild(&board);
+            cache
+        };
+        let shared = Mutex::new(Some(fresh()));
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let wrong = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    *shared.lock().unwrap() = Some(fresh());
+                }
+            });
+            let wrong = (0..20_000).filter(|_| !FromToCache::is_on_from_to_path(&shared, &board, &connectivity, ItemRef::Track(0), "R1-1", "R3-1")).count();
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            wrong
+        });
+        assert_eq!(wrong, 0, "of 20000 questions about an item on the path, {wrong} answered no");
     }
 }

@@ -355,7 +355,7 @@ impl Document {
             active_layer,
             nets,
             components,
-            dirty: design.documents().iter().any(|doc| engine.modified().contains(doc)) || engine.project_modified() || engine.drc_rules_modified(),
+            dirty: design.documents().iter().any(|doc| engine.modified().contains(doc)) || engine.settings_modified(),
             ..Document::default()
         }
     }

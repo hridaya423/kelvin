@@ -447,7 +447,7 @@ fn apply_edit(kind: usize, state: &mut State, random: &mut Random) -> bool {
             zone.do_not_allow_zone_fills = true;
             zone.net = 0;
             zone.layers = Lset::of(&[layers[random.below(layers.len())]]);
-            zone.outline = vec![LineChain { shapes: vec![(-1, -1); points.len()], points, arcs: Vec::new(), closed: true }];
+            zone.outline = vec![LineChain { shapes: kelvin_engine::geom::point_shapes::PointShapes::plain(points.len()), points, arcs: Vec::new(), closed: true }];
             board.zones.push(zone);
             true
         }

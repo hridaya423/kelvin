@@ -31,6 +31,7 @@ pub mod nanoflann;
 pub mod nearest;
 pub mod op_trace;
 pub mod oval;
+pub mod point_shapes;
 pub mod point_types;
 pub mod poly_containment_index;
 pub mod polygon_triangulation;

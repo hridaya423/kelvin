@@ -4,7 +4,7 @@ use crate::geom::V2;
 use crate::geom::util::ki_round;
 use crate::geom::seg::Seg;
 use crate::pcb::point_editor::{ArcEditMode, EditPoints, Edited, build_for_poly_outline, make_shape_points, pin_edited_corner, update_shape};
-use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
+use crate::pcb::polyline::LineChain;
 use crate::pcb::shape::{ArcMidData, EdaShape, ShapeType};
 
 use super::bounding_box::{DrawingSettings, bitmap_size, sheet_pin_bbox};
@@ -76,7 +76,7 @@ pub fn rectangle_edge_drag(before: &Shape, after: &Shape, edited: Edited) -> Opt
 }
 
 fn chain(points: &[V2]) -> LineChain {
-    LineChain { points: points.to_vec(), shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], arcs: Vec::new(), closed: true }
+    LineChain { points: points.to_vec(), shapes: crate::geom::point_shapes::PointShapes::plain(points.len()), arcs: Vec::new(), closed: true }
 }
 
 fn normalized_corners(start: V2, end: V2) -> (V2, V2) {

@@ -100,6 +100,7 @@ mod zones;
 mod zones_attack;
 mod api;
 mod cache_compare;
+mod weird;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
@@ -168,6 +169,7 @@ fn run() -> ExitCode {
     match args.as_slice() {
         ["roundtrip"] => roundtrip(None),
         ["roundtrip", filter] => roundtrip(Some(filter)),
+        ["weird", rest @ ..] => weird::run(rest),
         ["oracle", kind @ ("drc" | "erc")] => oracle(kind),
         ["project-roundtrip"] => project::roundtrip(),
         ["gen-actions"] => actions::gen_actions(),

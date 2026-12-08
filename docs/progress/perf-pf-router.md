@@ -24,6 +24,35 @@ Deviation from the plan: 1a does not stamp the zone fill into the field as an ob
 
 The critic's engine attack tests on `66970e91a`: 19 of 20 pass. `critic_a_selection_with_a_graphic_still_autoroutes_its_pads` gives the unfiltered selection to the command, which still refuses it, as the report asks ("keep the command's error for agents"); the app test above covers the button.
 
+### Critic c-router2 (`~/kelvin-build/critic/pf-router-3.md`), fixed in `3b50c8867`
+
+The critic's 18 tests without a corpus board are in `core/route_critic_tests.rs`; all pass.
+
+| Finding | Fix |
+| --- | --- |
+| B1: two zone fills under `rayon::join` deadlock | The fills run one after the other |
+| B2: mass refusals | The offender is found by bisection of the run log; the prefix of the run is kept; a refusal drops entries without a new lay |
+| B3: a higher priority zone that was never filled, a track beside a zone's box, a cancel | Zones above a touched zone are filled too; the box has a 5 mm reach; a cancelled run is checked again |
+| B4: a skew rule that the board already broke | Measured rules are compared with the board before the run |
+| I1: an unfilled zone | "Before" includes the net's own new copper |
+| I2: via count and custom size rules | Both are checked after the run |
+| I3: a via in a solder pad | `ViaBan` (`core/pcb_route_limits.rs`) |
+| I4: the rules file changed after the world was built | The kept world is dropped when its inputs differ |
+| I5: a track without a net in the kept world | The world is built again |
+| I6: v02 merge | Merged |
+
+`70dd374c3`: the I3 fix first hit-tested every solder pad of the board for every cell that the search expanded, which built the pad's polygon each time (91 % of the samples of a jetson run). `ViaBan` now looks up one 1 mm square and builds a pad's shape once. The route tests went from 1981 s to 333 s (debug).
+
+## Plan step 2: exact corners (`9ac522f75`)
+
+- One search pitch (50 um) replaces the ladder of four.
+- A corner, a via, and the first, narrowest and last cell of each run in the tight band move to the point of largest exact slack inside their cell (rasters of 6 um, 600 nm, 60 nm, 6 nm, 1 nm). A bend between two moved points takes the posture with more exact room.
+- When the placer cannot lay a path, the cells that were short are closed and the search runs again (at most 4 rounds), then once with margin. If only cells with no legal point were closed and no way is left, the failure reports a proven neck.
+- When the signal layers give no route, the layers that both ends have are searched too. ecc83 `Net-(P4-PM)` needed this: B.Cu has a zone and no track once its nets are removed, so the field never searched it. The cause was the missing layer, not grid precision as `ar.md` section 3 says.
+- Test: `a_channel_with_no_margin_is_routed_and_a_narrower_one_is_a_proven_neck` (an 800 um track between two 30 mm round pads at 1.600, 1.610 and 1.590 mm).
+- Not done: `direct_variants`, `free_sites`, `hop_variants`, `start_variant`, `finish_variant`, the `variants` argument and explain's escape probe stay until `--no-variants` equals the default on every bench set.
+- `core/pcb_route_connect.rs` is new: laying one connection or one pair leg.
+
 ## Interfaces for the second router lane
 
 The second lane owns `core/pcb_route_spec.rs`, then `core/pcb_route_tune.rs`, then the app half of plan step 11. pf-router owns `core/pcb_route_field.rs`, `core/pcb_route_auto.rs`, `core/pcb_route_verify.rs` and every call from them into the new files. The second lane adds one `mod` line per new file to `core/mod.rs` and nothing else there. All lengths are nanometres. Both modules are pure: same input, same output, no clock, no map with random order in an output.

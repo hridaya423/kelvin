@@ -105,7 +105,7 @@ impl Seg {
 
     pub fn nearest_point(&self, p: V2) -> V2 {
         let d = V2L::new(self.b.x as i64 - self.a.x as i64, self.b.y as i64 - self.a.y as i64);
-        let l_squared = d.x * d.x + d.y * d.y;
+        let l_squared = d.squared_euclidean_norm();
         if l_squared == 0 {
             return self.a;
         }
@@ -587,15 +587,16 @@ impl Seg {
         }
         let p = a.a.y as i64 - a.b.y as i64;
         let q = a.b.x as i64 - a.a.x as i64;
-        let r = -p * a.a.x as i64 - q * a.a.y as i64;
-        let l = p * p + q * q;
+        let r = p.wrapping_neg().wrapping_mul(a.a.x as i64).wrapping_sub(q.wrapping_mul(a.a.y as i64));
+        let l = p.wrapping_mul(p).wrapping_add(q.wrapping_mul(q));
         if l == 0 {
             return None;
         }
-        let det1 = p * b.a.x as i64 + q * b.a.y as i64 + r;
-        let det2 = p * b.b.x as i64 + q * b.b.y as i64 + r;
+        let det = |at: V2| p.wrapping_mul(at.x as i64).wrapping_add(q.wrapping_mul(at.y as i64)).wrapping_add(r);
+        let det1 = det(b.a);
+        let det2 = det(b.b);
         let dsq1 = rescale_l(det1, det1, l);
         let dsq2 = rescale_l(det2, det2, l);
-        Some((sign(det1) as i64 * dsq1, sign(det2) as i64 * dsq2))
+        Some(((sign(det1) as i64).wrapping_mul(dsq1), (sign(det2) as i64).wrapping_mul(dsq2)))
     }
 }

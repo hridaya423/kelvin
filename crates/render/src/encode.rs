@@ -97,8 +97,8 @@ pub(crate) fn encode(shape: &Shape, id: u32, prims: &mut Vec<GpuPrim>, tris: &mu
 }
 
 fn arc(center: V2, radius: i32, start: V2, end: V2, width: i32, id: u32) -> GpuPrim {
-    let s = (i64::from(start.x - center.x), i64::from(start.y - center.y));
-    let e = (i64::from(end.x - center.x), i64::from(end.y - center.y));
+    let from_center = |p: V2| (i128::from(p.x) - i128::from(center.x), i128::from(p.y) - i128::from(center.y));
+    let (s, e) = (from_center(start), from_center(end));
     let cross = s.0 * e.1 - s.1 * e.0;
     let dot = s.0 * e.0 + s.1 * e.1;
     let wide = cross < 0 || (cross == 0 && dot > 0);

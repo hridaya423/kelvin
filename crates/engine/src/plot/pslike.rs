@@ -68,10 +68,10 @@ pub fn flash_pad_rect<P: Plotter + ?Sized>(p: &mut P, pad_pos: V2, size: V2, pad
     let dx = size.x / 2;
     let dy = size.y / 2;
     let mut corners = vec![
-        V2::new(pad_pos.x - dx, pad_pos.y + dy),
-        V2::new(pad_pos.x - dx, pad_pos.y - dy),
-        V2::new(pad_pos.x + dx, pad_pos.y - dy),
-        V2::new(pad_pos.x + dx, pad_pos.y + dy),
+        pad_pos + V2::new(-dx, dy),
+        pad_pos + V2::new(-dx, -dy),
+        pad_pos + V2::new(dx, -dy),
+        pad_pos + V2::new(dx, dy),
     ];
     for corner in &mut corners {
         rotate_point_around(corner, pad_pos, pad_orient);

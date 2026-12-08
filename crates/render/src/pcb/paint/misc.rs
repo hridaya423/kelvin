@@ -259,7 +259,7 @@ fn contains(poly: &[V2], p: V2) -> bool {
     for i in 0..n {
         let (a, b) = (poly[i], poly[(i + n - 1) % n]);
         if (a.y > p.y) != (b.y > p.y) {
-            let x = f64::from(a.x) + f64::from(p.y - a.y) * f64::from(b.x - a.x) / f64::from(b.y - a.y);
+            let x = f64::from(a.x) + (f64::from(p.y) - f64::from(a.y)) * (f64::from(b.x) - f64::from(a.x)) / (f64::from(b.y) - f64::from(a.y));
             if f64::from(p.x) < x {
                 inside = !inside;
             }

@@ -170,7 +170,7 @@ impl Painter<'_> {
         } else {
             normalize90(-f64::from(d.y).atan2(f64::from(d.x)).to_degrees())
         };
-        let pos = V2::new(a.x + d.x / 2, a.y + d.y / 2);
+        let pos = V2::new(a.x.wrapping_add(d.x / 2), a.y.wrapping_add(d.y / 2));
         self.bitmap_text(name, pos, orientation, size * 0.55, size / 12.0, false);
     }
 

@@ -114,21 +114,21 @@ impl TextItem {
         match attributes.halign {
             HAlign::Left => {
                 if attributes.mirrored {
-                    bbox.set_x(bbox.pos.x - shift);
+                    bbox.set_x(bbox.pos.x.wrapping_sub(shift));
                 }
             }
-            HAlign::Center => bbox.set_x(bbox.pos.x - shift / 2),
+            HAlign::Center => bbox.set_x(bbox.pos.x.wrapping_sub(shift / 2)),
             HAlign::Right => {
                 if !attributes.mirrored {
-                    bbox.set_x(bbox.pos.x - shift);
+                    bbox.set_x(bbox.pos.x.wrapping_sub(shift));
                 }
             }
         }
         match attributes.valign {
             VAlign::Top => bbox.offset(0, -fudge_factor),
-            VAlign::Center => bbox.set_y(bbox.pos.y - (bbox.height / 2) as i32),
+            VAlign::Center => bbox.set_y(bbox.pos.y.wrapping_sub((bbox.height / 2) as i32)),
             VAlign::Bottom => {
-                bbox.set_y(bbox.pos.y - bbox.height as i32);
+                bbox.set_y(bbox.pos.y.wrapping_sub(bbox.height as i32));
                 bbox.offset(0, fudge_factor);
             }
         }

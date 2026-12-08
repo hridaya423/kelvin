@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kelvin_engine::ax::toon;
 use serde_json::{Map, Value, json};
@@ -8,6 +8,8 @@ pub struct Answer {
     pub text: String,
     pub png_base64: Vec<String>,
 }
+
+const LISTED: usize = 1_000;
 
 pub type Inner<S> = fn(&mut S, &str, Value) -> Result<Answer, String>;
 
@@ -42,24 +44,43 @@ fn counts(report: &Value) -> (Counts, [u64; 2]) {
     (found, [report["errors"].as_u64().unwrap_or(0), report["warnings"].as_u64().unwrap_or(0)])
 }
 
+fn pair(spot: &Value) -> Vec<&str> {
+    let mut names: Vec<&str> = spot["items"].as_str().unwrap_or_default().split(", ").collect();
+    names.sort_unstable();
+    names
+}
+
+fn unseen<'a>(spots: &'a [Value], against: &[Value]) -> Vec<&'a Value> {
+    let known: BTreeSet<Vec<&str>> = against.iter().map(pair).collect();
+    spots.iter().filter(|spot| !known.contains(&pair(spot))).collect()
+}
+
 fn delta(before: &Value, after: &Value) -> (Value, bool) {
     let ((was, [errors_before, warnings_before]), (now, [errors_after, warnings_after])) = (counts(before), counts(after));
     let mut worse = Vec::new();
     let mut better = Vec::new();
     let mut new_errors = false;
-    for (key, (count, violations)) in &now {
-        let old = was.get(key).map_or(0, |(count, _)| *count);
-        if *count > old {
-            let known: Vec<&Value> = was.get(key).map(|(_, spots)| spots.iter().collect()).unwrap_or_default();
-            let sample: Vec<Value> = violations.iter().filter(|spot| !known.iter().any(|old| old["items"] == spot["items"] && old["detail"] == spot["detail"])).take(3).cloned().collect();
-            new_errors |= key.1 == "error";
-            worse.push(json!({ "rule": key.0, "severity": key.1, "more": count - old, "spots": sample }));
+    let none = (0, Vec::new());
+    let keys: BTreeSet<&(String, String)> = was.keys().chain(now.keys()).collect();
+    for key in keys {
+        let ((old, listed_before), (count, listed_after)) = (was.get(key).unwrap_or(&none), now.get(key).unwrap_or(&none));
+        let appeared = unseen(listed_after, listed_before);
+        let complete = listed_before.len() == *old && listed_after.len() == *count;
+        let (mut more, mut fewer) = (count.saturating_sub(*old), old.saturating_sub(*count));
+        if complete {
+            more = more.max(appeared.len());
+            if !appeared.is_empty() {
+                fewer = fewer.max(unseen(listed_before, listed_after).len());
+            }
         }
-    }
-    for (key, (old, _)) in &was {
-        let count = now.get(key).map_or(0, |(count, _)| *count);
-        if count < *old {
-            better.push(json!({ "rule": key.0, "severity": key.1, "fewer": old - count }));
+        if more > 0 {
+            new_errors |= key.1 == "error";
+            let fresh = if appeared.is_empty() { listed_after.iter().filter(|spot| !listed_before.iter().any(|old| old["ids"] == spot["ids"] && old["items"] == spot["items"])).collect() } else { appeared };
+            let sample: Vec<&Value> = fresh.into_iter().take(3).collect();
+            worse.push(json!({ "rule": key.0, "severity": key.1, "more": more, "spots": sample }));
+        }
+        if fewer > 0 {
+            better.push(json!({ "rule": key.0, "severity": key.1, "fewer": fewer }));
         }
     }
     let mut verify = Map::new();
@@ -75,7 +96,7 @@ fn delta(before: &Value, after: &Value) -> (Value, bool) {
 }
 
 fn check_args(erc: bool) -> Value {
-    with_json(json!({ "erc": erc, "per_rule": 5 }))
+    with_json(json!({ "erc": erc, "per_rule": LISTED }))
 }
 
 pub fn run<S>(state: &mut S, inner: Inner<S>, args: Value) -> Result<Answer, String> {
@@ -134,6 +155,7 @@ pub fn run<S>(state: &mut S, inner: Inner<S>, args: Value) -> Result<Answer, Str
     let applied = reply["applied"] == true || (action == "undo" && !preview);
     let mut verified = Map::new();
     let mut new_errors = false;
+    let mut unchecked = false;
     if applied {
         for (&erc, before) in checks.iter().zip(&before) {
             let name = if erc { "erc" } else { "drc" };
@@ -147,8 +169,9 @@ pub fn run<S>(state: &mut S, inner: Inner<S>, args: Value) -> Result<Answer, Str
                 (Err(why), _) => {
                     verified.insert(name.to_owned(), json!({ "skipped": why.lines().next().unwrap_or_default() }));
                 }
-                (_, Err(why)) => {
-                    verified.insert(name.to_owned(), json!({ "skipped": why.lines().next().unwrap_or_default() }));
+                (Ok(_), Err(why)) => {
+                    unchecked = true;
+                    verified.insert(name.to_owned(), json!({ "failed_after_the_change": why.lines().next().unwrap_or_default() }));
                 }
             }
         }
@@ -158,7 +181,9 @@ pub fn run<S>(state: &mut S, inner: Inner<S>, args: Value) -> Result<Answer, Str
             object.insert("verify".into(), Value::Object(verified));
         }
         if save && applied {
-            if new_errors {
+            if unchecked {
+                object.insert("saved".into(), json!({ "no": "the check ran before the change and not after it; run check, or save with verify none" }));
+            } else if new_errors {
                 object.insert("saved".into(), json!({ "no": "an error is new; fix it, or save with verify none" }));
             } else {
                 object.insert("saved".into(), as_json(inner(state, "save", with_json(json!({})))?)?);
@@ -236,5 +261,45 @@ mod tests {
             assert!(error.contains("do ") || error.contains("verify"), "{error}");
         }
         assert!(log.is_empty());
+    }
+
+    fn breaks(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
+        if tool == "check" && log.iter().any(|call| call.0 == "execute") {
+            log.push((tool.to_owned(), args));
+            return Err("error: the check could not run".to_owned());
+        }
+        recorded(log, tool, args)
+    }
+
+    #[test]
+    fn a_check_that_fails_only_after_the_change_stops_the_save() {
+        let mut log = Log::new();
+        let reply = run(&mut log, breaks, json!({ "code": "return 1;", "save": true })).unwrap().text;
+        assert!(reply.contains("failed_after_the_change") && log.iter().all(|call| call.0 != "save"), "{reply}");
+    }
+
+    fn report(items: &[(&str, &str)]) -> Value {
+        let violations: Vec<Value> = items.iter().map(|(items, detail)| json!({ "items": items, "detail": detail })).collect();
+        json!({ "errors": items.len(), "warnings": 0, "rules": [{ "rule": "clearance", "severity": "error", "count": items.len(), "violations": violations }] })
+    }
+
+    #[test]
+    fn an_error_that_takes_the_place_of_another_of_its_rule_is_new() {
+        let (verdict, new_errors) = delta(&report(&[("A, B", "actual 0.10 mm")]), &report(&[("C, D", "actual 0.10 mm")]));
+        assert!(new_errors, "{verdict}");
+        assert_eq!((verdict["worse"][0]["more"].as_u64(), verdict["better"][0]["fewer"].as_u64()), (Some(1), Some(1)), "{verdict}");
+    }
+
+    #[test]
+    fn another_segment_of_the_same_pair_in_place_of_an_error_is_not_new() {
+        let (verdict, new_errors) = delta(&report(&[("C11.1, track N B.Cu", "x"), ("E, F", "y")]), &report(&[("track N B.Cu, C11.1", "x"), ("C11.1, track N B.Cu", "x")]));
+        assert!(!new_errors && verdict.get("worse").is_none() && verdict.get("better").is_none(), "{verdict}");
+    }
+
+    #[test]
+    fn the_same_items_with_another_measure_are_the_same_error() {
+        let (verdict, new_errors) = delta(&report(&[("A, B", "actual 0.10 mm"), ("E, F", "x")]), &report(&[("A, B", "actual 0.20 mm")]));
+        assert!(!new_errors && verdict.get("worse").is_none(), "{verdict}");
+        assert_eq!(verdict["better"][0]["fewer"].as_u64(), Some(1), "{verdict}");
     }
 }

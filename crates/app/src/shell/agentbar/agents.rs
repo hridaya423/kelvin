@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
-use std::ffi::OsStr;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use kelvin_ax::attach::TOKEN_VAR;
+pub use kelvin_ax::ax::{find_program, search_dirs};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -115,41 +115,6 @@ pub struct Launch {
     pub env: Vec<(String, String)>,
     pub stdin: String,
     pub files: Vec<(PathBuf, String)>,
-}
-
-fn executable(path: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        path.metadata().is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-    }
-    #[cfg(not(unix))]
-    {
-        path.is_file()
-    }
-}
-
-fn names_of(program: &str) -> Vec<String> {
-    if cfg!(windows) { ["exe", "cmd", "bat"].iter().map(|ext| format!("{program}.{ext}")).collect() } else { vec![program.to_owned()] }
-}
-
-pub fn search_dirs(path: Option<&OsStr>, home: Option<&Path>) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = path.map(|path| std::env::split_paths(path).collect()).unwrap_or_default();
-    if let Some(home) = home {
-        dirs.extend([".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin", ".factory/bin"].iter().map(|dir| home.join(dir)));
-    }
-    if cfg!(unix) {
-        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].iter().map(PathBuf::from));
-    }
-    dirs
-}
-
-pub fn find_program(program: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
-    if program.contains(std::path::MAIN_SEPARATOR) || program.contains('/') {
-        let path = PathBuf::from(program);
-        return executable(&path).then_some(path);
-    }
-    dirs.iter().flat_map(|dir| names_of(program).into_iter().map(move |name| dir.join(name))).find(|candidate| executable(candidate))
 }
 
 pub fn detect(dirs: &[PathBuf]) -> Vec<Agent> {

@@ -15,6 +15,34 @@ fn setting(appearance: Appearance) -> &'static str {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    Light,
+    Dark,
+    System,
+}
+
+impl Choice {
+    pub const ALL: [Choice; 3] = [Choice::Light, Choice::Dark, Choice::System];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Choice::Light => "Light",
+            Choice::Dark => "Dark",
+            Choice::System => "Follow the system",
+        }
+    }
+
+    pub fn appearance(self, system_dark: bool) -> Appearance {
+        match self {
+            Choice::Light => Appearance::Porcelain,
+            Choice::Dark => Appearance::Cold,
+            Choice::System if system_dark => Appearance::Cold,
+            Choice::System => Appearance::Porcelain,
+        }
+    }
+}
+
 pub(super) fn read(dir: &Path) -> Value {
     std::fs::read_to_string(dir.join(FILE)).ok().and_then(|text| serde_json::from_str(&text).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}))
 }
@@ -26,11 +54,31 @@ pub fn load(dir: &Path) -> Appearance {
     }
 }
 
+pub fn follows_system(dir: &Path) -> bool {
+    read(dir).pointer("/appearance/theme").and_then(Value::as_str) == Some("system")
+}
+
 pub fn save(dir: &Path, appearance: Appearance) -> std::io::Result<()> {
+    store(dir, setting(appearance))
+}
+
+pub fn save_choice(dir: &Path, choice: Choice) -> std::io::Result<()> {
+    match choice {
+        Choice::System => store(dir, "system"),
+        Choice::Light => save(dir, Appearance::Porcelain),
+        Choice::Dark => save(dir, Appearance::Cold),
+    }
+}
+
+fn store(dir: &Path, theme: &str) -> std::io::Result<()> {
     let mut settings = read(dir);
-    settings["appearance"] = json!({ "theme": setting(appearance) });
+    settings["appearance"] = json!({ "theme": theme });
     std::fs::create_dir_all(dir)?;
     kelvin_engine::atomic_file::write(&dir.join(FILE), serde_json::to_string_pretty(&settings).expect("a JSON value serializes").as_bytes())
+}
+
+pub fn follows_system_at_start() -> bool {
+    !session_only() && kelvin_engine::project::user_settings_dir().is_some_and(|dir| follows_system(&dir))
 }
 
 pub fn at_start() -> Appearance {
@@ -110,13 +158,42 @@ impl State {
     }
 
     pub fn set_appearance_of_app(&mut self, appearance: Appearance) {
-        self.show_appearance_of_app(appearance);
+        self.choose_appearance(if appearance == Appearance::Cold { Choice::Dark } else { Choice::Light });
+    }
+
+    pub fn appearance_choice(&self) -> Choice {
+        match self.theme.c.appearance {
+            _ if self.follow_system => Choice::System,
+            Appearance::Porcelain => Choice::Light,
+            Appearance::Cold => Choice::Dark,
+        }
+    }
+
+    pub fn show_appearance_choice(&mut self, choice: Choice) {
+        self.follow_system = choice == Choice::System;
+        if let Some(open) = self.preferences.as_mut() {
+            open.appearance = choice;
+        }
+        let system_dark = self.system_dark.get().unwrap_or(false);
+        self.show_appearance_of_app(choice.appearance(system_dark));
+    }
+
+    pub fn choose_appearance(&mut self, choice: Choice) {
+        self.show_appearance_choice(choice);
         if !session_only()
             && let Some(dir) = kelvin_engine::project::user_settings_dir()
-            && save(&dir, appearance).is_err()
+            && save_choice(&dir, choice).is_err()
         {
             self.toast("Appearance", "The choice could not be saved to kelvin.json.", false);
         }
+    }
+
+    pub(crate) fn follow_system_appearance(&mut self) -> bool {
+        let Some(system_dark) = self.system_dark.get().filter(|_| self.follow_system) else { return false };
+        let wanted = Choice::System.appearance(system_dark);
+        let changes = wanted != self.theme.c.appearance;
+        self.show_appearance_of_app(wanted);
+        changes
     }
 }
 
@@ -138,6 +215,25 @@ mod tests {
         assert_eq!(load(&dir), Appearance::Cold);
         save(&dir, Appearance::Porcelain).unwrap();
         assert_eq!(load(&dir), Appearance::Porcelain);
+    }
+
+    #[test]
+    fn follow_the_system_is_remembered_and_takes_the_system_s_theme() {
+        let dir = scratch("system");
+        save_choice(&dir, Choice::System).unwrap();
+        assert!(follows_system(&dir));
+        let mut s = State::blank();
+        s.system_dark.set(Some(true));
+        s.show_appearance_choice(Choice::System);
+        assert_eq!((s.theme.c.appearance, s.appearance_choice()), (Appearance::Cold, Choice::System));
+        s.system_dark.set(Some(false));
+        assert!(s.follow_system_appearance());
+        assert_eq!(s.theme.c.appearance, Appearance::Porcelain);
+        s.show_appearance_choice(Choice::Dark);
+        assert!(!s.follow_system_appearance(), "a fixed choice stays");
+        save_choice(&dir, Choice::Dark).unwrap();
+        assert!(!follows_system(&dir));
+        assert_eq!(load(&dir), Appearance::Cold);
     }
 
     #[test]

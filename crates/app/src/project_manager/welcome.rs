@@ -116,11 +116,15 @@ pub(super) fn demo_folder_in(stock: Option<PathBuf>) -> Option<PathBuf> {
 
 fn demos() -> Vec<PathBuf> {
     let Some(folder) = demo_folder() else { return Vec::new() };
-    let found = |name: &&str| {
-        let inside = folder.join(name);
-        std::fs::read_dir(&inside).ok()?.flatten().map(|entry| entry.path()).find(|path| path.extension().is_some_and(|e| e == "kicad_pro") && path.with_extension("kicad_pcb").is_file())
-    };
-    DEMOS.iter().filter_map(found).collect()
+    DEMOS.iter().filter_map(|name| demo_in(&folder, name)).collect()
+}
+
+fn demo_in(folder: &Path, name: &str) -> Option<PathBuf> {
+    std::fs::read_dir(folder.join(name)).ok()?.flatten().map(|entry| entry.path()).find(|path| path.extension().is_some_and(|e| e == "kicad_pro") && path.with_extension("kicad_pcb").is_file())
+}
+
+pub fn demo_project(name: &str) -> Option<PathBuf> {
+    demo_in(&demo_folder()?, name)
 }
 
 fn cards(recent: &[Recent]) -> Vec<Card> {

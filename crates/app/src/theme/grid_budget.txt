@@ -102,7 +102,6 @@ shell/view_strip.rs	2
 sim_model_dialog/view.rs	1
 simulator/analysis_view.rs	3
 simulator/view.rs	10
-start_wizard/view.rs	7
 symbol_checker/view.rs	1
 symbol_editor/side.rs	7
 symbol_editor/strip.rs	2

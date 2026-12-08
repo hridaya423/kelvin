@@ -408,7 +408,7 @@ fn setup(argv: &[String]) -> i32 {
             }
         },
         _ => {
-            say!("error: setup takes --print or --install claude-code|codex|droid|cursor [--force]\nusage: kelvin ax setup --print\n       kelvin ax setup --install claude-code|codex|droid|cursor [--force]\n--force replaces a SKILL.md that differs from kelvin's and keeps the old one as SKILL.md.bak");
+            say!("error: setup takes --print or --install CLIENT [--force]\nusage: kelvin ax setup --print\n       kelvin ax setup --install CLIENT [--force]\nCLIENT is {}\n--force replaces a kelvin server or a SKILL.md that differs from kelvin's and keeps the old file as .bak", super::clients::names());
             2
         }
     }

@@ -187,7 +187,7 @@ fn body_row(p: &Preferences, at: (usize, usize), t: &crate::theme::Theme) -> El 
             row().gap(8.0).items_center().px(space::ROW_PAD).min_h(ROW_H).child(check).child(text(super::wires::LABEL).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))
         }
         Row::Appearance => {
-            let chips = crate::theme::Appearance::ALL.into_iter().map(|appearance| chip(format!("preferences-appearance-{}", appearance.name()), appearance.name().to_owned(), c.appearance == appearance, c).on_press(move |s: &mut State| s.show_appearance_of_app(appearance)));
+            let chips = super::appearance::Choice::ALL.into_iter().map(|choice| chip(format!("preferences-appearance-{}", choice.name()), choice.name().to_owned(), p.appearance == choice, c).on_press(move |s: &mut State| s.show_appearance_choice(choice)));
             labelled(c, "Appearance", row().role("radiogroup").label("Appearance").gap(6.0).grow(1.0).min_w(0.0).children(chips))
         }
         Row::Adapter => {

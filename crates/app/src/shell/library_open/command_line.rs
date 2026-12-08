@@ -39,6 +39,7 @@ fn split(command: &str) -> Vec<String> {
     }
 }
 
+#[cfg(not(windows))]
 pub fn execute(command: &str) {
     if let Some((program, arguments)) = split(command).split_first() {
         let _ = std::process::Command::new(program).args(arguments).spawn();

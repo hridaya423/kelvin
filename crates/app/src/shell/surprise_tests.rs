@@ -41,6 +41,6 @@ fn quitting_with_a_dialog_open_says_why_the_window_stays() {
     s.run(super::keymap::Action::BoardSetup);
     assert!(super::leaving::holds(&s), "the open dialog holds the window");
     super::leaving::asked(&mut s, &mut rune::Tx::default());
-    assert!(s.ui.toasts.iter().any(|toast| toast.title.contains("still open") && toast.detail.contains("Close the open dialog")), "the toast names the dialog as the reason");
+    assert!(s.ui.toasts.iter().any(|toast| toast.title.contains("Close the open dialog") && toast.detail.contains("still open")), "the toast names the dialog as the reason");
     let _ = std::fs::remove_dir_all(&directory);
 }

@@ -216,8 +216,7 @@ Pairs: before (`set-baseline`, the exe of 2026-12-06 13:28 before the first edit
 
 ## Later pass (orchestrator, 2026-12-07)
 
-- While the jobs card is open, show the fill text and bar once, not in the card and the status bar.
-- The quit notice takes "Close the open dialog first, then quit" as its title.
+Both done on `t3/pf-ux-round3`: while the jobs card is open the status item keeps its place and is invisible, so the fill text and bar show once; the quit notice is titled "Close the open dialog first, then quit". Judged light and dark: `~/kelvin-build/tmp-pf-ux/judge/notices/{jobs,toasts}.png`.
 
 ## Second round (2026-12-07)
 

@@ -418,13 +418,7 @@ pub fn compare_page_num(a: &str, b: &str) -> Ordering {
         return Ordering::Equal;
     }
     match (to_long(a), to_long(b)) {
-        (Some(a), Some(b)) => {
-            if a < b {
-                Ordering::Less
-            } else {
-                Ordering::Greater
-            }
-        }
+        (Some(a), Some(b)) => a.cmp(&b),
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,
         (None, None) => str_num_cmp(a, b),
@@ -467,5 +461,25 @@ mod tests {
             compared += 1;
         }
         assert!(compared > 0);
+    }
+
+    #[test]
+    fn page_numbers_that_read_as_the_same_integer_sort_in_virtual_page_order() {
+        assert_eq!(compare_page_num("1", "01"), Ordering::Equal);
+        assert_eq!(compare_page_num("01", "1"), Ordering::Equal);
+        assert_eq!(compare_page_num(" 2", "+2"), Ordering::Equal);
+        assert_eq!(compare_page_num("01", "2"), Ordering::Less);
+        assert_eq!(compare_page_num("2", "A"), Ordering::Less);
+        let pages = ["2", "01", "1", "001", "+1", " 1", "A"];
+        let mut list: Vec<SheetPath> = (0..210)
+            .map(|index| SheetPath { path: KiidPath(Vec::new()), screen: index, page_number: pages[index * 31 % 7].to_string(), virtual_page_number: index + 1 })
+            .collect();
+        let mut expected: Vec<(u8, usize)> = list
+            .iter()
+            .map(|sheet| (match sheet.page_number.as_str() { "2" => 1, "A" => 2, _ => 0 }, sheet.screen))
+            .collect();
+        expected.sort_unstable();
+        sort_by_page_numbers(&mut list);
+        assert_eq!(list.iter().map(|sheet| sheet.screen).collect::<Vec<_>>(), expected.iter().map(|(_, screen)| *screen).collect::<Vec<_>>());
     }
 }

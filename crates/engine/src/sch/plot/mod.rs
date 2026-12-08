@@ -406,6 +406,12 @@ pub fn effective_lib_pen_width(pen_width: i32, render: &SchRenderSettings) -> i3
     }
 }
 
+const MARKER_TYPE_RANK: u8 = 5;
+
+fn plot_marker(plotter: &mut dyn Plotter, ctx: &PlotContext) {
+    plotter.set_current_line_width(effective_pen_width(0, ctx.render), None);
+}
+
 fn plot_sort_key(item: &SchItem) -> (u8, i32) {
     let layer = match item {
         SchItem::Line(line) => match line.layer {
@@ -470,8 +476,11 @@ pub struct PlotOrder {
 pub fn plot_order(ctx: &PlotContext, tree: &tree::ScreenTree) -> PlotOrder {
     let screen = ctx.screen();
     let mut order = PlotOrder { bitmaps: Vec::new(), other: Vec::new(), overlapping: Vec::new(), junctions: Vec::new() };
-    for index in tree.items() {
-        let item = &screen.items[index];
+    for index in tree.items_and_markers() {
+        let Some(item) = screen.items.get(index) else {
+            order.other.push(index);
+            continue;
+        };
         match item {
             SchItem::Junction(_) => order.junctions.push(index),
             SchItem::Bitmap(_) => order.bitmaps.push(index),
@@ -485,7 +494,8 @@ pub fn plot_order(ctx: &PlotContext, tree: &tree::ScreenTree) -> PlotOrder {
         }
     }
     crate::geom::stl_sort::sort_by(&mut order.other, |&a, &b| {
-        let (a, b) = (plot_sort_key(&screen.items[a]), plot_sort_key(&screen.items[b]));
+        let key = |index: usize| screen.items.get(index).map_or((MARKER_TYPE_RANK, LAYER_WIRE), plot_sort_key);
+        let (a, b) = (key(a), key(b));
         if a.0 == b.0 { a.1 > b.1 } else { a.0 > b.0 }
     });
     order
@@ -517,10 +527,17 @@ pub fn plot_screen_bitmaps(plotter: &mut dyn Plotter, ctx: &PlotContext, order: 
 pub fn plot_screen_after_bitmaps(plotter: &mut dyn Plotter, ctx: &PlotContext, tree: &tree::ScreenTree, order: &PlotOrder) {
     let items = &ctx.screen().items;
     for &index in &order.other {
-        plot_screen_item(plotter, &items[index], true, ctx);
+        match items.get(index) {
+            Some(item) => plot_screen_item(plotter, item, true, ctx),
+            None => plot_marker(plotter, ctx),
+        }
     }
     for &index in &order.other {
-        match &items[index] {
+        let Some(item) = items.get(index) else {
+            plot_marker(plotter, ctx);
+            continue;
+        };
+        match item {
             SchItem::Line(line) if line.layer != LineLayer::Notes && ctx.opts.plot_hop_over => {
                 let overlapping = tree.overlapping(bbox::SCH_LINE_T, &items::line_bbox(line, ctx)).into_iter().filter_map(|other| match &items[other] {
                     SchItem::Line(other) => Some(other),

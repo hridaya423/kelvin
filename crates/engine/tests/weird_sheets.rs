@@ -112,3 +112,25 @@ fn the_parity_netlist_keeps_two_sheets_with_one_page_number_in_position_order() 
     let references: Vec<&str> = netlist.components.iter().map(|component| component.reference.as_str()).collect();
     assert_eq!(references, ["R2", "R1"]);
 }
+
+#[test]
+fn synth_modules_wires_plot_in_kicads_order_when_exclusion_markers_take_part_in_the_sort() {
+    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("marker_plot_order");
+    std::fs::create_dir_all(&out).unwrap();
+    let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
+    job.plot.filename = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/marker_plot_order.kicad_sch").to_string_lossy().into_owned();
+    job.plot.plot_drawing_sheet = false;
+    job.base.output_path = format!("{}/", out.display());
+    run_export(&job).unwrap();
+    let svg = std::fs::read_to_string(out.join("marker_plot_order.svg")).unwrap();
+    let wires: Vec<i32> = svg
+        .split("<path d=\"M")
+        .skip(1)
+        .map(|path| {
+            let mut start = path.split_whitespace().map(|word| word.parse::<f64>().unwrap());
+            let (x, y) = (start.next().unwrap(), start.next().unwrap());
+            ((y - 25.4) / 25.4).round() as i32 * 10 + ((x - 20.0) / 25.4).round() as i32
+        })
+        .collect();
+    assert_eq!(wires, [3, 4, 13, 14, 24, 8, 9, 18, 19, 29, 0, 1, 10, 11, 20, 21, 28, 5, 6, 15, 16, 25, 26, 2, 12, 22, 23, 7, 17, 27]);
+}

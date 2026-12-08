@@ -339,6 +339,10 @@ impl ScreenTree {
         self.tree.items().into_iter().filter(|&index| index < FIRST_MARKER_INDEX).collect()
     }
 
+    pub fn items_and_markers(&self) -> Vec<usize> {
+        self.tree.items()
+    }
+
     pub fn into_rtree(self) -> RTree<usize, i32, 3> {
         self.tree
     }

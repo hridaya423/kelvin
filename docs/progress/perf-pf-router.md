@@ -8,6 +8,53 @@ Three stages, each committed and written up before the next: (1) the benchmark, 
 
 The autorouter's algorithm is yours from this head (the user's order of 2026-12-07 22:05, passed on by the orchestrator). This lane made no further algorithm change after it. Everything below this section is the lane's log, oldest first; where it disagrees with this section, this section is newer.
 
+### State at the end (2026-12-08 01:57)
+
+Code head `6e7a7e727`; the commit that adds this text sits on top of it. The `ar` lane started from `ca96c787e`, so it must take `6e7a7e727`: it turns `shove` off by default.
+
+PC results on this head's code:
+
+- `cargo check -p kelvin-app -p xtask --all-targets` passes. Engine `router::` and `core::route` tests: 201 passed. App route tests: 57 passed. The CM5 test (below): passed.
+- `xtask comments` passes. `pns-regressions`, `pns-regressions kicad7` and `route-oracle 1 1` are identical to the baseline files. `kicad-cli-check` fails on one place that this lane did not touch (`tools/mem/first_drag.py:6`, from v02).
+- DRC violations added: 0 on all six bench boards.
+- Snapshots `route-autoroute-failed`, `route-autoroute-running`, `route-selected` (tree `b7e4bc886`): judged correct.
+
+`shove` is off by default. The Neon investigator measured that the default run moved 21 tracks and vias of two unselected nets on CM5_MINIMA_3. `core/route_world_tests.rs::a_default_autoroute_of_cm5_moves_no_track_or_via_that_was_there` failed first (9 items that were there before the run changed or gone) and passes now. With `shove: true` the run still moves existing copper of any net.
+
+| `board.autoroute`, default | routed | vias (designer) | collision pairs |
+| --- | --- | --- | ---: |
+| ecc83 | 14/14 | 0 (0) | 10,603 |
+| pic_programmer | 22/22 | 0 (3) | 257,829 |
+| multichannel_mixer | 21/21 | 0 (0) | 44,894 |
+| CM5_MINIMA_3 | 23/25 (24 with shove) | 16 (16) | 6.92 M |
+| jetson | 6/8 (as with shove) | 6 (10) | 3.99 M (7.48 M with shove) |
+| StickHub | 3/4 | 4 (4) | 116,986 |
+
+Seconds on the PC at low load, median of 5, interleaved (v02 = the lane-start harness running `board.autoroute_selected` per connection, which is v02's button):
+
+| board | v02 button | this button (`board.autoroute`) | `board.autoroute_selected` here |
+| --- | --- | --- | --- |
+| ecc83 | 0.04 s, 13/14 | 0.01 s, 14/14 | 0.02 s, 13/14 |
+| pic_programmer | 0.56 s, 20/22 | 0.09 s, 22/22 | 0.16 s, 20/22 |
+| multichannel_mixer | 0.14 s, 20/21 | 0.03 s, 21/21 | 0.05 s, 20/21 |
+| CM5_MINIMA_3 | **1.14 s, 13/25** | **1.92 s, 23/25** | 0.89 s, 13/25 |
+| jetson | 3.40 s, 3/8 | 1.83 s, 6/8 | 1.29 s, 3/8 |
+
+- Slower than v02: only the app's Autoroute button on CM5, by 0.78 s (1.7 times), with 10 more connections routed. It now runs beside the frame; v02's ran on the frame.
+- `board.autoroute_selected`: faster on all five, same completion.
+- `board.autoroute`: not in v02.
+- Interactive route start on jetson, median of 7: cold 532 ms before, 547 ms now (range 386 to 921, no measurable difference); the start after a commit is 0.5 ms (a cold start before).
+
+The button also behaves differently from v02:
+
+- It sends only the selected items, so it ignores the router mode and the active layer, which v02 passed on.
+- It routes every connection and then hands the failed ones to the user; v02 stopped at each failure.
+- It may place vias.
+
+### Unmerged
+
+`v02` holds none of this lane. All of it is one branch: the benchmark and counters, the speed work, the persistent router world, the via fix, `board.autoroute` with its pair option, and the app's background autoroute. The button calls `board.autoroute`, so the background autoroute does not merge without the algorithm. A textual merge with `v02` at `8ccbbf1c5` is clean; it was not built against that head.
+
 ### Where the code is
 
 - `board.autoroute`: `crates/engine/src/core/pcb_route_auto.rs` (`Plan::read`, `route`, `try_connection`, `hop_variants`, `Worlds`), pairs in `pcb_route_pairs.rs` (opt-in `pairs`, unsolved), the background form in `pcb_route_auto_job.rs`.
@@ -18,13 +65,13 @@ The autorouter's algorithm is yours from this head (the user's order of 2026-12-
 
 ### Bench and census
 
-- `xtask route-bench --set small|medium|jetson|pairs [--nets N] --router auto|today [--explain] [--no-drc] [--steps] [--out FILE]`. The numbers here use `--nets 12` for medium and `--nets 8` for jetson. `today` is one `board.autoroute_selected` per connection, which is what v02's Autoroute button does. One JSON line per board: `seconds_total`, `connections`, `connections_left`, `vias`, `designer_vias`, `drc.added`, `counts` (collision pairs and nanoseconds by phase: `walkaround`, `shove`, `optimizer`; the phases nest), `failed`.
+- `xtask route-bench --set small|medium|jetson|pairs [--nets N] --router auto|today [--shove] [--explain] [--no-drc] [--steps] [--out FILE]`. The numbers here use `--nets 12` for medium and `--nets 8` for jetson. `today` is one `board.autoroute_selected` per connection, which is what v02's Autoroute button does. One JSON line per board: `seconds_total`, `connections`, `connections_left`, `vias`, `designer_vias`, `drc.added`, `counts` (collision pairs and nanoseconds by phase: `walkaround`, `shove`, `optimizer`; the phases nest), `failed`.
 - `--explain` adds the failure census: for each failure the stage that gave up, the collision pairs of each pass, and whether each end pad can be left and has via sites. It builds a second world and probes, so never time a run with it.
 - Run on the PC with the `perf` profile: `cargo build --profile perf -p xtask`, copy the exe aside, export `KELVIN_REF`, `KELVIN_ORACLE`, `KICAD_CLI`, `KELVIN_KICAD_CONFIG`, `KELVIN_OFFLINE=1` for the run only (not for cargo). Baseline harness from before this lane's router changes: `C:/kelvin-build/tmp-pf-router/xtask-baseline.exe`.
 - Collision pairs are deterministic and equal on the Mac debug build and the PC, so a change can be screened on the Mac with a focused engine test; seconds only mean something on the PC.
 - Gates: `xtask pns-regressions` and `pns-regressions kicad7` (identical to `gate-base-*.txt`; kicad7 fails 2 of 4 before and after), `xtask route-oracle 1 1` (identical to `h1-base-route-oracle_1_1.txt` except times), `core::route` and `router::` tests, `core/route_attack_tests.rs` (a kept world against a fresh one), `core/route_world_tests.rs` (DRC-visible faults of a kept world).
 
-### Where the work goes (head with the via fix)
+### Where the work goes (with the via fix and `shove` on)
 
 | collision pairs | CM5 (24 of 25) | jetson (6 of 8) |
 | --- | ---: | ---: |

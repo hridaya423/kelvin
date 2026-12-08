@@ -571,3 +571,5 @@ Wave 1 (2026-12-05): p001, p002, p003, p004, p005, p011. Task ids in `~/kelvin-b
 
 - 15:10 pf-exports merged as c62345ca8 (9c7aa1a22 + 9cff1963f): a sub-sheet with a load error keeps KiCad's partial load, and no save path writes over its file; deviation entry "A sheet file that did not load completely is never written over". Lane gates: engine 175, ax 27, app 91 passed; sch-roundtrip sample 42 identical; PDF 3/3; comments 0. Lane closed. Merge check queued behind the census run on v02m.
 - 15:10 walk head cabb0c63d (9 fixes) reviewed; held for an ERC/DRC oracle sample because e02e045bc changes which library rows ERC and DRC read.
+- 15:20 Merge check of c62345ca8 (pf-exports): exit 0. First census run used --lib and matched 0 tests; rerun over every target queued.
+- 15:20 weird head 7889a7b3e, 5 fixes (recursive sheet, string over a line end, via drill 0, gerber job clearances of old boards, nearly straight arc length). Held for oracle samples: lexer count + roundtrip 10, job file 3 to 5, drc-compare 5, netlist/ERC 3. Decision: a self-referencing bus alias (KiCad crashes) is a "crashes" deviation; a member already on the expansion path expands to nothing.

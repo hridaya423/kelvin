@@ -1,8 +1,32 @@
 # Performance lane `pf-mem`: memory of the app at rest
 
-Brief: `docs/briefs/perf-lanes.md`. Task: `~/kelvin-build/perf/tasks/memory.md`. Branch `t3/pf-mem-ledger-compact-picks`, symlink `~/Honey/kelvin-wt/pf-mem`. Builds through `~/kelvin-build/pc-sh pf-mem '...'` (build dir `D:/kelvin/build/target-v02-pf-mem`, a hard disk).
+Brief: `docs/briefs/perf-lanes.md`. Task: `~/kelvin-build/perf/tasks/memory.md`. Branch `t3/pf-mem-structures` (earlier `t3/pf-mem-ledger-compact-picks`), symlink `~/Honey/kelvin-wt/pf-mem`. Builds through `~/kelvin-build/pc-sh pf-mem '...'` (build dir `C:/kelvin-build/target-v02-pf-mem` since 2026-12-08; the scratch folder stays on D).
 
 The user: "memory cant be this shit. Make memory AS EFFICIENT as possible." Target: under 600 MB at rest with jetson open. Baseline (indicative, loaded PC): 1,857 MB working set on the PC (Intel UHD 770 default adapter, `--size 1440x900 --scale 2`), 2,411 MB on the Mac (1,031 MB graphics). KiCad 10: 595 MB (PC, no view), 539 MB (Mac, no view), 1,638 MB with its board window (Mac).
+
+## Neon cuts (since 2026-12-08, from `~/kelvin-build/perf/neon-mem/memory.md`)
+
+Order from the orchestrator: cuts 0, 1, 2, then 4 before 3 (cut 3 waits until pf-drc is in `v02`), then 5 and later ones while a cut saves more than about 5 MB.
+
+| Cut | Commit | Change | State |
+| --- | --- | --- | --- |
+| Shape | `060774e02` | large variants of `geom::Shape` boxed | heap read, see below; drc-compare pending |
+| 0 | `ccbf0dfb2` | the probe no longer counts its own allocations | done |
+| 1 | `5d59e5287` | silk provider indexes only judged layers, one tree | committed, gates pending |
+| 2 | `167840935` | silk carry keeps a 128-bit stamp per text | committed, gates pending |
+| 4 | `47f60febc` | `EdaShape` cold fields boxed, `Drawing` 232 to 104 B | committed, gates pending |
+| 5 (first half) | `d20be68da` | sorted `LayerMap` for padstack copper properties, masks for zone layer overrides, shared via padstacks | committed, type-checks only |
+
+Two points where the code differs from the report: a silk constraint without a minimum evaluates to a minimum of 0, so the active layer set takes every silk rule that is not ignored, whatever its value; copper layer ids run to 62, so the override masks are 64 bits wide.
+
+Heap on jetson (PC, `perf` profile with `mem-probe`, `tools/mem/open_check.py`: `open`, one scoped `check` of C276, 45 s rest; one run each; exact live counters):
+
+| Shape change | After `open` | After the check | At rest | Peak |
+| --- | ---: | ---: | ---: | ---: |
+| before (`2f49f76dd`) | 210.0 | 482.0 | 403.4 | 668.3 |
+| after (`ccbf0dfb2`) | 222.0 | 408.3 | 329.8 | 562.0 |
+
+Time on the same PC, best of 5 alternating runs, `perf` profile, before to after: `open` and first scoped check 1.06 to 1.01 s, whole-board check 1.03 to 0.98 s, `kelvin pcb drc` 1345 to 1310 ms. The two `pcb drc` reports (2,131 lines) are equal but for the creation line. The +12 MB after `open` comes from one run of each and has no explanation yet.
 
 ## For the investigator (2026-12-07, the lane is paused)
 
@@ -89,6 +113,10 @@ Environment for every run on the Mac: `KELVIN_OFFLINE=1 KELVIN_REF=$HOME/kelvin-
 
 First ledger reading taken (below). Job 2 edits written, not yet built or measured. Job 3 not written.
 The PC and the MacBook drop off the network about every hour: commit after every step.
+
+## To measure after the current batch (from pf-edit through the orchestrator, 2026-12-08)
+
+`f804aa901` caps each pick cache at 512 entries and clears the whole cache at the cap, so a board with more than 512 texts refills these caches again and again. The values stay correct. Measure hover and click pick time on jetson. If it suffers, keep the cap and evict a part or the oldest entries, not the whole cache. The test that failed on it now compares cached values with the board (merged on `v02`).
 
 ## Corrections to the brief (what the code shows)
 

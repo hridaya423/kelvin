@@ -56,8 +56,16 @@ pub struct Partial<'a> {
 }
 
 pub fn parse(src: &str) -> Result<List<'_>, ParseError> {
-    let (list, end) = read(src, &mut Vec::new())?;
-    match trailing_content(src, end) {
+    parse_with(src, true)
+}
+
+pub fn parse_without_comments(src: &str) -> Result<List<'_>, ParseError> {
+    parse_with(src, false)
+}
+
+fn parse_with(src: &str, comments: bool) -> Result<List<'_>, ParseError> {
+    let (list, end) = read(src, &mut Vec::new(), comments)?;
+    match trailing_content(src, end, comments) {
         Some(error) => Err(error),
         None => Ok(list),
     }
@@ -65,8 +73,8 @@ pub fn parse(src: &str) -> Result<List<'_>, ParseError> {
 
 pub fn parse_partial(src: &str) -> Result<Partial<'_>, ParseError> {
     let mut open = Vec::new();
-    match read(src, &mut open) {
-        Ok((root, end)) => Ok(Partial { root, unfinished: None, error: trailing_content(src, end) }),
+    match read(src, &mut open, true) {
+        Ok((root, end)) => Ok(Partial { root, unfinished: None, error: trailing_content(src, end, true) }),
         Err(error) => {
             let mut lists = open.into_iter().map(|(start, items)| List { items, span: start..src.len() });
             match lists.next() {
@@ -77,19 +85,19 @@ pub fn parse_partial(src: &str) -> Result<Partial<'_>, ParseError> {
     }
 }
 
-fn trailing_content(src: &str, end: usize) -> Option<ParseError> {
-    let rest = skip_whitespace(src.as_bytes(), end);
+fn trailing_content(src: &str, end: usize, comments: bool) -> Option<ParseError> {
+    let rest = skip_blank(src.as_bytes(), end, comments);
     (rest != src.len()).then_some(ParseError { offset: rest, kind: ParseErrorKind::TrailingContent })
 }
 
-fn read<'a>(src: &'a str, open: &mut Vec<(usize, Vec<Node<'a>>)>) -> Result<(List<'a>, usize), ParseError> {
+fn read<'a>(src: &'a str, open: &mut Vec<(usize, Vec<Node<'a>>)>, comments: bool) -> Result<(List<'a>, usize), ParseError> {
     let bytes = src.as_bytes();
-    let mut pos = skip_whitespace(bytes, 0);
+    let mut pos = skip_blank(bytes, 0, comments);
     if bytes.get(pos) != Some(&b'(') {
         return Err(ParseError { offset: pos, kind: ParseErrorKind::NoRootList });
     }
     loop {
-        pos = skip_whitespace(bytes, pos);
+        pos = skip_blank(bytes, pos, comments);
         let Some(&byte) = bytes.get(pos) else {
             return Err(ParseError { offset: pos, kind: ParseErrorKind::UnexpectedEnd });
         };
@@ -135,6 +143,22 @@ fn skip_whitespace(bytes: &[u8], mut pos: usize) -> usize {
         pos += 1;
     }
     pos
+}
+
+fn skip_blank(bytes: &[u8], mut pos: usize, comments: bool) -> usize {
+    loop {
+        pos = skip_whitespace(bytes, pos);
+        if !comments || bytes.get(pos) != Some(&b'#') || !first_on_its_line(bytes, pos) {
+            return pos;
+        }
+        while bytes.get(pos).is_some_and(|b| *b != b'\n') {
+            pos += 1;
+        }
+    }
+}
+
+fn first_on_its_line(bytes: &[u8], pos: usize) -> bool {
+    bytes[..pos].iter().rev().find(|b| !matches!(b, b' ' | b'\t' | b'\r' | 0)).is_none_or(|b| *b == b'\n')
 }
 
 fn string_end(bytes: &[u8], mut pos: usize) -> Option<usize> {
@@ -635,5 +659,14 @@ mod tests {
             formatted,
             "(pts\n\t(xy 100.123456 200.123456) (xy 100.123456 200.123456) (xy 100.123456 200.123456) (xy 100.123456 200.123456)\n\t(xy 100.123456 200.123456) (xy 100.123456 200.123456)\n)\n"
         );
+    }
+
+    #[test]
+    fn a_line_whose_first_non_blank_byte_is_a_hash_is_a_comment_as_in_dsnlexer() {
+        let src = "# before the root\n(kicad_sch\n  # indented ) \" (\n\t#another\r\n  (version 7) (name #1)\n)\n# after\n";
+        let root = parse(src).unwrap();
+        assert_eq!(root.items.len(), 3);
+        assert_eq!(root.child("name").unwrap().atom(0).unwrap().raw, "#1");
+        assert!(parse_partial(src).unwrap().error.is_none());
     }
 }

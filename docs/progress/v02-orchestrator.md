@@ -470,3 +470,4 @@ Wave 1 (2026-12-05): p001, p002, p003, p004, p005, p011. Task ids in `~/kelvin-b
 - 2026-12-08 06:59 pf-edit deleted its two old D folders (D 15.5 to 33.6 GB free); first-move timing rerun alternating (loaded PC spoiled the first).
 - 2026-12-08 07:00 D cleanup done: target-v02-c-router, -ar, -c-sch and checkouts v02-c-router, v02-ar removed.
 - 2026-12-08 07:00 C 19.2 GB free (floor 15), D 33.1 GB: pf-drc back to D, where its warm build directory is (pc-sh backup pc-sh.bak-1208f).
+- 2026-12-08 07:01 `pf-mem`: the +12 MB after open was timing noise (snapshot during the background build swings 20 MB; medians 218.2 before, 211.8 after). Settled 15 s after open: 481.9 to 408.3 MB in all three runs each (-73.6). Shape boxing saves 73.6 MB at every settled point; drc-compare pending.

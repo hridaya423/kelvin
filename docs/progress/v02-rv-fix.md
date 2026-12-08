@@ -32,3 +32,13 @@ Branch `t3/rv-fix-astra-findings`. Report: `~/kelvin-build/review/rv-astra.md`. 
 - "Window close while the engine is away skips the save prompt" (rv-fix2, read): this is B1, fixed in `670a07a37`. The guard answers hold while a command is away or queued, whatever `unsaved_work` says then, and asks about unsaved work when the engine is back. Its test failed before the fix.
 - Local history: a commit that fails after its thread starts is not reported or retried. KiCad does the same; left.
 
+
+## Bound of the hatch grid (orchestrator, 2026-12-08)
+
+Order: strict (refuse only pitch 0) if a fill of such a zone can be cancelled in the app and in the commands, with the previous fill restored; keep the bound on a path without cancel. Checked: no path can.
+
+- Commands and command line (`zone.fill`, `fill_selected`, `fill_dirty`, `board.stitch_vias`, jobs with a refill): no cancel and no time limit.
+- App: Fill All Zones and DRC with refill have a cancel flag; `add_hatch_fill_type_on_zone` never reads it. Measured with a temporary test: cancel at 200 ms, return after 16,045 ms (-3 mm grid). The auto-refill after an edit and the zone manager's refill have no cancel at all.
+- A cancelled fill is not merged, so the previous fill stays; only the stop is missing.
+- Kept: `MAX_WRAPPED_HOLES` on every path. To lift it: a cancel read inside the grid loop and between the boolean operations (one boolean operation on millions of holes still cannot be stopped), and a time limit or cancel for commands.
+- Panel and bundle messages: `fab::panel::tests::a_panel_names_each_zone_the_filler_refused`, `fab::bundle::tests::a_bundle_names_a_zone_the_filler_refused`; `fab::panel:: fab::bundle::` 10 passed, `xtask comments` 0.

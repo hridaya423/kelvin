@@ -2,10 +2,12 @@
 
 use std::path::PathBuf;
 
+use kelvin_engine::atomic_file;
 use kelvin_render::model3d::{Headless3d, encode_jpeg, encode_png};
 use rune::{ClipboardContent, ClipboardImage, FileDialogOptions, Tx};
 
 use crate::shell::State;
+use crate::shell::palette::form_export;
 
 const JPEG_QUALITY: u8 = 90;
 
@@ -134,13 +136,20 @@ impl State {
     fn save_3d_image(&mut self, path: PathBuf, rgba: &[u8], size: [u32; 2]) {
         let format = format_of(&path);
         let path = if path.extension().is_none() { path.with_extension("png") } else { path };
-        let bytes = match format {
-            Format::Png => encode_png(rgba, (size[0], size[1])),
-            Format::Jpeg => encode_jpeg(rgba, (size[0], size[1]), JPEG_QUALITY),
+        let (rgba, target) = (rgba.to_vec(), path.clone());
+        let encode = move || {
+            let bytes = match format {
+                Format::Png => encode_png(&rgba, (size[0], size[1])),
+                Format::Jpeg => encode_jpeg(&rgba, (size[0], size[1]), JPEG_QUALITY),
+            };
+            atomic_file::write(&target, &bytes)
         };
-        match std::fs::write(&path, bytes) {
-            Ok(()) => self.toast("3D image saved", path.display().to_string(), false),
-            Err(error) => self.toast("3D image not saved", format!("Can't save file: {error}"), false),
+        let refused = form_export::off_the_frame(self, "3D image", path.clone(), encode, move |s, written| match written {
+            Ok(()) => s.toast("3D image saved", path.display().to_string(), false),
+            Err(error) => s.toast("3D image not saved", format!("Can't save file: {error}"), false),
+        });
+        if let Err(refusal) = refused {
+            self.toast("3D image not saved", refusal, false);
         }
     }
 }

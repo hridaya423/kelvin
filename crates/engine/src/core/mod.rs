@@ -681,6 +681,10 @@ impl Engine {
         Engine { design: self.design.snapshot(), project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::empty() }
     }
 
+    pub fn board_aside(&self) -> Engine {
+        Engine { design: self.design.board_only(), project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::empty() }
+    }
+
     pub fn empty() -> Engine {
         Engine {
             identity: Arc::default(),

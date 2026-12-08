@@ -12,7 +12,7 @@ use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use kelvin_engine::settings::settings_manager::SettingsManager;
 use serde_json::{Value, json};
 
-use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, no_preview, Runner};
+use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, no_preview, Runner, Task, Written};
 use super::{State, View};
 
 const IU_PER_MM: f64 = 10_000.0;
@@ -42,7 +42,7 @@ pub(super) const JOB: JobSpec = JobSpec {
     output_note: "A PDF takes the name of the project.",
     default_output: output_directory,
     notice: |_| None,
-    run: Runner::Now(run),
+    run: Runner::Worker(run),
     opens: false,
     report: "",
     file: false,
@@ -178,8 +178,14 @@ pub(super) fn to_open(args: &Value, files: &[String]) -> Option<PathBuf> {
     wanted.then(|| files.first().map(PathBuf::from)).flatten()
 }
 
-pub(super) fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+pub(super) fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
     let root = root_file(engine).ok_or("The project has no schematic.")?;
+    let edited = unsaved(engine).then(|| engine.aside());
+    let (args, directory) = (args.clone(), directory.to_path_buf());
+    Ok(Box::new(move || write(edited.as_ref(), &root, &args, &directory)))
+}
+
+fn write(edited: Option<&Engine>, root: &Path, args: &Value, directory: &Path) -> Result<Written, String> {
     let format = args["format"].as_str().unwrap_or("pdf");
     let plot_format = match format {
         "svg" => SchPlotFormat::Svg,
@@ -191,10 +197,10 @@ pub(super) fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Ve
     settings["min_pen_width"] = json!((args["min_pen_width"].as_f64().unwrap_or(0.0847) * IU_PER_MM).round() as i64);
     let mut job = ExportSchPlot::new(plot_format);
     job.plot.read_params(&settings).map_err(|error| error.to_string())?;
-    let snapshot = if unsaved(engine) { Some(Snapshot::of(engine, &root)?) } else { None };
-    job.plot.filename = snapshot.as_ref().map_or(&root, |snapshot| &snapshot.root).to_string_lossy().into_owned();
+    let snapshot = edited.map(|engine| Snapshot::of(engine, root)).transpose()?;
+    job.plot.filename = snapshot.as_ref().map_or(root, |snapshot| &snapshot.root).to_string_lossy().into_owned();
     if snapshot.is_some() {
-        job.plot.drawing_sheet = project_drawing_sheet(&root);
+        job.plot.drawing_sheet = project_drawing_sheet(root);
     }
     let variant = args["variant_name"].as_str().unwrap_or_default();
     job.plot.variant_names = if variant.is_empty() { Vec::new() } else { vec![variant.to_owned()] };

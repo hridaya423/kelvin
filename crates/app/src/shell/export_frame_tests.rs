@@ -1,0 +1,342 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use kelvin_engine::frame_guard::watching;
+
+use super::keymap::Action;
+use super::palette::{form, form_export};
+use super::{State, View};
+
+const FRAME_MS: f64 = 16.0;
+
+#[derive(Clone, Copy)]
+struct Case {
+    name: &'static str,
+    view: View,
+    action: Action,
+    output: &'static str,
+    choose: &'static [(&'static str, &'static str)],
+}
+
+const fn board(name: &'static str, action: Action, output: &'static str) -> Case {
+    Case { name, view: View::Board, action, output, choose: &[] }
+}
+
+const fn sheet(name: &'static str, action: Action, output: &'static str, choose: &'static [(&'static str, &'static str)]) -> Case {
+    Case { name, view: View::Schematic, action, output, choose }
+}
+
+const fn model(name: &'static str, output: &'static str, choose: &'static [(&'static str, &'static str)]) -> Case {
+    Case { name, view: View::Board, action: Action::ExportStep, output, choose }
+}
+
+const VRML: Case = board("vrml", Action::ExportVrml, "board.wrl");
+
+const CASES: [Case; 20] = [
+    VRML,
+    board("idf", Action::ExportIdf, "board.emn"),
+    board("hyperlynx", Action::ExportHyperlynx, "board.hyp"),
+    board("dsn", Action::ExportSpecctraDsn, "board.dsn"),
+    board("report", Action::GenerateReport, ""),
+    board("cmp", Action::ExportCmp, "board.cmp"),
+    board("board-bom", Action::GeneratePcbBom, "board.csv"),
+    model("step", "board.step", &[]),
+    model("glb", "board.glb", &[("format", "GLB (Binary glTF)")]),
+    model("stl", "board.stl", &[("format", "STL")]),
+    model("studio-glb", "studio.glb", &[("format", super::export_studio::STUDIO_GLB)]),
+    model("pcb3d", "board.pcb3d", &[("format", super::export_studio::PCB3D)]),
+    sheet("sch-pdf", Action::Plot, "", &[("format", "pdf")]),
+    sheet("sch-svg", Action::Plot, "", &[("format", "svg")]),
+    sheet("sch-dxf", Action::Plot, "", &[("format", "dxf")]),
+    sheet("sch-ps", Action::Plot, "", &[("format", "post")]),
+    sheet("sch-print", Action::Print, "", &[]),
+    sheet("sch-bom", Action::GenerateBom, "bom.csv", &[]),
+    sheet("netlist-plugin", Action::ExportNetlist, "", &[("format", "plugin")]),
+    sheet("netlist", Action::ExportNetlist, "", &[]),
+];
+
+fn open_case(s: &mut State, case: &Case, directory: &Path) {
+    s.palette.form = None;
+    s.set_view(case.view);
+    s.run(case.action);
+    let form = s.palette.form.as_mut().unwrap_or_else(|| panic!("{}: the export form opens", case.name));
+    for (name, value) in case.choose {
+        form.choose(name, value);
+    }
+    form::check(s);
+    let output = if case.output.is_empty() { directory.to_path_buf() } else { directory.join(case.output) };
+    let export = s.palette.form.as_mut().and_then(|form| form.export.as_mut()).expect("an export form");
+    export.path = rune::TextEdit::new(output.to_string_lossy().into_owned());
+    form::check(s);
+}
+
+fn said(s: &State) -> String {
+    s.ui.toasts.iter().map(|toast| format!("{}: {}", toast.title, toast.detail)).collect::<Vec<_>>().join(" | ")
+}
+
+fn outcome(s: &State) -> String {
+    match s.palette.form.as_ref().map(|form| &form.outcome) {
+        Some(form::Outcome::Failed(message)) => message.clone(),
+        _ => said(s),
+    }
+}
+
+fn drain(s: &mut State) {
+    let started = Instant::now();
+    while !s.palette.exports.is_empty() {
+        form_export::poll(s);
+        assert!(started.elapsed().as_secs() < 3600, "the export did not end");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn move_something(s: &mut State) {
+    let engine = s.engine.as_mut().unwrap();
+    let footprint = engine.design().pcb().footprints[0].uuid.to_string();
+    engine.apply_batch(&[kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [footprint], "dx": 1_270_000 }) }]).unwrap();
+    let screen = &engine.design().schematic().screens[0].screen;
+    let symbol = screen.items.iter().find_map(|item| match item {
+        kelvin_engine::sch::screen::SchItem::Symbol(symbol) => Some(symbol.uuid.to_string()),
+        _ => None,
+    });
+    if let Some(symbol) = symbol {
+        engine.apply_batch(&[kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [symbol], "dx": 25_400 }) }]).unwrap();
+    }
+}
+
+fn files_in(directory: &Path) -> usize {
+    std::fs::read_dir(directory).map_or(0, |entries| entries.count())
+}
+
+fn exporting(tag: &str) -> (PathBuf, State) {
+    let (directory, mut s) = super::plot_board_tests::board_copy(tag);
+    s.waker = Some(Arc::new(|| {}));
+    (directory, s)
+}
+
+fn folder(directory: &Path, name: &str) -> PathBuf {
+    let folder = directory.join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+#[test]
+fn each_export_runs_beside_the_frame_asks_the_engine_nothing_on_it_and_says_what_it_wrote() {
+    let (directory, mut s) = exporting("beside-the-frame");
+    for case in &CASES {
+        let out = folder(&directory, case.name);
+        open_case(&mut s, case, &out);
+        s.ui.toasts.clear();
+        let ((), touched) = watching(|| form::apply(&mut s));
+        assert_eq!(s.palette.exports.len(), 1, "{}: the export runs beside the frame: {}", case.name, outcome(&s));
+        assert!(s.ui.toasts.is_empty() && touched.is_empty(), "{}: the frame took the result or asked the engine: {} {touched:?}", case.name, said(&s));
+        drain(&mut s);
+        assert!(files_in(&out) > 0, "{}: nothing was written: {}", case.name, outcome(&s));
+        let reported = s.palette.form.as_ref().and_then(|form| form.export.as_ref()).is_some_and(|export| export.log.is_some());
+        assert!(reported || said(&s).contains("Wrote "), "{}: {}", case.name, outcome(&s));
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_second_export_to_a_file_that_is_being_written_is_refused_and_another_file_of_the_folder_is_not() {
+    let (directory, mut s) = exporting("same-file");
+    let out = folder(&directory, "out");
+    open_case(&mut s, &VRML, &out);
+    form::apply(&mut s);
+    open_case(&mut s, &VRML, &out);
+    form::apply(&mut s);
+    assert_eq!(s.palette.exports.len(), 1, "the second export does not start");
+    let refusal = outcome(&s);
+    assert!(refusal.starts_with("Export VRML is still writing") && refusal.contains("board.wrl"), "{refusal}");
+    open_case(&mut s, &CASES[3], &out);
+    form::apply(&mut s);
+    assert_eq!(s.palette.exports.len(), 2, "another file of the same folder is written meanwhile: {}", outcome(&s));
+    drain(&mut s);
+    assert!(out.join("board.wrl").is_file() && out.join("board.dsn").is_file());
+    assert_eq!(files_in(&out), 2, "no temporary file is left");
+    open_case(&mut s, &VRML, &out);
+    form::apply(&mut s);
+    form::apply(&mut s);
+    assert_eq!(s.palette.exports.len(), 1, "the file is free again: {}", outcome(&s));
+    drain(&mut s);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn an_export_goes_on_when_its_project_is_closed_and_writes_the_whole_file() {
+    let (directory, mut s) = exporting("closed-project");
+    let (first, second) = (folder(&directory, "first"), folder(&directory, "second"));
+    open_case(&mut s, &VRML, &first);
+    form::apply(&mut s);
+    drain(&mut s);
+    open_case(&mut s, &VRML, &second);
+    form::apply(&mut s);
+    form::close(&mut s);
+    s.ui.toasts.clear();
+    s.switch_project(None);
+    assert!(s.engine.is_none() && s.palette.exports.len() == 1, "the export belongs to the window");
+    drain(&mut s);
+    assert!(said(&s).starts_with("Export VRML: Wrote "), "{}", said(&s));
+    assert_eq!(std::fs::read(first.join("board.wrl")).unwrap(), std::fs::read(second.join("board.wrl")).unwrap());
+    assert_eq!(files_in(&second), 1);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().filter_map(Result::ok) {
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+#[test]
+#[ignore = "writes the files of each export for a byte comparison: run it by name with KELVIN_EXPORT_OUT"]
+fn the_files_of_each_export_for_a_byte_comparison() {
+    let out = PathBuf::from(std::env::var("KELVIN_EXPORT_OUT").expect("KELVIN_EXPORT_OUT names the output folder"));
+    let _ = std::fs::remove_dir_all(&out);
+    let boards = std::env::var("KELVIN_EXPORT_BOARDS").unwrap_or_else(|_| "pic_programmer,video,jetson-agx-thor-baseboard".into());
+    for (index, board) in boards.split(',').enumerate() {
+        let project = crate::test_ref::demo(&format!("{board}/{board}.kicad_pro"));
+        let work = out.join("work").join(board);
+        copy_tree(Path::new(project).parent().unwrap(), &work);
+        let cases: &[Case] = if index == 0 { &CASES } else { std::slice::from_ref(&VRML) };
+        for edited in [false, true] {
+            if edited && index != 0 {
+                continue;
+            }
+            let mut s = State::blank();
+            s.open_for_test(&work.join(format!("{board}.kicad_pro")));
+            s.waker = Some(Arc::new(|| {}));
+            if edited {
+                move_something(&mut s);
+            }
+            for case in cases {
+                let directory = out.join(board).join(if edited { "edited" } else { "saved" }).join(case.name);
+                std::fs::create_dir_all(&directory).unwrap();
+                let started = Instant::now();
+                open_case(&mut s, case, &directory);
+                s.ui.toasts.clear();
+                form::apply(&mut s);
+                drain(&mut s);
+                let written = std::fs::read_dir(&directory).map_or(0, |entries| entries.count());
+                eprintln!("EXPORT {board} {} edited={edited}: {written} files in {:.2} s: {}", case.name, started.elapsed().as_secs_f64(), outcome(&s));
+                assert!(written > 0, "{board} {}: nothing was written: {}", case.name, outcome(&s));
+            }
+        }
+    }
+}
+
+fn frames_of(rt: &mut rune::Runtime<State>, case: &Case, directory: &Path, edit_meanwhile: bool) -> Vec<(String, f64)> {
+    rt.update(|s: &mut State, _| open_case(s, case, directory));
+    for _ in 0..20 {
+        rt.frame(1.0 / 60.0);
+    }
+    rt.state.ui.toasts.clear();
+    let ms = |started: Instant| started.elapsed().as_secs_f64() * 1000.0;
+    let started = Instant::now();
+    let press = Instant::now();
+    rt.update(|s: &mut State, _| form::apply(s));
+    let pressed = ms(press);
+    let (mut worst, mut frames, mut edit) = (0.0_f64, 0usize, None);
+    loop {
+        let frame = Instant::now();
+        rt.frame(1.0 / 60.0);
+        worst = worst.max(ms(frame));
+        frames += 1;
+        if rt.state.palette.exports.is_empty() {
+            break;
+        }
+        if edit_meanwhile && frames == 3 {
+            let before = Instant::now();
+            move_something(&mut rt.state);
+            edit = Some(ms(before));
+        }
+        assert!(started.elapsed().as_secs() < 3600, "the export did not end");
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    let total = started.elapsed().as_secs_f64();
+    eprintln!("FRAME-BLOCK {}: press {pressed:.2} ms, {frames} frames, worst {worst:.2} ms, done after {total:.2} s: {}", case.name, outcome(&rt.state));
+    if let Some(edit) = edit {
+        eprintln!("FRAME-BLOCK {}: an edit of the board and the schematic while it runs: {edit:.2} ms", case.name);
+    }
+    vec![(format!("{} press", case.name), pressed), (format!("{} frame", case.name), worst)]
+}
+
+fn open_in_runtime(project: &str) -> rune::Runtime<State> {
+    let mut rt = super::layout_tests::runtime(1440.0, 900.0);
+    rt.update(|s: &mut State, _| {
+        s.open_for_test(Path::new(project));
+        s.manager.shown = false;
+        s.set_view(View::Board);
+        s.waker = Some(Arc::new(|| {}));
+    });
+    for _ in 0..120 {
+        rt.frame(1.0 / 60.0);
+    }
+    rt
+}
+
+fn scratch(tag: &str) -> PathBuf {
+    let directory = std::env::temp_dir().join(format!("kelvin-export-frame-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    directory
+}
+
+fn over(rows: Vec<(String, f64)>) -> Vec<String> {
+    rows.into_iter().filter(|(_, ms)| *ms >= FRAME_MS).map(|(what, ms)| format!("{what}: {ms:.2} ms")).collect()
+}
+
+#[test]
+#[ignore = "opens the jetson board: run it by name"]
+fn frames_keep_arriving_while_the_jetson_board_is_exported_as_vrml() {
+    let directory = scratch("jetson-vrml");
+    let mut rt = open_in_runtime(crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro"));
+    let rows = frames_of(&mut rt, &VRML, &directory, false);
+    assert!(directory.join("board.wrl").is_file(), "{}", outcome(&rt.state));
+    let slow = over(rows);
+    assert!(slow.is_empty(), "the interface thread was held:\n{}", slow.join("\n"));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+#[ignore = "opens the jetson board: run it by name"]
+fn what_an_edit_costs_while_the_jetson_board_is_exported() {
+    let directory = scratch("jetson-edit");
+    let mut rt = open_in_runtime(crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro"));
+    let alone = Instant::now();
+    move_something(&mut rt.state);
+    eprintln!("FRAME-BLOCK an edit of the board and the schematic with no export: {:.2} ms", alone.elapsed().as_secs_f64() * 1000.0);
+    frames_of(&mut rt, &VRML, &directory, true);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+#[ignore = "opens the jetson board: run it by name"]
+fn what_the_frame_waits_for_during_each_export_on_the_jetson_board() {
+    let directory = scratch("jetson-all");
+    let mut rt = open_in_runtime(crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro"));
+    let wanted = std::env::var("KELVIN_EXPORT_CASES").unwrap_or_default();
+    let engine = rt.state.engine.as_ref().unwrap();
+    for (name, copy) in [("board", kelvin_engine::core::Engine::board_aside as fn(&kelvin_engine::core::Engine) -> kelvin_engine::core::Engine), ("whole design", kelvin_engine::core::Engine::aside)] {
+        let started = Instant::now();
+        let held = copy(engine);
+        eprintln!("FRAME-BLOCK snapshot of the {name}: {:.2} ms", started.elapsed().as_secs_f64() * 1000.0);
+        drop(held);
+    }
+    let mut slow = Vec::new();
+    for case in CASES.iter().filter(|case| wanted.is_empty() || wanted.split(',').any(|name| name == case.name)) {
+        let out = directory.join(case.name);
+        std::fs::create_dir_all(&out).unwrap();
+        slow.extend(over(frames_of(&mut rt, case, &out, false)));
+    }
+    assert!(slow.is_empty(), "the interface thread was held:\n{}", slow.join("\n"));
+    let _ = std::fs::remove_dir_all(&directory);
+}

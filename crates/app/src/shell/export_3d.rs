@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::export_studio::{self, PCB3D, STUDIO_GLB, Studio};
 use super::keymap::Action;
-use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, Runner, Task, no_preview};
+use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, Runner, Task, Written, no_preview};
 use super::State;
 
 const FORMATS: [(&str, &str, Export3dFormat); 9] = [
@@ -156,10 +156,7 @@ fn default_output(engine: &Engine) -> Option<String> {
 }
 
 fn board_modified(engine: &Engine) -> bool {
-    engine
-        .query("summary", &json!({}))
-        .ok()
-        .is_some_and(|summary| summary["documents"].as_array().is_some_and(|documents| documents.iter().any(|d| d["kind"] == "board" && d["modified"].as_bool() == Some(true))))
+    engine.modified().contains(&DocId::Board)
 }
 
 fn scaled_models(board: &Board) -> Vec<String> {
@@ -218,11 +215,11 @@ fn components_filter(engine: &Engine, args: &Value) -> String {
     }
 }
 
-fn stage(engine: &Engine, board: &Path) -> Result<(PathBuf, Vec<PathBuf>), String> {
+fn stage(engine: &Engine, board: &Path, modified: bool) -> Result<(PathBuf, Vec<PathBuf>), String> {
     if board.as_os_str().is_empty() {
         return Err("Please save the board before exporting STEP.".to_owned());
     }
-    if !board_modified(engine) {
+    if !modified {
         if !board.exists() {
             return Err("Board file not found on disk. Save the board before exporting STEP.".to_owned());
         }
@@ -271,12 +268,14 @@ fn prepare(engine: &Engine, args: &Value, file: &Path) -> Result<Task, String> {
     if let Some(studio) = Studio::chosen(args) {
         return export_studio::prepare(engine, studio, args, file);
     }
-    let written = run(engine, args, file);
-    Ok(Box::new(move || written))
+    let board = board_file(engine).ok_or("The project has no board.")?;
+    let modified = board_modified(engine);
+    let engine = engine.board_aside();
+    let (args, file) = (args.clone(), file.to_path_buf());
+    Ok(Box::new(move || run(&engine, &board, modified, &args, &file)))
 }
 
-fn run(engine: &Engine, args: &Value, file: &Path) -> Result<(Vec<String>, Vec<String>), String> {
-    let board = board_file(engine).ok_or("The project has no board.")?;
+fn run(engine: &Engine, board: &Path, modified: bool, args: &Value, file: &Path) -> Result<Written, String> {
     let flag = |name: &str| args[name].as_bool().unwrap_or(false);
     let tolerance = TOLERANCES.iter().find(|(label, _)| args["tolerance"] == *label).map_or(TOLERANCES[0].1, |(_, mm)| *mm);
     if let Some(message) = outline_error(engine.design().pcb(), tolerance) {
@@ -285,7 +284,7 @@ fn run(engine: &Engine, args: &Value, file: &Path) -> Result<(Vec<String>, Vec<S
     if file.exists() && !flag("overwrite") {
         return Err(format!("File '{}' already exists. Turn on Overwrite old file to replace it.", file.display()));
     }
-    let (staged, temporary) = stage(engine, &board)?;
+    let (staged, temporary) = stage(engine, board, modified)?;
     let mut job = ExportPcb3d::default();
     job.filename = staged.to_string_lossy().into_owned();
     job.base.output_path = file.to_string_lossy().into_owned();

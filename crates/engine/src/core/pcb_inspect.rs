@@ -88,7 +88,7 @@ pub(super) const HYPERLYNX: QueryDef = QueryDef {
 
 fn hyperlynx(engine: &Engine, _args: &Args) -> Result<Json, CommandError> {
     let design = engine.design();
-    if design.connectivity().is_none() {
+    if design.board.is_none() {
         return Err(CommandError::Refused("the design has no board".to_string()));
     }
     let file_name = design.file(DocId::Board).to_string_lossy().into_owned();
@@ -116,7 +116,7 @@ pub(super) const IDF: QueryDef = QueryDef {
 
 fn idf(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let design = engine.design();
-    if design.connectivity().is_none() {
+    if design.board.is_none() {
         return Err(CommandError::Refused("the design has no board".to_string()));
     }
     let board = design.pcb();
@@ -164,7 +164,7 @@ pub(super) const VRML: QueryDef = QueryDef {
 
 fn vrml(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let design = engine.design();
-    if design.connectivity().is_none() {
+    if design.board.is_none() {
         return Err(CommandError::Refused("the design has no board".to_string()));
     }
     let board_path = design.file(DocId::Board);
@@ -211,7 +211,7 @@ pub(super) const SPECCTRA_DSN: QueryDef = QueryDef {
 
 fn specctra_dsn(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let design = engine.design();
-    if design.connectivity().is_none() {
+    if design.board.is_none() {
         return Err(CommandError::Refused("the design has no board".to_string()));
     }
     let path = args.opt_text("path").map_or_else(|| design.file(DocId::Board).with_extension("dsn").to_string_lossy().into_owned(), str::to_string);

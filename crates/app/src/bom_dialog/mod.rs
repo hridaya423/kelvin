@@ -8,6 +8,7 @@ mod view;
 
 use std::path::{Path, PathBuf};
 
+use kelvin_engine::core::{CommandError, DocId, Engine};
 use kelvin_engine::sch::bom_plugins::{BomGenerator, execute, make_command_line, stock_plugins_path, user_plugins_path};
 use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use rune::TextEdit;
@@ -18,6 +19,7 @@ pub use view::view;
 
 use crate::dialogs::save_app_settings;
 use crate::shell::State;
+use crate::shell::palette::form_export;
 use crate::theme::kit;
 
 pub const TITLE: &str = "Bill of Materials";
@@ -230,50 +232,84 @@ impl State {
 
     fn bom_dialog_run(&mut self, duplicates_accepted: bool) {
         let command = panel(self).command.text.clone();
-        let netlist = self.engine.as_ref().map(|engine| engine.query("sch.bom_netlist", &json!({})));
+        let Some(engine) = self.engine.as_ref().filter(|engine| engine.design().schematic.is_some()) else { return };
+        let intermediate = engine.design().file(DocId::Screen(0)).with_extension("xml");
+        let schematic = engine.aside();
         let dialog = panel(self);
         dialog.error = None;
         dialog.asking = false;
         dialog.needs_annotation = false;
-        let reply = match netlist {
-            Some(Ok(reply)) => reply,
-            Some(Err(error)) => {
-                let reason = match error {
-                    kelvin_engine::core::CommandError::Refused(reason) => reason,
-                    other => other.to_string(),
-                };
+        let before = std::mem::replace(&mut dialog.messages, "The generator runs.\n".to_owned());
+        let work = move || generate(&schematic, &command, duplicates_accepted);
+        if let Err(refusal) = form_export::off_the_frame(self, TITLE, intermediate, work, State::bom_dialog_generated) {
+            let dialog = panel(self);
+            dialog.messages = before;
+            dialog.error = Some(refusal);
+        }
+    }
+
+    fn bom_dialog_generated(&mut self, generated: Generated) {
+        let Some(dialog) = self.bom_dialog.as_mut() else {
+            match generated {
+                Generated::Ran { done: true, .. } => self.toast(TITLE, "The generator is done.", false),
+                Generated::Ran { done: false, messages } => self.toast(TITLE, format!("{FAILED} {messages}"), false),
+                Generated::Refused(reason) => self.toast(TITLE, reason, false),
+                Generated::DuplicateSheets => self.toast(TITLE, "Nothing was written: two sheets share a name. Open the dialog and generate again.", false),
+            }
+            return;
+        };
+        match generated {
+            Generated::Refused(reason) => {
                 dialog.messages.clear();
                 dialog.needs_annotation = reason == NOT_ANNOTATED;
                 dialog.error = Some(reason);
-                return;
             }
-            None => return,
-        };
-        if reply["duplicate_sheet_names"].as_bool() == Some(true) && !duplicates_accepted {
-            dialog.asking = true;
-            return;
-        }
-        let base = PathBuf::from(reply["base"].as_str().unwrap_or_default());
-        let intermediate = PathBuf::from(format!("{}.xml", base.to_string_lossy()));
-        let mut messages = Vec::new();
-        let mut done = std::fs::write(&intermediate, reply["xml"].as_str().unwrap_or_default()).is_ok();
-        if done && !command.is_empty() {
-            let project_dir = reply["project_dir"].as_str().unwrap_or_default().trim_end_matches(['/', '\\']);
-            let line = make_command_line(&command, &intermediate, &base, project_dir);
-            let result = execute(&line);
-            messages.push(line);
-            if result.code == 0 {
-                messages.push("Done.".to_owned());
-            } else {
-                done = false;
-                messages.push(format!("Command error. Return code {}.", result.code));
+            Generated::DuplicateSheets => {
+                dialog.messages.clear();
+                dialog.asking = true;
             }
-            messages.extend(result.output);
-            messages.extend(result.errors);
-        }
-        dialog.messages = messages.iter().map(|line| format!("{line}\n")).collect();
-        if !done {
-            dialog.error = Some(FAILED.to_owned());
+            Generated::Ran { done, messages } => {
+                dialog.messages = messages;
+                if !done {
+                    dialog.error = Some(FAILED.to_owned());
+                }
+            }
         }
     }
+}
+
+enum Generated {
+    Refused(String),
+    DuplicateSheets,
+    Ran { done: bool, messages: String },
+}
+
+fn generate(schematic: &Engine, command: &str, duplicates_accepted: bool) -> Generated {
+    let reply = match schematic.query("sch.bom_netlist", &json!({})) {
+        Ok(reply) => reply,
+        Err(CommandError::Refused(reason)) => return Generated::Refused(reason),
+        Err(other) => return Generated::Refused(other.to_string()),
+    };
+    if reply["duplicate_sheet_names"].as_bool() == Some(true) && !duplicates_accepted {
+        return Generated::DuplicateSheets;
+    }
+    let base = PathBuf::from(reply["base"].as_str().unwrap_or_default());
+    let intermediate = PathBuf::from(format!("{}.xml", base.to_string_lossy()));
+    let mut messages = Vec::new();
+    let mut done = std::fs::write(&intermediate, reply["xml"].as_str().unwrap_or_default()).is_ok();
+    if done && !command.is_empty() {
+        let project_dir = reply["project_dir"].as_str().unwrap_or_default().trim_end_matches(['/', '\\']);
+        let line = make_command_line(command, &intermediate, &base, project_dir);
+        let result = execute(&line);
+        messages.push(line);
+        if result.code == 0 {
+            messages.push("Done.".to_owned());
+        } else {
+            done = false;
+            messages.push(format!("Command error. Return code {}.", result.code));
+        }
+        messages.extend(result.output);
+        messages.extend(result.errors);
+    }
+    Generated::Ran { done, messages: messages.iter().map(|line| format!("{line}\n")).collect() }
 }

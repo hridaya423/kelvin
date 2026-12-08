@@ -57,7 +57,7 @@ impl super::Gerbview {
                 _ => self.files[file].visible,
             };
             if chosen {
-                self.files[file].image.set_draw_offset_and_rotation(offset_mm, rotation);
+                std::sync::Arc::make_mut(&mut self.files[file].image).set_draw_offset_and_rotation(offset_mm, rotation);
             }
         }
     }
@@ -179,7 +179,7 @@ mod tests {
     fn three_layers() -> Gerbview {
         let mut gerbview = Gerbview::default();
         for (index, visible) in [true, false, true].into_iter().enumerate() {
-            gerbview.files.push(Loaded { name: format!("l{index}.gbr"), image: GerberImage::default(), excellon: false, visible });
+            gerbview.files.push(Loaded { name: format!("l{index}.gbr"), image: Default::default(), excellon: false, visible });
             gerbview.slots[index] = Some(index);
         }
         gerbview.active = 1;

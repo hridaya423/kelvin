@@ -63,7 +63,7 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let rules_file = design.drc_rules_file().map(|file| file.to_string_lossy().into_owned()).unwrap_or_default();
     let setting = Setting { path, project: commit.project_file().ok(), rules: design.drc_rules.as_deref(), rules_file: &rules_file, teardrops: !design.keep_nets_on_commit };
     let stitched = stitch::stitch(board, &setting, &Request { net, along, spacing, offset, size }).map_err(refused)?;
-    let report = json!({
+    let mut report = json!({
         "net": board.net_name(net),
         "diameter": stitched.diameter,
         "drill": stitched.drill,
@@ -78,6 +78,9 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         "violations_before": stitched.counts.violations_before,
         "violations_after": stitched.counts.violations_after,
     });
+    if !stitched.refused.is_empty() {
+        report["warnings"] = stitched.refused.iter().map(|&zone| crate::pcb::zone_fill::refused_zone_warning(zone)).collect::<Vec<_>>().into();
+    }
     if let Some(filled) = &stitched.filled {
         merge_filled(commit, filled)?;
         for via in stitched.vias {
@@ -127,6 +130,19 @@ mod tests {
         assert_eq!(report["violations_after"], report["violations_before"], "{report}");
         engine.undo().unwrap();
         assert_eq!(engine.design().render(DocId::Board), before);
+    }
+
+    #[test]
+    fn a_zone_the_filler_refuses_is_named_in_the_report() {
+        let mut engine = stitched_board();
+        let zone = "(zone (net \"SIG\") (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000004\") (hatch edge 0.5) (connect_pads (clearance 0.2)) (min_thickness 0.2) \
+                    (fill yes (mode hatch) (thermal_gap 0.3) (thermal_bridge_width 0.3) (hatch_thickness 0.3) (hatch_gap -0.3) (hatch_orientation 0)) \
+                    (polygon (pts (xy 2 5) (xy 5 5) (xy 5 8) (xy 2 8))))";
+        engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": zone }))]).unwrap();
+        let applied = engine.apply_batch(&[call("board.stitch_vias", json!({ "net": "GND" }))]).unwrap();
+        let warnings = applied.output[0]["warnings"].as_array().cloned().unwrap_or_default();
+        assert_eq!(warnings.len(), 1, "{}", applied.output[0]);
+        assert!(warnings[0].as_str().is_some_and(|warning| warning.contains("dddddddd-0000-4000-8000-000000000004")), "{warnings:?}");
     }
 
     #[test]

@@ -2,6 +2,7 @@
 // refillZoneFromCache.
 
 use std::collections::HashMap;
+use std::sync::PoisonError;
 
 use rayon::prelude::*;
 
@@ -30,6 +31,10 @@ const SMOOTH_SMALL_VAL_MM: f64 = 0.04;
 
 const REFILL_HASH_SEED: u32 = 0xA9917E5D;
 
+const MAX_WRAPPED_HOLES: u64 = 2_000_000;
+
+const REFUSED_ZONE_REASON: &str = "was not filled: its hatch width plus its hatch gap gives a hole grid that does not end.";
+
 fn add_hash(hash: &mut Mmh3Hash, poly: &ShapePolySet) {
     for word in poly.get_hash().value64 {
         hash.add(word as u32 as i32);
@@ -41,12 +46,21 @@ fn hatch_line_width(zone: &Zone) -> i32 {
     zone.hatch_thickness.max(zone.min_thickness + mm_to_iu(0.001))
 }
 
-pub fn has_no_hatch_pitch(zone: &Zone) -> bool {
-    !zone.is_rule_area && zone.fill_mode == ZoneFillMode::HatchPattern && i64::from(hatch_line_width(zone)) + i64::from(zone.hatch_gap) <= 0
+pub(super) fn may_be_refused(zone: &Zone) -> bool {
+    zone.fill_mode == ZoneFillMode::HatchPattern && i64::from(hatch_line_width(zone)) + i64::from(zone.hatch_gap) <= 0
 }
 
 pub fn refused_zone_warning(zone: Kiid) -> String {
-    format!("Zone {zone} was not filled: its hatch width plus its hatch gap is not positive. Its previous fill is kept.")
+    format!("Zone {zone} {REFUSED_ZONE_REASON} Its previous fill is kept.")
+}
+
+pub fn is_refused_zone_warning(message: &str) -> bool {
+    message.contains(REFUSED_ZONE_REASON)
+}
+
+// Forced by KiCad 10.0.8: a negative grid pitch ends its int loops only when the counter wraps.
+fn wrapped_steps(first: i32, last: i32, pitch: i32) -> u64 {
+    if first > last { 0 } else { (i64::from(first) - i64::from(i32::MIN)) as u64 / u64::from(pitch.unsigned_abs()) + 1 }
 }
 
 impl Filler<'_> {
@@ -162,10 +176,16 @@ impl Filler<'_> {
         let mut holes = ShapePolySet::new();
         let default_offset = self.board().design.zone_layer_properties.get(&layer).copied().flatten();
         let offset = z.layer_properties.get(&layer).copied().flatten().or(default_offset).unwrap_or_default();
-        let x_offset = bbox.x() - bbox.x() % gridsize - gridsize;
-        let y_offset = bbox.y() - bbox.y() % gridsize - gridsize;
+        if gridsize == 0 {
+            return self.refuse(zone);
+        }
+        let x_offset = (bbox.x() - bbox.x() % gridsize).wrapping_sub(gridsize);
+        let y_offset = (bbox.y() - bbox.y() % gridsize).wrapping_sub(gridsize);
+        if gridsize < 0 && wrapped_steps(x_offset, bbox.right(), gridsize).saturating_mul(wrapped_steps(y_offset, bbox.bottom(), gridsize)) > MAX_WRAPPED_HOLES {
+            return self.refuse(zone);
+        }
         let mut xx = x_offset;
-        while xx <= bbox.right() {
+        while xx <= bbox.right() && y_offset <= bbox.bottom() {
             let mut yy = y_offset;
             while yy <= bbox.bottom() {
                 let mut hole = hole_base.clone();
@@ -175,9 +195,9 @@ impl Filler<'_> {
                 }
                 hole.move_by(V2::new(offset.x % gridsize, offset.y % gridsize));
                 holes.add_outline(&hole);
-                yy += gridsize;
+                yy = yy.wrapping_add(gridsize);
             }
-            xx += gridsize;
+            xx = xx.wrapping_add(gridsize);
         }
         holes.clear_arcs();
 
@@ -233,6 +253,10 @@ impl Filler<'_> {
         }
 
         fill.boolean_subtract(&holes);
+    }
+
+    fn refuse(&self, zone: usize) {
+        self.state.refused.lock().unwrap_or_else(PoisonError::into_inner).insert(zone);
     }
 
     pub(super) fn refill_zone_from_cache(&self, zone: usize, layer: PcbLayerId, snapshot: &HashMap<FillKey, ShapePolySet>) -> Option<Refilled> {

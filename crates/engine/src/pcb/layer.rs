@@ -380,9 +380,12 @@ mod tests {
         let board = |layers: &str| crate::pcb::parse_board(&format!("(kicad_pcb (version 20241229) (generator \"test\") (layers {layers}))"));
         let four = |inner: &str| format!("(0 \"F.Cu\" signal) (4 \"{inner}\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal)");
         assert!(board(&four("In40.Cu")).is_ok());
+        assert!(board(&four("In62.Cu")).is_ok());
+        assert!(board(&four("In63.Cu")).is_err());
         assert!(board(&four("In100.Cu")).is_err());
-        let many: String = (0..70).map(|index| format!("({index} \"c{index}\" signal)")).collect();
-        assert!(board(&many).is_err());
+        let many = |count: usize| board(&(0..count).map(|index| format!("({index} \"c{index}\" signal)")).collect::<String>());
+        assert!(many(64).is_ok());
+        assert!(many(66).is_err());
         assert_eq!(PcbLayerId::name_to_layer("In2000000000.Cu"), None);
         assert_eq!(PcbLayerId::name_to_layer("User.2000000000"), None);
     }

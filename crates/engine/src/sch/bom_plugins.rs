@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/bom_plugins.cpp (BOM_GENERATOR_HANDLER), NETLIST_EXPORTER_BASE::MakeCommandLine of eeschema/netlist_exporters/netlist_exporter_base.cpp and the command step of SCH_EDIT_FRAME::WriteNetListFile of eeschema/netlist_exporters/netlist_generator.cpp.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use crate::project::env_vars::stock_data_dir;
 use crate::project::platform::user_document_path;
@@ -123,30 +123,16 @@ pub fn path_with_runtime(folder: &Path, path: Option<std::ffi::OsString>) -> Opt
 }
 
 pub fn execute(command_line: &str) -> Execution {
-    let mut command = shell(command_line);
+    let failed = |error: String| Execution { code: -1, output: Vec::new(), errors: vec![error] };
+    let Some(mut command) = crate::command_line::command(command_line) else { return failed("The command line is empty.".to_owned()) };
     command.env_remove("PYTHONHOME").env_remove("PYTHONPATH").stdin(Stdio::null());
     if let Some(path) = python_runtime_folder().and_then(|folder| path_with_runtime(&folder, std::env::var_os("PATH"))) {
         command.env("PATH", path);
     }
     match command.output() {
         Ok(result) => Execution { code: result.status.code().unwrap_or(-1), output: lines(&result.stdout), errors: lines(&result.stderr) },
-        Err(error) => Execution { code: -1, output: Vec::new(), errors: vec![error.to_string()] },
+        Err(error) => failed(error.to_string()),
     }
-}
-
-#[cfg(windows)]
-fn shell(command_line: &str) -> Command {
-    use std::os::windows::process::CommandExt;
-    let mut command = Command::new("cmd");
-    command.arg("/S").arg("/C").raw_arg(format!("\"{command_line}\""));
-    command
-}
-
-#[cfg(not(windows))]
-fn shell(command_line: &str) -> Command {
-    let mut command = Command::new("sh");
-    command.arg("-c").arg(command_line);
-    command
 }
 
 fn lines(bytes: &[u8]) -> Vec<String> {
@@ -205,8 +191,31 @@ mod tests {
     fn the_command_line_expands_the_four_symbols_and_the_command_runs() {
         let line = make_command_line("run %B %P %I %O", Path::new("D:/p/s.xml"), Path::new("D:/p/s"), "D:/p");
         assert_eq!(line, format!("run s D:/p {} D:/p/s", native(Path::new("D:/p/s.xml"))));
-        let result = execute("echo done");
+        let (echo, exit) = if cfg!(windows) { ("cmd /c echo done", "cmd /c exit 3") } else { ("echo done", "sh -c \"exit 3\"") };
+        let result = execute(echo);
         assert_eq!((result.code, result.output), (0, vec!["done".to_owned()]));
-        assert_ne!(execute("exit 3").code, 0);
+        assert_eq!(execute(exit).code, 3);
+    }
+
+    #[test]
+    fn a_plugin_gets_a_project_path_with_shell_syntax_as_plain_arguments() {
+        let dir = scratch("no-shell");
+        let script = dir.join("record.py");
+        std::fs::write(&script, "import sys\nopen(sys.argv[0] + '.args', 'w', encoding='utf-8').write('\\n'.join(sys.argv[1:]))\n").unwrap();
+        let marker = format!("kelvin-bom-ran-{}", std::process::id());
+        let project = dir.join(format!("p $(touch {marker}); touch {marker} & touch {marker} `touch {marker}`"));
+        std::fs::create_dir_all(&project).unwrap();
+        let (netlist, chosen) = (project.join("s.xml"), project.join("s"));
+        let python = if cfg!(windows) { "python" } else { "python3" };
+        let format = format!("{python} \"{}\" \"%I\" \"%O.csv\" \"%P\" %B", native(&script));
+        let result = execute(&make_command_line(&format, &netlist, &chosen, &native(&project)));
+        let ran = Path::new(&marker).exists();
+        let _ = std::fs::remove_file(&marker);
+        let given = std::fs::read_to_string(dir.join("record.py.args")).unwrap_or_default();
+        assert!(!ran, "the shell syntax of the project path ran");
+        assert_eq!(result.code, 0, "{:?}", result.errors);
+        let output = if cfg!(windows) { native(&chosen).replace('\\', "/") } else { native(&chosen) };
+        assert_eq!(given.lines().collect::<Vec<_>>(), [native(&netlist), format!("{output}.csv"), native(&project), "s".to_owned()]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

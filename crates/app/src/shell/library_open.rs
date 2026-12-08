@@ -5,9 +5,6 @@ use std::path::{Path, PathBuf};
 use super::State;
 use crate::project_manager::{files, tree_ops};
 
-#[cfg(any(test, not(windows)))]
-mod command_line;
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Open {
     Directory,
@@ -40,14 +37,9 @@ fn spawn(command: &str) {
 }
 
 fn start(command: &str) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let (program, rest) = command.split_once(' ').unwrap_or((command, ""));
-        let _ = std::process::Command::new(program).raw_arg(rest).spawn();
+    if let Some(mut command) = kelvin_engine::command_line::command(command) {
+        let _ = command.spawn();
     }
-    #[cfg(not(windows))]
-    command_line::execute(command);
 }
 
 pub fn run(s: &mut State, open: Open, file: &Path) {

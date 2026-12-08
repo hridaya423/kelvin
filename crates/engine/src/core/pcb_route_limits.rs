@@ -6,6 +6,7 @@ use rustc_hash::FxHashMap;
 use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
+use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::pad::{Pad, PadAttrib};
@@ -180,12 +181,23 @@ pub(super) fn refuse(log: &mut Vec<Entry>, failed: &mut BTreeMap<usize, String>,
         }
     }
     let mut slot = 0;
+    let mut taken: BTreeMap<Kiid, String> = BTreeMap::new();
     log.retain(|entry| {
-        let lost = entry.of.iter().find_map(|&index| gone.get(&connections[index].net).filter(|(at, _)| slot >= *at));
+        let own = entry.of.iter().find_map(|&index| gone.get(&connections[index].net).filter(|(at, _)| slot >= *at).map(|(_, reason)| reason.clone()));
+        let lost = own.or_else(|| entry.changes.iter().find_map(|change| taken.get(&replaced(change)?).cloned()));
         slot += 1;
-        if let Some((_, reason)) = lost {
+        if let Some(reason) = &lost {
             failed.extend(entry.of.iter().map(|&index| (index, reason.clone())));
+            taken.extend(entry.changes.iter().filter_map(written).map(|item| (item.uuid(), reason.clone())));
         }
         lost.is_none()
     });
+}
+
+pub(super) fn replaced(change: &BoardChange) -> Option<Kiid> {
+    match change {
+        BoardChange::Remove(uuid) => Some(*uuid),
+        BoardChange::Modify(item) => Some(item.uuid()),
+        _ => None,
+    }
 }

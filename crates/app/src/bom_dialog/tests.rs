@@ -46,7 +46,7 @@ fn project(name: &str, second: &str, duplicate_sheets: bool) -> (PathBuf, State)
     s.open_for_test(&dir.join("t.kicad_sch"));
     s.set_view(View::Schematic);
     s.open_bom_dialog();
-    s.bom_dialog.as_mut().unwrap().command = rune::TextEdit::new("echo %B");
+    s.bom_dialog.as_mut().unwrap().command = rune::TextEdit::new(if cfg!(windows) { "cmd /c echo %B" } else { "echo %B" });
     (dir, s)
 }
 

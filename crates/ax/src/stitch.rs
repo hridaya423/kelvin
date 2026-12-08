@@ -107,6 +107,9 @@ pub fn run(args: &[String]) -> Outcome {
     };
     let report = &applied.output[0];
     let mut stdout = summary(report);
+    for warning in report["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        stdout.push_str(&format!("{warning}\n"));
+    }
     if report["gave_up"] == true {
         stdout.push_str("The DRC still found a new violation after the last round: every via was taken out again\n");
     }

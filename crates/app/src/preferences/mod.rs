@@ -85,7 +85,8 @@ pub struct Preferences {
     pub updates_before: bool,
     pub stock_models: u64,
     pub stock_absent: usize,
-    pub appearance_before: crate::theme::Appearance,
+    pub appearance_before: appearance::Choice,
+    pub appearance: appearance::Choice,
     pub move_keeps_wires: bool,
     pub adapters: Vec<String>,
     pub colors_before: (LayerPalette, String, Option<crate::shell::layers_panel::colors::Theme>),
@@ -459,7 +460,7 @@ impl State {
     pub fn open_preferences(&mut self) {
         self.refresh_theme_files();
         let (adapter, adapters) = adapter::open_state();
-        let updates = !session_only() && user_settings_dir().is_some_and(|dir| crate::update_notice::answer(&dir) == Some(true));
+        let updates = !session_only() && user_settings_dir().is_some_and(|dir| crate::update_notice::allowed(&dir));
         let mut preferences = Preferences {
             page: 0,
             reveal: false,
@@ -481,7 +482,8 @@ impl State {
             updates_before: updates,
             stock_models: kelvin_engine::pcb::model3d::stock::cache_dir().map_or(0, |dir| kelvin_engine::pcb::model3d::stock::cache_size(&dir)),
             stock_absent: kelvin_engine::pcb::model3d::stock::cache_dir().map_or(0, |dir| kelvin_engine::pcb::model3d::stock::read_manifest(&dir).absent.len()),
-            appearance_before: self.theme.c.appearance,
+            appearance_before: self.appearance_choice(),
+            appearance: self.appearance_choice(),
             move_keeps_wires: self.ui.move_keeps_wires,
             adapters,
             colors_before: (self.ui.layer_colors, self.ui.user_theme_file.clone(), self.ui.user_theme.clone()),
@@ -549,7 +551,7 @@ impl State {
 
     pub fn close_preferences(&mut self) {
         let Some(preferences) = self.preferences.take() else { return };
-        self.show_appearance_of_app(preferences.appearance_before);
+        self.show_appearance_choice(preferences.appearance_before);
         let (palette, file, theme) = preferences.colors_before;
         if self.ui.layer_colors != palette || self.ui.user_theme != theme || self.ui.user_theme_file != file {
             crate::shell::layers_panel::colors::restore_user_theme(&file, theme.as_ref());
@@ -748,8 +750,8 @@ impl State {
             if preferences.updates != preferences.updates_before {
                 crate::update_notice::set_answer(&dir, preferences.updates);
             }
-            if self.theme.c.appearance != preferences.appearance_before {
-                let _ = appearance::save(&dir, self.theme.c.appearance);
+            if self.appearance_choice() != preferences.appearance_before {
+                let _ = appearance::save_choice(&dir, self.appearance_choice());
             }
             if self.ui.move_keeps_wires != preferences.move_keeps_wires && wires::save(&dir, preferences.move_keeps_wires).is_err() {
                 self.toast("Schematic", "The move setting could not be saved to kelvin.json.", false);

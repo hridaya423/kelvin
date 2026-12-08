@@ -243,11 +243,19 @@ Edits outside the lane in this round: `render/src/scene.rs`, `render/src/pcb/mod
 
 The layer section rows ship option D (the owner's pick, relayed by the orchestrator): count in its own column, full muted colour, its right edge on the right edge of the opacity column and the chevron under the eyes. The row is shared with the net list, the 3D and the Gerber panels, which get the same. In the checks panel, which pads the row itself, the chevron sits 6 pt further in.
 
-## For the orchestrator
+## Third round (branch `t3/pf-ux-round3` from the candidate 754aa9ec8, 2026-12-08)
 
-2026-12-08 01:21: PC drive C had 19.5 GB free, under the floor of 20 GB, so the build guard refused the click rerun. My build folder there, `C:/kelvin-build/target-v02-pf-ux`, holds 6.1 GB (perf profile); my old `D:/kelvin/build/target-v02-pf-ux` is still there too and no call uses it since the move to C. Nothing deleted.
+| Item | Before | After | Commit |
+| --- | --- | --- | --- |
+| the frame that takes a DRC result (jetson, 610 markers) | 32.9 ms (of it 28.3 building the schematic scene again, 3.9 board markers, 0.6 the list) | 4.8 ms | 539538cd4: the sheet is built again only when the sheet markers differ |
+| the fill text and bar while the jobs card is open | shown twice | once | 6f61a9be8 |
+| the notice of a quit with a dialog open | "Kelvin is still open" | titled "Close the open dialog first, then quit" | 6f61a9be8 |
 
-The click reading of 0.861 ms is therefore not re-measured. In the same run, rows that the select-all change does not touch slowed as much: the check input 0.065 to 0.127 ms, the Run DRC key 0.117 to 0.170 ms.
+One click on one footprint, measured again: 0.538 ms best of five, 0.541 best of forty (0.855 before the click fix); the footprint has 569 painted items, under the 4,096 of the bulk path. The 0.86 and 0.97 ms readings were load.
+
+PC perf at 539538cd4: every row of the harness is under 16 ms except select and clear of every footprint (117 and 147 ms). The fill rows also read lower than in the round before (merge frames 19.0 to 0.8 ms, applying 14.5 to 2.1); I did not trace why, and this round did not touch them.
+
+`pc-sh <lane>` always snapshots `~/Honey/kelvin-wt/<lane>`, whatever directory it is called from.
 
 ## For the owner
 

@@ -163,6 +163,10 @@ impl RouterInputs {
         }
     }
 
+    pub(super) fn project_file(&self) -> Option<&ProjectFile> {
+        self.project_file.as_ref()
+    }
+
     pub(super) fn same_rules(&self, other: &RouterInputs) -> bool {
         self.project_file == other.project_file && self.auto_track_width == other.auto_track_width && self.rules == other.rules
     }

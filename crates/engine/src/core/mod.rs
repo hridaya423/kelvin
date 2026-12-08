@@ -202,6 +202,7 @@ pub use pcb_zone_tools::zone_priority_room;
 mod pcb_autoroute;
 mod pcb_route_auto;
 mod pcb_route_pairs;
+mod pcb_route_verify;
 pub mod pcb_item;
 mod pcb_generators;
 mod pcb_route;
@@ -401,6 +402,8 @@ mod route_tests;
 mod route_attack_tests;
 #[cfg(test)]
 mod route_world_tests;
+#[cfg(test)]
+mod route_safety_tests;
 #[cfg(test)]
 mod sch_clipboard_tests;
 #[cfg(test)]

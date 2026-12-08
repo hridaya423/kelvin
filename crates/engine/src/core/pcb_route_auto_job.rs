@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -9,7 +10,9 @@ use super::job::Job;
 use super::pcb_route::RouterInputs;
 use super::pcb_route_auto::{AUTOROUTE, Plan, Routed, keep, route};
 use super::{CommandError, Engine, Stamp};
+use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::pcb::track::BoardTrack;
 
 pub struct AutorouteInput {
     plan: Plan,
@@ -24,6 +27,13 @@ pub struct Autorouted {
 }
 
 impl Engine {
+    pub fn routable_items(&self, ids: &[Kiid]) -> Vec<Kiid> {
+        let Some((_, board)) = &self.design().board else { return Vec::new() };
+        let pads = board.footprints.iter().flat_map(|footprint| std::iter::once(footprint.uuid).chain(footprint.pads.iter().map(|pad| pad.uuid)));
+        let known: HashSet<Kiid> = pads.chain(board.tracks.iter().map(BoardTrack::uuid)).collect();
+        ids.iter().copied().filter(|id| known.contains(id)).collect()
+    }
+
     pub fn autoroute_input(&self, args: &Value) -> Result<AutorouteInput, CommandError> {
         let plan = Plan::read(self.design(), &Args::parse(AUTOROUTE.args, args)?)?;
         let Some((_, board)) = &self.design().board else {
@@ -44,8 +54,7 @@ impl Engine {
 impl AutorouteInput {
     pub fn run(self, job: &Job) -> Result<Autorouted, CommandError> {
         job.begin(self.plan.len());
-        let tool = self.inputs.build(&self.board)?;
-        let (routed, _) = route(&self.plan, &self.board, &self.inputs, tool, job)?;
+        let (routed, _) = route(&self.plan, &self.board, &self.inputs, None, job)?;
         Ok(Autorouted { routed, of: self.of })
     }
 }

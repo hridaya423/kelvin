@@ -104,6 +104,9 @@ impl KicadIface<'_> {
         if changes.is_empty() {
             return true;
         }
+        if self.rules.engine().rules.iter().any(|rule| !rule.is_implicit()) {
+            return false;
+        }
         let mut overlay = self.overlay.borrow_mut();
         let tuning_ready = self.tuning_items.get().is_some();
         for change in changes {

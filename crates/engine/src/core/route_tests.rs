@@ -1282,10 +1282,10 @@ fn the_routing_world_equals_a_fresh_world_after_routes_rollbacks_edits_undo_and_
             assert_eq!(session, fresh, "{what}");
         }
     };
-    engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["NA"] }))]).unwrap();
+    engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["NA"], "shove": true }))]).unwrap();
     assert!(engine.route_world_digests().is_some(), "the world outlives the autoroute");
     agree(&mut engine, "after the first autoroute");
-    engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["NB", "NC"] }))]).unwrap();
+    engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["NB", "NC"], "shove": true }))]).unwrap();
     agree(&mut engine, "after the second autoroute");
     let blank = pair_board("route-world-digest-rollback");
     let mut tool = blank.router_inputs().build(blank.design().pcb()).unwrap();

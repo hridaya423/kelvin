@@ -1,10 +1,14 @@
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::path::PathBuf;
 
 use serde_json::{json, Value};
 
 use crate::geom::V2;
+use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::{Item, ItemRef};
+use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::drc::report::Violation;
 use crate::pcb::pad::Pad;
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::track::BoardTrack;
@@ -18,10 +22,11 @@ use crate::router::time_limit;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::Design;
+use super::design::{Design, DocId};
 use super::job::Job;
 use super::pcb_autoroute::selected_items;
 use super::pcb_route_pairs::{match_pairs, route_leg, skew_of};
+use super::pcb_route_verify::broken_rules;
 use super::pcb_route::{apply, command_tool, RouterInputs};
 use super::CommandError;
 
@@ -86,7 +91,10 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
                   push-and-shove router, and keeps the board's design rules. Connections go shortest first. Each one is \
                   tried on every copper layer that both of its ends share, then with vias at free sites near its ends, \
                   outside the pads (one to the other layer, or two over a signal layer). Tracks \
-                  and vias that were already there stay where they are, unless `shove` is on. The result does not depend on the machine or its load. All kept tracks are one undo step. \
+                  and vias that were already there stay as they are, the same items, unless `shove` is on. The result is \
+                  checked against the design rules before it is kept: a route that would add a clearance, hole, edge, \
+                  solder mask or disallow violation is routed again without the layer or the vias that broke the rule, \
+                  or is reported as failed. The result does not depend on the machine or its load. All kept tracks are one undo step. \
                   The output gives the number routed, the vias placed, and for each connection that failed the net, the \
                   start point and the reason.",
     args: &[
@@ -95,7 +103,7 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
         ArgDef::new("vias", ArgKind::Bool, "Try through vias: to change layers, and to pass under or over an obstacle.").default("true"),
         ArgDef::new("pairs", ArgKind::Bool, "Experimental. Route the two nets of a differential pair (names ending in +/-, P/N or _P/_N) together with KiCad's differential pair router, through generated waypoints and vias. A pair leg that cannot be placed costs seconds of search before its nets fall back to single routes.").default("false"),
         ArgDef::new("explain", ArgKind::Bool, "For each connection that failed, add the stage that gave up, the work spent, and whether the pad can be left on any layer and a via placed near either end.").default("false"),
-        ArgDef::new("shove", ArgKind::Bool, "Retry the connections that still fail in shove mode, which may move tracks and vias that were already there, of any net.").default("false"),
+        ArgDef::new("shove", ArgKind::Bool, "Retry the connections that still fail in shove mode, which may move, merge or replace tracks and vias that were already there, of any net.").default("false"),
     ],
     kicad_actions: &["pcbnew.InteractiveRouter.Autoroute"],
     run: autoroute,
@@ -132,7 +140,45 @@ struct Layers {
 
 struct Entry {
     changes: Vec<BoardChange>,
-    pair: bool,
+    of: Vec<usize>,
+}
+
+#[derive(Default)]
+struct Limit {
+    banned: Vec<PcbLayerId>,
+    no_vias: bool,
+    no_pair: bool,
+    refused: bool,
+    because: String,
+}
+
+struct Holes {
+    found: Vec<(V2, i32)>,
+    gap: i32,
+}
+
+impl Holes {
+    fn of(board: &Board, laid: &[BoardChange], gap: i32) -> Holes {
+        let pads = board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).map(|pad| (pad.pos, pad.padstack.drill.size));
+        let vias = board.tracks.iter().chain(laid.iter().filter_map(|change| match change {
+            BoardChange::Add { item, .. } | BoardChange::Modify(item) => Some(item),
+            _ => None,
+        }));
+        let vias = vias.filter_map(|track| match track {
+            BoardTrack::Via(via) => Some((via.pos, via.padstack.drill.size)),
+            BoardTrack::Track(_) => None,
+        });
+        let found = pads.chain(vias).map(|(at, size)| (at, size.x.max(size.y) / 2)).filter(|&(_, radius)| radius > 0).collect();
+        Holes { found, gap }
+    }
+
+    fn clear(&self, at: V2, drill: i32) -> bool {
+        self.found.iter().all(|&(other, radius)| apart(at, other) >= f64::from(drill / 2 + radius + self.gap))
+    }
+}
+
+fn apart(a: V2, b: V2) -> f64 {
+    (f64::from(a.x) - f64::from(b.x)).hypot(f64::from(a.y) - f64::from(b.y))
 }
 
 fn connections(edges: &[crate::pcb::connectivity::UnconnectedEdge], nets: &Option<BTreeSet<i32>>, items: &[ItemRef]) -> Vec<Connection> {
@@ -173,7 +219,7 @@ fn direct_variants(layers: &Layers) -> impl Iterator<Item = Variant> + '_ {
     layers.source.iter().filter(|layer| layers.target.contains(layer)).map(|&layer| Variant { layer, hops: [None, None] })
 }
 
-fn free_sites(tool: &mut RouterTool, near: V2, toward: V2, net: i32, diameter: i32, drill: i32, ends: &[&Pad]) -> Vec<V2> {
+fn free_sites(tool: &mut RouterTool, holes: &Holes, near: V2, toward: V2, net: i32, diameter: i32, drill: i32, ends: &[&Pad]) -> Vec<V2> {
     let mut sites = Vec::new();
     for dx in -SITE_STEPS..=SITE_STEPS {
         for dy in -SITE_STEPS..=SITE_STEPS {
@@ -187,7 +233,7 @@ fn free_sites(tool: &mut RouterTool, near: V2, toward: V2, net: i32, diameter: i
     for (_, x, y) in sites {
         let at = V2::new(x, y);
         let in_a_pad = ends.iter().any(|pad| pad.hit_test(at, diameter / 2, PAD_ERROR));
-        if in_a_pad || taken.iter().any(|before| (before.x - at.x).abs().max((before.y - at.y).abs()) < SITE_SPACING) || !tool.via_free(at, net_handle(net), diameter, drill) {
+        if in_a_pad || taken.iter().any(|before| (before.x - at.x).abs().max((before.y - at.y).abs()) < SITE_SPACING) || !holes.clear(at, drill) || !tool.via_free(at, net_handle(net), diameter, drill) {
             continue;
         }
         taken.push(at);
@@ -198,7 +244,7 @@ fn free_sites(tool: &mut RouterTool, near: V2, toward: V2, net: i32, diameter: i
     taken
 }
 
-fn hop_variants(tool: &mut RouterTool, board: &Board, connection: &Connection, layers: &Layers) -> Vec<Variant> {
+fn hop_variants(tool: &mut RouterTool, holes: &Holes, board: &Board, connection: &Connection, layers: &Layers) -> Vec<Variant> {
     let (Some(&from_layer), Some(&to_layer)) = (layers.source.first(), layers.target.first()) else { return Vec::new() };
     tool.reset_sizes();
     tool.set_active_layer(from_layer);
@@ -215,14 +261,17 @@ fn hop_variants(tool: &mut RouterTool, board: &Board, connection: &Connection, l
             _ => None,
         })
         .collect();
-    let near_end = free_sites(tool, connection.to, connection.from, connection.net, diameter, drill, &ends);
-    let near_start = free_sites(tool, connection.from, connection.to, connection.net, diameter, drill, &ends);
+    let near_end = free_sites(tool, holes, connection.to, connection.from, connection.net, diameter, drill, &ends);
+    let near_start = free_sites(tool, holes, connection.from, connection.to, connection.net, diameter, drill, &ends);
     let mut found = Vec::new();
     if direct_variants(layers).next().is_none() {
         found.extend(near_end.iter().chain(&near_start).map(|&at| Variant { layer: from_layer, hops: [Some(Hop { at, to: to_layer }), None] }));
     }
     for (first, second) in [(0, 0), (1, 1), (0, 1), (1, 0)] {
         let (Some(&a), Some(&b)) = (near_start.get(first), near_end.get(second)) else { continue };
+        if apart(a, b) < f64::from(drill + holes.gap) {
+            continue;
+        }
         found.extend(layers.middle.iter().filter(|&&middle| middle != from_layer && middle != to_layer).map(|&middle| Variant { layer: from_layer, hops: [Some(Hop { at: a, to: middle }), Some(Hop { at: b, to: to_layer })] }));
     }
     if connection.length > LONG_CONNECTION {
@@ -248,7 +297,7 @@ fn finish_variant(tool: &mut RouterTool, connection: &Connection, variant: &Vari
     tool.route_to(connection.to).map_err(|failure| failure.reason)
 }
 
-fn try_connection(worlds: &mut Worlds, board: &Board, connection: &Connection, layers: &Layers, vias: bool, mode: PnsMode) -> Result<Vec<BoardChange>, String> {
+fn try_connection(worlds: &mut Worlds, board: &Board, connection: &Connection, layers: &Layers, vias: bool, mode: PnsMode, untouchable: Option<&HashSet<Kiid>>) -> Result<Vec<BoardChange>, String> {
     let work_start = pns_counters::get(Counter::CollisionPairs);
     let mut reason = "the connection has no layer to route on".to_string();
     let mut queue: VecDeque<Variant> = direct_variants(layers).collect();
@@ -258,7 +307,9 @@ fn try_connection(worlds: &mut Worlds, board: &Board, connection: &Connection, l
             if !std::mem::take(&mut hops_left) {
                 break;
             }
-            queue.extend(hop_variants(&mut worlds.tool, board, connection, layers));
+            let gap = worlds.tool.hole_to_hole_min();
+            let holes = Holes::of(board, &worlds.kept, gap);
+            queue.extend(hop_variants(&mut worlds.tool, &holes, board, connection, layers));
             worlds.clean()?;
             continue;
         };
@@ -271,6 +322,11 @@ fn try_connection(worlds: &mut Worlds, board: &Board, connection: &Connection, l
         match attempt {
             Ok(()) => {
                 let changes = worlds.tool.take_changes();
+                if untouchable.is_some_and(|existing| changes.iter().any(|change| replaces(change, existing))) {
+                    reason = "it would change a track that was there".to_string();
+                    worlds.forget(&[])?;
+                    continue;
+                }
                 worlds.keep(&changes)?;
                 return Ok(changes);
             }
@@ -298,6 +354,21 @@ fn apply_to_board(board: &mut Board, changes: &[BoardChange]) {
     }
 }
 
+fn replaces(change: &BoardChange, existing: &HashSet<Kiid>) -> bool {
+    match change {
+        BoardChange::Remove(uuid) => existing.contains(uuid),
+        BoardChange::Modify(item) => existing.contains(&item.uuid()),
+        _ => false,
+    }
+}
+
+fn written(change: &BoardChange) -> Option<&BoardTrack> {
+    match change {
+        BoardChange::Add { item, .. } | BoardChange::Modify(item) => Some(item),
+        _ => None,
+    }
+}
+
 fn vias_in(log: &[Entry]) -> usize {
     log.iter().flat_map(|entry| &entry.changes).filter(|change| matches!(change, BoardChange::Add { item: BoardTrack::Via(_), .. })).count()
 }
@@ -310,6 +381,7 @@ pub(super) struct Plan {
     pairs: bool,
     shove: bool,
     explain: bool,
+    file: PathBuf,
 }
 
 impl Plan {
@@ -332,11 +404,11 @@ impl Plan {
             None => None,
         };
         let items = selected_items(board, args.opt_ids("items").unwrap_or(&[]))?;
-        let edges = design.connectivity().ok_or_else(no_board)?.unconnected_edges();
+        let edges = ConnectivityData::build(&mut board.clone()).unconnected_edges();
         let connections = connections(&edges, &nets, &items);
         let middle = signal_layers(board);
         let layers_for = connections.iter().map(|connection| Layers { source: layers_of(board, connection.source), target: layers_of(board, connection.target), middle: middle.clone() }).collect();
-        Ok(Plan { connections, layers_for, net_names: board.nets.clone(), vias: args.bool("vias"), pairs: args.bool("pairs"), shove: args.bool("shove"), explain: args.bool("explain") })
+        Ok(Plan { connections, layers_for, net_names: board.nets.clone(), vias: args.bool("vias"), pairs: args.bool("pairs"), shove: args.bool("shove"), explain: args.bool("explain"), file: design.file(DocId::Board).to_path_buf() })
     }
 }
 
@@ -350,7 +422,12 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let plan = Plan::read(commit.design(), args)?;
     let inputs = RouterInputs::of(commit.design(), commit.project(), None, None);
     let base = commit.design().pcb().clone();
-    let tool = command_tool(commit)?;
+    let tool = if plan.shove {
+        Some(command_tool(commit)?)
+    } else {
+        drop(commit.take_route_tool());
+        None
+    };
     let (routed, tool) = route(&plan, &base, &inputs, tool, &Job::default())?;
     keep(commit, routed)?;
     if let Some(tool) = tool {
@@ -365,15 +442,55 @@ pub(super) fn keep(commit: &mut Commit, routed: Routed) -> Result<(), CommandErr
     Ok(())
 }
 
-pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool: RouterTool, job: &Job) -> Result<(Routed, Option<RouterTool>), CommandError> {
-    let _deterministic = time_limit::deterministic();
-    let Plan { connections, layers_for, net_names, vias, pairs, shove, explain: explains } = plan;
-    let (vias, shove) = (*vias, *shove);
-    job.begin(connections.len());
-    let cancelled = || job.cancelled();
-    let step = || job.step();
+struct Laid {
+    log: Vec<Entry>,
+    failed: BTreeMap<usize, String>,
+    passes: Vec<Value>,
+    spent: BTreeMap<usize, [u64; 2]>,
+    stages: BTreeMap<usize, Vec<String>>,
+    tool: Option<RouterTool>,
+}
 
-    let mut main = Worlds::new(tool, inputs, base_board.clone());
+fn build_world(plan: &Plan, base_board: &Board, inputs: &RouterInputs) -> Result<(RouterTool, Board), CommandError> {
+    let mut board = base_board.clone();
+    if !plan.shove {
+        for track in board.tracks.iter_mut() {
+            match track {
+                BoardTrack::Track(track) => track.locked = true,
+                BoardTrack::Via(via) => via.locked = true,
+            }
+        }
+    }
+    let mut tool = inputs.build(&board)?;
+    tool.use_command_settings();
+    Ok((tool, board))
+}
+
+fn narrowed(plan: &Plan, limits: &BTreeMap<usize, Limit>, index: usize) -> (Layers, bool) {
+    let mut layers = plan.layers_for[index].clone();
+    let Some(limit) = limits.get(&index) else { return (layers, plan.vias) };
+    for side in [&mut layers.source, &mut layers.target, &mut layers.middle] {
+        side.retain(|layer| !limit.banned.contains(layer));
+    }
+    (layers, plan.vias && !limit.no_vias)
+}
+
+fn lay(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool: Option<RouterTool>, limits: &BTreeMap<usize, Limit>, job: Option<&Job>, cancel: &Job) -> Result<Laid, CommandError> {
+    let Plan { connections, net_names, pairs, shove, .. } = plan;
+    let existing: HashSet<Kiid> = base_board.tracks.iter().map(BoardTrack::uuid).collect();
+    let untouchable = (!*shove).then_some(&existing);
+    let (tool, world_board) = match tool {
+        Some(tool) => (tool, base_board.clone()),
+        None => build_world(plan, base_board, inputs)?,
+    };
+    let mut main = Worlds::new(tool, inputs, world_board);
+    let cancelled = || cancel.cancelled();
+    let step = || {
+        if let Some(job) = job {
+            job.step();
+        }
+    };
+
     let mut log: Vec<Entry> = Vec::new();
     let mut failed: BTreeMap<usize, String> = BTreeMap::new();
     let mut passes = Vec::new();
@@ -384,32 +501,40 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     let mut pair_notes = Vec::new();
     if *pairs {
         for leg in match_pairs(connections, net_names) {
+            if [leg.p, leg.n].iter().any(|index| limits.get(index).is_some_and(|limit| limit.no_pair || limit.refused || !limit.banned.is_empty() || limit.no_vias)) {
+                continue;
+            }
+            let names = [&net_names[connections[leg.p].net as usize], &net_names[connections[leg.n].net as usize]];
             match route_leg(&mut main, base_board, connections, &leg, PnsMode::Walkaround) {
-                Ok(changes) if !lands(&changes, &connections[leg.p], &connections[leg.n], &leg) => {
+                Ok(changes) if !lands(&changes, &connections[leg.p], &connections[leg.n], &leg) || untouchable.is_some_and(|existing| changes.iter().any(|change| replaces(change, existing))) => {
                     main.forget(&changes).map_err(CommandError::Refused)?;
-                    pair_notes.push(json!({ "pair": [net_names[connections[leg.p].net as usize], net_names[connections[leg.n].net as usize]], "reason": "the pair ended on pads other than the open connections" }));
+                    pair_notes.push(json!({ "pair": names, "reason": "the pair ended on pads other than the open connections, or would change a track that was there" }));
                 }
                 Ok(changes) => {
-                    pair_notes.push(json!({ "pair": [net_names[connections[leg.p].net as usize], net_names[connections[leg.n].net as usize]], "skew_nm": skew_of(&changes, connections[leg.p].net, connections[leg.n].net) }));
+                    pair_notes.push(json!({ "pair": names, "skew_nm": skew_of(&changes, connections[leg.p].net, connections[leg.n].net) }));
                     done.insert(leg.p);
                     done.insert(leg.n);
-                    log.push(Entry { changes, pair: true });
+                    log.push(Entry { changes, of: vec![leg.p, leg.n] });
                 }
-                Err(reason) => pair_notes.push(json!({ "pair": [net_names[connections[leg.p].net as usize], net_names[connections[leg.n].net as usize]], "reason": reason })),
+                Err(reason) => pair_notes.push(json!({ "pair": names, "reason": reason })),
             }
         }
     }
-    let mut attempted = done.len();
     for index in (0..connections.len()).filter(|index| !done.contains(index)) {
         if cancelled() {
             break;
         }
-        attempted += 1;
+        let limit = limits.get(&index);
+        let (layers, vias) = narrowed(plan, limits, index);
         let before = pns_counters::get(Counter::CollisionPairs);
-        let routed = try_connection(&mut main, base_board, &connections[index], &layers_for[index], vias, PnsMode::Walkaround);
+        let routed = match limit {
+            Some(limit) if limit.refused => Err(limit.because.clone()),
+            _ => try_connection(&mut main, base_board, &connections[index], &layers, vias, PnsMode::Walkaround, untouchable)
+                .map_err(|reason| limit.map_or(reason.clone(), |limit| format!("{}; {reason}", limit.because))),
+        };
         spent.entry(index).or_default()[0] += pns_counters::get(Counter::CollisionPairs) - before;
         match routed {
-            Ok(changes) => log.push(Entry { changes, pair: false }),
+            Ok(changes) => log.push(Entry { changes, of: vec![index] }),
             Err(reason) => {
                 stages.entry(index).or_default().push(format!("walkaround: {reason}"));
                 failed.insert(index, reason);
@@ -417,22 +542,22 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
         }
         step();
     }
-    passes.push(json!({ "pass": "walkaround", "routed": done.len() + log.iter().filter(|entry| !entry.pair).count(), "failed": failed.len(), "pairs": pair_notes }));
+    passes.push(json!({ "pass": "walkaround", "routed": log.iter().map(|entry| entry.of.len()).sum::<usize>(), "failed": failed.len(), "pairs": pair_notes }));
 
-    let mut final_tool = if shove && !failed.is_empty() {
-        let mut shoving = main;
-        let waiting: Vec<usize> = failed.keys().copied().collect();
+    if *shove && !failed.is_empty() {
+        let waiting: Vec<usize> = failed.keys().copied().filter(|index| !limits.get(index).is_some_and(|limit| limit.refused)).collect();
         let mut routed = 0;
         for index in waiting {
             if cancelled() {
                 break;
             }
+            let (layers, vias) = narrowed(plan, limits, index);
             let before = pns_counters::get(Counter::CollisionPairs);
-            let tried = try_connection(&mut shoving, base_board, &connections[index], &layers_for[index], vias, PnsMode::Shove);
+            let tried = try_connection(&mut main, base_board, &connections[index], &layers, vias, PnsMode::Shove, untouchable);
             spent.entry(index).or_default()[1] += pns_counters::get(Counter::CollisionPairs) - before;
             match tried {
                 Ok(changes) => {
-                    log.push(Entry { changes, pair: false });
+                    log.push(Entry { changes, of: vec![index] });
                     failed.remove(&index);
                     routed += 1;
                 }
@@ -440,17 +565,76 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
             }
         }
         passes.push(json!({ "pass": "shove", "routed": routed }));
-        (!shoving.rebuilt).then_some(shoving.tool)
-    } else {
-        (!main.rebuilt).then_some(main.tool)
-    };
+    }
+    let keeps_its_world = *shove && !main.rebuilt;
+    let tool = keeps_its_world.then_some(main.tool).and_then(|mut tool| tool.idle().then_some(tool));
+    Ok(Laid { log, failed, passes, spent, stages, tool })
+}
+
+fn offenders(plan: &Plan, base_board: &Board, inputs: &RouterInputs, log: &[Entry]) -> Vec<(usize, Violation)> {
+    let new: HashSet<Kiid> = log.iter().flat_map(|entry| &entry.changes).filter_map(written).map(BoardTrack::uuid).collect();
+    if new.is_empty() {
+        return Vec::new();
+    }
+    let mut board = base_board.clone();
+    for entry in log {
+        apply_to_board(&mut board, &entry.changes);
+    }
+    broken_rules(&plan.file, inputs.project_file(), board, &new)
+        .into_iter()
+        .filter_map(|violation| {
+            let at = log.iter().rposition(|entry| entry.changes.iter().filter_map(written).any(|item| violation.items.contains(&item.uuid())))?;
+            Some((at, violation))
+        })
+        .collect()
+}
+
+fn limit(limits: &mut BTreeMap<usize, Limit>, entry: &Entry, violation: &Violation) {
+    let broke = entry.changes.iter().filter_map(written).find(|item| violation.items.contains(&item.uuid()));
+    for &index in &entry.of {
+        let limit = limits.entry(index).or_default();
+        limit.because = format!("the route would break a design rule ({})", violation.code.title());
+        if entry.of.len() > 1 {
+            limit.no_pair = true;
+            continue;
+        }
+        match broke {
+            Some(BoardTrack::Via(_)) if !limit.no_vias => limit.no_vias = true,
+            Some(BoardTrack::Track(track)) if !limit.banned.contains(&track.layer) => limit.banned.push(track.layer),
+            _ => limit.refused = true,
+        }
+    }
+}
+
+pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool: Option<RouterTool>, job: &Job) -> Result<(Routed, Option<RouterTool>), CommandError> {
+    let _deterministic = time_limit::deterministic();
+    let Plan { connections, net_names, explain: explains, .. } = plan;
+    job.begin(connections.len());
+    let mut limits: BTreeMap<usize, Limit> = BTreeMap::new();
+    let mut laid = lay(plan, base_board, inputs, tool, &limits, Some(job), job)?;
+    loop {
+        let broken = offenders(plan, base_board, inputs, &laid.log);
+        let Some(first) = broken.iter().map(|&(at, _)| at).min() else { break };
+        if job.cancelled() {
+            laid.log.truncate(first);
+            laid.tool = None;
+            break;
+        }
+        let mut limited = BTreeSet::new();
+        for (at, violation) in &broken {
+            if limited.insert(*at) {
+                limit(&mut limits, &laid.log[*at], violation);
+            }
+        }
+        laid = lay(plan, base_board, inputs, None, &limits, None, job)?;
+        laid.tool = None;
+    }
+    let Laid { log, failed, passes, spent, stages, tool } = laid;
 
     let vias_placed = vias_in(&log);
-    let log_for_explain: Vec<BoardChange> = if *explains && !failed.is_empty() { log.iter().flat_map(|entry| entry.changes.clone()).collect() } else { Vec::new() };
-    let routed = attempted - failed.len();
+    let routed: usize = log.iter().map(|entry| entry.of.len()).sum();
     let changes: Vec<BoardChange> = log.into_iter().flat_map(|entry| entry.changes).collect();
-    let tool = final_tool.and_then(|mut tool| tool.idle().then_some(tool));
-    let explained = if *explains && !failed.is_empty() { explain(inputs, base_board, &log_for_explain, connections, &failed) } else { BTreeMap::new() };
+    let explained = if *explains && !failed.is_empty() { explain(inputs, base_board, &changes, connections, &failed) } else { BTreeMap::new() };
     let failures: Vec<Value> = failed
         .iter()
         .map(|(&index, reason)| {
@@ -465,7 +649,7 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
             entry
         })
         .collect();
-    let output = json!({ "routed": routed, "connections": connections.len(), "vias": vias_placed, "failed": failures, "passes": passes, "cancelled": cancelled() });
+    let output = json!({ "routed": routed, "connections": connections.len(), "vias": vias_placed, "failed": failures, "passes": passes, "cancelled": job.cancelled() });
     Ok((Routed { changes, output }, tool))
 }
 

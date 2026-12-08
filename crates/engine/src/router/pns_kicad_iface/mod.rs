@@ -214,6 +214,10 @@ impl<'b> KicadIface<'b> {
         self.resolver.item_of(uuid)
     }
 
+    pub fn hole_to_hole_min(&self) -> i32 {
+        self.rules.design().hole_to_hole_min
+    }
+
     fn flashing_parent(&self, item: ItemRef<'_>) -> Option<CnItemRef> {
         let uuid = item.parent()?.uuid;
         let id = self.rules.appended_track(uuid).map(BoardId::Track).or_else(|| self.board_id(uuid))?;

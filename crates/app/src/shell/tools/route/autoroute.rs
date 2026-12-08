@@ -32,7 +32,8 @@ pub fn autoroute_selected(s: &mut State) {
     if !matches!(s.ui.view, crate::shell::View::Board) || s.engine.is_none() || s.tools.active.is_some() || s.tools.autoroute_run.is_some() {
         return;
     }
-    let items: Vec<String> = s.shown_selection().iter().map(Kiid::to_string).collect();
+    let selected = s.shown_selection();
+    let items: Vec<String> = s.engine.iter().flat_map(|engine| engine.routable_items(&selected)).map(|id| id.to_string()).collect();
     if items.is_empty() {
         return;
     }
@@ -75,7 +76,7 @@ pub fn forget(s: &mut State) {
 }
 
 pub fn take(s: &mut State) -> bool {
-    if s.away.is_some() || s.tools.active.is_some() || s.engine.as_ref().is_none_or(|engine| engine.drafting()) {
+    if s.away.is_some() || s.tools.active.is_some() || !s.tools.select.at_rest() || s.engine.as_ref().is_none_or(|engine| engine.drafting()) {
         return false;
     }
     let Some(run) = &s.tools.autoroute_run else { return false };
@@ -117,7 +118,9 @@ fn finished(s: &mut State) {
     }
     if !failed.is_empty() {
         let queue: VecDeque<V2> = failed.iter().filter_map(|entry| Some(V2::new(i32::try_from(entry["at"][0].as_i64()?).ok()?, i32::try_from(entry["at"][1].as_i64()?).ok()?))).collect();
-        hand_over(s, queue);
+        if s.ui.view == crate::shell::View::Board {
+            hand_over(s, queue);
+        }
         return;
     }
     let text = match routed {
@@ -254,5 +257,63 @@ mod tests {
         let (done, total) = job.progress();
         assert!(done < total, "stopped early: {done} of {total}");
         assert!(rt.state.engine.as_ref().unwrap().design().pcb().tracks.len() >= tracks);
+    }
+
+    fn one_open_connection() -> (State, Kiid) {
+        let mut s = State::blank();
+        s.install(open::open(std::path::Path::new(pic_path()), s.look(), None).unwrap());
+        s.ui.view = crate::shell::View::Board;
+        let track = s
+            .engine
+            .as_ref()
+            .unwrap()
+            .design()
+            .pcb()
+            .tracks
+            .iter()
+            .find_map(|t| match t {
+                BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 3_000_000 => Some(t.uuid),
+                _ => None,
+            })
+            .unwrap();
+        s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": [track.to_string()] }) }).unwrap();
+        let design = s.engine.as_ref().unwrap().design();
+        let pad = design.pcb().item_uuid(design.connectivity().unwrap().unconnected_edges()[0].source);
+        s.waker = Some(Arc::new(|| {}));
+        (s, pad)
+    }
+
+    fn wait(s: &mut State) {
+        let began = std::time::Instant::now();
+        while s.tools.autoroute_run.is_some() {
+            take(s);
+            assert!(began.elapsed() < std::time::Duration::from_secs(120), "the run ends");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn a_run_that_ends_while_another_view_shows_starts_no_router_there() {
+        let (mut s, pad) = one_open_connection();
+        s.set_selection(std::iter::once(pad).collect());
+        autoroute_selected(&mut s);
+        assert!(s.tools.autoroute_run.is_some());
+        s.set_view(crate::shell::View::Schematic);
+        wait(&mut s);
+        assert!(s.tools.active.is_none(), "{}", s.last_output);
+    }
+
+    #[test]
+    fn a_graphic_in_the_selection_does_not_stop_the_autoroute() {
+        let (mut s, pad) = one_open_connection();
+        let graphic = {
+            let board = s.engine.as_ref().unwrap().design().pcb();
+            board.drawings.iter().map(|drawing| drawing.uuid()).next().expect("the board has a drawing")
+        };
+        s.set_selection([pad, graphic].into_iter().collect());
+        assert_eq!(s.shown_selection().len(), 2);
+        autoroute_selected(&mut s);
+        assert!(s.tools.autoroute_run.is_some(), "the run started");
+        wait(&mut s);
     }
 }

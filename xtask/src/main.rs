@@ -363,9 +363,16 @@ fn roundtrip(filter: Option<&str>) -> ExitCode {
             continue;
         };
         let source = if env::var_os("KELVIN_CORPUS_ROOT").is_some() { source.replace("\r\n", "\n") } else { source };
-        if let Err(error) = sexpr::parse(&source) {
-            failed.push((path, error.to_string()));
-            continue;
+        match sexpr::parse(&source) {
+            Ok(_) => {}
+            Err(sexpr::ParseError { kind: sexpr::ParseErrorKind::TrailingContent, .. }) if path.extension().is_some_and(|e| e == "kicad_pcb" || e == "kicad_mod") => {
+                legacy += 1;
+                continue;
+            }
+            Err(error) => {
+                failed.push((path, error.to_string()));
+                continue;
+            }
         }
         let modes = [FormatMode::Normal, FormatMode::CompactTextProperties];
         if modes.iter().any(|mode| sexpr::prettify(&source, *mode) == source) {

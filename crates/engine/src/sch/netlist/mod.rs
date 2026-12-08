@@ -23,6 +23,7 @@ use crate::sch::connectivity::rule_area::{RuleArea, screen_rule_areas};
 use crate::sch::connectivity::xref::pin_nets;
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic};
 use crate::sch::field::FieldParent;
+use crate::project::env_paths::make_relative_path;
 use crate::sch::plot::job::screen_load_trees;
 use crate::sch::symbol::Variant;
 use crate::geom::rtree::RTree;
@@ -199,8 +200,15 @@ impl<'a> Netlist<'a> {
                 let info = &d.sheets[sheet];
                 let name = d.top_names.get(info.top).cloned().unwrap_or_default();
                 let file = &self.loaded.schematic.screens[info.screen].file;
-                let file = file.strip_prefix(&self.loaded.project_dir).unwrap_or(file);
-                vec![("Sheetname".to_string(), name), ("Sheetfile".to_string(), file.to_string_lossy().replace('\\', "/"))]
+                let file = match self.loaded.project {
+                    Some(_) => file.strip_prefix(&self.loaded.project_dir).unwrap_or(file).to_string_lossy().into_owned(),
+                    None => {
+                        let absolute = std::path::absolute(file).unwrap_or_else(|_| file.clone());
+                        let working = std::env::current_dir().unwrap_or_default();
+                        make_relative_path(&absolute.to_string_lossy(), &working.to_string_lossy())
+                    }
+                };
+                vec![("Sheetname".to_string(), name), ("Sheetfile".to_string(), file.replace('\\', "/"))]
             }
         }
     }

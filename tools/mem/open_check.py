@@ -53,7 +53,8 @@ def snapshot(tag, heavy=False):
     os.replace(wanted, f"{probe}.{tag}.report")
     with open(f"{probe}.{tag}.report") as report:
         fields = report.readline().split("\t")
-    print(f"heap {tag}: live {int(fields[2]) / 1e6:.1f} MB, peak so far {int(fields[6]) / 1e6:.1f} MB", flush=True)
+    own = f", probe's own {int(fields[10]) / 1e6:.1f} MB not counted" if len(fields) > 10 else ""
+    print(f"heap {tag}: live {int(fields[2]) / 1e6:.1f} MB, peak so far {int(fields[6]) / 1e6:.1f} MB{own}", flush=True)
 
 
 rpc("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "probe", "version": "0"}})

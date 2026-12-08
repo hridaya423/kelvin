@@ -196,11 +196,25 @@ CPU seconds before and after (loaded PC, median of 5, `sch export pdf`; peak mem
 
 Sample gate (2026-12-08): 40 PDF cases against the binary before the change (5 boards; default, black and white, logo sheet, Arial; 1 and all threads), 0 different. `plot-compare pdf` 5 roots equal. `netlist-compare` on video, kit-dev, jetson, vme-wren, complex_hierarchy: 0 different. `board-plot-compare --format pdf` on video, jetson, ecc83, pic_programmer: 0 different. `comments`: 0 forbidden. Engine tests `pdf xnode netlist`: 18 passed.
 
+## JPEG and interlaced PNG in plots (`028037252`)
+
+Both were left out of schematic plots without a message. KiCad writes decoded pixels, so JPEG pixels must be libjpeg's. Against libjpeg-turbo on 16 JPEGs: zune-jpeg (already a dependency) differs on 2 to 27 % of samples (max 12), jpeg-decoder on 2 to 14 % (max 3), the mozjpeg crate on none. `sch/wx_image::decode` uses mozjpeg for JPEG; interlaced PNG rows come from the png crate; `plot/png.rs` writes pHYs in pixels per metre as wxImage does.
+
+- mozjpeg 0.10.13 and mozjpeg-sys 2.2.3, default features off (no SIMD, no nasm): C compiler only, vendored sources, no network in the build script. Licences IJG (mozjpeg), IJG, zlib and BSD-3-Clause (mozjpeg-sys), all GPL-3-compatible.
+- Cost on the PC: clean release build of mozjpeg and its dependencies 22.7 s; `kelvin.exe` (perf profile) 82,627,584 to 82,799,104 bytes (+171,520). Linux build not tried.
+- Against `kicad-cli`, 26 images (16 JPEGs, CMYK, 96 dpi, 40 dpcm, 6 interlaced PNGs, 1 PNG with unknown unit): decompressed PDF image streams equal in all 26, colour and black and white; SVG picture bytes equal for the 19 JPEGs.
+- Sample gate: `plot-compare` pdf and svg on jetson, vme-wren, tinytapeout, v_i_sources equal; 40 earlier PDF cases unchanged; `comments` 0; 74 focused engine tests pass; the 5 new or tightened tests failed before.
+
 ## Found, not changed
 
-- A JPEG or an interlaced PNG image in a schematic is left out of the PDF without a message (`plot/png.rs` decodes only non-interlaced PNG; KiCad decodes both). A correctness item, found by critic c-exp. Interlaced PNG is a small Adam7 step in `plot/png.rs`; JPEG needs a decoder whose pixels equal libjpeg's.
+Both are the same with the binary before the image change, on ordinary PNGs:
+
+- Compressed PDF stream bytes differ from KiCad's: Kelvin compresses every PDF stream with miniz_oxide, KiCad with zlib. The gates compare the inflated streams.
+- SVG output of a palette or 16-bit PNG differs from KiCad's picture bytes: the SVG plotter writes RGB or RGBA and keeps no palette. `sch::wx_image::encode_png` already writes what wxImage writes.
 
 ## Later
+
+- 3D render (`pcb render`, adapter `init_settings` and model load, 1.8 to 2.9 s): not profiled again in this lane (wind-down of speed work). State and stage times are in `docs/progress/speed-render3d.md`.
 
 - `sch export pdf` on vme-wren, about 0.9 s: the rest is load, `plot_connectivity` (`screen_load_trees`, lane pf-sch's step) and the compression tail. Compressing inside the workers needs the font codes before plotting, which means a first pass over every text: a large change.
 - Outline-font and drawing-sheet-bitmap pages in the workers (21 of 1143 corpus pages): not worth a change.

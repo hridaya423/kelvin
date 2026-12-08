@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use rune::{Key, KeyEvent, Mods};
 
 use super::keymap::Action;
-use super::layout_tests::runtime;
+use super::layout_tests::{rect_of, runtime};
 use super::workspace::split;
 use super::{State, open};
 use crate::vcs::compare::Mode;
@@ -130,4 +130,44 @@ fn tab_goes_from_one_split_pane_through_the_divider_to_the_other() {
         let focused: Vec<String> = rt.elements().iter().filter(|e| e.focused).filter_map(|e| e.key.clone()).collect();
         assert_eq!(focused, [next]);
     }
+}
+
+#[test]
+fn the_filter_of_the_footprint_tree_steps_with_the_arrows_and_opens_with_enter() {
+    use super::footprint_editor::TreeRow;
+
+    let project = demo_copy("fp-tree").join("pic_programmer.kicad_pro");
+    let mut made = State::blank();
+    made.install(open::open(&project, made.look(), None).unwrap());
+    made.show_footprint_editor();
+    let mut rt = runtime(1440.0, 900.0);
+    rt.update(move |s: &mut State, _| *s = made);
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    let press_filter = |rt: &mut Runtime| {
+        let [x, y, width, height] = rect_of(rt, "fp-filter");
+        rt.pointer_down(x + width / 2.0, y + height / 2.0);
+        rt.pointer_up(x + width / 2.0, y + height / 2.0);
+        rt.frame(1.0 / 60.0);
+    };
+    press_filter(&mut rt);
+    for letter in "TO-".chars() {
+        press(&mut rt, Key::Text(letter.to_string()));
+    }
+    let matches: Vec<String> = read(&mut rt, |s| {
+        s.footprint_editor.rows.iter().filter_map(|row| match row {
+            TreeRow::Footprint { nickname, name } => Some(format!("{nickname}:{name}")),
+            TreeRow::Library { .. } => None,
+        }).collect()
+    });
+    assert!(matches.len() > 1, "the filter finds footprints: {matches:?}");
+    press(&mut rt, Key::Enter);
+    assert_eq!(read(&mut rt, |s| s.footprint_editor.open.clone()).as_ref(), Some(&matches[0]), "Enter opens the first match");
+    press_filter(&mut rt);
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Enter);
+    assert_ne!(read(&mut rt, |s| s.footprint_editor.open.clone()).as_ref(), Some(&matches[0]), "Down moves to the next row");
+    press(&mut rt, Key::Escape);
+    assert_eq!(read(&mut rt, |s| s.footprint_editor.filter.text.clone()), "", "Escape clears the filter");
 }

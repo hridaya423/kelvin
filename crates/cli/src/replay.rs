@@ -106,6 +106,7 @@ return kelvin.drc.local({parts: ["C6"]});
 "#;
     let answer = replay.call("execute", json!({ "code": script }));
     println!("{answer}");
+    replay.call("save", json!({}));
     replay.report("t03");
 }
 
@@ -270,11 +271,11 @@ fn replay_t12() {
     let rows = json_rows(&answer);
     let refs: Vec<String> = rows.as_array().expect("rows").iter().filter_map(|row| row["ref"].as_str().map(str::to_owned)).collect();
     std::fs::write(replay.dir.join("missing-3d.txt"), refs.join("\n")).unwrap();
-    let shot = replay.call("execute", json!({ "code": "return kelvin.export.render3d({side: 'top', file: 'render.png', width: 1600});", "format": "json" }));
+    let shot = replay.call("execute", json!({ "code": "return kelvin.export.render3d({side: 'top', file: 'render-studio.png', width: 800});", "format": "json" }));
     println!("{shot}");
     cut_by_the_clock(&shot);
     replay.report("t12");
-    assert!(replay.dir.join("render.png").is_file(), "{shot}");
+    assert!(replay.dir.join("render-studio.png").is_file(), "{shot}");
 }
 
 fn do_call(replay: &mut Replay, args: Value) -> String {
@@ -295,7 +296,7 @@ fn a_do_plan_stitches_checks_and_saves_in_one_call() {
     let answer = do_call(&mut replay, json!({ "plan": [{ "command": "board.stitch_vias", "args": { "net": "GND", "spacing": "5mm", "offset": "2.5mm" } }], "save": true }));
     println!("{answer}");
     replay.report("do-plan");
-    assert!(answer.contains("verify") && answer.contains("saved"), "{answer}");
+    assert!(answer.contains("verify") && answer.contains("written[1]") && answer.contains("errors[2]") && !answer.contains("skipped:"), "{answer}");
 }
 
 #[test]
@@ -304,4 +305,19 @@ fn a_do_preview_changes_nothing() {
     let answer = do_call(&mut replay, json!({ "plan": [{ "command": "board.stitch_vias", "args": { "net": "GND", "spacing": "5mm", "offset": "2.5mm" } }], "preview": true }));
     println!("{answer}");
     assert!(!answer.contains("verify") && !answer.contains("saved"), "{answer}");
+}
+
+#[test]
+fn a_plan_that_fails_at_a_later_step_changes_nothing_and_saves_nothing() {
+    let Some(mut replay) = Replay::on("multichannel", "multichannel_mixer.kicad_pro", "do-atomic") else { return };
+    let board = replay.dir.join("multichannel_mixer.kicad_pcb");
+    let before = std::fs::read(&board).unwrap();
+    let plan = json!([{ "command": "board.set_page_settings", "args": { "title": "half done" } }, { "command": "board.no_such_command", "args": {} }]);
+    let answer = do_call(&mut replay, json!({ "plan": plan, "save": true, "verify": "none" }));
+    println!("{answer}");
+    let error: Value = serde_json::from_str(&answer).expect("the error is JSON");
+    assert!(error["changed"] == "nothing" && error["target"].as_str().is_some_and(|target| target.starts_with("plan[1] ")), "{answer}");
+    assert_eq!(std::fs::read(&board).unwrap(), before);
+    replay.call("save", json!({}));
+    assert!(!String::from_utf8_lossy(&std::fs::read(&board).unwrap()).contains("half done"));
 }

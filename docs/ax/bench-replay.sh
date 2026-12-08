@@ -17,6 +17,10 @@ for task in "$@"; do
     cargo run -q -p kelvin-cli -- pcb export pos --format csv --units mm --side both -o "$work/fab/positions.csv" "$work/pic_programmer.kicad_pcb"
     cargo run -q -p kelvin-cli -- sch export bom -o "$work/fab/bom-plain.csv" "$work/pic_programmer.kicad_sch"
   fi
+  if [ "$task" = 12 ]; then
+    work=$root/$name/work
+    cargo run -q -p kelvin-cli -- pcb render --side top --width 1600 --height 900 -o "$work/render.png" "$work/StickHub.kicad_pcb"
+  fi
   cargo xtask bench-ax check "$task" "$root/$name"
 done
 exit $tests

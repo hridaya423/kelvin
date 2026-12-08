@@ -12,7 +12,7 @@ One call does each of these jobs (search \"name\" shows the arguments); do not w
 - stitching vias: board.stitch_vias {net, spacing, offset}; swap a footprint: board.exchange_footprints {mode:\"change\", match:\"reference\", pattern, footprint}\n\
 - schematic: schematic.annotate, wire.add, field.set; board from schematic: board.update_from_schematic; copy a channel: board.repeat_layout, or one sheet to another: board.repeat_sheet {from_sheet, to_sheet, offset}\n\
 - review: kelvin.query(\"design.audit\", {check:\"rail_mismatch\", net}) lists pins whose schematic and board nets differ, {check:\"missing_3d\"} parts without a model; check a change: kelvin.drc.local({parts:[\"C50\"]})\n\
-- board-house package (Gerbers, drill, BOM, placement, top and bottom pictures): kelvin.export.fab({house, folder}), whose CSVs are in that house's format; plain CSVs come from the shell: kelvin sch export bom, kelvin pcb export pos --format csv; 3D view: kelvin.export.render3d";
+- board-house package (Gerbers, drill, BOM, placement, top and bottom pictures): kelvin.export.fab({house, folder}), whose CSVs are in that house's format; plain CSVs come from the shell: kelvin sch export bom, kelvin pcb export pos --format csv; studio picture: kelvin.export.render3d; KiCad's 3D render: shell kelvin pcb render";
 
 type Inner<S> = fn(&mut S, &str, Value) -> Result<ToolOutput, String>;
 

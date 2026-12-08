@@ -132,8 +132,12 @@ impl PointShapes {
 
     pub fn insert_all(&mut self, at: usize, entries: impl IntoIterator<Item = Entry>) {
         assert!(at <= self.len(), "shape insert at {at} of {}", self.len());
-        for (offset, entry) in entries.into_iter().enumerate() {
-            self.insert(at + offset, entry);
+        let entries: Vec<Entry> = entries.into_iter().collect();
+        match &mut self.0 {
+            Stored::Plain(len) if entries.iter().all(|&entry| entry == SHAPES_ARE_PT) => *len += entries.len(),
+            _ => {
+                self.mixed().splice(at..at, entries);
+            }
         }
     }
 

@@ -133,7 +133,7 @@ shell/design_blocks.rs	whole design	2
 shell/engine_away.rs	wait	4
 shell/engine_away.rs	whole design	1
 shell/export_3d.rs	file	4
-shell/export_3d.rs	whole design	2
+shell/export_3d.rs	whole design	1
 shell/export_studio.rs	file	1
 shell/find_bar.rs	whole design	2
 shell/first_picture.rs	file	5

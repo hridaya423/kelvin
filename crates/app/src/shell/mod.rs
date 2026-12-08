@@ -72,6 +72,8 @@ mod surprise_tests;
 #[cfg(test)]
 mod frame_guard_tests;
 #[cfg(test)]
+mod export_frame_tests;
+#[cfg(test)]
 mod contrast_tests;
 #[cfg(test)]
 mod dialog_tests;

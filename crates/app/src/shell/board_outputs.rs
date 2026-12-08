@@ -1,7 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_gencad_export_options.cpp (DIALOG_GENCAD_EXPORT_OPTIONS), pcbnew/exporters/export_d356.cpp (GenD356File), pcbnew/dialogs/dialog_gen_footprint_position.cpp (GenFootprintsReport), pcbnew/exporters/export_footprint_associations.cpp (ExportCmpFile) and pcbnew/build_BOM_from_board.cpp (GenBOMFileFromBoard): the file dialogs of the board outputs without an own dialog class.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use kelvin_engine::atomic_file;
 use kelvin_engine::core::{ArgDef, ArgKind, Engine};
 use kelvin_engine::jobs::{ExportPcbGencad, ExportPcbIpcd356, Job};
 use kelvin_engine::pcb::export::build_bom_from_board::gen_bom_file_from_board;
@@ -17,8 +19,8 @@ use super::palette::form::{ExportSpec, Form, JobSpec, Runner, Task, Written, alw
 use super::State;
 use super::fab_board::{no_options, output_directory};
 
-fn board_of(engine: &Engine) -> Option<&kelvin_engine::pcb::board::Board> {
-    engine.design().board.as_ref().map(|(_, board)| &**board)
+fn board_of(engine: &Engine) -> Option<Arc<kelvin_engine::pcb::board::Board>> {
+    engine.design().board.as_ref().map(|(_, board)| board.clone())
 }
 
 fn board_path(engine: &Engine) -> Option<&Path> {
@@ -123,7 +125,7 @@ const REPORT_JOB: JobSpec = JobSpec {
     output_note: "Absolute, or relative to the board file. Created when it does not exist.",
     default_output: output_directory,
     notice: |_| None,
-    run: Runner::Now(run_report),
+    run: Runner::Worker(run_report),
     opens: false,
     report: "",
     file: false,
@@ -155,7 +157,7 @@ const CMP_JOB: JobSpec = JobSpec {
     output_note: "",
     default_output: cmp_file,
     notice: |_| None,
-    run: Runner::Now(run_cmp),
+    run: Runner::Worker(run_cmp),
     opens: false,
     report: "",
     file: true,
@@ -187,7 +189,7 @@ const BOM_JOB: JobSpec = JobSpec {
     output_note: "",
     default_output: bom_file,
     notice: |_| None,
-    run: Runner::Now(run_bom),
+    run: Runner::Worker(run_bom),
     opens: false,
     report: "",
     file: true,
@@ -259,31 +261,40 @@ fn write_file(file: &Path, text: &str) -> Result<Written, String> {
     if let Some(directory) = file.parent() {
         std::fs::create_dir_all(directory).map_err(|_| format!("Failed to create file '{}'.", file.display()))?;
     }
-    kelvin_engine::richio::write_text(file, text.as_bytes()).map_err(|_| format!("Failed to create file '{}'.", file.display()))?;
+    atomic_file::write(file, kelvin_engine::richio::text_mode(text).as_bytes()).map_err(|_| format!("Failed to create file '{}'.", file.display()))?;
     Ok((vec![file.to_string_lossy().into_owned()], Vec::new()))
 }
 
-fn run_report(engine: &Engine, args: &Value, directory: &Path) -> Result<Written, String> {
+fn run_report(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
     let board = board_of(engine).ok_or("The project has no board.")?;
     let stem = board_path(engine).and_then(|path| path.file_stem()).map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     let units_mm = args["units"].as_str() != Some("in");
-    let exporter = PlaceFileExporter::new(board, units_mm, false, false, false, false, true, true, false, true, false);
-    write_file(&directory.join(format!("{stem}.rpt")), &exporter.gen_report_data(&BoardVisibility::default()))
+    let file = directory.join(format!("{stem}.rpt"));
+    Ok(Box::new(move || {
+        let exporter = PlaceFileExporter::new(&board, units_mm, false, false, false, false, true, true, false, true, false);
+        write_file(&file, &exporter.gen_report_data(&BoardVisibility::default()))
+    }))
 }
 
-fn run_cmp(engine: &Engine, _: &Value, file: &Path) -> Result<Written, String> {
+fn run_cmp(engine: &Engine, _: &Value, file: &Path) -> Result<Task, String> {
     let board = board_of(engine).ok_or("The project has no board.")?;
-    if let Some(directory) = file.parent() {
-        let _ = std::fs::create_dir_all(directory);
-    }
-    recreate_cmp_file(board, file).map_err(|_| format!("Failed to create file '{}'.", file.display()))?;
-    Ok((vec![file.to_string_lossy().into_owned()], Vec::new()))
+    let file = PathBuf::from(file);
+    Ok(Box::new(move || {
+        if let Some(directory) = file.parent() {
+            let _ = std::fs::create_dir_all(directory);
+        }
+        recreate_cmp_file(&board, &file).map_err(|_| format!("Failed to create file '{}'.", file.display()))?;
+        Ok((vec![file.to_string_lossy().into_owned()], Vec::new()))
+    }))
 }
 
-fn run_bom(engine: &Engine, _: &Value, file: &Path) -> Result<Written, String> {
+fn run_bom(engine: &Engine, _: &Value, file: &Path) -> Result<Task, String> {
     let board = board_of(engine).ok_or("The project has no board.")?;
-    let text = gen_bom_file_from_board(board).ok_or("Cannot export BOM: there are no footprints on the PCB.")?;
-    write_file(file, &text)
+    let file = PathBuf::from(file);
+    Ok(Box::new(move || {
+        let text = gen_bom_file_from_board(&board).ok_or("Cannot export BOM: there are no footprints on the PCB.")?;
+        write_file(&file, &text)
+    }))
 }
 
 fn spec_of(action: Action) -> Option<&'static ExportSpec> {

@@ -1,19 +1,21 @@
 // Port of KiCad 10.0.8 pcbnew/tools/board_editor_control.cpp (ExportIDF, ExportHyperlynx, ExportVRML, ExportSpecctraDSN): the file dialog of File > Export and its output file, as the output field of the argument form of the export's query.
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
+use kelvin_engine::atomic_file;
 use kelvin_engine::core::args::schema;
 use kelvin_engine::core::{Call, Engine, find_query};
 use rune::{El, Key, TextEdit, col, edit_access, row, text, text_input};
 use serde_json::{Map, Value};
 
 use super::super::State;
-use super::form::{Export, ExportSpec, Field, Form, Input, JobSpec, Outcome, Pick, Runner, Running, Written};
+use super::form::{Export, ExportSpec, Field, Form, Input, JobSpec, Outcome, Pick, Runner, Running, Task, Then, Written};
 use crate::theme::{Colors, radius, text as ty};
 
 const FIELD_H: f32 = 32.0;
 const OUTPUT_KEY: &str = "arg-output";
+const OUTPUT_STACK: usize = 8 << 20;
 
 fn files_of(spec: &ExportSpec, first: &Path) -> Vec<PathBuf> {
     spec.files.iter().map(|(extension, _)| first.with_extension(extension)).collect()
@@ -275,27 +277,22 @@ pub fn run(s: &mut State) {
             return;
         }
     }
+    let claimed = claimed(engine, spec, &args, &first);
+    if let Some(refusal) = busy(&s.palette.exports, &claimed) {
+        form.outcome = Outcome::Failed(refusal);
+        return;
+    }
     let written = match spec.job {
         Some(job) => match job.run {
             Runner::Now(run) => run(engine, &args, &first),
             Runner::Worker(prepare) => match prepare(engine, &args, &first) {
                 Err(message) => Err(message),
-                Ok(task) if rune::is_headless() || cfg!(test) => task(),
-                Ok(task) => {
-                    let (send, done) = std::sync::mpsc::channel();
-                    let waker = s.waker.clone();
-                    std::thread::Builder::new()
-                        .name("kelvin-output".into())
-                        .spawn(move || {
-                            let _ = send.send(task());
-                            if let Some(waker) = waker {
-                                waker();
-                            }
-                        })
-                        .expect("the output thread starts");
-                    follow(s, done);
+                Ok(task) if threaded(s) => {
+                    let id = beside(s, job.title, first, !job.report.is_empty(), claimed, task, None);
+                    attach(s, id);
                     return;
                 }
+                Ok(task) => task(),
             },
         }
         .map(|(files, notes)| {
@@ -318,16 +315,124 @@ pub fn run(s: &mut State) {
                 form.outcome = Outcome::Failed(format!("{name} exists outside the project. Press Enter again to replace it."));
                 return;
             }
-            engine.query(spec.query, &args).map_err(|error| error.to_string()).and_then(|out| {
-                for ((_, field), path) in spec.files.iter().zip(&paths) {
-                    std::fs::write(path, out[*field].as_str().unwrap_or_default()).map_err(|error| format!("Failed to create file '{}': {}. Type another output file.", path.display(), plain(&error.to_string()).trim_end_matches('.')))?;
-                }
-                let notes: Vec<String> = out["errors"].as_array().into_iter().chain(out["messages"].as_array()).flatten().filter_map(|e| e.as_str().map(str::to_owned)).collect();
-                Ok((format!("Wrote {}.", names(&paths)), notes))
-            })
+            let (title, target) = (form.title, paths[0].clone());
+            let task = query_task(engine, spec, args, paths);
+            if threaded(s) {
+                let id = beside(s, title, target, false, claimed, task, None);
+                attach(s, id);
+                return;
+            }
+            task().map(|(files, notes)| (wrote_into(&files, &target), notes))
         }
     };
     conclude(s, written, opens);
+}
+
+fn claimed(engine: &Engine, spec: &ExportSpec, args: &Value, first: &Path) -> Vec<PathBuf> {
+    let files = match spec.job {
+        None => {
+            let mut files = files_of(spec, first);
+            if let Some(models) = args["models_dir"].as_str().filter(|models| !models.is_empty() && args["copy_models"].as_bool() != Some(false)) {
+                files.push(first.parent().unwrap_or(Path::new("")).join(models));
+            }
+            files
+        }
+        Some(job) if job.file => vec![first.to_path_buf()],
+        Some(job) => {
+            let sheet_pdf = matches!(job.name, "sch.plot" | "sch.print") && args["format"].as_str().is_none_or(|format| format == "pdf");
+            let mut names = match engine.design().schematic.as_ref() {
+                Some(_) if sheet_pdf => engine.design().file(kelvin_engine::core::DocId::Screen(0)).with_extension("pdf").file_name().map(|name| name.to_string_lossy().into_owned()).into_iter().collect(),
+                _ => (job.preview)(engine, args),
+            };
+            if names.is_empty() {
+                names.push(job.name.to_owned());
+            }
+            names.iter().map(|name| first.join(name)).collect()
+        }
+    };
+    in_the_project(engine, files)
+}
+
+pub(crate) fn in_the_project(engine: &Engine, files: Vec<PathBuf>) -> Vec<PathBuf> {
+    files.into_iter().map(|file| engine.design().dir.join(file)).collect()
+}
+
+pub(crate) fn busy(exports: &[Running], files: &[PathBuf]) -> Option<String> {
+    let same = |a: &Path, b: &Path| a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase();
+    let running = exports.iter().find(|running| running.files.iter().any(|held| files.iter().any(|file| same(held, file))))?;
+    Some(format!("{} is still writing {}. Wait until it is done, or type another output.", running.title, running.target.display()))
+}
+
+fn query_task(engine: &Engine, spec: &'static ExportSpec, args: Value, paths: Vec<PathBuf>) -> Task {
+    let board = engine.board_aside();
+    Box::new(move || {
+        let out = board.query(spec.query, &args).map_err(|error| error.to_string())?;
+        for ((_, field), path) in spec.files.iter().zip(&paths) {
+            atomic_file::write(path, out[*field].as_str().unwrap_or_default().as_bytes()).map_err(|error| format!("Failed to create file '{}': {}. Type another output file.", path.display(), plain(&error.to_string()).trim_end_matches('.')))?;
+        }
+        let notes: Vec<String> = out["errors"].as_array().into_iter().chain(out["messages"].as_array()).flatten().filter_map(|e| e.as_str().map(str::to_owned)).collect();
+        Ok((paths.iter().map(|path| path.to_string_lossy().into_owned()).collect(), notes))
+    })
+}
+
+pub(crate) fn beside(s: &mut State, title: &'static str, target: PathBuf, has_report: bool, files: Vec<PathBuf>, task: Task, then: Option<Then>) -> u64 {
+    let (send, done) = channel();
+    let waker = s.waker.clone();
+    std::thread::Builder::new()
+        .name("kelvin-output".into())
+        .stack_size(OUTPUT_STACK)
+        .spawn(move || {
+            let _ = send.send(task());
+            if let Some(waker) = waker {
+                waker();
+            }
+        })
+        .expect("the output thread starts");
+    track(s, title, target, has_report, files, done, then)
+}
+
+pub(crate) fn off_the_frame<T: Send + 'static>(s: &mut State, title: &'static str, file: PathBuf, work: impl FnOnce() -> T + Send + 'static, then: impl FnOnce(&mut State, T) + 'static) -> Result<(), String> {
+    let claimed = vec![file.clone()];
+    if let Some(refusal) = busy(&s.palette.exports, &claimed) {
+        return Err(refusal);
+    }
+    if !threaded(s) {
+        let done = work();
+        then(s, done);
+        return Ok(());
+    }
+    let (send, result) = channel();
+    let task: Task = Box::new(move || {
+        let _ = send.send(work());
+        Ok(Written::default())
+    });
+    let taken: Then = Box::new(move |s, ended| match result.try_recv() {
+        Ok(done) => then(s, done),
+        Err(_) => s.toast(title, ended.err().unwrap_or_else(|| "The job stopped.".to_owned()), false),
+    });
+    beside(s, title, file, false, claimed, task, Some(taken));
+    Ok(())
+}
+
+fn threaded(s: &State) -> bool {
+    s.waker.is_some() && !rune::is_headless()
+}
+
+fn track(s: &mut State, title: &'static str, target: PathBuf, has_report: bool, files: Vec<PathBuf>, done: Receiver<Result<Written, String>>, then: Option<Then>) -> u64 {
+    s.palette.exports_started += 1;
+    let id = s.palette.exports_started;
+    let job = s.background_jobs.create(title);
+    job.report(&format!("{title}: {}", target.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()));
+    s.palette.exports.push(Running { id, title, target, has_report, done, files, then, job });
+    id
+}
+
+fn attach(s: &mut State, id: u64) {
+    let Some(form) = s.palette.form.as_mut() else { return };
+    let Some(export) = form.export.as_mut() else { return };
+    export.running = Some(id);
+    let title = export.spec.job.map_or(form.title, |job| job.title);
+    form.outcome = Outcome::Ready(format!("{title} is working. Closing this dialog does not stop the files that are written."));
 }
 
 pub fn is_running(exports: &[Running], form: &Form) -> bool {
@@ -335,16 +440,13 @@ pub fn is_running(exports: &[Running], form: &Form) -> bool {
 }
 
 pub fn follow(s: &mut State, done: Receiver<Result<Written, String>>) {
-    let palette = &mut s.palette;
-    let Some(form) = palette.form.as_mut() else { return };
-    let Some(export) = form.export.as_mut() else { return };
+    let Some(form) = s.palette.form.as_ref() else { return };
+    let Some(export) = form.export.as_ref() else { return };
     let job = export.spec.job;
     let title = job.map_or(form.title, |job| job.title);
-    palette.exports_started += 1;
-    export.running = Some(palette.exports_started);
     let target = PathBuf::from(export.path.text.trim());
-    palette.exports.push(Running { id: palette.exports_started, title, target, has_report: job.is_some_and(|job| !job.report.is_empty()), done });
-    form.outcome = Outcome::Ready(format!("{title} is working. Closing this dialog does not stop the files that are written."));
+    let id = track(s, title, target, job.is_some_and(|job| !job.report.is_empty()), Vec::new(), done, None);
+    attach(s, id);
 }
 
 pub fn poll(s: &mut State) -> bool {
@@ -359,24 +461,42 @@ pub fn poll(s: &mut State) -> bool {
     }
     let any = !ended.is_empty();
     for (running, result) in ended {
-        let written = result.map(|(files, notes)| (wrote_into(&files, &running.target), notes));
-        match s.palette.form.as_mut().and_then(|form| form.export.as_mut()).filter(|export| export.running == Some(running.id)) {
-            Some(export) => {
-                export.running = None;
-                conclude(s, written, None);
-            }
-            None => {
-                let said = match written {
-                    Ok((wrote, notes)) if notes.is_empty() => wrote,
-                    Ok((wrote, notes)) if running.has_report => format!("{wrote} It reported {} messages.", notes.len()),
-                    Ok((wrote, notes)) => format!("{wrote} {}", notes.join(" ")),
-                    Err(message) => plain(&message),
-                };
-                s.toast(running.title, said, false);
-            }
-        }
+        s.background_jobs.remove(&running.job);
+        settle(s, running, result);
+    }
+    if any && s.palette.exports.is_empty() {
+        crate::shell::leaving::after_the_exports(s);
     }
     any
+}
+
+fn settle(s: &mut State, running: Running, result: Result<Written, String>) {
+    if let Some(then) = running.then {
+        return then(s, result);
+    }
+    let written = result.map(|(files, notes)| (wrote_into(&files, &running.target), notes));
+    match s.palette.form.as_mut().and_then(|form| form.export.as_mut()).filter(|export| export.running == Some(running.id)) {
+        Some(export) => {
+            export.running = None;
+            conclude(s, written, None);
+        }
+        None => {
+            let said = match written {
+                Ok((wrote, notes)) if notes.is_empty() => wrote,
+                Ok((wrote, notes)) if running.has_report => format!("{wrote} It reported {} messages.", notes.len()),
+                Ok((wrote, notes)) => format!("{wrote} {}", notes.join(" ")),
+                Err(message) => plain(&message),
+            };
+            s.toast(running.title, said, false);
+        }
+    }
+}
+
+pub(crate) fn finish(s: &mut State) {
+    for running in std::mem::take(&mut s.palette.exports) {
+        let _ = running.done.recv();
+        s.background_jobs.remove(&running.job);
+    }
 }
 
 fn conclude(s: &mut State, written: Result<(String, Vec<String>), String>, opens: Option<PathBuf>) {
@@ -428,9 +548,11 @@ fn conclude(s: &mut State, written: Result<(String, Vec<String>), String>, opens
 }
 
 fn wrote_into(files: &[String], target: &Path) -> String {
-    match files {
-        [one] if Path::new(one) == target => format!("Wrote {}.", target.display()),
-        _ => format!("Wrote {} into {}.", count(files), target.display()),
+    let beside: Vec<PathBuf> = files.iter().map(PathBuf::from).filter(|file| file != target).collect();
+    match (beside.len() < files.len(), beside.is_empty()) {
+        (true, true) => format!("Wrote {}.", target.display()),
+        (true, false) => format!("Wrote {} and {}.", target.display(), names(&beside)),
+        (false, _) => format!("Wrote {} into {}.", count(files), target.display()),
     }
 }
 

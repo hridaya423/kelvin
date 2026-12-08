@@ -33,6 +33,7 @@ use serde_json::json;
 
 use crate::shell::classified::classified;
 use crate::shell::keymap::Action;
+use crate::shell::palette::form_export;
 use crate::shell::{State, View};
 
 pub use files::Files;
@@ -421,6 +422,19 @@ fn report(s: &mut State, title: &str, result: Result<serde_json::Value, kelvin_e
     }
 }
 
+pub(crate) fn archive(s: &mut State, project: &Path, zip: PathBuf) {
+    let args = json!({ "project": project, "output": zip });
+    let refused = form_export::off_the_frame(s, "Archive Project", zip, move || project_op("project.archive", &args), |s, result| {
+        report(s, "Project archived", result, |v| v["archive"].as_str().unwrap_or_default().to_string());
+        if let Some(files) = s.manager.files.as_mut() {
+            files.refresh();
+        }
+    });
+    if let Err(refusal) = refused {
+        s.toast("Archive Project", refusal, false);
+    }
+}
+
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let watched = s.manager.shown && s.manager.files.as_mut().is_some_and(|files| files.changed(now));
     let finished = jobs::take(s) | repository::take(s) | welcome::poll(s) | watched;
@@ -496,11 +510,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             .filter("Zip file", &["zip"]);
             tx.save_file(options, move |s: &mut State, result, _| {
                 if let Ok(Some(zip)) = result {
-                    let result = project_op("project.archive", &json!({ "project": project, "output": zip }));
-                    report(s, "Project archived", result, |v| v["archive"].as_str().unwrap_or_default().to_string());
-                    if let Some(files) = s.manager.files.as_mut() {
-                        files.refresh();
-                    }
+                    archive(s, &project, zip);
                 }
             });
         }

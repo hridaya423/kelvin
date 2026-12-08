@@ -1,5 +1,7 @@
 use std::path::Path;
+use std::sync::Arc;
 
+use kelvin_engine::atomic_file;
 use kelvin_engine::core::{DocId, Engine};
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::export::{Reporter, Severity};
@@ -39,26 +41,24 @@ impl Studio {
     }
 }
 
-fn own_project(engine: &Engine) -> Option<Project> {
-    let live = engine.project.as_ref()?;
+fn own_project(live: Project) -> Option<Project> {
     let mut project = Project::open(&live.path).ok()?;
-    project.environment = live.environment.clone();
-    project.file = live.file.clone();
+    project.environment = live.environment;
+    project.file = live.file;
     Some(project)
 }
 
 pub fn prepare(engine: &Engine, format: Studio, args: &Value, file: &Path) -> Result<Task, String> {
     let flag = |name: &str| args[name].as_bool().unwrap_or(false);
-    engine.design().board.as_ref().ok_or("The project has no board.")?;
+    let board = engine.design().board.as_ref().map(|(_, board)| Arc::clone(board)).ok_or("The project has no board.")?;
     if file.exists() && !flag("overwrite") {
         return Err(format!("File '{}' already exists. Turn on Overwrite old file to replace it.", file.display()));
     }
-    let board = engine.design().pcb().clone();
-    let project = own_project(engine);
+    let live = engine.project.clone();
     let board_file = engine.design().file(DocId::Board).to_path_buf();
     let options = Options { components: args["export_components"].as_bool().unwrap_or(true), include_dnp: !flag("no_dnp"), ..Options::default() };
     let output = file.to_path_buf();
-    Ok(Box::new(move || write(format, &board, project.as_ref(), &board_file, &options, &output)))
+    Ok(Box::new(move || write(format, &board, live.and_then(own_project).as_ref(), &board_file, &options, &output)))
 }
 
 fn write(format: Studio, board: &Board, project: Option<&Project>, board_file: &Path, options: &Options, output: &Path) -> Result<Written, String> {
@@ -76,7 +76,7 @@ fn write(format: Studio, board: &Board, project: Option<&Project>, board_file: &
         }),
     }
     .map_err(|error| error.to_string())?;
-    std::fs::write(output, &bytes).map_err(|error| format!("{}: {error}", output.display()))?;
+    atomic_file::write(output, &bytes).map_err(|error| format!("{}: {error}", output.display()))?;
     let warnings = reporter.messages.iter().filter(|(severity, _)| matches!(severity, Severity::Warning | Severity::Error)).map(|(_, message)| message.trim().to_owned()).filter(|message| !message.is_empty());
     Ok((vec![output.to_string_lossy().into_owned()], std::iter::once(report).chain(warnings).collect()))
 }

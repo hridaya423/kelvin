@@ -5,7 +5,7 @@ use std::path::Path;
 use kelvin_engine::core::{ArgDef, ArgKind, Engine};
 use serde_json::{Value, json};
 
-use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, Runner};
+use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, Runner, Task};
 use super::plot;
 use super::State;
 
@@ -16,7 +16,7 @@ const ARGS: [ArgDef; 4] = [
     ArgDef::new("color_theme", ArgKind::Text, ""),
 ];
 
-const JOB: JobSpec = JobSpec { title: "Print", name: "sch.print", args: &ARGS, verb: "Print", run: Runner::Now(run), options, ..plot::JOB };
+const JOB: JobSpec = JobSpec { title: "Print", name: "sch.print", args: &ARGS, verb: "Print", run: Runner::Worker(run), options, ..plot::JOB };
 
 const SPEC: ExportSpec = ExportSpec {
     shown,
@@ -51,7 +51,7 @@ fn prepared(args: &Value) -> Value {
     args
 }
 
-fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
     plot::run(engine, &prepared(args), directory)
 }
 

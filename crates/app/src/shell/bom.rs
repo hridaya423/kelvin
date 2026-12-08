@@ -9,7 +9,7 @@ use kelvin_engine::settings::bom_settings::BomFmtPreset;
 use kelvin_engine::settings::params::ParamValue;
 use serde_json::{Value, json};
 
-use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, always, no_preview, Runner};
+use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, always, no_preview, Runner, Task};
 use super::plot::unsaved;
 use super::{State, View};
 
@@ -32,7 +32,7 @@ const JOB: JobSpec = JobSpec {
     output_note: "",
     default_output: output_file,
     notice,
-    run: Runner::Now(run),
+    run: Runner::Worker(run),
     opens: false,
     report: "",
     options,
@@ -118,7 +118,7 @@ fn notice(engine: &Engine) -> Option<String> {
     unsaved(engine).then(|| "Unsaved changes are not in the BOM: save first.".to_owned())
 }
 
-fn run(engine: &Engine, args: &Value, file: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+fn run(engine: &Engine, args: &Value, file: &Path) -> Result<Task, String> {
     let root = root_file(engine).ok_or("The project has no schematic.")?;
     let mut job = ExportSchBom::default();
     job.read_params(args).map_err(|error| error.to_string())?;
@@ -126,12 +126,15 @@ fn run(engine: &Engine, args: &Value, file: &Path) -> Result<(Vec<String>, Vec<S
     job.base.output_path = file.to_string_lossy().into_owned();
     let variant = args["variant_name"].as_str().unwrap_or_default();
     job.variant_names = if variant.is_empty() { Vec::new() } else { vec![variant.to_owned()] };
-    let outcome = sch_bom::run(&Job::ExportSchBom(job)).ok_or("The BOM job did not run.")?;
-    let message = |wanted: Severity| outcome.reporter.messages.iter().filter(|(severity, _)| *severity == wanted).map(|(_, text)| text.trim().to_owned()).collect::<Vec<_>>();
-    if outcome.code != 0 {
-        return Err(message(Severity::Error).join(" "));
-    }
-    Ok((vec![file.to_string_lossy().into_owned()], Vec::new()))
+    let file = file.to_string_lossy().into_owned();
+    Ok(Box::new(move || {
+        let outcome = sch_bom::run(&Job::ExportSchBom(job)).ok_or("The BOM job did not run.")?;
+        let message = |wanted: Severity| outcome.reporter.messages.iter().filter(|(severity, _)| *severity == wanted).map(|(_, text)| text.trim().to_owned()).collect::<Vec<_>>();
+        if outcome.code != 0 {
+            return Err(message(Severity::Error).join(" "));
+        }
+        Ok((vec![file], Vec::new()))
+    }))
 }
 
 impl State {

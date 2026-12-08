@@ -73,6 +73,12 @@ pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFil
 }
 
 pub fn get_board_in(cache: Option<&BoardCache>, path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
+    let (mut board, file) = load_board_in(cache, path, reporter)?;
+    board.synchronize_properties();
+    Some((board, file))
+}
+
+pub(crate) fn load_board_in(cache: Option<&BoardCache>, path: &str, reporter: &mut Reporter) -> Option<(Board, BoardFile)> {
     let file = Path::new(path);
     crate::jobs::project_files::load_project(path);
     let loaded = parse_cached(cache, file, || {
@@ -83,7 +89,6 @@ pub fn get_board_in(cache: Option<&BoardCache>, path: &str, reporter: &mut Repor
     match loaded {
         Ok(mut board) => {
             crate::pcb::text_vars::set_project(&mut board, file);
-            board.synchronize_properties();
             load_project_design_settings(&mut board, file);
             Some((board, BoardFile::new(&absolute(file))))
         }

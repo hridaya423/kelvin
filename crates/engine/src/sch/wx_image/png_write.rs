@@ -198,6 +198,9 @@ fn palette_of(image: &WxImage) -> Option<Palette> {
         };
         indices.push(index as u8);
     }
+    if image.alpha.is_none() && image.mask.is_some() && !indices.contains(&0) {
+        colours[0] = [0; 3];
+    }
     Some(Palette { colours, alpha, indices })
 }
 
@@ -234,8 +237,10 @@ pub fn encode(image: &WxImage) -> Vec<u8> {
     chunk(&mut out, b"sBIT", &vec![8u8; if colour_type == 6 { 4 } else { 3 }]);
     if let Some(palette) = &palette {
         chunk(&mut out, b"PLTE", &palette.colours.iter().flatten().copied().collect::<Vec<u8>>());
-        if let Some(last) = palette.alpha.iter().rposition(|&level| level != 255) {
-            chunk(&mut out, b"tRNS", &palette.alpha[..=last]);
+        if image.alpha.is_some() {
+            chunk(&mut out, b"tRNS", &palette.alpha);
+        } else if image.mask.is_some() {
+            chunk(&mut out, b"tRNS", &[0]);
         }
     }
     if let Some(body) = physical_dimensions(image.resolution) {

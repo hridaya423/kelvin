@@ -220,9 +220,10 @@ impl SchRenderSettings {
         base.gap_length_ratio = settings.dashed_line_gap_ratio;
         base.default_font = default_font.to_string();
         base.min_pen_width = min_pen_width;
+        base.background_color = colors.get_color(LAYER_SCHEMATIC_BACKGROUND);
         SchRenderSettings {
+            background_color: base.background_color.clone(),
             base,
-            background_color: colors.get_color(LAYER_SCHEMATIC_BACKGROUND),
             show_hidden_pins: false,
             show_hidden_fields: false,
             show_pin_alt_icons: false,

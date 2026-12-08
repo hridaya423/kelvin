@@ -10,6 +10,7 @@ const CORRECTION: f64 = 1.0;
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderSettings {
     pub layer_colors: BTreeMap<i32, Color4d>,
+    pub background_color: Color4d,
     pub layer_name: String,
     pub drawing_sheet_line_width: f32,
     pub default_pen_width: i32,
@@ -25,6 +26,7 @@ impl Default for RenderSettings {
     fn default() -> RenderSettings {
         RenderSettings {
             layer_colors: BTreeMap::new(),
+            background_color: Color4d::BLACK,
             layer_name: String::new(),
             drawing_sheet_line_width: 100000.0,
             default_pen_width: 0,

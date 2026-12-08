@@ -222,9 +222,19 @@ The receiver of a running export lived in the form, so closing the dialog droppe
 
 KiCad's `findHandleForImage` (`PDF_plotter.cpp`) also compares the bitmap type, so pixel-equal PNG and JPEG pictures keep two objects. `PlotImage::kind` carries it. The mask comparison has nothing to port: wxImage creates no mask for PNG or JPEG (`imagpng.cpp` allocates alpha at the first pixel that is not opaque), and Kelvin plots no other type. Without alpha the fourth byte of `rgba` is 255 from both decoders, so comparing `rgba` equals KiCad's RGB comparison. Test fails before (1 object, 2 expected); `kicad-cli` byte comparison 3 of 3 (two PNG and two JPEG pictures with equal pixels: 2 objects in both; jetson; vme-wren); `comments` 0.
 
+## BMP and GIF pictures
+
+A BMP or GIF picture was left out of schematic and drawing-sheet plots; `kicad-cli` plots them. `sch/wx_image/bmp.rs` and `gif.rs` port wxWidgets 3.3.1 `imagbmp.cpp` and `gifdecod.cpp` (no new dependency). `PlotImage` carries wxImage's mask: the PDF writer puts the render settings' background colour in masked pixels and writes a soft mask, the PostScript writer writes white, the reuse test compares the mask colour. `RenderSettings::background_color` is new (schematic and board background).
+
+- The PNG writer differed from wxImage in two palette cases, both fixed: a mask colour that no pixel uses is black in the palette; a palette picture with alpha states the alpha of every entry (older than this item, it also changed SVG plots of such PNGs).
+- Real wxImage (wxPython of the KiCad install) is the oracle of 25 new fixtures (`tests/data/wximage/make_branch_fixtures.py`, `golden.json`): 1, 4, 8, 16 and 32 bit, RLE4, RLE8, bit fields, top-down, the old header; GIF with a frame smaller than the screen, local table, interlace, 87a, two frames, a bad second frame, truncation, no trailer.
+- Against `kicad-cli`, whole files but for the date, PDF and SVG in colour and black and white, and PostScript, on 35 pictures: 162 of 175 equal; a drawing sheet with a masked GIF in a schematic PDF and a board PDF: 2 of 2; the PNG and JPEG sample (3 files): 3 of 3. 78 focused engine tests pass, `check --workspace --all-targets` passes, `comments` 0.
+- The 13 that differ are broken GIF files. Truncated or without a trailer (`gcut`, `gnotrailer`): `kicad-cli` itself fails with exit 3 in some runs and not in others (4 of 8 for `gnotrailer`), and its output for the truncated one changes from run to run; where it plots the file without a trailer, the PDF bytes equal Kelvin's. Bad second frame (`gbadsecond`): see below.
+
 ## Found, not changed
 
-- A BMP or GIF picture in a schematic is left out of the plot: `load_for_plot` reads PNG and JPEG only. KiCad 10 keeps the bytes of the file that was added (`BITMAP_BASE::SaveImageData` writes `m_imageData`), so such data can be in a schematic and KiCad plots it. From reading the source; not tried with `kicad-cli`. A GIF with a transparent colour would also need wxImage's mask in `PlotImage` and in the reuse test.
+- KiCad refuses to load a schematic whose picture data wxImage cannot read ("Failed to load schematic"); Kelvin loads it and plots without the picture. Seen with a GIF with a bad second frame. This is the schematic loader, not the plot.
+- From reading the source, not tried: `wx_image::decode` keeps an alpha channel for an RGBA PNG that is opaque everywhere, where wxImage creates none. It reaches the PNG that is written after a picture is rotated or mirrored; the plot path reads PNG through `plot/png.rs`.
 
 ## Later
 

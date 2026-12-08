@@ -1,6 +1,8 @@
 // Port of wxWidgets 3.3 wxImage (src/common/image.cpp: Rotate90, ConvertToGreyscale; src/common/imagpng.cpp, imagbmp.cpp, imaggif.cpp, imagjpeg.cpp: the loaders) and KiCad 10.0.8 common/bitmap_base.cpp (mirrorImageInPlace): the pixels, the options and the palette flag of the image that KiCad keeps for a bitmap, and the PNG bytes that it writes after the pixels changed.
 
+mod bmp;
 mod decode;
+mod gif;
 mod png_write;
 #[cfg(test)]
 mod tests;
@@ -18,7 +20,7 @@ pub fn plot_png(image: &PlotImage, color_mode: bool) -> Vec<u8> {
         height: image.height as usize,
         rgb: image.rgba.chunks_exact(4).flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect(),
         alpha: image.has_alpha.then(|| image.rgba.chunks_exact(4).map(|pixel| pixel[3]).collect()),
-        mask: None,
+        mask: image.mask,
         palette: image.palette,
         resolution,
     };
@@ -26,18 +28,23 @@ pub fn plot_png(image: &PlotImage, color_mode: bool) -> Vec<u8> {
 }
 
 pub fn load_for_plot(data: &[u8]) -> Option<PlotImage> {
-    if !data.starts_with(&[0xff, 0xd8]) {
-        return crate::plot::png::decode(data).ok();
-    }
+    let kind = match data {
+        [0xff, 0xd8, ..] => BitmapType::Jpeg,
+        [b'B', b'M', ..] => BitmapType::Bmp,
+        [b'G', b'I', b'F', ..] => BitmapType::Gif,
+        _ => return crate::plot::png::decode(data).ok(),
+    };
     let image = decode(data)?;
     let Resolution { x, y, unit } = image.resolution;
+    let opacity = |at: usize| image.alpha.as_ref().map_or(255, |alpha| alpha[at]);
     Some(PlotImage {
-        kind: BitmapType::Jpeg,
+        kind,
         width: image.width as i32,
         height: image.height as i32,
-        rgba: image.rgb.chunks_exact(3).flat_map(|pixel| [pixel[0], pixel[1], pixel[2], 255]).collect(),
-        has_alpha: false,
-        palette: false,
+        rgba: image.rgb.chunks_exact(3).enumerate().flat_map(|(at, pixel)| [pixel[0], pixel[1], pixel[2], opacity(at)]).collect(),
+        has_alpha: image.alpha.is_some(),
+        mask: image.mask,
+        palette: image.palette,
         resolution: (x > 0 && y > 0).then(|| ImageResolution { x: x as u32, y: y as u32, per_cm: unit == RESOLUTION_CM }),
     })
 }

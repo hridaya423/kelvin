@@ -471,7 +471,7 @@ impl PdfPlotter {
         for (&img_handle, image) in &images {
             self.start_pdf_object(img_handle);
             let len_handle = self.alloc_pdf_object();
-            let smask_handle = if image.has_alpha { self.alloc_pdf_object() } else { -1 };
+            let smask_handle = if image.has_alpha || image.mask.is_some() { self.alloc_pdf_object() } else { -1 };
             let mut s = format!(
                 "<<\n/Type /XObject\n/Subtype /Image\n/BitsPerComponent 8\n/ColorSpace {}\n/Width {}\n/Height {}\n/Filter /FlateDecode\n/Length {} 0 R\n",
                 if self.base.color_mode { "/DeviceRGB" } else { "/DeviceGray" },
@@ -484,9 +484,11 @@ impl PdfPlotter {
             }
             s.push_str(">>\nstream\n");
             self.out(&s);
+            let background = self.base.render_settings.background_color.to_colour();
+            let background = [background.red, background.green, background.blue];
             let mut pixels = Vec::new();
             for pixel in image.rgba.chunks_exact(4) {
-                let (r, g, b) = (pixel[0], pixel[1], pixel[2]);
+                let [r, g, b] = if image.mask == Some([pixel[0], pixel[1], pixel[2]]) { background } else { [pixel[0], pixel[1], pixel[2]] };
                 if self.base.color_mode {
                     pixels.extend_from_slice(&[r, g, b]);
                 } else {
@@ -507,7 +509,10 @@ impl PdfPlotter {
                     image.width, image.height, smask_len_handle
                 );
                 self.out(&s);
-                let alpha: Vec<u8> = image.rgba.chunks_exact(4).map(|pixel| pixel[3]).collect();
+                let alpha: Vec<u8> = match image.mask {
+                    Some(mask) => image.rgba.chunks_exact(4).map(|pixel| if pixel[..3] == mask { 0 } else { 255 }).collect(),
+                    None => image.rgba.chunks_exact(4).map(|pixel| pixel[3]).collect(),
+                };
                 let stream = self.defer_stream(alpha);
                 self.out("\nendstream\n");
                 self.close_pdf_object();

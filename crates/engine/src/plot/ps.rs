@@ -318,6 +318,9 @@ impl Plotter for PsPlotter {
                     green = ((green as f32 + a * 255.0) as i32) & 0xFF;
                     blue = ((blue as f32 + a * 255.0) as i32) & 0xFF;
                 }
+                if image.mask.is_some_and(|mask| mask.map(i32::from) == [red, green, blue]) {
+                    (red, green, blue) = (0xFF, 0xFF, 0xFF);
+                }
                 if self.base.color_mode {
                     s.push_str(&format!("{red:02X}{green:02X}{blue:02X}"));
                 } else {

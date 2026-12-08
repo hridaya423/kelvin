@@ -99,3 +99,14 @@ fn two_pictures_with_equal_pixels_share_one_image_only_when_their_file_type_is_t
     assert_eq!(image_objects("png-twice", [&png, &png]), 1);
     assert_eq!(image_objects("png-and-jpeg", [&png, jpeg]), 2);
 }
+
+#[test]
+fn a_bmp_or_gif_picture_is_plotted_and_a_gif_with_a_transparent_index_has_a_soft_mask() {
+    let bmp: &[u8] = include_bytes!("../../../tests/data/wximage/rgb24.bmp");
+    let opaque: &[u8] = include_bytes!("../../../tests/data/wximage/gpinkopaque.gif");
+    let masked: &[u8] = include_bytes!("../../../tests/data/wximage/gpink.gif");
+    assert_eq!(image_objects("bmp-twice", [bmp, bmp]), 1);
+    assert_eq!(image_objects("gif-twice", [opaque, opaque]), 1);
+    assert_eq!(image_objects("masked-gif-twice", [masked, masked]), 2);
+    assert_eq!(image_objects("gif-and-masked-gif", [opaque, masked]), 3);
+}

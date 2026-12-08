@@ -3064,7 +3064,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         return true;
     }
     let toasts_before = (s.ui.toasts.len(), s.ui.next_toast);
-    let finished = (s.take_engine_back() || s.finish_edit()) | queued;
+    let finished = (s.take_engine_back() || s.finish_edit()) | queued | leaving::after_the_command(s);
     let opened = s.take_opened(now);
     if opened {
         tx.animated();

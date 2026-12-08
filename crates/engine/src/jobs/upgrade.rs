@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::kiid::Kiid;
 use crate::pcb::board::SEXPR_BOARD_FILE_VERSION;
-use crate::pcb::export::jobs::{ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, JobOutcome, OK, absolute, get_board};
+use crate::pcb::export::jobs::{ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, JobOutcome, OK, absolute, load_board_in};
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::footprint::LibId;
 use crate::sch;
@@ -27,7 +27,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
 }
 
 fn pcb_upgrade(job: &PcbUpgrade, reporter: &mut Reporter) -> i32 {
-    let Some((mut board, board_file)) = get_board(&job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    let Some((mut board, board_file)) = load_board_in(None, &job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     if job.force || board.file_format_version_at_load < SEXPR_BOARD_FILE_VERSION {
         crate::pcb::connectivity::build_connectivity(&mut board);
         if let Err(error) = crate::atomic_file::write_text(&board_file.path, &crate::pcb::write_board(&board)) {
@@ -277,6 +277,21 @@ mod tests {
         assert_eq!(run(&job).expect("the upgrade job has a handler").code, OK);
         let saved = fs::read_to_string(&board).unwrap();
         assert!(saved.contains("(pad_to_mask_clearance 0.0508)"), "{saved}");
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn upgrading_a_board_keeps_its_own_properties_over_the_project_text_variables() {
+        let folder = std::env::temp_dir().join(format!("kelvin-upgrade-properties-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let board = folder.join("vars.kicad_pcb");
+        fs::write(&board, "(kicad_pcb (version 20241229) (generator \"pcbnew\") (property \"date\" \"2000-01-01\"))").unwrap();
+        fs::write(folder.join("vars.kicad_pro"), r#"{"text_variables":{"date":"2024-01-28"}}"#).unwrap();
+        let job = Job::PcbUpgrade(PcbUpgrade { filename: board.to_string_lossy().into_owned(), force: true, ..PcbUpgrade::default() });
+        assert_eq!(run(&job).expect("the upgrade job has a handler").code, OK);
+        let saved = fs::read_to_string(&board).unwrap();
+        assert!(saved.contains("(property \"date\" \"2000-01-01\")"), "{saved}");
         let _ = fs::remove_dir_all(&folder);
     }
 

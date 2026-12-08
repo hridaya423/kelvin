@@ -32,12 +32,32 @@ jetson: 492 M entries popped (112 M stale), 489 M pushed, largest open list 2.7 
 
 | gate | head | result |
 | --- | --- | --- |
-| `core::route`, `core::pcb_route`, `core::pcb_autoroute`, `core::pcb_unroute`, `router::` | `f1851fb20` | 257 passed, 0 failed, 2 ignored |
+| `core::route`, `core::pcb_route`, `core::pcb_autoroute`, `core::pcb_unroute`, `router::` | `fcae10fb6` | 257 passed, 0 failed, 2 ignored |
 | field and `route_field_tests` unit tests | `fcae10fb6` | 6 passed, 1 ignored |
 | `the_field_search` (ecc83, pic, multichannel, CM5, StickHub; Mac) | `fcae10fb6` | every field statistic, via, length and failure equal to the baseline; only the `collision_pairs` work counter is lower |
 | `cargo xtask comments` | `fcae10fb6` | 0 forbidden |
-| `route-bench` `result_hash` and times, PC perf | | running |
+| `cargo check --workspace --all-targets` | `fcae10fb6` | exit 0 |
+| `route-bench` `result_hash`, PC perf, head against `0cddfe834` | `fcae10fb6` | equal on all 9 boards, with equal routed counts, vias, segments, cells expanded, tiles, obstacles and cells stamped |
 
-## Baseline (`0cddfe834`, PC perf, medians of 3, loaded machine)
+## Before and after (PC, perf, one interleaved run each, loaded machine)
 
-jetson 382.89 s, ddr4 80.31 s, openair 80.91 s, pairs 50.81 s, CM5 4.99 s, pic 2.34 s, partial 1.25 s, multichannel 1.03 s, ecc83 0.49 s.
+| set | hash | routed | before | after | search before | search after |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| jetson, 8 nets | `50689297f73bb5c2` | 6/8 | 304.39 s | 217.93 s | 198.3 s | 105.77 s |
+| ddr4 | `979e5c3a8bbc757b` | 0/9 | 100.95 s | 72.03 s | 67.27 s | 42.4 s |
+| openair, 60 nets | `b6f32447a7a569d5` | 86/92 | 85.56 s | 77.62 s | 20.84 s | 10.98 s |
+| CM5_MINIMA_3 | `360c3ad255d3fc3c` | 25/25 | 4.82 s | 6.37 s | 2.23 s | 1.87 s |
+| pairs | `d91beb0a842ebcdb` | 3/4 | 52.12 s | 60.59 s | 0.49 s | 0.5 s |
+| pic_programmer | `f3acfff06d2a2b13` | 22/22 | 2.44 s | 2.2 s | 1.95 s | 1.05 s |
+| ecc83 | `aae8b62b521cb9f6` | 14/14 | 0.7 s | 0.54 s | 0.54 s | 0.33 s |
+| multichannel_mixer | `6aeddc987352c8da` | 21/21 | 1.07 s | 0.87 s | 0.14 s | 0.09 s |
+| StickHub partial | `edf135e21ba2a2b4` | 11/12 | 0.68 s | 1.08 s | 0.29 s | 0.32 s |
+
+CM5, pairs and partial spend most of their time outside the field search; their totals moved up while their search times did not, and one run each cannot separate that from load.
+
+## Not run (wind-down order of the orchestrator)
+
+- Medians of 3 and times per cut. The earlier baseline medians of 3 were: jetson 382.89 s, ddr4 80.31 s, openair 80.91 s, CM5 4.99 s. The machine's load differs between sessions, so compare only the pairs in the table above.
+- Rayon 1 and 2 thread runs. The cuts add and change no threading.
+
+unverified: determinism across 1 and 2 rayon threads at this head; medians of 3.

@@ -27,7 +27,7 @@ use super::pcb_autoroute::selected_items;
 use super::pcb_route_field::{self as field, Waypoint};
 use super::pcb_route_pairs::{match_pairs, route_leg, skew_of};
 use super::pcb_route_explain::explain;
-use super::pcb_route_verify::{Holes, Limit, apart, breaches, limit, narrowed};
+use super::pcb_route_verify::{Holes, Limit, apart, apply_to_board, breaches, limit, narrowed, refuse};
 use super::pcb_route::{apply, command_tool, RouterInputs};
 use super::CommandError;
 
@@ -169,13 +169,6 @@ fn replaces(change: &BoardChange, existing: &HashSet<Kiid>) -> bool {
         BoardChange::Remove(uuid) => existing.contains(uuid),
         BoardChange::Modify(item) => existing.contains(&item.uuid()),
         _ => false,
-    }
-}
-
-pub(super) fn written(change: &BoardChange) -> Option<&BoardTrack> {
-    match change {
-        BoardChange::Add { item, .. } | BoardChange::Modify(item) => Some(item),
-        _ => None,
     }
 }
 
@@ -671,21 +664,6 @@ fn try_connection(worlds: &mut Worlds, board: &Board, connection: &Connection, l
     Err(by_field.unwrap_or(reason))
 }
 
-pub(super) fn apply_to_board(board: &mut Board, changes: &[BoardChange]) {
-    for change in changes {
-        match change {
-            BoardChange::Add { item, .. } => board.tracks.push(item.clone()),
-            BoardChange::Remove(uuid) => board.tracks.retain(|track| track.uuid() != *uuid),
-            BoardChange::Modify(item) => {
-                if let Some(slot) = board.tracks.iter_mut().find(|track| track.uuid() == item.uuid()) {
-                    *slot = item.clone();
-                }
-            }
-            BoardChange::MoveFootprint { .. } => {}
-        }
-    }
-}
-
 fn octile_length(from: V2, to: V2) -> i64 {
     let (dx, dy) = (i64::from((to.x - from.x).abs()), i64::from((to.y - from.y).abs()));
     dx.max(dy) + dx.min(dy) * 41_421 / 100_000
@@ -795,7 +773,7 @@ fn build_world(plan: &Plan, base_board: &Board, inputs: &RouterInputs) -> Result
     Ok((tool, board))
 }
 
-fn lay(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool: Option<RouterTool>, limits: &BTreeMap<usize, Limit>, progress: Option<&Job>, job: &Job) -> Result<Laid, CommandError> {
+fn lay(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool: Option<RouterTool>, limits: &BTreeMap<usize, Limit>, before: Option<Laid>, progress: Option<&Job>, job: &Job) -> Result<Laid, CommandError> {
     let Plan { connections, net_names, pairs, shove, .. } = plan;
     let layers = narrowed(plan, limits);
     let mut field_stats = FieldStats::default();
@@ -820,14 +798,21 @@ fn lay(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool: Option<Rout
     let mut passes = Vec::new();
     let mut spent: BTreeMap<usize, [u64; 2]> = BTreeMap::new();
     let mut stages: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    if let Some(before) = before {
+        (log, failed, spent, stages, necks, field_stats) = (before.log, before.failed, before.spent, before.stages, before.necks, before.field);
+        main.reset(log.iter().flat_map(|entry| entry.changes.clone()).collect()).map_err(CommandError::Refused)?;
+    }
 
-    let mut done: BTreeSet<usize> = BTreeSet::new();
+    let mut done: BTreeSet<usize> = log.iter().flat_map(|entry| entry.of.iter().copied()).chain(failed.keys().copied()).collect();
     let mut times: Vec<u64> = Vec::new();
     let mut pair_notes = Vec::new();
     if *pairs {
         for leg in match_pairs(connections, net_names) {
             if cancelled() {
                 break;
+            }
+            if done.contains(&leg.p) || done.contains(&leg.n) {
+                continue;
             }
             if [leg.p, leg.n].iter().any(|index| limits.get(index).is_some_and(|limit| limit.no_pair || limit.refused || limit.no_vias || !limit.banned.is_empty())) {
                 continue;
@@ -922,14 +907,18 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     let Plan { connections, layers_for, net_names, explain: explains, .. } = plan;
     job.begin(connections.len());
     let mut limits: BTreeMap<usize, Limit> = BTreeMap::new();
-    let mut laid = lay(plan, base_board, inputs, tool, &limits, Some(job), job)?;
+    let mut laid = lay(plan, base_board, inputs, tool, &limits, None, Some(job), job)?;
     loop {
         let found = breaches(plan, base_board, inputs, &laid.log);
         let Some(first) = found.iter().map(|&(at, _)| at).min() else { break };
+        laid.tool = None;
         if job.cancelled() {
             laid.log.truncate(first);
-            laid.tool = None;
             break;
+        }
+        if found.iter().any(|(_, breach)| breach.no_other_way) {
+            refuse(&mut laid.log, &mut laid.failed, connections, &found);
+            continue;
         }
         let mut limited = BTreeSet::new();
         for (at, breach) in &found {
@@ -937,7 +926,12 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
                 limit(&mut limits, &laid.log[*at], breach);
             }
         }
-        laid = lay(plan, base_board, inputs, None, &limits, None, job)?;
+        let again = laid.log[first..].iter().flat_map(|entry| entry.of.iter().copied()).min().unwrap_or(0);
+        laid.log.truncate(first);
+        laid.failed.retain(|&index, _| index < again);
+        laid.stages.retain(|&index, _| index < again);
+        laid.necks.retain(|&index, _| index < again);
+        laid = lay(plan, base_board, inputs, None, &limits, Some(laid), None, job)?;
         laid.tool = None;
     }
     let Laid { log, failed, passes, spent, stages, necks, field: field_stats, per_connection, tool } = laid;

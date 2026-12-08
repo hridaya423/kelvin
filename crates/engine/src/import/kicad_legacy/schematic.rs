@@ -36,6 +36,11 @@ pub(super) fn mils(value: i32) -> i32 {
 
 pub fn load_screen(source: &[u8], root_uuid: Option<Kiid>) -> R<Screen> {
     let mut screen = Screen::new();
+    load_screen_into(&mut screen, source, root_uuid)?;
+    Ok(screen)
+}
+
+pub fn load_screen_into(screen: &mut Screen, source: &[u8], root_uuid: Option<Kiid>) -> R<()> {
     let mut r = SchReader {
         reader: LineReader::new(source),
         version: 0,
@@ -43,7 +48,7 @@ pub fn load_screen(source: &[u8], root_uuid: Option<Kiid>) -> R<Screen> {
         is_root: root_uuid.is_none(),
     };
     r.load_header()?;
-    let ended = r.load_content(&mut screen)?;
+    let ended = r.load_content(screen)?;
     if r.version > 1 {
         let line = if ended { r.reader.line() } else { &[][..] };
         let line = &line[line.iter().take_while(|&&c| c == b' ').count()..];
@@ -51,7 +56,7 @@ pub fn load_screen(source: &[u8], root_uuid: Option<Kiid>) -> R<Screen> {
             return Err(io_error("'$EndSCHEMATC' not found"));
         }
     }
-    Ok(screen)
+    Ok(())
 }
 
 pub(super) fn io_error(message: &str) -> LegacyLibError {

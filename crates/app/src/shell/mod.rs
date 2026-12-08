@@ -1027,6 +1027,10 @@ impl State {
         for message in opened.engine.load_errors() {
             eprintln!("kelvin: {message}");
         }
+        let incomplete: Vec<&str> = opened.engine.design().schematic.iter().flat_map(|schematic| &schematic.screens).filter_map(|loaded| Some(loaded.screen.load_error.as_ref()?.error.as_str())).collect();
+        if !incomplete.is_empty() {
+            self.toast("Sheet not loaded completely", incomplete.join("\n"), false);
+        }
         self.doc = opened.doc;
         self.doc_board = opened.doc_board;
         self.net_classes = opened.net_classes;

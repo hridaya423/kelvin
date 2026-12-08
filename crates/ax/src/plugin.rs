@@ -191,6 +191,9 @@ fn command(args: &[String]) -> Result<Ran, String> {
             if ran.result.is_ok() && !options.preview && !ran.diff.is_empty() {
                 let written = engine.save().map_err(|error| error.to_string())?;
                 report["saved"] = json!(written.iter().map(|path| path.display().to_string()).collect::<Vec<_>>());
+                if !engine.kept_sheets().is_empty() {
+                    report["not_written"] = json!(engine.kept_sheets());
+                }
             }
             Ok(Ran { stdout: text(&report), code: i32::from(ran.result.is_err()) })
         }

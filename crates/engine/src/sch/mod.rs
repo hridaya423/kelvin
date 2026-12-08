@@ -38,6 +38,8 @@ pub mod pin_numbers;
 mod clipboard_export_tests;
 #[cfg(test)]
 mod symbol_clipboard_export_tests;
+#[cfg(test)]
+mod image_load_tests;
 pub mod operating_point;
 pub mod refdes_tracker;
 mod read;

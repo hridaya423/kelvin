@@ -12,7 +12,7 @@ const SCHEMATIC: &str = r#"(kicad_sch
 	(image
 		(at 50.8 50.8)
 		(uuid "22222222-2222-4222-8222-222222222222")
-		(data "bm90IGFuIGltYWdl")
+		(data "SUkqACBub3QgYW4gaW1hZ2U=")
 	)
 	(text "after the picture"
 		(at 76.2 76.2 0)
@@ -66,7 +66,7 @@ fn a_jpeg_picture_is_an_image_of_the_pdf() {
     std::fs::create_dir_all(&directory).unwrap();
     let file = directory.join("jpeg.kicad_sch");
     let jpeg = crate::sch::items::base64_encode(include_bytes!("../../../tests/data/wximage/j420.jpg"));
-    std::fs::write(&file, SCHEMATIC.replace("bm90IGFuIGltYWdl", &jpeg)).unwrap();
+    std::fs::write(&file, SCHEMATIC.replace("SUkqACBub3QgYW4gaW1hZ2U=", &jpeg)).unwrap();
     let mut job = ExportSchPlot::new(SchPlotFormat::Pdf);
     job.plot.filename = file.to_string_lossy().into_owned();
     let session = open_session(&job).unwrap_or_else(|error| panic!("{error:?}"));
@@ -81,7 +81,7 @@ fn image_objects(name: &str, pictures: [&[u8]; 2]) -> usize {
     let file = directory.join("two.kicad_sch");
     let [first, second] = pictures.map(crate::sch::items::base64_encode);
     let two = format!("\"{first}\")\n\t)\n\t(image\n\t\t(at 101.6 50.8)\n\t\t(uuid \"44444444-4444-4444-8444-444444444444\")\n\t\t(data \"{second}\")");
-    std::fs::write(&file, SCHEMATIC.replace("\"bm90IGFuIGltYWdl\")", &two)).unwrap();
+    std::fs::write(&file, SCHEMATIC.replace("\"SUkqACBub3QgYW4gaW1hZ2U=\")", &two)).unwrap();
     let mut job = ExportSchPlot::new(SchPlotFormat::Pdf);
     job.plot.filename = file.to_string_lossy().into_owned();
     let session = open_session(&job).unwrap_or_else(|error| panic!("{error:?}"));

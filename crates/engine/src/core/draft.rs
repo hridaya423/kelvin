@@ -157,11 +157,12 @@ impl Engine {
     }
 
     pub fn commit_draft(&mut self, draft: Draft, label: &str, author: Author) -> Applied {
-        self.drafting = None;
-        let Draft { pickers, dirty_zones, named, .. } = draft;
-        if pickers.is_empty() {
+        if draft.pickers.is_empty() {
+            self.take_back(draft);
             return Applied { revision: self.revision, description: label.to_string(), diff: Diff::default(), output: Vec::new() };
         }
+        self.drafting = None;
+        let Draft { pickers, dirty_zones, named, .. } = draft;
         let diff = self.diff(&pickers);
         self.dirty_zones = dirty_zones;
         self.undo.push(Entry { label: label.to_string(), author, pickers, named });
@@ -180,10 +181,12 @@ impl Engine {
 
     fn take_back(&mut self, mut draft: Draft) -> Draft {
         let marked = self.drafting.take().unwrap_or_default();
-        if draft.pickers.is_empty() {
+        if !draft.pickers.is_empty() {
+            draft.pickers = self.put_back(std::mem::take(&mut draft.pickers));
+        }
+        if self.revision == draft.revision {
             return draft;
         }
-        draft.pickers = self.put_back(std::mem::take(&mut draft.pickers));
         self.modified = draft.modified.iter().chain(&marked).copied().collect();
         self.project_modified = draft.project_modified;
         self.drc_rules_modified = draft.drc_rules_modified;
@@ -325,6 +328,25 @@ mod tests {
         engine.undo().unwrap();
         assert_eq!(cached(&engine), fresh(&engine));
         assert_eq!(cached(&engine).0, original.0);
+    }
+
+    #[test]
+    fn a_draft_rewound_to_nothing_leaves_the_design_unmodified() {
+        for commit in [false, true] {
+            let mut engine = engine(&format!("rewound-{commit}"));
+            let before = engine.revision();
+            let mut draft = engine.begin_draft().unwrap();
+            let mark = draft.mark();
+            engine.extend_draft(&mut draft, &edit()).unwrap();
+            engine.rewind_draft(&mut draft, mark);
+            match commit {
+                true => drop(engine.commit_draft(draft, "Edit", Author::Human)),
+                false => engine.abort_draft(draft),
+            }
+            assert!(engine.modified().is_empty(), "commit {commit}: {:?}", engine.modified());
+            assert_eq!(engine.revision(), before, "commit {commit}");
+            assert!(engine.undo().is_none());
+        }
     }
 
     #[test]

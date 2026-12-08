@@ -225,6 +225,10 @@ pub(in crate::shell) fn remembered(s: &State) -> Option<Call> {
 }
 
 pub fn run(s: &mut State) {
+    run_form(s, false);
+}
+
+fn run_form(s: &mut State, guarded: bool) {
     if s.palette.form.as_ref().and_then(|form| form.export.as_ref()).is_some_and(|export| export.log.is_some()) {
         super::form::close(s);
         return;
@@ -249,6 +253,11 @@ pub fn run(s: &mut State) {
         return;
     }
     if crate::shell::import_board::wants_layer_dialog(s) {
+        return;
+    }
+    let reloads = s.palette.form.as_ref().and_then(|form| form.export.as_ref()).and_then(|export| export.spec.job).is_some_and(|job| job.opens);
+    if reloads && !guarded {
+        s.before_leaving_the_project(|s| run_form(s, true));
         return;
     }
     let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_ref()) else { return };
@@ -528,15 +537,11 @@ fn conclude(s: &mut State, written: Result<(String, Vec<String>), String>, opens
                 let view = s.ui.view;
                 s.switch_project(Some(project));
                 s.keep_view = Some(view);
-                s.empty_drawing_sheet_pending = imported_schematic;
-                report(s);
             } else {
-                s.before_leaving_the_project(move |s| {
-                    crate::project_manager::open_in_place(s, crate::project_manager::project_of(&project), false);
-                    s.empty_drawing_sheet_pending = imported_schematic;
-                    report(s);
-                });
+                crate::project_manager::open_in_place(s, crate::project_manager::project_of(&project), false);
             }
+            s.empty_drawing_sheet_pending = imported_schematic;
+            report(s);
         }
         Err(message) => {
             form.outcome = Outcome::Failed(plain(&message));

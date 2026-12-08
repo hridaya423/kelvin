@@ -1,5 +1,8 @@
 use std::path::Path;
 
+use kelvin_engine::core::DocId;
+
+use super::confirm::{self, Reply};
 use super::dialog_tests::project_copy;
 use super::keymap::Action;
 use super::palette::form::{self, Outcome};
@@ -122,5 +125,29 @@ fn the_layer_dialog_starts_with_the_saved_keep_names_choice_and_the_advanced_set
     form::check(&mut s);
     form::apply(&mut s);
     assert!(s.pending.is_some(), "with ImportSkipLayerMapping the board imports at once with the guess of the importer");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn an_import_into_the_open_project_asks_about_unsaved_edits_before_it_writes() {
+    let eagle = Path::new(crate::test_ref::corpus("kicad/qa/data/pcbnew/plugins/eagle/Adafruit-AHT20-PCB/Adafruit AHT20 Temperature & Humidity.brd"));
+    let (directory, mut s) = project_copy("board-import-unsaved");
+    s.set_view(View::Board);
+    let board = directory.join("pic_programmer.kicad_pcb");
+    let before = std::fs::read(&board).unwrap();
+    s.engine.as_mut().unwrap().mark_unsaved(DocId::Screen(0));
+
+    import_file(&mut s, eagle);
+    assert!(s.confirm.is_open(), "the import asks");
+    assert_eq!(std::fs::read(&board).unwrap(), before);
+    confirm::answer(&mut s, Reply::Cancel);
+    assert_eq!(std::fs::read(&board).unwrap(), before);
+    assert!(s.pending.is_none() && s.engine.is_some());
+
+    import_file(&mut s, eagle);
+    confirm::answer(&mut s, Reply::No);
+    assert_ne!(std::fs::read(&board).unwrap(), before, "the import runs after the answer");
+    assert!(!s.confirm.is_open(), "asked once: a Save after the import would write the old board over it");
+    assert!(s.pending.is_some());
     let _ = std::fs::remove_dir_all(&directory);
 }

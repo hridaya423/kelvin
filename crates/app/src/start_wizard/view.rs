@@ -10,8 +10,8 @@ use crate::theme::{Colors, motion, radius, size, step, stroke, text as ty};
 const COLUMN_MIN: f32 = 1120.0;
 const COLUMN_MAX: f32 = 1360.0;
 const GUTTER: f32 = 48.0;
-const HEADER_H: f32 = 64.0;
-const FOOTER_H: f32 = 72.0;
+const MASTHEAD_H: f32 = 64.0;
+const ACTIONS_H: f32 = 72.0;
 const MARK_W: f32 = 112.0;
 const CONTROL_H: f32 = 36.0;
 const BADGE: f32 = 20.0;
@@ -134,7 +134,7 @@ fn steps(p: &StartWizard, c: &Colors) -> El {
 
 fn header(p: &StartWizard, c: &Colors, width: f32) -> El {
     row().w_full()
-        .h(HEADER_H)
+        .h(MASTHEAD_H)
         .justify_center()
         .items_center()
         .window_drag()
@@ -158,7 +158,7 @@ fn footer(p: &StartWizard, c: &Colors, width: f32) -> El {
         button(c, "wizard-next", label, Weight::Primary, free && p.can_go_on()).on_press(|s: &mut State| s.start_wizard_next())
     };
     row().w_full()
-        .h(FOOTER_H)
+        .h(ACTIONS_H)
         .justify_center()
         .items_center()
         .border_sides([stroke::HAIRLINE, 0.0, 0.0, 0.0], c.rule)
@@ -246,7 +246,7 @@ fn question(s: &State, p: &StartWizard) -> El {
 pub fn view(s: &State, p: &StartWizard, window: [f32; 2]) -> El {
     let c = &s.theme.c;
     let width = (window[0] * 0.72).clamp(COLUMN_MIN, COLUMN_MAX).min(window[0] - 2.0 * GUTTER);
-    let body_h = window[1] - HEADER_H - FOOTER_H;
+    let body_h = window[1] - MASTHEAD_H - ACTIONS_H;
     let top = ((window[1] - 760.0) * 0.45).clamp(step::S6, 192.0);
     let page = p.page();
     let (title, lead) = heading(p);

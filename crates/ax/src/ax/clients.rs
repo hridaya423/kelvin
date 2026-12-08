@@ -219,13 +219,16 @@ impl Client {
     }
 
     pub fn skill(self, machine: &Machine) -> Option<PathBuf> {
-        let folder = match self {
-            Client::ClaudeCode => machine.claude_config.clone().unwrap_or_else(|| machine.home.join(".claude")),
-            Client::Codex => machine.home.join(".agents"),
-            Client::Droid => machine.home.join(".factory"),
+        let home = &machine.home;
+        Some(match self {
+            Client::ClaudeCode => match &machine.claude_config {
+                Some(folder) => folder.join("skills/kelvin/SKILL.md"),
+                None => home.join(".claude/skills/kelvin/SKILL.md"),
+            },
+            Client::Codex => home.join(".agents/skills/kelvin/SKILL.md"),
+            Client::Droid => home.join(".factory/skills/kelvin/SKILL.md"),
             _ => return None,
-        };
-        Some(folder.join("skills/kelvin/SKILL.md"))
+        })
     }
 
     fn folder(self, machine: &Machine) -> PathBuf {

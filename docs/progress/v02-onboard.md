@@ -19,6 +19,22 @@ A new user does this once. Shortest path: press Next three times, then pick what
 - Codex needs its program to connect (Kelvin does not edit `config.toml` by hand). Claude Code without its program gets `~/.claude.json` edited.
 - "Star on GitHub" and "Sponsor" end the prompt for good, as "Never show again" does.
 
-## Remaining and gates
+## Orchestrator review, 2026-12-08
 
-See the last report to the orchestrator.
+- One Connect button (the footer one). Agents that were not found are one line; "Show files" lists their paths. Preferences has no agent page, so the line points to the attach command under "Any other agent".
+- Each agent has its mark (`start_wizard/marks.rs`, sources in `docs/credits/agent-marks.md`).
+- The support card sits at the window's bottom edge on the welcome screen, below the recent-project cards.
+- The setup's top and bottom bars are `MASTHEAD_H` and `ACTIONS_H`: they are page bars, not dialog bars.
+
+## Gates, 2026-12-08, on the PC
+
+- `cargo check --workspace --all-targets`: exit 0.
+- `cargo xtask comments`: 0 forbidden.
+- `kelvin-ax` `ax::install`, `ax::clients`: 13 passed, 0 failed.
+- `kelvin-engine --lib start_wizard`: 7 passed, 0 failed.
+- `kelvin-app` `start_wizard support:: update_notice preferences:: theme:: chrome_feel agentbar`: 161 passed, 1 failed, 3 ignored. The failure is `theme::tests::spacing_literals_off_the_four_pixel_grid_only_go_down_in_each_file` on `shell/tools/autoroute_card.rs` (`.px(6.0).py(2.0)`), which this branch does not touch; `v02` at 8d8602506 has the same lines and no budget entry.
+
+## Remaining
+
+- A Preferences page that connects agents, so the setup is not the only place to do it with one click.
+- `docs/design-bar.md` asks for a `design-slop` audit before merge; this lane judged the snapshots by eye only.

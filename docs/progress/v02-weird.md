@@ -41,25 +41,26 @@ Branch `t3/weird`. Brief: orchestrator thread 51be4910-d1a1-4111-ac00-0935b89705
 | 0b88a5b7c | `embedded_fonts` boards saved without the font files | richio and upgrade tests |
 | ba282b91e | old project net class lists lost their nets | `tests/weird.rs` |
 | a09ba17ef | hatched zone fill: default offset and `zone_defaults` | `tests/weird.rs` |
-| 82d7f2a71 | netlist root `Sheetfile` without a project file | netlist test |
+| 82d7f2a71, then this head | netlist root `Sheetfile` without a project file is relative to the working directory (`MakeRelativeTo` an empty project path); the first fix broke 35 corpus netlists | `tests/weird_sheets.rs`, `xtask netlist-compare` |
 | 05f12daf0 | integer overflow panics near the coordinate limits | `tests/weird.rs` |
 | a545f242e | old project mask and paste margins not taken into the board | `jobs/upgrade.rs` |
 | 2167c2dbe | `pcb upgrade` overwrote board properties with project variables | `jobs/upgrade.rs` |
 | 0a06e6f28 | `gr_rect` wider than int32: KiCad's wrapping normalise | `tests/weird.rs` |
-| this head | NPTH pad with no copper took a numbered net | `tests/weird.rs` |
-| this head | `(mirror y)` or `(at)` after a symbol's fields did not turn them | `tests/weird.rs` |
-| this head | Gerber `ProjectId` and job file revision not expanded | `tests/weird.rs` |
-| this head | custom edge-clearance rules saw the edge with its line width (2 errors missed on Twonkie) | `pcb/drc/tests_clearance.rs` |
-| this head | drawing sheet `pngdata` bitmap used the PNG's resolution; KiCad keeps 300 | `drawing_sheet/tests.rs` |
-| this head | library footprint save wrote the stored outline-font cache; KiCad draws it again | `tests/weird.rs` |
-| this head | ERC exclusions are marker items on the screen in KiCad; without them schematic plots, netlists and ERC visited items in another order | `tests/weird.rs` |
-| this head | ERC ignored exclusions written in the old form without sheet paths; KiCad migrates them | `tests/weird.rs` |
+| 2ae9a5cab | NPTH pad with no copper took a numbered net | `tests/weird.rs` |
+| 2ae9a5cab | `(mirror y)` or `(at)` after a symbol's fields did not turn them | `tests/weird.rs` |
+| 2ae9a5cab | Gerber `ProjectId` and job file revision not expanded | `tests/weird.rs` |
+| 2ae9a5cab | custom edge-clearance rules saw the edge with its line width (2 errors missed on Twonkie) | `pcb/drc/tests_clearance.rs` |
+| 2ae9a5cab | drawing sheet `pngdata` bitmap used the PNG's resolution; KiCad keeps 300 | `drawing_sheet/tests.rs` |
+| 2ae9a5cab | library footprint save wrote the stored outline-font cache; KiCad draws it again | `tests/weird.rs` |
+| 2ae9a5cab | ERC exclusions are marker items on the screen in KiCad; without them schematic plots, netlists and ERC visited items in another order | `tests/weird.rs` |
+| 2ae9a5cab | ERC ignored exclusions written in the old form without sheet paths; KiCad migrates them | `tests/weird.rs` |
 
 ## Results after the fixes
 
 - Limit and degenerate boards (12), against kicad-cli: 109 jobs equal, 5 differ, 0 Kelvin crash, 0 hang, 5 where KiCad crashes or hits the time limit.
 - Real projects, first run: 502 cases; 5005 jobs equal, 219 differ, 2 crash, 1 hang (KiCad hits the limit too), 58 KiCad crash, 1 KiCad refuses.
-- Real projects, rerun of the 127 differing cases (programs of a545f242e): 980 jobs equal, 103 differ (upgrade 17, fill 4, gerbers 4, ipcd356 2, drc 14, erc 14, pdf 29, svg 19), 0 crash, 0 hang, 34 KiCad crash, 1 KiCad refuses. The fixes of this head are not in those programs.
+- Real projects, rerun of the 127 differing cases (programs of a545f242e): 980 jobs equal, 103 differ (upgrade 17, fill 4, gerbers 4, ipcd356 2, drc 14, erc 14, pdf 29, svg 19), 0 crash, 0 hang, 34 KiCad crash, 1 KiCad refuses.
+- Real projects, same 127 cases with the programs of 2ae9a5cab: 1005 jobs equal, 78 differ (upgrade 8, fill 1, gerbers 1, drc 11, erc 15, pdf 27, svg 15), 0 crash, 0 hang, 34 KiCad crash, 1 KiCad refuses. 28 differences gone. The 3 that are new (ESP32-PoE and lpddr4 ERC, ButterStick upgrade) differ between two KiCad runs too.
 
 ## Judged: not a Kelvin fault
 
@@ -71,7 +72,7 @@ Branch `t3/weird`. Brief: orchestrator thread 51be4910-d1a1-4111-ac00-0935b89705
 
 - IDE-Flex: one TrueType glyph curve of the render cache differs by up to 0.2 um (Comic Sans MS bold italic).
 - Not confirmed by two KiCad runs: IWR-AOP-MODULE ERC (looks like the other nondeterministic ERC cases), Lily58 top plate (items with no id in a KiCad 5 file would sort by random ids).
-- The about 11 projects with another schematic drawing order: rerun after the ERC marker fix.
+- Schematic SVG and PDF of 11 projects still draw some items in another order, with ERC exclusions in play. Smallest case: 30 wires of the synth-modules attenuverter root sheet plus its project (3 exclusions of absent items). KiCad moves one wire, Kelvin with and without the markers gives the order of KiCad without them. Kelvin does insert the three markers; wire boxes and widths match KiCad's code. The 6-wire fixture matches KiCad.
 - An excluded `unresolved_variable` or generic ERC marker with a text field, whose violation is gone, is missing from Kelvin's ERC report (`sch/erc/report.rs` `deserialize` returns nothing for it).
 - 1BitSy and ESP32-PoE board PDF: the bookmark box of a footprint leaves out the value text where the old board's visibility hides values; KiCad serves a box cached before it applies that setting.
 - Not judged yet: Zynq-SoM and rmap schematic plot contents, oresat-c3 SVG file name, launch PDF datasheet links, marzipan board PDF bookmark boxes, KiTherm PDF font ascent, ESP32-PoE schematic PDF outlines, Cobra-XP board parity (capped violation set), `spans_everything` DRC unconnected items.

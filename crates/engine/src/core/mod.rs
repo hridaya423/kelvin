@@ -67,6 +67,8 @@ mod board_project_tests;
 #[cfg(test)]
 mod save_tests;
 #[cfg(test)]
+mod incomplete_sheet_tests;
+#[cfg(test)]
 mod bus_aliases_tests;
 #[cfg(test)]
 mod sch_symbol_editor_tests;
@@ -645,6 +647,7 @@ pub struct Engine {
     board_project_pending: bool,
     dirty_zones: BTreeSet<Kiid>,
     load_errors: Vec<String>,
+    kept_sheets: Vec<String>,
     drc_rules_modified: bool,
     autoplace_hooks: ar_autoplacer::AutoplaceHooks,
     empty_drawing_sheet_pending: bool,
@@ -678,13 +681,21 @@ pub struct Early<'a> {
 
 impl Engine {
     pub fn aside(&self) -> Engine {
-        Engine { design: self.design.snapshot(), project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::empty() }
+        Engine { project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::around(self.design.snapshot()) }
+    }
+
+    pub fn board_aside(&self) -> Engine {
+        Engine { project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::around(self.design.board_only()) }
     }
 
     pub fn empty() -> Engine {
+        Engine::around(Design::new(PathBuf::new(), None, None, no_libraries()))
+    }
+
+    fn around(design: Design) -> Engine {
         Engine {
             identity: Arc::default(),
-            design: Design::new(PathBuf::new(), None, None, no_libraries()),
+            design,
             project: None,
             route: route_steps::RouteSession::default(),
             undo: Vec::new(),
@@ -698,6 +709,7 @@ impl Engine {
             board_project_pending: false,
             dirty_zones: BTreeSet::new(),
             load_errors: Vec::new(),
+            kept_sheets: Vec::new(),
             drc_rules_modified: false,
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
@@ -861,6 +873,7 @@ impl Engine {
             board_project_pending,
             dirty_zones: BTreeSet::new(),
             load_errors,
+            kept_sheets: Vec::new(),
             drc_rules_modified: false,
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
@@ -1614,6 +1627,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
         board_project_pending: false,
         dirty_zones: BTreeSet::new(),
         load_errors: Vec::new(),
+        kept_sheets: Vec::new(),
         drc_rules_modified: false,
         autoplace_hooks: Default::default(),
         empty_drawing_sheet_pending: false,
@@ -1688,7 +1702,7 @@ fn load_board(path: PathBuf, prefetched: Option<(PathBuf, Vec<u8>)>) -> Result<(
         _ => std::fs::read(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?,
     };
     crate::trace::mark("load_board: read");
-    let parsed = crate::pcb::parse_board(&String::from_utf8_lossy(&bytes));
+    let parsed = crate::pcb::parse_board(&crate::richio::utf8_text(&bytes));
     crate::trace::mark("load_board: parsed");
     match parsed {
         Ok(board) => Ok((path, board)),

@@ -1,9 +1,12 @@
 // Port of KiCad 10.0.8 gerbview/tools/gerbview_control.cpp (ExportToPcbnew), gerbview/dialogs/dialog_map_gerber_layers_to_pcb.cpp and gerbview/dialogs/dialog_select_one_pcb_layer.cpp.
 
 use super::GERBER_DRAWLAYERS_COUNT;
+use kelvin_engine::atomic_file;
 use kelvin_engine::gerber::{self, ExportLayer, UNDEFINED_LAYER, UNSELECTED_LAYER};
 use kelvin_engine::pcb::layer::{B_CU, F_CU, F_FAB, F_MASK, PcbLayerId, copper_stack};
 use kelvin_engine::settings::gerbview_settings::{GerbviewSettings, new_gerbview_settings};
+
+use crate::shell::palette::form_export;
 use rune::{Color, Cursor, El, ScrollSpec, col, row, spacer, text};
 use rune_kit::glyphs;
 
@@ -81,7 +84,7 @@ impl State {
         }
         let count = self.active_count();
         let g = &self.gerbview;
-        let named: Vec<(&str, &gerber::GerberImage)> = g.slots[..count].iter().flatten().map(|&f| (g.files[f].name.as_str(), &g.files[f].image)).collect();
+        let named: Vec<(&str, &gerber::GerberImage)> = g.slots[..count].iter().flatten().map(|&f| (g.files[f].name.as_str(), &*g.files[f].image)).collect();
         let (mapping, known) = gerber::find_known_gerbers_loaded(&named);
         self.gerbview.export_copper = normalized(self.gerbview.export_copper);
         if self.gerbview.stored_map.is_none() {
@@ -125,19 +128,26 @@ impl State {
             return;
         }
         let g = &self.gerbview;
-        let layers: Vec<ExportLayer> = g.slots[..export.mapping.len()]
+        let images: Vec<_> = g.slots[..export.mapping.len()]
             .iter()
             .zip(&export.mapping)
-            .filter_map(|(file, &pcb_layer)| file.map(|f| ExportLayer { image: &g.files[f].image, excellon: g.files[f].excellon, pcb_layer }))
+            .filter_map(|(file, &pcb_layer)| file.map(|f| (g.files[f].image.clone(), g.files[f].excellon, pcb_layer)))
             .collect();
         let path = self.output_path();
-        let text = gerber::export_pcb(&layers, copper);
-        match std::fs::write(&path, text) {
+        let target = path.clone();
+        let convert = move || {
+            let layers: Vec<ExportLayer> = images.iter().map(|(image, excellon, pcb_layer)| ExportLayer { image, excellon: *excellon, pcb_layer: *pcb_layer }).collect();
+            atomic_file::write(&target, gerber::export_pcb(&layers, copper).as_bytes())
+        };
+        let refused = form_export::off_the_frame(self, "Export to PCB Editor", path.clone(), convert, move |s, written| match written {
             Ok(()) => {
-                self.gerbview.export = None;
-                self.toast("Exported to PCB Editor", path.display().to_string(), false);
+                s.gerbview.export = None;
+                s.toast("Exported to PCB Editor", path.display().to_string(), false);
             }
-            Err(_) => self.toast("Export to PCB Editor", format!("Failed to create file '{}'.", path.display()), false),
+            Err(_) => s.toast("Export to PCB Editor", format!("Failed to create file '{}'.", path.display()), false),
+        });
+        if let Err(refusal) = refused {
+            self.toast("Export to PCB Editor", refusal, false);
         }
     }
 }

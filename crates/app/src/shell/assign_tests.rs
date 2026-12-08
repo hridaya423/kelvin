@@ -17,7 +17,7 @@ fn footprint(name: &str, pads: usize) -> String {
     format!("(footprint \"{name}\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") (descr \"{name} part\") (tags \"mini\")\n{pads})\n")
 }
 
-fn assignment_tool(name: &str) -> (State, std::path::PathBuf) {
+pub(super) fn assignment_tool(name: &str) -> (State, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(format!("kelvin-footprint-assignment-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let pretty = dir.join("Mini.pretty");
@@ -232,5 +232,31 @@ fn the_search_field_and_every_button_sit_inside_the_dialog_in_a_small_window_and
     assert!(search[2] >= 150.0, "the search field is {} px wide", search[2]);
     let (assign, delete_all) = (rect("fp-assign"), rect("fp-delete-all"));
     assert!(delete_all[0] - (assign[0] + assign[2]) > 300.0, "Delete All stands apart from Assign");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_double_click_on_a_footprint_assigns_it_to_the_selected_symbol() {
+    let (mut made, dir) = assignment_tool("a_double_click");
+    made.fp_toggle_filter(0);
+    made.manager.shown = false;
+    let mut rt = super::layout_tests::runtime(1440.0, 900.0);
+    rt.update(|s: &mut State, _| *s = made);
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    let [x, y, w, h] = super::layout_tests::rect_of(&rt, "fp-candidate-0-Mini:R_Mini");
+    let (x, y) = (x + w / 2.0, y + h / 2.0);
+    for _ in 0..2 {
+        rt.pointer_down(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+    }
+    rt.update(|s: &mut State, _| {
+        let tool = s.assign.as_ref().expect("the tool stays open");
+        assert_eq!(tool.model.netlist.components[0].fpid.format(), "Mini:R_Mini");
+        assert_eq!(tool.cursor, 1, "the next symbol without a footprint is selected");
+    });
     let _ = std::fs::remove_dir_all(&dir);
 }

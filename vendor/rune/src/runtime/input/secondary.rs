@@ -27,6 +27,7 @@ impl<S: 'static> Runtime<S> {
 
     /// Capture a secondary gesture without activating primary actions or text selection.
     pub fn secondary_down(&mut self, x: f32, y: f32) {
+        self.pressed_and_typed += 1;
         self.pointer = Some((x, y));
         if self.autoscroll_press(crate::PointerButton::Secondary) { return; }
         self.tint_down(x, y, crate::PointerButton::Secondary);

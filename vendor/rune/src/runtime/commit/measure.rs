@@ -466,6 +466,7 @@ impl<S: 'static> Measurement<'_, S> {
         let scale = self.env.scale;
         let fresh_cx = |this: &Self| Cx::<S> {
             env: this.env,
+            viewport: this.viewport,
             titlebar_inset: this.titlebar_inset,
             chrome: this.chrome,
             caption_color: None,

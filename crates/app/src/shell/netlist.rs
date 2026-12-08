@@ -105,18 +105,19 @@ fn file_name(root: &Path, args: &Value) -> String {
 
 fn run_plugin(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
     let command = args["plugin_command"].as_str().unwrap_or_default().trim().to_owned();
-    let reply = engine.query("sch.bom_netlist", &json!({})).map_err(|error| match error {
-        CommandError::Refused(reason) => reason.replace("Generating BOM", "Exporting netlist"),
-        other => other.to_string(),
-    })?;
     let root = root_file(engine).ok_or("The project has no schematic.")?;
     let stem = root.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     let final_file = directory.join(&stem);
     let intermediate = directory.join(format!("{stem}.xml"));
-    let xml = reply["xml"].as_str().unwrap_or_default().to_owned();
-    let project_dir = reply["project_dir"].as_str().unwrap_or_default().trim_end_matches(['/', '\\']).to_owned();
     let directory = directory.to_path_buf();
+    let schematic = engine.aside();
     Ok(Box::new(move || -> Result<Written, String> {
+        let reply = schematic.query("sch.bom_netlist", &json!({})).map_err(|error| match error {
+            CommandError::Refused(reason) => reason.replace("Generating BOM", "Exporting netlist"),
+            other => other.to_string(),
+        })?;
+        let xml = reply["xml"].as_str().unwrap_or_default();
+        let project_dir = reply["project_dir"].as_str().unwrap_or_default().trim_end_matches(['/', '\\']).to_owned();
         std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
         std::fs::write(&intermediate, xml).map_err(|error| error.to_string())?;
         let mut files = vec![intermediate.to_string_lossy().into_owned()];

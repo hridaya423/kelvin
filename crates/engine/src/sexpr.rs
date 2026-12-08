@@ -49,13 +49,45 @@ impl std::error::Error for ParseError {}
 
 const MAX_OPEN_LISTS: usize = 1_000;
 
+pub struct Partial<'a> {
+    pub root: List<'a>,
+    pub unfinished: Option<List<'a>>,
+    pub error: Option<ParseError>,
+}
+
 pub fn parse(src: &str) -> Result<List<'_>, ParseError> {
+    let (list, end) = read(src, &mut Vec::new())?;
+    match trailing_content(src, end) {
+        Some(error) => Err(error),
+        None => Ok(list),
+    }
+}
+
+pub fn parse_partial(src: &str) -> Result<Partial<'_>, ParseError> {
+    let mut open = Vec::new();
+    match read(src, &mut open) {
+        Ok((root, end)) => Ok(Partial { root, unfinished: None, error: trailing_content(src, end) }),
+        Err(error) => {
+            let mut lists = open.into_iter().map(|(start, items)| List { items, span: start..src.len() });
+            match lists.next() {
+                Some(root) => Ok(Partial { root, unfinished: lists.next(), error: Some(error) }),
+                None => Err(error),
+            }
+        }
+    }
+}
+
+fn trailing_content(src: &str, end: usize) -> Option<ParseError> {
+    let rest = skip_whitespace(src.as_bytes(), end);
+    (rest != src.len()).then_some(ParseError { offset: rest, kind: ParseErrorKind::TrailingContent })
+}
+
+fn read<'a>(src: &'a str, open: &mut Vec<(usize, Vec<Node<'a>>)>) -> Result<(List<'a>, usize), ParseError> {
     let bytes = src.as_bytes();
     let mut pos = skip_whitespace(bytes, 0);
     if bytes.get(pos) != Some(&b'(') {
         return Err(ParseError { offset: pos, kind: ParseErrorKind::NoRootList });
     }
-    let mut open: Vec<(usize, Vec<Node<'_>>)> = Vec::new();
     loop {
         pos = skip_whitespace(bytes, pos);
         let Some(&byte) = bytes.get(pos) else {
@@ -75,13 +107,7 @@ pub fn parse(src: &str) -> Result<List<'_>, ParseError> {
                 let list = List { items, span: start..pos };
                 match open.last_mut() {
                     Some((_, parent)) => parent.push(Node::List(list)),
-                    None => {
-                        let rest = skip_whitespace(bytes, pos);
-                        if rest != bytes.len() {
-                            return Err(ParseError { offset: rest, kind: ParseErrorKind::TrailingContent });
-                        }
-                        return Ok(list);
-                    }
+                    None => return Ok((list, pos)),
                 }
             }
             b'"' => {

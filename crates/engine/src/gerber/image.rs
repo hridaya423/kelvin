@@ -118,7 +118,7 @@ pub struct DrawItem {
     pub aperture_function: String,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct GerberImage {
     pub items: Vec<DrawItem>,
     pub apertures: BTreeMap<i32, Aperture>,

@@ -159,7 +159,12 @@ pub struct Running {
     pub target: std::path::PathBuf,
     pub has_report: bool,
     pub done: std::sync::mpsc::Receiver<Result<Written, String>>,
+    pub files: Vec<std::path::PathBuf>,
+    pub then: Option<Then>,
+    pub job: std::sync::Arc<kelvin_engine::background_jobs::BackgroundJob>,
 }
+
+pub type Then = Box<dyn FnOnce(&mut State, Result<Written, String>)>;
 
 pub struct JobSpec {
     pub title: &'static str,

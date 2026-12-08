@@ -186,7 +186,7 @@ impl<S: 'static> Runtime<S> {
         match button {
             PointerButton::Primary => return self.pointer_down(x, y),
             PointerButton::Secondary => return self.secondary_down(x, y),
-            _ => {}
+            _ => self.pressed_and_typed += 1,
         }
         if self.autoscroll_press(button) { self.pointer = Some((x, y)); return; }
         if self.press.is_held() { return; }

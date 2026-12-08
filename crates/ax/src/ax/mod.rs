@@ -470,6 +470,8 @@ struct Saved {
     upgraded: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     warning: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    not_written: Vec<String>,
 }
 
 fn older_schematic_format(engine: &Engine) -> Option<i32> {
@@ -491,7 +493,8 @@ fn save(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     let next: Vec<Hint> = warning.iter().map(|_| Hint::new("edit", "create the project file, then save again").arg("calls", json!([{ "command": CREATE_PROJECT_CALL }]))).collect();
     let dir = engine.design().dir.clone();
     let written = written.iter().map(|path| path.strip_prefix(&dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect();
-    Ok(Reply::text(out.text(&Saved { written, upgraded, warning }, &next)))
+    let not_written = engine.kept_sheets().to_vec();
+    Ok(Reply::text(out.text(&Saved { written, upgraded, warning, not_written }, &next)))
 }
 
 #[derive(Deserialize)]

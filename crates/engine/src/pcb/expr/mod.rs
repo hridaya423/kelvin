@@ -275,10 +275,7 @@ impl<'a> ExprBoard<'a> {
 
     pub fn is_on_from_to_path(&self, item: ItemId, from: &str, to: &str) -> bool {
         let Some(item) = cn_item(item) else { return false };
-        match self.from_to.lock().expect("the lock is not poisoned").as_mut() {
-            Some(cache) => cache.is_on_from_to_path(self.board, self.connectivity, item, from, to),
-            None => false,
-        }
+        FromToCache::is_on_from_to_path(&self.from_to, self.board, self.connectivity, item, from, to)
     }
 
     pub fn hide_zones(&mut self, hidden: Vec<bool>) {

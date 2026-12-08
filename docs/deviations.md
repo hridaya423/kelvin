@@ -621,6 +621,20 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Outputs: no file that Kelvin writes differs. The save either writes what the exact port writes or writes nothing.
 - Decided: 2026-12-08, the orchestrator (order after the third critic, c-ax3).
 
+## Lane pf-exports
+
+### A sheet file that did not load completely is never written over
+
+- Lane: pf-exports
+- Reason class: loses or corrupts work
+- KiCad source: `eeschema/sch_io/kicad_sexpr/sch_io_kicad_sexpr.cpp`, `SCH_IO_KICAD_SEXPR::loadHierarchy` (the `catch( const IO_ERROR& ioe )` of a sub-sheet: the message is queued and loading goes on); `eeschema/files-io.cpp`, `SCH_EDIT_FRAME::SaveProject` and `saveSchematicFile`.
+- KiCad does: a sub-sheet with an error holds the items read before the error (none, for a file that cannot be read at all). The next save writes that screen over the file, so everything behind the error is gone.
+- Kelvin does: the load is KiCad's. The file is not written by any save: the user's save and Save All, the agent `save` and `do` with `save: true`, the attached agent's save, a plugin run of the CLI, the autosave copy (a recovery would copy the partial sheet over the file), Save As onto the same file, and Save Current Sheet Copy As onto it (`Schematic::kept_from_writing` in `crates/engine/src/sch/hierarchy.rs`). Every other file is written. The reply and the app name the file with its load error. An edit of such a sheet stays unsaved. Save As to a new name writes what was loaded; after the user repairs the file and opens it again, it saves as usual. A sub-sheet whose file is missing is created, as in KiCad. `sch upgrade` refuses a sheet with an error.
+- Why: one bad item (one picture that cannot be read is enough) makes the next Save delete the rest of the user's sheet without a question.
+- Test: `core::incomplete_sheet_tests` (all), `ax::tests::an_agent_save_names_the_half_loaded_sheet_and_leaves_its_file`, `autosave::tests::a_half_loaded_sheet_gets_no_recovery_copy_and_the_app_save_leaves_its_file_and_says_so`.
+- Outputs: every file that Kelvin writes equals KiCad's. Only the one sheet is not written.
+- Decided: 2026-12-08, the orchestrator.
+
 ## Lane weird
 
 ### A bus alias that reaches itself does not recurse for ever
@@ -634,4 +648,3 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Test: `a_bus_alias_that_reaches_itself_expands_the_rest_of_its_members` (`crates/engine/tests/weird_bus_alias.rs`).
 - Outputs: no change for any file KiCad can process.
 - Decided: 2026-12-08, the orchestrator.
-

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 gerbview/gerbview_frame.cpp (OpenProjectFiles), gerbview/files.cpp (LoadListOfGerberAndDrillFiles, unarchiveFiles), gerbview/job_file_reader.cpp (LoadGerberJobFile), gerbview/readgerb.cpp and gerbview/excellon_read_drill_file.cpp (the messages after a read).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use kelvin_engine::gerber::{self, ExcellonDefaults, GerberImage, JobFile, OUTDATED_JOB_FILE};
 use kelvin_engine::settings::gerbview_settings::new_gerbview_settings;
@@ -11,7 +12,7 @@ use super::list::{Order, layer_from_filename};
 
 pub struct Loaded {
     pub name: String,
-    pub image: GerberImage,
+    pub image: Arc<GerberImage>,
     pub excellon: bool,
     pub visible: bool,
 }
@@ -71,7 +72,7 @@ fn excellon_defaults() -> ExcellonDefaults {
 fn read(name: String, bytes: &[u8], excellon: bool, reports: &mut Vec<Report>) -> Loaded {
     let image = if excellon { gerber::read_excellon(bytes, excellon_defaults()) } else { gerber::read_gerber(bytes) };
     reports.extend(image_report(&name, &image, excellon));
-    Loaded { name, image, excellon, visible: true }
+    Loaded { name, image: Arc::new(image), excellon, visible: true }
 }
 
 fn read_list(entries: &[(PathBuf, Kind)], room: &mut usize, reports: &mut Vec<Report>) -> Vec<Loaded> {

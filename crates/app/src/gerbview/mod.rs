@@ -599,7 +599,7 @@ impl State {
     }
 
     pub fn rebuild_gerbers(&mut self) {
-        let images: Vec<&GerberImage> = self.gerbview.files.iter().map(|f| &f.image).collect();
+        let images: Vec<&GerberImage> = self.gerbview.files.iter().map(|f| &*f.image).collect();
         let (mut scene, drawn) = kelvin_render::gerber::build(&images, background(self.ui.layer_colors, classic_theme_chosen(&self.gerbview.settings), self.theme.c.appearance, &self.gerbview.theme), &self.gerbview.display);
         scene.mirror = self.gerbview.flip;
         self.canvases[GERBER].scene = scene;

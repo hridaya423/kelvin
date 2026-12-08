@@ -88,6 +88,10 @@ pub fn merged_rows(kind: LibraryKind, files: &TableFiles, environment: &Environm
     (order.into_iter().filter_map(|nickname| rows.remove(&nickname)).collect(), problems)
 }
 
+pub fn configured_rows(kind: LibraryKind, settings_dir: Option<&Path>, project_dir: Option<&Path>, environment: &Environment) -> Vec<LibraryRow> {
+    merged_rows(kind, &TableFiles::find(kind, settings_dir, None, project_dir), environment).0
+}
+
 #[allow(clippy::too_many_arguments)]
 fn collect(
     table: &LibraryTable,

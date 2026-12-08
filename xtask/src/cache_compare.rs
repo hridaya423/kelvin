@@ -123,7 +123,10 @@ pub fn compare() -> ExitCode {
         hits.insert(mode, counters);
         fs::rename(work.join("out"), work.join(mode)).expect("keep the outputs of the mode");
     }
-    let mut passed = hits["off"] == (0, 0, 0) && hits["cold"].2 > 0 && hits["warm"].0 > 0;
+    let mut passed = hits["off"] == (0, 0, 0) && hits["cold"].2 > 0 && hits["warm"].0 > 0 && hits["warm"].2 == 0;
+    if hits["warm"].2 > 0 {
+        println!("cache-compare: the warm run wrote {} entries: a stored entry was refused or missing", hits["warm"].2);
+    }
     let mut off = BTreeMap::new();
     files_under(&work.join("off"), &work.join("off"), &mut off);
     for mode in ["cold", "warm"] {

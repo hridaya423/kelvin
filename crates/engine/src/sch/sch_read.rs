@@ -22,7 +22,22 @@ use super::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, Symbol, SymbolInstance, SymbolPi
 use super::{SEXPR_SCHEMATIC_FILE_VERSION, SchError};
 
 pub fn parse_schematic(source: &str) -> Result<Screen, SchError> {
-    parse_screen(source, true)
+    let tree = sexpr::parse(source).map_err(SchError::Syntax)?;
+    let mut screen = Screen::new();
+    read_into(&tree, None, None, true, &mut screen)?;
+    Ok(screen)
+}
+
+pub(super) fn parse_sub_sheet(source: &str) -> (Screen, Option<SchError>) {
+    let mut screen = Screen::new();
+    let error = match sexpr::parse_partial(source) {
+        Ok(partial) => read_into(&partial.root, partial.unfinished.as_ref(), partial.error, false, &mut screen).err(),
+        Err(error) => Some(SchError::Syntax(error)),
+    };
+    if error.is_some() {
+        update_local_lib_symbol_links(&mut screen);
+    }
+    (screen, error)
 }
 
 pub(super) struct SchReader {
@@ -32,14 +47,12 @@ pub(super) struct SchReader {
     pub groups: Vec<GroupInfo>,
 }
 
-pub(super) fn parse_screen(source: &str, root: bool) -> Result<Screen, SchError> {
-    let tree = sexpr::parse(source).map_err(SchError::Syntax)?;
+fn read_into(tree: &List, unfinished: Option<&List>, syntax: Option<sexpr::ParseError>, root: bool, screen: &mut Screen) -> Result<(), SchError> {
     if tree.name() != "kicad_sch" {
         return Err(parse_err(tree.span.start, "Expecting kicad_sch"));
     }
-    let (version, items) = parse_header(&tree, SEXPR_SCHEMATIC_FILE_VERSION)?;
+    let (version, items) = parse_header(tree, SEXPR_SCHEMATIC_FILE_VERSION)?;
     let mut s = SchReader { r: Reader::new(version), root, root_uuid: Kiid::random(), groups: Vec::new() };
-    let mut screen = Screen::new();
     let check_version = |s: &SchReader| {
         if s.r.version > SEXPR_SCHEMATIC_FILE_VERSION {
             Err(SchError::FutureFormat { version: s.r.version, generator_version: s.r.generator_version.clone() })
@@ -76,16 +89,7 @@ pub(super) fn parse_screen(source: &str, root: bool) -> Result<Screen, SchError>
             "paper" => screen.page = parse_page_info(item)?,
             "page" => {}
             "title_block" => screen.title_block = parse_title_block(item)?,
-            "lib_symbols" => {
-                for child in child_lists(item) {
-                    let child = child?;
-                    if child.name() != "symbol" {
-                        return Err(parse_err(child.span.start, "Expecting symbol"));
-                    }
-                    let symbol = parse_lib_symbol(&mut s.r, child)?;
-                    screen.lib_symbols.insert(symbol.lib_id.format(), symbol);
-                }
-            }
+            "lib_symbols" => s.parse_lib_symbols(item, screen)?,
             "symbol" => screen.items.push(SchItem::Symbol(s.parse_schematic_symbol(item)?)),
             "image" => screen.items.push(SchItem::Bitmap(s.parse_image(item)?)),
             "sheet" => screen.items.push(SchItem::Sheet(s.parse_sheet(item)?)),
@@ -101,8 +105,8 @@ pub(super) fn parse_screen(source: &str, root: bool) -> Result<Screen, SchError>
             }
             "text_box" => screen.items.push(SchItem::TextBox(s.parse_text_box(item, false)?)),
             "table" => screen.items.push(SchItem::Table(s.parse_table(item)?)),
-            "sheet_instances" => s.parse_sheet_instances(item, &mut screen)?,
-            "symbol_instances" => s.parse_symbol_instances(item, &mut screen)?,
+            "sheet_instances" => s.parse_sheet_instances(item, screen)?,
+            "symbol_instances" => s.parse_symbol_instances(item, screen)?,
             "bus_alias" => screen.bus_aliases.push(s.parse_bus_alias(item)?),
             "embedded_fonts" => screen.embedded_fonts = Some(bool_arg(item, 0)?),
             "embedded_files" => {
@@ -118,14 +122,34 @@ pub(super) fn parse_screen(source: &str, root: bool) -> Result<Screen, SchError>
             }
         }
     }
+    if let Some(list) = unfinished.filter(|list| list.name() == "lib_symbols") {
+        s.parse_lib_symbols(list, screen)?;
+    }
+    if let Some(error) = syntax {
+        return Err(SchError::Syntax(error));
+    }
     if root && !file_has_uuid {
         s.root_uuid = screen.uuid;
     }
-    update_local_lib_symbol_links(&mut screen);
+    update_local_lib_symbol_links(screen);
     let files = screen.embedded_files.clone();
-    fixup_embedded_data(&mut screen, &files);
-    s.resolve_groups(&mut screen);
-    Ok(screen)
+    fixup_embedded_data(screen, &files);
+    s.resolve_groups(screen);
+    Ok(())
+}
+
+impl SchReader {
+    fn parse_lib_symbols(&mut self, item: &List, screen: &mut Screen) -> Result<(), SchError> {
+        for child in child_lists(item) {
+            let child = child?;
+            if child.name() != "symbol" {
+                return Err(parse_err(child.span.start, "Expecting symbol"));
+            }
+            let symbol = parse_lib_symbol(&mut self.r, child)?;
+            screen.lib_symbols.insert(symbol.lib_id.format(), symbol);
+        }
+        Ok(())
+    }
 }
 
 pub fn update_local_lib_symbol_links(screen: &mut Screen) {

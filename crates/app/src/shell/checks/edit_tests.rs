@@ -560,3 +560,15 @@ fn kux_a_board_check_that_ends_under_a_sheet_tool_preview_leaves_the_preview_or_
     assert!(after == preview || after == sheet, "the sheet's highlight was written over the tool preview by the handles of another scene");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn checks_opened_from_an_editor_show_that_editors_checker() {
+    let mut s = State::blank();
+    for (view, checker) in [(View::Board, Checker::Design), (View::Schematic, Checker::Electrical), (View::Board, Checker::Design)] {
+        s.set_view(view);
+        s.ui.checks_open = false;
+        s.run(Action::ToggleChecks);
+        assert!(s.ui.checks_open);
+        assert_eq!(s.checks.shown.short(), checker.short());
+    }
+}

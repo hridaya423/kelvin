@@ -106,3 +106,25 @@ fn the_help_replaces_the_details_and_hides_again() {
     assert!(!s.bom_dialog.as_ref().unwrap().help);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_generator_runs_beside_the_frame_and_its_messages_arrive_in_the_dialog() {
+    let (dir, mut s) = project("beside", "R2", false);
+    s.waker = Some(std::sync::Arc::new(|| {}));
+    s.bom_dialog_generate();
+    assert_eq!(s.palette.exports.len(), 1, "the generator runs beside the frame");
+    s.bom_dialog_generate();
+    assert!(s.bom_dialog.as_ref().unwrap().error.as_ref().is_some_and(|error| error.starts_with("Bill of Materials is still writing")));
+    let started = std::time::Instant::now();
+    while !s.palette.exports.is_empty() {
+        crate::shell::palette::form_export::poll(&mut s);
+        assert!(started.elapsed().as_secs() < 60, "the generator did not end");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert!(dialog.messages.contains("Done."), "{}", dialog.messages);
+    let undated = |xml: &str| xml.lines().filter(|line| !line.contains("<date>")).collect::<Vec<_>>().join("\n");
+    let reply = s.engine.as_ref().unwrap().query("sch.bom_netlist", &serde_json::json!({})).unwrap();
+    assert_eq!(undated(&std::fs::read_to_string(dir.join("t.xml")).unwrap()), undated(reply["xml"].as_str().unwrap()));
+    let _ = std::fs::remove_dir_all(dir);
+}

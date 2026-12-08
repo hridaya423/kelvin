@@ -202,7 +202,7 @@ const THROUGH_HOLE: f32 = 0.3;
 
 pub fn draw(board_file: &Path, room: [f32; 2], margin: f32) -> Option<Picture> {
     let bytes = std::fs::read(board_file).ok()?;
-    let board = kelvin_engine::pcb::parse_board(&String::from_utf8_lossy(&bytes)).ok()?;
+    let board = kelvin_engine::pcb::parse_board(&kelvin_engine::richio::utf8_text(&bytes)).ok()?;
     let inputs = Inputs::default();
     let rough = BoardScene::build(&board, &inputs, silhouette(), 1e-5);
     let (lo, hi) = bounds_of(&board, &rough)?;

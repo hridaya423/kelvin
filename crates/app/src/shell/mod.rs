@@ -72,6 +72,8 @@ mod surprise_tests;
 #[cfg(test)]
 mod frame_guard_tests;
 #[cfg(test)]
+mod export_frame_tests;
+#[cfg(test)]
 mod contrast_tests;
 #[cfg(test)]
 mod dialog_tests;
@@ -115,9 +117,12 @@ mod simulator_tests;
 #[cfg(test)]
 mod assign_tests;
 #[cfg(test)]
+mod update_pcb_tests;
+#[cfg(test)]
 mod footprint_viewer_tests;
 mod symbol_viewer_tests;
 pub mod model;
+mod first_picture;
 pub mod open;
 pub(crate) mod palette;
 mod pcb;
@@ -137,6 +142,8 @@ mod click_tests;
 mod palette_rank_tests;
 #[cfg(test)]
 mod right_drag_tests;
+#[cfg(test)]
+mod first_picture_tests;
 #[cfg(test)]
 mod chrome_feel_tests;
 #[cfg(test)]
@@ -420,6 +427,7 @@ pub const SYMBOL: usize = 4;
 pub const PREVIEW: usize = 5;
 pub const PREVIEW_FOOTPRINT: usize = 6;
 const HEADLESS_OPEN_AT: f64 = 0.3;
+const COVER_PICTURE_SECONDS: f64 = 1.0;
 const HEADLESS_REBUILD_WAIT: f64 = 0.5;
 const SCHEMATIC_GRID: usize = 1;
 const BOARD_GRID: usize = 15;
@@ -584,6 +592,8 @@ pub struct State {
     Handed pub(crate) leaving: leaving::Leaving,
     Window pub(crate) updates: crate::update_notice::Updates,
     Window pub navlib: crate::navlib::Navlib,
+    Window adapter: u64,
+    Window presses_seen: u64,
     Window pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
     Tab pub background_list: bool,
     Tab pending: Option<PathBuf>,
@@ -597,6 +607,7 @@ pub struct State {
     Tab keep_view: Option<View>,
     Tab first_frame: bool,
     Tab loads_wait: bool,
+    Tab cover_picture: Option<(first_picture::Shown, f64)>,
     Tab timed: bool,
     Carried pub palette: palette::Session,
     Window pub translations: kelvin_engine::i18n::Translations,
@@ -659,6 +670,7 @@ pub struct State {
     Tab pub find: crate::dialogs::sch::find::Tool,
     Tab pub last_output: serde_json::Value,
     Tab pub last_added: Vec<kelvin_engine::kiid::Kiid>,
+    Tab pub updated_footprints: Vec<kelvin_engine::kiid::Kiid>,
     Tab pub last_changed: usize,
     Tab pub vcs: Box<crate::vcs::Vcs>,
     Tab pub autosave: crate::autosave::Autosave,
@@ -871,6 +883,8 @@ impl State {
             library_load: None,
             parts_job: None,
             waker: None,
+            adapter: 0,
+            presses_seen: 0,
             updates: Default::default(),
             navlib: crate::navlib::Navlib::default(),
             pending: None,
@@ -886,6 +900,7 @@ impl State {
             keep_view: None,
             first_frame: false,
             loads_wait: rune::is_headless(),
+            cover_picture: None,
             timed: false,
             palette: palette::Session::default(),
             translations: language::load(),
@@ -948,6 +963,7 @@ impl State {
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
             last_added: Vec::new(),
+            updated_footprints: Vec::new(),
             last_changed: 0,
             vcs: Box::default(),
             autosave: Default::default(),
@@ -1026,6 +1042,10 @@ impl State {
         );
         for message in opened.engine.load_errors() {
             eprintln!("kelvin: {message}");
+        }
+        let incomplete: Vec<&str> = opened.engine.design().schematic.iter().flat_map(|schematic| &schematic.screens).filter_map(|loaded| Some(loaded.screen.load_error.as_ref()?.error.as_str())).collect();
+        if !incomplete.is_empty() {
+            self.toast("Sheet not loaded completely", incomplete.join("\n"), false);
         }
         self.doc = opened.doc;
         self.doc_board = opened.doc_board;
@@ -1221,7 +1241,11 @@ impl State {
     }
 
     fn take_opened(&mut self, now: f64) -> bool {
-        let Opening::Loading { result, path, gpu } = &mut self.opening else { return false };
+        if self.cover_picture.as_ref().is_some_and(|(_, until)| now >= *until) {
+            self.cover_picture = None;
+            return true;
+        }
+        let Opening::Loading { result, path, gpu, picture } = &mut self.opening else { return false };
         if let Some(sender) = gpu.take() {
             match self.canvases[BOARD].gpu.clone() {
                 Some(parts) => drop(sender.send(parts)),
@@ -1235,10 +1259,16 @@ impl State {
             (false, _) => result.try_recv(),
         };
         match received {
-            Ok(Ok(opened)) => self.install(opened),
+            Ok(Ok(opened)) => {
+                let (capture, shown) = (picture.capture(self.adapter), picture.shown.take());
+                self.install(opened);
+                self.canvases[BOARD].capture = capture;
+                self.canvases[BOARD].drawn_whole = false;
+                self.cover_picture = shown.map(|shown| (shown, now + COVER_PICTURE_SECONDS));
+            }
             Ok(Err(message)) => self.opening = Opening::Failed { path: path.clone(), message },
             Err(TryRecvError::Disconnected) => self.opening = Opening::Failed { path: path.clone(), message: "The loader stopped before it finished.".into() },
-            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Empty) => return picture.poll(),
         }
         true
     }
@@ -1570,7 +1600,11 @@ impl State {
         hierarchy::reveal_current(self);
         self.arrive_at_sheet();
         self.doc.selection = None;
-        let ids = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.selected));
+        let mut ids = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.selected));
+        if self.ui.view == View::Schematic && let Some(sheets) = &self.sheets {
+            let parts = sheets.sub_selected(&ids);
+            ids.retain(|id| parts.contains(id) || sheets.items.iter().any(|item| item.uuid == *id));
+        }
         self.set_selection(ids);
     }
 
@@ -1775,6 +1809,9 @@ impl State {
                 self.last_output = applied.output.first().cloned().unwrap_or_default();
                 self.last_added = applied.diff.added.iter().filter_map(|change| kelvin_engine::kiid::Kiid::parse(&change.id)).collect();
                 repeat::remember(self, calls, &applied.diff);
+                if calls.iter().any(|call| call.command == "board.update_from_schematic") {
+                    self.updated_footprints = self.last_added.clone();
+                }
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
                 self.last_changed = count;
                 self.refresh_later(applied.diff);
@@ -1794,6 +1831,20 @@ impl State {
 
     pub(crate) fn start_move_at_origin(&mut self) {
         tools::start_move_at_origin(self);
+    }
+
+    pub(crate) fn place_updated_footprints(&mut self) {
+        let new = std::mem::take(&mut self.updated_footprints);
+        let Some((_, board)) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()) else { return };
+        let added: std::collections::HashSet<_> = board.footprints.iter().map(|footprint| footprint.uuid).filter(|id| new.contains(id)).collect();
+        if added.is_empty() {
+            return;
+        }
+        self.set_view(View::Board);
+        self.set_selection(added);
+        let [width, height] = self.canvases[BOARD].viewport();
+        self.ui.pointer.get_or_insert([width as f32 / 2.0, height as f32 / 2.0]);
+        self.start_move_at_origin();
     }
 
     pub(crate) fn engine_call(&mut self, call: Call) {
@@ -2013,7 +2064,16 @@ impl State {
                     self.ui.focus_properties = true;
                 }
             }
-            Action::ToggleChecks => self.ui.checks_open = !self.ui.checks_open,
+            Action::ToggleChecks => {
+                self.ui.checks_open = !self.ui.checks_open;
+                if self.ui.checks_open && self.checks.running.is_none() {
+                    match self.ui.view {
+                        View::Board => self.show_checker(checks::Checker::Design),
+                        View::Schematic => self.show_checker(checks::Checker::Electrical),
+                        _ => {}
+                    }
+                }
+            }
             Action::RunErc => self.run_erc(),
             Action::CancelCheck => self.cancel_check(),
             Action::CancelAutoplace => self.cancel_autoplace(),
@@ -2733,12 +2793,47 @@ pub fn grid_slot(view: View) -> usize {
     }
 }
 
-pub fn frame_drawn(s: &mut State) {
-    if !matches!(s.opening, Opening::Ready) {
-        return;
+pub fn after_frame(rt: &mut rune::Runtime<State>, adapter: u64) {
+    let presses = rt.pressed_and_typed();
+    let adapter_before = std::mem::replace(&mut rt.state.adapter, adapter);
+    let covered = rt.state.cover_picture.is_some();
+    frame_drawn(&mut rt.state, presses);
+    let undrawn = matches!(&rt.state.opening, Opening::Loading { picture, .. } if picture.shown.is_some() && !picture.drawn);
+    if undrawn && rt.elements().iter().any(|element| element.key.as_deref() == Some("first-picture")) {
+        if let Opening::Loading { picture, .. } = &mut rt.state.opening {
+            picture.drawn = true;
+        }
+        kelvin_engine::trace::mark("first picture: shown");
+    }
+    if adapter_before != adapter || (covered && rt.state.cover_picture.is_none()) {
+        rt.invalidate();
+    }
+}
+
+pub fn frame_drawn(s: &mut State, presses: u64) {
+    let presses_before = std::mem::replace(&mut s.presses_seen, presses);
+    match &mut s.opening {
+        Opening::Ready => {}
+        Opening::Loading { picture, .. } => {
+            picture.presses.get_or_insert(presses);
+            return;
+        }
+        _ => return,
     }
     if let Some(pcb) = s.pcb.as_mut() {
         pcb.start_pick_fill();
+    }
+    if s.canvases[BOARD].drawn_whole {
+        s.cover_picture = None;
+    }
+    let untouched = s.ui.view == View::Board && s.selected.is_empty() && s.engine.as_ref().is_some_and(|engine| engine.modified().is_empty());
+    let applied = s.connecting.is_none() && s.rebuilding.is_none() && s.board_waiting.is_none();
+    match &mut s.canvases[BOARD].capture {
+        Some(capture) if untouched && capture.presses.unwrap_or(presses_before) == presses => {
+            capture.presses = Some(presses);
+            capture.settled = applied;
+        }
+        capture => *capture = None,
     }
     if s.first_frame {
         return;
@@ -3180,13 +3275,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return compare;
     }
     let window_h = cx.layout_size("shell").map_or(900.0, |[_, h]| h);
+    let (width, height) = cx.viewport();
+    let stage_area = ([width, height - space::STATUS_H], cx.env().scale);
     let e = space::EDGE;
     let lead = e.max(cx.titlebar_inset() + 8.0);
     let below_top = e + space::CONTROL + 8.0;
     let bottom = space::STATUS_H + e;
     let simulator_over = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded);
     let right_top = if board_strip::crowds_right_column(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w)) || workspace::split::beside_focused(s) > 0.0 { board_strip::BOTTOM + 8.0 } else { below_top };
-    let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).children((!s.manager.shown).then(|| stage::view(s)));
+    let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).children((!s.manager.shown).then(|| stage::view(s, stage_area)));
     let welcome = crate::project_manager::welcome_shown(s);
     let manager = (s.manager.shown && !welcome).then(|| crate::project_manager::view(s, cx.layout_size("shell").unwrap_or([1440.0, 900.0])));
     if welcome {

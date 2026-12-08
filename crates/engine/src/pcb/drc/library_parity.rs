@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 
 use crate::font::strings::unescape_string;
 use crate::project::env_vars::Environment;
-use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use crate::project::user_settings_dir;
 
 use crate::library::footprint::read_footprint;
+use crate::library::tables::{add_common_settings, configured_rows};
+use crate::library::{LibraryKind, LibraryRow};
 
 use super::super::expr::item::ItemId;
 use super::super::footprint::Footprint;
@@ -18,53 +19,28 @@ use super::code::DrcCode;
 use super::footprint_needs_update::footprint_needs_update;
 use super::provider::DrcRun;
 
-const FP_LIB_TABLE: &str = "fp-lib-table";
-
-#[derive(Debug, Clone)]
-struct Row {
-    row: LibraryTableRow,
-    table_dir: PathBuf,
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct FootprintLibraries {
-    rows: Vec<Row>,
-    environment: Environment,
+    rows: Vec<LibraryRow>,
 }
 
 impl FootprintLibraries {
     pub fn load(project_dir: &Path) -> FootprintLibraries {
+        FootprintLibraries::with_settings(project_dir, user_settings_dir().as_deref())
+    }
+
+    pub fn with_settings(project_dir: &Path, settings_dir: Option<&Path>) -> FootprintLibraries {
         let mut environment = Environment::from_process();
+        add_common_settings(&mut environment, settings_dir);
         let display = project_dir.to_string_lossy();
         environment.set("KIPRJMOD", &if cfg!(windows) { display.replace('/', "\\") } else { display.into_owned() });
-        let mut rows: Vec<Row> = Vec::new();
-        let global_dir = user_settings_dir();
-        for dir in [Some(project_dir.to_path_buf()), global_dir].into_iter().flatten() {
-            let Ok(table) = LibraryTable::read(&dir.join(FP_LIB_TABLE), LibraryTableType::Footprint) else { continue };
-            for row in table.rows {
-                if !rows.iter().any(|known| known.row.nickname == row.nickname) {
-                    rows.push(Row { row, table_dir: dir.clone() });
-                }
-            }
-        }
-        FootprintLibraries { rows, environment }
-    }
-
-    fn row(&self, nickname: &str) -> Option<&Row> {
-        self.rows.iter().find(|row| row.row.nickname == nickname)
-    }
-
-    fn loaded_dir(&self, row: &Row) -> Option<PathBuf> {
-        if row.row.disabled || row.row.library_type != "KiCad" {
-            return None;
-        }
-        Some(row.row.resolved_uri(&self.environment, &row.table_dir)).filter(|dir| dir.is_dir())
+        FootprintLibraries { rows: configured_rows(LibraryKind::Footprint, settings_dir, Some(project_dir), &environment) }
     }
 
     pub fn lookup(&self, nickname: &str) -> Lookup {
-        match self.row(nickname) {
+        match self.rows.iter().find(|row| row.nickname == nickname) {
             None => Lookup::NoRow,
-            Some(row) => self.loaded_dir(row).map_or(Lookup::NotEnabled, Lookup::Loaded),
+            Some(row) => Some(&row.path).filter(|dir| !row.disabled && row.library_type == "KiCad" && dir.is_dir()).map_or(Lookup::NotEnabled, |dir| Lookup::Loaded(dir.clone())),
         }
     }
 }

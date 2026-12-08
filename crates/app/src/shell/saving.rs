@@ -5,6 +5,8 @@ use kelvin_engine::core::{DocId, Editor, Engine, LaterWrites, TextKind};
 
 use super::{BoardChange, State, View, layers_panel, words};
 
+const KEPT_SHEET_TITLE: &str = "Sheet not saved";
+
 pub(super) type Deferred = Box<dyn FnOnce(&mut State)>;
 
 pub(super) struct Written {
@@ -100,6 +102,7 @@ impl State {
         }
         let Some(engine) = self.engine.as_mut() else { return false };
         let saved = engine.save_board_later(editor).map_err(|error| error.to_string());
+        let kept = engine.kept_sheets().to_vec();
         let local = layers_panel::local_settings(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
         let saved = saved.and_then(|(files, board)| match local {
             Ok(local) => Ok((files, board, local)),
@@ -109,7 +112,12 @@ impl State {
                 Err(error)
             }
         });
+        self.warn_of_kept_sheets(&kept);
         match saved {
+            Ok((files, None, None)) if files.is_empty() && !kept.is_empty() => {
+                self.mark_the_window_unsaved_or_saved();
+                true
+            }
             Ok((files, None, None)) if files.is_empty() => {
                 self.toast("Nothing to save", "No document changed since the last save.", false);
                 true
@@ -170,6 +178,12 @@ impl State {
                 self.toast_save_failed(&error.to_string());
                 false
             }
+        }
+    }
+
+    pub(crate) fn warn_of_kept_sheets(&mut self, kept: &[String]) {
+        if !kept.is_empty() {
+            self.toast(KEPT_SHEET_TITLE, kept.join("\n"), false);
         }
     }
 

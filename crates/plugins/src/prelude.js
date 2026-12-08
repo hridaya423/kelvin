@@ -99,6 +99,7 @@
   const columns = { rotation: "rot", orientation: "rot", reference: "ref" };
   const find = (filter) => {
     const given = filter ?? {};
+    if (typeof given !== "object" || Array.isArray(given)) throw bad("kelvin.find", `expected an object of filters, got ${shown(given)}`, 'kelvin.find({ref: "R1"}) or kelvin.find({kind: "symbol"})');
     const own = (map, key) => typeof key === "string" && Object.prototype.hasOwnProperty.call(map, key);
     const kind = own(kinds, given.kind) ? kinds[given.kind] : given.kind;
     const part = kind === undefined || kind === "part";

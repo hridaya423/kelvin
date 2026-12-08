@@ -1,6 +1,7 @@
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::geom::V2;
+use crate::geom::seg::Seg;
 use crate::pcb::layer::B_CU;
 use crate::pcb::track::BoardTrack;
 
@@ -321,7 +322,7 @@ fn the_autorouter_routes_a_differential_pair_as_a_pair_when_asked_and_keeps_it_m
     let length = |segments: Vec<(V2, V2, i32)>| -> f64 { segments.iter().map(|(a, b, _)| f64::from(b.x - a.x).hypot(f64::from(b.y - a.y))).sum() };
     let (on_p, on_n) = (length(pair_segments(&engine, p)), length(pair_segments(&engine, n)));
     assert!(on_p > 0.0 && (on_p - on_n).abs() < 250_000.0, "{on_p} {on_n} {output}");
-    assert!(output["passes"][0]["pairs"].as_array().unwrap().iter().all(|note| note.get("skew_nm").is_some()), "{output}");
+    assert!(output["pairs"][0]["skew_nm"].as_i64().unwrap() <= output["pairs"][0]["skew_limit_nm"].as_i64().unwrap(), "{output}");
 }
 
 #[test]
@@ -390,4 +391,53 @@ fn a_route_takes_pad_names_and_a_refusal_names_the_blocking_item_in_mm_with_a_ne
     let message = walled.apply_batch(&[call("board.route", json!({ "from": "P1:1", "to": "P2:1" }))]).unwrap_err().error.to_string();
     assert!(message.contains("track of net N2 on F.Cu") && message.contains("next: pass layer:\"B.Cu\", tried and it routes"), "{message}");
     walled.apply_batch(&[call("board.route", json!({ "from": "P1:1", "to": "P2:1", "layer": "B.Cu" }))]).unwrap();
+}
+
+fn assert_routed_pair(output: &Value, connections: u64) {
+    assert_eq!((output["routed"].as_u64(), output["connections"].as_u64()), (Some(connections), Some(connections)), "{output}");
+    let pair = &output["pairs"][0];
+    assert!(pair["skew_nm"].as_i64().unwrap() <= pair["skew_limit_nm"].as_i64().unwrap(), "{output}");
+    assert!(pair["coupled_share"].as_f64().unwrap() >= 0.5, "{output}");
+}
+
+#[test]
+fn one_autoroute_call_routes_stickhubs_usb_pair_with_staggered_vias_and_matched_lengths() {
+    let (mut engine, pair, dir) = stickhub_without_its_usb_pair("auto");
+    let applied = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["/D+", "/D-"], "pairs": true }))]).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let output = &applied.output[0];
+    assert_routed_pair(output, 4);
+    assert!(output["pairs"][0]["vias"].as_array().unwrap().iter().all(|vias| vias.as_u64().unwrap() >= 2), "{output}");
+    assert!(pair.iter().all(|&net| !pair_segments(&engine, net).is_empty()));
+}
+
+#[test]
+fn a_pair_that_splits_around_back_side_pads_is_routed_coupled_and_tuned() {
+    let pad = |index: u32, net: &str, layer: &str| pair_pad(index, net).replace("F.Cu", layer);
+    let pads = [
+        footprint(1, (10.0, 10.0), &pad(1, "CLK_P", "F.Cu")),
+        footprint(2, (10.0, 10.8), &pad(2, "CLK_N", "F.Cu")),
+        footprint(3, (25.0, 9.0), &pad(3, "CLK_P", "B.Cu")),
+        footprint(4, (25.0, 12.0), &pad(4, "CLK_N", "B.Cu")),
+        footprint(5, (40.0, 10.0), &pad(5, "CLK_P", "F.Cu")),
+        footprint(6, (42.0, 10.8), &pad(6, "CLK_N", "F.Cu")),
+    ];
+    let mut engine = board("route-pair-split", &pads.join(" "));
+    let applied = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["CLK_P", "CLK_N"], "pairs": true }))]).unwrap();
+    let output = &applied.output[0];
+    assert_routed_pair(output, 4);
+    let nets = ["CLK_P", "CLK_N"].map(|name| engine.design().pcb().find_net_by_name(name).unwrap());
+    let [on_p, on_n] = nets.map(|net| {
+        let own = engine.design().pcb().tracks.iter().filter_map(move |track| match track {
+            BoardTrack::Track(track) if track.net == net => Some(track),
+            _ => None,
+        });
+        own.collect::<Vec<_>>()
+    });
+    for p in &on_p {
+        for n in on_n.iter().filter(|n| n.layer == p.layer) {
+            let apart = Seg::new(p.start, p.end).distance_seg(&Seg::new(n.start, n.end)) - (p.width + n.width) / 2;
+            assert!(apart >= 99_000, "{apart} between {p:?} and {n:?}");
+        }
+    }
 }

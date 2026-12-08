@@ -83,6 +83,7 @@ pub(super) struct FieldStats {
     pub(super) ripped: usize,
     lay_ns: u64,
     pub(super) neck: Option<Value>,
+    pub(super) narrow: Option<(Option<PcbLayerId>, V2)>,
     pub(super) rips: Vec<Value>,
     work: field::Work,
     tiles: field::TileStore,
@@ -239,6 +240,7 @@ fn neck_report(board: &Board, neck: &field::Neck, (width, diameter, drill): (i32
         let name = usize::try_from(blocker.net).ok().and_then(|net| board.nets.get(net)).map_or("an item without a net", |name| name.as_str());
         format!(": {name} is {} um away and the rules need {} um", blocker.gap / 1000, blocker.needed / 1000)
     });
+    stats.narrow = Some((neck.layer, neck.at));
     stats.neck = Some(json!({
         "at": [neck.at.x, neck.at.y], "layer": neck.layer.map(|layer| board.layer_name(layer)), "via": neck.layer.is_none(), "short_nm": -neck.slack, "proven": neck.proven,
         "blocker_net": neck.blocker.and_then(|blocker| usize::try_from(blocker.net).ok()).and_then(|net| board.nets.get(net)), "gap_nm": neck.blocker.map(|blocker| blocker.gap), "needed_nm": neck.blocker.map(|blocker| blocker.needed),

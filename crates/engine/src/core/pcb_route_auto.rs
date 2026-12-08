@@ -27,7 +27,7 @@ use super::design::DocId;
 use super::job::Job;
 use super::pcb_autoroute::selected_items;
 use super::pcb_route_close::{close_lengths, length_windows, lowered, read_spec};
-use super::pcb_route_connect::{field_leg, field_route, FieldStats};
+use super::pcb_route_connect::{field_route, FieldStats};
 use super::pcb_route_couple::{Group, groups, match_lengths, route_group};
 use super::pcb_route_field::Bias;
 use super::pcb_route_pairs::PairLeg;
@@ -198,7 +198,7 @@ fn near(changes: &[BoardChange], at: V2) -> bool {
     })
 }
 
-pub(super) fn neck_point(neck: &Value) -> Option<V2> {
+fn neck_point(neck: &Value) -> Option<V2> {
     Some(V2::new(neck["at"][0].as_i64()? as i32, neck["at"][1].as_i64()? as i32))
 }
 

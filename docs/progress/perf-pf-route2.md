@@ -9,6 +9,10 @@ Branch `t3/pf-route2`, from `2a2a1f179` (pf-router's head).
 - App half of plan step 11: neck markers and rows from `failed[].neck`, the tick "May move existing tracks" with "Route again" (`"shove": true`).
 - Autoroute off the frame: this branch's base already does it (pf-router: `autoroute_input` on its own thread, progress card, Esc and close button cancel, result taken only while the engine `Stamp` holds, stopped by `forget_work_beside_the_frame`). `autoroute_continue`, which pf-ux reported, exists on `v02` only. Added the two tests that were missing: an edit during the run drops the result; leaving the project stops the run.
 
+## The user's task in the app
+
+Who: a designer who ran the autorouter and got failures. How often: several times a day while routing. Shortest path: read which nets failed and why, see on the board where it is too narrow, then either route those by hand (the router already waits at the first one) or tick "May move existing tracks" and press "Route again". The tick is on the result card, not a setting: moving the user's tracks is asked for each time and is off for a new run.
+
 ## Gate numbers
 
 Mac, debug build, `lane-cargo pf-route2 test -p kelvin-engine --lib`:
@@ -27,8 +31,23 @@ Corpus boards: vme-wren, jetson, stickhub, pic_programmer, issue18045, skew_with
 - `measure` equals the DRC on 54 windows of five boards (a window of zero width passes, 10 um to either side fails), 12 of them the two `fromTo` windows of vme-wren command nets.
 - `tune`: 12 mm two-pad net to 29.930 mm (window 29.5 to 30.5); a three-pad fly-by net with two `fromTo` windows to 18.000 and 22.000 mm; pic_programmer `/VPP{slash}MCLR` 242.687 to 251.187 mm in 2.3 to 5.9 s, DRC after a zone refill equal to before.
 
+PC (drive C), 2026-12-08:
+
+- `drc-compare` on every corpus board with a `length` or `skew` rule, plus jetson (10 boards): each equal to KiCad, and each report byte-identical (date line removed) to v02's `xtask.exe` of 12-08 09:19. vme-wren (`length_out_of_range` 34 / 34), jetson, via_off_center, skew_group_matched_drc (skew 5 / 5), issue22536, skew_within_diff_pairs_drc (2 / 2), time_calculations, length_calculations, drc_skew, issue18045 (3 / 3). No corpus rule file has a `via_count` constraint.
+- `xtask comments`: 0 forbidden.
+- `cargo test -p kelvin-app -- autoroute frame_touch` on `46ec8e85e`: 15 / 16. The failure is `a_real_run_that_fails_...`, which expects `board.autoroute_selected`'s result; pf-router's `3b50c8867` fixes it.
+- Frames during a run: `frames_run_under_16_ms_and_esc_stops_while_an_autoroute_routes_beside_them` passes.
+- `93da65ddc` (card polish) is type-checked on the Mac (`check -p kelvin-app --tests`), **not test-run and not snapshot-judged**: PC drive C fell under its floor (3.9 GB of 15).
+
+Snapshots judged (`D:/kelvin/snaps/pf-route2/`, `--scale 1 --size 1440x900`; the 2x default draws a blank canvas on that PC, also in scenes of other lanes): `route-autoroute-failed.png`, `route-autoroute-running.png` of `46ec8e85e`. Faults found and corrected: "Route again" ran past the card edge (own line, before `46ec8e85e`); net names in the sans face, an unbounded list, and "48 µm short at GND" reading as a short circuit (`93da65ddc`). Left: the neck ring and the router's anchor dots are close in colour.
+
+## Merge notes
+
+`crates/engine/src/core/mod.rs` conflicts with `t3/perf-router-bench-speed-quality` at the `mod` lines: keep all of `pcb_route_limits`, `pcb_route_spec`, `pcb_route_tune`.
+
 ## Remaining
 
+- Run the app tests and the two snapshots on `93da65ddc`.
 - `spec` is not shown in the app before a run: plan step 11 asks for it, this lane's brief did not, and `board.autoroute` has no `spec` output until pf-router wires step 3.
 - A neck marker stays until the card closes, also after the user routes that connection by hand.
 

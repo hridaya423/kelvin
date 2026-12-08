@@ -7,7 +7,7 @@ use crate::shell::{Class, List, Ui};
 
 #[test]
 fn the_classes_name_what_follows_the_window_and_what_stays_in_the_tab() {
-    assert_eq!(State::field_names(Class::Window), ["theme", "keymap", "api", "updates", "navlib", "background_jobs", "translations", "workspace"]);
+    assert_eq!(State::field_names(Class::Window), ["theme", "keymap", "api", "updates", "navlib", "adapter", "presses_seen", "background_jobs", "translations", "workspace"]);
     assert_eq!(State::field_names(Class::Carried), ["agents", "palette", "manager"]);
     assert_eq!(State::field_names(Class::Handed), ["ui", "waker", "leaving"]);
     assert_eq!(Ui::field_names(Class::Tab), ["view", "hierarchy_collapsed", "hover", "selected_violation", "marquee", "inspect"]);

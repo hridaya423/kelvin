@@ -289,7 +289,7 @@ def offline():
     def refused(*args, **named):
         target = next((str(arg) for arg in args if isinstance(arg, (tuple, str))), "")
         send({"refused": target})
-        raise OSError("network access is off (KELVIN_OFFLINE=1)")
+        raise OSError("network access is off (KELVIN_OFFLINE=1 or a scene run)")
 
     socket.socket.connect = refused
     socket.socket.connect_ex = refused

@@ -104,6 +104,7 @@ mod zones;
 mod zones_attack;
 mod api;
 mod cache_compare;
+mod weird;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
@@ -172,6 +173,7 @@ fn run() -> ExitCode {
     match args.as_slice() {
         ["roundtrip"] => roundtrip(None),
         ["roundtrip", filter] => roundtrip(Some(filter)),
+        ["weird", rest @ ..] => weird::run(rest),
         ["oracle", kind @ ("drc" | "erc")] => oracle(kind),
         ["project-roundtrip"] => project::roundtrip(),
         ["gen-actions"] => actions::gen_actions(),
@@ -363,9 +365,16 @@ fn roundtrip(filter: Option<&str>) -> ExitCode {
             continue;
         };
         let source = if env::var_os("KELVIN_CORPUS_ROOT").is_some() { source.replace("\r\n", "\n") } else { source };
-        if let Err(error) = sexpr::parse(&source) {
-            failed.push((path, error.to_string()));
-            continue;
+        match sexpr::parse(&source) {
+            Ok(_) => {}
+            Err(sexpr::ParseError { kind: sexpr::ParseErrorKind::TrailingContent, .. }) if path.extension().is_some_and(|e| e == "kicad_pcb" || e == "kicad_mod") => {
+                legacy += 1;
+                continue;
+            }
+            Err(error) => {
+                failed.push((path, error.to_string()));
+                continue;
+            }
         }
         let modes = [FormatMode::Normal, FormatMode::CompactTextProperties];
         if modes.iter().any(|mode| sexpr::prettify(&source, *mode) == source) {

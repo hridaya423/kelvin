@@ -1,5 +1,5 @@
 use std::cell::OnceCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rustc_hash::FxHashMap;
 
@@ -169,12 +169,14 @@ pub(super) fn limit(limits: &mut BTreeMap<usize, Limit>, entry: &Entry, breach: 
     }
 }
 
-pub(super) fn refuse(log: &mut Vec<Entry>, failed: &mut BTreeMap<usize, String>, connections: &[Connection], found: &[(usize, Breach)]) {
+pub(super) fn refuse(log: &mut Vec<Entry>, failed: &mut BTreeMap<usize, String>, connections: &[Connection], closed: &BTreeSet<i32>, found: &[(usize, Breach)]) {
     let mut gone: BTreeMap<i32, (usize, String)> = BTreeMap::new();
     for (at, breach) in found.iter().filter(|(_, breach)| breach.remedy == Remedy::Refuse) {
         for &index in &log[*at].of {
-            let first = gone.entry(connections[index].net).or_insert_with(|| (*at, breach.reason.clone()));
-            first.0 = first.0.min(*at);
+            let net = connections[index].net;
+            let at = if closed.contains(&net) { 0 } else { *at };
+            let first = gone.entry(net).or_insert_with(|| (at, breach.reason.clone()));
+            first.0 = first.0.min(at);
         }
     }
     let mut slot = 0;

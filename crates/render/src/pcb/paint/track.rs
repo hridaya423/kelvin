@@ -112,7 +112,7 @@ impl Painter<'_> {
 
     fn draw_arc_track(&mut self, track: &Track, mid: V2, layer: i32) {
         let center = calc_arc_center(track.start, mid, track.end);
-        let radius = len(track.start - center);
+        let radius = (f64::from(track.start.x) - f64::from(center.x)).hypot(f64::from(track.start.y) - f64::from(center.y)).min(f64::from(i32::MAX) / 2.0);
         let (start, sweep) = arc_sweep(center, track.start, mid, track.end);
         let mut width = track.width;
         if is_netname_layer(layer) {

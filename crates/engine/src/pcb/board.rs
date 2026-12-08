@@ -9,7 +9,7 @@ use super::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
 use super::footprint::Footprint;
 use super::shared::Shared;
 use super::generator::Generator;
-use super::group::{resolve_groups, Group};
+use super::group::{groups_sanity_check, resolve_groups, Group};
 use super::item::Drawing;
 use super::layer::{LayerType, Lset, PcbLayerId, *};
 use super::lexer::{Lexer, PcbError, Result, Tok};
@@ -338,6 +338,7 @@ impl Parser<'_> {
         }
         let scope: HashSet<Kiid> = board.child_items().map(|(uuid, _)| uuid).collect();
         resolve_groups(&mut board.groups, &mut board.generators, &scope);
+        groups_sanity_check(&mut board.groups, &mut board.generators);
         let track_layers: HashMap<Kiid, PcbLayerId> = board.tracks.iter().map(|t| (t.uuid(), t.layer())).collect();
         for generator in &mut board.generators {
             if let Some(layer) = generator.members.iter().find_map(|member| track_layers.get(member)) {
@@ -563,11 +564,14 @@ impl Parser<'_> {
             } else if index == count - 1 {
                 B_CU.0
             } else {
-                PcbLayerId::name_to_layer(&layer.descr.name).map_or((index as i32 + 1) * 2, |l| l.0)
+                PcbLayerId::numbered_by_name(&layer.descr.name).map_or((index as i32 + 1) * 2, |l| l.0)
             };
         }
         for layer in copper {
             let id = PcbLayerId(layer.number);
+            if id.0 >= PCB_LAYER_ID_COUNT {
+                return Err(self.lx.error(format!("Layer '{}' is past the {PCB_LAYER_ID_COUNT} layers of a board", layer.descr.name)));
+            }
             enabled.set(id);
             if layer.descr.visible {
                 visible.set(id);

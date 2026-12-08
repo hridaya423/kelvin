@@ -26,7 +26,10 @@ fn python_version(interpreter: &str) -> Option<String> {
     if !Path::new(interpreter).is_file() {
         return None;
     }
-    let output = Command::new(interpreter).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).output().ok().filter(|output| output.status.success())?;
+    let mut command = Command::new(interpreter);
+    command.arg("--version").stdin(Stdio::null()).stderr(Stdio::null());
+    kelvin_engine::offline::tell_child(&mut command);
+    let output = command.output().ok().filter(|output| output.status.success())?;
     Some(String::from_utf8_lossy(&output.stdout).trim().to_owned()).filter(|version| version.contains("Python 3"))
 }
 

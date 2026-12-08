@@ -38,9 +38,10 @@ pub fn dir(v: V2) -> f64 {
 }
 
 pub fn arc_sweep(center: V2, start: V2, mid: V2, end: V2) -> (f64, f64) {
-    let a0 = dir(start - center);
-    let am = dir(mid - center);
-    let a1 = dir(end - center);
+    let angle_of = |p: V2| (f64::from(p.y) - f64::from(center.y)).atan2(f64::from(p.x) - f64::from(center.x));
+    let a0 = angle_of(start);
+    let am = angle_of(mid);
+    let a1 = angle_of(end);
     let tau = std::f64::consts::TAU;
     let norm = |a: f64| a.rem_euclid(tau);
     let ccw = norm(a1 - a0);

@@ -67,6 +67,16 @@ struct Tally {
     written_types: BTreeMap<String, usize>,
 }
 
+pub(crate) fn report_differences(expected: &Value, written: &Value, work: &Path) -> Vec<String> {
+    let masks = Masks::new(work);
+    let stored = stored_uuids(work);
+    let differences = differences(&sheets(expected, &masks, &stored), &sheets(written, &masks, &stored));
+    if is_pointer_order(&differences) {
+        return Vec::new();
+    }
+    differences.iter().flat_map(SheetDifference::lines).collect()
+}
+
 pub fn compare(args: &[&str]) -> ExitCode {
     let filter = args.first().copied();
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");

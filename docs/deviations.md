@@ -662,3 +662,30 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Test: `a_hatched_zone_whose_hole_grid_does_not_end_keeps_its_fill_and_the_other_zones_are_filled`, `a_negative_hatch_pitch_that_kicad_finishes_gives_the_fill_of_kicad` (`crates/engine/src/pcb/drc/tests_zone_filler.rs`).
 - Outputs: no change for any file for which KiCad's fill ends in a few minutes. The bound lies between the grid KiCad finished in 63 s (1.16 million holes) and the one it had not finished at 90 s (9.4 million): a grid just over 2,000,000 holes, which KiCad would still finish after some minutes, is refused.
 - Decided: 2026-12-08, the orchestrator (release review rv-astra, B5 and its follow-up).
+
+## Lane rv-fix3
+
+### A relative library URI starts at the project folder, in the commands too
+
+- Lane: rv-fix3
+- Reason class: cannot exist outside KiCad
+- KiCad source: `common/libraries/library_manager.cpp`, `LIBRARY_MANAGER::ExpandURI` (line 991) and `loadNestedTables`; `common/settings/settings_manager.cpp`, `SETTINGS_MANAGER::LoadProject` (`wxSetWorkingDirectory` when `wxTheApp->IsGUI()`).
+- KiCad does: a relative URI of a row, in the global, project or a nested table, is made absolute against the working directory of the process. A `Table` row too: `ExpandURI` returns an absolute path, so the later `MakeAbsolute` against the parent table's folder changes nothing. In the GUI the working directory is the folder of the open project. `kicad-cli` leaves it where the caller stood, and with no project open it is the folder the program was started from (on Windows the user settings folder after a project closes).
+- Kelvin does: `LibraryTableRow::resolved_uri` (`crates/engine/src/project/library_table.rs`) starts at the project folder (`KIPRJMOD`) in the app and in the commands, as KiCad's GUI does. With no project open it starts at the folder of the table. Kelvin does not change its working directory.
+- Why: the two other answers depend on where a program was started, not on any file of the user. One engine serves many projects in one process, so it has no one working directory.
+- Test: `library::tables::tests::a_relative_uri_of_a_global_or_nested_table_starts_at_the_project_folder`.
+- Outputs: equal to KiCad's GUI for every project. They differ from `kicad-cli` only when a table holds a relative URI and `kicad-cli` is started outside the project folder, where it does not find the library.
+
+## Lane weird
+
+### A bus alias that reaches itself does not recurse for ever
+
+- Lane: weird
+- Reason class: crashes
+- KiCad source: `eeschema/sch_connection.cpp`, `SCH_CONNECTION::ConfigureFromLabel` (lines 183 to 205)
+- KiCad does: it expands each alias in a bus group, also an alias that is already being expanded, until the stack overflows (`sch erc`, `sch export netlist`, `bom`, `svg`, `pdf`).
+- Kelvin does: a member that names an alias already on the expansion path expands to nothing; every other member expands as in KiCad (`configure_expanding` in `crates/engine/src/sch/connectivity/connection.rs`). No message: this code has no reporter.
+- Why: the exact port ends the program, and the user cannot open the schematic.
+- Test: `a_bus_alias_that_reaches_itself_expands_the_rest_of_its_members` (`crates/engine/tests/weird_bus_alias.rs`).
+- Outputs: no change for any file KiCad can process.
+- Decided: 2026-12-08, the orchestrator.

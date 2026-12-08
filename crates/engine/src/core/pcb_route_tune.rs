@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::geom::V2;
+use crate::geom::seg::Seg;
 use crate::kiid::Kiid;
 use crate::libeval::drc_rule::Severity;
 use crate::libeval::units::EdaUnits;
@@ -17,7 +18,7 @@ use crate::pcb::drc::run::run_tests;
 use crate::pcb::expr::item::ItemId;
 use crate::pcb::generator::TuningMode;
 use crate::pcb::item::{PCB_ARC_T, PCB_PAD_T, PCB_TRACE_T, PCB_VIA_T};
-use crate::pcb::layer::Lset;
+use crate::pcb::layer::{Lset, PcbLayerId};
 use crate::pcb::text_vars;
 use crate::pcb::track::{BoardTrack, Track};
 use crate::project::project_file::ProjectFile;
@@ -25,12 +26,16 @@ use crate::router::pcb_tuning_pattern::{self, PatternChange, PlaceOptions};
 use crate::router::pns_kicad_iface::BoardChange;
 use crate::router::time_limit;
 
+use super::job::Job;
 use super::pcb_route::RouterInputs;
+use super::pcb_route_limits::apart;
 use super::pcb_route_spec::Window;
 
-const PLACEMENT: [DrcCode; 12] = [
+const PLACEMENT: [DrcCode; 14] = [
     DrcCode::AllowedItems,
     DrcCode::Clearance,
+    DrcCode::DiffPairGapOutOfRange,
+    DrcCode::DiffPairUncoupledLengthTooLong,
     DrcCode::DrilledHolesColocated,
     DrcCode::DrilledHolesTooClose,
     DrcCode::EdgeClearance,
@@ -191,7 +196,7 @@ fn applied(board: &Board, changes: &[BoardChange]) -> Board {
     result
 }
 
-fn open_edges(board: &Board, net: i32) -> usize {
+pub(super) fn open_edges(board: &Board, net: i32) -> usize {
     ConnectivityData::build(&mut of_net(board, net)).unconnected_edges().iter().filter(|edge| edge.net == net).count()
 }
 
@@ -203,12 +208,87 @@ fn run_of(track: &Track) -> i64 {
     f64::from(track.end.x - track.start.x).hypot(f64::from(track.end.y - track.start.y)) as i64
 }
 
-fn stretches(changes: &[BoardChange], net: i32, measured: &HashSet<Kiid>) -> Vec<Track> {
+struct Copper {
+    layer: Option<PcbLayerId>,
+    ends: [V2; 2],
+    width: i32,
+}
+
+fn own_copper(board: &Board, net: i32) -> Vec<Copper> {
+    let mut copper = Vec::new();
+    for item in board.tracks.iter().filter(|track| track.net() == net) {
+        match item {
+            BoardTrack::Track(track) => {
+                let points = [Some(track.start), track.mid, Some(track.end)];
+                let points: Vec<V2> = points.into_iter().flatten().collect();
+                copper.extend(points.windows(2).map(|pair| Copper { layer: Some(track.layer), ends: [pair[0], pair[1]], width: track.width }));
+            }
+            BoardTrack::Via(via) => copper.push(Copper { layer: None, ends: [via.pos; 2], width: via.width(via.padstack.drill.start) }),
+        }
+    }
+    for pad in board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).filter(|pad| pad.net == net) {
+        let layers = pad.padstack.layer_set.cu_stack();
+        let Some(&first) = layers.first() else { continue };
+        let size = pad.padstack.copper_layer(first).shape.size;
+        copper.push(Copper { layer: (layers.len() == 1).then_some(first), ends: [pad.pos; 2], width: size.x.min(size.y) });
+    }
+    copper
+}
+
+fn joined(copper: &[Copper], from: usize, to: usize) -> bool {
+    let limit = 4.0 * f64::from(copper[from].width.min(copper[to].width));
+    let mut frontier: Vec<(V2, f64)> = copper[from].ends.iter().map(|&end| (end, 0.0)).collect();
+    let mut walked: Vec<(V2, f64)> = Vec::new();
+    while let Some((at, so_far)) = frontier.pop() {
+        if copper[to].ends.contains(&at) {
+            return true;
+        }
+        if walked.iter().any(|&(point, shorter)| point == at && shorter <= so_far) {
+            continue;
+        }
+        walked.push((at, so_far));
+        for piece in copper {
+            let [a, b] = piece.ends;
+            let next = if a == at { b } else if b == at { a } else { continue };
+            let reached = so_far + apart(a, b);
+            if next != at && reached <= limit {
+                frontier.push((next, reached));
+            }
+        }
+    }
+    false
+}
+
+fn self_touches(board: &Board, net: i32) -> usize {
+    let copper = own_copper(board, net);
+    let mut found = 0;
+    for (index, one) in copper.iter().enumerate() {
+        for (other, two) in copper.iter().enumerate().skip(index + 1) {
+            let level = one.layer.is_none() || two.layer.is_none() || one.layer == two.layer;
+            let reach = i64::from(one.width + two.width) / 2;
+            if level && Seg::new(one.ends[0], one.ends[1]).squared_distance_seg(&Seg::new(two.ends[0], two.ends[1])) < reach * reach && !joined(&copper, index, other) {
+                found += 1;
+            }
+        }
+    }
+    found
+}
+
+fn on_routed(track: &Track, routed: &[BoardChange]) -> bool {
+    routed.iter().filter_map(added).any(|item| match item {
+        BoardTrack::Track(base) if base.mid.is_none() && base.layer == track.layer => {
+            [track.start, track.end].iter().all(|&point| Seg::new(base.start, base.end).distance(point) <= 2)
+        }
+        _ => false,
+    })
+}
+
+fn stretches(changes: &[BoardChange], routed: &[BoardChange], net: i32, measured: &HashSet<Kiid>) -> Vec<Track> {
     let mut found: Vec<Track> = changes
         .iter()
         .filter_map(added)
         .filter_map(|item| match item {
-            BoardTrack::Track(track) if track.net == net && track.mid.is_none() && run_of(track) >= MIN_STRETCH && measured.contains(&track.uuid) => Some(track.clone()),
+            BoardTrack::Track(track) if track.net == net && track.mid.is_none() && run_of(track) >= MIN_STRETCH && measured.contains(&track.uuid) && on_routed(track, routed) => Some(track.clone()),
             _ => None,
         })
         .collect();
@@ -303,7 +383,7 @@ fn too_short(windows: &[Window], found: &[Measured]) -> Option<(usize, i64)> {
     windows.iter().zip(found).enumerate().find_map(|(at, (window, found))| window.min.filter(|&min| found.length < min).map(|min| (at, min)))
 }
 
-pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], net: i32, windows: &[Window]) -> Result<Tuned, String> {
+pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], net: i32, windows: &[Window], job: &Job) -> Result<Tuned, String> {
     if laid.iter().any(|change| added(change).is_none()) {
         return Err("tuning takes only the copper that the run added".to_string());
     }
@@ -313,6 +393,12 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
     let _deterministic = time_limit::deterministic();
     let file = inputs.rules_path().map_or_else(|| PathBuf::from("untitled.kicad_pcb"), |rules| rules.with_extension("kicad_pcb"));
     let sheet = Sheet { file: &file, project: inputs.project_file(), rules: inputs.rules_path() };
+    let routed = applied(board, laid);
+    let windows: Vec<Window> = windows.iter().filter(|window| sheet.lengths(&routed, net, std::slice::from_ref(*window)).is_ok()).cloned().collect();
+    let windows = windows.as_slice();
+    if windows.is_empty() {
+        return Err("no length rule matches the copper of the net".to_string());
+    }
     let measured = |changes: &[BoardChange]| sheet.lengths(&applied(board, changes), net, windows);
 
     let mut current = laid.to_vec();
@@ -327,11 +413,15 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
     let start = applied(board, &current);
     let open = open_edges(&start, net);
     let before = sheet.violations(&start, &ids(&current));
+    let touched = self_touches(&start, net);
     let mut reason = format!("no straight stretch of at least {} was laid", mm(MIN_STRETCH));
     let clean = |changes: &[BoardChange]| -> Result<(), String> {
         let result = applied(board, changes);
         if open_edges(&result, net) > open {
             return Err("the meander would break the connection".to_string());
+        }
+        if self_touches(&result, net) > touched {
+            return Err("the meander would cross copper of its own net".to_string());
         }
         match sheet.violations(&result, &ids(changes)).into_iter().find(|(code, count)| *count > before.get(code).copied().unwrap_or(0)) {
             Some((code, _)) => Err(format!("the meander would break a design rule: {}", code.title())),
@@ -340,14 +430,20 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
     };
 
     for _ in 0..PATTERNS * windows.len() {
+        if job.cancelled() {
+            break;
+        }
         let Some((target, min)) = too_short(windows, &found) else { break };
         let window = &windows[target];
         let aim = window.max.map_or(min + MIN_GAIN, |max| min + (max - min) / 2);
         let length = found[target].length;
         let mut best: Option<(Vec<BoardChange>, Vec<Measured>)> = None;
-        'search: for stretch in stretches(&current, net, &found[target].items) {
+        'search: for stretch in stretches(&current, laid, net, &found[target].items) {
             for side in [1.0, -1.0] {
                 for amplitude in AMPLITUDES {
+                    if job.cancelled() {
+                        break 'search;
+                    }
                     let attempt = Attempt { board, inputs, stretch: &stretch, side, amplitude };
                     let mut ask = aim;
                     for _ in 0..AIMS {

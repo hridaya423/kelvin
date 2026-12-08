@@ -102,12 +102,18 @@ pub fn run(s: &mut State, edit: Edit) {
         Edit::RotateCcw | Edit::RotateCw => {
             let decidegrees = if footprint_view { crate::dialogs::app_settings(new_footprint_editor_settings).editing_rotation_angle } else { s.ui.pcbnew.editing_rotation_angle };
             let degrees = f64::from(decidegrees) / 10.0;
-            args["angle"] = json!(if edit == Edit::RotateCw { -degrees } else { degrees });
-            s.engine_call(call("rotate", args));
+            let angle = json!(if edit == Edit::RotateCw { -degrees } else { degrees });
+            if !super::turn(s, &format!("{prefix}.rotate"), json!({ "angle": angle })) {
+                args["angle"] = angle;
+                s.engine_call(call("rotate", args));
+            }
         }
         Edit::Flip => {
-            args["direction"] = json!(if s.ui.pcbnew.editing_flip_left_right { "left_right" } else { "top_bottom" });
-            s.engine_call(call("flip", args));
+            let direction = json!(if s.ui.pcbnew.editing_flip_left_right { "left_right" } else { "top_bottom" });
+            if !super::turn(s, &format!("{prefix}.flip"), json!({ "direction": direction })) {
+                args["direction"] = direction;
+                s.engine_call(call("flip", args));
+            }
         }
         Edit::Pack if !footprint_view => s.engine_call(call("pack_footprints", json!({ "ids": ids }))),
         Edit::Swap if !footprint_view => s.engine_call(call("swap", json!({ "ids": ids }))),

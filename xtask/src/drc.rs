@@ -211,6 +211,21 @@ pub(super) fn drop_capped_threaded(
     capped.len()
 }
 
+pub(crate) fn report_differences(ours: &Value, theirs: &Value, board: &Path) -> Vec<String> {
+    let source = fs::read_to_string(board).unwrap_or_default();
+    let stored = stored_uuids(&source);
+    let types: BTreeSet<String> = [ours, theirs]
+        .iter()
+        .flat_map(|report| SECTIONS.iter().flat_map(|section| report[*section].as_array().into_iter().flatten()))
+        .filter_map(|marker| marker["type"].as_str().map(str::to_string))
+        .collect();
+    let (ours, theirs) = (markers(ours, &types, &stored), markers(theirs, &types, &stored));
+    let (mut extra, mut missing) = one_sided(&ours, &theirs);
+    pair_co_located_ties(board, &mut extra, &mut missing);
+    drop_capped_threaded(&ours, &theirs, &mut extra, &mut missing);
+    extra.iter().map(|key| format!("extra   {key}")).chain(missing.iter().map(|key| format!("missing {key}"))).collect()
+}
+
 fn private_copy(board: &Path, work: &Path, copied: &mut Option<PathBuf>) -> PathBuf {
     let project_dir = board.parent().expect("a file has a parent");
     if copied.as_deref() != Some(project_dir) {

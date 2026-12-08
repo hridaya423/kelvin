@@ -140,6 +140,10 @@ impl PluginManager {
         messages
     }
 
+    pub fn set_offline(&mut self, offline: bool) {
+        lock(&self.state).offline = offline;
+    }
+
     pub fn recreate_plugin_environment(&mut self, identifier: &str) -> bool {
         lock(&self.state).recreate_plugin_environment(identifier)
     }
@@ -241,6 +245,7 @@ impl PluginManager {
                 }
                 let mut command = Command::new(&entrypoint);
                 command.args(&action.args).env_clear().envs(environment).stdout(Stdio::piped()).stderr(Stdio::piped());
+                kelvin_engine::offline::tell_child(&mut command);
                 if let Some(directory) = entrypoint.parent() {
                     command.current_dir(directory);
                 }

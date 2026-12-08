@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<h3 align="center">KiCad, reimagined.</h3>
+<h3 align="center">PCB design, reimagined.</h3>
 
 <p align="center"><b>7x faster than KiCad 10 on KiCad's own boards. 138 of 138 measured jobs won.</b></p>
 
@@ -23,14 +23,14 @@
 Kelvin is a PCB design tool in Rust for people and AI agents. It opens a KiCad 10 project and saves it in KiCad's format, so a design moves between the two programs. Everything around the files is new: one window, a GPU canvas, a command palette, and 650 tools that let an agent design the board with you.
 
 <p align="center">
-  <img alt="The intro film of Kelvin: blueprint lines draw the wordmark, copper pours into it on a dark board, and the camera rises to the finished copper wordmark" src=".github/assets/intro.webp" width="100%">
+  <img alt="The intro film of Kelvin: the wordmark and a board are milled into a white ceramic slab, molten copper pours into them and cools, and the camera rises to the finished copper wordmark" src=".github/assets/intro.webp" width="100%">
 </p>
 
 <p align="center"><sub>The film that plays on the first run. Any key skips it.</sub></p>
 
 - **Fast.** A whole job takes a median of 0.135 of KiCad's time and 0.22 of its peak memory. The design rule check of the Jetson AGX Thor baseboard takes 1.8 s; KiCad takes 48.8 s. [See the numbers](#speed).
-- **One window.** Board, Schematic, Gerber, 3D, Footprint and Symbol are views of one window. KiCad starts a separate program for each.
-- **Agent-native.** `kelvin mcp` serves 650 tools to Claude Code, Codex, Cursor or any MCP client. Each edit is a command, and undo reverts it. A running app accepts an agent on local port 47913.
+- **One window.** Board, Schematic, Gerber, 3D, Footprint and Symbol are views of one window. KiCad gives each its own window.
+- **Agent-native.** `kelvin mcp` serves 650 tools to Claude Code, Codex, Cursor or any MCP client. Each edit is a command, and undo reverts it. `kelvin mcp --attach` puts the agent on the board you have open, on local port 47913.
 - **All of KiCad.** The push-and-shove router, zone fill, DRC and ERC, the SPICE simulator, the 3D viewer, the symbol and footprint editors, the Gerber viewer, jobsets, and the Plugin and Content Manager.
 - **Your files stay KiCad files.** The engine is a file-by-file port of KiCad 10.0.8, with KiCad's rounding and order. [docs/deviations.md](docs/deviations.md) lists every place where Kelvin differs.
 - **Brings your old designs.** Importers for Altium, Allegro, CADSTAR, Eagle, EasyEDA, EasyEDA Pro, Fabmaster, gEDA, LTspice, PADS and P-CAD.
@@ -69,8 +69,8 @@ The canvas is a wgpu renderer. A replay of pan and zoom on a Mac mini M4 at 2880
 2. Run it and choose a folder. It unpacks a `Kelvin` folder of 354 MB.
 3. Run `Start Kelvin.cmd` in that folder.
 
-> [!WARNING]
-> The builds are an extreme beta. Keep a copy of any design that matters before you open it.
+> [!NOTE]
+> Kelvin is a beta because it is early, and much is still to improve. Keep a copy of any design that matters, as with any new tool.
 
 > [!NOTE]
 > The file is not code signed. If Windows SmartScreen stops it, choose **More info**, then **Run anyway**.
@@ -114,15 +114,25 @@ On its first run, Kelvin plays a short film and then asks whether to bring in yo
 
 ## Agents
 
-The `kelvin` program is the server. Add it to an MCP client:
+The `kelvin` program is the server. An install does not put it on your `PATH`, so let it register itself with your client:
+
+```sh
+/Applications/Kelvin.app/Contents/MacOS/kelvin ax setup --install claude-code
+```
+
+`--install` takes `claude-code`, `codex`, `cursor` or `droid`. On Windows the program is `Kelvin\bin\kelvin.exe` and on Linux `Kelvin/bin/kelvin`, inside the folder you unpacked.
+
+For any other MCP client, give the full path:
 
 ```json
 {
   "mcpServers": {
-    "kelvin": { "command": "kelvin", "args": ["mcp"] }
+    "kelvin": { "command": "/full/path/to/kelvin", "args": ["mcp"] }
   }
 }
 ```
+
+`kelvin mcp` works on project files. `kelvin mcp --attach` works on the design that the running app has open.
 
 The 650 tools open and save a design, apply edits in batches, run the checks, and render pictures. An agent sees its own work: `render` returns a picture of the board. `kelvin` also accepts the command line of `kicad-cli`: `fp`, `jobset`, `pcb`, `sch`, `sym` and `version`.
 
@@ -160,7 +170,7 @@ The round-trip and oracle gates compare Kelvin's output with `kicad-cli` on KiCa
 
 ## Status
 
-Kelvin is a working name, and the work is in progress. [progress.md](progress.md) states what works. Kelvin is an independent project. The KiCad project does not endorse it.
+Kelvin is a working name, and the work is in progress. [progress.md](progress.md) states what works. KiCad® is a registered trademark of LF Projects, LLC. Kelvin is an independent project and is not affiliated with or endorsed by the KiCad project or LF Projects.
 
 ## Sponsor
 

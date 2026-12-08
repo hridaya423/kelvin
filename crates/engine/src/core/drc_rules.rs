@@ -6,7 +6,7 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
-use crate::pcb::drc::rule_editor::parse_rules_text;
+use crate::pcb::drc::rule_editor::check_board_rules_text;
 use crate::libeval::units::EdaUnits;
 
 use super::checks::DrcInput;
@@ -53,7 +53,7 @@ pub(super) const DRC_RULES: QueryDef = QueryDef {
 
 fn drc_rules_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let text = args.text("text");
-    parse_rules_text(text, "drc_rules.set").map_err(|error| CommandError::argument("text", error.to_string()))?;
+    check_board_rules_text(commit.design().pcb(), text, "drc_rules.set").map_err(|error| CommandError::argument("text", error.to_string()))?;
     commit.set_drc_rules(Some(text.to_string()))
 }
 

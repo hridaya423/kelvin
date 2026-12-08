@@ -86,7 +86,7 @@ impl LibraryTable {
     }
 
     pub fn parse(text: &str) -> Result<LibraryTable, LibraryTableError> {
-        let root = sexpr::parse(text).map_err(LibraryTableError::Syntax)?;
+        let root = sexpr::parse_without_comments(text).map_err(LibraryTableError::Syntax)?;
         let table_type =
             LibraryTableType::from_keyword(root.name()).ok_or_else(|| LibraryTableError::UnknownTableType(root.name().to_string()))?;
         let mut table = LibraryTable { table_type, version: None, rows: Vec::new() };
@@ -153,9 +153,9 @@ impl LibraryTableRow {
         parse_options(&self.options)
     }
 
-    pub fn resolved_uri(&self, environment: &Environment, base_dir: &Path) -> PathBuf {
-        let expanded = environment.expand(&self.uri, true);
-        normalize(&base_dir.join(expanded))
+    pub fn resolved_uri(&self, environment: &Environment, table_dir: &Path) -> PathBuf {
+        let working_dir = environment.get("KIPRJMOD").filter(|dir| !dir.is_empty()).map_or(table_dir, Path::new);
+        normalize(&working_dir.join(environment.expand(&self.uri, true)))
     }
 }
 

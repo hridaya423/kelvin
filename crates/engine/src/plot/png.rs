@@ -1,6 +1,6 @@
 // Port of wxImage's PNG handler (libpng 1.6) for plotted bitmaps: reading.
 
-use super::plotter::{ImageResolution, PlotImage};
+use super::plotter::{BitmapType, ImageResolution, PlotImage};
 
 const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -170,7 +170,7 @@ pub fn decode(data: &[u8]) -> Result<PlotImage, PngError> {
         }
     }
     let has_alpha = rgba.chunks_exact(4).any(|pixel| pixel[3] != 0xFF);
-    Ok(PlotImage { width: header.width as i32, height: header.height as i32, rgba, has_alpha, palette: header.color_type == 3, resolution })
+    Ok(PlotImage { kind: BitmapType::Png, width: header.width as i32, height: header.height as i32, rgba, has_alpha, palette: header.color_type == 3, resolution })
 }
 
 #[cfg(test)]

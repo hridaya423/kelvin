@@ -16,6 +16,7 @@ const BASE = '/slabs/';
 const MAPS = ['mask.webp', 'shade.webp', 'sdf.webp', 'tim.png', 'nx.webp', 'ny.webp'] as const;
 const SAMPLERS = ['uMask', 'uShade', 'uSdf', 'uTim', 'uNx', 'uNy'] as const;
 const TIM = 3;
+const MOVING_PX = 1.2;
 const UNIFORMS = ['uScreen', 'uLight', 'uPulse', 'uTexSize', 'uTimSize', 'uCrop', 'uTime', 'uCool', 'uDone', 'uHold', 'uPtr', 'uClock', 'uPx', 'uRail'] as const;
 
 async function bitmap(url: string): Promise<ImageBitmap> {
@@ -28,9 +29,12 @@ const slabs = new Set<Slab>();
 const uploads: (() => void)[] = [];
 let pumping = false;
 
+const later: (run: () => void) => void =
+  'requestIdleCallback' in window ? (run) => requestIdleCallback(run, { timeout: 400 }) : (run) => setTimeout(run, 16);
+
 function pump(): void {
   uploads.shift()?.();
-  if (uploads.length) requestAnimationFrame(pump);
+  if (uploads.length) later(pump);
   else pumping = false;
 }
 
@@ -38,7 +42,7 @@ function queue(job: () => void): void {
   uploads.push(job);
   if (pumping) return;
   pumping = true;
-  requestAnimationFrame(pump);
+  later(pump);
 }
 
 class Gpu {
@@ -154,6 +158,7 @@ export class Slab {
   private movedAt = 0;
   private flowClock = 0;
   private drawnAt = 0;
+  scale = 1;
 
   constructor(readonly canvas: HTMLCanvasElement, readonly name: string) {
     this.gpu = shared();
@@ -258,7 +263,7 @@ export class Slab {
     return (((clientY - r.top) / r.height) * c[1] + c[3]) * this.manifest.H;
   }
 
-  draw(clock: number): void {
+  draw(clock: number, moving = false): void {
     if (!this.ready) return;
     const { gl, loc } = this.gpu;
     const cv = this.canvas;
@@ -276,8 +281,11 @@ export class Slab {
     for (let i = 0; i < 3; i++) this.ptr[i] += (this.ptrTarget[i] - this.ptr[i]) * (i === 2 ? 0.08 : 0.25);
     const c = this.crop(cw, ch);
     const m = this.manifest;
+    this.scale = moving ? Math.min(1, MOVING_PX / k) : 1;
+    const sw = Math.round(pw * this.scale);
+    const sh = Math.round(ph * this.scale);
     this.gpu.fit(pw, ph);
-    gl.viewport(0, 0, pw, ph);
+    gl.viewport(0, 0, sw, sh);
     this.tex.forEach((t, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, t);
@@ -295,7 +303,7 @@ export class Slab {
     this.flowClock += Math.min(0.05, Math.max(0, clock - this.drawnAt));
     this.drawnAt = clock;
     gl.uniform1f(loc.uClock, this.flowClock);
-    gl.uniform1f(loc.uPx, k);
+    gl.uniform1f(loc.uPx, k * this.scale);
     const r = cv.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
@@ -303,7 +311,7 @@ export class Slab {
     const mid = (r.top + r.height / 2) / vh - 0.5;
     gl.uniform2f(loc.uLight, 0, Math.max(-1, Math.min(1, mid)) * 0.16);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    this.ctx.drawImage(this.gpu.canvas, 0, this.gpu.canvas.height - ph, pw, ph, 0, 0, pw, ph);
+    this.ctx.drawImage(this.gpu.canvas, 0, this.gpu.canvas.height - sh, sw, sh, 0, 0, pw, ph);
     this.dirty = false;
   }
 

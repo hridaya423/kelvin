@@ -315,8 +315,10 @@ export async function mountSlabs(): Promise<void> {
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   }
 
+  const reach = window.matchMedia(BAND).matches ? 2.5 : 6;
   let lastY = -1;
   let lastClock = 0;
+  let movingUntil = 0;
   gsap.ticker.add((clock) => {
     const dt = Math.min(0.1, Math.max(0.001, clock - lastClock));
     lastClock = clock;
@@ -342,17 +344,19 @@ export async function mountSlabs(): Promise<void> {
       slab.dirty = true;
     }
     if (moved) {
+      movingUntil = clock + 0.14;
       lastY = y;
       for (const slab of slabs) {
         const r = slab.canvas.getBoundingClientRect();
-        const far = r.bottom < -2.5 * vh || r.top > 3.5 * vh;
+        const far = r.bottom < -reach * vh || r.top > (reach + 1) * vh;
         if (far !== slab.parked && slab.name !== 'intro' && slab.name !== 'intro-m') slab.park(far);
         if (slab.visible) slab.dirty = true;
       }
     }
+    const moving = clock < movingUntil;
     for (const slab of slabs) {
       if (!slab.visible) continue;
-      if (slab.dirty || live.has(slab) || slab.warm) slab.draw(clock);
+      if (slab.dirty || live.has(slab) || slab.warm || (!moving && slab.scale < 1)) slab.draw(clock, moving);
     }
   });
 

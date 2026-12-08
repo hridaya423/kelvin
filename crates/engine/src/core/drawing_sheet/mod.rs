@@ -25,7 +25,7 @@ pub use properties::class_name;
 
 const KINDS: &[&str] = &["line", "rectangle", "text", "bitmap"];
 
-const INDEXES: ArgDef = ArgDef::new("indexes", ArgKind::Json, "The positions of the items in the sheet, counted from 0, as a list of integers.");
+const INDEXES: ArgDef = ArgDef::new("indexes", ArgKind::Json, "The positions of the items in the sheet, counted from 0, as a list of integers.").required();
 
 pub const ITEM_ADD: CommandDef = CommandDef {
     name: "ds_item.add",

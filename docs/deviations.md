@@ -662,3 +662,16 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Test: `a_hatched_zone_without_a_positive_pitch_keeps_its_fill_and_the_other_zones_are_filled` (`crates/engine/src/pcb/drc/tests_zone_filler.rs`).
 - Outputs: no change for any file KiCad can process.
 - Decided: 2026-12-08, the orchestrator (release review rv-astra, B5).
+
+## Lane rv-fix3
+
+### A relative library URI starts at the project folder, in the commands too
+
+- Lane: rv-fix3
+- Reason class: cannot exist outside KiCad
+- KiCad source: `common/libraries/library_manager.cpp`, `LIBRARY_MANAGER::ExpandURI` (line 991) and `loadNestedTables`; `common/settings/settings_manager.cpp`, `SETTINGS_MANAGER::LoadProject` (`wxSetWorkingDirectory` when `wxTheApp->IsGUI()`).
+- KiCad does: a relative URI of a row, in the global, project or a nested table, is made absolute against the working directory of the process. A `Table` row too: `ExpandURI` returns an absolute path, so the later `MakeAbsolute` against the parent table's folder changes nothing. In the GUI the working directory is the folder of the open project. `kicad-cli` leaves it where the caller stood, and with no project open it is the folder the program was started from (on Windows the user settings folder after a project closes).
+- Kelvin does: `LibraryTableRow::resolved_uri` (`crates/engine/src/project/library_table.rs`) starts at the project folder (`KIPRJMOD`) in the app and in the commands, as KiCad's GUI does. With no project open it starts at the folder of the table. Kelvin does not change its working directory.
+- Why: the two other answers depend on where a program was started, not on any file of the user. One engine serves many projects in one process, so it has no one working directory.
+- Test: `library::tables::tests::a_relative_uri_of_a_global_or_nested_table_starts_at_the_project_folder`.
+- Outputs: equal to KiCad's GUI for every project. They differ from `kicad-cli` only when a table holds a relative URI and `kicad-cli` is started outside the project folder, where it does not find the library.

@@ -211,6 +211,7 @@ impl State {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        kelvin_engine::offline::tell_child(&mut command);
         if let Some(program) = kelvin_program() {
             command.env("KELVIN_BINARY", program);
         }
@@ -637,6 +638,13 @@ SelectionProbe().register()
         assert_eq!(undone.description, "Undo Apply Action Script");
         assert_eq!([position(&s, first), position(&s, second), position(&s, unsaved)], before, "one undo takes both edits back and keeps the earlier unsaved change");
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn the_python_of_an_offline_run_is_told_that_the_network_is_off() {
+        kelvin_engine::offline::forbid_network();
+        let command = State::blank().runner(&["list"]).expect("the pcbnew package is there");
+        assert!(command.get_envs().any(|(name, value)| name == "KELVIN_OFFLINE" && value == Some(std::ffi::OsStr::new("1"))));
     }
 
     #[test]

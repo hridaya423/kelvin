@@ -40,7 +40,7 @@ pub(super) fn start(s: &State, id: Kiid, line: usize) -> Option<Box<PolygonLine>
 pub(super) fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let Some(Active::PointEdit(edit)) = &s.tools.active else { return false };
     let Some(mut line) = edit.polygon.clone() else { return false };
-    let (id, steps) = (edit.id, edit.steps);
+    let (id, mut held) = (edit.id, edit.held);
     line.constraint.mode = if mods.cmd { PolygonLineMode::FixedLength } else { PolygonLineMode::Converging };
     let kind = grid::selection_grid(s, &[id]);
     let nm = nm_per_iu(s);
@@ -74,7 +74,12 @@ pub(super) fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
         args["to"] = json!([(f64::from(to.x) * nm).round() as i64, (f64::from(to.y) * nm).round() as i64]);
         args["arc_mode"] = json!(arc_mode_name(arc_edit_mode(s)));
         let call = Call { command: Source::Board.move_point().into(), args };
-        applied = if steps == 0 && k == 0 { s.engine_apply(call).map(|_| ()) } else { s.engine_apply_with(call, true).map(|_| ()) };
+        let append = super::super::on_top(s, held);
+        applied = s.engine_apply_with(call, append).map(|changed| {
+            if changed.is_some() {
+                held = super::super::revision(s);
+            }
+        });
         if applied.is_err() {
             break;
         }
@@ -85,7 +90,7 @@ pub(super) fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
             if let Some(Active::PointEdit(edit)) = &mut s.tools.active {
                 edit.polygon = Some(line);
                 edit.cursor = cursor;
-                edit.steps = steps + 1;
+                edit.held = held;
             }
             true
         }

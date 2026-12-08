@@ -24,6 +24,9 @@ fn make_environment(directory: &Path) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     log(&args.join(" "));
+    if std::env::var_os("KELVIN_OFFLINE").is_some_and(|value| value == "1") {
+        fs::write(log_path().with_extension("offline"), "").expect("the marker is written");
+    }
     if let Some(socket) = std::env::var_os("KICAD_API_SOCKET") {
         log(&format!("socket {}", socket.to_string_lossy()));
     }

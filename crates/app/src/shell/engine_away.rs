@@ -282,11 +282,26 @@ impl State {
         }
     }
 
+    pub(crate) fn once_back(&mut self, step: impl FnOnce(&mut State) + 'static) {
+        let Some(away) = self.away.as_mut() else { return step(self) };
+        let first = away.then.take();
+        away.then = Some(Box::new(move |s| {
+            if let Some(first) = first {
+                first(s);
+            }
+            step(s);
+        }));
+    }
+
+    pub(crate) fn put_back(&mut self) {
+        let _ = self.history_apply(false);
+        self.set_selection(HashSet::new());
+    }
+
     pub(crate) fn engine_send_after_undo(&mut self, call: Call, then: impl FnOnce(&mut State) + 'static) {
         let command = if self.may_go_away() && self.history_ready().is_ok() { self.engine_command(std::slice::from_ref(&call), false).ok() } else { None };
         let Some(command) = command else {
-            let _ = self.history_apply(false);
-            self.set_selection(HashSet::new());
+            self.put_back();
             self.engine_call(call);
             return then(self);
         };

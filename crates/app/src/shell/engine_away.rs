@@ -110,7 +110,7 @@ pub(super) struct SheetJob {
 
 struct First {
     send: Sender<Scene>,
-    selected: HashSet<Kiid>,
+    selected: Arc<HashSet<Kiid>>,
     brightened: Vec<Kiid>,
 }
 
@@ -368,7 +368,7 @@ impl State {
             colors: sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()),
             eeschema: self.ui.eeschema.clone(),
             stager: self.canvases[SHEET].stager.clone(),
-            first: Some(First { send, selected: (*self.selected).clone(), brightened: self.focus_items.clone() }),
+            first: Some(First { send, selected: self.selected.clone(), brightened: self.focus_items.clone() }),
         });
         if sheet.is_some()
             && let Some(away) = self.away.as_mut()

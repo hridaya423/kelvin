@@ -588,6 +588,7 @@ StickHub `D19-1`, `D20-1`, `D21-1` cross their own copper before any tuning (two
 
 Later:
 
-- **I4 skew is not tuned.** A skew group is refused, never reported as matched. The release notes must not claim skew matching.
+- **I4 skew is not tuned.** The release notes must not claim skew matching.
+- **Skew check hole.** The post-run check compares violation counts. Net A routed (20 mm), net B open, `skew (max 1mm)`: routing B at 26 mm is reported `routed 1 of 1`, and the one violation moves from B to A (run on 2026-12-08 with a temporary test). `board.autoroute`'s description says it refuses skew violations.
 - M2: sizes by rule area (`Spec::sizes`) have no caller in the router.
 - The router's own branches of one net can cross each other (StickHub above).

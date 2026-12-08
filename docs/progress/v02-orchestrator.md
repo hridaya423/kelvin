@@ -577,3 +577,4 @@ Wave 1 (2026-12-05): p001, p002, p003, p004, p005, p011. Task ids in `~/kelvin-b
 - 15:40 Census test on v02 (bin target, 0b1f43775): 1 passed.
 - 15:21 pf-route3 head 8a55aee32 (code fcae10fb6): six cuts on 0cddfe834 (bucket open list, dense tile grid, tiles kept across retries, arc stamping, neck search by levels, turn table). Route tests 257/0/2, field tests 6, comments 0, Mac field board equal to baseline. Not final: result_hash and PC times pending.
 - 15:21 walk merged as 5de9471cd (cabb0c63d, 9 fixes). Library gate on 8 demos: stored oracle ERC 19 equal + 2 pointer-order, DRC 10/10; with the stock global tables kicad-cli agrees with every new count (pic_programmer footprint_link 51->1). Lane tests app 234/0/2, engine 168/0, plugins 109/0.
+- 15:24 Merge check of the walk merge: exit 0 (2 m 46 s).

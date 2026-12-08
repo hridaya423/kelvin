@@ -246,7 +246,7 @@ impl SchLoader<'_> {
                 }
             }
         };
-        let Some((width, height)) = png_size(&data) else {
+        let Some((width, height)) = png_size(&data).filter(|_| crate::sch::bitmap_base::loads_in_kicad(&data)) else {
             self.message(format!("Error reading image {}.", elem.filename), Sev::Error);
             return;
         };

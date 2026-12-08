@@ -104,6 +104,20 @@ def chunk(kind, body):
 
 files['p8_trns_tail.png'] = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 4, 2, 8, 3, 0, 0, 0)) + chunk(b'PLTE', bytes([200, 0, 0, 0, 200, 0, 0, 0, 200]))
     + chunk(b'tRNS', bytes([0, 128])) + chunk(b'IDAT', zlib.compress(bytes([0, 0, 1, 2, 2, 0, 2, 1, 0, 2]))) + chunk(b'IEND', b''))
+def raw_png(w, h, depth, colour, rows, extra=b''):
+    raw = b''.join(b'\0' + row for row in rows)
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, depth, colour, 0, 0, 0)) + extra + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+
+rgba = lambda a: [b''.join(bytes([x * 40, y * 60, 120, a(x, y)]) for x in range(6)) for y in range(4)]
+files.update({
+    'op_rgba.png': raw_png(6, 4, 8, 6, rgba(lambda x, y: 255)),
+    'op_rgba_late.png': raw_png(6, 4, 8, 6, rgba(lambda x, y: 200 if (x, y) == (3, 2) else 255)),
+    'op_ga.png': raw_png(6, 4, 8, 4, [b''.join(bytes([x * 30 + y, 255]) for x in range(6)) for y in range(4)]),
+    'op_pal_trns.png': raw_png(4, 2, 8, 3, [bytes([1, 2, 2, 1]), bytes([2, 1, 1, 2])], chunk(b'PLTE', bytes([9, 9, 9, 200, 0, 0, 0, 200, 0])) + chunk(b'tRNS', bytes([0, 255]))),
+    'op_rgb_trns_unused.png': raw_png(4, 2, 8, 2, [bytes([10, 20, 30] * 4)] * 2, chunk(b'tRNS', struct.pack('>HHH', 1, 2, 3))),
+    'g8_trns_hit.png': raw_png(4, 2, 8, 0, [bytes([5, 77, 5, 200]), bytes([77, 5, 5, 5])], chunk(b'tRNS', struct.pack('>H', 77))),
+    'g4_trns_hit.png': raw_png(4, 2, 4, 0, [bytes([0x3A, 0x3F]), bytes([0xA3, 0x00])], chunk(b'tRNS', struct.pack('>H', 3))),
+})
 for name, data in files.items():
     open(os.path.join(out, name), 'wb').write(data)
 print(len(files))

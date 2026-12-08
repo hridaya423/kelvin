@@ -11,6 +11,30 @@ pub fn read_image(bytes: Vec<u8>) -> Option<Vec<u8>> {
     wx_image::decode(&bytes).map(|_| bytes)
 }
 
+pub fn loads_in_kicad(data: &[u8]) -> bool {
+    match data {
+        [0x89, b'P', b'N', b'G', ..] | [0xff, 0xd8, ..] | [b'G', b'I', b'F', ..] => wx_image::decode(data).is_some(),
+        _ => wx_image::header(data).is_some() || has_a_wx_handler_without_a_decoder(data),
+    }
+}
+
+fn has_a_wx_handler_without_a_decoder(data: &[u8]) -> bool {
+    let targa = data.len() >= 18 && data[1] <= 1 && matches!(data[2], 1..=3 | 9..=11) && data[12..14] != [0, 0] && data[14..16] != [0, 0] && matches!(data[16], 8 | 15 | 16 | 24 | 32);
+    targa
+        || data.starts_with(b"/* XPM */")
+        || matches!(
+            data,
+            [b'I', b'I', 42 | 43, 0, ..]
+                | [b'M', b'M', 0, 42 | 43, ..]
+                | [0, 0, 1 | 2, 0, ..]
+                | [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..]
+                | [b'R', b'I', b'F', b'F', _, _, _, _, b'A', b'C', b'O', b'N', ..]
+                | [b'F', b'O', b'R', b'M', _, _, _, _, b'I', b'L', b'B', b'M', ..]
+                | [0x0a, 0..=5, 1, ..]
+                | [b'P', b'1'..=b'6', ..]
+        )
+}
+
 fn changed(data: &[u8], change: impl FnOnce(WxImage) -> WxImage) -> Option<Vec<u8>> {
     Some(wx_image::encode_png(&change(wx_image::decode(data)?)))
 }

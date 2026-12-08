@@ -67,6 +67,8 @@ mod board_project_tests;
 #[cfg(test)]
 mod save_tests;
 #[cfg(test)]
+mod incomplete_sheet_tests;
+#[cfg(test)]
 mod bus_aliases_tests;
 #[cfg(test)]
 mod sch_symbol_editor_tests;
@@ -645,6 +647,7 @@ pub struct Engine {
     board_project_pending: bool,
     dirty_zones: BTreeSet<Kiid>,
     load_errors: Vec<String>,
+    kept_sheets: Vec<String>,
     drc_rules_modified: bool,
     autoplace_hooks: ar_autoplacer::AutoplaceHooks,
     empty_drawing_sheet_pending: bool,
@@ -698,6 +701,7 @@ impl Engine {
             board_project_pending: false,
             dirty_zones: BTreeSet::new(),
             load_errors: Vec::new(),
+            kept_sheets: Vec::new(),
             drc_rules_modified: false,
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
@@ -861,6 +865,7 @@ impl Engine {
             board_project_pending,
             dirty_zones: BTreeSet::new(),
             load_errors,
+            kept_sheets: Vec::new(),
             drc_rules_modified: false,
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
@@ -1614,6 +1619,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
         board_project_pending: false,
         dirty_zones: BTreeSet::new(),
         load_errors: Vec::new(),
+        kept_sheets: Vec::new(),
         drc_rules_modified: false,
         autoplace_hooks: Default::default(),
         empty_drawing_sheet_pending: false,

@@ -52,7 +52,10 @@ impl State {
     pub fn save_schematic_to(&mut self, path: &Path) {
         let Some(engine) = self.engine.as_ref() else { return };
         match engine.save_schematic_copy(path) {
-            Ok(written) => self.toast("Saved a copy", written.first().map(|file| file.display().to_string()).unwrap_or_default(), false),
+            Ok((written, kept)) => {
+                self.toast("Saved a copy", written.first().map(|file| file.display().to_string()).unwrap_or_default(), false);
+                self.warn_of_kept_sheets(&kept);
+            }
             Err(error) => self.toast("Not saved", super::words::save_failure(&error.to_string(), false), false),
         }
     }

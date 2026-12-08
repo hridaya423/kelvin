@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/startwizard/startwizard.cpp (one page for each part that needs the user, Back, Next, Finish and Cancel with its question) and of the decisions of the panels of common/dialogs/panel_startwizard_settings_base.cpp and panel_startwizard_libraries_base.cpp.
 
 mod agents;
+mod marks;
 mod open_with;
 mod pictures;
 mod view;
@@ -197,7 +198,7 @@ impl State {
             return;
         }
         if open.page() == Page::Agents && open.agents.ticked() > 0 {
-            self.start_wizard_connect(true);
+            self.start_wizard_connect();
             return;
         }
         wizard(self).at += 1;

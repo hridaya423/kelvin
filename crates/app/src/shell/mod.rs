@@ -3332,7 +3332,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(autoplace::panel(s).map(|p| row().key("autoplace").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(p)))
         .children(top_center(s, cx.layout_size("shell").map_or(1440.0, |[w, _]| w)))
         .children(agentbar::view(s).map(|bar| row().key("agent-bar-row").pin(Some(0.0), None, Some(0.0), Some(bottom + agentbar::LIFT)).justify_center().child(bar.tab_index(2))))
-        .child(col().key("notices").pin(None, None, Some(e), Some(bottom + toasts::LIFT)).gap(8.0).items_end().children(crate::support::card(s)).child(toasts::view(s)))
+        .child(col().key("notices").pin(None, None, Some(e), Some(if welcome && s.support.due.is_some() { e } else { bottom + toasts::LIFT })).gap(8.0).items_end().children(crate::support::card(s)).child(toasts::view(s)))
         .children((!welcome).then(|| chrome_stop(hud::status(s).key("status"), 8).pin(Some(0.0), None, Some(0.0), Some(0.0))))
         .children(tools::layer(s))
         .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator)))
@@ -5659,6 +5659,7 @@ Produce PCB")),
     ("start-wizard-kicad-none", crate::start_wizard::scenes::kicad_none),
     ("start-wizard-agents", crate::start_wizard::scenes::agents),
     ("start-wizard-agents-connected", crate::start_wizard::scenes::agents_connected),
+    ("start-wizard-agents-files", crate::start_wizard::scenes::agents_files),
     ("start-wizard-start", crate::start_wizard::scenes::start),
     ("start-wizard-cancel", crate::start_wizard::scenes::asking),
     ("intro", crate::start_wizard::scenes::intro),

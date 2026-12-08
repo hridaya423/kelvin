@@ -4,7 +4,7 @@ use rune_kit::glyphs;
 
 use super::agents::{Progress, Row};
 use super::view::{Weight, button, note, panel, section, tick};
-use super::StartWizard;
+use super::{StartWizard, marks};
 use crate::shell::State;
 use crate::shell::chrome::caps;
 use crate::shell::keymap::Action;
@@ -63,6 +63,7 @@ fn found_row(p: &StartWizard, c: &Colors, entry: &Row, first: bool) -> El {
         .gap(step::S3)
         .items_center()
         .child(mark)
+        .child(icon(marks::of(client), step::S5).color(c.ink))
         .child(col().gap(step::HALF).grow(1.0).min_w(0.0).child(text(client.name()).font(ty::BODY_STRONG).color(c.ink)).child(detail.min_w(0.0)))
         .children(status(p, c, entry));
     if first { face } else { face.border_sides([stroke::HAIRLINE, 0.0, 0.0, 0.0], c.rule) }
@@ -74,33 +75,41 @@ fn missing_row(c: &Colors, entry: &Row) -> El {
         .px(step::S4)
         .gap(step::S3)
         .items_center()
+        .child(icon(marks::of(entry.seen.client), step::S3H).color(c.ink_muted))
         .child(text(entry.seen.client.name()).font(ty::LABEL_STRONG).color(c.ink_muted).w(112.0))
         .child(text(entry.config.clone()).font(ty::MONO).color(c.ink_muted).truncate_middle().grow(1.0).min_w(0.0))
+}
+
+fn spoken(names: &[&str], last: &str) -> String {
+    match names {
+        [rest @ .., end] if !rest.is_empty() => format!("{} {last} {end}", rest.join(", ")),
+        _ => names.concat(),
+    }
 }
 
 fn list(p: &StartWizard, c: &Colors) -> El {
     let found: Vec<&Row> = p.agents.found().collect();
     let missing: Vec<&Row> = p.agents.missing().collect();
-    let ticked = p.agents.ticked();
-    let connect = (ticked > 0 || p.agents.busy()).then(|| {
-        let label = match ticked {
-            _ if p.agents.busy() => "Connecting\u{2026}".to_owned(),
-            1 => "Connect 1 agent".to_owned(),
-            n => format!("Connect {n} agents"),
-        };
-        button(c, "wizard-connect", label, Weight::Secondary, !p.agents.busy()).on_press(|s: &mut State| s.start_wizard_connect(false))
-    });
     let title = match found.len() {
         0 => "No agent was found on this computer".to_owned(),
         1 => "1 agent found on this computer".to_owned(),
         n => format!("{n} agents found on this computer"),
     };
-    let head = row().h(HEAD_H).items_center().child(section(c, title)).child(spacer()).children(connect);
+    let head = row().h(HEAD_H).items_center().child(section(c, title));
     let rows = (!found.is_empty()).then(|| panel(c).children(found.iter().enumerate().map(|(at, entry)| found_row(p, c, entry, at == 0))));
     let rest = (!missing.is_empty()).then(|| {
+        let names: Vec<&str> = missing.iter().map(|entry| entry.seen.client.name()).collect();
+        let lead = if found.is_empty() { "Works with" } else { "Also works with" };
+        let one = if names.len() == 1 { "it" } else { "one" };
+        let words = format!("{lead} {}. Install {one} later and add the command under \u{201c}Any other agent\u{201d}.", spoken(&names, "and"));
+        let label = if p.agents.files { "Hide files" } else { "Show files" };
+        let toggle = button(c, "wizard-files", label, Weight::Quiet, true).on_press(|s: &mut State| s.start_wizard_show_files());
+        let files = p.agents.files.then(|| col().gap(step::S1).children(missing.iter().map(|entry| missing_row(c, entry))));
         col().gap(step::S1)
-            .child(row().px(step::S4).pt(step::S2).child(section(c, "Not found. Kelvin would add itself to these files:")))
-            .children(missing.iter().map(|entry| missing_row(c, entry)))
+            .pt(step::S2)
+            .child(col().px(step::S4).child(note(c, words)))
+            .child(row().child(toggle))
+            .children(files)
     });
     let no_command = p.agents.exe.is_none().then(|| note(c, "The kelvin command was not found beside this app, so nothing can be connected from here.").color(c.error));
     col().gap(step::S2).child(head).children(rows).children(no_command).children(rest)
@@ -109,11 +118,7 @@ fn list(p: &StartWizard, c: &Colors) -> El {
 fn aside(s: &State, p: &StartWizard, c: &Colors) -> El {
     let keys = s.keymap.caps(Action::AgentBar);
     let inside = (!p.agents.inside.is_empty()).then(|| {
-        let names = match p.agents.inside.as_slice() {
-            [one] => (*one).to_owned(),
-            [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
-            [] => String::new(),
-        };
+        let names = spoken(&p.agents.inside, "or");
         panel(c)
             .px(step::S4)
             .py(step::S4)

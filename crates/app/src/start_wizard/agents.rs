@@ -28,6 +28,7 @@ pub struct Agents {
     pub exe: Option<String>,
     pub rows: Vec<Row>,
     pub inside: Vec<&'static str>,
+    pub files: bool,
     running: Option<Receiver<(Client, Result<(), String>)>>,
     advance: bool,
 }
@@ -56,7 +57,7 @@ impl Agents {
             })
             .collect();
         let inside = rows.iter().filter(|row| row.seen.found).filter_map(|row| inside_kelvin(row.seen.client)).collect();
-        Agents { machine: Some(machine), exe, rows, inside, running: None, advance: false }
+        Agents { machine: Some(machine), exe, rows, inside, files: false, running: None, advance: false }
     }
 
     pub fn of_this_computer() -> Agents {
@@ -123,9 +124,14 @@ impl State {
         }
     }
 
-    pub fn start_wizard_connect(&mut self, then_go_on: bool) {
+    pub fn start_wizard_show_files(&mut self) {
+        let agents = &mut wizard(self).agents;
+        agents.files = !agents.files;
+    }
+
+    pub fn start_wizard_connect(&mut self) {
         let clients: Vec<(Client, bool)> = wizard(self).agents.rows.iter().filter(|row| row.ticked && row.progress == Progress::Waiting).map(|row| (row.seen.client, false)).collect();
-        self.connect_agents(clients, then_go_on);
+        self.connect_agents(clients, true);
     }
 
     pub fn start_wizard_replace(&mut self, client: Client) {

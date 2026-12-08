@@ -95,6 +95,11 @@ pub fn agents(s: &mut State) {
     at(s, 2);
 }
 
+pub fn agents_files(s: &mut State) {
+    agents(s);
+    s.start_wizard_show_files();
+}
+
 pub fn agents_connected(s: &mut State) {
     let machine = fake_home("home-connected");
     put(&Client::ClaudeCode.config(&machine), &format!("{{\"mcpServers\":{{\"kelvin\":{{\"command\":\"{KELVIN}\",\"args\":[\"mcp\"]}}}}}}"));

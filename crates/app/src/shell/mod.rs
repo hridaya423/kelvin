@@ -1528,6 +1528,9 @@ impl State {
     }
 
     pub(crate) fn rebuild_sheet(&mut self) {
+        if let Some(sheets) = self.sheets.as_mut() {
+            sheets.forget_visits();
+        }
         if self.ghost() {
             return;
         }
@@ -1552,7 +1555,7 @@ impl State {
 
     fn show_sheet(&mut self) {
         hierarchy::reveal_current(self);
-        self.rebuild_sheet();
+        self.arrive_at_sheet();
         self.fit(self.ui.view, false);
         self.doc.selection = None;
         let ids = std::mem::take(&mut self.selected);
@@ -2725,6 +2728,7 @@ pub fn frame_drawn(s: &mut State) {
         return;
     }
     s.first_frame = true;
+    kelvin_engine::cache::release_writes();
     #[cfg(feature = "mem-probe")]
     crate::kprobe::first_full_frame();
     if let Some(started) = STARTED.get() {
@@ -2944,7 +2948,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | s.take_part() | tools::select::take_pick(s, tx);
+    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | s.take_part() | tools::select::take_pick(s, tx) | tools::take_courtyards(s);
     s.take_preferences_reveal(tx);
     if let Some(point) = s.pointer_warp.take() {
         tx.warp_pointer(point);

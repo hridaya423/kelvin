@@ -57,7 +57,10 @@ pub struct Connections {
     pub sheet_paths: Vec<String>,
     pub aliases: HashMap<String, Vec<String>>,
     pub scratch: String,
+    pub no_net: Arc<str>,
 }
+
+pub const NO_NET: &str = "<NO NET>";
 
 fn keep(slot: &mut Arc<str>, value: &str) {
     if **slot != *value {
@@ -277,7 +280,7 @@ impl Connections {
     }
 
     fn recache_name(&mut self, id: ConnId) {
-        let Connections { list, sheet_paths, scratch, .. } = self;
+        let Connections { list, sheet_paths, scratch, no_net, .. } = self;
         let c = &mut list[id];
         let mut prepend_path = c.parent.is_some() && c.kind != ConnectionType::None;
         if c.driver.is_some() {
@@ -288,10 +291,17 @@ impl Connections {
             }
         }
         let path = if prepend_path { sheet_paths[c.sheet].as_str() } else { "" };
+        if c.name.is_empty() && path.is_empty() {
+            if !Arc::ptr_eq(&c.cached_name_with_path, no_net) {
+                c.cached_name_with_path = no_net.clone();
+                c.cached_name = no_net.clone();
+            }
+            return;
+        }
         scratch.clear();
         scratch.push_str(path);
         if c.name.is_empty() {
-            scratch.push_str("<NO NET>");
+            scratch.push_str(NO_NET);
         } else {
             scratch.push_str(&c.prefix);
             scratch.push_str(&c.name);

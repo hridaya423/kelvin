@@ -21,6 +21,10 @@ use crate::pcb::zone::{TeardropType, Zone};
 
 use super::items::{CnCluster, CnItem, CnList, ItemId, Renumbered, ZoneLayer};
 
+mod stored;
+use stored::with_stored_triangulations;
+pub use stored::zone_triangulation_text;
+
 const SEQUENTIAL_BELOW: usize = 64;
 
 type Link = (ItemId, ItemId, Option<(ItemId, i32)>);
@@ -200,6 +204,15 @@ fn outline_points(outlines: &[LineChain]) -> Arc<Vec<(Vec<V2>, bool)>> {
     Arc::new(outlines.iter().map(|outline| (outline.points.clone(), outline.closed)).collect())
 }
 
+impl ZoneTriangulations {
+    #[cfg(test)]
+    pub(crate) fn entries(&self) -> Vec<((usize, i32), Arc<Vec<(Vec<V2>, bool)>>, Arc<ShapePolySet>)> {
+        let mut entries: Vec<_> = self.0.read().expect("no thread panics while it holds the zone triangulations").iter().map(|(&(zone, layer), (source, poly, _))| ((zone, layer.0), source.clone(), poly.clone())).collect();
+        entries.sort_by_key(|entry| entry.0);
+        entries
+    }
+}
+
 impl Clone for ZoneTriangulations {
     fn clone(&self) -> ZoneTriangulations {
         ZoneTriangulations(RwLock::new(self.0.read().expect("no thread panics while it holds the zone triangulations").clone()))
@@ -289,8 +302,15 @@ fn largest_first<T: Send>(board: &Board, jobs: &[(usize, PcbLayerId)], job: impl
 }
 
 pub fn cache_zone_triangulations(board: &Board) {
-    largest_first(board, &zone_layer_jobs(board), |zi, layer| {
-        zone_layer_items(board, zi, layer);
+    cache_zone_triangulations_with(board, crate::cache::Cache::open());
+}
+
+pub fn cache_zone_triangulations_with(board: &Board, cache: Option<crate::cache::Cache>) {
+    let jobs = zone_layer_jobs(board);
+    with_stored_triangulations(board, &jobs, cache, || {
+        largest_first(board, &jobs, |zi, layer| {
+            zone_layer_items(board, zi, layer);
+        });
     });
 }
 
@@ -397,7 +417,7 @@ impl ConnectivityAlgo {
             self.mark_net_as_dirty(zone.net);
         }
         let jobs = zone_layer_jobs(board);
-        let (slots, zone_layers) = rayon::join(|| self.build_items(board, &jobs), || zone_layers_in_parallel(board, &jobs));
+        let (slots, zone_layers) = with_stored_triangulations(board, &jobs, crate::cache::Cache::open(), || rayon::join(|| self.build_items(board, &jobs), || zone_layers_in_parallel(board, &jobs)));
         for (slots, zitems) in slots.into_iter().zip(zone_layers) {
             assert_eq!(slots.len(), zitems.len(), "a zone layer has one item for each outline of its fill");
             for (id, zitem) in slots.zip(zitems) {

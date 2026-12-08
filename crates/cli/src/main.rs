@@ -23,16 +23,16 @@ fn main() {
                 eprintln!("--full-tools serves the old tool list over stdio only; an attached app serves the v2 tools");
                 std::process::exit(2);
             }
-            std::process::exit(session::attach(words.get(1).map(String::as_str)));
+            leave(session::attach(words.get(1).map(String::as_str)));
         }
         let project = words.iter().find(|word| *word != "--full-tools").map(String::as_str);
-        std::process::exit(session::serve(project, full_tools));
+        leave(session::serve(project, full_tools));
     }
     if argv.get(1).is_some_and(|command| command == "ax") {
-        std::process::exit(kelvin_ax::ax::shell::run(&argv[2..]));
+        leave(kelvin_ax::ax::shell::run(&argv[2..]));
     }
     if argv.get(1).is_some_and(|command| command == "api") {
-        std::process::exit(kelvin_ax::cli::api::run(&argv[2..]));
+        leave(kelvin_ax::cli::api::run(&argv[2..]));
     }
     let outcome = if argv.get(1).is_some_and(|command| command == "lib") {
         kelvin_ax::parts::run(&argv[2..])
@@ -77,5 +77,10 @@ fn main() {
     };
     let _ = std::io::stdout().write_all(outcome.stdout.as_bytes());
     let _ = std::io::stderr().write_all(outcome.stderr.as_bytes());
-    std::process::exit(outcome.code);
+    leave(outcome.code);
+}
+
+fn leave(code: i32) -> ! {
+    kelvin_engine::cache::finish_writes();
+    std::process::exit(code);
 }

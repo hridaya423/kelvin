@@ -33,7 +33,7 @@ use crate::kiid::Kiid;
 use crate::sch::bbox::label_text_box;
 use crate::sch::label::LabelKind;
 use crate::sch::common::KiidPath;
-use crate::sch::hierarchy::{LoadError, Schematic, SheetPath, compare_page_num, load_top_level_sheets};
+use crate::sch::hierarchy::{LoadError, Schematic, SheetPath, compare_page_num, load_top_level_sheets, remove_recursive_sheets};
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::symbol::Symbol;
 use crate::settings::color4d::Color4d;
@@ -122,8 +122,16 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
     } else {
         None
     };
-    let loaded = load_schematic(&root_file).map_err(SchPlotError::Load)?;
-    let parsed_symbols = loaded.parsed_symbols.clone().unwrap_or_default();
+    let mut loaded = load_schematic(&root_file).map_err(SchPlotError::Load)?;
+    let mut parsed_symbols = loaded.parsed_symbols.take().unwrap_or_default();
+    let list = remove_recursive_sheets(&mut loaded.schematic);
+    loaded.hierarchy = loaded.hierarchy.iter().filter_map(|&entry| list.new_index[entry]).collect();
+    for (screen, removed) in list.removed_items {
+        parsed_symbols = parsed_symbols
+            .into_iter()
+            .map(|((at, item), symbol)| ((at, if at == screen && item > removed { item - 1 } else { item }), symbol))
+            .collect();
+    }
     let session = session_of(job, root_file, project, loaded, parsed_symbols);
     Ok(session)
 }

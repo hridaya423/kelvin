@@ -12,7 +12,7 @@ const SCHEMATIC: &str = r#"(kicad_sch
 	(image
 		(at 50.8 50.8)
 		(uuid "22222222-2222-4222-8222-222222222222")
-		(data "bm90IGFuIGltYWdl")
+		(data "SUkqACBub3QgYW4gaW1hZ2U=")
 	)
 	(text "after the picture"
 		(at 76.2 76.2 0)
@@ -58,4 +58,55 @@ fn a_page_refused_at_its_bitmaps_is_plotted_again_with_the_bytes_of_the_serial_p
     let output = directory.join("redo.pdf");
     assert!(without_date(session.plot_pdf_pages(&output, true)) == without_date(session.plot_pdf_pages(&output, false)));
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_jpeg_picture_is_an_image_of_the_pdf() {
+    let directory = std::env::temp_dir().join(format!("kelvin-pdf-jpeg-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("jpeg.kicad_sch");
+    let jpeg = crate::sch::items::base64_encode(include_bytes!("../../../tests/data/wximage/j420.jpg"));
+    std::fs::write(&file, SCHEMATIC.replace("SUkqACBub3QgYW4gaW1hZ2U=", &jpeg)).unwrap();
+    let mut job = ExportSchPlot::new(SchPlotFormat::Pdf);
+    job.plot.filename = file.to_string_lossy().into_owned();
+    let session = open_session(&job).unwrap_or_else(|error| panic!("{error:?}"));
+    let pdf = session.plot_pdf(&directory.join("jpeg.pdf"));
+    assert!(pdf.windows(15).any(|window| window == b"/Subtype /Image"));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+fn image_objects(name: &str, pictures: [&[u8]; 2]) -> usize {
+    let directory = std::env::temp_dir().join(format!("kelvin-pdf-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("two.kicad_sch");
+    let [first, second] = pictures.map(crate::sch::items::base64_encode);
+    let two = format!("\"{first}\")\n\t)\n\t(image\n\t\t(at 101.6 50.8)\n\t\t(uuid \"44444444-4444-4444-8444-444444444444\")\n\t\t(data \"{second}\")");
+    std::fs::write(&file, SCHEMATIC.replace("\"SUkqACBub3QgYW4gaW1hZ2U=\")", &two)).unwrap();
+    let mut job = ExportSchPlot::new(SchPlotFormat::Pdf);
+    job.plot.filename = file.to_string_lossy().into_owned();
+    let session = open_session(&job).unwrap_or_else(|error| panic!("{error:?}"));
+    let pdf = session.plot_pdf(&directory.join("two.pdf"));
+    let _ = std::fs::remove_dir_all(&directory);
+    pdf.windows(15).filter(|window| window == b"/Subtype /Image").count()
+}
+
+#[test]
+fn two_pictures_with_equal_pixels_share_one_image_only_when_their_file_type_is_the_same() {
+    let jpeg: &[u8] = include_bytes!("../../../tests/data/wximage/j420.jpg");
+    let png = crate::sch::wx_image::encode_png(&crate::sch::wx_image::decode(jpeg).unwrap());
+    let pixels = |data: &[u8]| crate::sch::wx_image::load_for_plot(data).unwrap().rgba;
+    assert_eq!(pixels(&png), pixels(jpeg));
+    assert_eq!(image_objects("png-twice", [&png, &png]), 1);
+    assert_eq!(image_objects("png-and-jpeg", [&png, jpeg]), 2);
+}
+
+#[test]
+fn a_bmp_or_gif_picture_is_plotted_and_a_gif_with_a_transparent_index_has_a_soft_mask() {
+    let bmp: &[u8] = include_bytes!("../../../tests/data/wximage/rgb24.bmp");
+    let opaque: &[u8] = include_bytes!("../../../tests/data/wximage/gpinkopaque.gif");
+    let masked: &[u8] = include_bytes!("../../../tests/data/wximage/gpink.gif");
+    assert_eq!(image_objects("bmp-twice", [bmp, bmp]), 1);
+    assert_eq!(image_objects("gif-twice", [opaque, opaque]), 1);
+    assert_eq!(image_objects("masked-gif-twice", [masked, masked]), 2);
+    assert_eq!(image_objects("gif-and-masked-gif", [opaque, masked]), 3);
 }

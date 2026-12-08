@@ -9,7 +9,7 @@ mod tests;
 
 use std::path::Path;
 
-use kelvin_engine::ax::{self as facade, AxError, CheckArgs, DEFAULT_RADIUS_MM, Doc, Fault, Hint, Query, Report, ReviewArgs, mm, sch_mm};
+use kelvin_engine::ax::{self as facade, AxError, CheckArgs, DEFAULT_RADIUS_MM, Doc, Fault, Hint, Query, Report, ReviewArgs, SaveArgs, mm, sch_mm};
 use kelvin_engine::core::{Author, CREATE_PROJECT_CALL, Call, CommandError, Engine};
 use kelvin_engine::sch::items::base64_encode;
 use serde::{Deserialize, Serialize};
@@ -155,11 +155,11 @@ fn summary(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     match args.of {
         Some(name) => {
             let (facts, next) = ax.inspect(&name)?;
-            Ok(Reply::text(out.text(&facts, &next)))
+            Ok(Reply::text(out.text(&facts, &out.hints(&next, |_| false))))
         }
         None => {
             let summary = ax.summary();
-            Ok(Reply::text(out.text(&summary, &summary.next)))
+            Ok(Reply::text(out.text(&summary, &out.hints(&summary.next, |_| false))))
         }
     }
 }
@@ -188,7 +188,8 @@ fn check(engine: &Engine, args: Value, out: Out) -> Result<Started, AxError> {
         if out.syntax == Syntax::Shell {
             shell_render_hints(&pages, &mut report);
         }
-        Ok(Reply::text(out.text(&report, &report.next)))
+        let next = out.hints(&report.next, |hint| hint.tool == "check" && hint.args.iter().any(|(name, _)| *name == "box"));
+        Ok(Reply::text(out.text(&report, &next)))
     })))
 }
 
@@ -246,7 +247,8 @@ fn edit(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     }
     let author = Author::Agent { name: std::env::var("KELVIN_AGENT_NAME").unwrap_or_else(|_| "Agent".to_owned()) };
     let edited = facade::edit(engine, &args.calls, args.preview, author)?;
-    Ok(Reply::text(out.text(&briefly(&edited), &edited.next)))
+    let next = out.hints(&edited.next, |hint| !edited.applied && hint.tool == "edit");
+    Ok(Reply::text(out.text(&briefly(&edited), &next)))
 }
 
 #[derive(Deserialize)]
@@ -468,6 +470,8 @@ struct Saved {
     upgraded: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     warning: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    not_written: Vec<String>,
 }
 
 fn older_schematic_format(engine: &Engine) -> Option<i32> {
@@ -477,9 +481,11 @@ fn older_schematic_format(engine: &Engine) -> Option<i32> {
 }
 
 fn save(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
-    parse::<NoArgs>("save", args)?;
+    if let Some(checked) = parse::<SaveArgs>("save", args)?.checked {
+        engine.checked_save_holds(&checked).map_err(|why| AxError::new(Fault::Refused, None, format!("nothing was written: {why}"), "save again, which checks what is there now"))?;
+    }
     let older = older_schematic_format(engine);
-    let written = engine.save().map_err(|error| AxError::new(Fault::Refused, None, error.to_string(), "nothing was written past the error; fix the cause and save again"))?;
+    let written = engine.save().map_err(|error| AxError::new(Fault::Refused, None, error.to_string(), "the files written before the error stay written; fix the cause and save again"))?;
     let upgraded = older.filter(|_| written.iter().any(|path| path.extension().is_some_and(|ext| ext == "kicad_sch"))).map(|version| {
         format!("the schematic was in the older file format {version}; as in KiCad 10, a changed schematic writes every sheet in format {}", kelvin_engine::sch::SEXPR_SCHEMATIC_FILE_VERSION)
     });
@@ -487,7 +493,8 @@ fn save(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     let next: Vec<Hint> = warning.iter().map(|_| Hint::new("edit", "create the project file, then save again").arg("calls", json!([{ "command": CREATE_PROJECT_CALL }]))).collect();
     let dir = engine.design().dir.clone();
     let written = written.iter().map(|path| path.strip_prefix(&dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect();
-    Ok(Reply::text(out.text(&Saved { written, upgraded, warning }, &next)))
+    let not_written = engine.kept_sheets().to_vec();
+    Ok(Reply::text(out.text(&Saved { written, upgraded, warning, not_written }, &next)))
 }
 
 #[derive(Deserialize)]
@@ -504,7 +511,7 @@ struct UndoArgs {
 fn undo(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     let args: UndoArgs = parse("undo", args)?;
     let (edited, _) = facade::undo(engine, args.redo, None)?;
-    Ok(Reply::text(out.text(&briefly(&edited), &edited.next)))
+    Ok(Reply::text(out.text(&briefly(&edited), &out.hints(&edited.next, |_| false))))
 }
 
 const WARNINGS_SHOWN: usize = 3;

@@ -1,11 +1,9 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{sync_channel, SyncSender};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::thread::JoinHandle;
+use std::sync::Arc;
 
 use rayon::prelude::*;
 
-use super::{Cache, CacheError, Key, Kind};
+use super::{writer, Cache, CacheError, Key, Kind};
 use crate::geom::shape_poly_set::{ShapePolySet, Tri, TriangulatedPolygon};
 use crate::geom::V2;
 
@@ -177,10 +175,9 @@ pub fn decode(payload: &[u8], rings: &[Vec<Ring>]) -> Result<Vec<Option<Vec<Tria
 
 static HITS: AtomicUsize = AtomicUsize::new(0);
 static MISSES: AtomicUsize = AtomicUsize::new(0);
-static WRITES: AtomicUsize = AtomicUsize::new(0);
 
 pub fn counters() -> (usize, usize, usize) {
-    (HITS.load(Ordering::Relaxed), MISSES.load(Ordering::Relaxed), WRITES.load(Ordering::Relaxed))
+    (HITS.load(Ordering::Relaxed), MISSES.load(Ordering::Relaxed), writer::written())
 }
 
 pub fn load(cache: &Cache, key: &Key, rings: &[Vec<Ring>]) -> Result<Vec<Option<Vec<TriangulatedPolygon>>>, CacheError> {
@@ -205,86 +202,8 @@ pub fn loads_and_stores_on_this_thread() -> (usize, usize) {
     (LOADS.get(), STORES.get())
 }
 
-struct Pending {
-    cache: Cache,
-    key: Key,
-    fills: Vec<Option<Arc<ShapePolySet>>>,
-}
-
-fn write(pending: Pending) {
-    if pending.cache.put(Kind::ZoneTriangulation, &pending.key, &encode(&pending.fills)) {
-        WRITES.fetch_add(1, Ordering::Relaxed);
-        pending.cache.sweep(super::BOUND_BYTES);
-    }
-}
-
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-pub(super) struct Writer {
-    thread: Mutex<Option<(SyncSender<Pending>, JoinHandle<()>)>>,
-    held: Mutex<bool>,
-    released: Condvar,
-}
-
-impl Writer {
-    pub(super) const fn new() -> Writer {
-        Writer { thread: Mutex::new(None), held: Mutex::new(false), released: Condvar::new() }
-    }
-
-    pub(super) fn store(&'static self, cache: Cache, key: Key, fills: Vec<Option<Arc<ShapePolySet>>>) {
-        let mut thread = locked(&self.thread);
-        if thread.is_none() {
-            let (send, receive) = sync_channel::<Pending>(1);
-            let spawned = std::thread::Builder::new().name("cache write".into()).spawn(move || {
-                for pending in receive {
-                    drop(self.released.wait_while(locked(&self.held), |held| *held));
-                    write(pending);
-                }
-            });
-            *thread = spawned.ok().map(|handle| (send, handle));
-        }
-        if let Some((send, _)) = &*thread {
-            let _ = send.try_send(Pending { cache, key, fills });
-        }
-    }
-
-    pub(super) fn hold(&self) {
-        *locked(&self.held) = true;
-    }
-
-    pub(super) fn release(&self) {
-        *locked(&self.held) = false;
-        self.released.notify_all();
-    }
-
-    pub(super) fn finish(&self) {
-        self.release();
-        let mut thread = locked(&self.thread);
-        if let Some((send, handle)) = thread.take() {
-            drop(send);
-            let _ = handle.join();
-        }
-    }
-}
-
-static WRITER: Writer = Writer::new();
-
 pub fn store(cache: Cache, key: Key, fills: Vec<Option<Arc<ShapePolySet>>>) {
     #[cfg(test)]
     STORES.set(STORES.get() + 1);
-    WRITER.store(cache, key, fills);
-}
-
-pub fn hold_writes() {
-    WRITER.hold();
-}
-
-pub fn release_writes() {
-    WRITER.release();
-}
-
-pub fn finish_writes() {
-    WRITER.finish();
+    writer::store(cache, Kind::ZoneTriangulation, key, move || encode(&fills));
 }

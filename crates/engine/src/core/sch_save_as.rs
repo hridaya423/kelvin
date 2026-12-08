@@ -17,18 +17,28 @@ fn copied_sheet_destination(source: &Path, old_root: &Path, new_root: &Path) -> 
 }
 
 impl Engine {
-    pub fn save_schematic_copy(&self, path: &Path) -> Result<Vec<PathBuf>, SaveError> {
-        let Some(schematic) = &self.design.schematic else { return Ok(Vec::new()) };
+    pub fn save_schematic_copy(&self, path: &Path) -> Result<(Vec<PathBuf>, Vec<String>), SaveError> {
+        let Some(schematic) = &self.design.schematic else { return Ok(Default::default()) };
         let target = ensure_extension(path, "kicad_sch");
         let io = |path: &Path, error| SaveError { path: path.to_path_buf(), error };
         let root = schematic.top_levels[0].screen;
         let old_root = schematic.screens[root].file.parent().map(Path::to_path_buf).unwrap_or_default();
         let new_root = target.parent().map(Path::to_path_buf).unwrap_or_default();
         std::fs::create_dir_all(&new_root).map_err(|error| io(&new_root, error))?;
-        crate::atomic_file::write_text(&target, &self.design.render(DocId::Screen(root))).map_err(|error| io(&target, error))?;
-        let mut written = vec![target.clone()];
+        let (mut written, mut kept) = (Vec::new(), Vec::new());
+        match schematic.kept_from_writing(&target) {
+            Some(why) => kept.push(why),
+            None => {
+                crate::atomic_file::write_text(&target, &self.design.render(DocId::Screen(root))).map_err(|error| io(&target, error))?;
+                written.push(target.clone());
+            }
+        }
         for (index, loaded) in schematic.screens.iter().enumerate().filter(|&(index, _)| index != root) {
             let Some(destination) = copied_sheet_destination(&loaded.file, &old_root, &new_root) else { continue };
+            if let Some(why) = schematic.kept_from_writing(&destination) {
+                kept.push(why);
+                continue;
+            }
             if let Some(folder) = destination.parent() {
                 std::fs::create_dir_all(folder).map_err(|error| io(folder, error))?;
             }
@@ -36,7 +46,7 @@ impl Engine {
             written.push(destination);
         }
         written.extend(self.write_project_copy(&target.with_extension("kicad_pro"))?);
-        Ok(written)
+        Ok((written, kept))
     }
 }
 
@@ -76,7 +86,8 @@ mod tests {
         let screens = &engine.design().schematic.as_ref().unwrap().screens;
         assert!(screens.len() >= 2, "the project is hierarchical");
 
-        let written = engine.save_schematic_copy(&new.join("moved")).unwrap();
+        let (written, kept) = engine.save_schematic_copy(&new.join("moved")).unwrap();
+        assert!(kept.is_empty(), "{kept:?}");
         assert_eq!(written.len(), screens.len() + 1, "every sheet and the project");
         let root = engine.design().schematic.as_ref().unwrap().top_levels[0].screen;
         assert_eq!(std::fs::read_to_string(new.join("moved.kicad_sch")).unwrap(), crate::richio::text_mode(&engine.design().render(DocId::Screen(root))));

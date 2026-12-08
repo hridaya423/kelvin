@@ -84,7 +84,7 @@ type Place = string | [number, number];
 type Row = Record<string, string | number | boolean>;
 
 /**
- * File outputs: fab, ibom and model. Each writes inside the project folder, needs files.write, and writes nothing
+ * File outputs: fab, ibom, model and render3d. Each writes inside the project folder, needs files.write, and writes nothing
  * in a preview. Paths are relative to the project folder, and a link must not lead out of it. No output replaces a KiCad design or library file. A run that writes files lists them in its reply.
  */
 interface KelvinExport {
@@ -94,6 +94,8 @@ interface KelvinExport {
   ibom(options?: { file?: string; tracks?: boolean }): { file: string; bytes: number; parts: number; bom_lines: number };
   /** A binary glTF (.glb) or a .pcb3d archive of the board. */
   model(options: { format: "glb" | "pcb3d"; file?: string; components?: boolean; picture?: boolean }): { file: string; bytes: number };
+  /** A PNG of the board seen from the top or the bottom, straight on (angled: true tilts it), width 200 to 4000 px; file defaults to 3d/<board>-<side>.png. */
+  render3d(options?: { side?: "top" | "bottom"; file?: string; width?: number; angled?: boolean; picture?: boolean }): { file: string; side: string; size: [number, number] };
 }
 
 /**
@@ -166,7 +168,7 @@ declare namespace kelvin {
   const drc: {
     (options?: object): Report;
     /** DRC of one area: box [x1, y1, x2, y2] in mm, the area around near, or the items of parts. Groups violations by rule, positions in mm. */
-    local(area: { box?: [number, number, number, number]; near?: Place; radius?: number; parts?: string[]; per_rule?: number }): { check: string; scope: string; revision: number; errors: number; warnings: number; took_ms: number; rules: { rule: string; severity: string; count: number; capped?: true; hint: string; violations: { n: number; x: number; y: number; items: string; detail: string }[] }[] };
+    local(area: { box?: [number, number, number, number]; near?: Place; radius?: number; parts?: string[]; per_rule?: number }): { check: string; scope: string; revision: number; errors: number; warnings: number; not_checked?: string; took_ms: number; rules: { rule: string; severity: string; count: number; capped?: true; hint: string; violations: { n: number; x: number; y: number; items: string; detail: string }[] }[] };
   };
 
   /** Runs the whole ERC of the schematic. */

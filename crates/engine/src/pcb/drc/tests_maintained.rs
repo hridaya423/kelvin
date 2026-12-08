@@ -138,3 +138,20 @@ fn a_zone_only_clearance_rule_leaves_the_text_of_a_netclass_clearance_violation_
     let zone_only = clearance_text(Some("(version 1)\n(rule zoneonly (condition \"B.Type == 'Zone'\") (constraint clearance (min 0.8mm)))\n"));
     assert_eq!(zone_only, machine, "a rule that needs a zone must not change the text of a pair with no zone");
 }
+
+fn largest_physical(items: &str) -> i32 {
+    let text = format!("(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n  (general (thickness 1.6))\n  (paper \"A4\")\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user))\n  (setup (pad_to_mask_clearance 0))\n  (net 0 \"\")\n{items})\n");
+    let drc = DrcBoard::from_board(crate::pcb::parse_board(&text).expect("the board parses"));
+    let expr = drc.expr_board();
+    let (engine, error) = DrcEngine::with_rules_text(&expr, None, "");
+    assert!(error.is_none(), "{error:?}");
+    super::cache::max_clearances(&engine, &expr).physical
+}
+
+#[test]
+fn the_default_barcode_separation_counts_only_on_a_board_with_a_barcode() {
+    let line = "  (gr_line (start 0 0) (end 1 1) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-0000000000a1\"))\n";
+    let barcode = "  (barcode (at 20 20 0) (layer \"F.SilkS\") (size 5 5) (text \"a\") (text_height 1) (type qr) (ecc_level M) (hide no) (knockout no) (uuid \"dddddddd-0000-4000-8000-0000000000a2\"))\n";
+    assert_eq!(largest_physical(line), 0);
+    assert_eq!(largest_physical(&format!("{line}{barcode}")), 1_000_000);
+}

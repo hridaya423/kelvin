@@ -13,6 +13,8 @@ use crate::pcb::track::{BoardTrack, Track, Via};
 
 use super::super::scene::Scene;
 
+mod places;
+
 struct Dice(u64);
 
 impl Dice {
@@ -175,6 +177,7 @@ struct Tally {
     tracks_narrowed: usize,
     zones_hidden: usize,
     maintained: usize,
+    courtyards_shared: usize,
     fired: BTreeMap<&'static str, usize>,
     kinds: BTreeMap<&'static str, usize>,
 }
@@ -245,6 +248,9 @@ fn walk(path: PathBuf, edits: usize, seed: u64, tally: &mut Tally) {
         let (got, wanted) = (compared(&updated), compared(&full));
         let only_updated: Vec<_> = got.iter().filter(|marker| !wanted.contains(marker)).collect();
         let only_full: Vec<_> = wanted.iter().filter(|marker| !got.contains(marker)).collect();
+        assert!(updated.courtyards_drawn() == full.courtyards_drawn(), "{about}, seed {seed}, edit {applied} ({kind}): the courtyards of the update differ from a fresh build");
+        assert!(updated.layers_equal(&full), "{about}, seed {seed}, edit {applied} ({kind}): the item layers of the update differ from a fresh build");
+        tally.courtyards_shared += updated.courtyards_shared_with(&base);
         assert!(got == wanted, "{about}, seed {seed}, edit {applied} ({kind}): only in the update {only_updated:#?}; only in the full run {only_full:#?}; {} and {} markers", got.len(), wanted.len());
         match updated.dirty() {
             Some(0) => {}
@@ -281,7 +287,7 @@ fn a_chain_of_edits_gives_the_scene_that_a_full_run_gives() {
 fn a_chain_of_edits_with_every_check_reporting_gives_the_scene_that_a_full_run_gives() {
     let mut tally = Tally::default();
     walk(reporting(copied("pic_programmer", "pic_programmer"), &DrcCode::ALL), 40, 0x2545_f491_4f6c_dd1d, &mut tally);
-    assert!(tally.maintained > 0, "{tally:?}");
+    assert!(tally.maintained > 0 && tally.courtyards_shared > 0, "{tally:?}");
 }
 
 const WALK_RULES: &str = "(version 1)\n\
@@ -783,4 +789,47 @@ fn a_component_class_from_a_courtyard_condition_follows_the_courtyard() {
     }
     assert!(seen.iter().any(|&(_, full)| full > 0), "the rules raise no finding: {seen:?}");
     assert!(seen.iter().all(|&(updated, full)| updated == full), "{seen:?}");
+}
+
+#[test]
+fn the_track_that_claims_a_free_pad_is_walked_even_when_it_is_far_from_the_edit() {
+    let pad = "  (footprint \"X\" (layer \"F.Cu\") (uuid \"66666666-0000-4000-8000-000000000001\") (at 100 100)\n    (pad \"1\" smd rect (at 0 0) (size 30 2) (layers \"F.Cu\") (net 3 \"unconnected-(J1-Pad1)\") (pintype \"free\") (uuid \"66666666-0000-4000-8000-000000000002\"))\n  )\n";
+    let track = |n: u32, x: u32, to: u32, net: u32| format!("  (segment (start {x} 95) (end {x} {to}) (width 0.25) (layer \"F.Cu\") (net {net}) (uuid \"66666666-0000-4000-8000-00000000001{n}\"))\n");
+    let driver = |n: u32, x: u32, y: u32, net: u32, name: &str| format!("  (footprint \"D\" (layer \"F.Cu\") (uuid \"66666666-0000-4000-8000-0000000000{n}0\") (at {x} {y})\n    (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net {net} \"{name}\") (uuid \"66666666-0000-4000-8000-0000000000{n}1\"))\n  )\n");
+    let drivers = format!("{}{}", driver(3, 86, 95, 1, "A"), driver(4, 114, 130, 2, "B"));
+    let far = "66666666-0000-4000-8000-000000000012";
+    let board = format!(
+        "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n  (general (thickness 1.6))\n  (paper \"A4\")\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n  (setup (pad_to_mask_clearance 0))\n  (net 0 \"\")\n  (net 1 \"A\")\n  (net 2 \"B\")\n  (net 3 \"unconnected-(J1-Pad1)\")\n{pad}{drivers}{}{})\n",
+        track(1, 86, 105, 1),
+        track(2, 114, 130, 2),
+    );
+    let path = reporting(small("free-pad-claim", &board), &[DrcCode::ShortingItems, DrcCode::Clearance]);
+    let mut engine = Engine::open(&path).unwrap();
+    let base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    let on_far = |scene: &Scene| scene.local.iter().filter(|found| found.uuids.iter().any(|uuid| uuid.to_string() == far) && (found.code == "shorting_items" || found.code == "clearance")).count();
+    assert!(on_far(&base) > 0, "the second track must violate the claimed pad, or the test proves nothing: {:?}", compared(&base));
+    apply_edit(&mut engine, json!({ "command": "item.set", "args": { "id": format!("id:{far}"), "property": "Width", "value": 300_000 } })).unwrap();
+    let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+    let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+    assert!(updated.dirty().is_some_and(|boxes| boxes > 0), "the edit must take the update path");
+    assert_eq!(compared(&updated), compared(&full));
+}
+
+#[test]
+#[ignore = "sample gate: walks on seven demos, minutes"]
+fn walks_on_a_sample_of_demos_give_the_scene_that_a_full_run_gives() {
+    let demos = [
+        ("pic_programmer", "pic_programmer", 20),
+        ("complex_hierarchy", "complex_hierarchy", 20),
+        ("video", "video", 12),
+        ("cm5_minima", "CM5_MINIMA_3", 12),
+        ("royalblue54L_feather", "RoyalBlue54L-Feather", 12),
+        ("stickhub", "StickHub", 12),
+        ("jetson-agx-thor-baseboard", "jetson-agx-thor-baseboard", 8),
+    ];
+    for (project, stem, edits) in demos {
+        let mut tally = Tally::default();
+        walk(copied(project, stem), edits, 0x9e37_79b9_7f4a_7c15, &mut tally);
+        eprintln!("sample {project}: edits {} updated {} rebuilt {} refused {}", tally.edits, tally.updated, tally.rebuilt, tally.refused);
+    }
 }

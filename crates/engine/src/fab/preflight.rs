@@ -12,6 +12,8 @@ const GAP: u32 = 16;
 const VIEW_HEIGHT: u32 = 540;
 const TILE_HEIGHT: u32 = 250;
 const TILES: u32 = 4;
+const SIDE_WIDTH: u32 = 1200;
+const SIDE_MARGIN: u32 = 64;
 
 const PAPER: Rgb = [244, 242, 238];
 const CARD: Rgb = [255, 255, 255];
@@ -266,16 +268,31 @@ pub struct Sheet<'a> {
     pub checks: &'a [Check],
 }
 
-pub fn render(sheet: &Sheet) -> Result<Vec<u8>, String> {
+fn framed(files: &[Produced]) -> Result<Bounds, String> {
     let mut bounds = Bounds::empty();
-    let edge: Vec<&Produced> = sheet.files.iter().filter(|file| file.function == Function::Edge).collect();
-    let framing: Vec<&Produced> = if edge.iter().any(|file| !file.image.scene().bounds().is_empty()) { edge } else { sheet.files.iter().collect() };
+    let edge: Vec<&Produced> = files.iter().filter(|file| file.function == Function::Edge).collect();
+    let framing: Vec<&Produced> = if edge.iter().any(|file| !file.image.scene().bounds().is_empty()) { edge } else { files.iter().collect() };
     for file in framing {
         bounds.include(&file.image.scene().bounds());
     }
     if bounds.is_empty() {
         return Err("the exported files draw nothing".to_string());
     }
+    Ok(bounds)
+}
+
+pub fn side_picture(files: &[Produced], side: Side) -> Result<Vec<u8>, String> {
+    let bounds = framed(files)?;
+    let aspect = (bounds.max_y - bounds.min_y) / (bounds.max_x - bounds.min_x).max(1.0);
+    let height = ((f64::from(SIDE_WIDTH) * aspect).round() as u32).clamp(300, 2400);
+    let view = view_for(&bounds, SIDE_WIDTH, height);
+    let mut canvas = Canvas::new(SIDE_WIDTH + 2 * SIDE_MARGIN, height + 2 * SIDE_MARGIN, PAPER);
+    draw_composite(&mut canvas, &composite(files, side, &view), SIDE_MARGIN, SIDE_MARGIN, SIDE_WIDTH, side == Side::Bottom);
+    canvas.png()
+}
+
+pub fn render(sheet: &Sheet) -> Result<Vec<u8>, String> {
+    let bounds = framed(sheet.files)?;
     let tile_width = (WIDTH - 2 * MARGIN - (TILES - 1) * GAP) / TILES;
     let view_width = (WIDTH - 2 * MARGIN - GAP) / 2;
     let tile_rows = (sheet.files.len() as u32).div_ceil(TILES);

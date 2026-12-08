@@ -126,7 +126,7 @@ pub struct Export {
     pub replace: bool,
     pub notice: Option<String>,
     pub log: Option<Vec<String>>,
-    pub running: Option<Box<Running>>,
+    pub running: Option<u64>,
     pub suffix: Option<&'static str>,
 }
 
@@ -154,8 +154,17 @@ pub enum Runner {
 }
 
 pub struct Running {
+    pub id: u64,
+    pub title: &'static str,
+    pub target: std::path::PathBuf,
+    pub has_report: bool,
     pub done: std::sync::mpsc::Receiver<Result<Written, String>>,
+    pub files: Vec<std::path::PathBuf>,
+    pub then: Option<Then>,
+    pub job: std::sync::Arc<kelvin_engine::background_jobs::BackgroundJob>,
 }
+
+pub type Then = Box<dyn FnOnce(&mut State, Result<Written, String>)>;
 
 pub struct JobSpec {
     pub title: &'static str,
@@ -1675,12 +1684,12 @@ fn footer(s: &State, form: &Form) -> El {
     let k = &s.theme.kit;
     let summary = text(words).font(ty::LABEL).color(color).grow(1.0).min_w(0.0).max_lines(3);
     let bar = row().h(space::DIALOG_FOOTER_H).px(space::DIALOG_PAD).gap(space::BUTTON_GAP).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule);
-    let running = form.export.as_ref().is_some_and(|export| export.running.is_some());
+    let running = form_export::is_running(&s.palette.exports, form);
     let finished = form.export.as_ref().is_some_and(|export| export.log.is_some());
     let cancel = button(k, "dialog-cancel", if running { "Close" } else { "Cancel" }, Weight::Secondary).on_press(close);
     let main = |key: String, label: &str| button_caps(k, c, key, label, vec!["Enter".to_owned()], Weight::Primary).on_press(enter).opacity(if ready { 1.0 } else { 0.4 });
     let Some(dialog) = form.dialog else {
-        let verb = form.export.as_ref().map_or("Apply", |export| if export.log.is_some() { "Close" } else if export.running.is_some() { "Working" } else { export.verb() });
+        let verb = form.export.as_ref().map_or("Apply", |export| if export.log.is_some() { "Close" } else if running { "Working" } else { export.verb() });
         return bar.child(summary).children((!finished).then_some(cancel)).child(main("dialog-apply".to_owned(), verb).default_button());
     };
     let others: Vec<El> = dialog.buttons.iter().enumerate().map(|(i, b)| {

@@ -17,6 +17,7 @@ use super::super::expr::sharded::OnceMap;
 use super::super::board::Board;
 use super::super::expr::ExprBoard;
 use super::super::item::{
+    Drawing,
     PCB_ARC_T, PCB_BARCODE_T, PCB_DIMENSION_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TABLE_T, PCB_TEXTBOX_T, PCB_TEXT_T,
     PCB_TRACE_T, PCB_VIA_T,
 };
@@ -288,7 +289,11 @@ pub struct MaxClearances {
 }
 
 pub fn max_clearances(engine: &DrcEngine, board: &ExprBoard) -> MaxClearances {
-    MaxClearances { clearance: max_clearance_value(engine, board), physical: max_physical_clearance_value(engine, board) }
+    let value = super::phase::phase("plan: max clearance");
+    let clearance = max_clearance_value(engine, board);
+    drop(value);
+    let _physical = super::phase::phase("plan: max physical");
+    MaxClearances { clearance, physical: max_physical_clearance_value(engine, board) }
 }
 
 fn max_physical_clearance_value(engine: &DrcEngine, board: &ExprBoard) -> i32 {
@@ -311,11 +316,8 @@ fn max_physical_clearance_value(engine: &DrcEngine, board: &ExprBoard) -> i32 {
             if engine.has_user_defined_physical_constraint() {
                 largest_physical = conditional;
             } else {
-                let mut has_barcode = false;
-                for_each_geometry_item(board, &[PCB_BARCODE_T], Lset(u128::MAX), &mut |_| {
-                    has_barcode = true;
-                    false
-                });
+                let pcb = board.board;
+                let has_barcode = pcb.drawings.iter().zip(0..).any(|(drawing, index)| matches!(drawing, Drawing::Barcode(_)) && ItemId::Drawing(index).layer_set(pcb).any());
                 if has_barcode {
                     largest_physical = conditional;
                 }

@@ -291,7 +291,12 @@ impl<S: 'static> Runtime<S> {
         self.nodes.iter().position(|n| n.path == path)
     }
 
+    pub fn pressed_and_typed(&self) -> u64 {
+        self.pressed_and_typed
+    }
+
     pub fn key(&mut self, ev: KeyEvent) {
+        self.pressed_and_typed += 1;
         self.queue_key(ev, false);
     }
 

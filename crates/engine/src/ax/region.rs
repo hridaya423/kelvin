@@ -265,6 +265,24 @@ pub struct Members {
     pub hidden: Vec<bool>,
 }
 
+impl Members {
+    pub fn keep(&mut self, item: ItemId) {
+        let (indexes, index) = match item {
+            ItemId::Track(index) => (&mut self.tracks, index as usize),
+            ItemId::Drawing(index) | ItemId::TableCell { table: index, .. } => (&mut self.drawings, index as usize),
+            ItemId::Footprint(index) => (&mut self.footprints, index as usize),
+            ItemId::Zone(index) => return self.hidden[index as usize] = false,
+            _ => match item.parent_footprint() {
+                Some(footprint) => (&mut self.footprints, footprint),
+                None => return,
+            },
+        };
+        if let Err(at) = indexes.binary_search(&index) {
+            indexes.insert(at, index);
+        }
+    }
+}
+
 pub fn frame(board: &Board) -> Board {
     let mut frame = board.clone();
     frame.footprints = Vec::new();

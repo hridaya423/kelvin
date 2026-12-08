@@ -627,7 +627,8 @@ fn file_name(path: &std::path::Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
-pub fn view(s: &State) -> El {
+pub fn view(s: &State, (stage, scale): ([f32; 2], f32)) -> El {
+    let fits = |shown: &super::first_picture::Shown| shown.fits(stage, scale, s.adapter);
     let area = el()
         .key("canvas")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H))
@@ -645,12 +646,14 @@ pub fn view(s: &State) -> El {
         (Opening::Ready, View::Schematic) => notice(s, "notice", "This project has no schematic".into(), "Open its board with the switch at the top left.".into(), false),
         (Opening::Ready, View::Board) if s.board_drawn() => slot(s, BOARD).secondary_on_down(menu_on_press(s)),
         (Opening::Ready, View::Board) => notice(s, "notice", "This project has no board".into(), "Open its schematic with the switch at the top left.".into(), false),
-        (Opening::Loading { path, .. }, _) => notice(s, "notice", format!("Opening {}", file_name(path)), "The schematic and board load in the background.".into(), true),
+        (Opening::Loading { path, picture, .. }, view) => picture.shown.as_ref().filter(|shown| view == View::Board && fits(shown)).map(super::first_picture::Shown::view).unwrap_or_else(|| notice(s, "notice", format!("Opening {}", file_name(path)), "The schematic and board load in the background.".into(), true)),
         (Opening::Failed { path, message }, _) => notice(s, "notice", format!("{} did not open", file_name(path)), message.clone(), false),
         (Opening::Empty, _) => notice(s, "notice", "No project is open".into(), "Start Kelvin with a project: kelvin-app path/to/project.kicad_pro".into(), false),
     };
     let centered = !matches!((&s.opening, s.ui.view), (_, View::Gerber) | (Opening::Ready, View::Board3d | View::Footprint | View::Symbol)) && (!matches!(&s.opening, Opening::Ready) || !matches!((s.ui.view, s.sheets.is_some(), s.board_drawn()), (View::Schematic, true, _) | (View::Board, _, true)));
     let area = if centered { area.center().child(content) } else { area.child(content) };
+    let cover = s.cover_picture.as_ref().filter(|_| matches!((&s.opening, s.ui.view), (Opening::Ready, View::Board)));
+    let area = area.children(cover.map(|(shown, _)| el().key("cover-picture").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().inert().transition(motion::at_once()).children(fits(shown).then(|| shown.view()))));
     let canvas_shown = match (&s.opening, s.ui.view) {
         (_, View::Gerber) => s.gerbview.loaded() > 0,
         (Opening::Ready, View::Board3d | View::Footprint | View::Symbol) => true,

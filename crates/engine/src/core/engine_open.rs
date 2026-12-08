@@ -157,6 +157,7 @@ impl Engine {
             board_project_pending,
             dirty_zones: BTreeSet::new(),
             load_errors,
+            kept_sheets: Vec::new(),
             drc_rules_modified: false,
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
@@ -168,6 +169,7 @@ impl Engine {
             courtyard_facts: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
+            board_lineage: Default::default(),
             board_children: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
@@ -175,6 +177,7 @@ impl Engine {
             ax_cache: Default::default(),
             fill_memo_owner,
         };
+        engine.note_design_files();
         crate::trace::mark("engine open: done");
         Ok((engine, early))
     }
@@ -222,6 +225,7 @@ pub(super) fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSh
         board_project_pending: false,
         dirty_zones: BTreeSet::new(),
         load_errors: Vec::new(),
+        kept_sheets: Vec::new(),
         drc_rules_modified: false,
         autoplace_hooks: Default::default(),
         empty_drawing_sheet_pending: false,
@@ -233,6 +237,7 @@ pub(super) fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSh
             courtyard_facts: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
+            board_lineage: Default::default(),
             board_children: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
@@ -275,7 +280,7 @@ pub(super) fn load_board(path: PathBuf, prefetched: Option<(PathBuf, Vec<u8>)>) 
         _ => std::fs::read(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?,
     };
     crate::trace::mark("load_board: read");
-    let parsed = crate::pcb::parse_board(&String::from_utf8_lossy(&bytes));
+    let parsed = crate::pcb::parse_board(&crate::richio::utf8_text(&bytes));
     crate::trace::mark("load_board: parsed");
     match parsed {
         Ok(board) => Ok((path, board)),

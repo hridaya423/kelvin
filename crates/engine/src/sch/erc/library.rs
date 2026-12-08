@@ -1,12 +1,14 @@
 // Port of KiCad 10.0.8 eeschema/erc/erc.cpp (TestLibSymbolIssues, TestFootprintLinkIssues) with CV::testFootprintLink
-// of cvpcb/cvpcb.cpp, for the project library tables that `kicad-cli` reads.
+// of cvpcb/cvpcb.cpp, for the global and project library tables.
 
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::project::env_vars::Environment;
-use crate::project::library_table::{LibraryTable, LibraryTableType};
+use crate::library::tables::{add_common_settings, configured_rows};
+use crate::library::{LibraryKind, LibraryRow};
+use crate::project::user_settings_dir;
 use crate::sch::common::{LibId, unescape_string};
 use crate::sch::field::FieldId;
 use crate::sch::legacy_lib::LegacyLibCache;
@@ -18,23 +20,27 @@ use super::{Erc, mismatch};
 
 pub struct Libraries {
     environment: Environment,
-    project_dir: PathBuf,
-    symbols: Option<LibraryTable>,
-    footprints: Option<LibraryTable>,
+    symbols: Vec<LibraryRow>,
+    footprints: Vec<LibraryRow>,
     symbol_libs: HashMap<String, Option<SymbolLib>>,
     footprint_libs: HashMap<String, Option<PathBuf>>,
 }
 
 impl Libraries {
     pub fn new(project_dir: &Path, has_project: bool) -> Libraries {
-        let table = |name: &str, kind| if has_project { LibraryTable::read(&project_dir.join(name), kind).ok() } else { None };
+        Libraries::with_settings(project_dir, has_project, user_settings_dir().as_deref())
+    }
+
+    pub fn with_settings(project_dir: &Path, has_project: bool, settings_dir: Option<&Path>) -> Libraries {
+        let mut environment = project_environment(project_dir);
+        add_common_settings(&mut environment, settings_dir);
+        let rows = |kind| configured_rows(kind, settings_dir, has_project.then_some(project_dir), &environment);
         Libraries {
-            environment: project_environment(project_dir),
-            project_dir: project_dir.to_path_buf(),
-            symbols: table("sym-lib-table", LibraryTableType::Symbol),
-            footprints: table("fp-lib-table", LibraryTableType::Footprint),
+            symbols: rows(LibraryKind::Symbol),
+            footprints: rows(LibraryKind::Footprint),
             symbol_libs: HashMap::new(),
             footprint_libs: HashMap::new(),
+            environment,
         }
     }
 
@@ -42,16 +48,10 @@ impl Libraries {
         self.environment.expand(uri, true)
     }
 
-    fn path(&self, uri: &str) -> PathBuf {
-        let expanded = PathBuf::from(self.full_uri(uri));
-        if expanded.is_absolute() { expanded } else { self.project_dir.join(expanded) }
-    }
-
-    fn symbol_lib(&mut self, nickname: &str, library_type: &str, uri: &str) -> Option<&SymbolLib> {
+    fn symbol_lib(&mut self, nickname: &str, library_type: &str, path: &Path) -> Option<&SymbolLib> {
         if !self.symbol_libs.contains_key(nickname) {
-            let path = self.path(uri);
             let lib = match library_type {
-                "Legacy" => LegacyLibCache::load(&path).ok().map(|cache| cache.symbol_lib()),
+                "Legacy" => LegacyLibCache::load(path).ok().map(|cache| cache.symbol_lib()),
                 _ => fs::read_to_string(path).ok().and_then(|text| parse_symbol_lib(&text).ok()),
             };
             self.symbol_libs.insert(nickname.to_string(), lib);
@@ -59,9 +59,9 @@ impl Libraries {
         self.symbol_libs[nickname].as_ref()
     }
 
-    fn footprint_lib(&mut self, nickname: &str, uri: &str) -> Option<&Path> {
+    fn footprint_lib(&mut self, nickname: &str, path: &Path) -> Option<&Path> {
         if !self.footprint_libs.contains_key(nickname) {
-            let dir = Some(self.path(uri)).filter(|dir| dir.is_dir());
+            let dir = Some(path.to_path_buf()).filter(|dir| dir.is_dir());
             self.footprint_libs.insert(nickname.to_string(), dir);
         }
         self.footprint_libs[nickname].as_deref()
@@ -94,7 +94,7 @@ impl Erc<'_, '_> {
                 let Some(in_schematic) = design.lib_symbol(screen, symbol) else { continue };
                 let lib_name = &symbol.lib_id.lib_nickname;
                 let symbol_name = &symbol.lib_id.item_name;
-                let row = libraries.symbols.as_ref().and_then(|table| table.row(lib_name)).filter(|row| !row.disabled).cloned();
+                let row = libraries.symbols.iter().find(|row| row.nickname == *lib_name).filter(|row| !row.disabled).cloned();
                 let issue = |message: String| Some((ErcCode::LibSymbolIssues, message));
                 let found = match row {
                     None => {
@@ -102,7 +102,7 @@ impl Erc<'_, '_> {
                     }
                     Some(row) => {
                         let uri = libraries.full_uri(&row.uri);
-                        match libraries.symbol_lib(lib_name, &row.library_type, &row.uri) {
+                        match libraries.symbol_lib(lib_name, &row.library_type, &row.path) {
                             None => issue(format!("The symbol library '{}' was not found at '{uri}'", unescape_string(lib_name))),
                             Some(lib) => match lib.symbol(symbol_name) {
                                 None => issue(format!(
@@ -249,10 +249,10 @@ fn wx_join_escape(item: &str, separator: char) -> String {
 
 impl Libraries {
     fn test_footprint_link(&mut self, id: &LibId) -> FootprintLink {
-        let Some(row) = self.footprints.as_ref().and_then(|table| table.row(&id.lib_nickname)).cloned() else {
+        let Some(row) = self.footprints.iter().find(|row| row.nickname == id.lib_nickname).cloned() else {
             return FootprintLink::NoLibrary;
         };
-        let Some(dir) = self.footprint_lib(&id.lib_nickname, &row.uri) else { return FootprintLink::NoLibrary };
+        let Some(dir) = self.footprint_lib(&id.lib_nickname, &row.path) else { return FootprintLink::NoLibrary };
         if row.disabled {
             return FootprintLink::LibraryNotEnabled;
         }
@@ -276,11 +276,11 @@ pub enum SymbolLookup {
 
 impl Libraries {
     pub fn find_symbol(&mut self, nickname: &str, symbol_name: &str) -> SymbolLookup {
-        let Some(row) = self.symbols.as_ref().and_then(|table| table.row(nickname)).cloned() else { return SymbolLookup::NoRow };
+        let Some(row) = self.symbols.iter().find(|row| row.nickname == nickname).cloned() else { return SymbolLookup::NoRow };
         if row.disabled {
             return SymbolLookup::Disabled;
         }
-        match self.symbol_lib(nickname, &row.library_type, &row.uri) {
+        match self.symbol_lib(nickname, &row.library_type, &row.path) {
             None => SymbolLookup::Missing,
             Some(lib) => lib.symbol(symbol_name).map_or(SymbolLookup::Missing, |symbol| SymbolLookup::Found(mismatch::flatten(lib, symbol))),
         }

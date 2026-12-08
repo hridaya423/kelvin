@@ -257,13 +257,13 @@ fn a_click_picks_as_a_complete_pick_fill_does_before_the_fill_while_it_runs_afte
 
     picks_as_complete_pick_data(&mut board(true), &opened, "a click before the pick fill starts");
     let mut running = board(true);
-    super::frame_drawn(&mut running);
+    super::frame_drawn(&mut running, 0);
     picks_as_complete_pick_data(&mut running, &opened, "a click while the pick fill runs");
 
     for fill in ["not started", "running", "complete"] {
         let mut s = board(true);
         match fill {
-            "running" => super::frame_drawn(&mut s),
+            "running" => super::frame_drawn(&mut s, 0),
             "complete" => filled(&s),
             _ => {}
         }
@@ -272,7 +272,7 @@ fn a_click_picks_as_a_complete_pick_fill_does_before_the_fill_while_it_runs_afte
         picks_as_complete_pick_data(&mut s, &rotated, &format!("a click after the rotate stops a fill that was {fill}"));
         let mut s = board(true);
         match fill {
-            "running" => super::frame_drawn(&mut s),
+            "running" => super::frame_drawn(&mut s, 0),
             "complete" => filled(&s),
             _ => {}
         }

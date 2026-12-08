@@ -21,6 +21,7 @@ use rune::Waker;
 
 use crate::shell::State;
 use crate::shell::confirm::{Answer, Dialog, Icon, Reply, show};
+use crate::shell::keymap::Action;
 use crate::shell::open;
 
 const RECOVERED_EXTENSIONS: [&str; 2] = ["kicad_sch", "kicad_pcb"];
@@ -242,10 +243,12 @@ enum Content {
 struct Snapshot {
     dir: PathBuf,
     files: Vec<(String, PathBuf, Content)>,
+    kept_back: bool,
 }
 
 fn snapshot(engine: &Engine) -> Snapshot {
     let design = engine.design();
+    let mut kept_back = false;
     let files = engine
         .modified()
         .iter()
@@ -257,6 +260,10 @@ fn snapshot(engine: &Engine) -> Snapshot {
                 DocId::Board => Content::Board(design.board_snapshot()?),
                 DocId::Screen(index) => {
                     let schematic = design.schematic.as_ref()?;
+                    if schematic.kept_from_writing(&file).is_some() {
+                        kept_back = true;
+                        return None;
+                    }
                     let (screen, context) = (schematic.screens[index].screen.clone(), schematic.save_context(index));
                     Content::Later(Box::new(move || kelvin_engine::sch::write_screen(&screen, &context)))
                 }
@@ -265,12 +272,12 @@ fn snapshot(engine: &Engine) -> Snapshot {
             Some((relative, file, content))
         })
         .collect();
-    Snapshot { dir: design.dir.clone(), files }
+    Snapshot { dir: design.dir.clone(), files, kept_back }
 }
 
 fn write(snapshot: Snapshot, config: &HistoryConfig, baseline: Option<JoinHandle<Stored>>, files_at_open: &[String]) -> bool {
     if snapshot.files.is_empty() {
-        return false;
+        return snapshot.kept_back;
     }
     if let Some(as_opened) = stored(baseline).filter(|_| config.enabled) {
         let edited: Vec<&str> = snapshot.files.iter().map(|(relative, ..)| relative.as_str()).collect();
@@ -450,7 +457,8 @@ impl State {
             return false;
         }
         if std::mem::take(&mut self.autosave.failed) && !std::mem::replace(&mut self.autosave.reported, true) {
-            self.toast("Autosave failed", "Kelvin could not write its recovery copy of your unsaved changes. Save with Ctrl+S to keep them.", false);
+            let save = self.keymap.caps(Action::Save).join(if cfg!(target_os = "macos") { "" } else { "+" });
+            self.toast("Autosave failed", format!("Kelvin could not write its recovery copy of your unsaved changes. Save with {save} to keep them."), false);
             return true;
         }
         if self.engine.as_ref().is_some_and(Engine::first_save_backup_running) {
@@ -471,8 +479,11 @@ impl State {
             Some(due) if now >= due => {
                 self.autosave.due = None;
                 self.autosave.done_at_revision = Some(revision);
-                self.autosave.ticks += 1;
                 let snapshot = snapshot(engine);
+                if snapshot.files.is_empty() {
+                    return false;
+                }
+                self.autosave.ticks += 1;
                 let baseline = self.autosave.unmarked.take_if(|_| !snapshot.files.is_empty());
                 let files_at_open = self.autosave.files_at_open.clone();
                 let config = self.autosave.config();
@@ -791,6 +802,30 @@ mod tests {
         assert!(!autosave.exists());
         assert!(std::fs::read_to_string(directory.join("pic_programmer.kicad_sch")).unwrap().contains("Edited before the crash"));
         assert_eq!(ended.get(), Some(false), "the open goes on after the restore");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_half_loaded_sheet_gets_no_recovery_copy_and_the_app_save_leaves_its_file_and_says_so() {
+        let head = "(kicad_sch (version 20250114) (generator \"eeschema\") (uuid \"11111111-1111-4111-8111-111111111111\") (paper \"A4\") (lib_symbols)\n";
+        let sheet = "(sheet (at 127 76.2) (size 12.7 12.7) (uuid \"55555555-5555-4555-8555-555555555555\") (property \"Sheetname\" \"SUB\" (at 127 75 0)) (property \"Sheetfile\" \"sub.kicad_sch\" (at 127 90 0)))\n";
+        let directory = std::env::temp_dir().join(format!("kelvin-app-half-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("t.kicad_sch"), format!("{head}{sheet})\n")).unwrap();
+        std::fs::write(directory.join("sub.kicad_sch"), format!("{head}(not_a_schematic_item))\n")).unwrap();
+        let before = std::fs::read(directory.join("sub.kicad_sch")).unwrap();
+        let mut s = opened_file(&directory.join("t.kicad_sch"));
+        assert!(s.ui.toasts.iter().any(|toast| toast.detail.contains("sub.kicad_sch")), "the open warns");
+        s.engine.as_mut().unwrap().mark_unsaved(DocId::Screen(1));
+
+        let taken = snapshot(s.engine.as_ref().unwrap());
+        assert!(taken.files.iter().all(|(relative, ..)| relative != "sub.kicad_sch") && taken.kept_back);
+
+        s.save_now();
+        assert_eq!(std::fs::read(directory.join("sub.kicad_sch")).unwrap(), before);
+        assert!(s.ui.toasts.iter().any(|toast| toast.title == "Sheet not saved" && toast.detail.contains("sub.kicad_sch")));
+        assert!(s.unsaved_work(), "the edit of the sheet is still unsaved");
         let _ = std::fs::remove_dir_all(&directory);
     }
 
@@ -1515,11 +1550,37 @@ mod tests {
         let told = |s: &State| s.ui.next_toast - before;
         failing(&mut s, false);
         assert_eq!(told(&s), 1);
+        let save = if cfg!(target_os = "macos") { "\u{2318}S" } else { "Ctrl+S" };
+        let detail = format!("{}", s.ui.toasts.last().unwrap().detail);
+        assert!(detail.contains(&format!("Save with {save} ")), "{detail}");
         failing(&mut s, false);
         assert_eq!(told(&s), 1, "the second failure of a run says nothing new");
         failing(&mut s, true);
         failing(&mut s, false);
         assert_eq!(told(&s), 2, "a failure after a success says so again");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn an_edit_that_autosave_does_not_cover_is_not_reported_as_a_failed_autosave() {
+        let directory = copied_pic("autosave-footprint-only");
+        let mut s = opened(&directory);
+        let footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid.to_string();
+        s.engine_apply(kelvin_engine::core::Call { command: "footprint.load_from_board".into(), args: serde_json::json!({ "footprint": footprint }) }).unwrap();
+        assert!(!s.engine.as_ref().unwrap().modified().is_empty());
+        let before = s.ui.next_toast;
+        let started = std::time::Instant::now();
+        s.autosave.due = Some(0.0);
+        loop {
+            s.autosave_tick(1.0);
+            if s.autosave.due.is_none() && s.autosave.writing.is_none() && !s.autosave.failed {
+                break;
+            }
+            assert!(started.elapsed().as_secs() < 20);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        s.autosave_tick(1.0);
+        assert_eq!(s.ui.next_toast, before, "{:?}", s.ui.toasts.last().map(|toast| toast.title.to_string()));
         let _ = std::fs::remove_dir_all(&directory);
     }
 

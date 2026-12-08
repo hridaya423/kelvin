@@ -216,7 +216,7 @@ fn an_agent_imports_a_part_and_the_open_project_sees_it() {
         std::fs::write(cache.join(folder).join("C900001.json"), bytes).unwrap();
     }
     let project = dir.join("ecc83-pp.kicad_pro");
-    let mut client = Client::start_with(&project, &[], &[("KELVIN_PARTS_CACHE", &cache), ("KELVIN_OFFLINE", Path::new("1"))]);
+    let mut client = Client::start_with(&project, &[], &[("KELVIN_PARTS_CACHE", &cache), ("KELVIN_OFFLINE", Path::new("1")), ("KELVIN_MCP_TOOLS", Path::new("legacy"))]);
     client.request("initialize", json!({ "protocolVersion": "2025-06-18" }));
     let listed = client.text("search", json!({ "query": "LCSC part" })).unwrap();
     assert!(listed.contains("part.import") && listed.contains("part.search"), "{listed}");
@@ -229,4 +229,19 @@ fn an_agent_imports_a_part_and_the_open_project_sees_it() {
     let missing = client.text("edit", import("C999999")).unwrap_err();
     assert!(missing.contains("not in the part cache"), "{missing}");
     std::fs::remove_dir_all(dir.parent().unwrap().join("parts-cache")).unwrap();
+}
+
+#[test]
+fn the_default_surface_is_four_tools_that_change_and_save_a_design() {
+    let dir = copy_demo("pic_programmer");
+    let mut client = Client::start_with(&dir.join("pic_programmer.kicad_pro"), &[], &[]);
+    client.request("initialize", json!({ "protocolVersion": "2025-06-18" }));
+    let listed = client.request("tools/list", json!({}));
+    let names: Vec<&str> = listed["tools"].as_array().unwrap().iter().filter_map(|tool| tool["name"].as_str()).collect();
+    assert_eq!(names, ["open", "do", "render", "search"]);
+    let counted = client.text("do", json!({ "code": "return kelvin.find({kind: 'part'}).matches", "verify": "none" })).unwrap();
+    assert!(counted.contains("result: "), "{counted}");
+    let saved = client.text("do", json!({ "plan": [{ "command": "board.set_page_settings", "args": { "title": "Through do" } }], "verify": "none", "save": true })).unwrap();
+    assert!(saved.contains("pic_programmer.kicad_pcb"), "{saved}");
+    assert!(std::fs::read_to_string(dir.join("pic_programmer.kicad_pcb")).unwrap().contains("Through do"));
 }

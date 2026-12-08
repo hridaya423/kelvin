@@ -518,6 +518,12 @@ impl Design {
         }
     }
 
+    pub fn board_only(&self) -> Design {
+        let mut snapshot = Design::new(self.dir.clone(), None, None, self.library_manager.share());
+        snapshot.board = self.board.clone();
+        snapshot
+    }
+
     pub fn new(dir: PathBuf, schematic: Option<Schematic>, board: Option<(PathBuf, Arc<Board>, ConnectivityData)>, library_manager: LibraryManager) -> Design {
         let mut sheet_links = BTreeMap::new();
         if let Some(schematic) = &schematic {

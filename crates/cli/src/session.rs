@@ -1,6 +1,6 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use kelvin_ax::attach::{MAX_LINE_BYTES, TOKEN_VAR, token_file};
 use kelvin_ax::ax::{self, SCRIPTED, Syntax, TOOLS, Views};
@@ -18,6 +18,7 @@ pub struct Session {
     pub(crate) views: Views,
     docs: Vec<Doc>,
     pub(crate) plugins: kelvin_ax::codemode::Plugins,
+    pub(crate) opened: Option<PathBuf>,
 }
 
 pub struct Extension {
@@ -28,7 +29,7 @@ pub const EXTENSIONS: &[Extension] = &[Extension { tools: plugin_tools::tools }]
 
 impl Session {
     pub(crate) fn new(engine: Option<Engine>) -> Session {
-        Session { engine, views: Views::default(), docs: kelvin_ax::codemode::docs(), plugins: Default::default() }
+        Session { engine, views: Views::default(), docs: kelvin_ax::codemode::docs(), plugins: Default::default(), opened: None }
     }
 }
 
@@ -44,9 +45,10 @@ pub fn serve(project: Option<&str>, full_tools: bool) -> i32 {
         engine.ax().prepare_check();
     }
     let mut session = Session::new(engine);
-    let tools = if full_tools { tools() } else { agent_tools() };
+    let tools = if full_tools { tools() } else if legacy_surface() { agent_tools() } else { crate::surface::tools() };
     let stdin = std::io::stdin();
-    match mcp::serve(&mut session, &tools, codemode::INSTRUCTIONS, stdin.lock(), std::io::stdout().lock()) {
+    let instructions = if full_tools || legacy_surface() { codemode::INSTRUCTIONS } else { crate::surface::INSTRUCTIONS };
+    match mcp::serve(&mut session, &tools, instructions, stdin.lock(), std::io::stdout().lock()) {
         Ok(()) => 0,
         Err(error) => {
             eprintln!("{error}");
@@ -70,13 +72,15 @@ pub(crate) fn agent_tools() -> Vec<Tool<Session>> {
     tools
 }
 
-fn agent_call(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, String> {
+pub(crate) fn agent_call(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, String> {
     ax::call(session.engine.as_mut(), &mut session.views, &session.docs, tool, args, Syntax::Mcp).map(output_of)
 }
 
-fn agent_open(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
+pub(crate) fn agent_open(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
+    let path = args["path"].as_str().map(PathBuf::from);
     let (engine, reply) = ax::open(args, Syntax::Mcp)?;
     session.engine = Some(engine);
+    session.opened = path;
     session.views = Views::default();
     Ok(output_of(reply))
 }
@@ -95,9 +99,22 @@ fn attached_note(tool: &str) -> &'static str {
     }
 }
 
-pub struct Remote {
+pub(crate) struct Remote {
     reader: BufReader<TcpStream>,
     writer: TcpStream,
+}
+
+impl mcp::Recover for Remote {
+    fn recover(&mut self) {}
+}
+
+impl mcp::Recover for Session {
+    fn recover(&mut self) {
+        self.engine = None;
+        self.opened = None;
+        self.views = Views::default();
+        self.plugins = Default::default();
+    }
 }
 
 pub fn attach(port: Option<&str>) -> i32 {
@@ -140,7 +157,8 @@ pub fn attach(port: Option<&str>) -> i32 {
     }
     let tools = attached_tools();
     let stdin = std::io::stdin();
-    match mcp::serve(&mut remote, &tools, codemode::INSTRUCTIONS, stdin.lock(), std::io::stdout().lock()) {
+    let instructions = if legacy_surface() { codemode::INSTRUCTIONS } else { crate::surface::INSTRUCTIONS };
+    match mcp::serve(&mut remote, &tools, instructions, stdin.lock(), std::io::stdout().lock()) {
         Ok(()) => 0,
         Err(error) => {
             eprintln!("{error}");
@@ -149,7 +167,15 @@ pub fn attach(port: Option<&str>) -> i32 {
     }
 }
 
+fn legacy_surface() -> bool {
+    std::env::var("KELVIN_MCP_TOOLS").is_ok_and(|word| word == "legacy")
+}
+
 fn attached_tools() -> Vec<Tool<Remote>> {
+    if legacy_surface() { attached_legacy_tools() } else { crate::surface::attached() }
+}
+
+fn attached_legacy_tools() -> Vec<Tool<Remote>> {
     agent_tools()
         .into_iter()
         .filter(|tool| tool.name != "open")
@@ -168,7 +194,7 @@ fn attach_token(port: u16) -> Result<String, String> {
     std::fs::read_to_string(&file).map_err(|error| format!("cannot read the attach token of the Kelvin app on port {port}, {}: {error}; run kelvin-app and this command as the same user with the same KICAD_CONFIG_HOME, or set {TOKEN_VAR}", file.display()))
 }
 
-fn forward(remote: &mut Remote, tool: &str, args: Value) -> Result<ToolOutput, String> {
+pub(crate) fn forward(remote: &mut Remote, tool: &str, args: Value) -> Result<ToolOutput, String> {
     let request = json!({ "tool": tool, "args": args }).to_string();
     if request.len() > MAX_LINE_BYTES {
         return Err(format!("the call is {} bytes and the app takes at most {MAX_LINE_BYTES}; split it into smaller calls", request.len()));
@@ -292,8 +318,9 @@ fn save(session: &mut Session, _: &str, _: Value) -> Result<ToolOutput, String> 
     let names: Vec<String> =
         written.iter().map(|path| path.strip_prefix(&dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect();
     let mut reply = json!({ "written": names });
-    if let Some(warning) = engine.save_warning(&written) {
-        reply["warnings"] = json!([warning]);
+    let warnings: Vec<String> = engine.save_warning(&written).into_iter().chain(engine.kept_sheets().iter().cloned()).collect();
+    if !warnings.is_empty() {
+        reply["warnings"] = json!(warnings);
     }
     output(reply)
 }
@@ -366,7 +393,7 @@ mod tests {
 
     #[test]
     fn an_attached_session_says_per_tool_what_waits_for_the_user() {
-        let tools = super::attached_tools();
+        let tools = super::attached_legacy_tools();
         let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
         assert_eq!(names, ["summary", "check", "render", "edit", "search", "save", "undo", "execute", "plugin"]);
         let noted: Vec<&str> = tools.iter().filter(|tool| tool.description.contains(" Attached: ")).map(|tool| tool.name.as_str()).collect();
@@ -378,5 +405,19 @@ mod tests {
         let listed: Vec<Value> = tools.iter().map(|tool| json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema })).collect();
         let bytes = serde_json::to_vec(&json!({ "tools": listed })).unwrap().len();
         assert!(bytes <= 6_500, "attached tools/list is {bytes} B");
+    }
+
+    #[test]
+    fn the_default_surface_is_four_tools_within_3500_bytes() {
+        let local = crate::surface::tools();
+        let attached = crate::surface::attached();
+        let local: Vec<(&str, Value)> = local.iter().map(|tool| (tool.name.as_str(), json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema }))).collect();
+        let attached: Vec<(&str, Value)> = attached.iter().map(|tool| (tool.name.as_str(), json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema }))).collect();
+        for tools in [local, attached] {
+            assert_eq!(tools.iter().map(|tool| tool.0).collect::<Vec<_>>(), ["open", "do", "render", "search"]);
+            let bytes = serde_json::to_vec(&json!({ "tools": tools.iter().map(|tool| &tool.1).collect::<Vec<_>>() })).unwrap().len();
+            println!("surface tools/list {bytes} B");
+            assert!(bytes <= 3_500, "tools/list is {bytes} B");
+        }
     }
 }

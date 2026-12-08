@@ -84,6 +84,8 @@ pub struct Session {
     Window pub alt_down: Option<i64>,
     Window pub dialogs: Option<std::collections::HashMap<String, crate::dialogs::Values>>,
     Tab pub import_layers: Option<ImportLayers>,
+    Window pub exports: Vec<form::Running>,
+    Window pub exports_started: u64,
 }
 }
 

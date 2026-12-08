@@ -33,6 +33,10 @@ pub fn write_text_mode(out: &mut impl Write, contents: &[u8]) -> io::Result<()> 
     Ok(())
 }
 
+pub fn utf8_text(bytes: &[u8]) -> Cow<'_, str> {
+    std::str::from_utf8(bytes).map_or_else(|_| String::from_utf8_lossy(bytes), Cow::Borrowed)
+}
+
 pub fn text_mode(text: &str) -> Cow<'_, str> {
     if cfg!(windows) && text.contains('\n') { Cow::Owned(text.replace('\n', "\r\n")) } else { Cow::Borrowed(text) }
 }
@@ -49,5 +53,23 @@ mod tests {
         let mut written = Vec::new();
         super::write_text_mode(&mut written, text.as_bytes()).unwrap();
         assert_eq!(written, super::text_mode(&text).as_bytes());
+    }
+
+    #[test]
+    fn utf8_text_borrows_valid_bytes_and_replaces_invalid_ones_as_the_lossy_conversion_does() {
+        let valid = "(kicad_pcb \u{b5} \u{3a9} \u{1f600})".as_bytes();
+        assert!(matches!(super::utf8_text(valid), std::borrow::Cow::Borrowed(text) if text.as_ptr() == valid.as_ptr()));
+        let mut state = 0x9e37_79b9u32;
+        for length in 0..4000usize {
+            let bytes: Vec<u8> = (0..length % 97)
+                .map(|_| {
+                    state ^= state << 13;
+                    state ^= state >> 17;
+                    state ^= state << 5;
+                    [b'a', 0x80, 0xc2, 0xe2, 0x82, 0xac, 0xf0, 0x9f, 0xed, 0xa0, 0xff, 0x00][state as usize % 12]
+                })
+                .collect();
+            assert_eq!(super::utf8_text(&bytes), String::from_utf8_lossy(&bytes), "{bytes:?}");
+        }
     }
 }

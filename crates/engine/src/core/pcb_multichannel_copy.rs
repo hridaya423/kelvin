@@ -298,7 +298,7 @@ fn place_text(target: &mut Text, source: &Text, rot: EdaAngle, disp: V2) {
     target.base.pos += disp;
 }
 
-fn placed_footprint(board: &Board, max_error: i32, reference: &Footprint, target: &Footprint, rot: EdaAngle, disp: V2) -> Footprint {
+pub(super) fn placed_footprint(board: &Board, max_error: i32, reference: &Footprint, target: &Footprint, rot: EdaAngle, disp: V2) -> Footprint {
     let mut placed = target.clone();
     if placed.layer != reference.layer {
         flip_footprint(board, &mut placed);

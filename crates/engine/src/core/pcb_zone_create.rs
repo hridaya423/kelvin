@@ -13,7 +13,7 @@ use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::{B_CRTYD, EDGE_CUTS, F_CRTYD, Lset, PcbLayerId};
-use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
+use crate::pcb::polyline::LineChain;
 use crate::pcb::shape::{FillType, LineStyle, ShapeType};
 use crate::pcb::units::mm_to_iu;
 use crate::pcb::zone::{CornerSmoothing, HatchStyle, IslandRemovalMode, TeardropType, Zone, ZoneConnection, ZoneFillMode};
@@ -67,7 +67,7 @@ pub(super) fn outline(args: &Args, name: &str) -> Result<LineChain, CommandError
         }
     }
     let points = chain.cpoints().to_vec();
-    let mut outline = LineChain { shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], points, ..LineChain::default() };
+    let mut outline = LineChain { shapes: crate::geom::point_shapes::PointShapes::plain(points.len()), points, ..LineChain::default() };
     outline.set_closed(true);
     Ok(outline)
 }

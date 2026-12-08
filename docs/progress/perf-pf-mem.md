@@ -10,12 +10,30 @@ Order from the orchestrator: cuts 0, 1, 2, then 4 before 3 (cut 3 waits until pf
 
 | Cut | Commit | Change | State |
 | --- | --- | --- | --- |
-| Shape | `060774e02` | large variants of `geom::Shape` boxed | heap read, see below; drc-compare pending |
+| Shape | `060774e02` | large variants of `geom::Shape` boxed | in candidate `2318f3a33` |
 | 0 | `ccbf0dfb2` | the probe no longer counts its own allocations | done |
-| 1 | `5d59e5287` | silk provider indexes only judged layers, one tree | committed, gates pending |
-| 2 | `167840935` | silk carry keeps a 128-bit stamp per text | committed, gates pending |
-| 4 | `47f60febc` | `EdaShape` cold fields boxed, `Drawing` 232 to 104 B | committed, gates pending |
-| 5 (first half) | `d20be68da` | sorted `LayerMap` for padstack copper properties, masks for zone layer overrides, shared via padstacks | committed, type-checks only |
+| 1 | `5d59e5287` | silk provider indexes only judged layers, one tree | in candidate `2318f3a33` |
+| 2 | `167840935` | silk carry keeps a 128-bit stamp per text | in candidate `2318f3a33` |
+| 3 | none | one connectivity for design and scene | Later (agreed): both mutate theirs and build it differently; revisit after pf-drc round 5 |
+| 4 | `47f60febc` | `EdaShape` cold fields boxed, `Drawing` 232 to 104 B | in candidate `2318f3a33` |
+| 5 | `d20be68da`, `cc3007519` | sorted `LayerMap`, override bit masks, shared via padstacks, narrow snap index | in candidate `2318f3a33` |
+| 8 | `dadcd9d16` | triangulation vectors exact size, `u32` flat triangle ids; the outline copy stays (a hash costs time on a hot lookup) | in the last candidate; gates below |
+| 7 | `e911c5150` | a chain without arcs stores no shape pairs (`geom/point_shapes.rs`) | in the last candidate; gates below |
+
+### Candidate `2318f3a33` against `v02` `cc4ac5bd9` (PC, jetson, 2026-12-08)
+
+| Live heap, MB, 3 runs each | After the check | 45 s rest | Peak |
+| --- | ---: | ---: | ---: |
+| `v02` | 469.9 | 391.3 | 639 to 707 |
+| candidate | 251.9 | 172.2 | 451 to 469 |
+
+Merged into `v02` as `e7bd886b6`.
+
+Live heap at rest by step, one run each, before the `v02` merge, MB: after the Shape change 329.8, silk judged layers 240.5, silk text stamp 237.8, `EdaShape` 196.0, maps, overrides, via padstacks and snap index 184.3. The silk stamp saved 2.7 MB where the report expected 26.
+
+Pictures of `pcb_snap`, `v02` against the candidate: the same on all 8 sample boards. GPU time of a steady full redraw on jetson with and without `9a6c7049e` (Rune keeps no segments in the replay cache), 3 runs of 900 frames, p50: Intel UHD 770 4.40 to 4.52 ms without, 5.33 to 5.43 with; NVIDIA RTX 4070 Ti 1.14 ms both. Under the 1 ms line of the ruling.
+
+Gates: engine tests 666 passed, 0 failed, 4 ignored; the silk marker test passes with `v02`'s provider; `drc-compare` on 12 sample boards 12 equal; `pcb-roundtrip` sample 116 identical, 1 equal to the `kicad-cli` re-save only, 0 different; comments 0. Time, best of 5: check after 45 s idle and an edit 1.10 to 0.72 s, `pcb drc` 1872 to 1642 ms, open and first check 1.19 to 1.31 s, whole-board check 1.27 to 1.38 s. The last two ran on a loaded PC and the medians disagree in direction: measure again.
 
 Two points where the code differs from the report: a silk constraint without a minimum evaluates to a minimum of 0, so the active layer set takes every silk rule that is not ignored, whatever its value; copper layer ids run to 62, so the override masks are 64 bits wide.
 
@@ -29,6 +47,42 @@ Heap on jetson (PC, `perf` profile with `mem-probe`, `tools/mem/open_check.py`: 
 Time on the same PC, best of 5 alternating runs, `perf` profile, before to after: `open` and first scoped check 1.06 to 1.01 s, whole-board check 1.03 to 0.98 s, `kelvin pcb drc` 1345 to 1310 ms. The two `pcb drc` reports (2,131 lines) are equal but for the creation line.
 
 The +12 MB right after `open` is not real. That snapshot lands while the background build still allocates. Three runs each: right after `open` before 218.2, 230.4, 210.9 and after 215.1, 211.8, 211.8; 15 s after `open` with no other call, before 481.9 three times and after 408.3 three times (minus 73.6 MB, the after-check figure). Compare cuts on settled rows only.
+
+### Last candidate: cuts 8 and 7 (PC, jetson, 2026-12-08; base `v02` `eecbc1090`, candidate `1d9b690fa`)
+
+| Live heap, MB, 3 runs each | After the check | 45 s rest | Peak |
+| --- | ---: | ---: | ---: |
+| `v02` | 251.9 | 172.2 | 463 to 484 |
+| candidate | 227.8 | 148.4 | 395 to 438 |
+
+By cut, one run each, at rest: 172.2, then 166.4 with cut 8, then 148.4 with cut 7.
+
+Gates: message compare 145 identical, 0 differ, 0 failed (also `v02` `cc4ac5bd9` against `2318f3a33`: 145, 0, 0); `triangulation-digest` and `connectivity-digest` equal on 8 boards; `zones-digest` equal on 26 boards; `drc-compare` 12 sample boards equal; `pcb-roundtrip` sample 116 identical, 1 equal to the `kicad-cli` re-save only, 0 different; the jetson `pcb drc` report equals `v02`'s. Time, 3 runs of probe builds on a loaded PC, base then candidate: open and first check 2.44 to 2.55 s then 2.52 to 2.66 s, whole-board check 3.44 to 3.95 s then 3.73 to 4.10 s, `pcb drc` 4.04 to 4.06 s then 3.40 to 4.12 s. The ranges of the last two overlap; nothing notable.
+
+After that the branch took `v02` again (`f42455cb4`, pf-fill's triangulation fix among it): type-check of engine, api, ax, render and xtask, 604 focused engine tests passed 0 failed, comments 0 (Mac). The PC gates above were not repeated on that head.
+
+For a reviewer, first: `geom/point_shapes.rs` must answer as the `Vec` did (its random-edit test, and `from_clipper_path`, which writes through `set` so that clipper output stays compact); the `arc_entries_mut` callers must only change entries that name an arc; `ZoneLayer::tri` finds a flat id across empty polygons (its test in `connectivity/items.rs`).
+
+## Later (wind-down of 2026-12-08: the lane closes after cuts 8 and 7)
+
+Not started or not finished. MB figures of cuts 9 to 14 are the estimates of the report (`~/kelvin-build/perf/neon-mem/memory.md`), not measurements of this lane.
+
+| Item | Expected gain on jetson | Size or note |
+| --- | --- | --- |
+| Cut 3: one connectivity for the design and the scene | 17.9 MB until the first edit | both mutate theirs and build it differently; revisit after pf-drc round 5 |
+| Cut 8, second half: share the fill outline points between `Zone::fills` and the triangulation cache | 4.2 MB | changes the model's chain type |
+| Cut 8: the outline copy of `ZoneTriangulations` as a hash | 4.2 MB | costs time on a hot lookup; changes a diagnostic text |
+| Cut 9: compact `ConnectivityData` | 17 MB (estimate) | about a day |
+| Cut 10: schematic loaded on first use of a board-only open, compact `SchItem` | 12 to 24 MB (estimate) | 1.25 days |
+| Cut 11: packed R-tree in `LayerTrees` and `DrcRtree` | 4.5 MB at rest, about 25 MB at the DRC peak (estimate) | KiCad's R-tree order must stay |
+| Cut 12: `pcb::expr::ItemId` to 8 bytes | 3 MB (estimate) | under the 5 MB line |
+| Cut 13: stroke text as segment lists during DRC | 15 to 22 MB at peak (estimate) | peak only |
+| Cut 14: footprint geometry templates | 14 MB (estimate), more with the GPU instancing of p014 | 3 to 4 days, many readers |
+| Router `pns_item::Item`: box `Via` and `Solid` | about 10 MB while routing (estimate) | pf-router's files |
+| Courtyard facts read by the courtyard session, `pcb_courtyard_conflicts` and the DRC scene | 22 to 44 MB | needs `ExprBoard::with_courtyards` from pf-drc; see the structures section below |
+| `SnapIndex` built on first use | not measured | would add a hitch on the first hover |
+| Pick caches clear whole at 512 entries (`f804aa901`, from pf-edit) | not measured | if a hover or click on jetson is notably slow, keep the cap and evict a part |
+| Open and first check, candidate `2318f3a33` against `v02`: 1.19 to 1.31 s best of 5 on a loaded PC | accepted by the orchestrator, not separated from noise | untested guess if it is real: the silk text stamp formats each text before it hashes it |
 
 ## For the investigator (2026-12-07, the lane is paused)
 
@@ -113,8 +167,7 @@ Environment for every run on the Mac: `KELVIN_OFFLINE=1 KELVIN_REF=$HOME/kelvin-
 
 ## State
 
-First ledger reading taken (below). Job 2 edits written, not yet built or measured. Job 3 not written.
-The PC and the MacBook drop off the network about every hour: commit after every step.
+**Closed 2026-12-08** (wind-down). Candidate `2318f3a33` is in `v02` (`e7bd886b6`). Last candidate: cuts 8 and 7, branch head `t3/pf-mem-structures`. What was not done is under "Later".
 
 ## To measure after the current batch (from pf-edit through the orchestrator, 2026-12-08)
 

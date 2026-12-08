@@ -906,7 +906,7 @@ const ROWS: &[Row] = &[
     Row(Action::DrawRectangle, "pcbnew.InteractiveDrawing.rectangle", "", "Place", Scope::Board, ""),
     Row(Action::DrawCircle, "pcbnew.InteractiveDrawing.circle", "", "Place", Scope::Board, "mod+shift+c"),
     Row(Action::DrawPolygon, "pcbnew.InteractiveDrawing.graphicPolygon", "", "Place", Scope::Board, "mod+shift+p"),
-    Row(Action::DrawZone, "pcbnew.InteractiveDrawing.zone", "", "Place", Scope::Board, "mod+shift+z"),
+    Row(Action::DrawZone, "pcbnew.InteractiveDrawing.zone", "", "Place", Scope::Board, "alt+z"),
     Row(Action::DrawRuleArea, "pcbnew.InteractiveDrawing.ruleArea", "", "Place", Scope::Board, "mod+shift+k"),
     Row(Action::DrawZoneCutout, "pcbnew.InteractiveDrawing.zoneCutout", "", "Place", Scope::Board, "shift+c"),
     Row(Action::DrawSimilarZone, "pcbnew.InteractiveDrawing.similarZone", "", "Place", Scope::Board, "mod+shift+period"),

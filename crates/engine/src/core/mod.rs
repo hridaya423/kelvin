@@ -27,6 +27,7 @@ pub mod drawing_sheet;
 pub mod footprint_edit;
 mod drc_rules;
 pub mod job;
+pub(crate) mod rule_state;
 mod item_effects;
 mod item_properties;
 pub mod library;
@@ -69,6 +70,8 @@ mod board_project_tests;
 #[cfg(test)]
 mod save_tests;
 #[cfg(test)]
+mod incomplete_sheet_tests;
+#[cfg(test)]
 mod bus_aliases_tests;
 #[cfg(test)]
 mod sch_symbol_editor_tests;
@@ -76,6 +79,11 @@ mod pcb_origin;
 mod pcb_properties;
 mod pcb_page;
 mod pcb_snap;
+mod lookup_carry;
+#[cfg(test)]
+mod lookup_carry_tests;
+#[cfg(test)]
+mod lookup_carry_attack_tests;
 pub use pcb_snap::snap_board;
 mod pcb_inspect;
 mod pcb_shape_edit;
@@ -186,6 +194,7 @@ mod pcb_multichannel;
 mod pcb_multichannel_areas;
 mod pcb_multichannel_copy;
 mod pcb_multichannel_generate;
+mod pcb_multichannel_sheet;
 mod pcb_cleanup_tracks;
 mod pcb_associations;
 mod pcb_reannotate;
@@ -201,6 +210,7 @@ mod pcb_zone_tools;
 pub use pcb_zone_tools::zone_priority_room;
 mod pcb_autoroute;
 mod engine_apply;
+mod engine_lookups;
 mod engine_open;
 pub use engine_open::BoardItems;
 mod engine_route;
@@ -667,6 +677,7 @@ pub struct Engine {
     board_project_pending: bool,
     dirty_zones: BTreeSet<Kiid>,
     load_errors: Vec<String>,
+    kept_sheets: Vec<String>,
     drc_rules_modified: bool,
     autoplace_hooks: ar_autoplacer::AutoplaceHooks,
     empty_drawing_sheet_pending: bool,
@@ -678,6 +689,7 @@ pub struct Engine {
     courtyard_facts: std::sync::Arc<std::sync::Mutex<Option<(u64, Arc<CourtyardFacts>)>>>,
     snap_index: std::sync::Arc<revision_cache::RevisionCache<pcb_snap::SnapIndex>>,
     board_items: std::sync::Arc<revision_cache::RevisionCache<BoardItems>>,
+    board_lineage: lookup_carry::Lineage,
     board_children: Arc<revision_cache::RevisionCache<rustc_hash::FxHashMap<Kiid, u32>>>,
     app_host: Option<fn(&str) -> bool>,
     app_requests: Vec<AppRequest>,
@@ -700,13 +712,21 @@ pub struct Early<'a> {
 
 impl Engine {
     pub fn aside(&self) -> Engine {
-        Engine { design: self.design.snapshot(), project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::empty() }
+        Engine { project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::around(self.design.snapshot()) }
+    }
+
+    pub fn board_aside(&self) -> Engine {
+        Engine { project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::around(self.design.board_only()) }
     }
 
     pub fn empty() -> Engine {
+        Engine::around(Design::new(PathBuf::new(), None, None, no_libraries()))
+    }
+
+    fn around(design: Design) -> Engine {
         Engine {
             identity: Arc::default(),
-            design: Design::new(PathBuf::new(), None, None, no_libraries()),
+            design,
             project: None,
             route: route_steps::RouteSession::default(),
             undo: Vec::new(),
@@ -720,6 +740,7 @@ impl Engine {
             board_project_pending: false,
             dirty_zones: BTreeSet::new(),
             load_errors: Vec::new(),
+            kept_sheets: Vec::new(),
             drc_rules_modified: false,
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
@@ -731,6 +752,7 @@ impl Engine {
             courtyard_facts: Default::default(),
             snap_index: Default::default(),
             board_items: Default::default(),
+            board_lineage: Default::default(),
             board_children: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
@@ -798,90 +820,6 @@ impl Engine {
         let project = self.project.as_ref().map(|project| crate::sch::field::template_field_names(project.file.get("schematic.drawing.field_names"))).unwrap_or_default();
         self.design.drawing.template_field_names = crate::sch::field::resolve_templates(project, &globals);
         self.design.drawing.global_template_fields = globals;
-    }
-
-    pub fn board_item(&self, uuid: &crate::kiid::Kiid) -> Option<crate::pcb::expr::item::ItemId> {
-        self.board_items().get(uuid).copied()
-    }
-
-    pub(crate) fn board_items(&self) -> std::sync::Arc<BoardItems> {
-        let board = self.design.pcb();
-        self.board_items.get(self.revision, || board_item_map(board))
-    }
-
-    pub fn prepare_board_lookups(&self) {
-        if self.design.board.is_some() {
-            self.board_items();
-            pcb_snap::snap_index(self);
-        }
-    }
-
-    pub fn warm_courtyards(&self) {
-        if self.courtyard_cache.current(self.revision) {
-            return;
-        }
-        if let Some(request) = self.courtyard_request() {
-            pcb_courtyard_conflicts::warm(&self.courtyard_cache, request);
-        }
-    }
-
-    fn courtyard_request(&self) -> Option<pcb_courtyard_conflicts::Request> {
-        Some(pcb_courtyard_conflicts::Request {
-            revision: self.revision,
-            board: self.design.board_snapshot()?,
-            file: self.project.as_ref().map(|project| project.file.clone()),
-            rules_path: self.design.file(DocId::Board).with_extension("kicad_dru"),
-        })
-    }
-
-    pub fn courtyard_conflicts_without_waiting(&self, items: &[Kiid], offset: crate::geom::V2, highlight_moved: bool, built: impl FnOnce() + Send + 'static) -> Option<Result<Vec<Conflict>, Kiid>> {
-        let ready = pcb_courtyard_conflicts::moving_conflicts_if_built(self, items, offset, highlight_moved);
-        if ready.is_none()
-            && let Some(request) = self.courtyard_request()
-        {
-            pcb_courtyard_conflicts::warm_and_tell(&self.courtyard_cache, request, Box::new(built));
-        }
-        ready
-    }
-
-    pub fn prepare_board_lookups_later(&self) {
-        if self.courtyard_cache.recently_used() {
-            self.warm_courtyards();
-        }
-        let Some(board) = self.design.board_snapshot() else { return };
-        let revision = self.revision;
-        let (items, snap) = (self.board_items.clone(), self.snap_index.clone());
-        let children = (!self.design.knows_board_children()).then(|| self.board_children.clone());
-        std::thread::Builder::new()
-            .name("kelvin-board-lookups".into())
-            .spawn(move || {
-                if let Some(children) = children {
-                    children.prepare(revision, || design::board_child_counts(&board));
-                }
-                crate::trace::mark("board lookups: start");
-                items.prepare(revision, || board_item_map(&board));
-                crate::trace::mark("board lookups: item table");
-                snap.prepare(revision, || pcb_snap::SnapIndex::build(&board));
-                crate::trace::mark("board lookups: snap index");
-            })
-            .expect("the board lookup thread starts");
-    }
-
-    pub fn courtyard_facts(&self) -> Arc<CourtyardFacts> {
-        let board = self.design.pcb();
-        let mut held = self.courtyard_facts.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some((revision, facts)) = held.as_ref()
-            && *revision == self.revision
-        {
-            return facts.clone();
-        }
-        let max_error = BoardDesignSettings::load(self.project.as_ref().map(|project| &project.file), board).max_error;
-        let facts = Arc::new(match held.as_ref() {
-            Some((_, facts)) => facts.patched(board, max_error),
-            None => CourtyardFacts::build(board, max_error),
-        });
-        *held = Some((self.revision, facts.clone()));
-        facts
     }
 
     pub fn revision(&self) -> u64 {

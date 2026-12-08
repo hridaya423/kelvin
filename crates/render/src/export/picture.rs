@@ -16,11 +16,12 @@ pub struct Shot {
     pub tilt_degrees: f32,
     pub turn_degrees: f32,
     pub zoom: f32,
+    pub bottom: bool,
 }
 
 impl Default for Shot {
     fn default() -> Shot {
-        Shot { size: (1200, 800), tilt_degrees: -42.0, turn_degrees: -24.0, zoom: 0.95 }
+        Shot { size: (1200, 800), tilt_degrees: -42.0, turn_degrees: -24.0, zoom: 0.95, bottom: false }
     }
 }
 
@@ -35,7 +36,7 @@ pub fn studio_picture(input: &Input, shot: Shot, reporter: &mut Reporter) -> Res
     camera.set_cur_window_size([shot.size.0 as i32, shot.size.1 as i32]);
     let mut scene = create_scene::reload(&adapter, &mut camera);
     scene.models = create_scene::load_3d_models(&adapter, &mut cache);
-    camera.view_command_t1(View3dType::Top);
+    camera.view_command_t1(if shot.bottom { View3dType::Bottom } else { View3dType::Top });
     camera.zoom_t1(shot.zoom);
     camera.rotate_x_t1(shot.tilt_degrees.to_radians());
     camera.rotate_z_t1(shot.turn_degrees.to_radians());

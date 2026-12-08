@@ -2,10 +2,12 @@
 
 use std::path::PathBuf;
 
+use kelvin_engine::atomic_file;
 use kelvin_render::model3d::{Headless3d, encode_jpeg, encode_png};
 use rune::{ClipboardContent, ClipboardImage, FileDialogOptions, Tx};
 
 use crate::shell::State;
+use crate::shell::palette::form_export;
 
 const JPEG_QUALITY: u8 = 90;
 
@@ -134,13 +136,20 @@ impl State {
     fn save_3d_image(&mut self, path: PathBuf, rgba: &[u8], size: [u32; 2]) {
         let format = format_of(&path);
         let path = if path.extension().is_none() { path.with_extension("png") } else { path };
-        let bytes = match format {
-            Format::Png => encode_png(rgba, (size[0], size[1])),
-            Format::Jpeg => encode_jpeg(rgba, (size[0], size[1]), JPEG_QUALITY),
+        let (rgba, target) = (rgba.to_vec(), path.clone());
+        let encode = move || {
+            let bytes = match format {
+                Format::Png => encode_png(&rgba, (size[0], size[1])),
+                Format::Jpeg => encode_jpeg(&rgba, (size[0], size[1]), JPEG_QUALITY),
+            };
+            atomic_file::write(&target, &bytes)
         };
-        match std::fs::write(&path, bytes) {
-            Ok(()) => self.toast("3D image saved", path.display().to_string(), false),
-            Err(error) => self.toast("3D image not saved", format!("Can't save file: {error}"), false),
+        let refused = form_export::off_the_frame(self, "3D image", path.clone(), encode, move |s, written| match written {
+            Ok(()) => s.toast("3D image saved", path.display().to_string(), false),
+            Err(error) => s.toast("3D image not saved", format!("Can't save file: {error}"), false),
+        });
+        if let Err(refusal) = refused {
+            self.toast("3D image not saved", refusal, false);
         }
     }
 }
@@ -179,9 +188,21 @@ mod tests {
         assert_eq!(std::fs::read(directory.join("view.png")).unwrap()[..4], png);
         assert_eq!(std::fs::read(directory.join("view.JPG")).unwrap()[..2], [0xFF, 0xD8]);
         assert_eq!(std::fs::read(directory.join("plain.png")).unwrap()[..4], png, "a name without an extension gets .png");
+        assert_eq!(std::fs::read(directory.join("view.png")).unwrap(), encode_png(&rgba, (4, 4)));
+        assert_eq!(std::fs::read(directory.join("view.JPG")).unwrap(), encode_jpeg(&rgba, (4, 4), JPEG_QUALITY));
         assert!(s.ui.toasts.iter().any(|toast| toast.title == "3D image saved"));
         s.save_3d_image(directory.join("missing/view.png"), &rgba, [4, 4]);
         assert!(toast_detail(&s, "3D image not saved").starts_with("Can't save file:"));
+        s.waker = Some(std::sync::Arc::new(|| {}));
+        s.save_3d_image(directory.join("beside.png"), &rgba, [4, 4]);
+        assert!(s.engine.is_none() && s.palette.exports.len() == 1, "the picture is written beside the frame, with or without a project");
+        let started = std::time::Instant::now();
+        while !s.palette.exports.is_empty() {
+            crate::shell::palette::form_export::poll(&mut s);
+            assert!(started.elapsed().as_secs() < 60, "the picture was not written");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(std::fs::read(directory.join("beside.png")).unwrap(), std::fs::read(directory.join("view.png")).unwrap());
         let _ = std::fs::remove_dir_all(directory);
     }
 

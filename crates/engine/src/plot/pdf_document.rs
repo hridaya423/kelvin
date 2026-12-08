@@ -114,7 +114,7 @@ impl PdfPlotter {
     }
 
     fn defer_stream(&mut self, data: Vec<u8>) -> usize {
-        let pending = crate::threads::pooled(move || miniz_oxide::deflate::compress_to_vec_zlib(&data, 9));
+        let pending = crate::threads::pooled(move || compress_stream(&data));
         self.deferred.push((self.output.len(), Deferred::Stream(pending)));
         self.deferred.len() - 1
     }
@@ -471,7 +471,7 @@ impl PdfPlotter {
         for (&img_handle, image) in &images {
             self.start_pdf_object(img_handle);
             let len_handle = self.alloc_pdf_object();
-            let smask_handle = if image.has_alpha { self.alloc_pdf_object() } else { -1 };
+            let smask_handle = if image.has_alpha || image.mask.is_some() { self.alloc_pdf_object() } else { -1 };
             let mut s = format!(
                 "<<\n/Type /XObject\n/Subtype /Image\n/BitsPerComponent 8\n/ColorSpace {}\n/Width {}\n/Height {}\n/Filter /FlateDecode\n/Length {} 0 R\n",
                 if self.base.color_mode { "/DeviceRGB" } else { "/DeviceGray" },
@@ -484,9 +484,11 @@ impl PdfPlotter {
             }
             s.push_str(">>\nstream\n");
             self.out(&s);
+            let background = self.base.render_settings.background_color.to_colour();
+            let background = [background.red, background.green, background.blue];
             let mut pixels = Vec::new();
             for pixel in image.rgba.chunks_exact(4) {
-                let (r, g, b) = (pixel[0], pixel[1], pixel[2]);
+                let [r, g, b] = if image.mask == Some([pixel[0], pixel[1], pixel[2]]) { background } else { [pixel[0], pixel[1], pixel[2]] };
                 if self.base.color_mode {
                     pixels.extend_from_slice(&[r, g, b]);
                 } else {
@@ -507,7 +509,10 @@ impl PdfPlotter {
                     image.width, image.height, smask_len_handle
                 );
                 self.out(&s);
-                let alpha: Vec<u8> = image.rgba.chunks_exact(4).map(|pixel| pixel[3]).collect();
+                let alpha: Vec<u8> = match image.mask {
+                    Some(mask) => image.rgba.chunks_exact(4).map(|pixel| if pixel[..3] == mask { 0 } else { 255 }).collect(),
+                    None => image.rgba.chunks_exact(4).map(|pixel| pixel[3]).collect(),
+                };
                 let stream = self.defer_stream(alpha);
                 self.out("\nendstream\n");
                 self.close_pdf_object();
@@ -818,9 +823,22 @@ impl PdfPlotter {
     }
 }
 
+fn compress_stream(data: &[u8]) -> Vec<u8> {
+    crate::sch::wx_image::deflate(data, 9, 15, libz_sys::Z_DEFAULT_STRATEGY)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stream_is_compressed_to_the_bytes_of_zlib_at_level_nine() {
+        let data: Vec<u8> = (0..20000usize).map(|i| if i % 50 < 25 { ((i * i / 7 + i % 13) % 251) as u8 } else { b"q 0.1 w 12 34 m 56 78 l S Q\n"[i % 28] }).collect();
+        let out = compress_stream(&data);
+        let mut checksum = flate2::Crc::new();
+        checksum.update(&out);
+        assert_eq!((out.len(), checksum.sum()), (10872, 0xcb5f_ca09));
+    }
 
     #[test]
     fn file_uris_normalise() {

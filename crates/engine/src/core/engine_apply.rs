@@ -80,7 +80,7 @@ impl Engine {
             return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default(), output });
         }
         let diff = self.diff(&pickers);
-        self.record(&pickers);
+        self.record(&pickers, &diff);
         if !tx.calls.iter().all(|call| pcb_zone_damage::FILL_COMMANDS.contains(&call.command.as_str())) {
             pcb_zone_damage::mark_dirty(&self.design, &pickers, &mut self.dirty_zones);
         }
@@ -240,7 +240,7 @@ impl Engine {
     pub(super) fn restore(&mut self, entry: Entry, verb: &str, redo: bool) -> Applied {
         let pickers = self.put_back(entry.pickers);
         let diff = self.diff(&pickers);
-        self.record(&pickers);
+        self.record(&pickers, &diff);
         let description = format!("{verb} {}", entry.label);
         let entry = Entry { label: entry.label, author: entry.author, pickers, named: entry.named };
         if redo { self.undo.push(entry) } else { self.redo.push(entry) }
@@ -252,8 +252,13 @@ impl Engine {
         self.revision = self.newest_revision;
     }
 
-    pub(super) fn record(&mut self, pickers: &[Picker]) {
+    pub(super) fn record(&mut self, pickers: &[Picker], diff: &Diff) {
+        let from = self.revision;
         self.next_revision();
+        let board = self.design.board.is_some().then(|| self.design.name(DocId::Board));
+        let project = self.project.as_ref().and_then(|p| p.path.file_name().and_then(|n| n.to_str()));
+        let touch = lookup_carry::touch_of(diff, board.as_deref(), project);
+        self.board_lineage.note(from, self.revision, touch);
         let loaded = |picker: &&Picker| {
             matches!(picker, Picker::New { doc: DocId::Footprint(index), .. } if self.design.library_footprints[*index].on_disk.is_some())
         };

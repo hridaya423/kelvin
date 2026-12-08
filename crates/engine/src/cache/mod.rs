@@ -1,7 +1,9 @@
+pub mod kpic;
 pub mod ktri;
 mod sweep;
 #[cfg(test)]
 mod tests;
+mod writer;
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
@@ -10,7 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::SystemTime;
 
-pub use ktri::{counters, finish_writes, hold_writes, release_writes};
+pub use ktri::counters;
+pub use writer::{finish_writes, hold_writes, release_writes};
 pub use sweep::BOUND_BYTES;
 
 const MAGIC: &[u8; 8] = b"KLVNCCH1";
@@ -18,6 +21,7 @@ const MARKER: &str = "KELVIN-CACHE-FOLDER";
 const HEADER_BYTES: usize = 64;
 const TRAILER_BYTES: usize = 32;
 const MAX_FILE_BYTES: u64 = 64 << 20;
+const PARALLEL_CHECK_BYTES: usize = 16 << 20;
 
 static OFF: AtomicBool = AtomicBool::new(false);
 
@@ -28,26 +32,30 @@ pub fn turn_off() {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     ZoneTriangulation,
+    FirstPicture,
 }
 
 impl Kind {
-    const ALL: [Kind; 1] = [Kind::ZoneTriangulation];
+    const ALL: [Kind; 2] = [Kind::ZoneTriangulation, Kind::FirstPicture];
 
     fn code(self) -> u32 {
         match self {
             Kind::ZoneTriangulation => 1,
+            Kind::FirstPicture => 2,
         }
     }
 
     fn format(self) -> u32 {
         match self {
             Kind::ZoneTriangulation => 1,
+            Kind::FirstPicture => 2,
         }
     }
 
     fn extension(self) -> &'static str {
         match self {
             Kind::ZoneTriangulation => "ktri",
+            Kind::FirstPicture => "kpic",
         }
     }
 }
@@ -78,7 +86,7 @@ pub struct KeyBuilder {
 impl KeyBuilder {
     pub fn bytes(mut self, bytes: &[u8]) -> KeyBuilder {
         self.hasher.update(&(bytes.len() as u64).to_le_bytes());
-        self.hasher.update(bytes);
+        self.hasher.update_rayon(bytes);
         self
     }
 
@@ -127,6 +135,7 @@ impl Entry {
 #[derive(Clone, Debug)]
 pub struct Cache {
     dir: PathBuf,
+    kelvins_own: bool,
 }
 
 impl Cache {
@@ -140,11 +149,15 @@ impl Cache {
         if crate::offline::network_is_forbidden() {
             return None;
         }
-        Some(Cache::at(crate::project::pcm::user_cache_base()?.join("kelvin").join("state").join("v1")))
+        Some(Cache::own(crate::project::pcm::user_cache_base()?.join("kelvin").join("state").join("v1")))
+    }
+
+    fn own(dir: PathBuf) -> Cache {
+        Cache { dir, kelvins_own: true }
     }
 
     pub fn at(dir: impl Into<PathBuf>) -> Cache {
-        Cache { dir: dir.into() }
+        Cache { dir: dir.into(), kelvins_own: false }
     }
 
     pub fn dir(&self) -> &Path {
@@ -164,8 +177,13 @@ impl Cache {
         if self.is_own() {
             return true;
         }
-        if create_private_folder(&self.dir).is_ok() && is_plain_folder(&self.dir) && std::fs::read_dir(&self.dir).is_ok_and(|mut entries| entries.next().is_none()) {
-            let _ = create_private_file(&self.dir.join(MARKER));
+        if create_private_folder(&self.dir).is_ok() && is_plain_folder(&self.dir) {
+            if self.kelvins_own || std::fs::read_dir(&self.dir).is_ok_and(|mut entries| entries.next().is_none()) {
+                let _ = create_private_file(&self.dir.join(MARKER));
+            } else if !self.is_own() {
+                static SAID: std::sync::Once = std::sync::Once::new();
+                SAID.call_once(|| eprintln!("kelvin: {} holds other files and no {MARKER} file, so the cache is off", self.dir.display()));
+            }
         }
         self.is_own()
     }
@@ -216,7 +234,11 @@ impl Cache {
         }
         let body = bytes.len() - TRAILER_BYTES;
         let mut hasher = blake3::Hasher::new();
-        hasher.update_rayon(&bytes[..body]);
+        if body > PARALLEL_CHECK_BYTES {
+            hasher.update_rayon(&bytes[..body]);
+        } else {
+            hasher.update(&bytes[..body]);
+        }
         if hasher.finalize().as_bytes() != &bytes[body..] {
             return Err(CacheError::Damaged("checksum"));
         }
@@ -233,6 +255,9 @@ impl Cache {
     fn try_put(&self, kind: Kind, key: &Key, payload: &[u8]) -> std::io::Result<()> {
         let path = self.path(kind, key);
         let folder = path.parent().expect("an entry has a folder");
+        if std::fs::symlink_metadata(self.dir.join(kind.extension())).is_ok_and(|meta| !meta.is_dir()) {
+            return Err(std::io::Error::other("a link where a cache folder should be"));
+        }
         create_private_folder(folder)?;
         if !self.reaches(&path) {
             return Err(std::io::Error::other("a link where a cache folder should be"));

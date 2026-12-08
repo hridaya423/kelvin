@@ -14,11 +14,13 @@ use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNI
 use crate::libeval::drc_rule::Severity;
 use crate::libeval::units::EdaUnits;
 use crate::pcb::component_class::ComponentClassSettings;
+use crate::geom::box2::Box2I;
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::cache::{MaxClearances, RunCaches};
-use crate::pcb::expr::ExprBoard;
+use crate::pcb::drc::geometry::Courtyard;
+use crate::pcb::expr::{ExprBoard, ItemLayers};
 use crate::pcb::drc::code::DrcCode;
 use crate::kiid::Kiid;
 use crate::pcb::drc::describe::item_description;
@@ -292,9 +294,15 @@ pub struct DrcInput {
     project: Option<ProjectFile>,
     rules: Option<String>,
     rules_file: String,
+    netlist: Option<crate::pcb::netlist_reader::Netlist>,
 }
 
 impl DrcInput {
+    pub(crate) fn test_parity_with_the_open_schematic(&mut self, engine: &Engine) -> Result<(), CommandError> {
+        self.netlist = Some(super::sync::netlist_of_schematic(engine.design(), engine.project.as_ref())?);
+        Ok(())
+    }
+
     pub fn new(engine: &Engine) -> Result<DrcInput, CommandError> {
         let board = engine.design().board.as_ref().map(|(_, board)| board.clone());
         DrcInput::sharing(engine, board.ok_or_else(|| CommandError::Refused("the design has no board to check".to_string()))?)
@@ -315,6 +323,7 @@ impl DrcInput {
             project: project_file(engine),
             rules: design.drc_rules.clone(),
             rules_file: design.drc_rules_file().map(|file| file.to_string_lossy().into_owned()).unwrap_or_default(),
+            netlist: None,
         })
     }
 
@@ -331,14 +340,17 @@ impl DrcInput {
     }
 
     pub fn run<T>(self, mut options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {
-        let DrcInput { path, board, project, rules, rules_file } = self;
+        let DrcInput { path, board, project, rules, rules_file, netlist } = self;
         let mut board = Arc::unwrap_or_clone(board);
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let drawing_sheet = board_drawing_sheet(&path, &board, project.as_ref(), &mut Reporter::default());
         let mut drc = DrcBoard::new(&path, board, project);
         drc.state.drawing_sheet = Some(drawing_sheet);
-        if options.test_footprints {
+        if netlist.is_some() {
+            drc.state.netlist = netlist;
+            options.test_footprints = true;
+        } else if options.test_footprints {
             match schematic_netlist(&path.with_extension("kicad_sch")) {
                 Ok(netlist) => drc.state.netlist = Some(netlist),
                 Err(_) => options.test_footprints = false,
@@ -361,7 +373,26 @@ pub struct Narrowing {
     pub tracks: Option<Arc<HashSet<Kiid>>>,
     pub nets: Option<Arc<HashSet<i32>>>,
     pub items: Option<Arc<HashSet<Kiid>>>,
+    pub courtyards: Vec<Option<Arc<Courtyard>>>,
+    pub layers: Option<LayersCarry>,
     pub hidden_zones: Vec<bool>,
+    pub near: Option<Arc<Vec<Box2I>>>,
+}
+
+pub struct LayersCarry {
+    pub previous: Arc<ItemLayers>,
+    pub same_drawings: bool,
+    pub tracks: Vec<usize>,
+    pub footprints: Vec<usize>,
+}
+
+pub struct Ran<T> {
+    pub result: T,
+    pub board: Board,
+    pub connectivity: ConnectivityData,
+    pub silk: Option<Arc<SilkHits>>,
+    pub courtyards: Vec<Arc<Courtyard>>,
+    pub layers: Arc<ItemLayers>,
 }
 
 #[derive(Default)]
@@ -386,7 +417,7 @@ impl DrcInput {
     }
 
     pub fn scoped(self) -> (ScopedDrc, Board) {
-        let DrcInput { path, board, project, rules, rules_file } = self;
+        let DrcInput { path, board, project, rules, rules_file, netlist: _ } = self;
         let mut board = Arc::unwrap_or_clone(board);
         let projecting = phase("scoped: project vars");
         text_vars::set_project(&mut board, &path);
@@ -433,7 +464,7 @@ impl ScopedDrc {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], carried: Option<ConnectivityData>, silk: Option<SilkCarry>, board_max_clearances: Option<MaxClearances>, narrow: impl FnOnce(&Board, &BoardDesignSettings) -> Narrowing, examine: impl FnOnce(&ExprBoard, &DrcEngine) -> Examining, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> (T, Board, ConnectivityData, Option<Arc<SilkHits>>) {
+    pub fn run<T>(&self, board: Board, whole: bool, ignored: &[DrcCode], carried: Option<ConnectivityData>, silk: Option<SilkCarry>, board_max_clearances: Option<MaxClearances>, narrow: impl FnOnce(&Board, &BoardDesignSettings) -> Narrowing, examine: impl FnOnce(&ExprBoard, &DrcEngine) -> Examining, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> Ran<T> {
         let loading = phase("run: load and connectivity");
         let mut drc = DrcBoard::with_loaded_settings(&self.path, board, self.project.clone(), self.settings.clone(), !whole, carried);
         drop(loading);
@@ -452,8 +483,11 @@ impl ScopedDrc {
         }
         let result = {
             let building = phase("run: expr board and rules");
-            let mut expr = drc.expr_board();
+            let mut expr = drc.expr_board_carrying(&narrowing.courtyards);
             expr.hide_zones(narrowing.hidden_zones);
+            if let Some(carry) = narrowing.layers {
+                expr.carry_item_layers(&carry.previous, carry.same_drawings, &carry.tracks, &carry.footprints);
+            }
             let ruling = phase("run: rules");
             let (mut checker, _) = DrcEngine::with_rules_text(&expr, self.rules.as_deref(), &self.rules_file);
             drop(ruling);
@@ -465,6 +499,9 @@ impl ScopedDrc {
             }
             if let Some(items) = narrowing.items {
                 checker.examine_items(items);
+            }
+            if let Some(near) = narrowing.near {
+                checker.examine_near(near);
             }
             checker.report_every_error();
             checker.skip_ignored_providers();
@@ -485,9 +522,9 @@ impl ScopedDrc {
             context.prime(&violations);
             drop(reporting);
             let _collecting = phase("run: collect");
-            (use_run(&context, &checker, &violations), checker.take_silk_hits())
+            (use_run(&context, &checker, &violations), checker.take_silk_hits(), expr.courtyards.clone(), expr.shared_item_layers())
         };
-        (result.0, drc.board, drc.connectivity, result.1)
+        Ran { result: result.0, board: drc.board, connectivity: drc.connectivity, silk: result.1, courtyards: result.2, layers: result.3 }
     }
 }
 
@@ -507,7 +544,7 @@ impl DrcInput {
         for footprint in Arc::make_mut(&mut self.board).footprints.iter_mut().filter(|footprint| moved.contains(&footprint.uuid)) {
             super::pcb_item::move_footprint(footprint, offset);
         }
-        let DrcInput { path, board, project, rules, rules_file } = self;
+        let DrcInput { path, board, project, rules, rules_file, netlist: _ } = self;
         let mut board = Arc::unwrap_or_clone(board);
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
@@ -520,7 +557,7 @@ impl DrcInput {
     }
 
     pub fn matching_items(self, text: Option<&str>, index: usize, units: EdaUnits) -> Result<(String, Vec<(Kiid, String)>), CommandError> {
-        let DrcInput { path, board, project, rules, rules_file } = self;
+        let DrcInput { path, board, project, rules, rules_file, netlist: _ } = self;
         let mut board = Arc::unwrap_or_clone(board);
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
@@ -553,7 +590,7 @@ impl DrcInput {
     }
 
     pub fn inspect<T>(self, units: EdaUnits, active: &str, use_inspector: impl FnOnce(&Inspector) -> T) -> T {
-        let DrcInput { path, board, project, rules, rules_file } = self;
+        let DrcInput { path, board, project, rules, rules_file, netlist: _ } = self;
         let mut board = Arc::unwrap_or_clone(board);
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();

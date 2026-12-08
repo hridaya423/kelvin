@@ -231,8 +231,20 @@ fn export_to_pcb_editor_refuses_an_empty_view_and_writes_a_board_from_the_layers
     assert!(s.gerbview.export.is_some(), "the panel stays open");
 
     s.gerbview.export.as_mut().unwrap().mapping[0] = F_CU.0;
+    s.waker = Some(std::sync::Arc::new(|| {}));
     s.run_export();
+    assert!(s.engine.is_none() && s.palette.exports.len() == 1, "the board is converted beside the frame, with no project open");
+    let started = std::time::Instant::now();
+    while !s.palette.exports.is_empty() {
+        crate::shell::palette::form_export::poll(&mut s);
+        assert!(started.elapsed().as_secs() < 60, "the export did not end");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
     assert!(s.gerbview.export.is_none(), "the panel closes after the export");
+    let file_image = &s.gerbview.files[s.gerbview.slots[0].unwrap()];
+    let layers = [kelvin_engine::gerber::ExportLayer { image: &file_image.image, excellon: file_image.excellon, pcb_layer: F_CU.0 }];
+    let expected = kelvin_engine::gerber::export_pcb(&layers, s.gerbview.export_copper);
+    assert_eq!(std::fs::read_to_string(directory.join("noname.kicad_pcb")).unwrap(), expected);
     let file = directory.join("noname.kicad_pcb");
     assert_eq!(toast_detail(&s, "Exported to PCB Editor"), file.display().to_string());
     let board = kelvin_engine::pcb::parse_board(&std::fs::read_to_string(&file).unwrap()).expect("the exported file is a board that the engine reads");

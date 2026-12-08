@@ -4,6 +4,7 @@ mod plugin_tools;
 mod replay;
 mod render;
 mod session;
+mod surface;
 
 use std::io::Write;
 

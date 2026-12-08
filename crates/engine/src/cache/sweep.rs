@@ -39,7 +39,7 @@ impl Cache {
                     let Ok(modified) = meta.modified() else { continue };
                     let temporary = name.strip_prefix(TEMPORARY_PREFIX).is_some_and(|random| is_hex(random, 16));
                     let entry = name.split_once('.').is_some_and(|(key, extension)| is_hex(key, 64) && extension == kind.extension());
-                    if !(temporary || entry) || !starts_with_magic(&path) {
+                    if !(temporary || entry) || !(starts_with_magic(&path) || temporary && meta.len() == 0) {
                         continue;
                     }
                     if entry {

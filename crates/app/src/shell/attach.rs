@@ -1,11 +1,11 @@
 use std::collections::{BTreeSet, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
 use kelvin_ax::ax::{Out, Reply, Started, Syntax, TOOLS, Views, base64, format_of};
-use kelvin_engine::ax::{self as facade, AxError, Doc, Fault, batch_error};
+use kelvin_engine::ax::{self as facade, AxError, CheckedSave, Doc, Fault, batch_error};
 use kelvin_engine::core::{Applied, Author, COMMANDS, Call, DocId, Editor, Engine, QUERIES, describe};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
@@ -16,6 +16,8 @@ use super::model::{AgentSession, Proposal};
 use super::plugins::Change;
 use super::{BoardChange, State, View};
 
+#[cfg(test)]
+mod do_tests;
 mod outside;
 mod sheet_ghost;
 mod wire;
@@ -144,8 +146,9 @@ fn about_to_write(engine: &Engine) -> AboutToWrite {
         DocId::Footprint(index) => design.library_footprints[index].file(),
         _ => design.file(doc).to_path_buf(),
     };
+    let kept = |file: &Path| design.schematic.as_ref().is_some_and(|schematic| schematic.kept_from_writing(file).is_some());
     AboutToWrite {
-        documents: docs.into_iter().map(|doc| (doc, file(doc))).collect(),
+        documents: docs.into_iter().map(|doc| (doc, file(doc))).filter(|(_, file)| !kept(file)).collect(),
         rules: design.drc_rules_file().filter(|_| engine.drc_rules_modified()),
         project: engine.project.as_ref().filter(|_| engine.project_modified()).map(|project| project.path.clone()),
     }
@@ -156,6 +159,16 @@ fn written_of(engine: &Engine, writing: AboutToWrite) -> Vec<PathBuf> {
     let rules = writing.rules.filter(|_| !engine.drc_rules_modified());
     let project = writing.project.filter(|_| !engine.project_modified());
     documents.chain(rules).chain(project).collect()
+}
+
+fn still_as_checked(engine: &Engine, args: &Value) -> Result<(), String> {
+    match args.get("checked") {
+        None => Ok(()),
+        Some(checked) => {
+            let checked: CheckedSave = serde_json::from_value(checked.clone()).map_err(|error| format!("argument `checked`: {error}"))?;
+            engine.checked_save_holds(&checked).map_err(|why| format!("nothing was written: {why}"))
+        }
+    }
 }
 
 fn tool_name(name: &str) -> String {
@@ -334,12 +347,17 @@ impl State {
                 Err(error) => Err(error.cause),
             },
             "save" => {
-                let saved = engine.save();
+                let saved = still_as_checked(engine, args).and_then(|()| engine.save().map_err(|error| error.to_string()));
+                let kept = engine.kept_sheets().to_vec();
                 if let Ok(files) = &saved {
                     super::workspace::shared::written(self, files);
+                    self.warn_of_kept_sheets(&kept);
                 }
                 self.refresh(BoardChange::None);
-                saved.map(|files| json!({ "written": files })).map_err(|error| error.to_string())
+                saved.map(|files| match kept.is_empty() {
+                    true => json!({ "written": files }),
+                    false => json!({ "written": files, "not_written": kept }),
+                })
             }
             _ => match calls_of(tool, args) {
                 Ok(Some(calls)) => return self.propose(session, calls, None, None, reply),
@@ -397,6 +415,8 @@ impl State {
                 let saved: Vec<std::path::PathBuf> = before.into_iter().filter(|file| !after.contains(file)).collect();
                 super::workspace::shared::written(self, &saved);
                 let written = self.engine.as_ref().map(|engine| written_of(engine, writing)).unwrap_or_default();
+                let kept = self.engine.as_ref().map(|engine| engine.kept_sheets().to_vec()).unwrap_or_default();
+                self.warn_of_kept_sheets(&kept);
                 if !written.is_empty() {
                     self.autosave_saved(&written);
                 }

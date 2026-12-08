@@ -193,7 +193,7 @@ pub fn plot_bitmap(plotter: &mut dyn Plotter, bitmap: &Bitmap, background: bool,
     if !background {
         return;
     }
-    let Ok(image) = crate::plot::png::decode(&bitmap.data) else { return };
+    let Some(image) = crate::sch::wx_image::load_for_plot(&bitmap.data) else { return };
     plotter.set_color(&ctx.render.layer_color(LAYER_NOTES));
     plotter.set_current_line_width(ctx.render.default_pen_width(), None);
     let pixel_size_iu = (1000 * super::MILS) as f64 / bitmap.ppi as f64;

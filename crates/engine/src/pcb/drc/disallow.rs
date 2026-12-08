@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_disallow.cpp. The rule-area-to-copper-zone cache that KiCad
 // builds first is keyed on UNDEFINED_LAYER, which no lookup uses, so it is left out.
 
+use std::sync::OnceLock;
+
 use crate::geom::box2::Box2I;
 use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::{DrcConstraintType, Severity};
@@ -70,27 +72,36 @@ fn report_disallow(run: &mut DrcRun, item: ItemId, constraint: &Constraint, is_t
     run.report_violation(violation);
 }
 
-fn rule_area_boxes(engine: &DrcEngine, board: &ExprBoard) -> Option<Vec<Box2I>> {
-    engine
-        .constraints(DrcConstraintType::Disallow)
-        .iter()
-        .map(|constraint| {
-            let zone = constraint.implicit_keepout_zone?;
-            (board.item_by_uuid(&zone.uuid(board.board)) == Some(zone)).then(|| board.bounding_box(zone))
-        })
-        .collect()
+struct RuleAreas {
+    areas: Vec<(Lset, Box2I)>,
+    footprints: Vec<OnceLock<bool>>,
 }
 
-fn may_be_disallowed(board: &ExprBoard, areas: Option<&[Box2I]>, item: ItemId) -> bool {
-    let Some(areas) = areas else { return true };
-    let reaches = |item: ItemId| {
-        let bbox = board.bounding_box(item);
-        areas.iter().any(|area| area.intersects(&bbox))
-    };
-    reaches(item) || matches!(item, ItemId::Pad { footprint, .. } if reaches(ItemId::Footprint(footprint)))
+impl RuleAreas {
+    fn of(engine: &DrcEngine, board: &ExprBoard) -> Option<RuleAreas> {
+        let areas = engine
+            .constraints(DrcConstraintType::Disallow)
+            .iter()
+            .map(|constraint| {
+                let zone = constraint.implicit_keepout_zone?;
+                (board.item_by_uuid(&zone.uuid(board.board)) == Some(zone)).then(|| (zone.layer_set(board.board), board.bounding_box(zone)))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(RuleAreas { areas, footprints: board.board.footprints.iter().map(|_| OnceLock::new()).collect() })
+    }
+
+    fn reaches(&self, board: &ExprBoard, item: ItemId) -> bool {
+        let layers = item.layer_set(board.board);
+        let mut bbox = None;
+        self.areas.iter().any(|(area_layers, area)| area_layers.and(layers).any() && area.intersects(bbox.get_or_insert_with(|| board.bounding_box(item))))
+    }
+
+    fn may_disallow(&self, board: &ExprBoard, item: ItemId) -> bool {
+        self.reaches(board, item) || matches!(item, ItemId::Pad { footprint, .. } if *self.footprints[footprint as usize].get_or_init(|| self.reaches(board, ItemId::Footprint(footprint))))
+    }
 }
 
-fn check_item(run: &mut DrcRun, anti_track_keepouts: &DrcRtree, areas: Option<&[Box2I]>, item: ItemId) {
+fn check_item(run: &mut DrcRun, anti_track_keepouts: &DrcRtree, areas: Option<&RuleAreas>, item: ItemId) {
     let _item = super::phase::accrue("disallow item");
     if !run.is_error_limit_exceeded(DrcCode::TextOnEdgecuts) {
         let _edge = super::phase::accrue("disallow text on edge");
@@ -114,7 +125,7 @@ fn check_item(run: &mut DrcRun, anti_track_keepouts: &DrcRtree, areas: Option<&[
             check_anti_track_keepout(run, item, keepout);
         }
     }
-    if !may_be_disallowed(run.board, areas, item) {
+    if areas.is_some_and(|areas| !areas.may_disallow(run.board, item)) {
         return;
     }
     let rules = super::phase::accrue("disallow eval");
@@ -162,11 +173,11 @@ pub fn run(run: &mut DrcRun) -> bool {
         true
     });
     let units: Vec<(usize, ItemId)> = items.into_iter().enumerate().collect();
-    let areas = rule_area_boxes(run.engine, run.board);
+    let areas = RuleAreas::of(run.engine, run.board);
     drop(setup);
     let _items = phase("disallow: items");
     run.for_each_unit(&units, |run, &(index, item)| {
-        check_item(run, &anti_track_keepouts, areas.as_deref(), item);
+        check_item(run, &anti_track_keepouts, areas.as_ref(), item);
         run.report_progress_every(cached + index, total, 250);
     });
     !run.cancelled
@@ -194,8 +205,8 @@ mod tests {
         let expr = drc.expr_board();
         let (engine, error) = DrcEngine::with_rules_text(&expr, None, "");
         assert!(error.is_none(), "{error:?}");
-        let areas = rule_area_boxes(&engine, &expr);
-        assert!(areas.as_ref().is_some_and(|areas| !areas.is_empty()));
+        let areas = RuleAreas::of(&engine, &expr).expect("every disallow rule of the board is a rule area");
+        assert!(!areas.areas.is_empty());
         let (mut skipped, mut disallowed) = (0, 0);
         for item in all_items(expr.board) {
             if is_keepout_zone(expr.board, item) {
@@ -206,7 +217,7 @@ mod tests {
                 flags |= engine.eval_hole_proxy_rules(&expr, DrcConstraintType::Disallow, item, UNDEFINED_LAYER).disallow_flags;
             }
             disallowed += usize::from(flags != 0);
-            if !may_be_disallowed(&expr, areas.as_deref(), item) {
+            if !areas.may_disallow(&expr, item) {
                 skipped += 1;
                 assert_eq!(flags, 0, "{item:?} is skipped and disallowed");
             }

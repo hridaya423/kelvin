@@ -841,12 +841,21 @@ pub(super) fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), Command
     };
     crate::pcb::zone_fill::set_fill_memo_enabled(true);
     let mut filled = (**board).clone();
-    if commit.design().keep_nets_on_commit {
-        crate::pcb::zone_fill::fill_board_zones_without_teardrops(&mut filled, path);
+    let report = if commit.design().keep_nets_on_commit {
+        crate::pcb::zone_fill::fill_board_zones_without_teardrops(&mut filled, path)
     } else {
-        crate::pcb::zone_fill::fill_board_zones(&mut filled, path);
+        crate::pcb::zone_fill::fill_board_zones(&mut filled, path)
+    };
+    merge_filled(commit, &filled)?;
+    report_refused(commit, &report);
+    Ok(())
+}
+
+pub(super) fn report_refused(commit: &mut Commit, report: &crate::pcb::zone_fill::FillReport) {
+    if !report.refused.is_empty() {
+        let warnings: Vec<String> = report.refused.iter().map(|&zone| crate::pcb::zone_fill::refused_zone_warning(zone)).collect();
+        commit.output(serde_json::json!({ "warnings": warnings }));
     }
-    merge_filled(commit, &filled)
 }
 
 fn zone_merge_filled(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {

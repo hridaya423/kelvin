@@ -15,7 +15,7 @@ use crate::pcb::board::Board;
 use crate::pcb::connectivity::{build_connectivity, ConnectivityData};
 use crate::pcb::drc::job::refill_warning;
 use crate::pcb::design_settings::BoardDesignSettings;
-use crate::pcb::zone_fill::{fill_board_zones, MAX_REFILL_ITERATIONS};
+use crate::pcb::zone_fill::{fill_board_zones, refused_zone_warning, MAX_REFILL_ITERATIONS};
 use crate::project::project_file::ProjectFile;
 use crate::plot::PlotFormat;
 
@@ -58,8 +58,12 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
 }
 
 pub(crate) fn fill_all_zones(board: &mut Board, path: &Path, reporter: &mut Reporter) -> ConnectivityData {
-    if !fill_board_zones(board, path).refill_converged {
+    let report = fill_board_zones(board, path);
+    if !report.refill_converged {
         reporter.report(refill_warning(MAX_REFILL_ITERATIONS), Severity::Warning);
+    }
+    for zone in report.refused {
+        reporter.report(refused_zone_warning(zone), Severity::Warning);
     }
     build_connectivity(board)
 }

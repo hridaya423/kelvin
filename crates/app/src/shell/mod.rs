@@ -2746,7 +2746,10 @@ pub fn frame_drawn(s: &mut State, presses: u64) {
     let untouched = s.ui.view == View::Board && s.selected.is_empty() && s.engine.as_ref().is_some_and(|engine| engine.modified().is_empty());
     let connected = s.connecting.is_none();
     match &mut s.canvases[BOARD].capture {
-        Some(capture) if untouched && *capture.presses.get_or_insert(presses) == presses => capture.settled = connected,
+        Some(capture) if untouched && capture.presses.is_none_or(|first| first == presses) => {
+            capture.presses = Some(presses);
+            capture.settled = connected;
+        }
         capture => *capture = None,
     }
     if s.first_frame {

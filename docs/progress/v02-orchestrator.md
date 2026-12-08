@@ -548,3 +548,4 @@ Wave 1 (2026-12-05): p001, p002, p003, p004, p005, p011. Task ids in `~/kelvin-b
 - 2026-12-08 12:53: merge check on 0844bacf1 (pf-mem, insert_all, pf-exports) exit 0. Merged pf-ax 3120fa950 (diff reviewed). pf-ax closed. Merge check running.
 - 2026-12-08 12:53: pf-exports a17460382 (PDF image dedup with bitmap type; mask needs no port, alpha byte 255 without alpha) reviewed, merges after the pf-ax merge check. Lane continues with BMP and GIF pictures dropped from plots (kicad-cli proof first).
 - 2026-12-08 12:59: merge check on pf-ax merge exit 0. Merged pf-exports a17460382. Merge check running.
+- 2026-12-08 13:02: merge check on 6351bf106 (pf-exports dedup) exit 0.

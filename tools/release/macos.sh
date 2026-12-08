@@ -10,6 +10,7 @@ target=$root/target-$lane/release
 out=$root/release-0.2.0
 work=$out/macos
 stock=$work/stock
+ngspice=$root/ngspice-47/stage/lib
 final=$out/Kelvin-macos-arm64.dmg
 dmg=$work/Kelvin-macos-arm64.dmg
 export KELVIN_KICAD_CONFIG=$work/kicad-config KELVIN_REF=$HOME/kelvin-ref KELVIN_OFFLINE=1
@@ -19,11 +20,13 @@ git log --oneline -1
 git status --short
 [ -n "${SKIP_BUILD:-}" ] || t build "$root/lane-cargo" "$lane" build --release --locked --bin kelvin-app --bin kelvin --bin xtask
 
+[ -f "$ngspice/libngspice.dylib" ] || t ngspice bash "$here/ngspice-macos.sh"
+
 rm -rf "$work" "$final" "$out"/mac-*.png
 mkdir -p "$stock/share" "$stock/lib" "$work/dmg" "$work/tmp" "$work/home" "$work/kicad-config"
 ln -s "$root/install-stock/share/kicad" "$stock/share/kicad"
-ln -s "$root/stock/lib/libngspice.dylib" "$stock/lib/libngspice.dylib"
-ln -s "$root/stock/lib/ngspice" "$stock/lib/ngspice"
+ln -s "$ngspice/libngspice.dylib" "$stock/lib/libngspice.dylib"
+ln -s "$ngspice/ngspice" "$stock/lib/ngspice"
 export TMPDIR=$work/tmp
 t package env KICAD_CLI="$root/kicad-install/bin/kicad-cli" "$target/xtask" package "$work/pkg" --stock-from "$stock/share/kicad"
 app=$work/pkg/Kelvin.app
@@ -68,6 +71,8 @@ gatekeeper() {
 }
 t notarize notarize
 t staple xcrun stapler staple "$dmg"
+xcrun stapler staple "$app"
+gatekeeper --type execute "$app"
 t dmg-verify hdiutil verify -quiet "$dmg"
 gatekeeper --type open --context context:primary-signature "$dmg"
 mkdir "$work/mnt"

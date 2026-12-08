@@ -9,6 +9,16 @@ pub struct Answer {
     pub png_base64: Vec<String>,
 }
 
+pub const INSTRUCTIONS: &str = "Kelvin edits KiCad 10 designs: open the file (the digest names the board, layers, counts, pours, net classes, reference ranges and sheets), then do one job per call, then save in the same call.\n\
+do takes code (a JavaScript body: read, change, return a short answer), or plan (engine commands in order), or undo. It returns what changed and the DRC and ERC rules that got worse or better; save: true writes the files when no new error appeared; preview: true changes nothing.\n\
+In code every kelvin.* call is synchronous and returns plain data (no await, .then or .catch). find kinds: part, symbol, pad, net, track, via, zone. Names: R1, U3.14 (or U3:14), +3V3, F.Cu, or a #handle from a result (any item, also an unnamed track). find, summary and drc take mm; apply and query whole nm or mm(1.27). Names in one apply are read before it runs: place in one apply, route in the next. A hint that names find, summary or check means kelvin.find, kelvin.summary or kelvin.drc in code.\n\
+One call does each of these jobs (search \"name\" shows the arguments); do not write your own algorithm for them:\n\
+- place: board.place_footprint {footprint, at, reference, value, nets:{\"1\":\"VCC\"}, side:\"back\"}; route: board.route {from:\"C50.1\", to:\"U2.14\", net}; pair: board.route_diff_pair {from:\"J1:2\", to:\"U1:30\", gap}; then zone.fill\n\
+- stitching vias: board.stitch_vias {net, spacing, offset}; swap a footprint: board.exchange_footprints {mode:\"change\", match:\"reference\", pattern, footprint}\n\
+- schematic: schematic.annotate, wire.add, field.set; board from schematic: board.update_from_schematic; copy a channel: board.repeat_layout, or one sheet to another: board.repeat_sheet {from_sheet, to_sheet, offset}\n\
+- review: kelvin.query(\"design.audit\", {check:\"rail_mismatch\", net}) lists pins whose schematic and board nets differ, {check:\"missing_3d\"} parts without a model; check a change: kelvin.drc.local({parts:[\"C50\"]})\n\
+- board-house package (Gerbers, drill, BOM, placement, top and bottom pictures): kelvin.export.fab({house, folder}), whose CSVs are in that house's format; plain CSVs come from the shell: kelvin sch export bom, kelvin pcb export pos --format csv; studio picture: kelvin.export.render3d; KiCad's 3D render: shell kelvin pcb render";
+
 const LISTED: usize = 1_000;
 const CHECKED_FILES: [&str; 4] = [".kicad_pcb", ".kicad_sch", ".kicad_pro", ".kicad_dru"];
 const SAME_PLACE_MM: f64 = 1.0;

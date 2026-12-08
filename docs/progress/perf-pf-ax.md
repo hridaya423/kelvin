@@ -415,4 +415,4 @@ The incremental DRC (`ax/scene.rs`) was put behind the checks of `do` and then t
 
 Not changed: m2 (attached, a user edit between the check and the save is written), m3 (the same item ids are the same error wherever the item went), m5, m6. A board that has no file yet is compared with nothing, so a rules change in a project file that exists beside it is not compared.
 
-Mac, the final tree: engine `ax::`, `core::sync`, `core::checks` 120 passed (3 ignored); `kelvin-ax` 74, `kelvin-cli` 45 (1 ignored), `mcp` 4, `kelvin-plugins` 110, 0 failed; `comments` 0; `kicad-cli-check` 0.
+Head sent for the third critic: `7a53548af` (with `v02` `8afc74b09` merged; the pad override reset uses `ZoneLayerOverrides::reset_values`). Mac on that head: engine `ax::`, `core::sync`, `core::checks` and fill tests 133 passed (3 ignored); `kelvin-ax` 74, `kelvin-cli` 45 (1 ignored), `mcp` 4, `kelvin-plugins` 110, 0 failed; `comments` 0. `kicad-cli-check` fails with one place that is `v02`'s own (`tools/mem/rest_surfaces.py:6`, from `0543422c4`). The app security tests on this head: PC, `$TMP/gate8`.

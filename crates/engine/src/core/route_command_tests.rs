@@ -403,12 +403,15 @@ fn assert_routed_pair(output: &Value, connections: u64) {
 #[test]
 fn one_autoroute_call_routes_stickhubs_usb_pair_with_staggered_vias_and_matched_lengths() {
     let (mut engine, pair, dir) = stickhub_without_its_usb_pair("auto");
+    let fills = |engine: &Engine| engine.design().pcb().zones.iter().map(|zone| format!("{:?}", zone.fills)).collect::<Vec<_>>();
+    let before = fills(&engine);
     let applied = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["/D+", "/D-"], "pairs": true }))]).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     let output = &applied.output[0];
     assert_routed_pair(output, 4);
     assert!(output["pairs"][0]["vias"].as_array().unwrap().iter().all(|vias| vias.as_u64().unwrap() >= 2), "{output}");
     assert!(pair.iter().all(|&net| !pair_segments(&engine, net).is_empty()));
+    assert_ne!(fills(&engine), before, "the zones are filled again around the new copper");
 }
 
 #[test]

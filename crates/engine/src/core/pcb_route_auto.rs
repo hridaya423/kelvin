@@ -21,7 +21,7 @@ use crate::router::router_tool::{LayerEvent, RouterTool};
 use crate::router::time_limit;
 
 use super::args::{ArgDef, ArgKind, Args};
-use super::commands::CommandDef;
+use super::commands::{CommandDef, zone_fill};
 use super::commit::Commit;
 use super::design::DocId;
 use super::job::Job;
@@ -126,6 +126,7 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
                   that moves to another item counts as added. When the call would add a skew violation, every net of that rule \
                   that it routed is reported as failed. A net that stays partly open is not held to a minimum \
                   length or via count. The result does not depend on the machine or its load. All kept tracks are one undo step. \
+                  Zones that were filled are then filled again, so that they clear the new copper. \
                   The output gives the number routed, the vias placed, and for each connection that failed the net, the \
                   start point and the reason.",
     args: &[
@@ -482,7 +483,11 @@ fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         None
     };
     let (routed, tool) = route(&plan, &base, &inputs, tool, &Job::default())?;
+    let stale = !routed.changes.is_empty() && base.zones.iter().any(|zone| zone.is_filled && !zone.is_rule_area);
     keep(commit, routed)?;
+    if stale {
+        return zone_fill(commit, args);
+    }
     if let Some(tool) = tool {
         commit.give_route_tool(tool);
     }

@@ -137,9 +137,9 @@ fn a_connection_with_a_neck_is_marked_where_it_is_too_narrow() {
     ];
     tools::autoroute_card_report(&mut s, 0, &failed);
     let (_, rows) = tools::autoroute_summary(&s).unwrap();
-    assert_eq!(rows, ["RX_CE · via 48 µm short at +3.3V", "TX · B.Cu 70 µm short", "GND · no way"]);
+    assert_eq!(rows, ["RX_CE · no room for a via by +3.3V (48 µm)", "TX · no room on B.Cu (70 µm)", "GND · no way"]);
     let marks = tools::autoroute_necks(&s);
-    assert_eq!(marks, [(kelvin_engine::geom::V2::new(at.x + 1_000_000, at.y), "48 µm short".to_owned()), (at, "70 µm short".to_owned())]);
+    assert_eq!(marks, [(kelvin_engine::geom::V2::new(at.x + 1_000_000, at.y), "48 µm too narrow".to_owned()), (at, "70 µm too narrow".to_owned())]);
     s.ui.view = super::View::Schematic;
     assert!(tools::autoroute_necks(&s).is_empty(), "the marks belong to the board");
     s.ui.view = super::View::Board;

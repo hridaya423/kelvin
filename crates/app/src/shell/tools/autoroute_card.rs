@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
-use rune::{Color, El, Shape, canvas, col, el, row, spacer, text};
+use rune::{Color, Cursor, El, ScrollSpec, Shape, canvas, col, el, row, spacer, text};
 use rune_kit::glyphs;
 use serde_json::Value;
 
@@ -11,11 +11,11 @@ use super::super::layers_panel::check_row;
 use super::super::{State, View};
 use super::draw::{circle, halo_stroke};
 use super::route::{hand_over, route_again, stop_autoroute};
-use super::size_card::menu_row;
 use super::{editor, screen};
 use crate::theme::{motion, radius, space, text as ty};
 
 const CARD_W: f32 = 320.0;
+const LIST_ROWS: f32 = 8.0;
 const NECK_RING: f32 = 9.0;
 const NECK_DOT: f32 = 2.0;
 
@@ -99,21 +99,46 @@ pub fn reach(s: &mut State, index: usize) {
     }
 }
 
-fn label(failure: &Failure) -> String {
-    let reason = match &failure.neck {
+fn why(failure: &Failure) -> String {
+    match &failure.neck {
         Some(neck) => {
-            let by = neck.blocker.as_ref().map(|net| format!(" at {net}")).unwrap_or_default();
-            format!("{} {} µm short{by}", neck.layer.as_deref().unwrap_or("via"), neck.short_um)
+            let place = neck.layer.as_ref().map_or_else(|| "for a via".to_owned(), |layer| format!("on {layer}"));
+            let by = neck.blocker.as_ref().map(|net| format!(" by {net}")).unwrap_or_default();
+            format!("no room {place}{by} ({} µm)", neck.short_um)
         }
         None if failure.reason.is_empty() => "no route found".to_owned(),
         None => failure.reason.clone(),
-    };
-    if failure.net.is_empty() { reason } else { format!("{} · {reason}", failure.net) }
+    }
+}
+
+#[cfg(test)]
+fn label(failure: &Failure) -> String {
+    if failure.net.is_empty() { why(failure) } else { format!("{} · {}", failure.net, why(failure)) }
+}
+
+fn failure_row(s: &State, index: usize, failure: &Failure) -> El {
+    let c = &s.theme.c;
+    row()
+        .key(format!("autoroute-failed-{index}"))
+        .h(space::ROW_H)
+        .px(space::ROW_PAD)
+        .gap(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .cursor(Cursor::Pointer)
+        .role("menuitem")
+        .hover(c.hover)
+        .press(c.pressed)
+        .motion(motion::FAST)
+        .help(failure.reason.clone())
+        .on_press(move |s: &mut State| reach(s, index))
+        .children((!failure.net.is_empty()).then(|| text(failure.net.clone()).font(ty::MONO).color(c.ink)))
+        .child(text(why(failure)).font(ty::FIGURE).color(c.ink_muted).truncate())
 }
 
 pub fn necks(s: &State) -> Vec<(V2, String)> {
     let Some(card) = s.tools.autoroute_card.as_ref().filter(|_| s.ui.view == View::Board) else { return Vec::new() };
-    card.failed.iter().filter_map(|failure| failure.neck.as_ref()).map(|neck| (neck.at, format!("{} µm short", neck.short_um))).collect()
+    card.failed.iter().filter_map(|failure| failure.neck.as_ref()).map(|neck| (neck.at, format!("{} µm too narrow", neck.short_um))).collect()
 }
 
 pub fn overlay(s: &State) -> Vec<El> {
@@ -138,7 +163,7 @@ pub fn overlay(s: &State) -> Vec<El> {
                 .radius(radius::KEYCAP)
                 .fill(c.raised)
                 .border(0.5, c.edge)
-                .child(text(short).font(ty::MICRO).color(c.ink)),
+                .child(text(short).font(ty::FIGURE).color(c.ink)),
         );
     }
     let mut out = vec![canvas(shape).key("autoroute-necks").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
@@ -184,7 +209,7 @@ pub fn view(s: &State) -> Option<El> {
     }
     let c = &s.theme.c;
     let head = format!("Autoroute: {} routed, {} failed", card.routed, card.failed.len());
-    let rows = card.failed.iter().enumerate().map(|(i, failure)| menu_row(s, format!("autoroute-failed-{i}"), label(failure), false, move |s: &mut State| reach(s, i)).help(failure.reason.clone()));
+    let rows = card.failed.iter().enumerate().map(|(i, failure)| failure_row(s, i, failure));
     let another = (!card.items.is_empty()).then(|| {
         col()
             .key("autoroute-another")
@@ -208,7 +233,7 @@ pub fn view(s: &State) -> Option<El> {
                 .child(icon_button(c, "autoroute-close".into(), &glyphs::CLOSE, 24.0, false).help("Close").label("Close").on_press(|s: &mut State| close(s))),
         )
         .child(el().h(1.0).mx(space::ROW_PAD).my(4.0).fill(c.rule))
-        .child(col().children(rows))
+        .child(col().key("autoroute-failures").max_h(space::ROW_H * LIST_ROWS).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).children(rows))
         .children(another);
     Some(row().key("autoroute-row").pin(Some(0.0), Some(space::TOOL_STRIP_TOP + 44.0), Some(0.0), None).justify_center().child(panel))
 }

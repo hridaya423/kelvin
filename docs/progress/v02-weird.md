@@ -59,7 +59,8 @@ Branch `t3/weird`. Brief: orchestrator thread 51be4910-d1a1-4111-ac00-0935b89705
 | b2c272b6b | zero-length track on another track: `tracks_crossing` missed (Zynq-SoM) | `pcb/drc/tests_clearance.rs` |
 | 1860e7669 | board DRC and plots used a file's stored outline-font glyphs on texts, fields and dimensions; KiCad's loader drops them (project-quiver silk to edge, OpenESC mask bridges with a missing font) | `tests/weird.rs` |
 | 521eb7ae6 | schematic plots drew wires and other items in another order: KiCad sorts the ERC exclusion markers with them (synth-modules, LibreVNA, oresat, polarfire, artix, jetson, beaglebone, launch, Neotron) | `tests/weird_sheets.rs` |
-| next commit | intersheet references shown: KiCad re-appends the root sheet's global labels in the item tree, and places a missing reference field beside its label (LibreVNA and others drew symbols in another order) | `tests/weird_sheets.rs` |
+| 341339bcf | intersheet references shown: KiCad re-appends the root sheet's global labels in the item tree, and places a missing reference field beside its label (LibreVNA and others drew symbols in another order) | `tests/weird_sheets.rs` |
+| next commit | a global label's reference field is sized with `?` while the sheet loads (page map still empty), and the re-append uses the first top-level screen, not the first page (LibreVNA, plots of sub-sheets) | `tests/weird_sheets.rs` |
 
 ## Results after the fixes
 

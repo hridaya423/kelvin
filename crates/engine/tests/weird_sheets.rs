@@ -157,3 +157,10 @@ fn librevna_global_labels_plot_in_kicads_order_when_intersheet_references_are_sh
 fn a_root_sheet_global_label_with_no_stored_reference_field_gets_it_placed_beside_the_label_as_kicad_does() {
     assert!(plot_of("intersheet_order").contains("<text x=\"58.7820\" y=\"26.1258\""));
 }
+
+#[test]
+fn librevna_attenuator_sheet_sizes_a_loading_reference_field_with_a_question_mark_as_kicad_does() {
+    let svg = plot_of("loading_refs");
+    let labels: Vec<&str> = svg.split("<desc>n").skip(1).map(|rest| &rest[..2]).collect();
+    assert_eq!(labels.join(" "), "00 05 10 11 13 19 20 01 02 06 07 08 09 23 04 12 14 16 18 03 15 17 21 22");
+}

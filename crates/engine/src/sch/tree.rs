@@ -5,7 +5,7 @@
 // eeschema/sch_marker.cpp (DeserializeFromString) and common/marker_base.cpp (GetBoundingBoxMarker).
 
 use std::borrow::{Borrow, Cow};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
@@ -189,7 +189,7 @@ impl ScreenTree {
     fn insert_parsed(&mut self, index: usize, item: &SchItem, linked: bool, ctx: &PlotContext) {
         let bbox = match item {
             SchItem::Text(text) => text_bbox(&text.text, &ctx.text_shown_text_while_loading(&text.text.text), ctx, &ctx.settings.font_metrics),
-            _ => item_bbox(item, linked, ctx),
+            _ => item_bbox(item, linked, &PlotContext { page_refs: &BTreeMap::new(), ..*ctx }),
         };
         self.insert_bbox(index, item, bbox, ctx);
     }
@@ -258,7 +258,7 @@ impl ScreenTree {
     }
 
     fn recompute_intersheet_refs(&mut self, items: &[Cow<SchItem>], ctx: &PlotContext) {
-        if !ctx.settings.intersheet_refs_show || ctx.sheet().screen != ctx.schematic.hierarchy[0].screen {
+        if !ctx.settings.intersheet_refs_show || ctx.sheet().screen != ctx.schematic.top_levels[0].screen {
             return;
         }
         for index in self.of_type(SCH_GLOBAL_LABEL_T) {

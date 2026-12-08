@@ -411,7 +411,9 @@ impl SchPlotSession {
         if !self.settings.intersheet_refs_show {
             return;
         }
-        let ctx = self.context(0);
+        let root = self.schematic.top_levels[0].screen;
+        let Some(sheet) = self.schematic.hierarchy.iter().position(|sheet| sheet.screen == root) else { return };
+        let ctx = self.context(sheet);
         let unplaced: Vec<(usize, String)> = ctx
             .screen()
             .items
@@ -424,7 +426,6 @@ impl SchPlotSession {
                 _ => None,
             })
             .collect();
-        let root = self.schematic.hierarchy[0].screen;
         for (index, shown) in unplaced {
             if let SchItem::Label(label) = &mut self.schematic.screens[root].screen.items[index] {
                 label_autoplace_fields(label, &shown, drawing);

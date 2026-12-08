@@ -18,6 +18,7 @@ use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::pcb_edit::reset_uuids;
 use super::pcb_item::{BoardItem, move_item};
+use super::pcb_place_near;
 use super::pcb_style::{apply_default_settings, style_flags};
 use super::pcb_transform::{FlipContext, flip_item, set_footprint_orientation};
 use super::CommandError;
@@ -28,13 +29,16 @@ pub(super) const PLACE_FOOTPRINT: CommandDef = CommandDef {
     title: "Place a footprint",
     description: "Places a footprint from a library of the footprint library tables, as KiCad's Place Footprint does: \
                   new ids for the footprint and everything in it, no nets, on the front side, at orientation 0, at the \
-                  given position. The footprint is named Nickname:Name; a name without a nickname takes the first \
+                  given position. With `near` in place of `at`, Kelvin first picks the free position nearest to a pad, a \
+                  part or a point on a 0.25 mm grid: no courtyard overlap, pads clear of other nets, inside the board \
+                  outline. The footprint is named Nickname:Name; a name without a nickname takes the first \
                   library, in nickname order, that holds it. The reference stays as the library has it, such as REF**, \
                   unless given. Reference, value, pad nets, orientation and side are then set as the footprint's and \
                   pads' properties panels set them, in the same undo step.",
     args: &[
         ArgDef::new("footprint", ArgKind::Text, "The library footprint, as Nickname:Name.").required(),
-        ArgDef::new("at", ArgKind::Point, "The position of the footprint's anchor, [x, y] in nanometres.").required(),
+        ArgDef::new("at", ArgKind::Point, "The position of the footprint's anchor, [x, y] in nanometres; give `at` or `near`."),
+        ArgDef::new("near", ArgKind::Json, "Instead of `at`: a pad such as \"U2.14\", a part such as \"U2\", or [x, y] in mm. The footprint goes to the nearest free spot there, on the part's side unless `side` is given."),
         ArgDef::new("reference", ArgKind::Text, "The reference designator, such as C12."),
         ArgDef::new("value", ArgKind::Text, "The value, such as 100nF."),
         ArgDef::new("nets", ArgKind::Json, "Pad nets, {\"pad number\": \"net name\"}; each net is on the board already."),
@@ -84,9 +88,15 @@ pub(super) fn coordinate(value: i64) -> Result<i32, CommandError> {
 }
 
 fn place_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let [x, y] = args.point("at");
-    let at = V2::new(coordinate(x)?, coordinate(y)?);
     let design = commit.design();
+    let (at, near) = match (args.opt_point("at"), args.opt_json("near").filter(|near| !near.is_null())) {
+        (Some([x, y]), None) => (V2::new(coordinate(x)?, coordinate(y)?), None),
+        (None, Some(near)) => {
+            let target = pcb_place_near::target(design.pcb(), near)?;
+            (V2::ZERO, Some((target.on_back(design.pcb()), target)))
+        }
+        _ => return Err(CommandError::argument("at", "give one of `at` and `near`".to_string())),
+    };
     let footprint = load_footprint(design, &LibId::parse(args.text("footprint")))?;
     let context = FlipContext::new(design.pcb());
     let mut item = BoardItem::Footprint(footprint);
@@ -126,8 +136,17 @@ fn place_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     if let Some(angle) = args.opt_number("orientation") {
         set_item_property(commit, id, None, "Orientation", &json!(angle))?;
     }
-    if args.opt_text("side") == Some("back") {
+    let back = args.opt_text("side").map_or_else(|| near.as_ref().is_some_and(|(back, _)| *back), |side| side == "back");
+    if back {
         set_item_property(commit, id, None, "Layer", &json!("B.Cu"))?;
+    }
+    if let Some((_, target)) = near {
+        let by = pcb_place_near::spot(commit.design(), commit.project(), id, &target)?;
+        commit.modify(DocId::Board, id, |slot| slot.move_by(by))?;
+        let placed = commit.design().pcb().footprints.iter().find(|footprint| footprint.uuid == id).map(|footprint| (footprint.reference().to_string(), footprint.pos));
+        if let Some((reference, at)) = placed {
+            commit.output(json!({ "placed": reference, "at_mm": [f64::from(at.x) / 1e6, f64::from(at.y) / 1e6], "side": if back { "back" } else { "front" } }));
+        }
     }
     Ok(())
 }

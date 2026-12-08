@@ -15,13 +15,15 @@ use crate::project::Project;
 use crate::router::pns_item::NetHandle;
 use crate::router::pns_kicad_iface::{net_handle, BoardChange, SizeChoice};
 use crate::router::pns_routing_settings::PnsMode;
-use crate::router::router_tool::{RouteFailure, RouterTool};
+use crate::router::router_tool::RouterTool;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::pcb_item::BoardItem;
+use super::pcb_route_explain::{self, Request};
+use super::pcb_route_pair::anchor_point;
 use super::CommandError;
 
 pub(super) const ROUTE: CommandDef = CommandDef {
@@ -34,10 +36,10 @@ pub(super) const ROUTE: CommandDef = CommandDef {
                   may move other tracks and vias. Without a width, the width is the start track's width, or the width \
                   of the narrowest track at the start via or pad, when the project's automatic track width is on (the \
                   default); else the track width of the net class. A route that does not reach `to` is refused with \
-                  the point where it stops and the item that blocks it.",
+                  the point where it stops in mm, the item that blocks it by name, and what to try next.",
     args: &[
-        ArgDef::new("from", ArgKind::Point, "The start point, [x, y] in nanometres.").required(),
-        ArgDef::new("to", ArgKind::Point, "The end point, [x, y] in nanometres.").required(),
+        ArgDef::new("from", ArgKind::Anchor, "The start: a pad name such as C50.1, or [x, y] in nanometres on a pad, via or track.").required(),
+        ArgDef::new("to", ArgKind::Anchor, "The end: a pad name such as U2.14, or [x, y] in nanometres on a pad, via or track.").required(),
         ArgDef::new("net", ArgKind::Text, "A net name: only an item of this net starts the route."),
         ArgDef::new(
             "layer",
@@ -59,14 +61,6 @@ pub(super) const ROUTE: CommandDef = CommandDef {
     ],
     run: route,
 };
-
-pub(super) fn point(args: &Args, name: &str) -> Result<V2, CommandError> {
-    let [x, y] = args.point(name);
-    match (i32::try_from(x), i32::try_from(y)) {
-        (Ok(x), Ok(y)) => Ok(V2::new(x, y)),
-        _ => Err(CommandError::argument(name, format!("[{x}, {y}] is outside the board coordinate range"))),
-    }
-}
 
 pub(super) fn copper_layer(board: &Board, name: &str) -> Result<PcbLayerId, CommandError> {
     board
@@ -99,12 +93,6 @@ pub(super) fn size(args: &Args, name: &str) -> Result<Option<i32>, CommandError>
     args.opt_int(name)
         .map(|value| i32::try_from(value).ok().filter(|&v| v > 0).ok_or_else(|| CommandError::argument(name, format!("{value} is not a size"))))
         .transpose()
-}
-
-pub(super) fn refusal(failure: RouteFailure) -> CommandError {
-    let RouteFailure { reason, at, blocking } = failure;
-    let blocked = blocking.map_or(String::new(), |item| format!(", blocked by item {}", item.uuid));
-    CommandError::Refused(format!("{reason}: the route stops at [{}, {}]{blocked}", at.x, at.y))
 }
 
 fn auto_track_width(project: Option<&Project>) -> bool {
@@ -211,20 +199,20 @@ impl Warm {
 
 fn route(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let board = commit.design().pcb();
-    let from = point(args, "from")?;
-    let to = point(args, "to")?;
-    let layer = copper_layer(board, args.text("layer"))?;
-    let net = net(board, args.opt_text("net"))?;
-    let width = size(args, "width")?;
+    let request = Request {
+        from: anchor_point(board, "from", args.anchor("from"))?,
+        to: anchor_point(board, "to", args.anchor("to"))?,
+        layer: copper_layer(board, args.text("layer"))?,
+        net: net(board, args.opt_text("net"))?,
+        width: size(args, "width")?,
+        mode: mode(args.text("mode")),
+        ends: [args.anchor("from").clone(), args.anchor("to").clone()],
+    };
 
     let mut tool = command_tool(commit)?;
-    tool.set_mode(mode(args.text("mode")));
-    tool.set_active_layer(layer);
-    tool.start(from, net).map_err(refusal)?;
-    if let Some(width) = width {
-        tool.change_sizes(|choice| choice.use_custom_sizes(Some(width), None, None));
+    if let Err(failure) = request.run(&mut tool) {
+        return Err(pcb_route_explain::route(commit.design(), commit.project(), &mut tool, &request, failure));
     }
-    tool.route_to(to).map_err(refusal)?;
     let changes = tool.take_changes();
     finish_command(commit, tool, changes)
 }

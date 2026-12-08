@@ -13,7 +13,8 @@ use crate::router::router_tool::{LayerEvent, RouterTool};
 use super::args::{Anchor, ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::pcb_route::{apply, copper_layer, mode, net, refusal, router_tool, size};
+use super::pcb_route::{apply, copper_layer, mode, net, router_tool, size};
+use super::pcb_route_explain::{item_name, mm, refusal};
 use super::CommandError;
 
 pub(super) const ROUTE_DIFF_PAIR: CommandDef = CommandDef {
@@ -42,38 +43,42 @@ pub(super) const ROUTE_DIFF_PAIR: CommandDef = CommandDef {
     run: route_diff_pair,
 };
 
-fn anchor_point(board: &Board, name: &str, anchor: &Anchor) -> Result<V2, CommandError> {
+pub(super) fn named_footprint<'a>(board: &'a Board, name: &str, symbol: &str) -> Result<&'a Footprint, CommandError> {
+    let uuid = Kiid::parse(symbol).filter(|_| symbol.len() == 36);
+    let named: Vec<&Footprint> = board.footprints.iter().map(|footprint| &**footprint).filter(|footprint| footprint.reference() == symbol || Some(footprint.uuid) == uuid).collect();
+    match named.as_slice() {
+        [one] => Ok(one),
+        [] => Err(CommandError::argument(name, format!("the board has no footprint {symbol}"))),
+        many => {
+            let uuids: Vec<String> = many.iter().map(|footprint| footprint.uuid.to_string()).collect();
+            Err(CommandError::argument(name, format!("{} footprints have the reference {symbol} ({}): name one by its uuid, such as \"{}\"", many.len(), uuids.join(", "), uuids[0])))
+        }
+    }
+}
+
+pub(super) fn anchor_point(board: &Board, name: &str, anchor: &Anchor) -> Result<V2, CommandError> {
     match anchor {
         Anchor::Point([x, y]) => match (i32::try_from(*x), i32::try_from(*y)) {
             (Ok(x), Ok(y)) => Ok(V2::new(x, y)),
             _ => Err(CommandError::argument(name, format!("[{x}, {y}] is outside the board coordinate range"))),
         },
         Anchor::Pin { symbol, pin } => {
-            let uuid = Kiid::parse(symbol).filter(|_| symbol.len() == 36);
-            let named: Vec<&Footprint> = board.footprints.iter().map(|footprint| &**footprint).filter(|footprint| footprint.reference() == symbol || Some(footprint.uuid) == uuid).collect();
-            let footprint = match named.as_slice() {
-                [one] => one,
-                [] => return Err(CommandError::argument(name, format!("the board has no footprint {symbol}"))),
-                many => {
-                    let uuids: Vec<String> = many.iter().map(|footprint| footprint.uuid.to_string()).collect();
-                    return Err(CommandError::argument(name, format!("{} footprints have the reference {symbol} ({}): name one by its uuid, such as \"{}:{pin}\"", many.len(), uuids.join(", "), uuids[0])));
-                }
-            };
+            let footprint = named_footprint(board, name, symbol)?;
             footprint.pads.iter().find(|pad| pad.number == *pin).map(|pad| pad.pos).ok_or_else(|| CommandError::argument(name, format!("{symbol} has no pad {pin}")))
         }
     }
 }
 
-fn stopped(tool: &mut RouterTool, fixed_to: V2, target: V2) -> CommandError {
+fn stopped(tool: &mut RouterTool, board: &Board, fixed_to: V2, target: V2) -> CommandError {
     let blocking = tool.head_failure().and_then(|failure| failure.blocking);
     let heading = tool.pair_fixed_end().filter(|(p, n)| heads_along_x_equals_y(*p - *n));
     tool.cancel();
-    let blocked = blocking.map_or(String::new(), |item| format!(", blocked by item {}", item.uuid));
+    let blocked = blocking.map_or(String::new(), |item| format!(", blocked by {}", item_name(board, item.uuid)));
     let why = match heading {
         Some(_) => "; the pair reaches it heading diagonally down-right or up-left, and from that heading KiCad's diff pair router adds no turning gateways (buildDpContinuation in pns_diff_pair.cpp checks only the other diagonal), so no turn fits: put the waypoint where the pair arrives horizontally, vertically, or heading up-right or down-left",
-        None => "",
+        None => "; next: add a waypoint that goes around the blocking item, or drop a via pair there (`vias`) and go on on the other layer",
     };
-    CommandError::Refused(format!("the pair does not fit from [{}, {}] to [{}, {}]{blocked}{why}", fixed_to.x, fixed_to.y, target.x, target.y))
+    CommandError::Refused(format!("the pair does not fit from {} to {}{blocked}{why}", mm(fixed_to), mm(target)))
 }
 
 fn heads_along_x_equals_y(p_to_n: V2) -> bool {
@@ -87,7 +92,7 @@ fn route_diff_pair(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     let waypoints = args.opt_anchors("waypoints").iter().map(|anchor| anchor_point(board, "waypoints", anchor)).collect::<Result<Vec<_>, _>>()?;
     let vias = args.opt_anchors("vias").iter().map(|anchor| anchor_point(board, "vias", anchor)).collect::<Result<Vec<_>, _>>()?;
     if let Some(stray) = vias.iter().find(|via| !waypoints.contains(via)) {
-        return Err(CommandError::argument("vias", format!("[{}, {}] is not one of the waypoints", stray.x, stray.y)));
+        return Err(CommandError::argument("vias", format!("{} is not one of the waypoints", mm(*stray))));
     }
     let layer = copper_layer(board, args.text("layer"))?;
     let net = net(board, args.opt_text("net"))?;
@@ -100,7 +105,10 @@ fn route_diff_pair(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     tool.set_mode(mode(args.text("mode")));
     tool.set_diff_pair(true);
     tool.set_active_layer(layer);
-    tool.start(from, net).map_err(refusal)?;
+    if let Err(failure) = tool.start(from, net) {
+        let obstacle = failure.blocking.or_else(|| tool.start_obstacle(from, net));
+        return Err(refusal(commit.design().pcb(), &failure, obstacle));
+    }
     if let Some(sized) = sized {
         tool.change_sizes(|choice| choice.use_custom_diff_pair_sizes(sized));
     }
@@ -110,24 +118,24 @@ fn route_diff_pair(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
         if vias.contains(&waypoint) {
             if let Err(failure) = tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: None }) {
                 tool.cancel();
-                return Err(refusal(failure));
+                return Err(refusal(commit.design().pcb(), &failure, failure.blocking));
             }
         }
         if !tool.pair_head_fixable() {
-            return Err(stopped(&mut tool, fixed_to, waypoint));
+            return Err(stopped(&mut tool, commit.design().pcb(), fixed_to, waypoint));
         }
         if tool.fix(waypoint) {
-            return Err(CommandError::Refused(format!("the pair ended at the waypoint [{}, {}], before `to`", waypoint.x, waypoint.y)));
+            return Err(CommandError::Refused(format!("the pair ended at the waypoint {}, before `to`", mm(waypoint))));
         }
         fixed_to = waypoint;
     }
     tool.move_to(to);
     if !tool.pair_head_fixable() {
-        return Err(stopped(&mut tool, fixed_to, to));
+        return Err(stopped(&mut tool, commit.design().pcb(), fixed_to, to));
     }
     if !tool.fix(to) {
         tool.cancel();
-        return Err(CommandError::Refused(format!("the pair reaches [{}, {}] but ends on no pad, via or track of its two nets there", to.x, to.y)));
+        return Err(CommandError::Refused(format!("the pair reaches {} but ends on no pad, via or track of its two nets there", mm(to))));
     }
     let changes = tool.take_changes();
     drop(tool);

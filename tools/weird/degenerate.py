@@ -204,6 +204,14 @@ def missing_sheet_files(seed, case):
     return sheet_files(case, root)
 
 
+@file_case("limits", "bus_vector_huge")
+def bus_vector_huge(seed, case):
+    root = Sheet(seed, case)
+    root.bus((50.8, 25.4), (50.8, 101.6))
+    root.label("D[0..100000]", (50.8, 25.4))
+    return sheet_files(case, root)
+
+
 @file_case("recursion", "symbol_extends_cycle")
 def symbol_extends_cycle(seed, case):
     return {f"{case}.kicad_sym": library([["symbol", "A", ["extends", "B"], prop("Reference", "U")],
@@ -221,7 +229,6 @@ def bus_alias_cycle(seed, case):
     root.bus((50.8, 25.4), (50.8, 101.6))
     root.label("{LOOPA}", (50.8, 25.4))
     root.label("{SELF}", (50.8, 50.8))
-    root.label("D[0..100000]", (50.8, 76.2))
     out = sheet_files(case, root)
     out[f"{case}.kicad_pro"] = sch_project(case, {"schematic.bus_aliases": {
         "SELF": ["{SELF}", "x"], "LOOPA": ["{LOOPB}", "a"], "LOOPB": ["{LOOPA}", "b"]}})

@@ -47,6 +47,12 @@ impl Engine {
         if self.route.tool.as_mut().is_some_and(|tool| tool.dirty() && !tool.routing_in_progress()) {
             self.route.drop_tool();
         }
+        if self.route.tool.as_mut().is_some_and(|tool| !tool.routing_in_progress()) {
+            let now = self.router_inputs();
+            if !self.route.inputs.as_ref().is_some_and(|known| known.same_rules(&now)) {
+                self.route.drop_tool();
+            }
+        }
         if self.route.tool.is_none() {
             let inputs = self.router_inputs();
             self.route.inputs = Some(inputs.clone());

@@ -8,7 +8,7 @@ use crate::router::pns_kicad_iface::{BoardChange, net_handle};
 
 use super::pcb_route::RouterInputs;
 use super::pcb_route_auto::{Connection, layers_of};
-use super::pcb_route_verify::apply_to_board;
+use super::pcb_route_limits::apply_to_board;
 
 const ESCAPE_REACH: f64 = 800_000.0;
 const VIA_REACH: i32 = 1_500_000;

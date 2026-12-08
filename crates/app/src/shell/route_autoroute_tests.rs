@@ -75,6 +75,22 @@ fn the_result_of_an_autoroute_run_with_failures_is_a_card_that_names_each_failed
     assert!(tools::autoroute_summary(&s).is_none(), "the next Escape closes the card");
 }
 
+fn bar_the_way(s: &mut State) {
+    let edge = s.engine.as_ref().unwrap().design().connectivity().unwrap().unconnected_edges().into_iter().next().unwrap();
+    let (a, b) = (edge.source_pos, edge.target_pos);
+    let (x, y) = (f64::from(a.x + b.x) / 2e6, f64::from(a.y + b.y) / 2e6);
+    let (half_x, half_y) = if (a.x - b.x).abs() >= (a.y - b.y).abs() { (0.25, 100.0) } else { (100.0, 0.25) };
+    let text = format!(
+        "(zone (net \"\") (layers \"F.Cu\" \"B.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000501\") (hatch edge 0.5) (connect_pads (clearance 0)) (min_thickness 0.25) (filled_areas_thickness no) \
+         (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour allowed) (footprints allowed)) (polygon (pts (xy {l} {t}) (xy {r} {t}) (xy {r} {d}) (xy {l} {d}))))",
+        l = x - half_x,
+        r = x + half_x,
+        t = y - half_y,
+        d = y + half_y,
+    );
+    s.engine_apply(Call { command: "item.add".into(), args: json!({ "document": "pic_programmer.kicad_pcb", "text": text }) }).unwrap();
+}
+
 #[test]
 fn a_real_run_that_fails_shows_the_failed_connection_in_the_card_and_a_run_without_failure_clears_it() {
     let (mut s, _) = board_with_one_open_connection();
@@ -83,6 +99,7 @@ fn a_real_run_that_fails_shows_the_failed_connection_in_the_card_and_a_run_witho
         let board = design.board.as_ref().map(|(_, board)| &**board).unwrap();
         board.item_uuid(design.connectivity().unwrap().unconnected_edges()[0].source)
     };
+    bar_the_way(&mut s);
     s.set_selection(std::iter::once(pad).collect());
     tools::autoroute_selected(&mut s);
     assert_eq!(s.last_output["routed"].as_u64(), Some(0), "{}", s.last_output);

@@ -1,9 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
-use rustc_hash::FxHashMap;
-
-use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::libeval::drc_rule::Severity;
 use crate::libeval::units::EdaUnits;
@@ -13,18 +10,18 @@ use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::drc::code::DrcCode;
 use crate::pcb::drc::job::DrcBoard;
 use crate::pcb::drc::provider::RunOptions;
+use crate::pcb::drc::report::Violation;
 use crate::pcb::drc::run::run_tests;
 use crate::pcb::item_bbox::track_bbox;
-use crate::pcb::layer::PcbLayerId;
 use crate::pcb::text_vars;
 use crate::pcb::track::BoardTrack;
-use crate::pcb::zone::TeardropType;
+use crate::pcb::zone::{TeardropType, Zone};
 use crate::pcb::zone_fill::fill_board_zones_subset;
 use crate::project::project_file::ProjectFile;
-use crate::router::pns_kicad_iface::BoardChange;
 
 use super::pcb_route::RouterInputs;
-use super::pcb_route_auto::{Connection, Entry, Layers, Plan};
+use super::pcb_route_auto::{Entry, Plan};
+use super::pcb_route_limits::{apply_to_board, written};
 
 const PLACEMENT: [DrcCode; 9] = [
     DrcCode::AllowedItems,
@@ -37,165 +34,47 @@ const PLACEMENT: [DrcCode; 9] = [
     DrcCode::SoldermaskBridge,
     DrcCode::TracksCrossing,
 ];
+const SIZES: [DrcCode; 5] = [DrcCode::TrackWidth, DrcCode::ViaDiameter, DrcCode::DrillOutOfRange, DrcCode::AnnularWidth, DrcCode::TrackSegmentLength];
+const MEASURED: [DrcCode; 3] = [DrcCode::LengthOutOfRange, DrcCode::SkewOutOfRange, DrcCode::ViaCountOutOfRange];
+const FILL_REACH: i32 = 5_000_000;
 
-const MEASURED: [DrcCode; 2] = [DrcCode::LengthOutOfRange, DrcCode::SkewOutOfRange];
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Remedy {
+    Elsewhere,
+    NoVias,
+    Refuse,
+}
 
 pub(super) struct Breach {
     pub(super) reason: String,
     pub(super) items: Vec<Kiid>,
-    pub(super) no_other_way: bool,
+    pub(super) remedy: Remedy,
 }
 
-fn broken_rules(file: &Path, project: Option<&ProjectFile>, mut board: Board, new: &HashSet<Kiid>) -> Vec<Breach> {
+impl Breach {
+    fn of(violation: Violation, remedy: Remedy) -> Breach {
+        let what = if violation.message.is_empty() { violation.code.title() } else { violation.message.as_str() };
+        Breach { reason: format!("the route would break a design rule: {what}"), remedy, items: violation.items }
+    }
+}
+
+fn violations(file: &Path, project: Option<&ProjectFile>, mut board: Board, codes: &[DrcCode], filled: &[u32]) -> Vec<Violation> {
     text_vars::set_project(&mut board, file);
     board.synchronize_properties();
     let mut drc = DrcBoard::new(file, board, project.cloned());
-    let gated = |code: DrcCode| PLACEMENT.contains(&code) || MEASURED.contains(&code);
     for code in DrcCode::ALL {
-        if !gated(code) {
+        if !codes.contains(&code) {
             drc.design.set_severity(code, Severity::Ignore);
         }
     }
-    let fills_are_stale = drc.board.zones.iter().map(|zone| !zone.is_rule_area).collect();
+    let fills_are_stale = drc.board.zones.iter().enumerate().map(|(index, zone)| !zone.is_rule_area && !filled.contains(&(index as u32))).collect();
     let mut expr = drc.expr_board();
     expr.hide_zones(fills_are_stale);
     let mut checker = drc.engine(&expr);
     checker.report_every_error();
     checker.skip_ignored_providers();
     let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
-    run_tests(&checker, &expr, &drc.state, options, None)
-        .into_iter()
-        .filter(|violation| gated(violation.code) && violation.items.iter().any(|id| new.contains(id)))
-        .map(|violation| {
-            let what = if violation.message.is_empty() { violation.code.title() } else { violation.message.as_str() };
-            Breach { reason: format!("the route would break a design rule: {what}"), no_other_way: MEASURED.contains(&violation.code), items: violation.items }
-        })
-        .collect()
-}
-
-fn missing_connections(file: &Path, mut board: Board, zones: &[u32]) -> BTreeMap<i32, usize> {
-    fill_board_zones_subset(&mut board, file, zones);
-    let mut missing = BTreeMap::new();
-    for edge in ConnectivityData::build(&mut board).unconnected_edges() {
-        *missing.entry(edge.net).or_insert(0) += 1;
-    }
-    missing
-}
-
-fn cut_zones(file: &Path, before: &Board, after: &Board, new: &HashSet<Kiid>, routed: &BTreeMap<i32, usize>) -> Vec<(i32, Vec<Kiid>)> {
-    let laid: Vec<(&BoardTrack, _)> = after.tracks.iter().filter(|track| new.contains(&track.uuid())).map(|track| (track, track_bbox(after, track))).collect();
-    let crossing = |index: usize| -> Vec<Kiid> {
-        let zone = &before.zones[index];
-        if zone.is_rule_area || zone.teardrop_type != TeardropType::None {
-            return Vec::new();
-        }
-        let area = zone_bbox(zone);
-        laid.iter()
-            .filter(|(track, bbox)| track.net() != zone.net && area.intersects(bbox))
-            .filter(|(track, _)| match track {
-                BoardTrack::Track(track) => zone.layers.contains(track.layer),
-                BoardTrack::Via(_) => true,
-            })
-            .map(|(track, _)| track.uuid())
-            .collect()
-    };
-    let touched: Vec<(u32, Vec<Kiid>)> = (0..before.zones.len()).map(|index| (index as u32, crossing(index))).filter(|(_, items)| !items.is_empty()).collect();
-    if touched.is_empty() {
-        return Vec::new();
-    }
-    let zones: Vec<u32> = touched.iter().map(|&(zone, _)| zone).collect();
-    let (was, is) = rayon::join(|| missing_connections(file, before.clone(), &zones), || missing_connections(file, after.clone(), &zones));
-    let nets: BTreeSet<i32> = zones.iter().map(|&zone| before.zones[zone as usize].net).filter(|&net| net > 0).collect();
-    let of = |counts: &BTreeMap<i32, usize>, net: i32| counts.get(&net).copied().unwrap_or(0);
-    nets.into_iter()
-        .filter(|&net| of(&is, net) + of(routed, net) > of(&was, net))
-        .map(|net| (net, touched.iter().filter(|&&(zone, _)| before.zones[zone as usize].net == net).flat_map(|(_, items)| items.iter().copied()).collect()))
-        .collect()
-}
-
-#[derive(Default)]
-pub(super) struct Limit {
-    pub(super) banned: Vec<PcbLayerId>,
-    pub(super) no_vias: bool,
-    pub(super) no_pair: bool,
-    pub(super) refused: bool,
-    pub(super) because: String,
-}
-
-pub(super) struct Holes {
-    cells: FxHashMap<(i32, i32), Vec<(V2, i32)>>,
-    pitch: i32,
-    drill: i32,
-    pub(super) gap: i32,
-}
-
-impl Holes {
-    pub(super) fn of(board: &Board, laid: &[BoardChange], drill: i32, gap: i32) -> Holes {
-        let pads = board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).map(|pad| (pad.pos, pad.padstack.drill.size));
-        let vias = board.tracks.iter().chain(laid.iter().filter_map(written)).filter_map(|track| match track {
-            BoardTrack::Via(via) => Some((via.pos, via.padstack.drill.size)),
-            BoardTrack::Track(_) => None,
-        });
-        let found: Vec<(V2, i32)> = pads.chain(vias).map(|(at, size)| (at, size.x.max(size.y) / 2)).filter(|&(_, radius)| radius > 0).collect();
-        let pitch = drill / 2 + gap + found.iter().map(|&(_, radius)| radius).max().unwrap_or(0) + 1;
-        let mut cells: FxHashMap<(i32, i32), Vec<(V2, i32)>> = FxHashMap::default();
-        for (at, radius) in found {
-            cells.entry((at.x.div_euclid(pitch), at.y.div_euclid(pitch))).or_default().push((at, radius));
-        }
-        Holes { cells, pitch, drill, gap }
-    }
-
-    pub(super) fn clear(&self, at: V2) -> bool {
-        let (x, y) = (at.x.div_euclid(self.pitch), at.y.div_euclid(self.pitch));
-        (-1..=1).all(|dx| {
-            (-1..=1).all(|dy| {
-                self.cells.get(&(x + dx, y + dy)).is_none_or(|found| found.iter().all(|&(other, radius)| apart(at, other) >= f64::from(self.drill / 2 + radius + self.gap)))
-            })
-        })
-    }
-}
-
-pub(super) fn apart(a: V2, b: V2) -> f64 {
-    (f64::from(a.x) - f64::from(b.x)).hypot(f64::from(a.y) - f64::from(b.y))
-}
-
-pub(super) fn narrowed(plan: &Plan, limits: &BTreeMap<usize, Limit>) -> Vec<Layers> {
-    plan.layers_for
-        .iter()
-        .enumerate()
-        .map(|(index, layers)| {
-            let mut layers = layers.clone();
-            if let Some(limit) = limits.get(&index) {
-                for side in [&mut layers.source, &mut layers.target, &mut layers.middle] {
-                    side.retain(|layer| !limit.banned.contains(layer));
-                }
-                layers.vias &= !limit.no_vias;
-            }
-            layers
-        })
-        .collect()
-}
-
-pub(super) fn written(change: &BoardChange) -> Option<&BoardTrack> {
-    match change {
-        BoardChange::Add { item, .. } | BoardChange::Modify(item) => Some(item),
-        _ => None,
-    }
-}
-
-pub(super) fn apply_to_board(board: &mut Board, changes: &[BoardChange]) {
-    for change in changes {
-        match change {
-            BoardChange::Add { item, .. } => board.tracks.push(item.clone()),
-            BoardChange::Remove(uuid) => board.tracks.retain(|track| track.uuid() != *uuid),
-            BoardChange::Modify(item) => {
-                if let Some(slot) = board.tracks.iter_mut().find(|track| track.uuid() == item.uuid()) {
-                    *slot = item.clone();
-                }
-            }
-            BoardChange::MoveFootprint { .. } => {}
-        }
-    }
+    run_tests(&checker, &expr, &drc.state, options, None).into_iter().filter(|violation| codes.contains(&violation.code)).collect()
 }
 
 fn new_items(log: &[Entry]) -> HashSet<Kiid> {
@@ -210,16 +89,98 @@ fn board_with(base_board: &Board, log: &[Entry]) -> Board {
     board
 }
 
-fn cuts(plan: &Plan, base_board: &Board, log: &[Entry]) -> Vec<(i32, Vec<Kiid>)> {
-    let mut routed: BTreeMap<i32, usize> = BTreeMap::new();
-    for &index in log.iter().flat_map(|entry| &entry.of) {
-        *routed.entry(plan.connections[index].net).or_insert(0) += 1;
-    }
-    cut_zones(&plan.file, base_board, &board_with(base_board, log), &new_items(log), &routed)
-}
-
 fn names(entry: &Entry, items: &[Kiid]) -> bool {
     entry.changes.iter().filter_map(written).any(|item| items.contains(&item.uuid()))
+}
+
+fn first_prefix(len: usize, mut broken: impl FnMut(usize) -> bool) -> usize {
+    let (mut whole, mut first) = (0, len);
+    while first - whole > 1 {
+        let middle = (whole + first) / 2;
+        if broken(middle) {
+            first = middle;
+        } else {
+            whole = middle;
+        }
+    }
+    first
+}
+
+fn missing_connections(file: &Path, mut board: Board, zones: &[u32]) -> (BTreeMap<i32, usize>, Board) {
+    fill_board_zones_subset(&mut board, file, zones);
+    let mut missing = BTreeMap::new();
+    for edge in ConnectivityData::build(&mut board).unconnected_edges() {
+        *missing.entry(edge.net).or_insert(0) += 1;
+    }
+    (missing, board)
+}
+
+fn pours(zone: &Zone) -> bool {
+    !zone.is_rule_area && zone.teardrop_type == TeardropType::None
+}
+
+struct Pours {
+    cut: Vec<(i32, Vec<Kiid>)>,
+    filled: Board,
+    zones: Vec<u32>,
+}
+
+fn pours_of(file: &Path, base_board: &Board, log: &[Entry]) -> Option<Pours> {
+    let new = new_items(log);
+    let after = board_with(base_board, log);
+    let laid: Vec<(&BoardTrack, _)> = after.tracks.iter().filter(|track| new.contains(&track.uuid())).map(|track| (track, track_bbox(&after, track))).collect();
+    let near = |zone: &Zone| -> Vec<Kiid> {
+        let mut area = zone_bbox(zone);
+        area.inflate_by(FILL_REACH);
+        laid.iter()
+            .filter(|(track, bbox)| track.net() != zone.net && area.intersects(bbox))
+            .filter(|(track, _)| match track {
+                BoardTrack::Track(track) => zone.layers.contains(track.layer),
+                BoardTrack::Via(_) => true,
+            })
+            .map(|(track, _)| track.uuid())
+            .collect()
+    };
+    let touched: Vec<(u32, Vec<Kiid>)> = base_board.zones.iter().enumerate().filter(|(_, zone)| pours(zone)).map(|(index, zone)| (index as u32, near(zone))).filter(|(_, items)| !items.is_empty()).collect();
+    if touched.is_empty() {
+        return None;
+    }
+    let mut zones: Vec<u32> = touched.iter().map(|&(zone, _)| zone).collect();
+    loop {
+        let above: Vec<u32> = base_board
+            .zones
+            .iter()
+            .enumerate()
+            .filter(|(index, zone)| pours(zone) && !zones.contains(&(*index as u32)))
+            .filter(|(_, zone)| zones.iter().any(|&below| zone.priority > base_board.zones[below as usize].priority && zone_bbox(zone).intersects(&zone_bbox(&base_board.zones[below as usize]))))
+            .map(|(index, _)| index as u32)
+            .collect();
+        if above.is_empty() {
+            break;
+        }
+        zones.extend(above);
+    }
+    zones.sort_unstable();
+    let (is, filled) = missing_connections(file, after.clone(), &zones);
+    let (was, _) = missing_connections(file, base_board.clone(), &zones);
+    let nets: BTreeSet<i32> = touched.iter().map(|&(zone, _)| base_board.zones[zone as usize].net).filter(|&net| net > 0).collect();
+    let of = |counts: &BTreeMap<i32, usize>, net: i32| counts.get(&net).copied().unwrap_or(0);
+    let cut = nets
+        .into_iter()
+        .filter(|&net| {
+            let own: Vec<BoardTrack> = laid.iter().filter(|(track, _)| track.net() == net).map(|(track, _)| (*track).clone()).collect();
+            let had = if own.is_empty() {
+                of(&was, net)
+            } else {
+                let mut board = base_board.clone();
+                board.tracks.extend(own);
+                of(&missing_connections(file, board, &zones).0, net)
+            };
+            of(&is, net) > had
+        })
+        .map(|net| (net, touched.iter().filter(|&&(zone, _)| base_board.zones[zone as usize].net == net).flat_map(|(_, items)| items.iter().copied()).collect()))
+        .collect();
+    Some(Pours { cut, filled, zones })
 }
 
 pub(super) fn breaches(plan: &Plan, base_board: &Board, inputs: &RouterInputs, log: &[Entry]) -> Vec<(usize, Breach)> {
@@ -227,62 +188,48 @@ pub(super) fn breaches(plan: &Plan, base_board: &Board, inputs: &RouterInputs, l
     if new.is_empty() {
         return Vec::new();
     }
-    let found = broken_rules(&plan.file, inputs.project_file(), board_with(base_board, log), &new);
-    if !found.is_empty() {
-        return found.into_iter().filter_map(|breach| Some((log.iter().rposition(|entry| names(entry, &breach.items))?, breach))).collect();
+    let (file, project) = (plan.file.as_path(), inputs.project_file());
+    let of_new = |violation: &Violation| violation.items.iter().any(|id| new.contains(id));
+    let attributed = |found: Vec<Violation>| -> Vec<(usize, Breach)> {
+        found.into_iter().filter_map(|violation| Some((log.iter().rposition(|entry| names(entry, &violation.items))?, Breach::of(violation, Remedy::Elsewhere)))).collect()
+    };
+    let codes: Vec<DrcCode> = PLACEMENT.iter().chain(&SIZES).chain(&MEASURED).copied().collect();
+    let found = violations(file, project, board_with(base_board, log), &codes, &[]);
+    let custom = |violation: &Violation| violation.rule.as_ref().is_some_and(|rule| !rule.implicit);
+    let placed: Vec<Violation> = found.iter().filter(|violation| (PLACEMENT.contains(&violation.code) || SIZES.contains(&violation.code) && custom(violation)) && of_new(violation)).cloned().collect();
+    if !placed.is_empty() {
+        return attributed(placed);
     }
-    cuts(plan, base_board, log)
+    if found.iter().any(|violation| MEASURED.contains(&violation.code)) {
+        let before = violations(file, project, base_board.clone(), &MEASURED, &[]);
+        let count = |list: &[Violation], code: DrcCode| list.iter().filter(|violation| violation.code == code).count();
+        let worse: Vec<(usize, Breach)> = MEASURED
+            .iter()
+            .filter(|&&code| count(&found, code) > count(&before, code))
+            .filter_map(|&code| {
+                let at = first_prefix(log.len(), |len| count(&violations(file, project, board_with(base_board, &log[..len]), &[code], &[]), code) > count(&before, code)) - 1;
+                let fresh = found.iter().find(|violation| violation.code == code && !before.iter().any(|old| old.code == code && old.items == violation.items));
+                let violation = fresh.or_else(|| found.iter().find(|violation| violation.code == code))?;
+                let remedy = if code == DrcCode::ViaCountOutOfRange { Remedy::NoVias } else { Remedy::Refuse };
+                Some((at, Breach::of(violation.clone(), remedy)))
+            })
+            .collect();
+        if !worse.is_empty() {
+            return worse;
+        }
+    }
+    let Some(poured) = pours_of(file, base_board, log) else { return Vec::new() };
+    if poured.cut.is_empty() {
+        return attributed(violations(file, project, poured.filled, &[DrcCode::SoldermaskBridge], &poured.zones).into_iter().filter(of_new).collect());
+    }
+    poured
+        .cut
         .into_iter()
         .filter_map(|(net, items)| {
-            let (mut whole, mut cut) = (0, log.len());
-            while cut - whole > 1 {
-                let middle = (whole + cut) / 2;
-                if cuts(plan, base_board, &log[..middle]).iter().any(|&(other, _)| other == net) {
-                    cut = middle;
-                } else {
-                    whole = middle;
-                }
-            }
-            let at = log[..cut].iter().rposition(|entry| names(entry, &items))?;
+            let first = first_prefix(log.len(), |len| pours_of(file, base_board, &log[..len]).is_some_and(|poured| poured.cut.iter().any(|&(other, _)| other == net)));
+            let at = log[..first].iter().rposition(|entry| names(entry, &items))?;
             let reason = format!("the route would cut a zone of {} off from its net", base_board.nets[net as usize]);
-            Some((at, Breach { reason, items, no_other_way: false }))
+            Some((at, Breach { reason, items, remedy: Remedy::Elsewhere }))
         })
         .collect()
-}
-
-pub(super) fn limit(limits: &mut BTreeMap<usize, Limit>, entry: &Entry, breach: &Breach) {
-    let broke = entry.changes.iter().filter_map(written).find(|item| breach.items.contains(&item.uuid()));
-    for &index in &entry.of {
-        let limit = limits.entry(index).or_default();
-        limit.because = breach.reason.clone();
-        if entry.of.len() > 1 {
-            limit.no_pair = true;
-            continue;
-        }
-        match broke {
-            _ if breach.no_other_way => limit.refused = true,
-            Some(BoardTrack::Via(_)) if !limit.no_vias => limit.no_vias = true,
-            Some(BoardTrack::Track(track)) if !limit.banned.contains(&track.layer) => limit.banned.push(track.layer),
-            _ => limit.refused = true,
-        }
-    }
-}
-
-pub(super) fn refuse(log: &mut Vec<Entry>, failed: &mut BTreeMap<usize, String>, connections: &[Connection], found: &[(usize, Breach)]) {
-    let mut gone: BTreeMap<i32, (usize, String)> = BTreeMap::new();
-    for (at, breach) in found.iter().filter(|(_, breach)| breach.no_other_way) {
-        for &index in &log[*at].of {
-            let first = gone.entry(connections[index].net).or_insert_with(|| (*at, breach.reason.clone()));
-            first.0 = first.0.min(*at);
-        }
-    }
-    let mut slot = 0;
-    log.retain(|entry| {
-        let lost = entry.of.iter().find_map(|&index| gone.get(&connections[index].net).filter(|(at, _)| slot >= *at));
-        slot += 1;
-        if let Some((_, reason)) = lost {
-            failed.extend(entry.of.iter().map(|&index| (index, reason.clone())));
-        }
-        lost.is_none()
-    });
 }

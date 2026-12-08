@@ -115,12 +115,13 @@ const PARTIAL: [&str; 11] = [
     "interf_u/interf_u.kicad_pcb",
     "cm5_minima/CM5_MINIMA_3.kicad_pcb",
 ];
+const OPENAIR: [&str; 1] = ["openair-max/One-Air-Max.kicad_pcb"];
 const DDR4_NETS: [&str; 9] = ["/DDR4-PS.DQ0", "/DDR4-PS.DQ1", "/DDR4-PS.DQ2", "/DDR4-PS.DQ3", "/DDR4-PS.DQ4", "/DDR4-PS.DQ5", "/DDR4-PS.DQ6", "/DDR4-PS.DQ7", "/DDR4-PS.DM0"];
 
 fn boards_of(set: &str) -> Vec<(&'static str, &'static str)> {
-    let list: Vec<(&str, &str)> = [("small", SMALL.as_slice()), ("medium", MEDIUM.as_slice()), ("jetson", JETSON.as_slice()), ("pairs", PAIRS.as_slice()), ("ddr4", DDR4.as_slice()), ("partial", PARTIAL.as_slice())]
+    let list: Vec<(&str, &str)> = [("small", SMALL.as_slice()), ("medium", MEDIUM.as_slice()), ("jetson", JETSON.as_slice()), ("pairs", PAIRS.as_slice()), ("ddr4", DDR4.as_slice()), ("partial", PARTIAL.as_slice()), ("openair", OPENAIR.as_slice())]
         .into_iter()
-        .filter(|(name, _)| (set == "all" && *name != "partial") || set == *name)
+        .filter(|(name, _)| (set == "all" && !matches!(*name, "partial" | "openair")) || set == *name)
         .flat_map(|(name, boards)| boards.iter().map(move |board| (name, *board)))
         .collect();
     list
@@ -660,7 +661,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let options = match parse(args) {
         Ok(options) => options,
         Err(message) => {
-            eprintln!("route-bench: {message}\nusage: route-bench [--set small|medium|jetson|pairs|ddr4|partial|all] [--board SUBSTRING] [--nets N] [--seed S] [--mode walkaround|shove] [--router today|auto] [--no-vias] [--shove] [--pairs] [--explain] [--steps] [--fresh] [--no-drc] [--kicad-drc] [--out FILE]");
+            eprintln!("route-bench: {message}\nusage: route-bench [--set small|medium|jetson|pairs|ddr4|partial|openair|all] [--board SUBSTRING] [--nets N] [--seed S] [--mode walkaround|shove] [--router today|auto] [--no-vias] [--shove] [--pairs] [--explain] [--steps] [--fresh] [--no-drc] [--kicad-drc] [--out FILE]");
             return ExitCode::FAILURE;
         }
     };

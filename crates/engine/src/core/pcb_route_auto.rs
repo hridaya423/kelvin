@@ -27,7 +27,8 @@ use super::pcb_autoroute::selected_items;
 use super::pcb_route_field::{self as field, Waypoint};
 use super::pcb_route_pairs::{match_pairs, route_leg, skew_of};
 use super::pcb_route_explain::explain;
-use super::pcb_route_verify::{Holes, Limit, apart, apply_to_board, breaches, limit, narrowed, refuse};
+use super::pcb_route_limits::{Limit, ViaBan, apart, apply_to_board, limit, narrowed, refuse};
+use super::pcb_route_verify::{Remedy, breaches};
 use super::pcb_route::{apply, command_tool, RouterInputs};
 use super::CommandError;
 
@@ -93,7 +94,7 @@ const END_TRIM: i64 = 400_000;
 const RIP_REACH: f64 = 1_000_000.0;
 const RIPS_PER_NECK: usize = 2;
 const LONG_CONNECTION: i64 = 20_000_000;
-const PAD_ERROR: i32 = 5_000;
+pub(super) const PAD_ERROR: i32 = 5_000;
 const SITE_GRID: i32 = 250_000;
 const SITE_STEPS: i32 = 8;
 const SITE_SPACING: i32 = 750_000;
@@ -257,7 +258,7 @@ fn direct_variants(layers: &Layers) -> impl Iterator<Item = Variant> + '_ {
     layers.source.iter().filter(|layer| layers.target.contains(layer)).map(|&layer| Variant { layer, hops: [None, None] })
 }
 
-fn free_sites(tool: &mut RouterTool, holes: &Holes, near: V2, toward: V2, net: i32, diameter: i32, drill: i32, ends: &[&Pad]) -> Vec<V2> {
+fn free_sites(tool: &mut RouterTool, ban: &ViaBan, near: V2, toward: V2, net: i32, diameter: i32, drill: i32, ends: &[&Pad]) -> Vec<V2> {
     let mut sites = Vec::new();
     for dx in -SITE_STEPS..=SITE_STEPS {
         for dy in -SITE_STEPS..=SITE_STEPS {
@@ -271,7 +272,7 @@ fn free_sites(tool: &mut RouterTool, holes: &Holes, near: V2, toward: V2, net: i
     for (_, x, y) in sites {
         let at = V2::new(x, y);
         let in_a_pad = ends.iter().any(|pad| pad.hit_test(at, diameter / 2, PAD_ERROR));
-        if in_a_pad || taken.iter().any(|before| (before.x - at.x).abs().max((before.y - at.y).abs()) < SITE_SPACING) || !holes.clear(at) || !tool.via_free(at, net_handle(net), diameter, drill) {
+        if in_a_pad || taken.iter().any(|before| (before.x - at.x).abs().max((before.y - at.y).abs()) < SITE_SPACING) || !ban.clear(at) || !tool.via_free(at, net_handle(net), diameter, drill) {
             continue;
         }
         taken.push(at);
@@ -292,7 +293,7 @@ fn hop_variants(tool: &mut RouterTool, laid: &[BoardChange], board: &Board, conn
     }
     let (_, diameter, drill) = tool.route_sizes();
     tool.abort();
-    let holes = Holes::of(board, laid, drill, tool.hole_to_hole_min());
+    let ban = ViaBan::of(board, laid, diameter, drill, tool.hole_to_hole_min());
     let ends: Vec<&Pad> = [connection.source, connection.target]
         .into_iter()
         .filter_map(|item| match board.item(item) {
@@ -300,15 +301,15 @@ fn hop_variants(tool: &mut RouterTool, laid: &[BoardChange], board: &Board, conn
             _ => None,
         })
         .collect();
-    let near_end = free_sites(tool, &holes, connection.to, connection.from, connection.net, diameter, drill, &ends);
-    let near_start = free_sites(tool, &holes, connection.from, connection.to, connection.net, diameter, drill, &ends);
+    let near_end = free_sites(tool, &ban, connection.to, connection.from, connection.net, diameter, drill, &ends);
+    let near_start = free_sites(tool, &ban, connection.from, connection.to, connection.net, diameter, drill, &ends);
     let mut found = Vec::new();
     if direct_variants(layers).next().is_none() {
         found.extend(near_end.iter().chain(&near_start).map(|&at| Variant { layer: from_layer, hops: [Some(Hop { at, to: to_layer }), None] }));
     }
     for (first, second) in [(0, 0), (1, 1), (0, 1), (1, 0)] {
         let (Some(&a), Some(&b)) = (near_start.get(first), near_end.get(second)) else { continue };
-        if apart(a, b) < f64::from(drill + holes.gap) {
+        if apart(a, b) < f64::from(drill + ban.gap) {
             continue;
         }
         found.extend(layers.middle.iter().filter(|&&middle| middle != from_layer && middle != to_layer).map(|&middle| Variant { layer: from_layer, hops: [Some(Hop { at: a, to: middle }), Some(Hop { at: b, to: to_layer })] }));
@@ -436,8 +437,8 @@ fn field_route(worlds: &mut Worlds, board: &Board, connection: &Connection, laye
     };
     let (source_pad, target_pad) = (pad_of(connection.source), pad_of(connection.target));
     let pads: Vec<(&Pad, i32)> = [source_pad, target_pad].into_iter().flatten().map(|pad| (pad, pad.bounding_radius(PAD_ERROR) + diameter)).collect();
-    let holes = Holes::of(board, &worlds.kept, drill, worlds.tool.hole_to_hole_min());
-    let no_via = |at: V2| !holes.clear(at) || pads.iter().any(|&(pad, reach)| (at.x - pad.pos.x).abs() <= reach && (at.y - pad.pos.y).abs() <= reach && pad.hit_test(at, diameter / 2, PAD_ERROR));
+    let ban = ViaBan::of(board, &worlds.kept, diameter, drill, worlds.tool.hole_to_hole_min());
+    let no_via = |at: V2| !ban.clear(at) || pads.iter().any(|&(pad, reach)| (at.x - pad.pos.x).abs() <= reach && (at.y - pad.pos.y).abs() <= reach && pad.hit_test(at, diameter / 2, PAD_ERROR));
     let on_source = |at: V2| source_pad.is_some_and(|pad| pad.hit_test(at, 0, PAD_ERROR));
     let on_target = |at: V2| target_pad.is_some_and(|pad| pad.hit_test(at, 0, PAD_ERROR));
     let request = field::Request { no_via: &no_via, partner: None, net: net_handle(connection.net), from: connection.from, to: connection.to, source: layers.source.clone(), target: layers.target.clone(), layers: route_layers, width, diameter, drill, vias: layers.vias, via_cost: plan.via_cost };
@@ -573,7 +574,8 @@ fn field_leg(worlds: &mut Worlds, board: &Board, plan: &Plan, leg: &super::pcb_r
         })
         .collect();
     let pair_via = 2 * via + via_gap;
-    let no_via = |at: V2| ends.iter().any(|pad| pad.hit_test(at, pair_via / 2, PAD_ERROR));
+    let ban = ViaBan::of(board, &worlds.kept, pair_via, via + via_gap + drill, worlds.tool.hole_to_hole_min());
+    let no_via = |at: V2| !ban.clear(at) || ends.iter().any(|pad| pad.hit_test(at, pair_via / 2, PAD_ERROR));
     let request = field::Request { no_via: &no_via, net: net_handle(p.net), partner: Some(net_handle(n.net)), from, to, source: layers.source.clone(), target: layers.target.clone(), layers: route_layers, width: 2 * width + gap, diameter: pair_via, drill: via + via_gap + drill, vias: plan.vias, via_cost: plan.via_cost };
     stats.searched += 1;
     let found = match field::search(&mut worlds.tool, &request, field::ATTEMPTS[0].0, false) {
@@ -846,7 +848,7 @@ fn lay(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool: Option<Rout
         let before = pns_counters::get(Counter::CollisionPairs);
         let started = std::time::Instant::now();
         let routed = match limit {
-            Some(limit) if limit.refused => Err(limit.because.clone()),
+            Some(limit) if limit.refused || layers[index].source.is_empty() || layers[index].target.is_empty() => Err(limit.because.clone()),
             _ => try_connection(&mut main, base_board, &connections[index], &layers[index], plan, PnsMode::Walkaround, &mut field_stats)
                 .map_err(|reason| limit.map_or_else(|| reason.clone(), |limit| format!("{}; {reason}", limit.because))),
         };
@@ -914,9 +916,9 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
         laid.tool = None;
         if job.cancelled() {
             laid.log.truncate(first);
-            break;
+            continue;
         }
-        if found.iter().any(|(_, breach)| breach.no_other_way) {
+        if found.iter().any(|(_, breach)| breach.remedy == Remedy::Refuse) {
             refuse(&mut laid.log, &mut laid.failed, connections, &found);
             continue;
         }

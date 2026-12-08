@@ -107,6 +107,10 @@ impl KicadIface<'_> {
         if self.rules.engine().rules.iter().any(|rule| !rule.is_implicit()) {
             return false;
         }
+        let netless = |change: &BoardChange| matches!(change, BoardChange::Add { item, .. } | BoardChange::Modify(item) if item.net() == 0);
+        if changes.iter().any(netless) {
+            return false;
+        }
         let mut overlay = self.overlay.borrow_mut();
         let tuning_ready = self.tuning_items.get().is_some();
         for change in changes {

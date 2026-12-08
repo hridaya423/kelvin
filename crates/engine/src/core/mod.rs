@@ -209,6 +209,7 @@ mod pcb_route_auto;
 mod pcb_route_explain;
 mod pcb_route_field;
 mod pcb_route_pairs;
+mod pcb_route_limits;
 mod pcb_route_verify;
 pub mod pcb_item;
 mod pcb_generators;
@@ -985,3 +986,6 @@ pub fn describe(calls: &[Call]) -> String {
     let titles: Vec<&str> = calls.iter().map(|call| find_command(&call.command).map_or(call.command.as_str(), |def| def.title)).collect();
     titles.join(", ")
 }
+
+#[cfg(test)]
+mod route_critic_tests;

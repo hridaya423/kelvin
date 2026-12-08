@@ -9,6 +9,7 @@ use crate::pcb::drc::job::DrcBoard;
 use crate::pcb::drc::provider::RunOptions;
 use crate::pcb::drc::report::{Providers, effective_exclusions, resolve_exclusions};
 use crate::pcb::drc::run::run_tests;
+use crate::pcb::pad::PadAttrib;
 use crate::pcb::track::BoardTrack;
 
 use super::Engine;
@@ -155,6 +156,19 @@ fn only_the_route_that_cuts_a_zone_is_refused_not_a_later_one_that_enters_it() {
     assert_eq!(output["routed"], 1, "{output}");
     assert_eq!(output["failed"].as_array().unwrap().len(), 1, "{output}");
     assert_eq!(output["failed"][0]["net"], "A", "{output}");
+}
+
+fn vias_on_solder_pads(engine: &Engine, old: &BTreeMap<String, BoardTrack>) -> Vec<(i32, i32)> {
+    let pcb = engine.design().pcb();
+    let soldered: Vec<_> = pcb.footprints.iter().flat_map(|footprint| footprint.pads.iter()).filter(|pad| matches!(pad.attribute, PadAttrib::Smd | PadAttrib::Conn)).collect();
+    pcb.tracks
+        .iter()
+        .filter(|track| !old.contains_key(&track.uuid().to_string()))
+        .filter_map(|track| match track {
+            BoardTrack::Via(via) => soldered.iter().any(|pad| pad.hit_test(via.pos, via.padstack.drill.size.x / 2, 5_000)).then_some((via.pos.x, via.pos.y)),
+            BoardTrack::Track(_) => None,
+        })
+        .collect()
 }
 
 fn stripped(relative: &str, tag: &str, every: usize, max_nets: usize) -> (Engine, PathBuf, Vec<String>) {
@@ -310,9 +324,11 @@ fn the_autorouter_drills_no_hole_too_close_to_another() {
     for (relative, every, max_nets) in [("interf_u/interf_u.kicad_pcb", 7, 12), ("stickhub/StickHub.kicad_pcb", 1, 40)] {
         let (mut engine, path, names) = stripped(relative, "holes", every, max_nets);
         let before = drc(&path);
+        let old = by_id(&engine);
         engine.apply_batch(&[call("board.autoroute", json!({ "nets": names }))]).unwrap();
         engine.save().unwrap();
         assert_eq!(placement_added(&before, &drc(&path)), Vec::<String>::new(), "{relative}");
+        assert_eq!(vias_on_solder_pads(&engine, &old), Vec::<(i32, i32)>::new(), "{relative}");
     }
 }
 

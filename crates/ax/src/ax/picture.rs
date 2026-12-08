@@ -186,7 +186,10 @@ fn board_draw(engine: &Engine, views: &Views, args: &RenderArgs, spot: Option<Vi
     let ax = engine.ax();
     let names = ax.names();
     let mut lit: Vec<(ItemId, Emphasis)> = Vec::new();
-    let mut frame = match (&args.focus, &spot, args.area) {
+    if args.focus.is_some() && args.violation.is_some() {
+        return Err(AxError::argument("focus", "focus and violation each pick the frame", "pass one of them"));
+    }
+    let mut frame = match (&args.focus, &spot, args.area.filter(|_| args.focus.is_none())) {
         (Some(name), None, None) if names.is_part(name) && !names.is_net(name) => {
             let index = names.part(name)? as usize;
             lit.push((ItemId::Footprint(index), Emphasis::Highlight));
@@ -217,8 +220,11 @@ fn board_draw(engine: &Engine, views: &Views, args: &RenderArgs, spot: Option<Vi
         }
         (None, None, Some(area)) => mm_box(area, 1e6),
         (None, None, None) => ax.outline().or_else(|| content_box(board, names)).ok_or_else(|| AxError::new(Fault::Refused, None, "the board draws nothing", "open a board with an outline or items"))?,
-        _ => return Err(AxError::argument("focus", "focus, violation and box each pick the frame", "pass one of them")),
+        _ => return Err(AxError::argument("violation", "violation and box each pick the frame", "pass one of them")),
     };
+    if let Some(area) = args.area {
+        frame = mm_box(area, 1e6);
+    }
     if args.focus.is_some()
         && args.annotate.contains(&Annotation::Drc)
         && let Some(report) = ax.last_check().filter(|report| report.check == Checked::Drc)
@@ -538,7 +544,7 @@ fn render_sheet(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
     let gpu = gpu(&mut views.gpu)?;
     let view = views.sheet.as_mut().expect("the sheet view was just built");
     let mut lit: Vec<Handle> = Vec::new();
-    let mut frame = match (symbol, spot, args.area) {
+    let mut frame = match (symbol, spot, args.area.filter(|_| args.focus.is_none())) {
         (Some(symbol), None, None) => {
             if symbol.sheet != index {
                 return Err(AxError::argument("sheet", format!("{} is on another sheet", args.focus.as_deref().unwrap_or_default()), "leave sheet out to go to the symbol"));
@@ -551,8 +557,11 @@ fn render_sheet(engine: &Engine, views: &mut Views, args: &RenderArgs, spot: Opt
         (None, Some(violation), None) => around(violation.at, SPOT_SPAN_MM * SCH_IU_PER_MM),
         (None, None, Some(area)) => mm_box(area, SCH_IU_PER_MM),
         (None, None, None) => Box2I::by_corners(V2::ZERO, view.built.page_size),
-        _ => return Err(AxError::argument("focus", "focus, violation and box each pick the frame", "pass one of them")),
+        _ => return Err(AxError::argument("violation", "violation, focus and box each pick the frame", "pass one of them")),
     };
+    if let Some(area) = args.area {
+        frame = mm_box(area, SCH_IU_PER_MM);
+    }
     pad_frame(&mut frame, SCH_IU_PER_MM);
     let (px, camera, pixels) = camera(frame, size);
     let mut added = Vec::new();

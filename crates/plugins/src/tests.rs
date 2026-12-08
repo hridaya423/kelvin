@@ -404,7 +404,7 @@ fn a_run_is_bounded_by_its_calls_and_changes() {
     reader.limits = Limits { calls: 1_000, ..Limits::agent() };
     assert!(error(run(&mut engine, reader, Mode::Apply)).contains("too many engine calls"));
     assert!(!engine.can_undo() && engine.modified().is_empty());
-    assert_eq!(Limits::agent().wall, Duration::from_secs(30));
+    assert_eq!(Limits::agent().wall, Duration::from_secs(120));
 }
 
 #[test]
@@ -458,10 +458,11 @@ fn the_facade_refuses_nanometres_and_takes_lengths_with_their_unit() {
 #[test]
 fn find_refuses_a_filter_that_is_not_an_object() {
     let mut engine = engine("find-filter");
-    for source in ["kelvin.find('R1')", "kelvin.find(['R1'])", "kelvin.find(5)"] {
+    for source in ["kelvin.find(['R1'])", "kelvin.find(5)"] {
         let refused = error(go(&mut engine, source, Mode::Apply));
-        assert!(refused.contains("expected an object of filters") && refused.contains("kelvin.find({ref:"), "{source}: {refused}");
+        assert!(refused.contains("expected an object of filters") && refused.contains("kelvin.find({kind:"), "{source}: {refused}");
     }
+    assert_eq!(value(go(&mut engine, "return kelvin.find('R1').map(p => p.ref)", Mode::Apply)), json!(["R1"]));
     assert_eq!(value(go(&mut engine, "return kelvin.find().matches", Mode::Apply)), json!(1));
 }
 

@@ -56,7 +56,7 @@ pub fn resolve(engine: &Engine, names: &Names, calls: &[Call]) -> Result<Vec<Cal
                 ));
             };
             let side = side_of(&call.command);
-            let args = whole_lengths(def.description, def.args, side, &call.args)
+            let args = whole_lengths(def.description, def.args, side, &spelled(def.args, &call.args))
                 .and_then(|args| resolve_args(engine, names, def.description, def.args, side, &args))
                 .and_then(|args| nested_lengths(&call.command, args))
                 .map_err(|error| at_call(error, index, &call.command))?;
@@ -70,8 +70,32 @@ pub fn resolve_query(engine: &Engine, names: &Names, name: &str, args: &Value) -
         return Err(unknown_name(AxError::new(Fault::NotFound, Some(name), "no engine query has this name", ""), name, "query"));
     };
     let side = side_of(name);
-    let args = whole_lengths(def.description, def.args, side, args)?;
+    let args = whole_lengths(def.description, def.args, side, &spelled(def.args, args))?;
     resolve_args(engine, names, def.description, def.args, side, &args)
+}
+
+const SAME_ARGUMENT: [(&str, &str); 4] = [("ids", "id"), ("ids", "selection"), ("selection", "ids"), ("id", "ids")];
+
+fn spelled(defs: &[ArgDef], given: &Value) -> Value {
+    let mut args = given.clone();
+    let Value::Object(map) = &mut args else { return args };
+    let takes = |name: &str| defs.iter().find(|def| def.name == name);
+    for (wanted, written) in SAME_ARGUMENT {
+        let Some(def) = takes(wanted) else { continue };
+        if takes(written).is_some() || map.contains_key(wanted) {
+            continue;
+        }
+        let value = match (def.kind, map.get(written)) {
+            (ArgKind::Ids, Some(Value::String(one))) => Value::Array(vec![Value::String(one.clone())]),
+            (ArgKind::Ids, Some(Value::Array(many))) => Value::Array(many.clone()),
+            (ArgKind::Id, Some(Value::String(one))) => Value::String(one.clone()),
+            (ArgKind::Id, Some(Value::Array(many))) if many.len() == 1 => many[0].clone(),
+            _ => continue,
+        };
+        map.remove(written);
+        map.insert(wanted.to_owned(), value);
+    }
+    args
 }
 
 fn whole_lengths(about: &str, defs: &[ArgDef], side: Side, given: &Value) -> Result<Value, AxError> {

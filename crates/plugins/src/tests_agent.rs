@@ -56,8 +56,8 @@ fn a_promise_chain_on_a_synchronous_call_says_what_to_do() {
     let mut engine = engine("chain");
     let text = error(go(&mut engine, "return kelvin.pads(['R1']).then(p => p.length)"));
     assert!(text.contains("synchronous") && text.contains(".catch") && text.contains("try/catch"), "{text}");
-    let text = error(go(&mut engine, "const found = kelvin.find({kind: 'part'});\nreturn found.slice(0, 2)"));
-    assert!(text.contains("{matches, parts | pads"), "{text}");
+    let sliced = value(go(&mut engine, "const found = kelvin.find({kind: 'part'});\nreturn [found.length, found.slice(0, 2).map(p => p.ref), found.parts]"));
+    assert_eq!((&sliced[0], &sliced[1], sliced[2][0]["ref"].as_str()), (&json!(1), &json!(["R1"]), Some("R1")));
 }
 
 #[test]

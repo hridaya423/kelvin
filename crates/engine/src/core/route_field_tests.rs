@@ -310,3 +310,22 @@ fn a_pair_is_routed_before_a_shorter_single_net() {
     let taken: Vec<&str> = output["failed"].as_array().unwrap().iter().filter_map(|entry| entry["net"].as_str()).collect();
     assert_eq!(taken, ["D_P", "D_N", "S"], "{output}");
 }
+
+#[test]
+fn field_tiles_are_kept_only_when_no_clearance_rule_reads_more_than_the_tile_key_holds() {
+    let reused = |name: &str, constraint: &str, condition: &str| {
+        let rules = format!("(version 1)\n(rule r (condition \"{condition}\") (constraint {constraint} (min 0.3mm)))\n");
+        let pad = "(footprint \"P\" (layer \"F.Cu\") (uuid \"abababab-000b-4000-8000-000000000001\") (at 100 100) (pad \"1\" smd circle (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"N\") (uuid \"abababab-000c-4000-8000-000000000001\"))) ";
+        let (engine, _) = on_disk(name, pad, &rules, "{}");
+        let tool = RouterInputs::of(engine.design(), engine.project.as_ref(), None, None).build(engine.design().pcb()).unwrap();
+        tool.clearances_read_only_item_classes()
+    };
+    for (index, condition) in ["A.NetClass == 'Default'", "A.NetName == 'N'", "A.Type == 'Via'", "A.Layer == 'F.Cu'", "A.inDiffPair('*')"].iter().enumerate() {
+        assert!(reused(&format!("reuse-{index}"), "clearance", condition), "{condition}");
+    }
+    for (index, constraint) in ["clearance", "hole_clearance", "hole_to_hole", "edge_clearance", "physical_clearance", "physical_hole_clearance"].iter().enumerate() {
+        for (other, condition) in ["A.insideArea('x')", "A.intersectsCourtyard('U1')", "A.Width > 0.1mm"].iter().enumerate() {
+            assert!(!reused(&format!("noreuse-{index}-{other}"), constraint, condition), "{constraint} {condition}");
+        }
+    }
+}

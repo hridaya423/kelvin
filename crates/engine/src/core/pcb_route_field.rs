@@ -252,6 +252,10 @@ impl Field<'_> {
         self.allowed_tiles[tile][slot] == 1
     }
 
+    fn slack_at(&mut self, (probe, reach): (FieldProbe, i32), at: V2) -> i32 {
+        self.raster(probe, V2::new(at.x - TILE / 2, at.y - TILE / 2), 1, reach)[(TILE / 2 * TILE + TILE / 2) as usize]
+    }
+
     fn refine(&mut self, probes: &[(FieldProbe, i32)], at: V2) -> (i32, V2) {
         let half = self.pitch / 2;
         let (mut best, mut point) = (i32::MIN, at);
@@ -655,11 +659,12 @@ fn waypoints(field: &mut Field<'_>, path: &[Step], margin: i32) -> Found {
             }
             let (slack, best) = field.refine(&probes, at);
             if slack < 0 {
-                let via = via_to.is_some() && field.via_slack(step.x, step.y) < step.slack;
-                let probe = if via { probes[probes.len() - 1].0 } else { probes[0].0 };
-                let blocker = witness(field, probe, best);
-                let layer = (!via).then(|| request.layers[step.layer as usize]);
-                pinches.push(Pinch { cell: Closed { layer: (!via).then_some(step.layer), x: step.x, y: step.y }, neck: Neck { slack, at: best, layer, proven: true, blocker } });
+                let tightest = (0..probes.len()).min_by_key(|&index| (field.slack_at(probes[index], best), (index + 1) % probes.len())).unwrap_or(0);
+                let via = via_to.is_some() && tightest + 1 == probes.len();
+                let on = via_to.filter(|_| tightest == 1).unwrap_or(step.layer);
+                let blocker = witness(field, probes[tightest].0, best);
+                let layer = (!via).then(|| request.layers[on as usize]);
+                pinches.push(Pinch { cell: Closed { layer: (!via).then_some(on), x: step.x, y: step.y }, neck: Neck { slack, at: best, layer, proven: true, blocker } });
             }
             at = best;
         }

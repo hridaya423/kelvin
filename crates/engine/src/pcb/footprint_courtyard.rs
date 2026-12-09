@@ -128,26 +128,35 @@ mod tests {
     }
 
     #[test]
-    fn courtyard_closes_from_every_seed_shape() {
-        let shapes = shapes();
-        let mut order: Vec<usize> = (0..shapes.len()).collect();
-        for _ in 0..shapes.len() {
-            assert_closes(&shapes, &order);
-            order.rotate_left(1);
+    fn courtyard_closure_cases() {
+        let cases: [(&str, fn()); 2] = [
+            ("courtyard_closes_from_every_seed_shape", || {
+                let shapes = shapes();
+                let mut order: Vec<usize> = (0..shapes.len()).collect();
+                for _ in 0..shapes.len() {
+                    assert_closes(&shapes, &order);
+                    order.rotate_left(1);
+                }
+            }),
+            ("courtyard_closes_in_arbitrary_shape_order", || {
+                let shapes = shapes();
+                let mut order: Vec<usize> = (0..shapes.len()).collect();
+                let mut state = 42u64;
+                for _ in 0..64 {
+                    for index in (1..order.len()).rev() {
+                        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                        order.swap(index, (state >> 33) as usize % (index + 1));
+                    }
+                    assert_closes(&shapes, &order);
+                }
+            }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+                panic!("{label}: {message}");
+            }
         }
     }
 
-    #[test]
-    fn courtyard_closes_in_arbitrary_shape_order() {
-        let shapes = shapes();
-        let mut order: Vec<usize> = (0..shapes.len()).collect();
-        let mut state = 42u64;
-        for _ in 0..64 {
-            for index in (1..order.len()).rev() {
-                state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                order.swap(index, (state >> 33) as usize % (index + 1));
-            }
-            assert_closes(&shapes, &order);
-        }
-    }
 }

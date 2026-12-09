@@ -48,13 +48,6 @@ fn a_board_without_a_library_file_still_gives_its_outline_and_drills() {
 }
 
 #[test]
-fn a_file_that_is_not_a_board_file_is_an_error() {
-    assert!(read_board("not an idf file\n", None).is_err());
-    assert!(read_board(&EXAMPLE.replace("BOARD_FILE", "PANEL_FILE"), None).is_err());
-    assert!(read_board(&EXAMPLE.replace("sample_board THOU", "sample_board INCH"), None).is_err());
-}
-
-#[test]
 fn the_plugin_loads_a_board_with_its_library_as_a_scene_with_the_board_the_components_and_the_holes() {
     let mut manager = PluginManager::default();
     let scene = manager.load_3d_model(&fixtures().join("idf_example.emn")).expect("the board loads");

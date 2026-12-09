@@ -255,14 +255,23 @@ mod tests {
     }
 
     #[test]
-    fn a_ring_of_three_groups_loses_the_group_that_kicad_removes() {
-        let board = loaded(&[(1, &[2, 9]), (2, &[3]), (3, &[1])]);
-        assert_eq!(members(&board), [(kiid(2), vec![kiid(3)]), (kiid(3), vec![])]);
+    fn group_ring_cut_cases() {
+        let cases: [(&str, fn()); 2] = [
+            ("a_ring_of_three_groups_loses_the_group_that_kicad_removes", || {
+                let board = loaded(&[(1, &[2, 9]), (2, &[3]), (3, &[1])]);
+                assert_eq!(members(&board), [(kiid(2), vec![kiid(3)]), (kiid(3), vec![])]);
+            }),
+            ("a_ring_behind_a_chain_is_cut_and_the_chain_stays", || {
+                let board = loaded(&[(4, &[9]), (1, &[2, 4]), (2, &[3]), (3, &[1])]);
+                assert_eq!(members(&board), [(kiid(4), vec![kiid(9)]), (kiid(2), vec![kiid(3)]), (kiid(3), vec![])]);
+            }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+                panic!("{label}: {message}");
+            }
+        }
     }
 
-    #[test]
-    fn a_ring_behind_a_chain_is_cut_and_the_chain_stays() {
-        let board = loaded(&[(4, &[9]), (1, &[2, 4]), (2, &[3]), (3, &[1])]);
-        assert_eq!(members(&board), [(kiid(4), vec![kiid(9)]), (kiid(2), vec![kiid(3)]), (kiid(3), vec![])]);
-    }
 }

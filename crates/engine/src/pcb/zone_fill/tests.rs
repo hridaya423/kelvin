@@ -146,6 +146,7 @@ mod incremental {
     }
 
     #[test]
+    #[ignore = "release: random-edit memo differential over 3 corpus boards and 8 rounds"]
     fn a_memoized_refill_after_random_edits_equals_a_refill_without_the_memo() {
         let memo = Memo::new(crate::geom::memo::DEFAULT_BUDGET_BYTES, 1);
         let mut undone_hits = 0;

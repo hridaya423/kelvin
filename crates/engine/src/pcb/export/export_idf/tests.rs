@@ -136,11 +136,13 @@ fn export_models(directory: &str, files: &[(&str, &str)], footprints: &[String])
 }
 
 #[test]
-fn idf_models_become_library_outlines_and_placements() {
-    let top = footprint_with_model("J2", "F.Cu", "130 70 90", "{DIR}/box.idf", "1 2 0.5", 30.0);
-    let bottom = footprint_with_model("B1", "B.Cu", "110 60 30", "{DIR}/can.idf", "1 0 0.5", 10.0);
-    let files = export_models("kelvin-idf-models", &[("box.idf", BOX_OUTLINE), ("can.idf", CAN_OUTLINE)], &[top, bottom]).expect("the board exports");
-    let expected_library = "\
+fn idf_export_model_cases() {
+    let cases: [(&str, fn()); 4] = [
+        ("idf_models_become_library_outlines_and_placements", || {
+            let top = footprint_with_model("J2", "F.Cu", "130 70 90", "{DIR}/box.idf", "1 2 0.5", 30.0);
+            let bottom = footprint_with_model("B1", "B.Cu", "110 60 30", "{DIR}/can.idf", "1 0 0.5", 10.0);
+            let files = export_models("kelvin-idf-models", &[("box.idf", BOX_OUTLINE), ("can.idf", CAN_OUTLINE)], &[top, bottom]).expect("the board exports");
+            let expected_library = "\
 .HEADER
 LIBRARY_FILE 3.0 \"Created by KiCad 10.0.8-kelvin\" 2026/00/5.4:8:0 1
 .END_HEADER
@@ -167,8 +169,8 @@ PROP \"VENDOR\" \"Kelvin\"
 .END_MECHANICAL
 
 ";
-    assert_eq!(files.library, expected_library);
-    let expected_placement = "\
+            assert_eq!(files.library, expected_library);
+            let expected_placement = "\
 .PLACEMENT
 \"CAN\" \"TALL\" B1
 -10.86603 5.50000 0.500 160.000 BOTTOM ECAD
@@ -176,34 +178,36 @@ PROP \"VENDOR\" \"Kelvin\"
 8.00000 -4.00000 0.500 120.000 TOP ECAD
 .END_PLACEMENT
 ";
-    assert!(files.board.ends_with(&format!(".END_DRILLED_HOLES\n\n{expected_placement}")), "{}", files.board);
-}
-
-#[test]
-fn a_reference_without_text_gets_a_numbered_placement_name() {
-    let footprint = footprint_with_model("", "F.Cu", "120 65", "{DIR}/box.idf", "0 0 0", 0.0);
-    let files = export_models("kelvin-idf-norefdes", &[("box.idf", BOX_OUTLINE)], &[footprint]).expect("the board exports");
-    assert!(files.board.ends_with(".PLACEMENT\n\"BOX\" \"PART1\" NOREFDES\n0.00000 0.00000 0.000 0.000 TOP ECAD\n.END_PLACEMENT\n"), "{}", files.board);
-}
-
-#[test]
-fn two_footprints_with_one_reference_at_different_places_conflict() {
-    let first = footprint_with_model("U1", "F.Cu", "120 65", "{DIR}/box.idf", "0 0 0", 0.0);
-    let second = footprint_with_model("U1", "F.Cu", "121 65", "{DIR}/box.idf", "0 0 0", 0.0);
-    let error = export_models("kelvin-idf-conflict", &[("box.idf", BOX_OUTLINE)], &[first, second]).expect_err("the references conflict");
-    assert_eq!(
-        error.message,
-        "* export_idf.cpp:566:idf_export_footprint():\n* conflicting Reference Designator 'U1'\n* X loc: 1 vs. 0\n* Y loc: 0 vs. 0\n* angle: 0 vs. 0\n* TOP vs. TOP"
-    );
-}
-
-#[test]
-fn two_files_with_one_geometry_and_part_but_different_shapes_are_refused() {
-    let other = BOX_OUTLINE.replace("0 4 3 0", "0 5 3 0");
-    let first = footprint_with_model("U1", "F.Cu", "120 65", "{DIR}/box.idf", "0 0 0", 0.0);
-    let second = footprint_with_model("U2", "F.Cu", "121 65", "{DIR}/other.idf", "0 0 0", 0.0);
-    let error = export_models("kelvin-idf-duplicate", &[("box.idf", BOX_OUTLINE), ("other.idf", &other)], &[first, second]).expect_err("the shapes differ");
-    assert!(error.message.contains("duplicate UID for different Component Outlines: 'BOX_PART1'"), "{}", error.message);
+            assert!(files.board.ends_with(&format!(".END_DRILLED_HOLES\n\n{expected_placement}")), "{}", files.board);
+        }),
+        ("a_reference_without_text_gets_a_numbered_placement_name", || {
+            let footprint = footprint_with_model("", "F.Cu", "120 65", "{DIR}/box.idf", "0 0 0", 0.0);
+            let files = export_models("kelvin-idf-norefdes", &[("box.idf", BOX_OUTLINE)], &[footprint]).expect("the board exports");
+            assert!(files.board.ends_with(".PLACEMENT\n\"BOX\" \"PART1\" NOREFDES\n0.00000 0.00000 0.000 0.000 TOP ECAD\n.END_PLACEMENT\n"), "{}", files.board);
+        }),
+        ("two_footprints_with_one_reference_at_different_places_conflict", || {
+            let first = footprint_with_model("U1", "F.Cu", "120 65", "{DIR}/box.idf", "0 0 0", 0.0);
+            let second = footprint_with_model("U1", "F.Cu", "121 65", "{DIR}/box.idf", "0 0 0", 0.0);
+            let error = export_models("kelvin-idf-conflict", &[("box.idf", BOX_OUTLINE)], &[first, second]).expect_err("the references conflict");
+            assert_eq!(
+                error.message,
+                "* export_idf.cpp:566:idf_export_footprint():\n* conflicting Reference Designator 'U1'\n* X loc: 1 vs. 0\n* Y loc: 0 vs. 0\n* angle: 0 vs. 0\n* TOP vs. TOP"
+            );
+        }),
+        ("two_files_with_one_geometry_and_part_but_different_shapes_are_refused", || {
+            let other = BOX_OUTLINE.replace("0 4 3 0", "0 5 3 0");
+            let first = footprint_with_model("U1", "F.Cu", "120 65", "{DIR}/box.idf", "0 0 0", 0.0);
+            let second = footprint_with_model("U2", "F.Cu", "121 65", "{DIR}/other.idf", "0 0 0", 0.0);
+            let error = export_models("kelvin-idf-duplicate", &[("box.idf", BOX_OUTLINE), ("other.idf", &other)], &[first, second]).expect_err("the shapes differ");
+            assert!(error.message.contains("duplicate UID for different Component Outlines: 'BOX_PART1'"), "{}", error.message);
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]

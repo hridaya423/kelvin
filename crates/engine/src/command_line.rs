@@ -92,7 +92,7 @@ mod tests {
 
     #[test]
     fn the_program_of_a_windows_command_line_is_the_quoted_text_or_the_first_file_it_names() {
-        let folder = std::env::temp_dir().join(format!("kelvin-module-{}", std::process::id()));
+        let folder = crate::test_ref::scratch("module");
         std::fs::create_dir_all(folder.join("a b")).unwrap();
         let tool = folder.join("a b").join("tool.exe");
         std::fs::write(&tool, "").unwrap();
@@ -109,9 +109,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_path_with_shell_syntax_reaches_the_program_as_it_is_and_runs_nothing() {
-        let folder = std::env::temp_dir().join(format!("kelvin-no-shell-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = crate::test_ref::scratch("no-shell");
         let literal = folder.join("$(echo ran) `echo ran` $HOME");
         let status = command(&format!("touch \"{}\"", literal.display())).unwrap().status().unwrap();
         let made: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|entry| entry.unwrap().path()).collect();

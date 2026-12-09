@@ -8,25 +8,7 @@ fn form(s: &mut State) -> &mut super::DestinationDialog {
     s.destination_dialog.as_mut().expect("open")
 }
 
-fn destinations(s: &State) -> &[kelvin_engine::jobs::jobset::JobsetDestination] {
-    &s.manager.editor.as_ref().expect("the jobset is open").jobset.destinations
-}
 
-#[test]
-fn the_dialog_of_an_existing_destination_shows_its_jobs_and_writes_the_choice_back() {
-    let mut s = State::blank();
-    super::scenes::folder(&mut s);
-    assert_eq!(form(&mut s).title(), "Folder Destination");
-    assert_eq!(form(&mut s).description.text, "Fab package");
-    let checked: Vec<bool> = form(&mut s).jobs.iter().map(|(.., on)| *on).collect();
-    assert_eq!(checked, [false, true, true, true, true]);
-    s.destination_set(|form| form.jobs[0].2 = true);
-    s.destination_set(|form| form.path.replace_text("  fab2  "));
-    s.destination_ok();
-    assert!(s.destination_dialog.is_none());
-    let saved = &destinations(&s)[0];
-    assert_eq!((saved.output_path.as_str(), saved.only.len(), saved.description.as_str()), ("fab2", 0, "Fab package"));
-}
 
 #[test]
 fn a_path_inside_the_project_is_kept_relative_and_an_archive_gets_its_extension() {

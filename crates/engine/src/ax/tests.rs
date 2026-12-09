@@ -30,9 +30,7 @@ thread_local! {
 fn scratch(name: &str) -> PathBuf {
     let thread = std::thread::current();
     let test = thread.name().unwrap_or("main").rsplit("::").next().unwrap_or("main");
-    let dir = std::env::temp_dir().join(format!("kelvin-ax-{test}-{name}"));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("ax-{test}-{name}"));
     SCRATCH.with(|held| held.borrow_mut().push(Scratch(dir.clone())));
     dir
 }

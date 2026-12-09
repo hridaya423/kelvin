@@ -60,7 +60,7 @@ fn pad_shape_from(value: i32) -> PadShape {
     ][value as usize]
 }
 
-fn attrib_value(attribute: PadAttrib) -> i32 {
+pub(crate) fn attrib_value(attribute: PadAttrib) -> i32 {
     match attribute {
         PadAttrib::Pth => 0,
         PadAttrib::Smd => 1,
@@ -95,7 +95,7 @@ fn drill_shape_from(value: i32) -> DrillShape {
     [DrillShape::Undefined, DrillShape::Circle, DrillShape::Oblong][value as usize]
 }
 
-fn unconnected_mode_value(mode: UnconnectedLayerMode) -> i32 {
+pub(crate) fn unconnected_mode_value(mode: UnconnectedLayerMode) -> i32 {
     match mode {
         UnconnectedLayerMode::KeepAll => 0,
         UnconnectedLayerMode::StartEndOnly => 1,

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_painter.cpp (draw PCB_TRACK, PCB_ARC, PCB_VIA, renderNetNameForSegment, drawBackdrillIndicator)
 // and pcbnew/pcb_track.cpp (ViewGetLayers, ViewGetLOD).
 
+use kelvin_engine::core::sch_label_orientation::normalize90;
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::layer::{PcbLayerId, B_CU, F_CU};
 use kelvin_engine::pcb::track::{Track, Via, ViaType};
@@ -396,16 +397,6 @@ impl Painter<'_> {
 
 pub fn gal_outline() -> f64 {
     super::gal::OUTLINE_WIDTH
-}
-
-pub fn normalize90(mut a: f64) -> f64 {
-    while a < -90.0 {
-        a += 180.0;
-    }
-    while a > 90.0 {
-        a -= 180.0;
-    }
-    a
 }
 
 pub fn printable_char_count(text: &str) -> usize {

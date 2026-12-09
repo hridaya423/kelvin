@@ -341,11 +341,3 @@ pub fn kiid_from_string(text: &str) -> Kiid {
     Kiid::parse(text).unwrap_or_else(Kiid::random)
 }
 
-pub fn increment_kiid(id: &mut Kiid) {
-    for byte in id.0.iter_mut().rev() {
-        *byte = byte.wrapping_add(1);
-        if *byte != 0 {
-            break;
-        }
-    }
-}

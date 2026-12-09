@@ -160,13 +160,7 @@ impl Parser {
     }
 
     pub(super) fn pinnum(&mut self) -> Match {
-        self.rule(
-            |p| Ok(p.digits()),
-            |p, start| {
-                p.s.current_long = p.long_at(start);
-                Ok(())
-            },
-        )
+        self.hierarchy_node_index()
     }
 
     pub(super) fn alnum(&mut self) -> Match {

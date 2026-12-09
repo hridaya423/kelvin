@@ -11,7 +11,7 @@ use crate::pcb::layer::*;
 use crate::pcb::pad::{PadAttrib, PadProp};
 use crate::pcb::padstack::{is_front_layer, DrillProps, DrillShape, Padstack, PostMachiningMode};
 use crate::pcb::setup::Stackup;
-use crate::pcb::track::{BoardTrack, Via};
+use crate::pcb::track::{BoardTrack, Via, is_copper_layer_lower_than};
 use crate::pcb::trigo::{EdaAngle, ANGLE_0};
 use crate::pcb::units::{IU_PER_MILS, IU_PER_MM};
 use crate::plot::PlotFormat;
@@ -157,19 +157,6 @@ impl HoleInfo {
 pub type DrillLayerPair = (PcbLayerId, PcbLayerId);
 
 pub const THROUGH_PAIR: DrillLayerPair = (F_CU, B_CU);
-
-pub fn is_copper_layer_lower_than(a: PcbLayerId, b: PcbLayerId) -> bool {
-    if a == b {
-        return false;
-    }
-    if a == B_CU {
-        return true;
-    }
-    if b == B_CU {
-        return false;
-    }
-    a > b
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DrillSpan {

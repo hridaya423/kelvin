@@ -8,6 +8,7 @@ use std::ops::Range;
 use kelvin_engine::font::attributes::{HAlign, Metrics, TextAttributes, VAlign};
 use kelvin_engine::font::geometry::Angle;
 use kelvin_engine::font::{Glyph, get_font};
+use kelvin_engine::core::sch_label_orientation::normalize90;
 use kelvin_engine::geom::V2;
 use kelvin_engine::gerber::{Aperture, ApertureKind, DrawItem, GerberImage, IU_PER_MM, Shape as Item};
 
@@ -153,16 +154,6 @@ fn shape_dim(image: &GerberImage, aperture: &Aperture) -> i32 {
             width.min(height) as i32
         }
     }
-}
-
-fn normalize90(mut degrees: f64) -> f64 {
-    while degrees < -90.0 {
-        degrees += 180.0;
-    }
-    while degrees > 90.0 {
-        degrees -= 180.0;
-    }
-    degrees
 }
 
 fn label(image: &GerberImage, item: &DrawItem) -> Option<Label> {

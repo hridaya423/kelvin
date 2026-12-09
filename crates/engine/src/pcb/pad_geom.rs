@@ -35,6 +35,16 @@ pub struct PadShapes {
 }
 
 impl Padstack {
+    pub fn conditionally_flashed(&self, layer: PcbLayerId) -> bool {
+        match self.unconnected_layer_mode {
+            UnconnectedLayerMode::KeepAll => false,
+            UnconnectedLayerMode::RemoveAll => true,
+            UnconnectedLayerMode::RemoveExceptStartAndEnd | UnconnectedLayerMode::StartEndOnly => {
+                layer != self.drill.start && layer != self.drill.end
+            }
+        }
+    }
+
     pub fn for_each_unique_layer(&self) -> Vec<PcbLayerId> {
         self.unique_layers()
     }
@@ -82,13 +92,7 @@ impl Pad {
     }
 
     pub fn conditionally_flashed(&self, layer: PcbLayerId) -> bool {
-        match self.padstack.unconnected_layer_mode {
-            UnconnectedLayerMode::KeepAll => false,
-            UnconnectedLayerMode::RemoveAll => true,
-            UnconnectedLayerMode::RemoveExceptStartAndEnd | UnconnectedLayerMode::StartEndOnly => {
-                layer != self.padstack.drill.start && layer != self.padstack.drill.end
-            }
-        }
+        self.padstack.conditionally_flashed(layer)
     }
 
     pub fn zone_layer_override(&self, layer: PcbLayerId) -> ZoneLayerOverride {

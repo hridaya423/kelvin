@@ -8,6 +8,7 @@ mod png_write;
 mod tests;
 
 pub use decode::{Header, decode, decodes, header};
+pub use png_write::chunk;
 pub use png_write::encode as encode_png;
 pub(crate) use png_write::deflate;
 

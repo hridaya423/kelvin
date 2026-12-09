@@ -26,17 +26,6 @@ fn manager() -> Result<ContentManager, CommandError> {
     Ok(pcm)
 }
 
-fn reports(list: Vec<Report>) -> Value {
-    Value::Array(
-        list.into_iter()
-            .map(|r| match r {
-                Report::Info(text) => json!({ "severity": "info", "message": text }),
-                Report::Error(text) => json!({ "severity": "error", "message": text }),
-            })
-            .collect(),
-    )
-}
-
 fn package_json(package: &Package) -> Value {
     json!({
         "identifier": package.identifier,
@@ -79,7 +68,7 @@ pub fn packages(args: &Args) -> Result<Value, CommandError> {
             js
         })
         .collect();
-    Ok(json!({ "repository": id, "packages": out, "report": reports(warnings) }))
+    Ok(json!({ "repository": id, "packages": out, "report": crate::core::project::reports(warnings) }))
 }
 
 pub fn installed(_: &Args) -> Result<Value, CommandError> {
@@ -105,7 +94,7 @@ pub fn install(args: &Args) -> Result<Value, CommandError> {
     let update = pcm.installed.contains_key(package_id);
     let list = pcm.download_and_install(&id, package_id, &version, update).map_err(refused)?;
     pcm.save_installed_packages().map_err(refused)?;
-    Ok(json!({ "package": package_id, "version": version, "update": update, "report": reports(list) }))
+    Ok(json!({ "package": package_id, "version": version, "update": update, "report": crate::core::project::reports(list) }))
 }
 
 pub fn install_file(args: &Args) -> Result<Value, CommandError> {
@@ -114,7 +103,7 @@ pub fn install_file(args: &Args) -> Result<Value, CommandError> {
     let bytes = std::fs::read(&path).map_err(|_| CommandError::Refused("Could not open archive file.".into()))?;
     let (package, update, list) = pcm.install_from_file(&bytes).map_err(refused)?;
     pcm.save_installed_packages().map_err(refused)?;
-    Ok(json!({ "package": package.identifier, "version": package.versions[0].version, "update": update, "report": reports(list) }))
+    Ok(json!({ "package": package.identifier, "version": package.versions[0].version, "update": update, "report": crate::core::project::reports(list) }))
 }
 
 pub fn uninstall(args: &Args) -> Result<Value, CommandError> {
@@ -125,7 +114,7 @@ pub fn uninstall(args: &Args) -> Result<Value, CommandError> {
     }
     let list = pcm.uninstall(package_id);
     pcm.save_installed_packages().map_err(refused)?;
-    Ok(json!({ "report": reports(list) }))
+    Ok(json!({ "report": crate::core::project::reports(list) }))
 }
 
 pub fn pin(args: &Args) -> Result<Value, CommandError> {

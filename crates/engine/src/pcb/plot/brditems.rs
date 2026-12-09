@@ -329,10 +329,10 @@ impl<'a> BrdItemsPlotter<'a> {
             drill_size.x = small_drill.min(drill_size.x);
         }
         drill_size.x -= self.fine_width_adj();
-        drill_size.x = clamp(drill_size.x, 1, pad_size.x - 1);
+        drill_size.x = crate::pcb::zone_fill::spokes::clamp(drill_size.x, 1, pad_size.x - 1);
         if drill_shape == DrillShape::Oblong {
             drill_size.y -= self.fine_width_adj();
-            drill_size.y = clamp(drill_size.y, 1, pad_size.y - 1);
+            drill_size.y = crate::pcb::zone_fill::spokes::clamp(drill_size.y, 1, pad_size.y - 1);
             self.out.p().flash_pad_oval(drill_pos, drill_size, orientation, None);
         } else {
             self.out.p().flash_pad_circle(drill_pos, drill_size.x, None);
@@ -388,12 +388,3 @@ impl<'a> BrdItemsPlotter<'a> {
     }
 }
 
-fn clamp(v: i32, lo: i32, hi: i32) -> i32 {
-    if v < lo {
-        lo
-    } else if hi < v {
-        hi
-    } else {
-        v
-    }
-}

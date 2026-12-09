@@ -59,7 +59,7 @@ fn connectivity_type(kind: KicadT) -> Option<i32> {
     })
 }
 
-pub(super) fn connected_item(board: &Board, item: ConnectedRef) -> ItemRef<'_> {
+pub fn connected_item(board: &Board, item: ConnectedRef) -> ItemRef<'_> {
     match item {
         ConnectedRef::Pad { footprint, pad } => {
             let footprint = &board.footprints[footprint as usize];

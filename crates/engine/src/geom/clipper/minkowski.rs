@@ -33,19 +33,10 @@ fn minkowski(pattern: &[super::core::Point64], path: &[super::core::Point64], is
     result
 }
 
-fn union(subjects: &[Path64], fillrule: FillRule) -> Paths64 {
-    let mut result = Paths64::new();
-    let mut open = Paths64::new();
-    let mut clipper = Clipper64::new();
-    clipper.add_subject(subjects);
-    clipper.execute(ClipType::Union, fillrule, &mut result, &mut open);
-    result
-}
-
 pub fn minkowski_sum(pattern: &Path64, path: &Path64, is_closed: bool) -> Paths64 {
-    union(&minkowski(pattern, path, true, is_closed), FillRule::NonZero)
+    super::union_subjects(&minkowski(pattern, path, true, is_closed), FillRule::NonZero)
 }
 
 pub fn minkowski_diff(pattern: &Path64, path: &Path64, is_closed: bool) -> Paths64 {
-    union(&minkowski(pattern, path, false, is_closed), FillRule::NonZero)
+    super::union_subjects(&minkowski(pattern, path, false, is_closed), FillRule::NonZero)
 }

@@ -75,36 +75,6 @@ fn pcb_style_value(style: PcbStyle) -> i32 {
     if style == PcbStyle::Default { PcbStyle::Solid as i32 } else { style as i32 }
 }
 
-fn sch_style_value(style: SchStyle) -> i32 {
-    match style {
-        SchStyle::Default | SchStyle::Solid => 0,
-        SchStyle::Dash => 1,
-        SchStyle::Dot => 2,
-        SchStyle::DashDot => 3,
-        SchStyle::DashDotDot => 4,
-    }
-}
-
-fn pcb_style_from(value: i32) -> PcbStyle {
-    match value {
-        1 => PcbStyle::Dash,
-        2 => PcbStyle::Dot,
-        3 => PcbStyle::DashDot,
-        4 => PcbStyle::DashDotDot,
-        _ => PcbStyle::Solid,
-    }
-}
-
-fn sch_style_from(value: i32) -> SchStyle {
-    match value {
-        1 => SchStyle::Dash,
-        2 => SchStyle::Dot,
-        3 => SchStyle::DashDot,
-        4 => SchStyle::DashDotDot,
-        _ => SchStyle::Solid,
-    }
-}
-
 fn pcb_fill_value(fill: PcbFill) -> i32 {
     match fill {
         PcbFill::NoFill => 0,
@@ -147,7 +117,7 @@ fn sch_geo(kind: Kind, start: V2, end: V2, arc_center: V2, corner_radius: i32, s
         arc_center,
         corner_radius,
         width: stroke.width,
-        style: sch_style_value(stroke.style),
+        style: super::acc_table::sch_style(stroke.style),
         color: sch_color(stroke.color),
         fill: sch_fill_value(fill.kind),
         fill_color: sch_color(fill.color),
@@ -278,8 +248,8 @@ impl GeoMut<'_> {
 
     fn set_style(&mut self, value: i32) {
         match &mut self.stroke {
-            StrokeMut::Pcb(s) => s.style = pcb_style_from(value),
-            StrokeMut::Sch(s) => s.style = sch_style_from(value),
+            StrokeMut::Pcb(s) => s.style = super::acc_table::pcb_style_from(value),
+            StrokeMut::Sch(s) => s.style = super::acc_table::sch_style_from(value),
         }
     }
 

@@ -422,15 +422,6 @@ impl FieldEdits {
     }
 }
 
-fn symbol_rows(design: &Design) -> Vec<Reference> {
-    let schematic = design.schematic();
-    let mut list = Vec::new();
-    for sheet in &schematic.hierarchy {
-        sheet_symbols(&mut list, schematic, sheet, SymbolFilter::NonPower, false);
-    }
-    list
-}
-
 fn footprint_text(design: &Design, row: &Reference) -> String {
     match design.screen(DocId::Screen(row.screen)).items.iter().find(|item| item.uuid() == row.symbol) {
         Some(SchItem::Symbol(symbol)) => symbol.fields.iter().find(|field| field.id == FieldId::Footprint).map(|field| field.text.text.clone()).unwrap_or_default(),
@@ -460,7 +451,7 @@ fn symbol_assign_footprints(commit: &mut Commit, args: &Args) -> Result<(), Comm
         return Err(CommandError::argument("assignments", "a list of {reference, footprint}".to_string()));
     };
     let design = commit.design();
-    let rows = symbol_rows(design);
+    let rows = crate::core::sch_fields::symbol_list(design);
     let mut edits = FieldEdits { symbols: Vec::new() };
     for entry in list {
         let text = |name: &str| entry.get(name).and_then(Value::as_str);
@@ -482,7 +473,7 @@ fn symbol_auto_assign_footprints(commit: &mut Commit, args: &Args) -> Result<(),
     let design = commit.design();
     let files = equivalence_files(args, commit.project())?;
     let (assignments, result, _) = auto_match(design, commit.project(), &files)?;
-    let rows = symbol_rows(design);
+    let rows = crate::core::sch_fields::symbol_list(design);
     let mut edits = FieldEdits { symbols: Vec::new() };
     for &index in &result.associated {
         let component = &assignments.netlist.components[index];
@@ -523,7 +514,7 @@ fn footprint_legacy(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
 fn symbol_convert_legacy_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let design = commit.design();
     let assignments = assignments_of(design, commit.project())?;
-    let rows = symbol_rows(design);
+    let rows = crate::core::sch_fields::symbol_list(design);
     let mut edits = FieldEdits { symbols: Vec::new() };
     for (component, guess) in legacy_guesses(&assignments) {
         let footprint = match (args.bool("convert"), guess) {
@@ -575,7 +566,7 @@ fn symbol_import_footprint_assignments(commit: &mut Commit, args: &Args) -> Resu
         "hide" => Some(false),
         _ => None,
     };
-    let rows = symbol_rows(design);
+    let rows = crate::core::sch_fields::symbol_list(design);
     let mut edits = FieldEdits { symbols: Vec::new() };
     for (reference, footprint) in cmp_blocks(&String::from_utf8_lossy(&bytes)) {
         for row in rows.iter().filter(|row| row.reference == reference) {

@@ -186,7 +186,7 @@ fn transfer_text(design: &Design, args: &Args, item: &mut EdaText) -> Result<(),
     Ok(())
 }
 
-fn line_style(name: &str) -> LineStyle {
+pub(crate) fn line_style(name: &str) -> LineStyle {
     match name {
         "solid" => LineStyle::Solid,
         "dash" => LineStyle::Dash,

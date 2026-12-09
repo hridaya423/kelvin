@@ -13,7 +13,7 @@ fn crc32(bytes: &[u8]) -> u32 {
     crate::project::zip::crc32(bytes)
 }
 
-fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
+pub fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
     out.extend_from_slice(&(body.len() as u32).to_be_bytes());
     let start = out.len();
     out.extend_from_slice(kind);

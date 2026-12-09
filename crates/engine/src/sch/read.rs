@@ -8,7 +8,7 @@ use crate::kiid::Kiid;
 use crate::sexpr::{List, Node};
 
 use super::SchError;
-use super::common::{Color, EdaText, Fill, FillType, HAlign, LineStyle, Stroke, VAlign, increment_kiid, kiid_from_string};
+use super::common::{Color, EdaText, Fill, FillType, HAlign, LineStyle, Stroke, VAlign, kiid_from_string};
 use super::format::{IU_PER_MM, ki_round};
 
 pub type R<T> = Result<T, SchError>;
@@ -199,7 +199,7 @@ impl Reader {
     pub fn kiid(&mut self, list: &List<'_>, index: usize) -> R<Kiid> {
         let mut id = kiid_from_string(&string_arg(list, index)?);
         while self.uuids.contains(&id) {
-            increment_kiid(&mut id);
+            id.increment();
         }
         self.uuids.insert(id);
         Ok(id)

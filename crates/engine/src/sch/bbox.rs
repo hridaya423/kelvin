@@ -256,15 +256,6 @@ fn lib_item_selected(unit: i32, body_style: i32, item_unit: i32, item_body_style
     !(item_unit > 0 && unit > 0 && unit != item_unit) && !(item_body_style > 0 && body_style > 0 && body_style != item_body_style)
 }
 
-fn pin_root(pin: &Pin) -> V2 {
-    match pin.orientation {
-        PinOrientation::Right => pin.position + V2::new(pin.length, 0),
-        PinOrientation::Left => pin.position + V2::new(-pin.length, 0),
-        PinOrientation::Up => pin.position + V2::new(0, -pin.length),
-        PinOrientation::Down => pin.position + V2::new(0, pin.length),
-    }
-}
-
 pub fn lib_body_bbox(lib: &LibSymbol, unit: i32, body_style: i32, include_pins: bool, ctx: &PlotContext) -> Box2I {
     let mut bbox = Box2I::default();
     let metrics = crate::font::Metrics::DEFAULT;
@@ -287,7 +278,7 @@ pub fn lib_body_bbox(lib: &LibSymbol, unit: i32, body_style: i32, include_pins: 
                 if include_pins {
                     bbox.merge(&pin_bbox(pin, None));
                 } else {
-                    bbox.merge_point(pin_root(pin));
+                    bbox.merge_point(crate::sch::bounding_box::pin_root(pin));
                 }
             }
             _ => {}

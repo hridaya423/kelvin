@@ -7,6 +7,7 @@ use crate::import::common::eeschema_jobs_handler::{SYMBOL_LIBRARY_PLUGINS, Symbo
 use crate::import::common::wx_log::WxLog;
 use crate::http_lib::sch_io_http_lib::SchIoHttpLib;
 use crate::sch::common::LibId;
+use crate::sch::{pin_shape_token, pin_type_token};
 use crate::sch::connectivity::items::expand_stacked_pin_notation;
 use crate::sch::erc::mismatch::flatten;
 use crate::sch::field::FieldId;
@@ -249,40 +250,10 @@ fn pin_info(pin: &Pin) -> PinInfo {
         body_style: pin.body_style,
         number: pin.number.clone(),
         name: pin.name.clone(),
-        electrical_type: pin_type_name(pin.kind),
-        shape: pin_shape_name(pin.shape),
+        electrical_type: pin_type_token(pin.kind),
+        shape: pin_shape_token(pin.shape),
         visible: pin.visible,
         alternates: pin.alternates.keys().cloned().collect(),
     }
 }
 
-pub fn pin_type_name(kind: PinType) -> &'static str {
-    match kind {
-        PinType::Input => "input",
-        PinType::Output => "output",
-        PinType::Bidi => "bidirectional",
-        PinType::TriState => "tri_state",
-        PinType::Passive => "passive",
-        PinType::Nic => "free",
-        PinType::Unspecified => "unspecified",
-        PinType::PowerIn => "power_in",
-        PinType::PowerOut => "power_out",
-        PinType::OpenCollector => "open_collector",
-        PinType::OpenEmitter => "open_emitter",
-        PinType::Nc => "no_connect",
-    }
-}
-
-fn pin_shape_name(shape: PinShape) -> &'static str {
-    match shape {
-        PinShape::Line => "line",
-        PinShape::Inverted => "inverted",
-        PinShape::Clock => "clock",
-        PinShape::InvertedClock => "inverted_clock",
-        PinShape::InputLow => "input_low",
-        PinShape::ClockLow => "clock_low",
-        PinShape::OutputLow => "output_low",
-        PinShape::FallingEdgeClock => "edge_clock_high",
-        PinShape::NonLogic => "non_logic",
-    }
-}

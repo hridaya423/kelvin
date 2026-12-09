@@ -35,15 +35,6 @@ fn mode_index(mode: PadstackMode) -> i32 {
     }
 }
 
-fn unconnected_index(mode: UnconnectedLayerMode) -> i32 {
-    match mode {
-        UnconnectedLayerMode::KeepAll => 0,
-        UnconnectedLayerMode::StartEndOnly => 1,
-        UnconnectedLayerMode::RemoveAll => 2,
-        UnconnectedLayerMode::RemoveExceptStartAndEnd => 3,
-    }
-}
-
 fn drill_shape_index(shape: DrillShape) -> i32 {
     match shape {
         DrillShape::Undefined => 0,
@@ -175,7 +166,7 @@ fn padstack_compare(a: &Padstack, b: &Padstack) -> i32 {
     if diff != 0 {
         return diff;
     }
-    test!(unconnected_index(a.unconnected_layer_mode), unconnected_index(b.unconnected_layer_mode));
+    test!(crate::properties::acc_pcb::unconnected_mode_value(a.unconnected_layer_mode), crate::properties::acc_pcb::unconnected_mode_value(b.unconnected_layer_mode));
     test!(a.custom_shape_in_zone_convexhull as i32, b.custom_shape_in_zone_convexhull as i32);
     for (x, y) in [(&a.drill, &b.drill), (&a.secondary_drill, &b.secondary_drill), (&a.tertiary_drill, &b.tertiary_drill)] {
         let diff = drill_props_compare(x, y);
@@ -198,16 +189,7 @@ fn padstack_compare(a: &Padstack, b: &Padstack) -> i32 {
     0
 }
 
-fn attribute_index(attribute: PadAttrib) -> i32 {
-    match attribute {
-        PadAttrib::Pth => 0,
-        PadAttrib::Smd => 1,
-        PadAttrib::Conn => 2,
-        PadAttrib::Npth => 3,
-    }
-}
-
 pub fn pad_compare(a: &Pad, b: &Pad) -> i32 {
-    test!(attribute_index(a.attribute), attribute_index(b.attribute));
+    test!(crate::properties::acc_pcb::attrib_value(a.attribute), crate::properties::acc_pcb::attrib_value(b.attribute));
     padstack_compare(&a.padstack, &b.padstack)
 }

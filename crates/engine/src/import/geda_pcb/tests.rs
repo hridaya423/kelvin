@@ -114,7 +114,7 @@ fn footprint_delete_fails_when_a_file_of_the_library_does_not_parse() {
 
 #[test]
 fn delete_library_removes_a_folder_of_kicad_mod_files_and_refuses_the_others() {
-    let missing = crate::test_ref::scratch("geda-pcb-no-library");
+    let missing = crate::test_ref::scratch("geda-pcb-no-library").join("missing");
     assert_eq!(delete_library(&missing), Ok(false));
 
     let only_mod = library("delete-library", &[("a.kicad_mod", "x"), ("b.kicad_mod", "x")]);

@@ -111,10 +111,10 @@ impl StrokeFont {
         for c in text.chars() {
             if c == '\t' {
                 char_count = (char_count / TAB_WIDTH + 1) * TAB_WIDTH - 1;
-                let mut new_cursor = (position.x as f64 + (size.x * char_count) as f64 + size.x as f64 * space_width) as i32;
+                let mut new_cursor = (position.x as f64 + size.x.wrapping_mul(char_count) as f64 + size.x as f64 * space_width) as i32;
                 while new_cursor <= cursor.x {
-                    char_count += TAB_WIDTH;
-                    new_cursor += size.x * TAB_WIDTH;
+                    char_count = char_count.wrapping_add(TAB_WIDTH);
+                    new_cursor = new_cursor.wrapping_add(size.x.wrapping_mul(TAB_WIDTH));
                 }
                 cursor.x = new_cursor;
             } else if c == ' ' {

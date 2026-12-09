@@ -63,7 +63,8 @@ Branch `t3/weird`. Brief: orchestrator thread 51be4910-d1a1-4111-ac00-0935b89705
 | ba770ca0c | a global label's reference field is sized with `?` while the sheet loads (page map still empty), and the re-append uses the first top-level screen, not the first page (LibreVNA, plots of sub-sheets) | `tests/weird_sheets.rs` |
 | c182773d1 | Windows: plots of sheets named with `:` went into NTFS streams of an empty file (oresat-c3; deviation) | `tests/weird_sheets.rs` |
 | 5403ed6e6 | `${CURRENT_DATE}` and the current times stayed literal while a sheet loads, so items drew in another order (Zynq-SoM) | `tests/weird_sheets.rs` |
-| next commit | the current date and time came from UTC; KiCad uses the local clock (found by reading `TITLE_BLOCK::GetCurrentDate`) | `tests/weird_sheets.rs` |
+| 4922b3755 | the current date and time came from UTC; KiCad uses the local clock (found by reading `TITLE_BLOCK::GetCurrentDate`) | `tests/weird_sheets.rs` |
+| bbdd01c26 | a tab in mirrored text (circuit_collection, SVG export) and an `Edge.Cuts` shape across the whole coordinate range (DRC) panicked on int overflow; both outputs equal KiCad's | `tests/weird.rs` |
 
 ## Results after the fixes
 
@@ -72,6 +73,16 @@ Branch `t3/weird`. Brief: orchestrator thread 51be4910-d1a1-4111-ac00-0935b89705
 - Real projects, rerun of the 127 differing cases (programs of a545f242e): 980 jobs equal, 103 differ (upgrade 17, fill 4, gerbers 4, ipcd356 2, drc 14, erc 14, pdf 29, svg 19), 0 crash, 0 hang, 34 KiCad crash, 1 KiCad refuses.
 - Real projects, same 127 cases with the programs of 4922b3755: 1036 jobs equal, 47 differ, 0 crash, 0 hang, 34 KiCad crash, 1 KiCad refuses (the differences are listed under Open and Judged).
 - Real projects, same 127 cases with the programs of 2ae9a5cab: 1005 jobs equal, 78 differ (upgrade 8, fill 1, gerbers 1, drc 11, erc 15, pdf 27, svg 15), 0 crash, 0 hang, 34 KiCad crash, 1 KiCad refuses. 28 differences gone. The 3 that are new (ESP32-PoE and lpddr4 ERC, ButterStick upgrade) differ between two KiCad runs too.
+
+## Thread-count pass (`--threads 2,1`, programs of 4922b3755)
+
+- Real projects, 1221 cases: 22223 jobs equal, 709 differ, 6 crash, 9 hang, 58 KiCad crash, 1 KiCad refuses. Generated corpus: 1635 equal, 64 differ, 4 crash, 7 hang. These totals count the default jobs and the 1 and 2 thread repeats together.
+- No difference was traced to the thread count.
+  - DRC: SofleKeyboard v1, ButterStick r0.2, LNA915 and GreatFET lily give a different report on each of 4 runs at the default count and at 1 thread; KiCad does the same on all 4 boards. The other boards in the DRC rows were not repeated.
+  - PDF (7 rows at each count): the links name the run folder. Upgrade (4 rows): items with random ids. ERC (IWR): differs between runs.
+  - Snapshots: the tab title shows the run folder's name (lily). Cobra-XP: runs `threads0` (default count) and `threads1` are pixel-identical; the first run differs from them by at most 19 levels, 150 pixels over 4, not visible side by side. Cause not found. The other snapshot rows were not repeated.
+- Crash rows: the two overflow panics are fixed (bbdd01c26). GreatFET wiggler is not a crash: its `wiggler.sch` is a 34-byte stub, and Kelvin refuses it. The Cobra-XP snapshot panic came from an older `kelvin-app.exe`; the current one draws the board.
+- Hang rows: `bus_vector_huge`, Cobra-XP DRC (255.8 s by default), Condenser-Soundcard panel and the chip-on-board mezzanine reach the 300 s limit near or at the default count too. Djinn Rev1 and Rev2a DRC pass it only at 1 thread (68 and 75 s by default). Run alone, Rev2a ends at 1 thread after 380.5 s with the same report counts as the default run (911 violations, 38 unconnected, 199 parity); that is 5.7 times the default time, the ratio of ButterStick (9.5 s and 53 s). A debug build that scales with the cores, not a hang.
 
 ## Judged: not a Kelvin fault
 
@@ -92,7 +103,8 @@ Branch `t3/weird`. Brief: orchestrator thread 51be4910-d1a1-4111-ac00-0935b89705
 - 1BitSy, ESP32-PoE and marzipan board PDF: the bookmark box of a footprint leaves out the value text where the old board's visibility hides values; KiCad serves a box cached before it applies that setting.
 - KiTherm schematic PDF: `/Ascent` of an embedded font, 777.832 against 778.809.
 - `limits/bus_vector_huge`: both programs hit the 300 s limit.
-- 4 GB job-object runs on the heavy boards: not run yet.
+- 4 GB job-object runs on the heavy boards (jetson, vme-wren, lpddr4, artix, polarfire): not run; the orchestrator asked for the final head after the thread pass.
+- Cobra-XP snapshot: the first run differs faintly from the repeats (see the thread-count section); cause not found.
 
 ## KiCad fails where Kelvin does not (no change)
 

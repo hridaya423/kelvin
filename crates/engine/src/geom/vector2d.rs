@@ -47,7 +47,7 @@ impl V2 {
     }
 
     pub const fn squared_euclidean_norm(self) -> i64 {
-        self.x as i64 * self.x as i64 + self.y as i64 * self.y as i64
+        (self.x as i64 * self.x as i64).wrapping_add(self.y as i64 * self.y as i64)
     }
 
     pub const fn perpendicular(self) -> V2 {

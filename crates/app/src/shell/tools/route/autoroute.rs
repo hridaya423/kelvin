@@ -184,9 +184,7 @@ mod tests {
     use super::*;
     use crate::shell::open;
 
-    fn pic_path() -> &'static str {
-        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-    }
+    use crate::test_ref::pic_project as pic_path;
 
     #[test]
     fn the_connections_that_a_run_autoroutes_without_a_failure_are_one_undo_step() {

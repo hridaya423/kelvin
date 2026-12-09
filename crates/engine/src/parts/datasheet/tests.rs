@@ -33,9 +33,7 @@ fn named(list: &[(&str, &str)]) -> Vec<(u64, String, String)> {
 }
 
 fn drawn_clean(reading: &Reading, scratch: &str) {
-    let dir = std::env::temp_dir().join(format!("kelvin-datasheet-{scratch}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("datasheet-{scratch}"));
     std::fs::write(dir.join("p.kicad_pro"), "{}").unwrap();
     let report = create_part(&PartLibrary::open(&dir).unwrap(), &parse_spec(&reading.spec.to_string()).unwrap(), false).unwrap();
     assert!(report.verification.clean(), "{:?}", report.verification);

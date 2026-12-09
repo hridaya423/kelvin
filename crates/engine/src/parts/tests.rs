@@ -30,8 +30,7 @@ struct Bench {
 impl Bench {
     fn new(name: &str) -> Bench {
         crate::offline::forbid_network();
-        let root = std::env::temp_dir().join(format!("kelvin-parts-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::test_ref::scratch(&format!("parts-{name}"));
         for folder in ["cache/component", "cache/data", "cache/model", "project"] {
             std::fs::create_dir_all(root.join(folder)).unwrap();
         }

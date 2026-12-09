@@ -185,23 +185,31 @@ mod tests {
         map.iter().map(|(&key, _)| key).collect()
     }
 
-    #[test]
-    fn a_new_key_goes_to_the_front_of_its_bucket() {
+        #[test]
+    fn stl_unordered_map() {
+        let cases: &[(&str, fn())] = &[
+            ("a_new_key_goes_to_the_front_of_its_bucket", || {
         let mut map = StlUnorderedMap::new(identity);
         for key in [1, 9, 2, 17, 10] {
             map.entry(key, || ());
         }
         assert_eq!(order(&map), [17, 9, 1, 10, 2]);
-    }
-
-    #[test]
-    fn the_ninth_key_rehashes_to_64_buckets() {
+    }),
+            ("the_ninth_key_rehashes_to_64_buckets", || {
         let mut map = StlUnorderedMap::new(identity);
         for key in [0, 64, 1, 65, 2, 3, 4, 5, 6] {
             map.entry(key, || ());
         }
         assert_eq!(map.buckets.len(), 64);
         assert_eq!(order(&map), [0, 64, 1, 65, 2, 3, 4, 5, 6]);
+    }),
+        ];
+        for &(label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+                panic!("{label}: {message}");
+            }
+        }
     }
 
     #[test]

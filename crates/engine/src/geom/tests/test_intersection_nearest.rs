@@ -19,27 +19,33 @@ fn square(x: i32, y: i32, size: i64) -> Box2I {
 }
 
 #[test]
-fn seg_crosses_box_on_two_sides() {
+fn intersections_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("seg_crosses_box_on_two_sides", || {
     let seg = IntersectableGeom::Seg(Seg::new(V2::new(-10, 5), V2::new(20, 5)));
     let rect = IntersectableGeom::Box(square(0, 0, 10));
     let expected = vec![V2::new(0, 5), V2::new(10, 5)];
     assert_eq!(sorted_intersections(&seg, &rect), expected);
     assert_eq!(sorted_intersections(&rect, &seg), expected);
-}
-
-#[test]
-fn half_line_meets_circle_once() {
+}),
+        ("half_line_meets_circle_once", || {
     let circle = IntersectableGeom::Circle(Circle::new(V2::new(0, 0), 10));
     let ray = IntersectableGeom::HalfLine(HalfLine::new(V2::new(0, 0), V2::new(1, 0)));
     assert_eq!(sorted_intersections(&circle, &ray), vec![V2::new(10, 0)]);
     assert_eq!(sorted_intersections(&ray, &circle), vec![V2::new(10, 0)]);
-}
-
-#[test]
-fn overlapping_boxes_cross_twice() {
+}),
+        ("overlapping_boxes_cross_twice", || {
     let a = IntersectableGeom::Box(square(0, 0, 10));
     let b = IntersectableGeom::Box(square(5, 5, 10));
     assert_eq!(sorted_intersections(&a, &b), vec![V2::new(5, 10), V2::new(10, 5)]);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]

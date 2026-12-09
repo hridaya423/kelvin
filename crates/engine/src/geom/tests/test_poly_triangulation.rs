@@ -62,32 +62,38 @@ fn validate_triangulation(result: &TriangulatedPolygon, original: &ShapeLineChai
 }
 
 #[test]
-fn basic_triangle_triangulation() {
+fn triangulation_basic_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("basic_triangle_triangulation", || {
     let triangle = create_triangle(100, V2::ZERO);
     let (success, result) = tesselate(&triangle, None);
     assert!(success);
     assert_eq!(result.get_vertex_count(), 3);
     assert_eq!(result.get_triangle_count(), 1);
     assert!(validate_triangulation(&result, &triangle, true));
-}
-
-#[test]
-fn basic_square_triangulation() {
+}),
+        ("basic_square_triangulation", || {
     let square = create_square(100, V2::ZERO);
     let (success, result) = tesselate(&square, None);
     assert!(success);
     assert_eq!(result.get_vertex_count(), 4);
     assert_eq!(result.get_triangle_count(), 2);
     assert!(validate_triangulation(&result, &square, true));
-}
-
-#[test]
-fn concave_polygon_triangulation() {
+}),
+        ("concave_polygon_triangulation", || {
     let concave = create_concave_polygon(100000);
     let (success, result) = tesselate(&concave, None);
     assert!(success);
     assert!(validate_triangulation(&result, &concave, true));
     assert_eq!(result.get_triangle_count(), 4);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
@@ -111,15 +117,23 @@ fn hint_data_invalidation() {
 }
 
 #[test]
-fn degenerate_polygons() {
+fn triangulation_degenerate_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("degenerate_polygons", || {
     assert!(tesselate(&ShapeLineChain::new(), None).0);
     assert!(tesselate(&chain(&[(0, 0)]), None).0);
     assert!(tesselate(&chain(&[(0, 0), (100, 0)]), None).0);
-}
-
-#[test]
-fn zero_area_polygon() {
+}),
+        ("zero_area_polygon", || {
     assert!(tesselate(&chain(&[(0, 0), (100, 0), (50, 0), (25, 0)]), None).0);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 fn circle_poly(num_vertices: i32, radius: f64) -> ShapeLineChain {
@@ -172,15 +186,15 @@ fn issue18083_self_intersecting_polygon_area() {
 }
 
 #[test]
-fn nearly_collinear_vertices() {
+fn triangulation_edge_inputs() {
+    let cases: &[(&str, fn())] = &[
+        ("nearly_collinear_vertices", || {
     let nearly_collinear = chain(&[(0, 0), (1000000, 0), (2000000, 1), (3000000, 0), (1500000, 1000000)]);
     let (success, result) = tesselate(&nearly_collinear, None);
     assert!(success);
     assert!(validate_triangulation(&result, &nearly_collinear, false));
-}
-
-#[test]
-fn duplicate_vertices() {
+}),
+        ("duplicate_vertices", || {
     let mut duplicate = ShapeLineChain::new();
     for (x, y) in [(0, 0), (0, 0), (100, 0), (100, 0), (100, 100), (100, 100), (0, 100), (0, 100)] {
         duplicate.append(V2::new(x, y), false);
@@ -189,15 +203,21 @@ fn duplicate_vertices() {
     let (success, result) = tesselate(&duplicate, None);
     assert!(success);
     assert!(validate_triangulation(&result, &duplicate, false));
-}
-
-#[test]
-fn extreme_coordinates() {
+}),
+        ("extreme_coordinates", || {
     let large = 1000000000;
     let extreme = chain(&[(0, 0), (large, 0), (large, large), (0, large)]);
     let (success, result) = tesselate(&extreme, None);
     assert!(success);
     assert!(validate_triangulation(&result, &extreme, false));
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]

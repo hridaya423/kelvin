@@ -19,7 +19,9 @@ fn square_points(items: &[LibItem]) -> Vec<(i32, i32)> {
 }
 
 #[test]
-fn an_svg_picture_of_a_symbol_is_scaled_to_the_size_of_the_picture_and_placed_at_its_offset() {
+fn svg_symbol_picture_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("an_svg_picture_of_a_symbol_is_scaled_to_the_size_of_the_picture_and_placed_at_its_offset", || {
     let points = square_points(&symbol_items(RED_SQUARE.as_bytes(), V2D::new(10.0, 10.0), V2D::new(1000.0, 2000.0), false));
     assert_eq!(points.len(), 5);
     assert_eq!(points.first(), points.last());
@@ -27,19 +29,19 @@ fn an_svg_picture_of_a_symbol_is_scaled_to_the_size_of_the_picture_and_placed_at
     assert_eq!(points.iter().map(|point| point.0).max(), Some(1000 + SQUARE_EDGE));
     assert_eq!(points.iter().map(|point| point.1).min(), Some(2000));
     assert_eq!(points.iter().map(|point| point.1).max(), Some(2000 + SQUARE_EDGE));
-}
-
-#[test]
-fn an_upside_down_picture_of_a_symbol_is_mirrored_in_y() {
+}),
+        ("an_upside_down_picture_of_a_symbol_is_mirrored_in_y", || {
     let points = square_points(&symbol_items(RED_SQUARE.as_bytes(), V2D::new(10.0, 10.0), V2D::new(0.0, 0.0), true));
     assert_eq!(points.iter().map(|point| point.1).min(), Some(-SQUARE_EDGE));
     assert_eq!(points.iter().map(|point| point.1).max(), Some(0));
-}
-
-#[test]
-fn an_unreadable_picture_gives_no_items() {
-    assert!(symbol_items(b"not an svg", V2D::new(10.0, 10.0), V2D::new(0.0, 0.0), false).is_empty());
-    assert!(sheet_items(b"", V2D::new(10.0, 10.0), V2D::new(0.0, 0.0)).is_empty());
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]

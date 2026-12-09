@@ -20,7 +20,9 @@ fn do_oval_point_test_checks(oval: ShapeSegment, expected: &[((i32, i32), i32)])
 }
 
 #[test]
-fn simple_oval_vertical() {
+fn oval_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("simple_oval_vertical", || {
     do_oval_point_test_checks(
         ShapeSegment::new(V2::new(0, -1000), V2::new(0, 1000), 1000),
         &[
@@ -37,10 +39,8 @@ fn simple_oval_vertical() {
             ((-500, -1000), PT_END),
         ],
     );
-}
-
-#[test]
-fn simple_oval_horizontal() {
+}),
+        ("simple_oval_horizontal", || {
     do_oval_point_test_checks(
         ShapeSegment::new(V2::new(-1000, 0), V2::new(1000, 0), 1000),
         &[
@@ -57,10 +57,8 @@ fn simple_oval_horizontal() {
             ((-1000, -500), PT_END),
         ],
     );
-}
-
-#[test]
-fn simple_oval_45_degrees() {
+}),
+        ("simple_oval_45_degrees", || {
     do_oval_point_test_checks(
         ShapeSegment::new(get_rotated(V2::new(-1500, 0), ANGLE_45), get_rotated(V2::new(1500, 0), ANGLE_45), 1000),
         &[
@@ -81,4 +79,13 @@ fn simple_oval_45_degrees() {
             ((1061, -1061 - 500), PT_QUADRANT),
         ],
     );
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
+

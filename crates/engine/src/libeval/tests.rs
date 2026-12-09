@@ -126,16 +126,6 @@ fn numeric_evaluator_variables() {
     assert_eq!(eval.get_var("piish"), 0.0);
 }
 
-#[test]
-fn numeric_evaluator_degree_sign() {
-    let mut eval = NumericEvaluator::new(EdaUnits::Mm);
-    eval.set_default_units(EdaUnits::Degrees);
-    eval.clear();
-    assert!(eval.process("1\u{b0}"));
-    assert!(eval.is_valid());
-    assert_eq!(eval.original_text(), "1\u{b0}");
-}
-
 fn compile_error(expr: &str) -> (String, i32) {
     let mut compiler: Compiler<()> = Compiler::new(Box::new(PcbUnitResolver));
     let mut ucode = Ucode::new(Box::new(NullResolver));

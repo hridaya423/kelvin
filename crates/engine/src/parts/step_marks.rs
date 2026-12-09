@@ -289,8 +289,10 @@ mod tests {
         format!("ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n#1 = COLOUR_RGB ( '', 1.0, 1.0, 1.0 ) ;\n#2 = REPRESENTATION_CONTEXT ( 'a', 'b' ) ;\n#3 = ADVANCED_BREP_SHAPE_REPRESENTATION ( 'part', ( {} ), #2 ) ;\n{data}{styles}ENDSEC;\nEND-ISO-10303-21;\n", items.join(", "))
     }
 
-    #[test]
-    fn a_row_of_thin_solids_leaves_the_file_with_nothing_dangling() {
+        #[test]
+    fn step_marks_without_source_mark() {
+        let cases: &[(&str, fn())] = &[
+            ("a_row_of_thin_solids_leaves_the_file_with_nothing_dangling", || {
         let mut notes = Vec::new();
         let out = String::from_utf8(without_source_mark(step(2, 9).into_bytes(), &mut notes)).unwrap();
         assert_eq!(out.matches("= MANIFOLD_SOLID_BREP").count(), 2);
@@ -303,21 +305,27 @@ mod tests {
             }
         }
         assert!(notes[0].contains("logo is left out"), "{notes:?}");
-    }
-
-    #[test]
-    fn names_in_another_encoding_keep_their_bytes() {
+    }),
+            ("names_in_another_encoding_keep_their_bytes", || {
         let mut bytes = step(2, 9).into_bytes();
         let at = bytes.windows(6).position(|window| window == b"'part'").unwrap();
         bytes.splice(at + 1..at + 5, [0xba, 0xda, 0xc9, 0xab]);
         let out = without_source_mark(bytes, &mut Vec::new());
         assert!(out.windows(6).any(|window| window == b"'\xba\xda\xc9\xab'"));
         assert!(!out.windows(4).any(|window| window == b"S;10"));
-    }
-
-    #[test]
-    fn a_few_thin_solids_stay() {
+    }),
+            ("a_few_thin_solids_stay", || {
         let text = step(2, 3).into_bytes();
         assert_eq!(without_source_mark(text.clone(), &mut Vec::new()), text);
+    }),
+        ];
+        for &(label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+                panic!("{label}: {message}");
+            }
+        }
     }
+
+    
 }

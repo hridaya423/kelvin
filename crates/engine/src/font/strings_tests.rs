@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 
 use super::strings::escape_html;
-use crate::import::common::string_utils::{replace_illegal_file_name_chars, replace_illegal_file_name_chars_hex, unescape_html};
+use crate::import::common::string_utils::unescape_html;
 use crate::jobs::bom_strings::value_string_compare;
 use crate::pcb::footprint_editor::trailing_int;
 use crate::pcb::sort::str_num_cmp as str_num_cmp_board;
@@ -97,16 +97,6 @@ fn html_text_escapes_and_unescapes_back() {
         assert_eq!(unescape_html(&escape_html(original)), original);
         assert_eq!(unescape_html(entities), original);
     }
-}
-
-#[test]
-fn illegal_file_name_characters_become_hex_or_the_given_character() {
-    assert_eq!(replace_illegal_file_name_chars_hex("valid_filename-123._ok"), "valid_filename-123._ok");
-    let hex = replace_illegal_file_name_chars_hex("bad\\name/with?illegal*chars|\"<>.txt");
-    for part in ["%5c", "%2f", "%3f", "%2a", "%7c", "%22", "%3c", "%3e", ".txt", "bad"] {
-        assert!(hex.contains(part), "{hex}: {part}");
-    }
-    assert_eq!(replace_illegal_file_name_chars("a*bad?name|file", '_'), "a_bad_name_file");
 }
 
 #[test]

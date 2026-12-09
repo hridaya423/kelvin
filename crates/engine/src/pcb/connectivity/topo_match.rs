@@ -519,18 +519,26 @@ mod tests {
         (graph_of(&board, &[r]), graph_of(&board, &[t]))
     }
 
-    #[test]
-    fn topology_match_dotted_ref_des() {
+        #[test]
+    fn topo_match_refdes_forms() {
+        let cases: &[(&str, fn())] = &[
+            ("topology_match_dotted_ref_des", || {
         let (cg_ref, cg_target) = single_pair("TRIM_1.1", "TRIM_2.1");
         assert!(cg_ref.components[0].is_same_kind(&cg_target.components[0]));
         assert!(cg_ref.find_isomorphism(&cg_target).is_ok());
-    }
-
-    #[test]
-    fn topology_match_unannotated_reference() {
+    }),
+            ("topology_match_unannotated_reference", || {
         let (cg_ref, cg_target) = single_pair("REF**", "SW1");
         assert!(cg_ref.components[0].is_same_kind(&cg_target.components[0]));
         assert!(cg_ref.find_isomorphism(&cg_target).is_ok());
+    }),
+        ];
+        for &(label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+                panic!("{label}: {message}");
+            }
+        }
     }
 
     #[test]

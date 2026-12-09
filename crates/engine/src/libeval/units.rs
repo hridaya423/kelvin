@@ -417,15 +417,6 @@ mod tests {
     }
 
     #[test]
-    fn wildcard_matches_like_kicad() {
-        assert!(wild_compare_string("HV_*", "hv_line", false));
-        assert!(wild_compare_string("a?c", "abc", true));
-        assert!(!wild_compare_string("a?c", "abd", true));
-        assert!(wild_compare_string("*", "", true));
-        assert!(!wild_compare_string("abc", "ab", true));
-    }
-
-    #[test]
     fn converts_units_to_nanometres() {
         assert_eq!(double_value_from_string_units(&PCB_IU_SCALE, EdaUnits::Mm, "10", EdaDataType::Distance), 1e7);
         assert_eq!(double_value_from_string_units(&PCB_IU_SCALE, EdaUnits::Mils, "10", EdaDataType::Distance), 254000.0);

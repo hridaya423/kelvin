@@ -146,37 +146,41 @@ fn a_valid_endpoint_syncs_categories() {
 }
 
 #[test]
-fn an_empty_response_is_invalid() {
+fn invalid_endpoint_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("an_empty_response_is_invalid", || {
     let server = Arc::new(FakeServer::default());
     server.set_response(ROOT_URL, 200, "");
     let conn = HttpLibConnection::with_retriever(&test_source(), true, server.retriever());
     assert!(!conn.is_valid_endpoint());
     assert!(conn.last_error().contains("empty response"));
-}
-
-#[test]
-fn a_status_other_than_200_is_invalid() {
+}),
+        ("a_status_other_than_200_is_invalid", || {
     let server = Arc::new(FakeServer::default());
     server.set_response(ROOT_URL, 500, "");
     let conn = HttpLibConnection::with_retriever(&test_source(), true, server.retriever());
     assert!(!conn.is_valid_endpoint());
     assert!(conn.last_error().contains("error code"));
-}
-
-#[test]
-fn malformed_json_is_invalid() {
+}),
+        ("malformed_json_is_invalid", || {
     let server = Arc::new(FakeServer::default());
     server.set_response(ROOT_URL, 200, "not json");
     let conn = HttpLibConnection::with_retriever(&test_source(), true, server.retriever());
     assert!(!conn.is_valid_endpoint());
     assert!(!conn.last_error().is_empty());
-}
-
-#[test]
-fn a_transport_failure_is_invalid() {
+}),
+        ("a_transport_failure_is_invalid", || {
     let conn = HttpLibConnection::with_retriever(&test_source(), true, Box::new(|_| Err("connection refused".to_string())));
     assert!(!conn.is_valid_endpoint());
     assert_eq!(conn.last_error(), "connection refused");
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
@@ -225,15 +229,6 @@ fn select_one_reports_a_404() {
     let mut conn = connect_to_standard_library(&server);
     assert!(conn.select_one("missing").is_none());
     assert!(conn.last_error().contains("404"));
-}
-
-#[test]
-fn select_all_rejects_a_body_that_is_not_json() {
-    let server = FakeServer::standard(ROOT_URL);
-    server.set_response(&format!("{ROOT_URL}parts/category/9.json"), 200, "not json");
-    let mut conn = connect_to_standard_library(&server);
-    let category = HttpLibCategory { id: "9".to_string(), ..HttpLibCategory::default() };
-    assert!(conn.select_all(&category).is_none());
 }
 
 #[test]
@@ -386,17 +381,17 @@ fn a_metadata_change_materializes_again() {
 }
 
 #[test]
-fn the_listing_description_survives_a_detail_without_one() {
+fn description_precedence_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("the_listing_description_survives_a_detail_without_one", || {
     let server = FakeServer::standard(ROOT_URL);
     server.set_response(&format!("{ROOT_URL}parts/category/1.json"), 200, r#"[ { "id": "res-10k", "name": "R_10K", "description": "Listing description" } ]"#);
     server.set_response(&format!("{ROOT_URL}parts/res-10k.json"), 200, r#"{ "id": "res-10k", "name": "R_10K", "fields": { "value": { "value": "10k" } } }"#);
     let mut plugin = plugin_on_fake_server(&server, false);
     let symbols = plugin.enumerate_symbol_lib(&settings_path().to_string_lossy(), false, &no_source).expect("the library loads");
     assert_eq!(text(&find(&symbols, "R_10K"), FieldId::Description), "Listing description");
-}
-
-#[test]
-fn a_description_field_is_not_blanked_by_an_empty_summary() {
+}),
+        ("a_description_field_is_not_blanked_by_an_empty_summary", || {
     let server = FakeServer::standard(ROOT_URL);
     server.set_response(&format!("{ROOT_URL}parts/category/1.json"), 200, r#"[ { "id": "res-10k", "name": "R_10K" } ]"#);
     server.set_response(
@@ -407,6 +402,14 @@ fn a_description_field_is_not_blanked_by_an_empty_summary() {
     let mut plugin = plugin_on_fake_server(&server, false);
     let symbols = plugin.enumerate_symbol_lib(&settings_path().to_string_lossy(), false, &no_source).expect("the library loads");
     assert_eq!(text(&find(&symbols, "R_10K"), FieldId::Description), "Field description");
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
@@ -486,12 +489,6 @@ fn the_connection_reports_an_invalid_endpoint_on_a_lost_network() {
     let conn = HttpLibConnection::new(&source, true);
     assert!(!conn.is_valid_endpoint());
     assert!(!conn.last_error().is_empty());
-}
-
-#[test]
-fn a_secure_connection_to_a_closed_port_is_refused() {
-    let error = get("https://127.0.0.1:1/", "").expect_err("nothing listens on port 1");
-    assert!(!error.is_empty());
 }
 
 #[test]

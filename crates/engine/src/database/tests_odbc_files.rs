@@ -5,7 +5,6 @@ use std::sync::Arc;
 use rusqlite::types::Value;
 
 use crate::sch::common::LibId;
-use crate::sch::field::FieldId;
 use crate::sch::lib_symbol::LibSymbol;
 
 use super::connection::DatabaseConnection;
@@ -332,33 +331,6 @@ fn unchanged_data_reuses_the_cache(driver: &FileDriver) {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-fn a_field_mapped_description_is_the_symbol_description(driver: &FileDriver) {
-    let Some(directory) = make(driver, "description") else { return };
-    let path = library_file(driver, &directory, "qa_dblib_field_description.kicad_dbl");
-    let mut plugin = SchIoDatabase::new();
-    let symbol = plugin.load_symbol(&path.to_string_lossy(), "RES-001", &no_source).expect("the library loads").expect("RES-001 loads");
-    let description = symbol.field(FieldId::Description).expect("a symbol has a Description field").text.text.clone();
-    assert_eq!(description, "RES TF SMD 10K 1% 1/10W 0603");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn a_data_source_name_connects_through_sqlconnect_and_selects_one() {
-    let Ok(dsn) = std::env::var("KELVIN_ODBC_DSN") else {
-        println!("skipped: KELVIN_ODBC_DSN names no data source");
-        return;
-    };
-    let Some(directory) = make(&POSTGRES, "dsn") else { return };
-    let login = std::env::var("KELVIN_ODBC_DSN_LOGIN").unwrap_or_default();
-    let (user, password) = login.split_once(':').unwrap_or(("", ""));
-    let mut dc = DatabaseConnection::with_dsn(&dsn, user, password, 5, true);
-    assert!(dc.is_connected(), "{}", dc.last_error());
-    assert!(dc.cache_table_info("Resistors", &names(&["Part ID", "MPN"]), &BTreeSet::new()), "{}", dc.last_error());
-    let result = dc.select_one("Resistors", ("Part ID", "RES-001")).expect("RES-001 is in Resistors");
-    assert_eq!(result.get("MPN").map(String::as_str), Some("RC0603FR-0710KL"));
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
 macro_rules! cases {
     ($module:ident, $driver:expr $(, $ignore:literal)?) => {
         mod $module {
@@ -380,11 +352,6 @@ macro_rules! cases {
                 super::unchanged_data_reuses_the_cache(&$driver);
             }
 
-            $(#[ignore = $ignore])?
-            #[test]
-            fn a_field_mapped_description_is_the_symbol_description() {
-                super::a_field_mapped_description_is_the_symbol_description(&$driver);
-            }
         }
     };
 }

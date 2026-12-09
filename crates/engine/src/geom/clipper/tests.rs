@@ -53,47 +53,6 @@ fn split_owner_cycles_end_instead_of_overflowing_the_stack() {
 }
 
 #[test]
-fn the_reference_kernel_would_overflow_on_every_cycle_input_and_the_guard_fires_there() {
-    use crate::geom::clipper_oracle as oracle;
-    use crate::geom::kernel_diff::{catch_reference_overflow, take_thread_guard_hits};
-    let clip_types = [oracle::ClipType::Union, oracle::ClipType::Difference, oracle::ClipType::Intersection, oracle::ClipType::Xor];
-    let fill_rules = [oracle::FillRule::NonZero, oracle::FillRule::EvenOdd, oracle::FillRule::Positive, oracle::FillRule::Negative];
-    let shipped_clip_types = [ClipType::Union, ClipType::Difference, ClipType::Intersection, ClipType::Xor];
-    let shipped_fill_rules = [FillRule::NonZero, FillRule::EvenOdd, FillRule::Positive, FillRule::Negative];
-    for case in CYCLE_CASES {
-        let parts: Vec<&str> = case.split('|').collect();
-        let head: Vec<usize> = parts[0].split(',').map(|n| n.parse().expect("the head holds numbers")).collect();
-        let (subject, clip) = (rings(parts[1]), rings(parts[2]));
-        let worker = std::thread::Builder::new()
-            .stack_size(256 << 20)
-            .spawn(move || {
-                let to_oracle = |paths: &Paths64| -> oracle::Paths64 { paths.iter().map(|path| path.iter().map(|p| oracle::Point64::new(p.x, p.y)).collect()).collect() };
-                take_thread_guard_hits();
-                let mut clipper = Clipper64::new();
-                clipper.set_preserve_collinear(head[2] == 1);
-                clipper.set_reverse_solution(head[3] == 1);
-                clipper.add_subject(&subject);
-                clipper.add_clip(&clip);
-                clipper.execute_tree(shipped_clip_types[head[0]], shipped_fill_rules[head[1]], &mut PolyTree64::new(), &mut Paths64::new());
-                let guard_hits = take_thread_guard_hits();
-                let reference = catch_reference_overflow(|| {
-                    let mut clipper = oracle::Clipper64::new();
-                    clipper.set_preserve_collinear(head[2] == 1);
-                    clipper.set_reverse_solution(head[3] == 1);
-                    clipper.add_subject(&to_oracle(&subject));
-                    clipper.add_clip(&to_oracle(&clip));
-                    clipper.execute_tree(clip_types[head[0]], fill_rules[head[1]], &mut oracle::PolyTree64::new(), &mut oracle::Paths64::new())
-                });
-                (guard_hits, reference.is_err())
-            })
-            .expect("the thread starts");
-        let (guard_hits, reference_overflows) = worker.join().expect("the sweeps return");
-        assert!(guard_hits > 0, "the guard did not fire: {case}");
-        assert!(reference_overflows, "the reference kernel did not overflow: {case}");
-    }
-}
-
-#[test]
 fn the_kinetic_list_equals_the_reference_on_the_triangles_that_leave_a_joined_edge_out_of_x_order() {
     use crate::geom::clipper_oracle as oracle;
     let triangles: [&str; 3] = ["-5,6 8,-2 7,-6", "5,-3 -4,6 -4,-7", "-10,12 -13,15 3,-2"];

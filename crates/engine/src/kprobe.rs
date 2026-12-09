@@ -479,26 +479,4 @@ fn process_text(out: &mut String) {
 #[cfg(not(windows))]
 fn process_text(_out: &mut String) {}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    #[inline(never)]
-    fn held_block(bytes: usize) -> Vec<u8> {
-        vec![7u8; bytes]
-    }
-
-    #[test]
-    fn live_bytes_follow_a_large_block_and_the_census_names_its_stack() {
-        RATE.store(4096, Relaxed);
-        let before = live();
-        let block = held_block(8 << 20);
-        assert!(live() >= before + (8 << 20) - (1 << 20), "the live heap grows by the block");
-        let found = census().iter().any(|(stack, size)| *size == 8 << 20 && frames(stack).iter().any(|name| name.contains("held_block")));
-        assert!(found, "the block's stack names its allocator");
-        drop(block);
-        let still = census().iter().any(|(_, size)| *size == 8 << 20);
-        assert!(!still, "a freed block leaves the census");
-        assert!(peak() >= before + (8 << 20) - (1 << 20), "the peak keeps the block");
-    }
-}

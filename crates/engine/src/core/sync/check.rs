@@ -257,8 +257,10 @@ mod tests {
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
-    #[test]
-    fn a_footprint_kept_against_its_symbol_settles_and_a_paste_with_the_same_options_goes_through() {
+        #[test]
+    fn sync_kept_footprint() {
+        let cases: &[(&str, fn())] = &[
+            ("a_footprint_kept_against_its_symbol_settles_and_a_paste_with_the_same_options_goes_through", || {
         let file = copy("pic_programmer", "kept");
         let mut engine = Engine::open(&file).unwrap();
         edit(&mut engine, "R1", "Footprint", "Resistor_SMD:R_1206_3216Metric");
@@ -273,24 +275,8 @@ mod tests {
         assert!(engine.apply_batch(&[paste(json!({}))]).is_err(), "default options: the board waits");
         assert!(engine.apply_batch(&[paste(options)]).is_ok(), "the saved options: the paste goes through");
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
-    }
-
-    fn footprint_dnp(engine: &Engine, reference: &str) -> bool {
-        let footprint = engine.design().pcb().footprints.iter().find(|footprint| footprint.reference() == reference).unwrap();
-        footprint.attributes & crate::pcb::footprint::FP_DNP != 0
-    }
-
-    fn symbol_id(engine: &Engine, reference: &str) -> String {
-        let schematic = engine.design().schematic();
-        let symbol = schematic.screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| match item {
-            crate::sch::screen::SchItem::Symbol(symbol) if symbol.instances.iter().any(|instance| instance.reference == reference) => Some(symbol),
-            _ => None,
-        });
-        symbol.unwrap().uuid.to_string()
-    }
-
-    #[test]
-    fn a_legacy_footprint_id_on_the_symbol_does_not_hide_a_real_do_not_place_change() {
+    }),
+            ("a_legacy_footprint_id_on_the_symbol_does_not_hide_a_real_do_not_place_change", || {
         let file = copy("pic_programmer", "legacy");
         let mut engine = Engine::open(&file).unwrap();
         let r1 = symbol_id(&engine, "R1");
@@ -309,10 +295,8 @@ mod tests {
         engine.apply_batch(&[Call { command: "board.update_from_schematic".into(), args: options }]).unwrap();
         assert!(!footprint_dnp(&engine, "R1"), "the update removes Do not place, as the check said");
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
-    }
-
-    #[test]
-    fn a_locked_footprint_kept_under_the_default_options_settles_and_a_paste_goes_through() {
+    }),
+            ("a_locked_footprint_kept_under_the_default_options_settles_and_a_paste_goes_through", || {
         let file = copy("video", "locked");
         let mut engine = Engine::open(&file).unwrap();
         assert!(engine.design().pcb().footprints.iter().any(|footprint| footprint.reference() == "P1" && footprint.locked));
@@ -328,5 +312,29 @@ mod tests {
             panic!("nothing waits, so the paste goes through: {error:?}");
         }
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }),
+        ];
+        for &(label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+                panic!("{label}: {message}");
+            }
+        }
     }
+
+    fn footprint_dnp(engine: &Engine, reference: &str) -> bool {
+        let footprint = engine.design().pcb().footprints.iter().find(|footprint| footprint.reference() == reference).unwrap();
+        footprint.attributes & crate::pcb::footprint::FP_DNP != 0
+    }
+
+    fn symbol_id(engine: &Engine, reference: &str) -> String {
+        let schematic = engine.design().schematic();
+        let symbol = schematic.screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| match item {
+            crate::sch::screen::SchItem::Symbol(symbol) if symbol.instances.iter().any(|instance| instance.reference == reference) => Some(symbol),
+            _ => None,
+        });
+        symbol.unwrap().uuid.to_string()
+    }
+
+    
 }

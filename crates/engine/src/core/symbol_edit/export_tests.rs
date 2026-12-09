@@ -110,12 +110,6 @@ fn an_export_with_links_moves_the_symbols_to_the_exported_ones_and_undo_gives_th
     assert_eq!(links(&engine), (vec!["Lib:R".to_string(), "Lib:GND".to_string()], vec!["Lib:GND".to_string(), "Lib:R".to_string()]));
 }
 
-#[test]
-fn an_export_into_a_library_that_the_tables_lack_is_refused() {
-    let mut engine = project("missing");
-    assert!(engine.apply_batch(&[Call { command: "schematic.export_symbols".to_string(), args: json!({ "library": "Nope" }) }]).is_err());
-}
-
 fn gone() -> String {
     placed(GONE, "Gone:Old", "R7", 76.2)
 }

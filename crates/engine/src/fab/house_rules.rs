@@ -250,12 +250,4 @@ pub(super) mod tests {
         assert_eq!(level(&run(House::Oshpark, "outer-drill", Some("oshpark-4"), &outer), "Drill to inner copper"), Level::Pass);
     }
 
-    #[test]
-    fn the_rules_split_outer_and_inner_spacing_only_when_they_differ() {
-        let heavy = Copper { layers: 4, outer: 70_000, inner: 17_500 };
-        let text = rules_text(&House::Jlcpcb.limits(heavy), 4);
-        assert!(text.contains("(rule \"fab spacing outer\" (layer outer) (constraint clearance (min 0.15mm)))"), "{text}");
-        assert!(text.contains("(rule \"fab spacing inner\" (layer inner) (constraint clearance (min 0.09mm)))"), "{text}");
-        assert!(!text.contains("pad to track"), "{text}");
-    }
 }

@@ -456,6 +456,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release: piece parse equals serial parse on every corpus board"]
     fn piece_parse_equals_serial_parse() {
         let paths = corpus_boards();
         assert!(paths.len() >= QA_BOARDS.len());
@@ -469,6 +470,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release: broken board reports serial parse line and offset at every piece size"]
     fn a_broken_board_reports_the_line_and_offset_of_the_serial_parse_in_any_piece_size() {
         for path in corpus_boards().iter().filter(|path| std::fs::metadata(path).is_ok_and(|meta| meta.len() > 200_000)).take(6) {
             let text = read(path);
@@ -504,6 +506,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release: fast number parser equals double parser on every corpus number and edge cases"]
     fn the_fast_number_parser_equals_the_double_parser_on_every_corpus_number_and_on_edge_cases() {
         use super::super::lexer::parse_nm_fast;
         let (mut numbers, mut fast) = (0usize, 0usize);

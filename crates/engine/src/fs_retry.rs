@@ -93,12 +93,27 @@ mod tests {
         (result, calls.get())
     }
 
-    #[test]
-    fn a_removal_retries_an_error_of_any_kind_while_the_path_is_there() {
+        #[test]
+    fn fs_retry_transient() {
+        let cases: &[(&str, fn())] = &[
+            ("a_removal_retries_an_error_of_any_kind_while_the_path_is_there", || {
         for kind in [io::ErrorKind::NotFound, io::ErrorKind::Other, io::ErrorKind::InvalidInput] {
             let (result, calls) = failing_then_done(2, kind, true);
             assert!(result.is_ok(), "{kind:?}");
             assert_eq!(calls, 3);
+        }
+    }),
+            ("a_rename_stops_at_an_error_that_is_not_transient", || {
+        let (result, calls) = failing_then_done(2, io::ErrorKind::InvalidInput, false);
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(calls, 1);
+    }),
+        ];
+        for &(label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+                panic!("{label}: {message}");
+            }
         }
     }
 
@@ -118,10 +133,4 @@ mod tests {
         assert!(error.to_string().contains("kelvin-fs-retry"), "{error}");
     }
 
-    #[test]
-    fn a_rename_stops_at_an_error_that_is_not_transient() {
-        let (result, calls) = failing_then_done(2, io::ErrorKind::InvalidInput, false);
-        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidInput);
-        assert_eq!(calls, 1);
-    }
 }

@@ -65,8 +65,10 @@ mod tests {
         PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data").join(relative)
     }
 
-    #[test]
-    fn a_project_lists_its_schematics_and_its_board() {
+        #[test]
+    fn altium_project_files() {
+        let cases: &[(&str, fn())] = &[
+            ("a_project_lists_its_schematics_and_its_board", || {
         let project = corpus("pcbnew/plugins/altium/eDP_adapter_dvt1_source/eDP_adapter_dvt1.PrjPcb");
         let documents = altium_project_documents(&project);
         let directory = project.parent().expect("the project has a folder");
@@ -74,10 +76,8 @@ mod tests {
         assert_eq!(documents.schematics, expected);
         assert_eq!(documents.board, Some(normalize(&directory.join("eDP_adapter_dvt1.PcbDoc"))));
         assert!(documents.schematic_libraries.is_empty() && documents.footprint_libraries.is_empty());
-    }
-
-    #[test]
-    fn a_relative_document_path_with_backslashes_is_resolved_from_the_project_folder() {
+    }),
+            ("a_relative_document_path_with_backslashes_is_resolved_from_the_project_folder", || {
         let directory = crate::test_ref::scratch("prjpcb");
         let project = directory.join("A.PrjPcb");
         std::fs::write(&project, "[Document1]\r\nDocumentPath=sub\\..\\One.SCHDOC\r\n[Document2]\r\nDocumentPath=lib\\Parts.PcbLib\r\n[DocumentX]\r\nDocumentPath=Skip.SchDoc\r\n").expect("the project is written");
@@ -85,5 +85,14 @@ mod tests {
         assert_eq!(documents.schematics, BTreeSet::from([normalize(&directory.join("One.SCHDOC")).display().to_string()]));
         assert_eq!(documents.footprint_libraries, BTreeSet::from([normalize(&directory.join("lib").join("Parts.PcbLib")).display().to_string()]));
         let _ = std::fs::remove_dir_all(&directory);
+    }),
+        ];
+        for &(label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+                panic!("{label}: {message}");
+            }
+        }
     }
+
 }

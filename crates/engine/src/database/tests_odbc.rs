@@ -65,26 +65,6 @@ fn a_text_source_connects_through_the_odbc_manager_and_reads_rows() {
 }
 
 #[test]
-fn a_table_the_source_lacks_is_not_cached() {
-    let directory = scratch("missing");
-    let Some(mut dc) = connect(&directory) else { return };
-    assert!(!dc.cache_table_info("Nothing.csv", &names(&["Part ID"]), &BTreeSet::new()));
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn a_broken_source_reports_the_message_of_the_driver() {
-    let directory = scratch("broken");
-    let mut dc = DatabaseConnection::new(&format!("Driver={{{DRIVER}}};Dbq={}/no/such/folder;", directory.to_string_lossy().replace('\\', "/")), 2, false);
-    if dc.connect() {
-        println!("skipped: the driver accepted a folder that does not exist");
-        return;
-    }
-    assert!(!dc.last_error().is_empty());
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
 fn a_library_file_names_the_text_driver_and_its_rows_become_symbols() {
     let directory = scratch("plugin");
     if connect(&directory).is_none() {

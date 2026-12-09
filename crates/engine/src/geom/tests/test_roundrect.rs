@@ -22,28 +22,30 @@ fn check_polygon_fits_rect(width: i32, height: i32, radius: i32) {
 }
 
 #[test]
-fn circle_from_square() {
+fn roundrect_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("circle_from_square", || {
     check_polygon_fits_rect(10000000, 10000000, 5000000);
-}
-
-#[test]
-fn oval_wide() {
+}),
+        ("oval_wide", || {
     check_polygon_fits_rect(20000000, 10000000, 5000000);
-}
-
-#[test]
-fn oval_tall() {
+}),
+        ("oval_tall", || {
     check_polygon_fits_rect(10000000, 20000000, 5000000);
-}
-
-#[test]
-fn normal_roundrect() {
+}),
+        ("normal_roundrect", || {
     check_polygon_fits_rect(20000000, 10000000, 2000000);
-}
-
-#[test]
-fn plain_rectangle() {
+}),
+        ("plain_rectangle", || {
     check_polygon_fits_rect(20000000, 10000000, 0);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]

@@ -659,20 +659,32 @@ mod tests {
         assert!(matches!(result, Err(crate::project::pcm::PcmError::Download(_))), "{result:?}");
     }
 
-    #[test]
-    fn an_oversized_error_page_keeps_the_http_library_result() {
+        #[test]
+    fn oversized_error_precedence() {
+        let cases: &[(&str, fn())] = &[
+            ("an_oversized_error_page_keeps_the_http_library_result", || {
         let (port, _heads) = serve(&page("404 Not Found", "text/html", 70_000_000));
         assert_eq!(get(&format!("http://127.0.0.1:{port}/"), "token").map(|(status, _)| status), Ok(404));
-    }
-
-    #[test]
-    fn an_oversized_error_page_keeps_the_provider_client_result() {
+    }),
+            ("an_oversized_error_page_keeps_the_provider_client_result", || {
         let failure = |body: usize| {
             let (port, _heads) = serve(&page("404 Not Found", "text/html", body));
             let error = crate::remote_provider::client::RemoteProviderClient::default().discover_provider(&format!("http://127.0.0.1:{port}")).unwrap_err();
             (error.http_status, error.message)
         };
         assert_eq!(failure(70_000_000), failure(10));
+    }),
+            ("an_oversized_error_page_keeps_the_asset_download_result", || {
+        let (port, _heads) = serve(&page("404 Not Found", "text/html", 2 << 20));
+        assert_eq!(asset_from(port, 10).unwrap_err(), "Remote download failed with HTTP 404.");
+    }),
+        ];
+        for &(label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+                panic!("{label}: {message}");
+            }
+        }
     }
 
     fn asset_from(port: u16, size_bytes: i64) -> Result<crate::remote_provider::symbol_import::FetchedAsset, String> {
@@ -681,12 +693,6 @@ mod tests {
         let provider = RemoteProviderMetadata { api_base_url: format!("http://127.0.0.1:{port}/api"), allow_insecure_localhost: true, ..RemoteProviderMetadata::default() };
         let asset = PartAsset { content_type: "model/step".into(), size_bytes, sha256: "00".into(), download_url: format!("http://127.0.0.1:{port}/api/a"), ..PartAsset::default() };
         crate::remote_provider::symbol_import::SymbolDownloadManager::default().download_and_verify(&provider, &asset, 1000)
-    }
-
-    #[test]
-    fn an_oversized_error_page_keeps_the_asset_download_result() {
-        let (port, _heads) = serve(&page("404 Not Found", "text/html", 2 << 20));
-        assert_eq!(asset_from(port, 10).unwrap_err(), "Remote download failed with HTTP 404.");
     }
 
     #[test]

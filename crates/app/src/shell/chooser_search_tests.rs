@@ -94,3 +94,36 @@ fn the_choosers_put_the_exact_and_the_whole_word_match_first_and_the_basic_part_
     assert!(wrong.is_empty(), "{} queries rank the wrong part first:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+#[test]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app list_the_first_rows_of_the_chooser_for_each_ranking_query -- --ignored: a listing: run with --ignored --nocapture"]
+fn list_the_first_rows_of_the_chooser_for_each_ranking_query() {
+    let mut s = state();
+    for (footprints, queries) in [(false, &SYMBOL_QUERIES[..]), (true, &FOOTPRINT_QUERIES[..])] {
+        for query in queries {
+            println!("RANK {} {query:?}: {:?}", if footprints { "footprint" } else { "symbol" }, top(&mut s, footprints, query, 6));
+        }
+    }
+}
+
+#[test]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app the_time_from_the_key_to_the_open_chooser_and_from_each_letter_to_the_list -- --ignored: a measurement: run with --ignored --nocapture"]
+fn the_time_from_the_key_to_the_open_chooser_and_from_each_letter_to_the_list() {
+    let (mut rt, at) = board();
+    rt.pointer_move(at.0, at.1);
+    rt.update(|s: &mut State, _| s.set_view(View::Schematic));
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    rt.pointer_move(at.0, at.1);
+    rt.frame(1.0 / 60.0);
+    let symbols = vec![open_and_type(&mut rt, "resistor"), open_and_type(&mut rt, "resistor"), open_and_type(&mut rt, "lm358")];
+    report("symbols", symbols);
+    rt.update(|s: &mut State, _| s.set_view(View::Board));
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    rt.pointer_move(at.0, at.1);
+    rt.frame(1.0 / 60.0);
+    let footprints = vec![open_and_type(&mut rt, "0603"), open_and_type(&mut rt, "0603"), open_and_type(&mut rt, "sot-23")];
+    report("footprints", footprints);
+}

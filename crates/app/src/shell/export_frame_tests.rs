@@ -421,3 +421,15 @@ fn what_the_frame_waits_for_during_each_export_on_the_jetson_board() {
     assert!(slow.is_empty(), "the interface thread was held:\n{}", slow.join("\n"));
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app what_an_edit_costs_while_the_jetson_board_is_exported -- --ignored: opens the jetson board: run it by name"]
+fn what_an_edit_costs_while_the_jetson_board_is_exported() {
+    let directory = crate::test_ref::scratch("jetson-edit");
+    let mut rt = open_in_runtime(crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro"));
+    let alone = Instant::now();
+    move_something(&mut rt.state);
+    eprintln!("FRAME-BLOCK an edit of the board and the schematic with no export: {:.2} ms", alone.elapsed().as_secs_f64() * 1000.0);
+    frames_of(&mut rt, &VRML, &directory, true);
+    let _ = std::fs::remove_dir_all(&directory);
+}

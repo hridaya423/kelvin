@@ -303,3 +303,122 @@ fn the_frame_of_an_edit_shows_the_ratsnest_that_the_rebuild_will_show() {
     }
     assert!(bad.is_empty(), "the frame of the edit shows an old ratsnest after {bad:?}");
 }
+
+#[test]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app what_an_edit_and_a_frame_copy_on_jetson -- --ignored: counts what an edit and an interactive frame copy on the jetson board"]
+fn what_an_edit_and_a_frame_copy_on_jetson() {
+    counting();
+    THREAD.with(|id| id.set(1));
+    let mut s = jetson();
+    let (footprint, small, track, some_track, pad, other_net, via_at, hover) = {
+        let design = s.engine.as_ref().unwrap().design();
+        let board = design.pcb();
+        let footprint = board.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
+        let small = board.footprints.iter().find(|f| (8..=16).contains(&f.pads.len())).unwrap_or(&board.footprints[0]).uuid.to_string();
+        let track = board.tracks[board.tracks.len() / 2].uuid().to_string();
+        let some_track = board.tracks[board.tracks.len() / 3].uuid().to_string();
+        let pad = board.footprints.iter().flat_map(|f| &f.pads).find(|p| p.net > 0).unwrap();
+        let other = board.nets.iter().enumerate().find(|&(code, name)| code as i32 != pad.net && code > 0 && !name.is_empty()).unwrap().1.clone();
+        let via_at = board.footprints.iter().flat_map(|f| &f.pads).find(|p| p.net > 0).map(|p| p.pos).unwrap();
+        let hover: Vec<V2> = board.footprints.iter().step_by(11).flat_map(|f| f.pads.first().map(|p| p.pos)).collect();
+        (footprint, small, track, some_track, pad.uuid.to_string(), other, via_at, hover)
+    };
+    let edits: Vec<(&str, Step)> = vec![
+        ("move-track", Step::Apply(call("item.move", json!({ "ids": [some_track], "dx": 254_000, "dy": 0 })))),
+        ("undo-move-track", Step::Undo),
+        ("move-small-footprint", Step::Apply(call("item.move", json!({ "ids": [small], "dx": 1_270_000, "dy": -635_000 })))),
+        ("undo-move-small-footprint", Step::Undo),
+        ("move-big-footprint", Step::Apply(call("item.move", json!({ "ids": [footprint], "dx": 1_270_000, "dy": -635_000 })))),
+        ("undo-move-big-footprint", Step::Undo),
+        ("delete-track", Step::Apply(call("item.delete", json!({ "ids": [track] })))),
+        ("undo-delete-track", Step::Undo),
+        ("add-via", Step::Apply(call("board.add_via", json!({ "at": [via_at.x + 900_000, via_at.y + 900_000], "net": "GND", "allow_drc_violations": true })))),
+        ("undo-add-via", Step::Undo),
+        ("change-net", Step::Apply(call("item.set", json!({ "id": pad, "property": "Net", "value": other_net })))),
+        ("undo-change-net", Step::Undo),
+    ];
+    for round in 0..2 {
+        for (name, step) in &edits {
+            edit(&mut s, &format!("{name}#{round}"), step);
+        }
+    }
+    let ids: Vec<_> = s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|f| f.uuid).collect();
+    frames("hover", 200, |k| {
+        let scene = &s.canvases[BOARD].scene;
+        std::hint::black_box(scene.first_hit(hover[k % hover.len()], 50_000, &|_| true));
+    });
+    frames("hit-test", 200, |k| {
+        let scene = &s.canvases[BOARD].scene;
+        std::hint::black_box(scene.hit_test(hover[k % hover.len()], 50_000));
+    });
+    frames("select-footprint", 12, |k| {
+        s.set_selection(HashSet::from([ids[(k * 37) % ids.len()]]));
+    });
+    frames("deselect", 4, |_| {
+        s.set_selection(HashSet::new());
+    });
+    let nets: Vec<i32> = (1..20).collect();
+    frames("highlight-net", 12, |k| {
+        let pcb = s.pcb.as_mut().unwrap();
+        pcb.emphasize(&mut s.canvases[BOARD].scene, &HashSet::new(), &[nets[k % nets.len()]]);
+    });
+    frames("clear-highlight", 4, |_| {
+        let pcb = s.pcb.as_mut().unwrap();
+        pcb.emphasize(&mut s.canvases[BOARD].scene, &HashSet::new(), &[]);
+    });
+    s.waker = None;
+    let id = s.doc.layers.iter().position(|l| l.visible && l.name.contains("F.Cu")).or_else(|| s.doc.layers.iter().position(|l| l.visible)).unwrap();
+    frames("layer-toggle", 8, |k| {
+        s.doc.layers[id].visible = k % 2 == 1;
+        s.show_layers();
+    });
+    s.waker = Some(Arc::new(|| {}));
+    let handles: Vec<_> = {
+        let pcb = s.pcb.as_ref().unwrap();
+        let board = pcb.board().clone();
+        let f = (0..board.footprints.len()).max_by_key(|&f| board.footprints[f].pads.len()).unwrap();
+        kelvin_render::pcb::footprint_items(&board, f).flat_map(|item| pcb.handles(item).to_vec()).collect()
+    };
+    frames("drag-big-footprint", 60, |k| {
+        s.canvases[BOARD].scene.translate_all(&handles, V2::new(100_000 + (k as i32 % 3) * 1000, 50_000));
+    });
+    s.canvases[BOARD].scene.settle();
+    frames("zoom", 20, |k| {
+        let pcb = s.pcb.as_mut().unwrap();
+        pcb.set_zoom(&mut s.canvases[BOARD].scene, 2e-5 * (1.0 + 0.01 * k as f64));
+    });
+}
+
+#[test]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app what_the_jetson_scene_holds -- --ignored: counts the slots, the time and the resident bytes of the jetson scene"]
+fn what_the_jetson_scene_holds() {
+    counting();
+    let s = jetson();
+    let board = s.pcb.as_ref().unwrap().board().clone();
+    for round in 0..2 {
+        let (live, started) = (LIVE.load(Relaxed), Instant::now());
+        let built = kelvin_render::pcb::BoardScene::build(&board, &kelvin_render::pcb::Inputs::default(), kelvin_render::pcb::ViewOptions::default(), 2e-5);
+        let build_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let scene_mb = megabytes((LIVE.load(Relaxed) - live).max(0) as u64);
+        let started = Instant::now();
+        built.scene.build_hit_index();
+        let index_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let with_index_mb = megabytes((LIVE.load(Relaxed) - live).max(0) as u64);
+        eprintln!("kcount scene round {round}: slots {}, prims+tris {}, build {build_ms:.0} ms, resident {scene_mb:.1} MB, hit index {index_ms:.0} ms, resident with index {with_index_mb:.1} MB", built.scene.slot_count(), built.scene.primitive_count());
+    }
+}
+
+#[test]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app what_the_shown_selection_costs_with_everything_selected_on_jetson -- --ignored: times the shown selection with everything on the jetson board selected"]
+fn what_the_shown_selection_costs_with_everything_selected_on_jetson() {
+    let mut s = jetson();
+    s.run(super::Action::SelectAll);
+    eprintln!("kcount selected: {} ids, {} shown", s.selected.len(), s.shown_selection().len());
+    frames("shown-selection-after-a-write", 20, |_| {
+        Arc::make_mut(&mut s.selected);
+        std::hint::black_box(s.shown_selection());
+    });
+    frames("shown-selection-unchanged", 200, |_| {
+        std::hint::black_box(s.shown_selection());
+    });
+}

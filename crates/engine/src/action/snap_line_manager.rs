@@ -299,20 +299,36 @@ mod tests {
     }
 
     #[test]
-    fn directions_are_reduced_made_positive_and_unique() {
-        let mut manager = SnapLineManager::default();
-        manager.set_directions(&[V2::new(-2, -2), V2::new(1, 1), V2::new(0, -5), V2::new(0, 0), V2::new(4, -2)]);
-        assert_eq!(manager.get_directions(), [V2::new(1, 1), V2::new(0, 1), V2::new(2, -1)]);
+    fn snapline_directions_cases() {
+        let cases: [(&str, fn()); 3] = [("directions_are_reduced_made_positive_and_unique", || {
+                    let mut manager = SnapLineManager::default();
+                    manager.set_directions(&[V2::new(-2, -2), V2::new(1, 1), V2::new(0, -5), V2::new(0, 0), V2::new(4, -2)]);
+                    assert_eq!(manager.get_directions(), [V2::new(1, 1), V2::new(0, 1), V2::new(2, -1)]);
+                                        }),
+            ("no_directions_clear_the_snap_line", || {
+                    let mut manager = SnapLineManager::default();
+                    manager.set_snap_line_origin(V2::new(10, 10));
+                    manager.set_directions(&[V2::ZERO]);
+                    assert_eq!(manager.get_snap_line_origin(), None);
+                    assert!(manager.get_directions().is_empty());
+                                        }),
+            ("changing_the_directions_drops_an_end_that_no_direction_reaches", || {
+                    let mut manager = SnapLineManager::default();
+                    manager.set_snapped_anchor(V2::ZERO);
+                    manager.set_snapped_anchor(V2::new(0, 40));
+                    assert_eq!(manager.get_active_direction(), Some(1));
+                    manager.set_directions(&[V2::new(1, 0), V2::new(1, 1)]);
+                    assert_eq!(manager.get_snap_line_end(), None);
+                    assert_eq!(manager.get_active_direction(), None);
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn no_directions_clear_the_snap_line() {
-        let mut manager = SnapLineManager::default();
-        manager.set_snap_line_origin(V2::new(10, 10));
-        manager.set_directions(&[V2::ZERO]);
-        assert_eq!(manager.get_snap_line_origin(), None);
-        assert!(manager.get_directions().is_empty());
-    }
 
     #[test]
     fn a_snapped_anchor_on_a_direction_ends_the_line_and_a_snapped_anchor_off_it_starts_a_new_one() {
@@ -328,16 +344,6 @@ mod tests {
         assert_eq!(manager.get_active_direction(), None);
     }
 
-    #[test]
-    fn changing_the_directions_drops_an_end_that_no_direction_reaches() {
-        let mut manager = SnapLineManager::default();
-        manager.set_snapped_anchor(V2::ZERO);
-        manager.set_snapped_anchor(V2::new(0, 40));
-        assert_eq!(manager.get_active_direction(), Some(1));
-        manager.set_directions(&[V2::new(1, 0), V2::new(1, 1)]);
-        assert_eq!(manager.get_snap_line_end(), None);
-        assert_eq!(manager.get_active_direction(), None);
-    }
 
     #[test]
     fn the_guides_run_both_ways_from_the_origin_and_the_active_one_is_thick() {
@@ -353,45 +359,49 @@ mod tests {
     }
 
     #[test]
-    fn the_nearest_point_on_a_line_without_a_grid_is_the_projection() {
-        let mut manager = SnapLineManager::default();
-        manager.set_snap_line_origin(V2::new(0, 0));
-        let point = manager.get_nearest_snap_line_point(V2::new(1000, 30), V2::new(1000, 0), None, 100, NO_GRID, V2::ZERO);
-        assert_eq!(point, Some(V2::new(1000, 0)));
+    fn snapline_nearest_cases() {
+        let cases: [(&str, fn()); 5] = [("the_nearest_point_on_a_line_without_a_grid_is_the_projection", || {
+                    let mut manager = SnapLineManager::default();
+                    manager.set_snap_line_origin(V2::new(0, 0));
+                    let point = manager.get_nearest_snap_line_point(V2::new(1000, 30), V2::new(1000, 0), None, 100, NO_GRID, V2::ZERO);
+                    assert_eq!(point, Some(V2::new(1000, 0)));
+                                        }),
+            ("the_nearest_point_on_a_horizontal_line_takes_the_x_of_the_grid", || {
+                    let mut manager = SnapLineManager::default();
+                    manager.set_snap_line_origin(V2::new(7, 40));
+                    let grid = V2D::new(100.0, 100.0);
+                    let point = manager.get_nearest_snap_line_point(V2::new(960, 60), V2::new(1000, 100), None, 100, grid, V2::ZERO);
+                    assert_eq!(point, Some(V2::new(1000, 40)));
+                                        }),
+            ("a_near_anchor_wins_over_the_snap_line", || {
+                    let mut manager = SnapLineManager::default();
+                    manager.set_snap_line_origin(V2::ZERO);
+                    let point = manager.get_nearest_snap_line_point(V2::new(1000, 30), V2::new(1000, 0), Some(50), 100, NO_GRID, V2::ZERO);
+                    assert_eq!(point, None);
+                                        }),
+            ("a_cursor_far_from_every_line_snaps_nothing", || {
+                    let mut manager = SnapLineManager::default();
+                    manager.set_snap_line_origin(V2::ZERO);
+                    let point = manager.get_nearest_snap_line_point(V2::new(1000, 500), V2::new(1000, 500), None, 100, NO_GRID, V2::ZERO);
+                    assert_eq!(point, None);
+                                        }),
+            ("a_cursor_exactly_at_the_snap_range_is_caught_and_one_unit_further_is_not", || {
+                    let mut manager = SnapLineManager::default();
+                    manager.set_snap_line_origin(V2::ZERO);
+                    let caught = manager.get_nearest_snap_line_point(V2::new(10_000, 100), V2::ZERO, None, 100, NO_GRID, V2::ZERO);
+                    assert_eq!(caught, Some(V2::new(10_000, 0)));
+                    let missed = manager.get_nearest_snap_line_point(V2::new(10_000, 101), V2::ZERO, None, 100, NO_GRID, V2::ZERO);
+                    assert_eq!(missed, None);
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn the_nearest_point_on_a_horizontal_line_takes_the_x_of_the_grid() {
-        let mut manager = SnapLineManager::default();
-        manager.set_snap_line_origin(V2::new(7, 40));
-        let grid = V2D::new(100.0, 100.0);
-        let point = manager.get_nearest_snap_line_point(V2::new(960, 60), V2::new(1000, 100), None, 100, grid, V2::ZERO);
-        assert_eq!(point, Some(V2::new(1000, 40)));
-    }
 
-    #[test]
-    fn a_near_anchor_wins_over_the_snap_line() {
-        let mut manager = SnapLineManager::default();
-        manager.set_snap_line_origin(V2::ZERO);
-        let point = manager.get_nearest_snap_line_point(V2::new(1000, 30), V2::new(1000, 0), Some(50), 100, NO_GRID, V2::ZERO);
-        assert_eq!(point, None);
-    }
 
-    #[test]
-    fn a_cursor_far_from_every_line_snaps_nothing() {
-        let mut manager = SnapLineManager::default();
-        manager.set_snap_line_origin(V2::ZERO);
-        let point = manager.get_nearest_snap_line_point(V2::new(1000, 500), V2::new(1000, 500), None, 100, NO_GRID, V2::ZERO);
-        assert_eq!(point, None);
-    }
 
-    #[test]
-    fn a_cursor_exactly_at_the_snap_range_is_caught_and_one_unit_further_is_not() {
-        let mut manager = SnapLineManager::default();
-        manager.set_snap_line_origin(V2::ZERO);
-        let caught = manager.get_nearest_snap_line_point(V2::new(10_000, 100), V2::ZERO, None, 100, NO_GRID, V2::ZERO);
-        assert_eq!(caught, Some(V2::new(10_000, 0)));
-        let missed = manager.get_nearest_snap_line_point(V2::new(10_000, 101), V2::ZERO, None, 100, NO_GRID, V2::ZERO);
-        assert_eq!(missed, None);
-    }
 }

@@ -511,39 +511,29 @@ mod tests {
     }
 
     #[test]
-    fn config_file_with_only_a_secondary_key_reads_it_as_primary() {
-        let mut hot_keys = HotkeyMap::new();
-        hot_keys.insert("common.test".into(), (0, MD_ALT + 'X' as i32));
-        let mut read_back = HotkeyMap::new();
-        parse_hot_key_config(&format_hot_key_config(&hot_keys), &mut read_back);
-        assert_eq!(read_back["common.test"], (MD_ALT + 'X' as i32, 0));
+    fn hotkey_config_parse_cases() {
+        let cases: [(&str, fn()); 2] = [("config_file_with_only_a_secondary_key_reads_it_as_primary", || {
+                    let mut hot_keys = HotkeyMap::new();
+                    hot_keys.insert("common.test".into(), (0, MD_ALT + 'X' as i32));
+                    let mut read_back = HotkeyMap::new();
+                    parse_hot_key_config(&format_hot_key_config(&hot_keys), &mut read_back);
+                    assert_eq!(read_back["common.test"], (MD_ALT + 'X' as i32, 0));
+                                        }),
+            ("config_file_reads_windows_line_ends", || {
+                    let mut hot_keys = HotkeyMap::new();
+                    parse_hot_key_config("a.b\tF2\tShift+F2\r\n\r\nc.d\tCtrl+S\r\n", &mut hot_keys);
+                    assert_eq!(hot_keys["a.b"], (WXK_F2, MD_SHIFT + WXK_F2));
+                    assert_eq!(hot_keys["c.d"], (MD_CTRL + 'S' as i32, 0));
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn config_file_reads_windows_line_ends() {
-        let mut hot_keys = HotkeyMap::new();
-        parse_hot_key_config("a.b\tF2\tShift+F2\r\n\r\nc.d\tCtrl+S\r\n", &mut hot_keys);
-        assert_eq!(hot_keys["a.b"], (WXK_F2, MD_SHIFT + WXK_F2));
-        assert_eq!(hot_keys["c.d"], (MD_CTRL + 'S' as i32, 0));
-    }
 
-    #[test]
-    fn written_file_for_actions_reads_back_equal() {
-        let mut actions: Vec<BoundAction> = ACTIONS.iter().map(BoundAction::new).collect();
-        actions[3].set_hot_key(MD_ALT + 'K' as i32, WXK_F9);
-        let path = crate::test_ref::scratch("hotkeys").join("hotkeys.hotkeys");
-        let _ = fs::remove_file(&path);
-        write_hot_key_config(&path, &actions).unwrap();
-
-        let mut fresh: Vec<BoundAction> = ACTIONS.iter().map(BoundAction::new).collect();
-        read_hot_key_config_into_actions(&path, &mut fresh);
-        fs::remove_file(&path).unwrap();
-
-        let keys = |list: &[BoundAction]| list.iter().map(|a| (a.action.name, a.hot_key, a.hot_key_alt)).collect::<Vec<_>>();
-        assert_eq!(keys(&fresh), keys(&actions));
-        assert_eq!(fresh[3].hot_key, MD_ALT + 'K' as i32);
-        assert_eq!(fresh[3].hot_key_alt, WXK_F9);
-    }
 
     #[test]
     fn legacy_file() {

@@ -243,11 +243,47 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_registration() {
-        let store = HotkeyStore::init(vec![BoundAction::new(&TEST1), BoundAction::new(&TEST2)], false);
+    fn hotkey_conflicts_cases() {
+        let cases: [(&str, fn()); 2] = [("duplicate_registration", || {
+                    let store = HotkeyStore::init(vec![BoundAction::new(&TEST1), BoundAction::new(&TEST2)], false);
 
-        assert!(store.check_key_conflicts(0, store.actions[1].hot_key).is_some());
-        assert!(store.check_key_conflicts(0, 'Z' as i32).is_none());
+                    assert!(store.check_key_conflicts(0, store.actions[1].hot_key).is_some());
+                    assert!(store.check_key_conflicts(0, 'Z' as i32).is_none());
+                                        }),
+            ("context_actions_conflict_only_within_the_same_tool", || {
+                    static A: Action = Action {
+                        name: "pcbnew.ToolA.one",
+                        friendly_name: "One",
+                        scope: ActionScope::Context,
+                        default_hotkey: 'K' as i32,
+                        ..Action::EMPTY
+                    };
+                    static B: Action = Action {
+                        name: "pcbnew.ToolB.two",
+                        friendly_name: "Two",
+                        scope: ActionScope::Context,
+                        default_hotkey: 'K' as i32,
+                        ..Action::EMPTY
+                    };
+                    static C: Action = Action {
+                        name: "pcbnew.ToolA.three",
+                        friendly_name: "Three",
+                        scope: ActionScope::Context,
+                        default_hotkey: 'K' as i32,
+                        ..Action::EMPTY
+                    };
+                    let store = HotkeyStore::init(vec![BoundAction::new(&A), BoundAction::new(&B), BoundAction::new(&C)], false);
+                    let index_of = |name: &str| store.actions.iter().position(|a| a.action.name == name).unwrap();
+
+                    assert!(store.check_key_conflicts(index_of("pcbnew.ToolA.one"), 'K' as i32).is_some());
+                    assert!(store.check_key_conflicts(index_of("pcbnew.ToolB.two"), 'K' as i32).is_none());
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
     #[test]
@@ -277,33 +313,4 @@ mod tests {
         assert_eq!(listed, ACTIONS.len() - internal - 2 + pseudo);
     }
 
-    #[test]
-    fn context_actions_conflict_only_within_the_same_tool() {
-        static A: Action = Action {
-            name: "pcbnew.ToolA.one",
-            friendly_name: "One",
-            scope: ActionScope::Context,
-            default_hotkey: 'K' as i32,
-            ..Action::EMPTY
-        };
-        static B: Action = Action {
-            name: "pcbnew.ToolB.two",
-            friendly_name: "Two",
-            scope: ActionScope::Context,
-            default_hotkey: 'K' as i32,
-            ..Action::EMPTY
-        };
-        static C: Action = Action {
-            name: "pcbnew.ToolA.three",
-            friendly_name: "Three",
-            scope: ActionScope::Context,
-            default_hotkey: 'K' as i32,
-            ..Action::EMPTY
-        };
-        let store = HotkeyStore::init(vec![BoundAction::new(&A), BoundAction::new(&B), BoundAction::new(&C)], false);
-        let index_of = |name: &str| store.actions.iter().position(|a| a.action.name == name).unwrap();
-
-        assert!(store.check_key_conflicts(index_of("pcbnew.ToolA.one"), 'K' as i32).is_some());
-        assert!(store.check_key_conflicts(index_of("pcbnew.ToolB.two"), 'K' as i32).is_none());
-    }
 }

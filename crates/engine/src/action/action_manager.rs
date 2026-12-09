@@ -59,31 +59,36 @@ mod tests {
     }
 
     #[test]
-    fn promotion_user_bound_frame_action_wins() {
-        assert_eq!(first_name(FrameType::PcbEditor, &FRAME_COPY, true), "pcbnew.InteractiveMove.copyWithReference");
+    fn hotkey_promotion_cases() {
+        let cases: [(&str, fn()); 4] = [("promotion_user_bound_frame_action_wins", || {
+                    assert_eq!(first_name(FrameType::PcbEditor, &FRAME_COPY, true), "pcbnew.InteractiveMove.copyWithReference");
+                                        }),
+            ("promotion_other_frame_leaves_order_unchanged", || {
+                    assert_eq!(first_name(FrameType::Sch, &FRAME_COPY, true), "common.Interactive.copy");
+                                        }),
+            ("promotion_default_binding_leaves_order_unchanged", || {
+                    assert_eq!(first_name(FrameType::PcbEditor, &FRAME_COPY_SAME_KEY, false), "common.Interactive.copy");
+                                        }),
+            ("promotion_keeps_the_order_inside_each_group", || {
+                    static SECOND: Action = test_action("pcbnew.second", "Second", 'Y' as i32);
+                    static THIRD: Action = test_action("common.third", "Third", 'Z' as i32);
+                    let mut frame = BoundAction::new(&FRAME_COPY);
+                    frame.set_hot_key('C' as i32, 0);
+                    let mut second = BoundAction::new(&SECOND);
+                    second.set_hot_key('C' as i32, 0);
+                    let mut global = [BoundAction::new(&COMMON_COPY), frame, BoundAction::new(&THIRD), second];
+                    promote_user_bound_frame_action(&mut global, FrameType::PcbEditor, 'C' as i32);
+                    let names: Vec<_> = global.iter().map(|bound| bound.action.name).collect();
+                    assert_eq!(names, ["pcbnew.InteractiveMove.copyWithReference", "pcbnew.second", "common.Interactive.copy", "common.third"]);
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn promotion_other_frame_leaves_order_unchanged() {
-        assert_eq!(first_name(FrameType::Sch, &FRAME_COPY, true), "common.Interactive.copy");
-    }
 
-    #[test]
-    fn promotion_default_binding_leaves_order_unchanged() {
-        assert_eq!(first_name(FrameType::PcbEditor, &FRAME_COPY_SAME_KEY, false), "common.Interactive.copy");
-    }
 
-    #[test]
-    fn promotion_keeps_the_order_inside_each_group() {
-        static SECOND: Action = test_action("pcbnew.second", "Second", 'Y' as i32);
-        static THIRD: Action = test_action("common.third", "Third", 'Z' as i32);
-        let mut frame = BoundAction::new(&FRAME_COPY);
-        frame.set_hot_key('C' as i32, 0);
-        let mut second = BoundAction::new(&SECOND);
-        second.set_hot_key('C' as i32, 0);
-        let mut global = [BoundAction::new(&COMMON_COPY), frame, BoundAction::new(&THIRD), second];
-        promote_user_bound_frame_action(&mut global, FrameType::PcbEditor, 'C' as i32);
-        let names: Vec<_> = global.iter().map(|bound| bound.action.name).collect();
-        assert_eq!(names, ["pcbnew.InteractiveMove.copyWithReference", "pcbnew.second", "common.Interactive.copy", "common.third"]);
-    }
 }

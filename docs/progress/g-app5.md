@@ -102,3 +102,32 @@ paths keep their handling.
   `the_plot_fills_while_the_run_goes_and_the_end_of_the_run_gives_the_final_traces`).
   Both pass alone (2 passed in 9.90 s), so neither is this change.
 
+## Tools forwarders (item 3)
+
+In `shell/tools/mod.rs`, 134 one-line `pub fn` forwarders whose body is one call
+to a sibling module function with the same arguments in the same order became
+`pub use` lines in place (aliases where the names differ; the six that were
+already `#[cfg(test)]` kept the gate on the `pub use` line). No behaviour change.
+
+Kept as functions (17): `pick_hover`, `move_board_block`, `moved_edit` (they add
+`Mods::default()`), `start_probe` and `start_tune` (they pass `Active::Probe` or
+`Active::Tune`), `start_drill_origin`, `start_grid_origin` and `set_drill_origin`
+(they pass the `"drill"` or `"grid"` kind string), `start_reference` (bool to
+enum), `start_symbol_place_shape` (adds `false` and `Some(..)`),
+`sheet_draw_scene_cursor` (`V2::new(at.0, at.1)`), `commit_move` (sibling is
+`pub(in crate::shell)`), `finish_symbol_draw` and `drop_sheet_file` (siblings are
+`pub(super)`), `filter_rows_of_view` (body is a method call, not a sibling call),
+and the multi-call bodies the sweep left alone (`selected_sheet_symbol`,
+`steppable_selection`, `route_action`).
+
+One conversion needed its gate made explicit: `bounding_boxes` forwarded to
+`bounding_boxes::boxes`, but its only callers are tests
+(`shell/view_action_tests.rs`), so the `pub use` is `#[cfg(test)]`, like
+`bounding_hulls` from Papp-03. Without the gate the re-export itself warns as
+unused in the bin build.
+
+Verify (PC): check exit 0; warnings strictly below item 2 (bin target 51 -> 50,
+the `bounding_boxes` never-used warning gone, nothing new); count stays 1586;
+comments 0; action-audit exit 0. Full test: all targets pass
+(bin 1509 passed, 0 failed, 51 ignored).
+

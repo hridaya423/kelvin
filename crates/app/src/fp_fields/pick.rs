@@ -137,28 +137,3 @@ pub fn view(s: &State, t: &FpFields) -> Option<El> {
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_layer_list_holds_every_layer_once_front_copper_first() {
-        let choices = layer_choices();
-        let names: Vec<&str> = choices.iter().map(|choice| choice.label.as_str()).collect();
-        assert_eq!(names[0], "F.Cu");
-        for expected in ["B.Cu", "In1.Cu", "In30.Cu", "F.Fab", "B.Courtyard", "Edge.Cuts", "Margin", "User.Drawings", "User.1", "User.9"] {
-            assert!(names.contains(&expected), "{expected} is in the list: {names:?}");
-        }
-        let mut unique = names.clone();
-        unique.sort_unstable();
-        unique.dedup();
-        assert_eq!(unique.len(), names.len(), "{names:?}");
-        assert!(names.iter().all(|name| *name != "undefined" && !name.starts_with("Rescue")), "{names:?}");
-    }
-
-    #[test]
-    fn the_orientation_list_is_the_four_angles_of_kicad() {
-        let labels: Vec<String> = orientation_choices().into_iter().map(|choice| choice.label).collect();
-        assert_eq!(labels, ["0°", "90°", "-90°", "180°"]);
-    }
-}

@@ -942,10 +942,19 @@ mod tests {
         let footprint = engine.libraries().footprint("Package_TO_SOT_THT:TO-92_Inline").expect("the stock library has the footprint");
         assert!(!footprint.models.is_empty(), "the footprint names a model");
         let mut board = Board::default();
-        board.footprints.push(footprint.into());
+        board.footprints.push(footprint.clone().into());
         let cache = Mutex::new(ModelCache::new(engine.project.as_ref(), Path::new("")));
         let built = build(std::sync::Arc::new(board), engine.project.as_ref().map(|project| project.file.clone()), Eda3dViewerSettings::default(), ColorSettings::default(), crate::theme::Colors::cold().ground.premul_srgb(1.0), &cache, Parts::default(), &AtomicU8::new(0)).expect("a board without an outline builds");
+        let mut bare_board = Board::default();
+        let mut bare = footprint.clone();
+        bare.models.clear();
+        bare_board.footprints.push(bare.into());
+        let built_bare = build(std::sync::Arc::new(bare_board), engine.project.as_ref().map(|project| project.file.clone()), Eda3dViewerSettings::default(), ColorSettings::default(), crate::theme::Colors::cold().ground.premul_srgb(1.0), &cache, Parts::default(), &AtomicU8::new(0)).expect("a board without models builds");
         assert!(!built.lists.vertices.is_empty(), "the scene holds the model");
+        assert_eq!(built.lists.model_vertices.len(), 172, "the TO-92 model is in the scene");
+        assert_eq!(built_bare.lists.model_vertices.len(), 0, "without models the scene holds none");
+        assert!(built.lists.model_vertices.len() > built_bare.lists.model_vertices.len());
+        assert_eq!(built.lists.vertices.len(), built_bare.lists.vertices.len(), "the board body is the same");
     }
 
     #[test]

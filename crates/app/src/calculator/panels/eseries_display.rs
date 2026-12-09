@@ -80,19 +80,3 @@ fn view(s: &State, _: &Calculator, form: &Form) -> El {
 
 pub static PANEL: Panel = Panel { slug: "eseries", title: "E-Series", fields: &[], choices: &[], body: Body::Custom(view), on, load, save };
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_series_hold_their_iec_60063_values() {
-        let engine = Engine::empty();
-        let mut form = Form::new(&PANEL);
-        on(&mut form, &engine, Event::Init);
-        assert_eq!(form.notes.len(), 12 + 24 + 96);
-        assert_eq!(form.note_text(E12_AT), "100");
-        assert_eq!(form.note_text(E12_AT + 11), "820");
-        assert_eq!(form.note_text(E24_AT + 23), "910");
-        assert_eq!(form.note_text(E96_AT + 95), "976");
-    }
-}

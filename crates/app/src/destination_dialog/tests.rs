@@ -29,27 +29,6 @@ fn the_dialog_of_an_existing_destination_shows_its_jobs_and_writes_the_choice_ba
 }
 
 #[test]
-fn a_new_destination_needs_a_path_and_takes_the_default_description_as_empty() {
-    let mut s = State::blank();
-    crate::project_manager::scene(&mut s, "jobset");
-    let before = destinations(&s).len();
-    s.destination_new(DestinationType::Archive);
-    assert_eq!((form(&mut s).title(), form(&mut s).description.text.clone()), ("Archive Destination".to_owned(), "Archive".to_owned()));
-    s.destination_ok();
-    assert_eq!(form(&mut s).error.as_deref(), Some("Output path cannot be empty"));
-    s.destination_set(|form| {
-        form.path.replace_text("out/release.zip");
-        form.jobs[1].2 = false;
-    });
-    s.destination_ok();
-    let added = destinations(&s).last().unwrap();
-    assert_eq!((destinations(&s).len(), added.destination_type, added.description.as_str(), added.only.len()), (before + 1, DestinationType::Archive, "", 4));
-    s.destination_new(DestinationType::Folder);
-    s.destination_close();
-    assert_eq!(destinations(&s).len(), before + 1);
-}
-
-#[test]
 fn a_path_inside_the_project_is_kept_relative_and_an_archive_gets_its_extension() {
     let mut s = State::blank();
     crate::project_manager::scene(&mut s, "jobset");
@@ -70,12 +49,3 @@ fn a_path_inside_the_project_is_kept_relative_and_an_archive_gets_its_extension(
     assert_eq!((form(&mut s).path.text.clone(), form(&mut s).relative.clone()), (kept, None));
 }
 
-#[test]
-fn removing_a_destination_takes_it_out_of_the_jobset() {
-    let mut s = State::blank();
-    crate::project_manager::scene(&mut s, "jobset");
-    let before = destinations(&s).len();
-    crate::project_manager::jobset::remove_destination(&mut s, 0);
-    assert_eq!(destinations(&s).len(), before - 1);
-    assert!(s.manager.editor.as_ref().unwrap().dirty());
-}

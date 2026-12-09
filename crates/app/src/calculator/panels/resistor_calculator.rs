@@ -108,8 +108,8 @@ mod tests {
         form.set_text(REQUIRED, "3.5");
         on(&mut form, &engine, Event::Press(CALCULATE));
         assert_eq!(form.note_text(COMMENT), "");
-        assert!(!form.text(SOLUTIONS[0].0).is_empty());
-        assert!(!form.text(SOLUTIONS[0].1).is_empty());
+        assert_eq!(form.text(SOLUTIONS[0].0), "220R + 3K3");
+        assert_eq!(form.text(SOLUTIONS[0].1), "+0.57");
         form.set_text(REQUIRED, "0");
         on(&mut form, &engine, Event::Press(CALCULATE));
         assert_eq!(form.note_text(COMMENT), "Incorrect required resistance value: 0");

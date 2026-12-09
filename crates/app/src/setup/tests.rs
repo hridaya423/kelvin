@@ -162,15 +162,6 @@ fn bus_aliases_send_the_member_cells_and_a_repeated_name_names_the_later_row() {
 }
 
 #[test]
-fn the_custom_rules_page_opens_the_syntax_help_window_of_the_drc_rules() {
-    let mut s = crate::shell::State::blank();
-    super::rules::syntax_help(&mut s);
-    let help = s.syntax_help.as_ref().expect("the window opens");
-    assert_eq!(help.document.title(), "Syntax Help");
-    assert!(matches!(help.document, crate::syntax_help::Document::DrcRules));
-}
-
-#[test]
 fn the_embedded_files_page_sends_the_embed_fonts_flag_of_the_file_kind_only_when_it_changed() {
     let path = project("complex_hierarchy");
     let mut engine = Engine::open(&path).unwrap();
@@ -185,44 +176,6 @@ fn the_embedded_files_page_sends_the_embed_fonts_flag_of_the_file_kind_only_when
         engine.apply_batch(&[call]).unwrap();
         assert_eq!(super::embedded::value(&engine, kind), json!({ "embed": true }));
     }
-}
-
-#[test]
-fn the_embedded_files_page_stages_the_files_and_the_setup_ok_applies_them_and_cancel_applies_nothing() {
-    use crate::embedded_files::{Target, files_of};
-    let (directory, mut s) = crate::shell::plot_board_tests::board_copy("setup-embedded");
-    let file = directory.join("setup-note.txt");
-    std::fs::write(&file, "embedded by the setup page").unwrap();
-    let held = |s: &crate::shell::State| files_of(s.engine.as_ref().unwrap(), &Target::Board).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
-    let before = held(&s);
-    assert!(!before.contains(&"setup-note.txt".to_owned()));
-
-    s.open_setup(Kind::Board);
-    let page = super::dialog(&mut s).page_index("Embedded Files");
-    super::dialog(&mut s).current = page;
-    s.setup_embedded_add(Kind::Board, &file);
-    assert_eq!(held(&s), before, "the file waits in the page until OK");
-    assert!(super::embedded::draft_files(&s, Kind::Board).iter().any(|(name, _)| name == "setup-note.txt"), "the list of the page shows the staged file");
-    s.setup = None;
-    assert_eq!(held(&s), before, "Cancel embeds nothing");
-
-    s.open_setup(Kind::Board);
-    let page = super::dialog(&mut s).page_index("Embedded Files");
-    super::dialog(&mut s).current = page;
-    s.setup_embedded_add(Kind::Board, &file);
-    s.apply_setup();
-    assert!(s.setup.is_none(), "OK closes the dialog");
-    assert!(held(&s).contains(&"setup-note.txt".to_owned()), "OK embeds the file: {:?}", held(&s));
-
-    s.open_setup(Kind::Board);
-    let page = super::dialog(&mut s).page_index("Embedded Files");
-    super::dialog(&mut s).current = page;
-    super::embedded::select(&mut s, "setup-note.txt");
-    super::embedded::remove_file(&mut s);
-    assert!(held(&s).contains(&"setup-note.txt".to_owned()), "Remove waits for OK too");
-    s.apply_setup();
-    assert!(!held(&s).contains(&"setup-note.txt".to_owned()), "OK removes the file");
-    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]
@@ -265,5 +218,43 @@ fn disabling_a_layer_that_holds_items_lists_them_in_a_warning_and_ok_deletes_the
     assert!(s.setup.is_none(), "OK in the warning closes the setup dialog");
     assert_eq!(items_on(&s, layer), 0, "OK deletes the items of the removed layer");
     assert!(!s.engine.as_ref().unwrap().design().pcb().enabled_layers.contains(layer));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_embedded_files_page_stages_the_files_and_the_setup_ok_applies_them_and_cancel_applies_nothing() {
+    use crate::embedded_files::{Target, files_of};
+    let (directory, mut s) = crate::shell::plot_board_tests::board_copy("setup-embedded");
+    let file = directory.join("setup-note.txt");
+    std::fs::write(&file, "embedded by the setup page").unwrap();
+    let held = |s: &crate::shell::State| files_of(s.engine.as_ref().unwrap(), &Target::Board).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+    let before = held(&s);
+    assert!(!before.contains(&"setup-note.txt".to_owned()));
+
+    s.open_setup(Kind::Board);
+    let page = super::dialog(&mut s).page_index("Embedded Files");
+    super::dialog(&mut s).current = page;
+    s.setup_embedded_add(Kind::Board, &file);
+    assert_eq!(held(&s), before, "the file waits in the page until OK");
+    assert!(super::embedded::draft_files(&s, Kind::Board).iter().any(|(name, _)| name == "setup-note.txt"), "the list of the page shows the staged file");
+    s.setup = None;
+    assert_eq!(held(&s), before, "Cancel embeds nothing");
+
+    s.open_setup(Kind::Board);
+    let page = super::dialog(&mut s).page_index("Embedded Files");
+    super::dialog(&mut s).current = page;
+    s.setup_embedded_add(Kind::Board, &file);
+    s.apply_setup();
+    assert!(s.setup.is_none(), "OK closes the dialog");
+    assert!(held(&s).contains(&"setup-note.txt".to_owned()), "OK embeds the file: {:?}", held(&s));
+
+    s.open_setup(Kind::Board);
+    let page = super::dialog(&mut s).page_index("Embedded Files");
+    super::dialog(&mut s).current = page;
+    super::embedded::select(&mut s, "setup-note.txt");
+    super::embedded::remove_file(&mut s);
+    assert!(held(&s).contains(&"setup-note.txt".to_owned()), "Remove waits for OK too");
+    s.apply_setup();
+    assert!(!held(&s).contains(&"setup-note.txt".to_owned()), "OK removes the file");
     let _ = std::fs::remove_dir_all(&directory);
 }

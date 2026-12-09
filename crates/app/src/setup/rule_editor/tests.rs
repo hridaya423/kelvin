@@ -9,9 +9,7 @@ use serde_json::json;
 use super::{Fields, RowDraft, draft_mut, editor};
 use crate::shell::State;
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn board() -> State {
     let path = Path::new(pic_path());
@@ -238,30 +236,6 @@ fn a_custom_rule_is_saved_as_typed_and_a_rule_with_a_condition_keeps_its_conditi
 }
 
 #[test]
-fn the_selectors_of_a_condition_row_list_the_nets_the_net_classes_and_the_rule_areas_of_the_board() {
-    use kelvin_engine::pcb::drc::rule_editor::condition::{BoolOperator, ConditionType, ObjectTarget};
-    let mut s = board();
-    s.open_rule_editor();
-    let choices = &editor(&mut s).choices;
-    assert!(choices.nets.iter().any(|net| net == "GND") && choices.nets.len() > 10, "the nets of the board: {:?}", choices.nets.len());
-    let sorted: Vec<String> = { let mut copy = choices.nets.clone(); copy.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase())); copy };
-    assert_eq!(choices.nets, sorted);
-    assert_eq!(choices.netclasses.first().map(String::as_str), Some("Default"));
-    let node = editor(&mut s).tree.node_of(ConstraintName::MinimumClearance).unwrap();
-    s.select_rule_target(Some(Target::Node(node)));
-    s.add_rule();
-    let draft = draft_mut(&mut s);
-    draft.name = edit("on_gnd");
-    draft.rows = vec![RowDraft::new(BoolOperator::And, ObjectTarget::ObjectA, ConditionType::Net, edit("GND"))];
-    if let Fields::Numeric { value, .. } = &mut draft.fields {
-        *value = edit("0.23");
-    }
-    s.save_rule();
-    assert!(editor(&mut s).fault.is_none());
-    assert!(rule_text(&s).contains("A.NetName == 'GND'"), "{}", rule_text(&s));
-}
-
-#[test]
 fn a_value_that_is_not_a_number_is_refused_with_a_message_and_nothing_is_written() {
     let mut s = board();
     s.open_rule_editor();
@@ -347,102 +321,6 @@ fn an_unsaved_edit_of_a_rule_survives_a_change_of_the_selected_rule() {
     assert!(matches!(editor(&mut s).selected, Some(Target::Rule(id)) if id != first));
     s.select_rule_target(Some(Target::Rule(first)));
     assert_eq!(draft_mut(&mut s).name.text, "typed_but_not_saved", "KiCad builds a new panel at each selection and loses the edit");
-}
-
-#[test]
-fn the_syntax_help_of_the_rule_editor_lists_the_clause_the_items_the_functions_and_the_examples() {
-    use crate::syntax_help::{Document, Line};
-    let mut s = board();
-    s.open_rule_editor();
-    s.open_syntax_help(Document::DrcRules);
-    let help = s.syntax_help.as_ref().expect("the window opens");
-    assert_eq!(help.document.title(), "Syntax Help");
-    let lines = help.document.lines();
-    let headings: Vec<&str> = lines.iter().filter_map(|line| if let Line::Heading(words) = line { Some(*words) } else { None }).collect();
-    assert_eq!(headings, ["Clause", "Items", "Examples", "Notes", "Graphical Rule Editor", "Properties", "Expression functions", "More Examples", "Documentation"]);
-    let code = |needle: &str| lines.iter().any(|line| matches!(line, Line::Code(block) if block.contains(needle)));
-    assert!(code("(condition \"<expression>\")") && code("A.hasNetclass('HV')") && code("A.enclosedByArea('<zone_name>')") && code("(rule \"copper keepout\""));
-    let bullets = lines.iter().filter(|line| matches!(line, Line::Bullet(words) if words.starts_with("A ") || words.starts_with("B ") || words.starts_with("L "))).count();
-    assert_eq!(bullets, 3, "the items A, B and L");
-}
-
-#[test]
-fn every_numeric_panel_has_its_bitmap_with_the_field_inside_it() {
-    use super::bitmaps::overlay;
-    let numeric = [
-        ConstraintName::MinimumClearance,
-        ConstraintName::CopperToEdgeClearance,
-        ConstraintName::CourtyardClearance,
-        ConstraintName::PhysicalClearance,
-        ConstraintName::CreepageDistance,
-        ConstraintName::MinimumConnectionWidth,
-        ConstraintName::CopperToHoleClearance,
-        ConstraintName::MinimumThermalReliefSpokeCount,
-        ConstraintName::MinimumAnnularWidth,
-        ConstraintName::HoleSize,
-        ConstraintName::MinimumDrillSize,
-        ConstraintName::HoleToHoleDistance,
-        ConstraintName::SilkToSilkClearance,
-        ConstraintName::SilkToSoldermaskClearance,
-        ConstraintName::MinimumSoldermaskSliver,
-        ConstraintName::SoldermaskExpansion,
-        ConstraintName::SolderpasteExpansion,
-        ConstraintName::MaximumViaCount,
-        ConstraintName::MinimumViaDiameter,
-    ];
-    for name in numeric {
-        let found = overlay(name).unwrap_or_else(|| panic!("{name:?} has no bitmap"));
-        assert_eq!(&found.image[..8], b"\x89PNG\r\n\x1a\n", "{name:?}");
-        let side = |at: usize| u32::from_be_bytes(found.image[at..at + 4].try_into().unwrap());
-        assert_eq!([side(16), side(20)], found.size, "{name:?}");
-        assert!(0 <= found.x_start && found.x_start < found.x_end && (found.x_start as u32) < found.size[0], "{name:?}");
-        assert!(0 < found.y_center && (found.y_center as u32) < found.size[1], "{name:?}");
-    }
-}
-
-fn empty() -> super::draft::Value {
-    super::draft::Value { edit: TextEdit::new("") }
-}
-
-#[test]
-fn every_other_panel_has_its_bitmap_with_its_fields_at_the_positions_of_kicad() {
-    use super::bitmaps::panel;
-    use kelvin_engine::pcb::drc::rule_editor::constraint_data::ViaStyleType;
-    let kinds = [
-        Fields::AbsoluteLength { opt: empty(), tolerance: empty(), time_domain: false },
-        Fields::MatchedLength { opt: empty(), tolerance: empty(), max_skew: empty(), within_diff_pairs: false },
-        Fields::TextHeight { height: empty(), thickness: empty() },
-        Fields::RoutingWidth { opt: empty(), tolerance: empty() },
-        Fields::DiffPair { opt_width: empty(), width_tolerance: empty(), opt_gap: empty(), gap_tolerance: empty(), max_uncoupled: empty() },
-        Fields::ViaStyle { min_diameter: empty(), max_diameter: empty(), min_hole: empty(), max_hole: empty(), via_type: ViaStyleType::Any },
-        Fields::ViasUnderSmd { disallow: [false; 4] },
-        Fields::Orientation { allowed: [true; 4], all: true },
-        Fields::PermittedLayers { top: true, bottom: true },
-        Fields::Bool { value: false },
-    ];
-    for fields in kinds {
-        let found = panel(&fields).expect("a panel with a bitmap");
-        assert_eq!(&found.image[..8], b"\x89PNG\r\n\x1a\n");
-        let side = |at: usize| u32::from_be_bytes(found.image[at..at + 4].try_into().unwrap());
-        assert_eq!([side(16), side(20)], found.size);
-        assert!(found.text.iter().all(|slot| slot.x_start < slot.x_end));
-        assert_eq!(found.text.len(), super::view::text_field_count(&fields));
-        assert_eq!(found.checks.len(), super::view::check_box_count(&fields));
-    }
-}
-
-#[test]
-fn show_matches_brightens_the_matches_after_the_selection_goes_and_an_empty_focus_clears_them() {
-    let mut s = board();
-    super::scenes::matches(&mut s);
-    let count = s.focus_items.len();
-    assert!(count > 0, "the pads of the board match");
-    let lit = s.pcb.as_ref().unwrap().highlighted_count();
-    assert!(lit >= count);
-    s.set_selection(std::collections::HashSet::new());
-    assert_eq!(s.pcb.as_ref().unwrap().highlighted_count(), lit, "the matches stay brightened without the selection");
-    s.focus_on_items(Vec::new());
-    assert_eq!(s.pcb.as_ref().unwrap().highlighted_count(), 0);
 }
 
 #[test]

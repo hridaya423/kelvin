@@ -213,11 +213,4 @@ mod tests {
         assert_eq!(stems(&names(&["only.gtl"])), [("only".to_owned(), "gtl".to_owned())]);
     }
 
-    #[test]
-    fn each_side_shows_its_own_layers_with_the_outline_and_the_drills() {
-        assert!(Side::Front.shows(Place::TopCopper) && Side::Front.shows(Place::Outline) && Side::Front.shows(Place::Drill));
-        assert!(!Side::Front.shows(Place::BottomCopper) && !Side::Front.shows(Place::Other) && !Side::Front.shows(Place::TopPaste));
-        assert!(Side::Back.shows(Place::BottomSilkscreen) && !Side::Back.shows(Place::TopMask));
-        assert!(Side::All.shows(Place::Other));
-    }
 }

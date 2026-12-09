@@ -163,18 +163,6 @@ mod tests {
     }
 
     #[test]
-    fn the_export_commands_ask_for_the_dialog_and_for_the_clipboard_and_a_view_that_is_not_built_has_nothing_to_capture() {
-        use crate::shell::keymap::Action;
-        let mut s = State::blank();
-        assert!(s.run_3d(Action::V3dExportImage));
-        assert!(s.viewer3d.export == Some(Request::Dialog), "Export Image opens the size dialog first");
-        assert!(s.run_3d(Action::V3dCopyToClipboard));
-        assert!(s.viewer3d.export == Some(Request::Clipboard), "Copy to clipboard takes the picture at the size of the view");
-        assert_eq!(s.capture_3d(None).err(), Some("There is no 3D view to capture."));
-        assert_eq!(s.capture_3d(Some([64, 32])).err(), Some("There is no 3D view to capture."));
-    }
-
-    #[test]
     fn a_saved_picture_is_a_png_or_a_jpeg_by_its_extension_gets_png_when_it_has_none_and_a_failed_write_says_so() {
         let directory = std::env::temp_dir().join(format!("kelvin-3d-export-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);

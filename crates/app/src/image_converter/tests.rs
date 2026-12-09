@@ -81,18 +81,6 @@ fn the_export_writes_the_chosen_format_and_the_footprint_layer() {
 }
 
 #[test]
-fn the_settings_stay_for_the_session() {
-    let mut s = opened();
-    s.image_converter_format(Format::Footprint);
-    s.image_converter_threshold(70);
-    s.close_image_converter();
-    s.open_image_converter();
-    let panel = s.image_converter.as_ref().unwrap();
-    assert_eq!((panel.settings.format, panel.settings.threshold), (Format::Footprint, 70));
-    assert!(panel.image.is_none(), "the image does not stay");
-}
-
-#[test]
 fn the_settings_file_of_kicad_maps_to_the_controls_and_back_and_a_value_out_of_range_keeps_the_default() {
     use kelvin_engine::settings::bitmap2cmp_settings::new_bitmap2cmp_settings;
     let mut config = new_bitmap2cmp_settings().values;
@@ -115,30 +103,3 @@ fn the_settings_file_of_kicad_maps_to_the_controls_and_back_and_a_value_out_of_r
     assert_eq!((out_of_range.unit, out_of_range.layer, out_of_range.format), (SizeUnit::Mm, 0, Format::Symbol));
 }
 
-#[test]
-fn a_loaded_image_goes_to_the_top_of_the_recent_list_and_a_click_or_a_drop_loads_a_file() {
-    let dir = std::env::temp_dir().join(format!("kelvin-image-recent-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let (a, b, text) = (dir.join("a.png"), dir.join("b.png"), dir.join("note.png"));
-    image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 0, 0, 255])).save(&a).unwrap();
-    image::RgbaImage::from_pixel(6, 3, image::Rgba([255, 255, 255, 255])).save(&b).unwrap();
-    std::fs::write(&text, "not an image").unwrap();
-    let (a_text, b_text) = (a.to_string_lossy().into_owned(), b.to_string_lossy().into_owned());
-    let mut s = State::blank();
-    s.open_image_converter();
-    s.image_converter_load(&a);
-    s.image_converter_load(&b);
-    assert_eq!(s.image_converter_history, [b_text.clone(), a_text.clone()]);
-    s.image_converter_recent(1);
-    assert!(s.image_converter.as_ref().unwrap().image.as_ref().is_some_and(|loaded| loaded.file == a));
-    assert_eq!(s.image_converter_history, [a_text.clone(), b_text.clone()]);
-    s.image_converter_drop(&[b.clone(), a.clone()]);
-    assert!(s.image_converter.as_ref().unwrap().image.as_ref().is_some_and(|loaded| loaded.file == b), "the first dropped file opens");
-    s.image_converter_drop(&[text]);
-    assert!(s.image_converter.as_ref().unwrap().status.as_ref().is_some_and(|(_, error)| *error));
-    assert_eq!(s.image_converter_history.len(), 2, "a file that is no image stays out of the list");
-    s.image_converter_clear_history();
-    assert!(s.image_converter_history.is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
-}

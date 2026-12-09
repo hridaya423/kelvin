@@ -261,11 +261,6 @@ pub(crate) fn option_shape(s: &State, key: &str) -> Option<(String, &'static str
 }
 
 #[cfg(test)]
-pub(crate) fn option_order(s: &State) -> Vec<(String, Option<&'static str>)> {
-    s.manager.editor.as_ref().map(|editor| editor.options.iter().map(|field| (field.key.clone(), field.section)).collect()).unwrap_or_default()
-}
-
-#[cfg(test)]
 pub(crate) fn pick_option(s: &mut State, key: &str, value: Value) {
     if let Some(k) = option_index(s, key) {
         pick(s, k, value);

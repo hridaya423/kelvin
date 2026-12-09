@@ -15,20 +15,3 @@ pub fn action_id(identifier: &str) -> String {
     }
     panic!("no action {identifier} in the KiCad source");
 }
-
-pub fn toolbar_actions(file: &str) -> Vec<String> {
-    let mut ids = Vec::new();
-    for line in read(file).lines().map(str::trim) {
-        for call in [".AppendAction( ", ".AddAction( ", "config.AppendAction( "] {
-            if let Some(at) = line.find(call) {
-                let identifier = line[at + call.len()..].split([' ', ')']).next().expect("an identifier");
-                let id = action_id(identifier);
-                if !ids.contains(&id) {
-                    ids.push(id);
-                }
-                break;
-            }
-        }
-    }
-    ids
-}

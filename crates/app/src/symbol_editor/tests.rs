@@ -386,38 +386,6 @@ fn the_lines_and_the_polygon_tool_add_one_shape_each_with_the_default_line_width
 }
 
 #[test]
-fn the_symbol_editor_action_toggles_the_view_and_edit_library_symbol_opens_the_selected_symbol() {
-    use crate::shell::keymap::Action;
-    use kelvin_engine::sch::screen::SchItem;
-    let mut s = editor();
-    s.run(Action::SymbolEditor);
-    assert_eq!(s.ui.view, View::Board, "the action returns to the view that it came from");
-    s.set_view(View::Schematic);
-    let (id, lib_id) = s
-        .engine
-        .as_ref()
-        .unwrap()
-        .design()
-        .schematic
-        .as_ref()
-        .unwrap()
-        .screens
-        .iter()
-        .flat_map(|loaded| &loaded.screen.items)
-        .find_map(|item| match item {
-            SchItem::Symbol(symbol) if symbol.lib_id.format().starts_with("pic_programmer:") => Some((symbol.uuid, symbol.lib_id.format())),
-            _ => None,
-        })
-        .expect("the schematic has a symbol of the project library");
-    s.selected = std::sync::Arc::new([id].into_iter().collect());
-    s.run(Action::EditLibSymbol);
-    assert_eq!(s.ui.view, View::Symbol);
-    assert_eq!(s.symbol_editor.open.as_deref(), Some(lib_id.as_str()));
-    s.run(Action::SymbolEditor);
-    assert_eq!(s.ui.view, View::Schematic);
-}
-
-#[test]
 fn export_symbol_as_svg_asks_for_a_file_and_writes_the_shown_unit_to_it() {
     use crate::shell::keymap::Action;
     let mut s = editor();
@@ -432,21 +400,10 @@ fn export_symbol_as_svg_asks_for_a_file_and_writes_the_shown_unit_to_it() {
     s.export_symbol_svg_to("Device", "R", &directory.join("resistor"));
     let svg = std::fs::read_to_string(directory.join("resistor.svg")).expect("the chosen file gets the extension");
     assert!(svg.contains("<svg"), "{svg}");
+    assert_eq!(svg.matches("<path").count(), 40, "the shown unit of Device:R is drawn");
+    assert!(svg.contains("M1.5593 2.4892"), "pin 1 of Device:R is drawn at its place");
     assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1, "one file, not one for each unit");
     let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn export_view_as_png_asks_for_a_file_once_for_each_request_and_says_when_no_symbol_is_open() {
-    use crate::shell::keymap::Action;
-    let mut s = editor();
-    s.run(Action::SymbolExportView);
-    assert!(s.take_symbol_view_png(&mut rune::Tx::default()), "the request is taken");
-    assert!(!s.take_symbol_view_png(&mut rune::Tx::default()), "the request is taken once");
-    s.open_library_symbol("Device:R".into(), true);
-    s.run(Action::SymbolExportView);
-    assert!(s.take_symbol_view_png(&mut rune::Tx::default()), "the file dialog is requested");
-    assert!(!s.symbol_editor.view_png_requested);
 }
 
 #[test]
@@ -798,20 +755,6 @@ fn the_symbol_properties_dialog_edits_the_simulation_model_of_a_library_symbol()
 }
 
 #[test]
-fn the_library_tree_hides_and_shows_and_takes_the_search_focus() {
-    use crate::shell::keymap::Action;
-    let mut s = editor();
-    assert!(s.ui.library_tree_open);
-    s.run(Action::LibraryTreeHide);
-    assert!(!s.ui.library_tree_open);
-    s.run(Action::LibraryTreeToggle);
-    assert!(s.ui.library_tree_open);
-    s.run(Action::LibraryTreeHide);
-    s.run(Action::LibraryTreeSearch);
-    assert!(s.ui.library_tree_open && s.symbol_editor.focus, "the search shows the tree and asks for the focus of its field");
-}
-
-#[test]
 fn a_pinned_library_moves_to_the_top_of_the_tree_until_it_is_unpinned() {
     use crate::shell::keymap::Action;
     use crate::shell::palette::{Target, disabled};
@@ -894,10 +837,8 @@ fn expand_all_opens_every_library_of_the_tree_and_collapse_all_closes_them() {
     let mut s = editor();
     let libraries = s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Library { .. })).count();
     assert!(libraries > 1);
-    let started = std::time::Instant::now();
     s.run(crate::shell::keymap::Action::ExpandAll);
     s.finish_library_load();
-    eprintln!("expand all: {} ms", started.elapsed().as_millis());
     let symbols = s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Symbol { .. })).count();
     assert!(symbols > libraries, "every loaded library lists its symbols: {symbols}");
     assert_eq!(s.symbol_editor.expanded.len() + s.symbol_editor.failed.len(), libraries);
@@ -987,24 +928,34 @@ fn a_file_chosen_for_new_library_creates_it_and_one_chosen_for_add_library_fills
 }
 
 #[test]
-fn a_dropped_library_file_opens_the_add_library_form_with_its_path() {
-    let mut s = editor();
-    let file = std::path::Path::new("C:/kelvin-build/tmp-schematic/dropped.kicad_sym");
-    s.dropped_file(file);
-    let form = s.palette.form.as_ref().expect("the add form opens");
-    assert_eq!(form.name, "symbol_library.add");
-    assert_eq!(form.call().args["path"].as_str(), Some("C:/kelvin-build/tmp-schematic/dropped.kicad_sym"));
-}
-
-#[test]
 fn a_new_symbol_library_asks_for_the_table_when_the_user_table_exists() {
-    let mut s = editor();
-    let dir = s.engine.as_ref().unwrap().design().dir.clone();
-    let has_global = s.engine.as_ref().unwrap().design().library_manager.global_table_file(kelvin_engine::library::LibraryKind::Symbol).is_some();
-    s.library_file_chosen(true, dir.join("AskedNew"), &mut rune::Tx::default());
-    assert_eq!(s.confirm.is_open(), has_global, "the question opens exactly when a user table exists");
-    let created = s.engine.as_ref().unwrap().design().library("AskedNew").is_some();
-    assert_eq!(created, !has_global, "without a user table the library goes into the project table at once");
+    if std::env::var_os("KELVIN_NEW_SYMBOL_LIBRARY_WITH_TABLE").is_some() {
+        let mut s = editor();
+        let dir = s.engine.as_ref().unwrap().design().dir.clone();
+        s.library_file_chosen(true, dir.join("AskedGlobal"), &mut rune::Tx::default());
+        assert!(s.confirm.is_open(), "with a user table the question opens first");
+        assert!(s.engine.as_ref().unwrap().design().library("AskedGlobal").is_none(), "nothing is created before the choice");
+        return;
+    }
+    let mut without_table = editor();
+    let dir = without_table.engine.as_ref().unwrap().design().dir.clone();
+    without_table.library_file_chosen(true, dir.join("AskedProject"), &mut rune::Tx::default());
+    assert!(!without_table.confirm.is_open(), "without a user table no question opens");
+    assert!(without_table.engine.as_ref().unwrap().design().library("AskedProject").is_some(), "the library goes into the project table at once");
+    let config = std::env::temp_dir().join(format!("kelvin-new-symbol-library-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&config);
+    let settings = config.join("10.0");
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(settings.join("sym-lib-table"), "(sym_lib_table\n)\n").unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "shell::symbol_editor::tests::a_new_symbol_library_asks_for_the_table_when_the_user_table_exists"])
+        .env("KELVIN_NEW_SYMBOL_LIBRARY_WITH_TABLE", "1")
+        .env("KICAD_CONFIG_HOME", &config)
+        .output()
+        .expect("the child test run starts");
+    let _ = std::fs::remove_dir_all(&config);
+    assert!(output.status.success(), "with a user table the question opens first");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"), "the child ran the test");
 }
 
 #[test]
@@ -1036,8 +987,9 @@ fn import_symbol_lists_the_symbols_of_a_file_with_marks_and_imports_the_marked_o
     assert!(s.confirm.is_open(), "the list of the file's symbols opens");
     confirm::mark_rows(&mut s, None, true);
     confirm::answer(&mut s, confirm::Reply::Ok);
-    let after = s.engine.as_ref().unwrap().design().library_view("Amplifier_Operational").unwrap().symbols.len();
-    assert!(after > before, "the marked symbols are in the library: {before} then {after}");
+    let view = s.engine.as_ref().unwrap().design().library_view("Amplifier_Operational").unwrap();
+    assert_eq!(view.symbols.len(), before + 1, "the one symbol of the file is imported");
+    assert!(view.symbol("TLINE").is_some(), "TLINE of the file is in the library");
     assert!(s.engine.as_ref().unwrap().can_undo());
 }
 

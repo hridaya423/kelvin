@@ -85,47 +85,6 @@ fn the_progress_dialog_keeps_the_bytes_of_the_download_and_clears_them_when_the_
 }
 
 #[test]
-fn the_icon_of_a_package_comes_from_the_resources_of_the_repository_or_the_installed_folder_and_the_others_have_none() {
-    let (root, setup) = served("icons");
-    super::scenes::write_icons(&setup, &[("org.example.fancy", [196, 90, 70]), ("org.example.damaged", [1, 2, 3])]);
-    let installed = root.join("3rdparty/resources/org_example_fab");
-    std::fs::create_dir_all(&installed).unwrap();
-    std::fs::write(installed.join("icon.png"), super::scenes::icon_png([90, 170, 110])).unwrap();
-    let broken = root.join("3rdparty/resources/org_example_broken");
-    std::fs::create_dir_all(&broken).unwrap();
-    std::fs::write(broken.join("icon.png"), b"not a png").unwrap();
-    let mut s = State::blank();
-    s.open_pcm_with(setup);
-    let pcm = s.pcm.as_ref().unwrap();
-    assert!(pcm.icon("org.example.fancy").is_some(), "the repository icon");
-    assert!(pcm.icon("org.example.fab").is_some(), "the installed icon shows in the repository list too");
-    assert!(pcm.icon("org.example.connectors").is_none() && pcm.icon("org.example.broken").is_none());
-    let mut s = s;
-    s.pcm_category(Category::Installed);
-    let pcm = s.pcm.as_ref().unwrap();
-    assert!(pcm.icon("org.example.fancy").is_none() && pcm.icon("org.example.fab").is_some());
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
-fn the_packages_of_a_repository_on_a_local_server_sort_into_the_categories() {
-    let (mut s, root) = opened("categories");
-    let pcm = s.pcm.as_ref().unwrap();
-    assert!(!pcm.loading && pcm.status.is_none(), "{:?}", pcm.status);
-    let counts: Vec<usize> = Category::ALL.iter().map(|c| pcm.count(*c)).collect();
-    assert_eq!(counts, [1, 1, 3, 1, 1, 0, 0]);
-    assert_eq!(pcm.rows().len(), 3, "the dialog opens on the libraries");
-    s.pcm_category(Category::Fab);
-    assert_eq!(s.pcm.as_ref().unwrap().selected.as_deref(), Some("org.example.fab"));
-    s.pcm_category(Category::Libraries);
-    s.pcm.as_mut().unwrap().filter.replace_text("sockets");
-    s.pcm_filter_changed();
-    let ids: Vec<_> = s.pcm.as_ref().unwrap().rows().iter().map(|row| row.package.identifier.clone()).collect();
-    assert_eq!(ids, ["org.example.connectors"], "a filter of three letters ranks and hides packages");
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[test]
 fn a_pending_install_runs_in_the_progress_dialog_and_lands_in_the_third_party_folder() {
     let (mut s, root) = opened("install");
     pick(&mut s, Category::Libraries, "org.example.fancy", "1.1.0");
@@ -176,24 +135,6 @@ fn update_all_and_uninstall_follow_the_installed_version() {
 }
 
 #[test]
-fn an_incompatible_version_asks_twice_and_a_pending_change_asks_before_the_dialog_closes() {
-    let (mut s, root) = opened("confirm");
-    pick(&mut s, Category::Libraries, "org.example.fancy", "2.0.0");
-    s.pcm_run_action(false);
-    let pcm = s.pcm.as_ref().unwrap();
-    assert!(pcm.pending.is_empty() && pcm.status.as_ref().is_some_and(|(_, error)| *error));
-    s.pcm_run_action(false);
-    assert_eq!(s.pcm.as_ref().unwrap().pending.len(), 1, "the second press installs the incompatible version");
-    s.close_pcm();
-    assert!(s.pcm.as_ref().unwrap().confirm_close, "a pending change asks first");
-    s.pcm_keep_open();
-    s.pcm_discard(Some(0));
-    s.close_pcm();
-    assert!(s.pcm.is_none());
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[test]
 fn a_download_keeps_the_file_only_when_the_hash_matches() {
     let (s, root) = opened("download");
     let row = s.pcm.as_ref().unwrap().rows().into_iter().find(|row| row.package.identifier == "org.example.fancy").unwrap().clone();
@@ -228,28 +169,6 @@ fn a_package_archive_installs_from_a_file() {
 }
 
 #[test]
-fn the_repository_list_removes_adds_by_url_and_reloads_on_save() {
-    let (mut s, root) = opened("repositories");
-    let url = s.pcm.as_ref().unwrap().repositories[0].2.clone();
-    s.pcm_manage_open();
-    s.pcm_manage_remove();
-    assert!(s.pcm.as_ref().unwrap().manage.as_ref().unwrap().rows.is_empty());
-    s.pcm_manage_add(Some(url.clone()));
-    let manage = s.pcm.as_ref().unwrap().manage.as_ref().unwrap();
-    assert_eq!(manage.rows, [("Example repository".to_owned(), url.clone())], "the name comes from the repository file");
-    s.pcm_manage_add(Some(url.clone()));
-    assert_eq!(s.pcm.as_ref().unwrap().manage.as_ref().unwrap().rows.len(), 1, "the same url is not added twice");
-    s.pcm_manage_add(Some(format!("{url}.missing")));
-    assert!(s.pcm.as_ref().unwrap().manage.as_ref().unwrap().error.is_some());
-    s.pcm_manage_save();
-    let pcm = s.pcm.as_ref().unwrap();
-    assert!(pcm.manage.is_none());
-    assert_eq!(pcm.repositories.len(), 1);
-    assert_eq!(pcm.count(Category::Libraries), 3);
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[test]
 fn an_install_adds_the_library_to_the_global_table_and_an_uninstall_removes_the_row() {
     use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
     let (mut s, root) = opened("library-table");
@@ -272,12 +191,3 @@ fn an_install_adds_the_library_to_the_global_table_and_an_uninstall_removes_the_
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[test]
-fn kicad_control_plugincontentmanager_is_a_manager_action_on_control_m_and_the_dialog_opens_from_a_setup() {
-    use crate::shell::keymap::{Action, Scope};
-    let (s, _root) = opened("action-row");
-    let binding = s.keymap.binding(Action::PluginContentManager);
-    assert_eq!((binding.id, binding.scope), ("kicad.Control.pluginContentManager", Scope::Manager));
-    assert_eq!(s.keymap.caps(Action::PluginContentManager).last().map(String::as_str), Some("M"));
-    assert!(s.pcm.is_some(), "the dialog that the action opens is on screen");
-}

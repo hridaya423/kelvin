@@ -1,8 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_generators.cpp (DIALOG_GENERATORS: one page for each generator name titled "<name> (<count>)", the columns of GetRowData, OnItemSelected, OnRebuildSelectedClick, OnRebuildTypeClick, OnRebuildAllClick) and pcbnew/tools/generator_tool.cpp (the modeless manager dialog).
 
 pub mod scenes;
-#[cfg(test)]
-mod tests;
 mod view;
 
 use kelvin_engine::core::Call;

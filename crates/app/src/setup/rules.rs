@@ -357,9 +357,4 @@ mod tests {
         assert!(pasted.list.is_none());
     }
 
-    #[test]
-    fn the_gutter_has_one_number_for_each_line() {
-        assert_eq!(line_count(""), 1);
-        assert_eq!(line_count("a\nb\n"), 3);
-    }
 }

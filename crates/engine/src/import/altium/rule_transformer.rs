@@ -188,30 +188,37 @@ mod tests {
         AltiumRuleToken { s_value: s_value.to_string(), ..token(Ident, pos) }
     }
 
-    #[test]
-    fn altium_rule_tokenizer_empty_input() {
+        #[test]
+    fn altium_tokenizer_edge_cases() {
+        let cases: &[(&str, fn())] = &[
+            ("altium_rule_tokenizer_empty_input", || {
         let mut tokenizer = AltiumRuleTokenizer::new("");
         assert_eq!(tokenizer.peek(), &token(EndOfExpr, 0));
         assert_eq!(tokenizer.next(), &token(EndOfExpr, 0));
         assert_eq!(tokenizer.peek(), &token(EndOfExpr, 0));
-    }
-
-    #[test]
-    fn altium_rule_tokenizer_only_spaces() {
+    }),
+            ("altium_rule_tokenizer_only_spaces", || {
         let mut tokenizer = AltiumRuleTokenizer::new("   ");
         assert_eq!(tokenizer.peek(), &token(EndOfExpr, 3));
         assert_eq!(tokenizer.next(), &token(EndOfExpr, 3));
         assert_eq!(tokenizer.peek(), &token(EndOfExpr, 3));
-    }
-
-    #[test]
-    fn altium_rule_tokenizer_single_char_identifier() {
+    }),
+            ("altium_rule_tokenizer_single_char_identifier", || {
         let mut tokenizer = AltiumRuleTokenizer::new("a");
         assert_eq!(tokenizer.next(), &ident(0, "a"));
         assert_eq!(tokenizer.peek(), &token(EndOfExpr, 1));
         assert_eq!(tokenizer.next(), &token(EndOfExpr, 1));
+    }),
+        ];
+        for &(label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+                panic!("{label}: {message}");
+            }
+        }
     }
 
+    
     #[test]
     fn altium_rule_tokenizer_parameterized_test() {
         let int = |pos, i_value| AltiumRuleToken { i_value, ..token(ConstInt, pos) };

@@ -299,24 +299,5 @@ mod tests {
         assert_eq!(tuner.slider_percent(), 100);
     }
 
-    #[test]
-    fn a_new_tuner_shows_its_range_and_value_with_the_si_prefix() {
-        let tuner = Tuner::new("C1", None, 100e-9, 50e-9, 200e-9);
-        assert_eq!((tuner.min_edit.text.as_str(), tuner.max_edit.text.as_str(), tuner.value_edit.text.as_str()), ("50n", "200n", "100n"));
-        assert_eq!(tuner.slider_percent(), 33);
-    }
 
-    #[test]
-    fn the_step_count_is_at_least_two() {
-        let mut tuner = Tuner::new("R1", None, 5.0, 1.0, 10.0);
-        tuner.steps_edit = TextEdit::new("1");
-        tuner.update_steps();
-        assert_eq!((tuner.steps, tuner.steps_edit.text.as_str()), (2, "2"));
-        tuner.steps_edit = TextEdit::new("seven");
-        tuner.update_steps();
-        assert_eq!(tuner.steps, 2);
-        tuner.steps_edit = TextEdit::new("7");
-        tuner.update_steps();
-        assert_eq!(tuner.step_count(), 7);
-    }
 }

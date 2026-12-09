@@ -33,33 +33,24 @@ mod tests {
         camera
     }
 
-    #[test]
-    fn a_pan_moves_the_camera_by_the_motion_times_the_scale_of_the_pan_speed_with_y_and_z_exchanged() {
-        let common = CommonSettings::default();
-        let mut moved = camera();
-        let start = moved.camera_pos;
-        on_pan(&mut moved, &common, 100.0, 200.0, 300.0);
-        let delta: Vec<f32> = (0..3).map(|i| moved.camera_pos[i] - start[i]).collect();
-        let expected = [0.05f32, 0.15, 0.1];
-        assert!(delta.iter().zip(expected).all(|(d, e)| (d - e).abs() < 1e-5), "{delta:?}");
-    }
-
-    #[test]
-    fn the_reverse_flags_flip_the_axes_and_the_speeds_scale_the_motion() {
-        let mut common = CommonSettings::default();
-        common.spacemouse_reverse_pan_x = true;
-        common.spacemouse_reverse_zoom = true;
-        common.spacemouse_pan_speed = 10;
-        let mut moved = camera();
-        let start = moved.camera_pos;
-        on_pan(&mut moved, &common, 100.0, 200.0, 300.0);
-        let delta: Vec<f32> = (0..3).map(|i| moved.camera_pos[i] - start[i]).collect();
-        let expected = [-0.1f32, -0.3, 0.2];
-        assert!(delta.iter().zip(expected).all(|(d, e)| (d - e).abs() < 1e-5), "{delta:?}");
-    }
-
-    #[test]
-    fn a_rotation_turns_x_with_rx_y_with_rz_and_z_with_ry_and_reverses_with_its_flag() {
+#[test]
+    fn spacemouse_pan_and_rotation_transforms() {
+        let pan_cases: &[(&str, bool, bool, i32, [f32; 3])] = &[
+            ("a_pan_moves_the_camera_by_the_motion_times_the_scale_of_the_pan_speed_with_y_and_z_exchanged", false, false, 5, [0.05, 0.15, 0.1]),
+            ("the_reverse_flags_flip_the_axes_and_the_speeds_scale_the_motion", true, true, 10, [-0.1, -0.3, 0.2]),
+        ];
+        for (label, reverse_x, reverse_zoom, pan_speed, expected) in pan_cases {
+            let mut common = CommonSettings::default();
+            common.spacemouse_reverse_pan_x = *reverse_x;
+            common.spacemouse_reverse_zoom = *reverse_zoom;
+            common.spacemouse_pan_speed = *pan_speed;
+            let mut moved = camera();
+            let start = moved.camera_pos;
+            on_pan(&mut moved, &common, 100.0, 200.0, 300.0);
+            let delta: Vec<f32> = (0..3).map(|i| moved.camera_pos[i] - start[i]).collect();
+            assert!(delta.iter().zip(expected.iter()).all(|(d, e)| (d - e).abs() < 1e-5), "{label} {delta:?}");
+        }
+        let label = "a_rotation_turns_x_with_rx_y_with_rz_and_z_with_ry_and_reverses_with_its_flag";
         let mut common = CommonSettings::default();
         let mut turned = camera();
         let mut reference = camera();
@@ -67,10 +58,11 @@ mod tests {
         reference.rotate_x(0.04 * 0.25);
         reference.rotate_y(0.12 * 0.25);
         reference.rotate_z(0.08 * 0.25);
-        assert!(turned.view_matrix.iter().flatten().zip(reference.view_matrix.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-6));
+        assert!(turned.view_matrix.iter().flatten().zip(reference.view_matrix.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-6), "{label}");
         common.spacemouse_reverse_rotate = true;
         let mut back = camera();
         on_rotate(&mut back, &common, 40.0, 80.0, 120.0);
-        assert_ne!(back.view_matrix, turned.view_matrix);
+        assert_ne!(back.view_matrix, turned.view_matrix, "{label}");
     }
+
 }

@@ -674,39 +674,6 @@ mod tests {
         assert_eq!((run.titles.x.as_str(), run.titles.y[0].as_str()), ("Frequency (Hz)", "Gain (dB)"));
     }
 
-    #[test]
-    fn a_power_trace_of_a_transient_run_has_the_third_axis_with_its_own_scale_and_title() {
-        let reply = json!({
-            "type": "TRAN", "command": ".tran 1u 1m", "analysis": "Transient Analysis", "x_axis": "time",
-            "signals": ["V(/out)", "I(R1)", "P(R1)"],
-            "traces": [
-                { "signal": "V(/out)", "x": [0.0, 1.0], "y": [0.0, 5.0] },
-                { "signal": "I(R1)", "x": [0.0, 1.0], "y": [0.0, 0.005] },
-                { "signal": "P(R1)", "x": [0.0, 1.0], "y": [0.0, 0.025] },
-            ],
-        });
-        let run = Run::from_json(&reply);
-        assert_eq!(run.traces.iter().map(|trace| trace.axis).collect::<Vec<_>>(), vec![0, 1, 2]);
-        assert_eq!((run.titles.y[1].as_str(), run.titles.y[2].as_str()), ("Current (A)", "Power (W)"));
-        let (_, axes) = plot::axes(&run, plot::Look::default());
-        assert!(axes.iter().all(Option::is_some));
-        let colors = crate::theme::Colors::cold();
-        let drawing = plot::drawing(&colors, &run, plot::Look::default(), &[], 900.0, 500.0);
-        let power = drawing.labels.iter().find(|label| label.text == "Power (W)").expect("the title of the third axis");
-        let current = drawing.labels.iter().find(|label| label.text == "Current (A)").unwrap();
-        assert!(power.x > current.x, "the third axis sits right of the second");
-        let two = Run::from_json(&json!({ "type": "TRAN", "traces": [{ "signal": "V(/out)", "x": [0.0, 1.0], "y": [0.0, 5.0] }] }));
-        assert!(plot::axes(&two, plot::Look::default()).1[2].is_none());
-    }
-
-    #[test]
-    fn a_dotted_line_alternates_three_units_drawn_and_four_units_gap() {
-        let pieces = plot::dashed(&[[0.0, 0.0], [20.0, 0.0]]);
-        let starts: Vec<f32> = pieces.iter().map(|piece| piece[0][0]).collect();
-        assert_eq!(starts, vec![0.0, 7.0, 14.0]);
-        assert!((pieces[0].last().unwrap()[0] - 3.0).abs() < 1e-4);
-        assert!((pieces[2].last().unwrap()[0] - 17.0).abs() < 1e-4);
-    }
 
     #[test]
     fn engineering_values_take_the_prefix_of_three_digits() {

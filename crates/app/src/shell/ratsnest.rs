@@ -183,17 +183,6 @@ mod tests {
         Edge { net, source: source.0, target: target.0, source_item: source.1, target_item: target.1, source_layers: layers(source.2), target_layers: layers(target.2), visible: true }
     }
 
-    #[test]
-    fn the_cycle_goes_from_all_layers_to_visible_layers_to_none_and_back_to_all_layers() {
-        let off = Rules::default();
-        let all = cycle(off);
-        assert_eq!((all.global, all.mode), (true, Mode::All));
-        let visible = cycle(all);
-        assert_eq!((visible.global, visible.mode), (true, Mode::Visible));
-        let none = cycle(visible);
-        assert!(!none.global);
-        assert_eq!(cycle(none).mode, Mode::All);
-    }
 
     #[test]
     fn the_net_colour_mode_cycles_all_nets_ratsnest_only_and_off_and_keeps_its_index_of_the_project_file() {

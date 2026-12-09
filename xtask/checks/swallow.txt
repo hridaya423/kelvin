@@ -1,0 +1,58 @@
+crates/app/src/autosave.rs	4	dropped error calls counted 2026-12-09; may only shrink
+crates/app/src/board_statistics/view.rs::silencer	1	silencer counted 2026-12-09; may only shrink
+crates/app/src/canvas/picture.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/app/src/fields_table/export_view.rs::silencer	1	silencer counted 2026-12-09; may only shrink
+crates/app/src/fields_table/view.rs::silencer	1	silencer counted 2026-12-09; may only shrink
+crates/app/src/footprint_viewer/view.rs::silencer	1	silencer counted 2026-12-09; may only shrink
+crates/app/src/library_tables/mod.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/app/src/project_manager/jobset.rs	2	dropped error calls counted 2026-12-09; may only shrink
+crates/app/src/project_manager/mod.rs	2	dropped error calls counted 2026-12-09; may only shrink
+crates/app/src/project_manager/welcome.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/app/src/remote_panel/host.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/app/src/shell/agentbar/run.rs	2	dropped error calls counted 2026-12-09; may only shrink
+crates/app/src/shell/attach/wire.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/app/src/shell/board_outputs.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/app/src/shell/chooser_columns.rs::silencer	1	silencer counted 2026-12-09; may only shrink
+crates/app/src/shell/ghost_diff.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/app/src/shell/mod.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/app/src/shell/net_navigator_tests.rs::silencer	1	silencer counted 2026-12-09; may only shrink
+crates/app/src/shell/toolbar_config.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/app/src/shell/tools/draw_import.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/app/src/shell/tools/mod.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/app/src/start_wizard/pictures.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/engine/src/core/ar_matrix.rs::silencer	1	silencer counted 2026-12-09; may only shrink
+crates/engine/src/core/route_steps.rs	2	dropped error calls counted 2026-12-09; may only shrink
+crates/engine/src/import/kicad_legacy/board.rs::silencer	1	silencer counted 2026-12-09; may only shrink
+crates/engine/src/import/ltspice/sch_parser.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/engine/src/jobs/project_files.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/engine/src/kprobe.rs	3	dropped error calls counted 2026-12-09; may only shrink
+crates/engine/src/parts/fetch.rs::silencer	1	silencer counted 2026-12-09; may only shrink
+crates/engine/src/pcb/export/gendrill_writer_base.rs::silencer	1	silencer counted 2026-12-09; may only shrink
+crates/engine/src/pcb/zone_fill/memo.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/engine/src/project/archiver.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/engine/src/project/embedded_sheet.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/engine/src/project/pcm.rs	5	dropped error calls counted 2026-12-09; may only shrink
+crates/engine/src/project/start_wizard.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/engine/src/properties/acc_board.rs::silencer	3	silencer counted 2026-12-09; may only shrink
+crates/engine/src/remote_provider/rpc.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/engine/src/settings/json_settings.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/engine/src/settings/settings_manager.rs	2	dropped error calls counted 2026-12-09; may only shrink
+crates/engine/src/sim/serializer.rs::silencer	1	silencer counted 2026-12-09; may only shrink
+crates/engine/src/vcs/history_savers.rs	2	dropped error calls counted 2026-12-09; may only shrink
+crates/engine/src/vcs/local_history.rs	1	dropped error calls counted 2026-12-09; may only shrink
+crates/engine/src/vcs/tests.rs::silencer	1	silencer counted 2026-12-09; may only shrink
+xtask/src/barcode.rs	3	dropped error calls counted 2026-12-09; may only shrink
+xtask/src/bench.rs	5	dropped error calls counted 2026-12-09; may only shrink
+xtask/src/connectivity.rs	1	dropped error calls counted 2026-12-09; may only shrink
+xtask/src/frame_times.rs	1	dropped error calls counted 2026-12-09; may only shrink
+xtask/src/import_compare.rs	6	dropped error calls counted 2026-12-09; may only shrink
+xtask/src/import_misc.rs	1	dropped error calls counted 2026-12-09; may only shrink
+xtask/src/pcb.rs	3	dropped error calls counted 2026-12-09; may only shrink
+xtask/src/pcb_edit.rs	5	dropped error calls counted 2026-12-09; may only shrink
+xtask/src/plot.rs	2	dropped error calls counted 2026-12-09; may only shrink
+xtask/src/properties_sweep.rs	2	dropped error calls counted 2026-12-09; may only shrink
+xtask/src/specctra.rs	1	dropped error calls counted 2026-12-09; may only shrink
+xtask/src/text_vars.rs	2	dropped error calls counted 2026-12-09; may only shrink
+xtask/src/weird.rs	2	dropped error calls counted 2026-12-09; may only shrink
+xtask/src/zones.rs	1	dropped error calls counted 2026-12-09; may only shrink
+xtask/src/zones_attack.rs	3	dropped error calls counted 2026-12-09; may only shrink

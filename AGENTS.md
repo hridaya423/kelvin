@@ -50,6 +50,7 @@ Read `docs/plans/2026-11-16-agent-native-eda.md` for the architecture. Read `pro
 - Errors: return `Result` with a typed error at file and command boundaries. Panic only on a broken internal invariant.
 - New dependency: add it only if the standard library and the present dependencies cannot do the job in a few lines. It must be GPL-3-compatible.
 - Keep a Rust file under 1,000 lines where the source allows a clean split.
+- Five merge-gate checks keep each class of slop at zero: `cargo xtask test-bar` (tests at the bar), `dead-pub` (unused pub items), `file-size` (files over 1,000 lines), `dup-fn` (copied function bodies) and `swallow` (dropped errors); the allow lists in `xtask/checks/` may only shrink.
 
 ## Prototype mode (since 2026-11-22, until the polish phase)
 

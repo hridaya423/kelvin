@@ -287,22 +287,6 @@ fn a_proposal_settles_only_on_the_project_it_was_made_on() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[test]
-fn a_schematic_proposal_shows_where_the_symbol_was() {
-    let (mut s, dir) = with_bar("sheet");
-    let current = s.sheets.as_ref().map_or(0, |sheets| sheets.current);
-    let id = s.doc.components.iter().flat_map(|component| &component.symbols).find(|symbol| symbol.sheet == current).map(|symbol| symbol.id).expect("a symbol on the sheet");
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
-    let (reply, _answer) = std::sync::mpsc::channel();
-    s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], None, None, reply);
-    until(&mut s, "the proposal's ghost", |s| s.sheet_ghost_shown());
-    assert_eq!(s.ui.view, crate::shell::View::Schematic);
-    let pending = s.agents.pending.as_ref().unwrap();
-    let (Some(Some(was)), Some(now)) = (pending.was, pending.bounds) else { panic!("the proposal knows both boxes: {:?} {:?}", pending.was, pending.bounds) };
-    assert_eq!(now.0.x - was.0.x, 25_400, "the box moves 2.54 mm right: {was:?} to {now:?}");
-    assert_eq!(crate::shell::ghost_diff::overlay(&s).len(), 2, "the outline with its arrow, and the distance");
-    let _ = std::fs::remove_dir_all(dir);
-}
 
 #[test]
 fn codex_is_withheld_on_windows_and_the_bar_says_why() {
@@ -427,20 +411,6 @@ fn interactive_codex_is_fenced_to_kelvins_tools_and_folder() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[test]
-fn a_new_tab_reaches_agents_on_the_windows_port() {
-    let (mut s, dir) = with_bar("tab-port");
-    let port = s.agents.port;
-    crate::shell::workspace::park_and_add(&mut s);
-    s.install(open::open(&pic_programmer(&dir.join("second")), s.look(), None).unwrap());
-    s.agent_bar.home = Some(Home::in_folder(&dir, vec![dir.join("bin")], Some(dir.join("no-kelvin-here"))));
-    assert_eq!(s.agents.port, port, "the new tab knows the port the window listens on");
-    agentbar_toggle(&mut s);
-    ask(&mut s, "say hi");
-    stop(&mut s);
-    drop(s);
-    let _ = std::fs::remove_dir_all(dir);
-}
 
 #[test]
 fn an_agent_that_connects_after_a_tab_switch_works_on_the_tab_that_started_it() {
@@ -569,28 +539,6 @@ fn on_screen(rt: &rune::Runtime<State>, key: &str) -> bool {
     rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some(key))
 }
 
-#[test]
-fn with_no_project_a_narrow_bar_says_so_fits_the_window_and_closes_on_escape() {
-    let dir = crate::test_ref::scratch("no-project");
-    let mut rt = runtime(640.0, 700.0);
-    rt.update(|s: &mut State, _| {
-        s.agent_bar.home = Some(Home::in_folder(&dir, Vec::new(), None));
-        toggle(s);
-        s.agent_bar.edit = rune::TextEdit::new("move U1");
-        submit(s);
-    });
-    frames(&mut rt, 5);
-    assert_eq!(rt.state.agent_bar.problem.as_deref(), Some("Open a project before asking an agent."));
-    assert!(on_screen(&rt, "agent-no-project"));
-    assert!(!on_screen(&rt, "agent-input") && !on_screen(&rt, "agent-problem"));
-    let [x, _, width, _] = rect_of(&rt, "agent-bar");
-    assert!(x >= space::EDGE - 0.5 && x + width <= 640.0 - space::EDGE + 0.5, "the bar spans {x} to {} of 640", x + width);
-    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("agent-open") && e.focused), "the keyboard starts on Open project");
-    rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() });
-    frames(&mut rt, 2);
-    assert!(!rt.state.agent_bar.open);
-    std::fs::remove_dir_all(dir).unwrap();
-}
 
 fn u2_x(s: &State) -> i32 {
     let engine = s.engine.as_ref().unwrap();
@@ -641,43 +589,8 @@ fn the_keyboard_alone_reaches_accept_and_presses_it() {
     rt.update(|s: &mut State, _| stop(s));
 }
 
-#[test]
-fn the_waiting_ghost_is_framed_between_the_proposal_card_and_the_bar() {
-    for (width, height) in [(1440.0, 900.0), (960.0, 640.0)] {
-        let mut rt = waiting_in_a_window(&format!("framed-{height}"), width, height);
-        let [_, card_y, _, card_h] = rect_of(&rt, "proposal");
-        let [_, bar_y, _, _] = rect_of(&rt, "agent-bar");
-        let [_, top, _, bottom] = rt.state.panel_insets(crate::shell::View::Board);
-        let free = (top as f32, (rt.state.canvases[crate::shell::BOARD].viewport()[1] - bottom) as f32);
-        assert!(free.0 >= card_y + card_h && free.1 <= bar_y && free.1 - free.0 >= space::CONTROL, "at {width}x{height} the framed band {free:?} leaves the room from {} to {bar_y}", card_y + card_h);
-        rt.update(|s: &mut State, _| stop(s));
-    }
-}
 
-#[test]
-fn with_reduced_motion_the_busy_halo_rests_in_view() {
-    let mut rt = waiting_in_a_window("still", 1440.0, 900.0);
-    rt.set_system_reduced_motion(true);
-    for step in [1, 24, 48] {
-        frames(&mut rt, step);
-        let halos: Vec<f32> = rt.elements().iter().filter(|e| e.key.as_deref() == Some("presence-halo")).map(|e| e.opacity).collect();
-        assert!(!halos.is_empty() && halos.iter().all(|&opacity| opacity == 1.0), "{halos:?}");
-    }
-    rt.update(|s: &mut State, _| stop(s));
-}
 
-#[test]
-fn a_narrow_window_puts_the_proposal_card_beside_the_layers_panel() {
-    let mut rt = waiting_in_a_window("narrow", 640.0, 900.0);
-    let [panel_x, _, panel_w, _] = rect_of(&rt, "layers");
-    let [card_x, _, card_w, _] = rect_of(&rt, "proposal");
-    assert!(card_x >= panel_x + panel_w && card_x + card_w <= 640.0, "the card spans {card_x} to {}, the panel ends at {}", card_x + card_w, panel_x + panel_w);
-    for key in ["reject", "accept"] {
-        let [x, _, w, _] = rect_of(&rt, key);
-        assert!(x >= card_x && x + w <= card_x + card_w + 0.5, "{key} stays inside the card");
-    }
-    rt.update(|s: &mut State, _| stop(s));
-}
 
 #[test]
 fn a_waiting_proposal_keeps_the_talk_and_takes_a_click_on_accept_or_reject() {

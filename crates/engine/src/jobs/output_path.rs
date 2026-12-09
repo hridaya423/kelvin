@@ -146,7 +146,7 @@ pub fn project_path_variables(project: &Path, overrides: &BTreeMap<String, Strin
         }
     }
     variables.extend(overrides.iter().map(|(name, value)| (name.clone(), value.clone())));
-    let clock = Clock::utc_now();
+    let clock = Clock::now();
     let name = project.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     for (key, value) in [
         ("PROJECTNAME", name),

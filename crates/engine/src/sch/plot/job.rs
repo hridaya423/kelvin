@@ -29,6 +29,9 @@ use crate::font::strings::{ExpandFlags, expand_text_vars};
 use crate::project::env_vars::Environment;
 use crate::project::{Project, user_settings_dir};
 use crate::sch::erc::settings::ErcSettings;
+use crate::import::common::string_utils::replace_illegal_file_name_chars;
+use crate::sch::bounding_box::DrawingSettings;
+use crate::sch::transform::label_autoplace_fields;
 use crate::sch::tree::exclusion_markers;
 use crate::sch::eeschema_helpers::{LoadedSchematic, SymbolsBefore, changed_symbols, load_schematic};
 use crate::kiid::Kiid;
@@ -147,10 +150,12 @@ fn session_of(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>,
     let mut schematic = loaded.schematic;
     let sorted = loaded.hierarchy.iter().enumerate();
     schematic.hierarchy = sorted.map(|(index, &entry)| SheetPath { virtual_page_number: index + 1, ..schematic.hierarchy[entry].clone() }).collect();
+    let drawing = project.as_ref().map_or_else(DrawingSettings::default, |project| DrawingSettings::from_project(|key| project.file.get(key).and_then(|value| value.as_f64())));
     let mut session = session_for(job, root_file, project, schematic, loaded.top_names);
     session.connectivity = connectivity;
     session.parsed_symbols = parsed_symbols;
     session.page_refs = session.recompute_intersheet_refs();
+    session.autoplace_intersheet_refs(&drawing);
     session.label_text_boxes = session.first_label_text_boxes();
     session
 }
@@ -403,6 +408,32 @@ impl SchPlotSession {
         page_refs
     }
 
+    fn autoplace_intersheet_refs(&mut self, drawing: &DrawingSettings) {
+        if !self.settings.intersheet_refs_show {
+            return;
+        }
+        let root = self.schematic.top_levels[0].screen;
+        let Some(sheet) = self.schematic.hierarchy.iter().position(|sheet| sheet.screen == root) else { return };
+        let ctx = self.context(sheet);
+        let unplaced: Vec<(usize, String)> = ctx
+            .screen()
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| match item {
+                SchItem::Label(label) if label.kind == LabelKind::Global && matches!(&label.fields[..], [field] if field.text.pos == label.text.pos) => {
+                    Some((index, label_shown_text(label, &ctx)))
+                }
+                _ => None,
+            })
+            .collect();
+        for (index, shown) in unplaced {
+            if let SchItem::Label(label) = &mut self.schematic.screens[root].screen.items[index] {
+                label_autoplace_fields(label, &shown, drawing);
+            }
+        }
+    }
+
     fn uri_resolver(&self) -> Box<dyn Fn(&str) -> String> {
         let project = self.project.clone();
         let environment = self.environment.clone();
@@ -418,6 +449,15 @@ impl SchPlotSession {
     }
 
     pub fn unique_file_name(&self, sheet_index: usize) -> String {
+        self.file_name_with_sheets(sheet_index, str::to_string)
+    }
+
+    fn written_file_name(&self, sheet_index: usize) -> String {
+        // Forced by Windows: ':' in a file name opens an alternate data stream, and the plot is not seen.
+        self.file_name_with_sheets(sheet_index, |name| if cfg!(windows) { replace_illegal_file_name_chars(name, '_') } else { name.to_string() })
+    }
+
+    fn file_name_with_sheets(&self, sheet_index: usize, sheet_name: impl Fn(&str) -> String) -> String {
         let ctx = self.context(sheet_index);
         let path = &ctx.sheet().path.0;
         let top = ctx.prefix_entry(1).map_or(ctx.sheet().screen, |entry| entry.screen);
@@ -425,7 +465,7 @@ impl SchPlotSession {
         for len in 2..=path.len() {
             if let Some(sheet) = ctx.prefix_sheet(len) {
                 name.push('-');
-                name.push_str(sheet.name());
+                name.push_str(&sheet_name(sheet.name()));
             }
         }
         name.replace(['/', '\\'], "_")
@@ -448,7 +488,7 @@ impl SchPlotSession {
             text_vars: self.project.text_vars.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             ..ProjectVars::default()
         };
-        context.clock = Clock::utc_now();
+        context.clock = Clock::now();
         context.kicad_version = Some(KICAD_VERSION.to_string());
         let items = build_draw_items(&self.drawing_sheet, page, &title_block(screen), &context);
         let color = self.render.layer_color(LAYER_SCHEMATIC_DRAWINGSHEET);
@@ -489,7 +529,7 @@ impl SchPlotSession {
         plotter.set_viewport(V2::ZERO, IU_PER_MILS / 10.0, scale, false);
         plotter.base.creator = "Eeschema-SVG".to_string();
         plotter.base.filename = file.to_string_lossy().into_owned();
-        let clock = Clock::utc_now();
+        let clock = Clock::now();
         plotter.date = format!("{}T{}", clock.date, clock.time_locale);
         plotter.start_plot(&ctx.sheet().page_number);
         plotter
@@ -738,10 +778,9 @@ pub fn run_export_in(job: &ExportSchPlot, dxf_units: DxfUnits) -> Result<(Vec<St
         let outputs: Vec<(PathBuf, Vec<u8>)> = chunk
             .par_iter()
             .map(|&index| {
-                let name = session.unique_file_name(index);
-                let file = output_dir.join(format!("{}.{extension}", if name.is_empty() { "Schematic" } else { &name }));
-                let data = plot_one(&session, index, &file);
-                (file, data)
+                let path = |name: String| output_dir.join(format!("{}.{extension}", if name.is_empty() { "Schematic" } else { &name }));
+                let data = plot_one(&session, index, &path(session.unique_file_name(index)));
+                (path(session.written_file_name(index)), data)
             })
             .collect();
         for (file, data) in outputs {

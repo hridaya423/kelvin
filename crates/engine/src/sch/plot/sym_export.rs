@@ -228,7 +228,7 @@ impl SymPlot {
         plotter.set_viewport(bbox.center(), IU_PER_MILS / 10.0, 1.0, false);
         plotter.base.creator = "Eeschema-SVG".to_string();
         plotter.base.filename = file.to_string_lossy().into_owned();
-        let clock = Clock::utc_now();
+        let clock = Clock::now();
         plotter.date = format!("{}T{}", clock.date, clock.time_locale);
         plotter.start_plot("1");
         let offset = V2::new((IU_PER_MILS * size.x) as i32 / 2, (IU_PER_MILS * size.y) as i32 / 2);

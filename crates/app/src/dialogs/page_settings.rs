@@ -290,7 +290,7 @@ pub fn draw_preview(s: &mut State) {
 
 fn date_today(s: &mut State) {
     if let Some(form) = s.palette.form.as_mut() {
-        form.fill("date", &Clock::utc_now().date);
+        form.fill("date", &Clock::now().date);
     }
     form::check(s);
 }

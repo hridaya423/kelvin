@@ -201,7 +201,7 @@ pub fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
         return true;
     }
     let var = token.clone();
-    let clock = Clock::utc_now();
+    let clock = Clock::now();
     let no_project = ProjectVars::default();
     if board.sheet_title_block().text_var_resolver(token, project.unwrap_or(&no_project), &clock, ExpandFlags::default()) {
         return true;

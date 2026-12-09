@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::font::strings::{expand_text_vars, ExpandFlags};
+use crate::project::platform::LocalTime;
 use crate::text_eval::vcs;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -44,9 +45,8 @@ impl Clock {
         }
     }
 
-    pub fn utc_now() -> Clock {
-        let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64);
-        Clock::from_unix_seconds(seconds)
+    pub fn now() -> Clock {
+        Clock::from_unix_seconds(LocalTime::now().ticks())
     }
 }
 
@@ -64,9 +64,9 @@ pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
 
 pub fn environment_text_var(token: &mut String, project_file: &Path) -> bool {
     let value = match token.as_str() {
-        "CURRENT_DATE" => Clock::utc_now().date,
-        "CURRENT_TIME_HH_MM_SS" => Clock::utc_now().time_hh_mm_ss,
-        "CURRENT_TIME_LOCALE" => Clock::utc_now().time_locale,
+        "CURRENT_DATE" => Clock::now().date,
+        "CURRENT_TIME_HH_MM_SS" => Clock::now().time_hh_mm_ss,
+        "CURRENT_TIME_LOCALE" => Clock::now().time_locale,
         "VCSHASH" => vcs::current_hash(project_file, false),
         "VCSSHORTHASH" => vcs::current_hash(project_file, true),
         _ => return false,

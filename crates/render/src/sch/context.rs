@@ -39,7 +39,7 @@ impl<'a> SheetContext<'a> {
             text_vars: text_vars.iter().cloned().collect(),
             ..ProjectVars::default()
         };
-        Self::build(schematic, path_index, project, Clock::utc_now(), DrawingSheet::default_sheet())
+        Self::build(schematic, path_index, project, Clock::now(), DrawingSheet::default_sheet())
     }
 
     pub(super) fn at_path(&self, path_index: usize) -> SheetContext<'a> {

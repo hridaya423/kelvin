@@ -72,7 +72,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         })
     };
     let mut by_type: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
-    for &index in order.bitmaps.iter().chain(&order.other).chain(&order.junctions) {
+    for &index in order.bitmaps.iter().chain(&order.other).chain(&order.junctions).filter(|&&index| index < items.len()) {
         by_type.entry(kicad_type(&items[index])).or_default().push(index);
     }
     let mut equal = true;

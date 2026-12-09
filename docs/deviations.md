@@ -801,3 +801,15 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Test: `settings::tests::a_settings_file_that_does_not_parse_is_kept_aside_before_it_is_written_over`.
 - Outputs: a settings file that parses is written as before, and no copy is made.
 - Decided: 2026-12-08, the orchestrator (pre-approved class).
+
+### A sheet name with a character that Windows refuses does not hide its plot
+
+- Lane: weird
+- Reason class: loses or corrupts work
+- KiCad source: `eeschema/sch_plotter.cpp`, `SCH_PLOTTER::createPlotFileName` (line 838), and `common/common.cpp`, `EnsureFileDirectoryExists` (line 648).
+- KiCad does: on Windows, with a sheet named `OSD3358: SIP A` (oresat-c3), `wxFileName` reads `oresat-c3-OSD3358:` in the plot's name as a volume. `kicad-cli sch export svg` creates a folder `oresat-c3-OSD3358\out` below the working directory and writes the plot there into an NTFS alternate data stream (measured 2026-12-08). The user's output folder holds no plot.
+- Kelvin does: on Windows only, `ReplaceIllegalFileNameChars` (`common/string_utils.cpp`, characters `\/:"<>|*?`, replaced by `_`) is applied to the sheet names in the file name (`SchPlotSession::written_file_name`, `crates/engine/src/sch/plot/job.rs`). The plot is a real file in the chosen folder, and `Plotted to` names that path. The chosen folder's name is not changed. macOS and Linux keep KiCad's names.
+- Why: the exact port writes an empty file `oresat-c3-OSD3358` with the plots in hidden streams while the log says that each sheet was plotted.
+- Test: `oresat_c3_plots_of_a_sheet_named_with_a_colon_are_real_files_on_windows` (`crates/engine/tests/weird_sheets.rs`).
+- Outputs: the contents of every plot, also the file name written inside it, stay equal to KiCad's.
+- Decided: orchestrator, 2026-12-08, option (b), Windows only.

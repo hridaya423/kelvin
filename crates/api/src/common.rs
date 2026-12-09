@@ -103,7 +103,7 @@ fn handle_expand_text_variables(engine: &Engine, request: &cmd::ExpandTextVariab
         return Err(unhandled());
     }
     let vars = engine.project.as_ref().map(project_vars).unwrap_or_default();
-    let clock = Clock::utc_now();
+    let clock = Clock::now();
     let text = request
         .text
         .iter()

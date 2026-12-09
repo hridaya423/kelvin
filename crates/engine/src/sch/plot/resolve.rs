@@ -108,6 +108,7 @@ fn title_block_var(title_block: &TitleBlock, token: &mut String, project: &Proje
     let original = token.clone();
     let value = match token.as_str() {
         "ISSUE_DATE" => title_block.date.clone(),
+        "CURRENT_DATE" | "CURRENT_TIME_HH_MM_SS" | "CURRENT_TIME_LOCALE" => return environment_text_var(token, &project.root_file),
         "REVISION" => title_block.revision.clone(),
         "TITLE" => title_block.title.clone(),
         "COMPANY" => title_block.company.clone(),

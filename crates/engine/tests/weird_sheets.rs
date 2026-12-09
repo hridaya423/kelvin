@@ -112,3 +112,95 @@ fn the_parity_netlist_keeps_two_sheets_with_one_page_number_in_position_order() 
     let references: Vec<&str> = netlist.components.iter().map(|component| component.reference.as_str()).collect();
     assert_eq!(references, ["R2", "R1"]);
 }
+
+#[test]
+fn synth_modules_wires_plot_in_kicads_order_when_exclusion_markers_take_part_in_the_sort() {
+    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("marker_plot_order");
+    std::fs::create_dir_all(&out).unwrap();
+    let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
+    job.plot.filename = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/marker_plot_order.kicad_sch").to_string_lossy().into_owned();
+    job.plot.plot_drawing_sheet = false;
+    job.base.output_path = format!("{}/", out.display());
+    run_export(&job).unwrap();
+    let svg = std::fs::read_to_string(out.join("marker_plot_order.svg")).unwrap();
+    let wires: Vec<i32> = svg
+        .split("<path d=\"M")
+        .skip(1)
+        .map(|path| {
+            let mut start = path.split_whitespace().map(|word| word.parse::<f64>().unwrap());
+            let (x, y) = (start.next().unwrap(), start.next().unwrap());
+            ((y - 25.4) / 25.4).round() as i32 * 10 + ((x - 20.0) / 25.4).round() as i32
+        })
+        .collect();
+    assert_eq!(wires, [3, 4, 13, 14, 24, 8, 9, 18, 19, 29, 0, 1, 10, 11, 20, 21, 28, 5, 6, 15, 16, 25, 26, 2, 12, 22, 23, 7, 17, 27]);
+}
+
+fn plot_of(name: &str) -> String {
+    let test = std::thread::current().name().unwrap_or_default().to_string();
+    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(test);
+    std::fs::create_dir_all(&out).unwrap();
+    let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
+    job.plot.filename = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("tests/data/weird/{name}.kicad_sch")).to_string_lossy().into_owned();
+    job.plot.plot_drawing_sheet = false;
+    job.base.output_path = format!("{}/", out.display());
+    run_export(&job).unwrap();
+    std::fs::read_to_string(out.join(format!("{name}.svg"))).unwrap()
+}
+
+#[test]
+fn librevna_global_labels_plot_in_kicads_order_when_intersheet_references_are_shown() {
+    let svg = plot_of("intersheet_order");
+    let labels: Vec<&str> = svg.split("<desc>n").skip(1).map(|rest| &rest[..2]).collect();
+    assert_eq!(labels, ["07", "10", "02", "03", "06", "11", "05", "08", "00", "01", "04", "09"]);
+}
+
+#[test]
+fn a_root_sheet_global_label_with_no_stored_reference_field_gets_it_placed_beside_the_label_as_kicad_does() {
+    assert!(plot_of("intersheet_order").contains("<text x=\"58.7820\" y=\"26.1258\""));
+}
+
+#[test]
+fn librevna_attenuator_sheet_sizes_a_loading_reference_field_with_a_question_mark_as_kicad_does() {
+    let svg = plot_of("loading_refs");
+    let labels: Vec<&str> = svg.split("<desc>n").skip(1).map(|rest| &rest[..2]).collect();
+    assert_eq!(labels.join(" "), "00 05 10 11 13 19 20 01 02 06 07 08 09 23 04 12 14 16 18 03 15 17 21 22");
+}
+
+#[test]
+fn oresat_c3_plots_of_a_sheet_named_with_a_colon_are_real_files_on_windows() {
+    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("colon_sheet");
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(&out).unwrap();
+    let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
+    job.plot.filename = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/colon_sheet/colon.kicad_sch").to_string_lossy().into_owned();
+    job.base.output_path = format!("{}/", out.display());
+    run_export(&job).unwrap();
+    let sheet = if cfg!(windows) { "colon-SIP_ A.svg" } else { "colon-SIP: A.svg" };
+    let mut files: Vec<String> = std::fs::read_dir(&out).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    files.sort();
+    assert_eq!(files, [sheet, "colon.svg"]);
+    assert!(std::fs::read_to_string(out.join(sheet)).unwrap().contains("colon-SIP: A.svg"));
+}
+
+#[test]
+fn zynq_som_sizes_a_current_date_text_with_the_date_while_the_sheet_loads() {
+    let svg = plot_of("loading_date");
+    let labels: Vec<&str> = svg.split("<desc>n").skip(1).map(|rest| &rest[..2]).collect();
+    assert_eq!(labels, ["00", "08", "02", "10", "04", "06", "12"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_current_date_and_time_come_from_the_local_clock_as_kicads_do() {
+    if std::env::var_os("TZ").is_some_and(|zone| zone == "UTC-14") {
+        let utc_hours = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 3600;
+        assert_eq!(kelvin_engine::drawing_sheet::Clock::now().time_hh_mm_ss[..2], format!("{:02}", (utc_hours + 14) % 24));
+        return;
+    }
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_current_date_and_time_come_from_the_local_clock_as_kicads_do"])
+        .env("TZ", "UTC-14")
+        .output()
+        .unwrap();
+    assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stdout));
+}

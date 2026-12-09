@@ -54,30 +54,45 @@ Branch `t3/weird`. Brief: orchestrator thread 51be4910-d1a1-4111-ac00-0935b89705
 | 2ae9a5cab | library footprint save wrote the stored outline-font cache; KiCad draws it again | `tests/weird.rs` |
 | 2ae9a5cab | ERC exclusions are marker items on the screen in KiCad; without them schematic plots, netlists and ERC visited items in another order | `tests/weird.rs` |
 | 2ae9a5cab | ERC ignored exclusions written in the old form without sheet paths; KiCad migrates them | `tests/weird.rs` |
+| 638608f1d | ERC report: an excluded marker restored at load wins over the newly found one, a text-field exclusion is restored from its child, `CURRENT_DATE`, `CURRENT_TIME_*` and `VCS*` expand | `tests/weird_sheets.rs` |
+| b4283c54a | DRC parity netlist repaired duplicate page numbers; KiCad's reader there does not (yellow, Cobra-XP) | `tests/weird_sheets.rs` |
+| b2c272b6b | zero-length track on another track: `tracks_crossing` missed (Zynq-SoM) | `pcb/drc/tests_clearance.rs` |
+| 1860e7669 | board DRC and plots used a file's stored outline-font glyphs on texts, fields and dimensions; KiCad's loader drops them (project-quiver silk to edge, OpenESC mask bridges with a missing font) | `tests/weird.rs` |
+| 521eb7ae6 | schematic plots drew wires and other items in another order: KiCad sorts the ERC exclusion markers with them (synth-modules, LibreVNA, oresat, polarfire, artix, jetson, beaglebone, launch, Neotron) | `tests/weird_sheets.rs` |
+| 341339bcf | intersheet references shown: KiCad re-appends the root sheet's global labels in the item tree, and places a missing reference field beside its label (LibreVNA and others drew symbols in another order) | `tests/weird_sheets.rs` |
+| ba770ca0c | a global label's reference field is sized with `?` while the sheet loads (page map still empty), and the re-append uses the first top-level screen, not the first page (LibreVNA, plots of sub-sheets) | `tests/weird_sheets.rs` |
+| c182773d1 | Windows: plots of sheets named with `:` went into NTFS streams of an empty file (oresat-c3; deviation) | `tests/weird_sheets.rs` |
+| 5403ed6e6 | `${CURRENT_DATE}` and the current times stayed literal while a sheet loads, so items drew in another order (Zynq-SoM) | `tests/weird_sheets.rs` |
+| next commit | the current date and time came from UTC; KiCad uses the local clock (found by reading `TITLE_BLOCK::GetCurrentDate`) | `tests/weird_sheets.rs` |
 
 ## Results after the fixes
 
 - Limit and degenerate boards (12), against kicad-cli: 109 jobs equal, 5 differ, 0 Kelvin crash, 0 hang, 5 where KiCad crashes or hits the time limit.
 - Real projects, first run: 502 cases; 5005 jobs equal, 219 differ, 2 crash, 1 hang (KiCad hits the limit too), 58 KiCad crash, 1 KiCad refuses.
 - Real projects, rerun of the 127 differing cases (programs of a545f242e): 980 jobs equal, 103 differ (upgrade 17, fill 4, gerbers 4, ipcd356 2, drc 14, erc 14, pdf 29, svg 19), 0 crash, 0 hang, 34 KiCad crash, 1 KiCad refuses.
+- Real projects, same 127 cases with the programs of 4922b3755: 1036 jobs equal, 47 differ, 0 crash, 0 hang, 34 KiCad crash, 1 KiCad refuses (the differences are listed under Open and Judged).
 - Real projects, same 127 cases with the programs of 2ae9a5cab: 1005 jobs equal, 78 differ (upgrade 8, fill 1, gerbers 1, drc 11, erc 15, pdf 27, svg 15), 0 crash, 0 hang, 34 KiCad crash, 1 KiCad refuses. 28 differences gone. The 3 that are new (ESP32-PoE and lpddr4 ERC, ButterStick upgrade) differ between two KiCad runs too.
 
 ## Judged: not a Kelvin fault
 
-- ERC (Cobra-XP, PS2-Portable) and DRC (1bitsy-rr hole clearance, OpenHT connection width, PS2 flex and OpenESC mask bridges): KiCad differs between its own runs on the same files.
+- ERC (Cobra-XP, PS2-Portable, ESP32-PoE, IWR-AOP, lpddr4, oasis, polarfire) and DRC (1bitsy-rr hole clearance, echoplayer, freedeck, OpenESC mask bridges, chip-on-board panel, 1.5V_switcher_test): KiCad differs between its own runs on the same files, or the entries are one or two on such a file. The ERC group is not proven entry by entry.
 - LuxDMX pin order: KiCad creates missing pins from a `std::set<SCH_PIN*>`, so the order is by memory address.
-- marzipan, Djinn Rev1 and Rev2a, uCM4, Ghoul upgrades: same lines in another order; KiCad differs between its own two runs.
+- marzipan, Djinn Rev1 and Rev2a, uCM4, Ghoul, ButterStick, Lily58, iCE40 upgrades: same lines in another order; items with random ids.
+- launch PDFs: the datasheet links name the run folder, which differs between the two programs.
+- rmap plots after midnight: the harness reuses KiCad's earlier output, so its `CURRENT_DATE` is older.
+- oresat-c3 sheets named `OSD3358: ...` on Windows: the deviation of `docs/deviations.md`.
 
 ## Open
 
-- IDE-Flex: one TrueType glyph curve of the render cache differs by up to 0.2 um (Comic Sans MS bold italic).
-- Not confirmed by two KiCad runs: IWR-AOP-MODULE ERC (looks like the other nondeterministic ERC cases), Lily58 top plate (items with no id in a KiCad 5 file would sort by random ids).
-- Schematic SVG and PDF of 11 projects still draw some items in another order, with ERC exclusions in play. Smallest case: 30 wires of the synth-modules attenuverter root sheet plus its project (3 exclusions of absent items). KiCad moves one wire, Kelvin with and without the markers gives the order of KiCad without them. Kelvin does insert the three markers; wire boxes and widths match KiCad's code. The 6-wire fixture matches KiCad.
-- An excluded `unresolved_variable` or generic ERC marker with a text field, whose violation is gone, is missing from Kelvin's ERC report (`sch/erc/report.rs` `deserialize` returns nothing for it).
-- 1BitSy and ESP32-PoE board PDF: the bookmark box of a footprint leaves out the value text where the old board's visibility hides values; KiCad serves a box cached before it applies that setting.
-- Not judged yet: Zynq-SoM and rmap schematic plot contents, oresat-c3 SVG file name, launch PDF datasheet links, marzipan board PDF bookmark boxes, KiTherm PDF font ascent, ESP32-PoE schematic PDF outlines, Cobra-XP board parity (capped violation set), `spans_everything` DRC unconnected items.
+- IDE-Flex: one TrueType glyph curve of the render cache differs by up to 0.2 um (Comic Sans MS bold italic); fill, gerbers, PDF and SVG show the same glyph.
+- Zynq-SoM root sheet (SVG, PDF): its two images draw in the other order. The reduced case that `${CURRENT_DATE}` caused is fixed; the whole sheet still differs.
+- Neotron-Pico IO Expander (SVG, PDF): items draw in another order; every item type is shuffled, so one item's box or re-append differs. Not reduced yet.
+- oresat-adcs PDF: one intersheet reference link box is narrower than KiCad's.
+- ESP32-PoE schematic PDF: outline (bookmark) objects differ in 4 places.
+- 1BitSy, ESP32-PoE and marzipan board PDF: the bookmark box of a footprint leaves out the value text where the old board's visibility hides values; KiCad serves a box cached before it applies that setting.
+- KiTherm schematic PDF: `/Ascent` of an embedded font, 777.832 against 778.809.
 - `limits/bus_vector_huge`: both programs hit the 300 s limit.
-- Thread-count pass (`--threads 2,1`) over the real projects and the 4 GB job-object runs: not run yet.
+- 4 GB job-object runs on the heavy boards: not run yet.
 
 ## KiCad fails where Kelvin does not (no change)
 

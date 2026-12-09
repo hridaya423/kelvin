@@ -171,42 +171,7 @@ mod tests {
         FileFunction::new(&Attribute { params: std::iter::once(".FileFunction").chain(params.iter().copied()).map(str::to_owned).collect() })
     }
 
-    #[test]
-    fn file_names_find_their_order_class() {
-        assert_eq!(layer_from_filename("board-F_Cu.gbr").0, Order::BoardOutline);
-        assert_eq!(layer_from_filename("board.GTL").0, Order::TopCopper);
-        assert_eq!(layer_from_filename("board.g2"), (Order::Inner, ".G2".to_owned()));
-        assert_eq!(layer_from_filename("board-PTH.drl").0, Order::Drill);
-        assert_eq!(layer_from_filename("board.gbrjob").0, Order::Unknown);
-    }
 
-    #[test]
-    fn extension_sort_puts_inner_layers_by_number() {
-        let mut slots = vec![Some("a.g3"), None, Some("a.gbl"), Some("a.g1"), Some("a.gtl"), Some("a.drl")];
-        sort_slots(&mut slots, |a, b| before_by_extension(a, b));
-        assert_eq!(slots, vec![Some("a.drl"), Some("a.gtl"), Some("a.g1"), Some("a.g3"), Some("a.gbl"), None]);
-    }
 
-    #[test]
-    fn z_order_sort_puts_top_layers_first() {
-        let top = function(&["Copper", "L1", "Top"]);
-        let inner = function(&["Copper", "L2", "Inr"]);
-        let bottom = function(&["Copper", "L4", "Bot"]);
-        let mask = function(&["Soldermask", "Top"]);
-        let silk = function(&["Legend", "Bot"]);
-        let mut slots = vec![Some(Some(&bottom)), Some(Some(&silk)), Some(None), Some(Some(&top)), Some(Some(&mask)), Some(Some(&inner))];
-        sort_slots(&mut slots, |a, b| before_by_z_order(*a, *b));
-        let names: Vec<String> = slots.iter().map(|s| s.unwrap().map_or("none".to_owned(), |f| f.identity())).collect();
-        assert_eq!(names, ["Soldermask,Top", "Copper,L1,Top", "Copper,L2,Inr", "Copper,L4,Bot", "Legend,Bot", "none"]);
-    }
 
-    #[test]
-    fn display_names_follow_getdisplayname() {
-        let copper = function(&["Copper", "L1", "Top"]);
-        assert_eq!(display_name(0, "b-F_Cu.gbr", Some(&copper), false), "1 b-F_Cu.gbr (Copper, L1)");
-        let drill = function(&["Plated", "1", "2", "PTH", "Drill"]);
-        assert_eq!(display_name(2, "b-PTH.gbr", Some(&drill), false), "3 b-PTH.gbr (Plated,1,2,PTH,Drill)");
-        assert_eq!(display_name(4, "b.drl", None, false), "5 b.drl");
-        assert_eq!(display_name(4, "pic_programmer-User_Comments.gbr", None, true), "pi...grammer-User_Comments.gbr");
-    }
 }

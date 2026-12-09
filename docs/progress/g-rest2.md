@@ -56,6 +56,15 @@ Verified on PC (~/kelvin-build/pc-sh g-rest2):
   - Invalidation: removed .done -> pcb-oracle reran KiCad ("{rel}: 0"), rewrote .status (0) and .done; pcb totals identical.
   - Failure: .status replaced by a directory -> pcb-oracle printed "{rel}: 0" then "{rel}: cannot write D:/kelvin/oracle/text-vars\\pcb\\demos/cm5_minima/CM5_MINIMA_3\\.status: Access is denied. (os error 5)" and wrote no .done (verified absent). Board then restored from the backup copy and totals re-verified identical; shared oracle left as found.
 
-## Prest-06
+## Prest-06 (verified on PC)
 
-Not started.
+- One pub(super) copy in crates/api/src/pcb/query.rs of hex_bytes, net_names, polygons, chain_points, error_loc, layer, point (arguments form), rect and area; deleted copies in query_geometry.rs and query_zone.rs, query_library::from_hex deleted (format() now uses hex_bytes), query_barcode imports hex_bytes/polygons from query instead of query_zone (parsed_set stays in query_zone), query_item's point(V2) copy deleted.
+- Name collision the scout list did not resolve: query.rs already had point(V2) -> Value and the merged arguments form is also named point. Decision: the V2->Value helper is point_json in query.rs (pub(super); query.rs dangling and query_item's 10 call sites use it, matching query_item's existing *_json naming: chain_json/poly_json/shape_json), and the arguments form keeps the name point. Bodies otherwise verbatim.
+- hex_bytes uses the safe text.get(at..at+2) body after the odd-length check. For ASCII inputs results are identical for all three former copies (odd length: None in all). The one behaviour difference, per the package: non-ASCII input whose byte offsets land inside a multi-byte char now returns None (callers answer their existing "not hexadecimal" bad_request) where the slicing copies panicked. New test query::tests::non_ascii_hex_input_is_none_instead_of_a_panic pins it (hex_bytes("\u{20ac}a") == None, plus FF00 decodes and odd "abc" is None).
+- Kept untouched per package: query_board::chain_points (not in the package file list; its body reads identical but merging it would exceed the named files), query_shape::point/error_loc methods (different receiver and signature). Every error message unchanged.
+- Verify: baseline kelvin-api --list count 26; after: 27 (+1 new test, exactly the package's addition), cargo test -p kelvin-api all passed (lib 21 passed, integration 5 passed + 1 ignored). cargo check -p xtask finished clean (6 pre-existing warnings in xtask, none new in api).
+- Mutation: hex_bytes text.get(...) -> Some(&text[...]) slicing made the new test panic ("end byte index 2 is not a char boundary; it is inside '€'"); restored, test passes again (1 passed).
+
+## Final state
+
+All four packages committed on t3/g-rest2 in order Prest-04, Prest-05, Prest-08, Prest-06. See final report to the orchestrator for hashes and lines.

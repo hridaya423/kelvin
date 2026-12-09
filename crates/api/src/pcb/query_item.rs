@@ -29,7 +29,7 @@ use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::pcb::layer::PcbLayerId;
 use serde_json::{json, Value};
 
-use super::query::Arguments;
+use super::query::{point_json, Arguments};
 use crate::kiapi::common::ApiResponseStatus;
 use crate::server::bad_request;
 
@@ -61,12 +61,8 @@ fn with_expr<R>(engine: &Engine, board: &Board, connectivity: &ConnectivityData,
     look(&expr)
 }
 
-fn point(position: V2) -> Value {
-    json!([position.x, position.y])
-}
-
 fn chain_json(chain: &ShapeLineChain) -> Value {
-    json!({ "points": chain.cpoints().iter().map(|p| point(*p)).collect::<Vec<_>>(), "closed": chain.is_closed() })
+    json!({ "points": chain.cpoints().iter().map(|p| point_json(*p)).collect::<Vec<_>>(), "closed": chain.is_closed() })
 }
 
 fn poly_json(poly: &ShapePolySet) -> Value {
@@ -79,14 +75,14 @@ fn poly_json(poly: &ShapePolySet) -> Value {
 
 fn shape_json(shape: &Shape) -> Value {
     match shape {
-        Shape::Rect(rect) => json!({ "type": "rect", "position": point(rect.get_position()), "size": point(rect.get_size()) }),
-        Shape::Segment(segment) => json!({ "type": "segment", "a": point(segment.get_start()), "b": point(segment.get_end()), "width": segment.width() }),
+        Shape::Rect(rect) => json!({ "type": "rect", "position": point_json(rect.get_position()), "size": point_json(rect.get_size()) }),
+        Shape::Segment(segment) => json!({ "type": "segment", "a": point_json(segment.get_start()), "b": point_json(segment.get_end()), "width": segment.width() }),
         Shape::LineChain(chain) => json!({ "type": "chain", "chain": chain_json(chain) }),
-        Shape::Circle(circle) => json!({ "type": "circle", "center": point(circle.center()), "radius": circle.radius() }),
-        Shape::Simple(simple) => json!({ "type": "simple", "points": (0..simple.point_count()).map(|index| point(simple.cpoint(index))).collect::<Vec<_>>() }),
+        Shape::Circle(circle) => json!({ "type": "circle", "center": point_json(circle.center()), "radius": circle.radius() }),
+        Shape::Simple(simple) => json!({ "type": "simple", "points": (0..simple.point_count()).map(|index| point_json(simple.cpoint(index))).collect::<Vec<_>>() }),
         Shape::PolySet(poly) => json!({ "type": "poly", "polygons": poly_json(poly) }),
         Shape::Compound(compound) => json!({ "type": "compound", "shapes": compound.shapes().iter().map(shape_json).collect::<Vec<_>>() }),
-        Shape::Arc(arc) => json!({ "type": "arc", "start": point(arc.p0()), "mid": point(arc.arc_mid()), "end": point(arc.p1()), "width": arc.width() }),
+        Shape::Arc(arc) => json!({ "type": "arc", "start": point_json(arc.p0()), "mid": point_json(arc.arc_mid()), "end": point_json(arc.p1()), "width": arc.width() }),
         Shape::Null => json!({ "type": "null" }),
     }
 }

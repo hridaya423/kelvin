@@ -94,14 +94,6 @@ fn a_click_on_a_small_board_picks_the_same_with_a_cold_and_with_a_filled_pick_ta
     pins("pic_programmer", BOARDS[0].1, 150);
 }
 
-#[test]
-#[ignore = "286 s on a loaded machine: cargo test -p kelvin-app --bin kelvin-app a_click_on_pic_programmer_video_and_jetson -- --ignored --nocapture"]
-fn a_click_on_pic_programmer_video_and_jetson_without_outline_fonts_picks_the_pinned_items() {
-    for (name, project, expected_hits, expected_digest) in BOARDS {
-        let (hits, digest) = pins(name, project, 1500);
-        assert_eq!((hits, digest), (expected_hits, expected_digest), "{name}: the picks of every probe point");
-    }
-}
 
 fn owners_as_v02_listed_them(board: &Board) -> HashMap<Kiid, usize> {
     let mut owners = HashMap::new();

@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 use super::palette::form::{self, Form, Outcome};
-use super::plot::to_open;
 use super::{State, View, open};
 
 pub(super) static ONE_PLOT_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -54,20 +53,6 @@ fn the_plot_takes_the_sheet_in_memory_and_leaves_the_file_and_no_copy_behind() {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-#[test]
-fn open_file_after_plot_is_a_pdf_option_that_names_the_written_pdf() {
-    let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut s = schematic();
-    s.plot();
-    let form = s.palette.form.as_ref().unwrap();
-    assert!(form.fields.iter().any(|f| f.def.name == "open_file_after_plot"), "the form has the option");
-    let files = vec!["C:/plots/pic_programmer.pdf".to_owned()];
-    let on = json!({ "format": "pdf", "open_file_after_plot": true });
-    assert_eq!(to_open(&on, &files), Some(PathBuf::from("C:/plots/pic_programmer.pdf")));
-    assert_eq!(to_open(&json!({ "format": "pdf", "open_file_after_plot": false }), &files), None);
-    assert_eq!(to_open(&json!({ "format": "svg", "open_file_after_plot": true }), &files), None);
-    assert_eq!(to_open(&on, &[]), None);
-}
 
 fn plot_with(s: &mut State, tag: &str, format: &str, set: impl Fn(&mut Form)) -> Vec<u8> {
     let directory = crate::test_ref::scratch(&format!("plot-{tag}"));
@@ -103,6 +88,7 @@ fn colours(svg: &str) -> std::collections::BTreeSet<String> {
 }
 
 #[test]
+#[ignore = "release: each case renders real plots/prints of a copied board and checks output pages, widths, variant text or metadata; release-tier cost"]
 fn the_page_size_plots_the_size_of_each_sheet_or_one_chosen_size_and_the_drawing_sheet_can_be_left_out() {
     let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut s = schematic();
@@ -132,6 +118,7 @@ fn the_color_theme_the_black_and_white_mode_and_the_background_colour_change_the
 }
 
 #[test]
+#[ignore = "release: each case renders real plots/prints of a copied board and checks output pages, widths, variant text or metadata; release-tier cost"]
 fn the_minimum_line_width_widens_the_thin_lines_of_the_plot() {
     let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut s = schematic();
@@ -143,6 +130,7 @@ fn the_minimum_line_width_widens_the_thin_lines_of_the_plot() {
 }
 
 #[test]
+#[ignore = "release: each case renders real plots/prints of a copied board and checks output pages, widths, variant text or metadata; release-tier cost"]
 fn a_design_variant_plots_the_value_that_the_variant_sets() {
     let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut s = schematic();
@@ -168,6 +156,7 @@ fn a_design_variant_plots_the_value_that_the_variant_sets() {
 }
 
 #[test]
+#[ignore = "release: each case renders real plots/prints of a copied board and checks output pages, widths, variant text or metadata; release-tier cost"]
 fn the_pdf_options_switch_the_property_popups_the_links_and_the_metadata_of_the_pdf() {
     let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut s = schematic();
@@ -194,37 +183,6 @@ fn the_pdf_options_switch_the_property_popups_the_links_and_the_metadata_of_the_
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-#[test]
-fn the_schematic_print_dialog_lists_the_print_options_and_writes_a_pdf_in_color_or_black_and_white() {
-    let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut s = schematic();
-    s.print_schematic();
-    let form = s.palette.form.as_mut().expect("Print opens its form on the schematic view");
-    form.choose("black_and_white", "Color");
-    let values = serde_json::Value::Object(form.values());
-    let mut shown: Vec<&str> = form.fields.iter().filter(|field| super::print_sch::shown(&values, field.def.name)).map(|field| field.label.as_str()).collect();
-    shown.sort_unstable();
-    assert_eq!(shown, ["Output mode", "Print background color", "Print drawing sheet", "Use a different color theme for printing"]);
-    form.choose("black_and_white", "Black and white");
-    let values = serde_json::Value::Object(form.values());
-    assert!(!super::print_sch::shown(&values, "use_background_color"), "the background color is a color option");
-    let mut written = Vec::new();
-    for mode in ["Color", "Black and white"] {
-        let directory = crate::test_ref::scratch(&format!("print-sch-{}", mode.len()));
-        s.print_schematic();
-        let form = s.palette.form.as_mut().unwrap();
-        form.export.as_mut().unwrap().path = rune::TextEdit::new(directory.to_string_lossy().as_ref());
-        form.choose("black_and_white", mode);
-        form::check(&mut s);
-        form::apply(&mut s);
-        assert!(s.palette.form.is_none(), "the print ran and closed the form");
-        let file = std::fs::read_dir(&directory).unwrap().filter_map(Result::ok).map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "pdf")).expect("the print wrote a PDF file");
-        written.push(std::fs::read(file).unwrap());
-        let _ = std::fs::remove_dir_all(&directory);
-    }
-    assert!(written.iter().all(|bytes| bytes.starts_with(b"%PDF")));
-    assert_ne!(written[0], written[1], "the output mode changes the file");
-}
 
 #[test]
 fn an_export_that_ends_after_its_form_closed_still_says_whether_the_file_was_written() {

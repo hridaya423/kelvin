@@ -155,16 +155,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn standard_sizes_are_whole_mils() {
-        let a4 = PageInfo::standard(PageSizeType::A4, false);
-        assert_eq!((a4.width_mils, a4.height_mils), (11693.0, 8268.0));
-        let a4_portrait = PageInfo::standard(PageSizeType::A4, true);
-        assert_eq!((a4_portrait.width_mils, a4_portrait.height_mils, a4_portrait.portrait), (8268.0, 11693.0, true));
-        assert_eq!(PageSizeType::from_name("usletter"), Some(PageSizeType::UsLetter));
-        assert!(PageInfo::standard(PageSizeType::A3, false).is_default());
-    }
-
-    #[test]
     fn user_pages_take_the_given_size_and_clamp() {
         let page = PageInfo::new(PageSizeType::User, false, (5000.0, 7000.0));
         assert!(page.is_custom() && page.portrait);

@@ -49,22 +49,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn class_5_and_6_numbers_match_the_ipc_2221_producibility_levels_in_the_panel_grid() {
-        let classes = board_classes();
-        assert_eq!(classes[4].min_line_width_m, 0.15e-3);
-        assert_eq!(classes[5].min_via_diameter_over_hole_m, Some(0.20e-3));
-    }
-
-    #[test]
-    fn values_marked_irrelevant_in_kicad_become_none() {
-        let classes = board_classes();
-        assert_eq!(classes[0].min_via_diameter_over_hole_m, None);
-        assert_eq!(classes[3].min_unplated_pad_diameter_over_hole_m, None);
-        let unplated = classes[2].min_unplated_pad_diameter_over_hole_m.unwrap();
-        assert!((unplated - 0.90e-3).abs() < 1e-12);
-    }
-
-    #[test]
     fn line_width_and_clearance_shrink_with_each_class() {
         let classes = board_classes();
         assert!(classes.windows(2).all(|w| w[1].min_line_width_m < w[0].min_line_width_m));

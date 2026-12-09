@@ -61,5 +61,15 @@ Branch t3/g-eng2 from 4604e330b (no base merge named in task). Builds on PC via 
   footprint_names_have_no_urn_suffix also asserted no stray .kicad_dru (deleted per
   package condition, fixture gate-equal). Verify: check 174 warnings, list 3516
   (3583-67), cargo te 3338 passed, comments exit 0, gates after: identical numbers.
-- Pengine-09: recon done, not edited.
+- Pengine-09 done: 27 tests deleted (trace timing probe + whole mod, calc/units all 5 +
+  whole mod, standard_lists 2, board_class 2, page_info 1, title_block 2, json_schema
+  the_pcm_schemas_load, advanced_entries 89-table, paths demos, manager unix twin of
+  cannot_be_read, layer_id identifiers, sim param_count, barcode_dialog_edit_flow,
+  date_performance/date_formatting_mixed, thread_safety/real_world_performance,
+  refdes thread_safety/caching, teardrop uuid stability). Kept integration
+  memory_management (exact asserts). Fixed orphaned ModelType import. Verify: check
+  174 warnings, PC list 3490 (3516-26; unix twin never listed on Windows, so PC delta
+  is 26 of 27), cargo te 3317 passed, touched integration binaries 21 passed, comments 0.
+- Final: roundtrip already run after Pengine-07 (767/351/1); 08/09 touch no save/load
+  production code except dead load_board_from_data removal.
 - Disk rule (orchestrator, mid-lane): start builds/gates only at >=25 GB free on PC C.

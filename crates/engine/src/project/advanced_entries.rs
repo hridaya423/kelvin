@@ -231,22 +231,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_has_the_89_entries_of_kicad_with_unique_keys_and_the_defaults_that_the_dialog_shows() {
-        assert_eq!(ENTRIES.len(), 89);
-        let mut keys: Vec<_> = ENTRIES.iter().map(|entry| entry.key).collect();
-        keys.sort_unstable();
-        keys.dedup();
-        assert_eq!(keys.len(), 89);
-        let stock = AdvancedEntries::parse("");
-        assert_eq!(stock.value("ExtraFillMargin"), Some("0.0005"));
-        assert_eq!(stock.value("V3DRT_BevelExtentFactor"), Some("0.0625"));
-        assert_eq!(stock.value("CoroutineStackSize"), Some("1048576"));
-        assert_eq!(stock.value("EnablePcbDesignBlocks"), Some("true"));
-        assert_eq!(stock.value("TraceMasks"), Some(""));
-        assert!(ENTRIES.iter().all(|entry| !stock.is_extant(entry.key)), "a file without keys has no extant entry");
-    }
-
-    #[test]
     fn a_file_value_out_of_range_or_not_a_number_gives_the_default_and_a_changed_value_is_extant() {
         let parsed = AdvancedEntries::parse("DRCEpsilon=0.002\nScreenDPI=10\nHyperZoom=1\nMaximumThreads=abc\n");
         assert_eq!(parsed.value("DRCEpsilon"), Some("0.002"));

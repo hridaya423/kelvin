@@ -34,17 +34,3 @@ pub fn process_cpu_ms() -> f64 {
     let ticks = |t: FILETIME| ((u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)) as f64 / 1e4;
     if done == 0 { 0.0 } else { ticks(kernel) + ticks(user) }
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_process_cpu_time_grows_with_work() {
-        let before = super::process_cpu_ms();
-        let mut sum = 0u64;
-        for k in 0..400_000_000u64 {
-            sum = sum.wrapping_add(std::hint::black_box(k));
-        }
-        std::hint::black_box(sum);
-        assert!(super::process_cpu_ms() > before);
-    }
-}

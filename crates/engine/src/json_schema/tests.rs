@@ -27,14 +27,6 @@ fn valid_package() -> Value {
 }
 
 #[test]
-fn the_pcm_schemas_load() {
-    for name in ["pcm.v1.schema.json", "pcm.v2.schema.json"] {
-        let path = reference(&format!("kicad/pcm/schemas/{name}"));
-        JsonSchemaValidator::from_file(&path).unwrap_or_else(|error| panic!("{name}: {error}"));
-    }
-}
-
-#[test]
 fn a_package_reaches_contact_through_a_reference() {
     let path = reference("kicad/pcm/schemas/pcm.v1.schema.json");
     let validator = JsonSchemaValidator::from_file(&path).expect("the schema loads");

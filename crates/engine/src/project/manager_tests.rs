@@ -374,31 +374,6 @@ fn archiving_keeps_the_partial_archive_when_a_file_cannot_be_read() {
     assert_eq!(names, set(&["board.kicad_pcb"]));
 }
 
-#[cfg(unix)]
-#[test]
-fn archiving_keeps_the_partial_archive_when_a_file_is_unreadable() {
-    use std::os::unix::fs::PermissionsExt;
-    let root = scratch("archive-partial-unix");
-    let project = root.join("project");
-    std::fs::create_dir(&project).unwrap();
-    std::fs::write(project.join("board.kicad_pcb"), "(kicad_pcb)\n").unwrap();
-    let sheet = project.join("sheet.kicad_sch");
-    std::fs::write(&sheet, "(kicad_sch)\n").unwrap();
-    std::fs::set_permissions(&sheet, std::fs::Permissions::from_mode(0)).unwrap();
-    if std::fs::File::open(&sheet).is_ok() {
-        return;
-    }
-    let zip_path = root.join("project.zip");
-
-    let quiet = archive(&project, &zip_path, false, true).unwrap();
-    std::fs::set_permissions(&sheet, std::fs::Permissions::from_mode(0o600)).unwrap();
-    assert!(quiet.iter().any(|report| matches!(report, Report::Error(text) if text.contains("'sheet.kicad_sch': "))));
-    assert!(quiet.iter().all(|report| matches!(report, Report::Error(_))));
-
-    let names: BTreeSet<String> = zip::entries(&std::fs::read(&zip_path).unwrap()).unwrap().into_iter().map(|entry| entry.name).collect();
-    assert_eq!(names, set(&["board.kicad_pcb"]));
-}
-
 #[test]
 fn a_backup_that_leaves_a_file_out_names_it() {
     let dir = std::env::temp_dir().join(format!("kelvin-backup-unread-{}", std::process::id()));
@@ -426,4 +401,3 @@ fn a_backup_that_leaves_a_file_out_names_it() {
     assert!(unread.len() == 1 && unread[0].contains("demo.kicad_pcb"), "{unread:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
-

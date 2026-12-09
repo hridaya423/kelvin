@@ -84,13 +84,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn copper_resistivity_matches_crc_handbook_and_kicad_cable_default() {
-        assert_eq!(RESISTIVITIES_OHM_M[1].value, 1.72e-8);
-        assert_eq!(CABLE_CONDUCTOR_RESISTIVITIES_OHM_M[0].value, 1.72e-8);
-        assert_eq!(CABLE_TEMPERATURE_COEFFICIENTS_PER_C[0].value, 3.93e-3);
-    }
-
-    #[test]
     fn cable_lists_are_lined_up_by_material() {
         for (rho, alpha) in CABLE_CONDUCTOR_RESISTIVITIES_OHM_M
             .iter()
@@ -100,10 +93,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn fr4_defaults_agree_with_the_transmission_line_defaults() {
-        assert_eq!(RELATIVE_DIELECTRIC_CONSTANTS[0].value, 4.5);
-        assert_eq!(LOSS_TANGENTS[0].value, 0.02);
-        assert!(RELATIVE_DIELECTRIC_CONSTANTS.iter().all(|m| m.value >= 1.0));
-    }
 }

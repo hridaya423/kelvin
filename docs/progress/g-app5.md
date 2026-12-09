@@ -61,4 +61,44 @@ Disk rule: every build start checked `df -h /c` at 25 GB free or more (first che
 - Mutation check: `Units::short_name` "mm" changed to "cm" in `shell/model.rs`;
   the kept test `a_pin_number_that_two_rows_share_marks_both_rows_in_the_pin_table`
   (asserts `length_unit()` is "mm") failed as expected; the line was restored.
+- Full test (PC): bin target 1509 passed, 0 failed, 51 ignored (the base timing
+  failure passed this run); small targets unchanged.
+
+## Scene staging panics (item 2)
+
+Ruling: scenes panic on a staging error; only scene code changed, user-facing
+paths keep their handling.
+
+- `setup/mod.rs` `scene_removed_layer_items`: `board.add_text` and `board.add_line`
+  now `expect("scene board-setup-removed-layer-items: ...")`.
+- `shell/plot_board.rs` `scenes::mask`: `mask_paste.set` expects.
+- `shell/tools/point_edit.rs`: the named `sheet.add`/`sheet_pin.add` staging in
+  `hierarchical_sheet_scene`, plus the eight sibling guards in the same file's
+  scene functions (`board.add_rectangle`, `board.add_arc`, `board.add_polygon`,
+  `board.add_line`, `shape.add`, `line.add`, and the two-call rectangle/polygon
+  guard), now expect with the command as the step. The production
+  `cancel` in the same file (`history_apply`) is untouched.
+- `shell/tools/break_card.rs` `scene`: `.ok()` became
+  `expect("scene break-track-locked: board_item.lock")`.
+- `*scenes.rs` staging `let _ =` became `expect("scene <name>: <step>")`:
+  database_settings (fixture dir and database file), embedded_files (open and
+  footprint fixture dir and files), fields_table `inherited` (`item.set`),
+  library_tables `nested` (vendor table write), preferences `theme_files`
+  (theme directory), agentbar `user_deletes_u2` (`item.delete`), route
+  `scene_shoves` (`route.cancel`), sim_model_dialog (library, IBIS and embedded
+  fixture files), start_wizard `put` (fixture dir and file), and
+  `shell/scene_table.rs` `schematic-setup-embedded` (`sch.add_embedded_file`).
+- Left alone, with the reason: teardown `remove_file`/`remove_dir_all` in scene
+  files (cleanup after the picture; a missing file there is the expected path),
+  the `let _ =` lines inside `embedded_files/scenes.rs` test functions, and every
+  production-path drop.
+- Verify (PC): check exit 0, warnings identical to item 1; count stays 1586;
+  comments 0; action-audit exit 0. `cargo build --bin kelvin-app` exit 0, and
+  three scenes ran headless with `--scene <name> --snap <png>`, each exit 0 with
+  a non-empty PNG on the PC: `board-setup-removed-layer-items` (95,066 bytes),
+  `plot-board-mask` (93,554 bytes), `schematic-setup-embedded` (95,887 bytes).
+- Full test (PC): bin target 1507 passed, 2 failed under load
+  (`esc_stops_while_an_autoroute_routes_beside_them`, the base timing failure, and
+  `the_plot_fills_while_the_run_goes_and_the_end_of_the_run_gives_the_final_traces`).
+  Both pass alone (2 passed in 9.90 s), so neither is this change.
 

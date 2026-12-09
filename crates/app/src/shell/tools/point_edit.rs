@@ -430,9 +430,7 @@ fn rectangle_scene(s: &mut State) -> Option<V2> {
     let zoom = if viewport[0] > 0.0 { viewport[0] / 60_000_000.0 } else { 2e-5 };
     s.canvases[crate::shell::BOARD].jump_to(([f64::from(middle.x), f64::from(middle.y)], zoom));
     let call = Call { command: "board.add_rectangle".into(), args: json!({ "layer": "F.SilkS", "start": [middle.x - 8_000_000, middle.y - 5_000_000], "end": [middle.x + 8_000_000, middle.y + 5_000_000] }) };
-    if s.engine_apply(call).is_err() {
-        return None;
-    }
+    s.engine_apply(call).expect("scene point_edit scene: board.add_rectangle");
     s.set_selection(std::collections::HashSet::from([s.last_added[0]]));
     Some(V2::new(middle.x + 8_000_000, middle.y + 5_000_000))
 }
@@ -451,9 +449,8 @@ pub fn anchors_debug_scene(s: &mut State) {
     let at = |x: i32, y: i32| json!([track.x + x, track.y + y]);
     let rectangle = Call { command: "board.add_rectangle".into(), args: json!({ "layer": layer, "start": [track.x, track.y], "end": [track.x + 6_000_000, track.y + 5_000_000] }) };
     let polygon = Call { command: "board.add_polygon".into(), args: json!({ "layer": "F.SilkS", "points": [at(-8_000_000, -6_000_000), at(-2_000_000, -6_000_000), at(-2_000_000, -1_000_000), at(-8_000_000, -1_000_000)] }) };
-    if s.engine_apply(rectangle).is_err() || s.engine_apply(polygon).is_err() {
-        return;
-    }
+    s.engine_apply(rectangle).expect("scene point_edit scene: board.add_rectangle");
+    s.engine_apply(polygon).expect("scene point_edit scene: board.add_polygon");
     s.set_selection(std::collections::HashSet::from([s.last_added[0]]));
     let Some((_, corner)) = handles(s).into_iter().find(|(target, _)| *target == Target::Point(2)) else { return };
     if begin(s, screen(s, corner)) {
@@ -478,9 +475,7 @@ pub fn extension_snap_scene(s: &mut State) {
     let at = |x: i32, y: i32| V2::new(middle.x + x, middle.y + y);
     for (from, to) in [(at(-20_000_000, 14_000_000), at(-10_000_000, 14_000_000)), (at(-24_000_000, 9_000_000), at(-24_000_000, 16_000_000))] {
         let call = Call { command: "board.add_line".into(), args: json!({ "layer": layer, "start": [from.x, from.y], "end": [to.x, to.y] }) };
-        if s.engine_apply(call).is_err() {
-            return;
-        }
+        s.engine_apply(call).expect("scene point_edit scene: board.add_line");
     }
     s.set_selection(polygon);
     let Some((_, corner)) = handles(s).into_iter().find(|(target, _)| *target == Target::Point(2)) else { return };
@@ -499,9 +494,7 @@ pub fn arc_scene(s: &mut State, mode: i32) {
     s.canvases[crate::shell::BOARD].jump_to(([f64::from(middle.x), f64::from(middle.y)], zoom));
     let at = |x: i32, y: i32| json!([middle.x + x, middle.y + y]);
     let call = Call { command: "board.add_arc".into(), args: json!({ "layer": "F.SilkS", "center": at(0, 0), "start": at(12_000_000, 0), "end": at(0, 12_000_000), "clockwise": false }) };
-    if s.engine_apply(call).is_err() {
-        return;
-    }
+    s.engine_apply(call).expect("scene point_edit scene: board.add_arc");
     s.ui.pcbnew.editing_arc_edit_mode = mode;
     let id = s.last_added[0];
     s.set_selection(std::collections::HashSet::from([id]));
@@ -520,9 +513,7 @@ pub fn polygon_scene(s: &mut State) {
     s.canvases[crate::shell::BOARD].jump_to(([f64::from(middle.x), f64::from(middle.y)], zoom));
     let at = |x: i32, y: i32| json!([middle.x + x, middle.y + y]);
     let call = Call { command: "board.add_polygon".into(), args: json!({ "layer": "F.SilkS", "points": [at(-12_000_000, -8_000_000), at(10_000_000, -8_000_000), at(10_000_000, 6_000_000), at(-2_000_000, 8_000_000), at(-12_000_000, 6_000_000)] }) };
-    if s.engine_apply(call).is_err() {
-        return;
-    }
+    s.engine_apply(call).expect("scene point_edit scene: board.add_polygon");
     s.set_selection(std::collections::HashSet::from([s.last_added[0]]));
     s.ui.pointer = Some(screen(s, V2::new(middle.x + 10_000_000, middle.y - 8_000_000)));
 }
@@ -535,9 +526,7 @@ pub fn fixed_length_scene(s: &mut State) {
     s.canvases[crate::shell::BOARD].jump_to(([f64::from(middle.x), f64::from(middle.y)], zoom));
     let at = |x: i32, y: i32| json!([middle.x + x, middle.y + y]);
     let call = Call { command: "board.add_polygon".into(), args: json!({ "layer": "F.SilkS", "points": [at(-14_000_000, -8_000_000), at(14_000_000, -8_000_000), at(10_000_000, 8_000_000), at(-10_000_000, 8_000_000)] }) };
-    if s.engine_apply(call).is_err() {
-        return;
-    }
+    s.engine_apply(call).expect("scene point_edit scene: board.add_polygon");
     let id = s.last_added[0];
     s.set_selection(std::collections::HashSet::from([id]));
     let Some(side) = handles_of(s, id, &Source::Board).into_iter().find_map(|(target, at)| (target == Target::Line(2)).then_some(at)) else { return };
@@ -554,9 +543,7 @@ pub fn sheet_scene(s: &mut State) {
     let corners = json!([nm(V2::new(centre.x - half.x, centre.y - half.y)), nm(V2::new(centre.x + half.x, centre.y + half.y))]);
     let arc = json!([nm(V2::new(centre.x + half.x, centre.y - half.y)), nm(V2::new(centre.x, centre.y + 2 * half.y)), nm(V2::new(centre.x - half.x, centre.y - half.y))]);
     for (kind, points) in [("arc", arc), ("rectangle", corners)] {
-        if s.engine_apply(Call { command: "shape.add".into(), args: json!({ "document": document, "kind": kind, "points": points }) }).is_err() {
-            return;
-        }
+        s.engine_apply(Call { command: "shape.add".into(), args: json!({ "document": document, "kind": kind, "points": points }) }).expect("scene point_edit scene: shape.add");
     }
     let index = super::super::SHEET;
     let viewport = s.canvases[index].viewport();
@@ -597,9 +584,7 @@ fn sheet_item_scene(s: &mut State, image: bool) {
         let points = json!([nm(V2::new(centre.x - 300_000, centre.y + 100_000)), nm(V2::new(centre.x, centre.y - 100_000)), nm(V2::new(centre.x + 300_000, centre.y + 100_000))]);
         Call { command: "line.add".into(), args: json!({ "document": document, "points": points }) }
     };
-    if s.engine_apply(call).is_err() {
-        return;
-    }
+    s.engine_apply(call).expect("scene point_edit scene: line.add");
     let index = super::super::SHEET;
     let viewport = s.canvases[index].viewport();
     s.canvases[index].jump_to(([f64::from(centre.x), f64::from(centre.y)], f64::from(viewport[0].max(1.0)) / 1_300_000.0));
@@ -628,11 +613,9 @@ pub fn hierarchical_sheet_scene(s: &mut State) {
     let Some(document) = super::super::palette::form::sheet_of(s).0 else { return };
     let centre = V2::new(1_905_000, 1_270_000);
     let call = Call { command: "sheet.add".into(), args: json!({ "document": document, "name": "Filter", "file": "filter_stage.kicad_sch", "at": [(centre.x - 200_000) * 100, (centre.y - 120_000) * 100], "size": [40_000_000, 24_000_000] }) };
-    if s.engine_apply(call).is_err() {
-        return;
-    }
+    s.engine_apply(call).expect("scene point_edit scene: sheet.add");
     let pin = Call { command: "sheet_pin.add".into(), args: json!({ "sheet": s.last_added[0].to_string(), "name": "OUT", "side": "right" }) };
-    let _ = s.engine_apply(pin);
+    s.engine_apply(pin).expect("scene hierarchical_sheet_scene: sheet_pin.add");
     let index = super::super::SHEET;
     let viewport = s.canvases[index].viewport();
     s.canvases[index].jump_to(([f64::from(centre.x), f64::from(centre.y)], f64::from(viewport[0].max(1.0)) / 1_300_000.0));

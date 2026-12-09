@@ -73,6 +73,6 @@ pub fn view(s: &State) -> Option<El> {
 pub fn scene(s: &mut State) {
     s.ui.view = View::Board;
     let Some(track) = route::first_long_track(s) else { return };
-    s.engine_apply(kelvin_engine::core::Call { command: "board_item.lock".into(), args: serde_json::json!({ "ids": [track.to_string()], "mode": "lock" }) }).ok();
+    s.engine_apply(kelvin_engine::core::Call { command: "board_item.lock".into(), args: serde_json::json!({ "ids": [track.to_string()], "mode": "lock" }) }).expect("scene break-track-locked: board_item.lock");
     ask(s, track, s.ui.pointer.unwrap_or([0.0, 0.0]));
 }

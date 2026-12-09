@@ -424,9 +424,9 @@ pub fn scene_error(s: &mut State) {
 pub fn scene_removed_layer_items(s: &mut State) {
     for (index, text) in ["Fixture note", "Rework area", "Keep clear"].into_iter().enumerate() {
         let y = 10_000_000 + index as i64 * 3_000_000;
-        let _ = s.engine_apply(Call { command: "board.add_text".into(), args: json!({ "layer": "Dwgs.User", "at": [20_000_000, y], "text": text }) });
+        s.engine_apply(Call { command: "board.add_text".into(), args: json!({ "layer": "Dwgs.User", "at": [20_000_000, y], "text": text }) }).expect("scene board-setup-removed-layer-items: board.add_text");
     }
-    let _ = s.engine_apply(Call { command: "board.add_line".into(), args: json!({ "layer": "Dwgs.User", "start": [10_000_000, 10_000_000], "end": [60_000_000, 10_000_000] }) });
+    s.engine_apply(Call { command: "board.add_line".into(), args: json!({ "layer": "Dwgs.User", "start": [10_000_000, 10_000_000], "end": [60_000_000, 10_000_000] }) }).expect("scene board-setup-removed-layer-items: board.add_line");
     s.open_setup(Kind::Board);
     let Some(d) = s.setup.as_mut() else { return };
     d.current = d.page_index("Board Editor Layers");

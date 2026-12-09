@@ -135,7 +135,7 @@ fn scene_shoves(s: &mut State, a: V2, b: V2, layer: &str) -> bool {
     let started = engine.route_step("route.start", &json!({ "at": [a.x, a.y], "layer": layer, "mode": "shove" })).is_ok()
         && engine.route_step("route.move", &json!({ "at": [b.x, b.y] })).is_ok();
     let pushed = started && engine.route_preview().is_some_and(|p| !p.hidden.is_empty() && p.items.iter().any(|i| !i.head));
-    let _ = engine.route_step("route.cancel", &json!({}));
+    engine.route_step("route.cancel", &json!({})).expect("scene route shove: route.cancel");
     pushed
 }
 

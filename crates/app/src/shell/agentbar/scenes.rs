@@ -127,7 +127,7 @@ pub fn removed(s: &mut State) {
 fn user_deletes_u2(s: &mut State) {
     let Some(u2) = part(s, "U2") else { return };
     if let Some(engine) = s.engine.as_mut() {
-        let _ = engine.apply(Transaction { label: "user delete".into(), author: Author::Human, calls: vec![Call { command: "item.delete".into(), args: json!({ "ids": [u2] }) }] });
+        engine.apply(Transaction { label: "user delete".into(), author: Author::Human, calls: vec![Call { command: "item.delete".into(), args: json!({ "ids": [u2] }) }] }).expect("scene agentbar user_deletes_u2: item.delete");
     }
 }
 

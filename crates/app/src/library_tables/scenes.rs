@@ -68,7 +68,7 @@ pub fn nested(s: &mut State) {
     let Some(directory) = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).and_then(|project| project.path.parent().map(std::path::Path::to_path_buf)) else { return };
     let inner = LibraryTableRow { nickname: "vendor_parts".into(), library_type: "KiCad".into(), uri: "${KIPRJMOD}/vendor_parts.kicad_sym".into(), description: "Parts from the vendor".into(), ..LibraryTableRow::default() };
     let table = LibraryTable { table_type: LibraryTableType::Symbol, version: Some(7), rows: vec![inner] };
-    let _ = std::fs::write(directory.join("vendor-sym-table"), table.write());
+    std::fs::write(directory.join("vendor-sym-table"), table.write()).expect("scene library_tables nested: write vendor-sym-table");
     s.library_tables_add();
     let row = s.library_tables.as_ref().expect("open").selected.unwrap_or_default();
     for (column, text) in [(super::NICKNAME, "vendor"), (super::URI, "${KIPRJMOD}/vendor-sym-table"), (super::FORMAT, "Table")] {

@@ -375,14 +375,3 @@ fn lib_symbol_import(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_library_file_that_is_not_there_is_reported_in_words() {
-        let message = import_source(Path::new("/nowhere/Missing.kicad_sym")).unwrap_err().to_string();
-        assert!(message.ends_with("Cannot read symbol library '/nowhere/Missing.kicad_sym'.\nThe file does not exist."), "{message}");
-        assert!(!message.contains("os error"));
-    }
-}

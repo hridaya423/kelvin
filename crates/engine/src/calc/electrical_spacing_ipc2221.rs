@@ -56,24 +56,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ipc_2221_example_600v_type_b1_is_0_5_mm() {
-        let spacing = minimum_spacing_m(600.0, Ipc2221Case::B1InternalConductors);
-        assert!((spacing - 0.5e-3).abs() < 1e-12, "{spacing}");
+    fn ipc2221_spacing_cases() {
+        let cases: [(&str, fn()); 3] = [("ipc_2221_example_600v_type_b1_is_0_5_mm", || {
+                    let spacing = minimum_spacing_m(600.0, Ipc2221Case::B1InternalConductors);
+                    assert!((spacing - 0.5e-3).abs() < 1e-12, "{spacing}");
+                                        }),
+            ("table_6_1_first_row_and_boundary_voltages", || {
+                    let b1 = Ipc2221Case::B1InternalConductors;
+                    assert_eq!(minimum_spacing_m(12.0, b1), 0.05e-3);
+                    assert_eq!(minimum_spacing_m(15.0, b1), 0.05e-3);
+                    assert_eq!(minimum_spacing_m(16.0, Ipc2221Case::B2ExternalUncoatedBelow3050m), 0.1e-3);
+                    assert_eq!(minimum_spacing_m(500.0, Ipc2221Case::A6ComponentLeadUncoated), 1.5e-3);
+                                        }),
+            ("above_500v_row_adds_the_per_volt_value_to_the_500v_row", || {
+                    let row = spacing_above_500v_m(700.0);
+                    assert!((row[2] - (12.5e-3 + 200.0 * 0.025e-3)).abs() < 1e-12);
+                    assert_eq!(spacing_above_500v_m(100.0), spacing_above_500v_m(500.0));
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn table_6_1_first_row_and_boundary_voltages() {
-        let b1 = Ipc2221Case::B1InternalConductors;
-        assert_eq!(minimum_spacing_m(12.0, b1), 0.05e-3);
-        assert_eq!(minimum_spacing_m(15.0, b1), 0.05e-3);
-        assert_eq!(minimum_spacing_m(16.0, Ipc2221Case::B2ExternalUncoatedBelow3050m), 0.1e-3);
-        assert_eq!(minimum_spacing_m(500.0, Ipc2221Case::A6ComponentLeadUncoated), 1.5e-3);
-    }
 
-    #[test]
-    fn above_500v_row_adds_the_per_volt_value_to_the_500v_row() {
-        let row = spacing_above_500v_m(700.0);
-        assert!((row[2] - (12.5e-3 + 200.0 * 0.025e-3)).abs() < 1e-12);
-        assert_eq!(spacing_above_500v_m(100.0), spacing_above_500v_m(500.0));
-    }
 }

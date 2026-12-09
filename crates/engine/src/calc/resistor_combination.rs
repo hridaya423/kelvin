@@ -419,30 +419,36 @@ mod tests {
     }
 
     #[test]
-    fn e6_replacement_for_1k_by_hand_enumeration_is_330_plus_680() {
-        let out = find_combinations(&input(1000.0, ESeries::E6)).unwrap();
-        assert_eq!(out.two_resistors.resistance.value_ohm, 1010.0);
-        assert_eq!(out.two_resistors.resistance.name, "330R + 680R");
-        assert_eq!(out.two_resistors.error_text, "+1.00");
-        let three = out.three_resistors.unwrap();
-        assert!(three.error_percent.abs() < out.two_resistors.error_percent.abs());
+    fn resistor_combination_find_cases() {
+        let cases: [(&str, fn()); 3] = [("e6_replacement_for_1k_by_hand_enumeration_is_330_plus_680", || {
+                    let out = find_combinations(&input(1000.0, ESeries::E6)).unwrap();
+                    assert_eq!(out.two_resistors.resistance.value_ohm, 1010.0);
+                    assert_eq!(out.two_resistors.resistance.name, "330R + 680R");
+                    assert_eq!(out.two_resistors.error_text, "+1.00");
+                    let three = out.three_resistors.unwrap();
+                    assert!(three.error_percent.abs() < out.two_resistors.error_percent.abs());
+                                        }),
+            ("exact_two_resistor_match_stops_the_search", || {
+                    let out = find_combinations(&input(1000.0, ESeries::E24)).unwrap();
+                    assert_eq!(out.two_resistors.error_text, "Exact");
+                    assert!(out.three_resistors.is_none());
+                    assert!(out.four_resistors.is_none());
+                                        }),
+            ("target_outside_the_calculator_range_is_rejected", || {
+                    assert_eq!(
+                        find_combinations(&input(1.0, ESeries::E6)),
+                        Err(ResistorCombinationError::TargetOutOfRange(1.0))
+                    );
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn exact_two_resistor_match_stops_the_search() {
-        let out = find_combinations(&input(1000.0, ESeries::E24)).unwrap();
-        assert_eq!(out.two_resistors.error_text, "Exact");
-        assert!(out.three_resistors.is_none());
-        assert!(out.four_resistors.is_none());
-    }
 
-    #[test]
-    fn target_outside_the_calculator_range_is_rejected() {
-        assert_eq!(
-            find_combinations(&input(1.0, ESeries::E6)),
-            Err(ResistorCombinationError::TargetOutOfRange(1.0))
-        );
-    }
 
     #[test]
     fn value_names_use_the_k_and_m_notation_of_the_panel() {

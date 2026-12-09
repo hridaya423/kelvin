@@ -147,62 +147,65 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_mm_copper_wire_resistance_per_metre_from_rho_over_area() {
-        let out = calculate(&CableSizeInput::default());
-        let area = PI * 0.5e-3 * 0.5e-3;
-        assert!((out.area_m2 - area).abs() < 1e-18);
-        assert!((out.linear_resistance_ohm_per_m - 1.72e-8 / area).abs() < 1e-9);
-        assert!((out.linear_resistance_ohm_per_m - 0.021901).abs() < 1e-5);
-    }
-
-    #[test]
-    fn awg_wire_gauge_diameters_follow_astm_b258_formula() {
-        for (index, (name, radius)) in AWG_SIZES[4..].iter().enumerate() {
-            let gauge = index as f64 + 1.0;
-            let diameter_mm = 0.127 * 92f64.powf((36.0 - gauge) / 39.0);
-            assert!((radius * 2000.0 / diameter_mm - 1.0).abs() < 5e-3, "{name}: {} vs {diameter_mm}", radius * 2000.0);
-        }
-    }
-
-    #[test]
-    fn skin_depth_equals_radius_at_the_reported_max_frequency() {
-        let out = calculate(&CableSizeInput::default());
-        let delta = (out.resistivity_at_temperature_ohm_m
-            / (PI * out.max_frequency_hz * VACCUM_PERMEABILITY))
-            .sqrt();
-        assert!((delta - 0.5e-3).abs() < 1e-12);
-    }
-
-    #[test]
-    fn every_driver_reproduces_the_base_cable() {
-        let base = calculate(&CableSizeInput::default());
-        let drivers = [
-            CableSizeDriver::AreaM2(base.area_m2),
-            CableSizeDriver::LinearResistanceOhmPerM(base.linear_resistance_ohm_per_m),
-            CableSizeDriver::MaxFrequencyHz(base.max_frequency_hz),
-            CableSizeDriver::AmpacityA(base.ampacity_a),
-            CableSizeDriver::ResistanceDcOhm(base.resistance_dc_ohm),
-            CableSizeDriver::VoltageDropV(base.voltage_drop_v),
-            CableSizeDriver::PowerW(base.dissipated_power_w),
+    fn cable_size_calc_cases() {
+        let cases: [(&str, fn()); 6] = [("one_mm_copper_wire_resistance_per_metre_from_rho_over_area", || {
+                    let out = calculate(&CableSizeInput::default());
+                    let area = PI * 0.5e-3 * 0.5e-3;
+                    assert!((out.area_m2 - area).abs() < 1e-18);
+                    assert!((out.linear_resistance_ohm_per_m - 1.72e-8 / area).abs() < 1e-9);
+                    assert!((out.linear_resistance_ohm_per_m - 0.021901).abs() < 1e-5);
+                                        }),
+            ("awg_wire_gauge_diameters_follow_astm_b258_formula", || {
+                    for (index, (name, radius)) in AWG_SIZES[4..].iter().enumerate() {
+                        let gauge = index as f64 + 1.0;
+                        let diameter_mm = 0.127 * 92f64.powf((36.0 - gauge) / 39.0);
+                        assert!((radius * 2000.0 / diameter_mm - 1.0).abs() < 5e-3, "{name}: {} vs {diameter_mm}", radius * 2000.0);
+                    }
+                                        }),
+            ("skin_depth_equals_radius_at_the_reported_max_frequency", || {
+                    let out = calculate(&CableSizeInput::default());
+                    let delta = (out.resistivity_at_temperature_ohm_m
+                        / (PI * out.max_frequency_hz * VACCUM_PERMEABILITY))
+                        .sqrt();
+                    assert!((delta - 0.5e-3).abs() < 1e-12);
+                                        }),
+            ("every_driver_reproduces_the_base_cable", || {
+                    let base = calculate(&CableSizeInput::default());
+                    let drivers = [
+                        CableSizeDriver::AreaM2(base.area_m2),
+                        CableSizeDriver::LinearResistanceOhmPerM(base.linear_resistance_ohm_per_m),
+                        CableSizeDriver::MaxFrequencyHz(base.max_frequency_hz),
+                        CableSizeDriver::AmpacityA(base.ampacity_a),
+                        CableSizeDriver::ResistanceDcOhm(base.resistance_dc_ohm),
+                        CableSizeDriver::VoltageDropV(base.voltage_drop_v),
+                        CableSizeDriver::PowerW(base.dissipated_power_w),
+                    ];
+                    for driver in drivers {
+                        let out = calculate(&CableSizeInput { driver, ..Default::default() });
+                        assert!((out.diameter_m - 0.001).abs() < 1e-12, "{driver:?}: {}", out.diameter_m);
+                    }
+                                        }),
+            ("copper_temperature_coefficient_raises_resistivity_by_39_percent_at_120c", || {
+                    let out = calculate(&CableSizeInput {
+                        conductor_temperature_c: 120.0,
+                        ..Default::default()
+                    });
+                    assert!((out.resistivity_at_temperature_ohm_m / 1.72e-8 - 1.393).abs() < 1e-9);
+                                        }),
+            ("ampacity_at_3_a_per_mm2_for_one_mm_diameter_is_about_2_36_a", || {
+                    let out = calculate(&CableSizeInput::default());
+                    assert!((out.ampacity_a - 3.0 * PI * 0.25).abs() < 1e-12);
+                                        }),
         ];
-        for driver in drivers {
-            let out = calculate(&CableSizeInput { driver, ..Default::default() });
-            assert!((out.diameter_m - 0.001).abs() < 1e-12, "{driver:?}: {}", out.diameter_m);
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
         }
     }
 
-    #[test]
-    fn copper_temperature_coefficient_raises_resistivity_by_39_percent_at_120c() {
-        let out = calculate(&CableSizeInput {
-            conductor_temperature_c: 120.0,
-            ..Default::default()
-        });
-        assert!((out.resistivity_at_temperature_ohm_m / 1.72e-8 - 1.393).abs() < 1e-9);
-    }
 
-    #[test]
-    fn ampacity_at_3_a_per_mm2_for_one_mm_diameter_is_about_2_36_a() {
-        let out = calculate(&CableSizeInput::default());
-        assert!((out.ampacity_a - 3.0 * PI * 0.25).abs() < 1e-12);
-    }
+
+
+
 }

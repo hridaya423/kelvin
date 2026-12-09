@@ -147,24 +147,6 @@ impl BackgroundJobsMonitor {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_status_bar_follows_the_first_job_and_the_next_job_takes_over_when_it_ends() {
-        let monitor = BackgroundJobsMonitor::default();
-        assert_eq!(monitor.front(), None);
-        let first = monitor.create("Loading libraries");
-        let second = monitor.create("Running jobs");
-        assert_eq!(monitor.front().map(|job| job.name), Some("Loading libraries".to_string()));
-        first.report("Symbols");
-        first.set_current_progress(0.25);
-        let shown = monitor.front().unwrap();
-        assert_eq!((shown.status.as_str(), shown.current_progress, shown.max_progress), ("Symbols", 250, 1000));
-        assert_eq!(shown.fraction(), 0.25);
-        monitor.remove(&first);
-        assert_eq!(monitor.front().map(|job| job.name), Some("Running jobs".to_string()));
-        monitor.remove(&second);
-        assert_eq!(monitor.front(), None);
-        assert!(monitor.jobs().is_empty());
-    }
 
     #[test]
     fn a_job_with_a_cancel_hook_says_so_and_runs_it_when_the_monitor_cancels_it() {

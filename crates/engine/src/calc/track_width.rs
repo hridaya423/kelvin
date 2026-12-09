@@ -130,39 +130,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ipc_2221_one_amp_ten_degrees_one_ounce_external_is_about_0_3_mm() {
-        let out = calculate(&TrackWidthInput::default());
-        let mil = out.external.width_m / UNIT_MIL_M;
-        assert!((mil - 11.82).abs() < 0.05, "{mil} mil");
-        assert!((out.external.width_m * 1e3 - 0.300).abs() < 0.002);
+    fn track_width_calc_cases() {
+        let cases: [(&str, fn()); 4] = [("ipc_2221_one_amp_ten_degrees_one_ounce_external_is_about_0_3_mm", || {
+                    let out = calculate(&TrackWidthInput::default());
+                    let mil = out.external.width_m / UNIT_MIL_M;
+                    assert!((mil - 11.82).abs() < 0.05, "{mil} mil");
+                    assert!((out.external.width_m * 1e3 - 0.300).abs() < 0.002);
+                                        }),
+            ("internal_layer_needs_a_wider_track_for_the_same_current", || {
+                    let out = calculate(&TrackWidthInput::default());
+                    let ratio = out.internal.width_m / out.external.width_m;
+                    assert!((ratio - 2f64.powf(1.0 / 0.725)).abs() < 1e-9);
+                                        }),
+            ("width_to_current_and_back_round_trips", || {
+                    let from_width = calculate(&TrackWidthInput {
+                        master: TrackWidthMaster::ExternalWidth,
+                        external_width_m: 0.5e-3,
+                        ..Default::default()
+                    });
+                    let back = calculate(&TrackWidthInput {
+                        current_a: from_width.current_a,
+                        ..Default::default()
+                    });
+                    assert!((back.external.width_m - 0.5e-3).abs() < 1e-12);
+                                        }),
+            ("resistance_of_20_mm_35_um_track_from_resistivity_formula", || {
+                    let out = calculate(&TrackWidthInput::default());
+                    let expected = 1.72e-8 * 20e-3 / (out.external.width_m * 35e-6);
+                    assert!((out.external.resistance_ohm - expected).abs() < 1e-12);
+                    assert!((out.external.power_loss_w - expected).abs() < 1e-12);
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn internal_layer_needs_a_wider_track_for_the_same_current() {
-        let out = calculate(&TrackWidthInput::default());
-        let ratio = out.internal.width_m / out.external.width_m;
-        assert!((ratio - 2f64.powf(1.0 / 0.725)).abs() < 1e-9);
-    }
 
-    #[test]
-    fn width_to_current_and_back_round_trips() {
-        let from_width = calculate(&TrackWidthInput {
-            master: TrackWidthMaster::ExternalWidth,
-            external_width_m: 0.5e-3,
-            ..Default::default()
-        });
-        let back = calculate(&TrackWidthInput {
-            current_a: from_width.current_a,
-            ..Default::default()
-        });
-        assert!((back.external.width_m - 0.5e-3).abs() < 1e-12);
-    }
 
-    #[test]
-    fn resistance_of_20_mm_35_um_track_from_resistivity_formula() {
-        let out = calculate(&TrackWidthInput::default());
-        let expected = 1.72e-8 * 20e-3 / (out.external.width_m * 35e-6);
-        assert!((out.external.resistance_ohm - expected).abs() < 1e-12);
-        assert!((out.external.power_loss_w - expected).abs() < 1e-12);
-    }
 }

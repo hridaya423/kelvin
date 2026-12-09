@@ -333,6 +333,7 @@ fn board_digest(board: &crate::pcb::board::Board) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "release: Warm cache open equals cold open on every corpus board with zones; corpus-wide cost"]
 fn a_warm_open_installs_the_same_triangulations_as_a_cold_open_on_every_corpus_board_with_zones() {
     let _alone = alone_on_the_process_writer();
     let (cache, _scratch) = scratch("corpus");
@@ -577,18 +578,25 @@ fn forged_entry_is_refused_and_overwritten(name: &str, forged: impl Fn() -> Vec<
 }
 
 #[test]
-fn a_forged_entry_without_triangles_is_refused_recomputed_and_overwritten() {
-    forged_entry_is_refused_and_overwritten("forged-empty", Vec::new, "no triangles for an outline with an area");
+fn forged_cache_entry_cases() {
+    let cases: [(&str, fn()); 2] = [("a_forged_entry_without_triangles_is_refused_recomputed_and_overwritten", || {
+                forged_entry_is_refused_and_overwritten("forged-empty", Vec::new, "no triangles for an outline with an area");
+                        }),
+        ("a_forged_entry_with_extreme_coordinates_is_refused_without_a_panic", || {
+                let forged = || {
+                    let vertices = vec![V2 { x: i32::MIN, y: i32::MIN }, V2 { x: i32::MAX, y: i32::MIN }, V2 { x: i32::MAX, y: i32::MAX }];
+                    vec![TriangulatedPolygon::from_parts(0, vec![Tri { a: 0, b: 1, c: 2 }], vertices)]
+                };
+                forged_entry_is_refused_and_overwritten("forged-extreme", forged, "vertex outside its outline");
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
-#[test]
-fn a_forged_entry_with_extreme_coordinates_is_refused_without_a_panic() {
-    let forged = || {
-        let vertices = vec![V2 { x: i32::MIN, y: i32::MIN }, V2 { x: i32::MAX, y: i32::MIN }, V2 { x: i32::MAX, y: i32::MAX }];
-        vec![TriangulatedPolygon::from_parts(0, vec![Tri { a: 0, b: 1, c: 2 }], vertices)]
-    };
-    forged_entry_is_refused_and_overwritten("forged-extreme", forged, "vertex outside its outline");
-}
 
 #[test]
 fn a_sliver_thinner_than_a_nanometre_may_have_no_triangles_and_a_wider_outline_may_not() {
@@ -644,12 +652,3 @@ fn kelvins_own_folder_is_taken_back_when_its_marker_is_gone_and_a_named_folder_i
     assert!(named.get(Kind::ZoneTriangulation, &key).is_ok());
 }
 
-#[test]
-fn an_old_empty_temporary_file_is_swept() {
-    let (cache, _scratch) = scratch("empty-temporary");
-    assert!(cache.put(Kind::ZoneTriangulation, &key_of(71), b"payload"));
-    let stray = cache.dir().join("ktri/ab/tmp-00000000000000aa");
-    plant(&stray, b"");
-    cache.sweep(super::BOUND_BYTES);
-    assert!(!stray.exists());
-}

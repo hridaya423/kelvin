@@ -525,49 +525,54 @@ mod tests {
     }
 
     #[test]
-    fn basic_insulation_pd2_mg3a_250v_2_5kv_matches_table_f2_and_f5() {
-        let out = compute(&base());
-        assert_eq!(out.clearance_mm, Some(1.5));
-        assert_eq!(out.creepage_mm, Some(2.5));
-        assert_eq!(out.min_groove_width_mm, Some(0.5));
+    fn iec60664_compute_cases() {
+        let cases: [(&str, fn()); 4] = [("basic_insulation_pd2_mg3a_250v_2_5kv_matches_table_f2_and_f5", || {
+                    let out = compute(&base());
+                    assert_eq!(out.clearance_mm, Some(1.5));
+                    assert_eq!(out.creepage_mm, Some(2.5));
+                    assert_eq!(out.min_groove_width_mm, Some(0.5));
+                                        }),
+            ("reinforced_insulation_steps_the_preferred_series_and_doubles_creepage", || {
+                    let out = compute(&Iec60664Input {
+                        insulation_type: InsulationType::Reinforced,
+                        ..base()
+                    });
+                    assert_eq!(out.clearance_mm, Some(3.0));
+                    assert_eq!(out.creepage_mm, Some(5.0));
+                                        }),
+            ("altitude_above_2000_m_scales_clearance_by_table_a2", || {
+                    let out = compute(&Iec60664Input {
+                        altitude_m: 3000.0,
+                        ..base()
+                    });
+                    assert_eq!(out.clearance_mm, Some(1.5 * 1.14));
+                                        }),
+            ("printed_wiring_material_reduces_creepage_below_1000_v", || {
+                    let low_voltage = Iec60664Input {
+                        pollution_degree: PollutionDegree::Pd1,
+                        material_group: MaterialGroup::MgI,
+                        transient_overvoltage_kv: 0.5,
+                        peak_voltage_kv: 0.1,
+                        rms_voltage_v: 100.0,
+                        ..base()
+                    };
+                    let normal = compute(&low_voltage);
+                    let printed = compute(&Iec60664Input {
+                        pcb_material: true,
+                        ..low_voltage
+                    });
+                    assert_eq!(normal.clearance_mm, Some(0.04));
+                    assert_eq!(normal.creepage_mm, Some(0.25));
+                    assert_eq!(printed.creepage_mm, Some(0.1));
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn reinforced_insulation_steps_the_preferred_series_and_doubles_creepage() {
-        let out = compute(&Iec60664Input {
-            insulation_type: InsulationType::Reinforced,
-            ..base()
-        });
-        assert_eq!(out.clearance_mm, Some(3.0));
-        assert_eq!(out.creepage_mm, Some(5.0));
-    }
 
-    #[test]
-    fn altitude_above_2000_m_scales_clearance_by_table_a2() {
-        let out = compute(&Iec60664Input {
-            altitude_m: 3000.0,
-            ..base()
-        });
-        assert_eq!(out.clearance_mm, Some(1.5 * 1.14));
-    }
 
-    #[test]
-    fn printed_wiring_material_reduces_creepage_below_1000_v() {
-        let low_voltage = Iec60664Input {
-            pollution_degree: PollutionDegree::Pd1,
-            material_group: MaterialGroup::MgI,
-            transient_overvoltage_kv: 0.5,
-            peak_voltage_kv: 0.1,
-            rms_voltage_v: 100.0,
-            ..base()
-        };
-        let normal = compute(&low_voltage);
-        let printed = compute(&Iec60664Input {
-            pcb_material: true,
-            ..low_voltage
-        });
-        assert_eq!(normal.clearance_mm, Some(0.04));
-        assert_eq!(normal.creepage_mm, Some(0.25));
-        assert_eq!(printed.creepage_mm, Some(0.1));
-    }
 }

@@ -80,30 +80,35 @@ mod tests {
     }
 
     #[test]
-    fn e12_values_match_iec_60063() {
-        assert_eq!(
-            eseries_values(ESeries::E12),
-            [100, 120, 150, 180, 220, 270, 330, 390, 470, 560, 680, 820]
-        );
+    fn eseries_values_cases() {
+        let cases: [(&str, fn()); 4] = [("e12_values_match_iec_60063", || {
+                    assert_eq!(
+                        eseries_values(ESeries::E12),
+                        [100, 120, 150, 180, 220, 270, 330, 390, 470, 560, 680, 820]
+                    );
+                                        }),
+            ("e6_and_e3_values_match_iec_60063", || {
+                    assert_eq!(eseries_values(ESeries::E6), [100, 150, 220, 330, 470, 680]);
+                    assert_eq!(eseries_values(ESeries::E3), [100, 220, 470]);
+                                        }),
+            ("e96_is_every_second_e192_value_and_ends_at_976", || {
+                    let e96 = eseries_values(ESeries::E96);
+                    assert_eq!(&e96[..4], [100, 102, 105, 107]);
+                    assert_eq!(e96[95], 976);
+                                        }),
+            ("decade_one_is_normalised_to_1_through_10", || {
+                    let d = eseries_in_decade(ESeries::E12, 0);
+                    assert_eq!(d[0], 1.0);
+                    assert!((d[11] - 8.2).abs() < 1e-12);
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn e6_and_e3_values_match_iec_60063() {
-        assert_eq!(eseries_values(ESeries::E6), [100, 150, 220, 330, 470, 680]);
-        assert_eq!(eseries_values(ESeries::E3), [100, 220, 470]);
-    }
 
-    #[test]
-    fn e96_is_every_second_e192_value_and_ends_at_976() {
-        let e96 = eseries_values(ESeries::E96);
-        assert_eq!(&e96[..4], [100, 102, 105, 107]);
-        assert_eq!(e96[95], 976);
-    }
 
-    #[test]
-    fn decade_one_is_normalised_to_1_through_10() {
-        let d = eseries_in_decade(ESeries::E12, 0);
-        assert_eq!(d[0], 1.0);
-        assert!((d[11] - 8.2).abs() < 1e-12);
-    }
 }

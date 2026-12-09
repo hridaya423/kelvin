@@ -119,57 +119,61 @@ mod tests {
     }
 
     #[test]
-    fn pi_6db_50ohm_matches_published_design_table() {
-        let out = calculate(&AttenuatorInput::default());
-        near(out.r1_ohm, 150.48, 0.01);
-        near(out.r2_ohm, 37.35, 0.01);
-        near(out.r3_ohm, 150.48, 0.01);
+    fn attenuator_calc_cases() {
+        let cases: [(&str, fn()); 5] = [("pi_6db_50ohm_matches_published_design_table", || {
+                    let out = calculate(&AttenuatorInput::default());
+                    near(out.r1_ohm, 150.48, 0.01);
+                    near(out.r2_ohm, 37.35, 0.01);
+                    near(out.r3_ohm, 150.48, 0.01);
+                                        }),
+            ("tee_6db_50ohm_matches_published_design_table", || {
+                    let out = calculate(&AttenuatorInput {
+                        topology: AttenuatorTopology::Tee,
+                        ..Default::default()
+                    });
+                    near(out.r1_ohm, 16.61, 0.01);
+                    near(out.r2_ohm, 66.93, 0.01);
+                    near(out.r3_ohm, 16.61, 0.01);
+                                        }),
+            ("bridged_tee_6db_50ohm_from_formula_in_attenuator_help", || {
+                    let out = calculate(&AttenuatorInput {
+                        topology: AttenuatorTopology::Bridge,
+                        ..Default::default()
+                    });
+                    let l = 10f64.powf(6.0 / 20.0);
+                    near(out.r1_ohm, 50.0 * (l - 1.0), 1e-9);
+                    near(out.r2_ohm, 50.0 / (l - 1.0), 1e-9);
+                    assert_eq!(out.r3_ohm, None);
+                                        }),
+            ("resistive_splitter_is_one_third_of_z0", || {
+                    let out = calculate(&AttenuatorInput {
+                        topology: AttenuatorTopology::Splitter,
+                        z_out_ohm: 75.0,
+                        ..Default::default()
+                    });
+                    assert_eq!(out.r1_ohm, Some(25.0));
+                    assert_eq!(out.z_in_ohm, 75.0);
+                                        }),
+            ("attenuation_below_minimum_for_impedance_ratio_is_an_error", || {
+                    let out = calculate(&AttenuatorInput {
+                        attenuation_db: 1.0,
+                        z_in_ohm: 50.0,
+                        z_out_ohm: 200.0,
+                        ..Default::default()
+                    });
+                    assert!(out.error);
+                    assert!(out.minimum_attenuation_db > 1.0);
+                    assert_eq!(out.r1_ohm, None);
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn tee_6db_50ohm_matches_published_design_table() {
-        let out = calculate(&AttenuatorInput {
-            topology: AttenuatorTopology::Tee,
-            ..Default::default()
-        });
-        near(out.r1_ohm, 16.61, 0.01);
-        near(out.r2_ohm, 66.93, 0.01);
-        near(out.r3_ohm, 16.61, 0.01);
-    }
 
-    #[test]
-    fn bridged_tee_6db_50ohm_from_formula_in_attenuator_help() {
-        let out = calculate(&AttenuatorInput {
-            topology: AttenuatorTopology::Bridge,
-            ..Default::default()
-        });
-        let l = 10f64.powf(6.0 / 20.0);
-        near(out.r1_ohm, 50.0 * (l - 1.0), 1e-9);
-        near(out.r2_ohm, 50.0 / (l - 1.0), 1e-9);
-        assert_eq!(out.r3_ohm, None);
-    }
 
-    #[test]
-    fn resistive_splitter_is_one_third_of_z0() {
-        let out = calculate(&AttenuatorInput {
-            topology: AttenuatorTopology::Splitter,
-            z_out_ohm: 75.0,
-            ..Default::default()
-        });
-        assert_eq!(out.r1_ohm, Some(25.0));
-        assert_eq!(out.z_in_ohm, 75.0);
-    }
 
-    #[test]
-    fn attenuation_below_minimum_for_impedance_ratio_is_an_error() {
-        let out = calculate(&AttenuatorInput {
-            attenuation_db: 1.0,
-            z_in_ohm: 50.0,
-            z_out_ohm: 200.0,
-            ..Default::default()
-        });
-        assert!(out.error);
-        assert!(out.minimum_attenuation_db > 1.0);
-        assert_eq!(out.r1_ohm, None);
-    }
 }

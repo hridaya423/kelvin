@@ -38,6 +38,33 @@ pub fn corpus(relative: &str) -> &'static str {
 }
 
 #[cfg(test)]
+pub fn pic_project() -> &'static str {
+    demo("pic_programmer/pic_programmer.kicad_pro")
+}
+
+#[cfg(test)]
+pub fn installed_pic() -> crate::shell::State {
+    let path = Path::new(pic_project());
+    let mut s = crate::shell::State::blank();
+    s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+    s
+}
+
+#[cfg(test)]
+pub fn pic_board() -> crate::shell::State {
+    let mut s = installed_pic();
+    s.set_view(crate::shell::View::Board);
+    s
+}
+
+#[cfg(test)]
+pub fn pic_schematic() -> crate::shell::State {
+    let mut s = installed_pic();
+    s.set_view(crate::shell::View::Schematic);
+    s
+}
+
+#[cfg(test)]
 pub fn bom_generators() {
     let script = kelvin_engine::sch::bom_plugins::stock_plugins_path().map(|folder| folder.join("bom_csv_grouped_by_value.py"));
     assert!(script.as_ref().is_some_and(|script| script.is_file()), "the stock data lacks KiCad's BOM generator scripts: {script:?}");

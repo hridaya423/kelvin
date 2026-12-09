@@ -3,9 +3,7 @@ use std::path::Path;
 
 use super::{State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 #[test]
 fn a_cross_probe_flashes_the_selection_every_half_second_and_ends_with_it_restored_only_with_the_setting_on() {

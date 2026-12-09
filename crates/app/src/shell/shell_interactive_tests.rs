@@ -10,9 +10,7 @@ use super::send_input::{close_explorer_windows, key_press, process_window_titles
 use super::{State, View, open};
 use crate::dialogs::page_settings::{BOARD, chosen, file_options};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 #[test]
 #[ignore = "opens the file dialog of Windows on the desktop of the user and types into it with SendInput: run C:/kelvin-build/run-interactive-tests.cmd one interactive_browse_for_a_drawing_sheet_file; do not touch the keyboard for 15 seconds"]

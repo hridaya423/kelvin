@@ -9,9 +9,7 @@ use super::{State, View, open};
 
 const VIA: &str = "pcbnew.InteractiveDrawing.via";
 const SINGLE_TRACK: &str = "pcbnew.InteractiveRouter.SingleTrack";
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 #[test]
 fn the_board_strip_draws_the_buttons_of_the_stored_toolbar_in_its_order() {

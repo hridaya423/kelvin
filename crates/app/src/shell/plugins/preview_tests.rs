@@ -15,7 +15,7 @@ fn previewing(name: &str, script: &str) -> State {
     let (mut s, plugin) = opened(name, "return 1");
     std::fs::write(plugin.join("preview.js"), script).unwrap();
     let manifest = std::fs::read_to_string(plugin.join("kelvin-plugin.toml")).unwrap();
-    std::fs::write(plugin.join("kelvin-plugin.toml"), manifest.replace("entry = \"index.js\"", "entry = \"index.js\"\npreview = \"preview.js\"")).unwrap();
+    std::fs::write(plugin.join("kelvin-plugin.toml"), format!("{}\n[[params]]\nname = \"grid_mm\"\nkind = \"length_mm\"\ndefault = 1.27\nmin = 0.01\nmax = 25.4\n", manifest.replace("entry = \"index.js\"", "entry = \"index.js\"\npreview = \"preview.js\""))).unwrap();
     let registry = kelvin_plugins::Registry::new(Some(plugin.parent().unwrap().parent().unwrap().parent().unwrap()));
     s.native.adopt(super::super::watch::Found::of(&registry, vec!["mover".into()], Vec::new()));
     let mut panel = Panel::of(&s.native, "mover", None);

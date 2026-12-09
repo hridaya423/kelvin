@@ -167,7 +167,7 @@ fn a_fill_changes_only_the_zones() {
 }
 
 #[test]
-#[ignore = "release: needs KELVIN_BENCH_RUN"]
+#[ignore = "needs KELVIN_BENCH_RUN"]
 fn replay_t02() {
     std::env::var("KELVIN_BENCH_RUN").expect("KELVIN_BENCH_RUN is set by docs/ax/bench-replay.sh");
     let mut replay = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "t02");
@@ -264,7 +264,7 @@ fn replay_t11() {
 }
 
 #[test]
-#[ignore = "release: needs KELVIN_BENCH_RUN"]
+#[ignore = "needs KELVIN_BENCH_RUN"]
 fn replay_t12() {
     std::env::var("KELVIN_BENCH_RUN").expect("KELVIN_BENCH_RUN is set by docs/ax/bench-replay.sh");
     let mut replay = Replay::on("stickhub", "StickHub.kicad_pro", "t12");

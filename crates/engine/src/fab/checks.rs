@@ -309,13 +309,30 @@ mod tests {
     use crate::geom::V2;
     use crate::pcb::padstack::{PadstackMode, INNER_LAYERS};
 
-    #[test]
-    fn pcbway_rings_follow_its_published_rows() {
+        #[test]
+    fn fab_ring_levels() {
+        let cases: &[(&str, fn())] = &[
+            ("pcbway_rings_follow_its_published_rows", || {
         let limits = House::Pcbway.limits(Copper::standard(2));
         let level = |found: i32| ring_check("Via annular ring", Some(found), limits.via_ring).level;
         assert_eq!((level(80_000), level(101_600), level(120_000), level(150_000)), (Level::Fail, Level::Warn, Level::Warn, Level::Pass));
         let heavy = House::Pcbway.limits(Copper { layers: 2, outer: 70_000, inner: 70_000 });
         assert_eq!(ring_check("Via annular ring", Some(120_000), heavy.via_ring).level, Level::Fail);
+    }),
+            ("a_common_via_passes_where_a_pad_ring_of_its_size_would_not", || {
+        let limits = House::Jlcpcb.limits(Copper::standard(2));
+        assert_eq!(ring_check("Via annular ring", Some(100_000), limits.via_ring).level, Level::Pass);
+        assert_eq!(ring_check("Pad annular ring", Some(100_000), limits.pad_ring).level, Level::Fail);
+        assert_eq!(ring_check("Pad annular ring", Some(200_000), limits.pad_ring).level, Level::Warn);
+
+    }),
+        ];
+        for &(label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+                panic!("{label}: {message}");
+            }
+        }
     }
 
     #[test]
@@ -330,15 +347,6 @@ mod tests {
         assert_eq!(drills, [254_000, 254_000, 203_200]);
         assert!(!House::Oshpark.offers_weight(Copper { layers: 4, outer: 70_000, inner: 17_500 }));
         assert!(House::Oshpark.offers_weight(Copper { layers: 4, outer: 43_200, inner: 17_500 }));
-    }
-
-    #[test]
-    fn a_common_via_passes_where_a_pad_ring_of_its_size_would_not() {
-        let limits = House::Jlcpcb.limits(Copper::standard(2));
-        assert_eq!(ring_check("Via annular ring", Some(100_000), limits.via_ring).level, Level::Pass);
-        assert_eq!(ring_check("Pad annular ring", Some(100_000), limits.pad_ring).level, Level::Fail);
-        assert_eq!(ring_check("Pad annular ring", Some(200_000), limits.pad_ring).level, Level::Warn);
-
     }
 
     #[test]

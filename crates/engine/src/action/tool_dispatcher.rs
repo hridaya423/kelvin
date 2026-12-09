@@ -24,39 +24,43 @@ mod tests {
     const F: i32 = 'F' as i32;
 
     #[test]
-    fn leading_edge_always_runs() {
-        let mut last = LastKey::default();
-        assert!(!should_drop_auto_repeat(R, 1000, false, &mut last));
-        assert_eq!(last, LastKey { key_code: R, time_ms: 1000 });
+    fn key_repeat_dispatch_cases() {
+        let cases: [(&str, fn()); 5] = [("leading_edge_always_runs", || {
+                    let mut last = LastKey::default();
+                    assert!(!should_drop_auto_repeat(R, 1000, false, &mut last));
+                    assert_eq!(last, LastKey { key_code: R, time_ms: 1000 });
+                                        }),
+            ("held_key_repeats_run", || {
+                    let mut last = LastKey::default();
+                    assert!(!should_drop_auto_repeat(R, 1000, true, &mut last));
+                    assert!(!should_drop_auto_repeat(R, 1030, true, &mut last));
+                    assert!(!should_drop_auto_repeat(R, 1060, true, &mut last));
+                                        }),
+            ("stale_repeat_after_release_dropped", || {
+                    let mut last = LastKey::default();
+                    assert!(!should_drop_auto_repeat(R, 1000, true, &mut last));
+                    assert!(should_drop_auto_repeat(R, 1030, false, &mut last));
+                    assert!(should_drop_auto_repeat(R, 1060, false, &mut last));
+                                        }),
+            ("second_deliberate_tap_runs", || {
+                    let mut last = LastKey::default();
+                    assert!(!should_drop_auto_repeat(R, 1000, false, &mut last));
+                    assert!(!should_drop_auto_repeat(R, 1000 + AUTO_REPEAT_WINDOW_MS + 1, false, &mut last));
+                                        }),
+            ("different_key_is_new_burst", || {
+                    let mut last = LastKey::default();
+                    assert!(!should_drop_auto_repeat(R, 1000, true, &mut last));
+                    assert!(!should_drop_auto_repeat(F, 1010, false, &mut last));
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn held_key_repeats_run() {
-        let mut last = LastKey::default();
-        assert!(!should_drop_auto_repeat(R, 1000, true, &mut last));
-        assert!(!should_drop_auto_repeat(R, 1030, true, &mut last));
-        assert!(!should_drop_auto_repeat(R, 1060, true, &mut last));
-    }
 
-    #[test]
-    fn stale_repeat_after_release_dropped() {
-        let mut last = LastKey::default();
-        assert!(!should_drop_auto_repeat(R, 1000, true, &mut last));
-        assert!(should_drop_auto_repeat(R, 1030, false, &mut last));
-        assert!(should_drop_auto_repeat(R, 1060, false, &mut last));
-    }
 
-    #[test]
-    fn second_deliberate_tap_runs() {
-        let mut last = LastKey::default();
-        assert!(!should_drop_auto_repeat(R, 1000, false, &mut last));
-        assert!(!should_drop_auto_repeat(R, 1000 + AUTO_REPEAT_WINDOW_MS + 1, false, &mut last));
-    }
 
-    #[test]
-    fn different_key_is_new_burst() {
-        let mut last = LastKey::default();
-        assert!(!should_drop_auto_repeat(R, 1000, true, &mut last));
-        assert!(!should_drop_auto_repeat(F, 1010, false, &mut last));
-    }
 }

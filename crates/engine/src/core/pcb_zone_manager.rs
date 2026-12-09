@@ -126,51 +126,54 @@ mod tests {
     }
 
     #[test]
-    fn auto_priority_non_overlapping() {
-        let text = format!("{}\n{}", square(ZONE_A, "NetA", F_CU, 0, 10, 5), square(ZONE_B, "NetB", F_CU, 20, 10, 10));
-        let mut engine = board("auto-priority-apart", &text);
-        assert!(!assign(&mut engine));
-        assert_eq!((priority(&engine, ZONE_A), priority(&engine, ZONE_B)), (5, 10));
+    fn auto_priority_cases() {
+        let cases: [(&str, fn()); 6] = [("auto_priority_non_overlapping", || {
+                    let text = format!("{}\n{}", square(ZONE_A, "NetA", F_CU, 0, 10, 5), square(ZONE_B, "NetB", F_CU, 20, 10, 10));
+                    let mut engine = board("auto-priority-apart", &text);
+                    assert!(!assign(&mut engine));
+                    assert_eq!((priority(&engine, ZONE_A), priority(&engine, ZONE_B)), (5, 10));
+                                        }),
+            ("auto_priority_item_count_wins", || {
+                    let mut vias: Vec<(i32, i32, &str)> = (0..5).map(|i| (7 + i, 10, "NetA")).collect();
+                    vias.push((10, 7, "NetB"));
+                    let mut engine = nested("auto-priority-count", 20, ("NetA", "NetB"), F_CU, &vias);
+                    assert!(assign(&mut engine));
+                    assert!(priority(&engine, ZONE_A) > priority(&engine, ZONE_B));
+                                        }),
+            ("auto_priority_similar_counts_smaller_wins", || {
+                    let vias = [(8, 8, "NetA"), (12, 8, "NetA"), (8, 12, "NetB"), (12, 12, "NetB")];
+                    let mut engine = nested("auto-priority-similar", 30, ("NetA", "NetB"), F_CU, &vias);
+                    assign(&mut engine);
+                    assert!(priority(&engine, ZONE_B) > priority(&engine, ZONE_A));
+                                        }),
+            ("auto_priority_multi_layer_aggregate", || {
+                    let vias = [(8, 8, "NetA"), (12, 8, "NetA"), (8, 12, "NetB"), (10, 10, "NetB"), (12, 12, "NetB")];
+                    let mut engine = nested("auto-priority-layers", 20, ("NetA", "NetB"), "(layers \"F.Cu\" \"B.Cu\")", &vias);
+                    assign(&mut engine);
+                    assert!(priority(&engine, ZONE_B) > priority(&engine, ZONE_A));
+                                        }),
+            ("auto_priority_same_net_smaller_wins", || {
+                    let vias = [(8, 8, "SharedNet"), (12, 12, "SharedNet")];
+                    let mut engine = nested("auto-priority-same-net", 30, ("SharedNet", "SharedNet"), F_CU, &vias);
+                    assign(&mut engine);
+                    assert!(priority(&engine, ZONE_B) > priority(&engine, ZONE_A));
+                                        }),
+            ("auto_priority_equal_area_no_change", || {
+                    let text = format!("{}\n{}", square(ZONE_A, "NetA", F_CU, 0, 20, 50), square(ZONE_B, "NetB", F_CU, 0, 20, 50));
+                    let mut engine = board("auto-priority-equal", &text);
+                    assert!(!assign(&mut engine));
+                    assert_eq!((priority(&engine, ZONE_A), priority(&engine, ZONE_B)), (50, 50));
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn auto_priority_item_count_wins() {
-        let mut vias: Vec<(i32, i32, &str)> = (0..5).map(|i| (7 + i, 10, "NetA")).collect();
-        vias.push((10, 7, "NetB"));
-        let mut engine = nested("auto-priority-count", 20, ("NetA", "NetB"), F_CU, &vias);
-        assert!(assign(&mut engine));
-        assert!(priority(&engine, ZONE_A) > priority(&engine, ZONE_B));
-    }
 
-    #[test]
-    fn auto_priority_similar_counts_smaller_wins() {
-        let vias = [(8, 8, "NetA"), (12, 8, "NetA"), (8, 12, "NetB"), (12, 12, "NetB")];
-        let mut engine = nested("auto-priority-similar", 30, ("NetA", "NetB"), F_CU, &vias);
-        assign(&mut engine);
-        assert!(priority(&engine, ZONE_B) > priority(&engine, ZONE_A));
-    }
 
-    #[test]
-    fn auto_priority_multi_layer_aggregate() {
-        let vias = [(8, 8, "NetA"), (12, 8, "NetA"), (8, 12, "NetB"), (10, 10, "NetB"), (12, 12, "NetB")];
-        let mut engine = nested("auto-priority-layers", 20, ("NetA", "NetB"), "(layers \"F.Cu\" \"B.Cu\")", &vias);
-        assign(&mut engine);
-        assert!(priority(&engine, ZONE_B) > priority(&engine, ZONE_A));
-    }
 
-    #[test]
-    fn auto_priority_same_net_smaller_wins() {
-        let vias = [(8, 8, "SharedNet"), (12, 12, "SharedNet")];
-        let mut engine = nested("auto-priority-same-net", 30, ("SharedNet", "SharedNet"), F_CU, &vias);
-        assign(&mut engine);
-        assert!(priority(&engine, ZONE_B) > priority(&engine, ZONE_A));
-    }
 
-    #[test]
-    fn auto_priority_equal_area_no_change() {
-        let text = format!("{}\n{}", square(ZONE_A, "NetA", F_CU, 0, 20, 50), square(ZONE_B, "NetB", F_CU, 0, 20, 50));
-        let mut engine = board("auto-priority-equal", &text);
-        assert!(!assign(&mut engine));
-        assert_eq!((priority(&engine, ZONE_A), priority(&engine, ZONE_B)), (50, 50));
-    }
 }

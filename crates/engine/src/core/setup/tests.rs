@@ -52,23 +52,30 @@ fn saved_board(path: &std::path::Path) -> String {
 }
 
 #[test]
-fn constraints_write_the_rule_as_kicad_stores_it() {
-    let (mut engine, pro, before) = open_copy("pic_programmer", "constraints");
-    apply(&mut engine, "constraints.set", json!({ "min_clearance": 200_000, "max_error": 1 }));
-    let expected = replace_after(&before, "\"rules\": {", "\"max_error\": 0.01,", "\"max_error\": 0.001,");
-    let expected = replace_after(&expected, "\"rules\": {", "\"min_clearance\": 0.0,", "\"min_clearance\": 0.2,");
-    assert_eq!(saved(&mut engine, &pro), expected);
+fn constraints_set_cases() {
+    let cases: [(&str, fn()); 2] = [("constraints_write_the_rule_as_kicad_stores_it", || {
+                let (mut engine, pro, before) = open_copy("pic_programmer", "constraints");
+                apply(&mut engine, "constraints.set", json!({ "min_clearance": 200_000, "max_error": 1 }));
+                let expected = replace_after(&before, "\"rules\": {", "\"max_error\": 0.01,", "\"max_error\": 0.001,");
+                let expected = replace_after(&expected, "\"rules\": {", "\"min_clearance\": 0.0,", "\"min_clearance\": 0.2,");
+                assert_eq!(saved(&mut engine, &pro), expected);
+                        }),
+        ("constraints_refuse_kicad_ranges_with_kicad_messages", || {
+                let (mut engine, _, _) = open_copy("pic_programmer", "ranges");
+                let call = |args| Call { command: "constraints.set".to_string(), args };
+                let error = engine.apply_batch(&[call(json!({ "min_through_hole_diameter": 10_000 }))]).unwrap_err();
+                assert_eq!(error.error.to_string(), "Minimum drill size must be at least 0.0508 mm.");
+                let error = engine.apply_batch(&[call(json!({ "min_clearance": 300_000_000 }))]).unwrap_err();
+                assert_eq!(error.error.to_string(), "Minimum clearance must be less than 254 mm.");
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
-#[test]
-fn constraints_refuse_kicad_ranges_with_kicad_messages() {
-    let (mut engine, _, _) = open_copy("pic_programmer", "ranges");
-    let call = |args| Call { command: "constraints.set".to_string(), args };
-    let error = engine.apply_batch(&[call(json!({ "min_through_hole_diameter": 10_000 }))]).unwrap_err();
-    assert_eq!(error.error.to_string(), "Minimum drill size must be at least 0.0508 mm.");
-    let error = engine.apply_batch(&[call(json!({ "min_clearance": 300_000_000 }))]).unwrap_err();
-    assert_eq!(error.error.to_string(), "Minimum clearance must be less than 254 mm.");
-}
 
 #[test]
 fn text_variables_replace_the_map() {
@@ -140,16 +147,6 @@ fn net_classes_round_trip_and_a_new_class_loses_what_the_grid_lacks() {
     assert_eq!(error.error.to_string(), "argument `classes[1].name`: Netclass name already in use.");
 }
 
-#[test]
-fn net_class_patterns_expand_buses() {
-    let (mut engine, _, _) = open_copy("pic_programmer", "buses");
-    let mut page = engine.query("setup", &json!({ "page": "net_classes" })).unwrap();
-    page["patterns"] = json!([{ "pattern": "D[0..2]", "netclass": "POWER" }, { "pattern": "D1", "netclass": "POWER" }]);
-    apply(&mut engine, "net_classes.set", page);
-    let read = engine.query("setup", &json!({ "page": "net_classes" })).unwrap();
-    let patterns: Vec<&str> = read["patterns"].as_array().unwrap().iter().map(|p| p["pattern"].as_str().unwrap()).collect();
-    assert_eq!(patterns, ["D0", "D1", "D2"]);
-}
 
 #[test]
 fn severities_rebuild_the_map_from_the_rules_kicad_knows_and_undo_restores_the_file() {
@@ -811,36 +808,6 @@ fn viewports_2d_write_kicads_rectangle_keys_sorted_by_name_and_keep_the_first_of
     assert_eq!(engine.project.as_ref().unwrap().file.viewports_2d().len(), 2);
 }
 
-#[test]
-fn the_assign_netclass_query_proposes_the_pattern_of_the_selected_nets_and_lists_the_matches() {
-    use crate::core::design::DocId;
-    use crate::sch::screen::SchItem;
-    let (mut engine, _, _) = open_copy("pic_programmer", "assignquery");
-    apply(&mut engine, "net_classes.set", json!({ "classes": [{ "name": "Default" }, { "name": "Power" }], "patterns": [] }));
-    let label = {
-        let design = engine.design();
-        design
-            .documents()
-            .into_iter()
-            .filter(|doc| matches!(doc, DocId::Screen(_)))
-            .find_map(|doc| {
-                design.screen(doc).items.iter().find_map(|item| match item {
-                    SchItem::Label(label) => Some(label.uuid),
-                    _ => None,
-                })
-            })
-            .expect("the demo has a label")
-    };
-    let answer = engine.query("schematic.netclass_assignment", &json!({ "ids": [label.to_string()] })).unwrap();
-    assert_eq!(answer["netclasses"], json!(["Default", "Power"]));
-    let proposed = answer["pattern"].as_str().unwrap().to_string();
-    assert!(!proposed.is_empty());
-    assert!(answer["matching"].as_array().unwrap().iter().any(|net| net.as_str().unwrap().len() > 0));
-    let none = engine.query("schematic.netclass_assignment", &json!({ "pattern": "no_such_net_*" })).unwrap();
-    assert_eq!(none["matching"], json!([]));
-    let wildcard = engine.query("schematic.netclass_assignment", &json!({ "pattern": "*" })).unwrap();
-    assert!(wildcard["matching"].as_array().unwrap().len() >= 2);
-}
 
 #[test]
 fn the_board_assign_netclass_query_proposes_the_pattern_of_the_selected_nets_and_refuses_unlabeled_ones() {

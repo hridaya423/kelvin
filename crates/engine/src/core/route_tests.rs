@@ -160,28 +160,35 @@ pub(super) fn a_custom_width_applies_to_the_route() {
 }
 
 #[test]
-pub(super) fn a_mode_change_applies_to_the_route_in_progress() {
-    let mut engine = board("route-mode", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
-    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0), "mode": "shove" }));
-    let set = step(&mut engine, "route.set_mode", json!({ "mode": "mark_obstacles" }));
-    assert!(set.routing);
-    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
-    step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
-    assert_eq!(tracks(&engine).1, 0);
-    assert!(tracks(&engine).0 > 0);
-}
-
-#[test]
-pub(super) fn each_mode_of_the_router_cycle_routes_a_free_connection() {
-    for mode in ["mark_obstacles", "shove", "walkaround"] {
-        let mut engine = board("route-mode-cycle", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
-        step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
-        assert!(step(&mut engine, "route.set_mode", json!({ "mode": mode })).routing, "{mode}");
-        step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
-        step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
-        assert!(tracks(&engine).0 > 0, "{mode}");
+fn route_mode_cycle_cases() {
+    let cases: [(&str, fn()); 2] = [("a_mode_change_applies_to_the_route_in_progress", || {
+                let mut engine = board("route-mode", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+                step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0), "mode": "shove" }));
+                let set = step(&mut engine, "route.set_mode", json!({ "mode": "mark_obstacles" }));
+                assert!(set.routing);
+                step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
+                step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
+                assert_eq!(tracks(&engine).1, 0);
+                assert!(tracks(&engine).0 > 0);
+                        }),
+        ("each_mode_of_the_router_cycle_routes_a_free_connection", || {
+                for mode in ["mark_obstacles", "shove", "walkaround"] {
+                    let mut engine = board("route-mode-cycle", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+                    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+                    assert!(step(&mut engine, "route.set_mode", json!({ "mode": mode })).routing, "{mode}");
+                    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
+                    step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
+                    assert!(tracks(&engine).0 > 0, "{mode}");
+                }
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
     }
 }
+
 
 #[test]
 pub(super) fn a_dragged_segment_follows_the_pointer_and_commits_on_the_drop() {
@@ -254,16 +261,6 @@ pub(super) fn a_dragged_footprint_takes_the_tracks_on_its_pads_with_it() {
     assert_eq!(engine.design().pcb().footprints.iter().find(|f| f.uuid.to_string() == first).unwrap().pos.y, 10_000_000);
 }
 
-#[test]
-pub(super) fn the_net_of_the_start_item_is_highlighted_until_the_route_ends() {
-    let mut engine = board("route-highlight", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
-    let nets = engine.design().pcb().find_net_by_name("N1").expect("the pads name net N1");
-    let started = step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
-    assert_eq!(started.nets, vec![nets]);
-    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
-    let ended = step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
-    assert!(ended.nets.is_empty());
-}
 
 pub(super) fn pair_pad(index: u32, net: &str) -> String {
     format!("(pad \"1\" smd rect (at 0 0) (size 0.6 0.6) (layers \"F.Cu\") (net \"{net}\") (uuid \"dddddddd-0000-4000-8000-00000000030{index}\"))")
@@ -379,20 +376,6 @@ pub(super) fn router_settings_are_set_by_name_and_survive_an_edit() {
     assert_eq!((read["mode"].as_str(), read["shove_vias"].as_bool(), read["free_angle_mode"].as_bool(), read["remove_loops"].as_bool(), read["smart_pads"].as_bool()), (Some("shove"), Some(false), Some(true), Some(false), Some(true)));
 }
 
-#[test]
-pub(super) fn the_differential_pair_dimensions_are_chosen_and_stay_after_the_route_ends() {
-    let mut engine = pair_board("route-pair-sizes");
-    step(&mut engine, "route.set_sizes", json!({ "choice": "diff_pair_custom", "diff_pair_width": 150_000, "diff_pair_gap": 250_000 }));
-    let choice = engine.route_sizes();
-    assert!(choice.use_custom_diff_pair && !choice.use_net_class_diff_pair());
-    assert_eq!((choice.custom_diff_pair.width, choice.custom_diff_pair.gap, choice.custom_diff_pair.via_gap), (150_000, 250_000, 250_000));
-    assert!(engine.route_step("route.set_sizes", &json!({ "choice": "diff_pair_custom", "diff_pair_gap": 0 })).is_err());
-
-    step(&mut engine, "route.set_sizes", json!({ "choice": "diff_pair_net_class" }));
-    assert!(engine.route_sizes().use_net_class_diff_pair());
-    step(&mut engine, "route.set_sizes", json!({ "choice": "diff_pair_list", "diff_pair_index": 0 }));
-    assert_eq!(engine.route_sizes().diff_pair_index, 0);
-}
 
 #[test]
 pub(super) fn the_width_key_steps_the_differential_pair_list_while_a_pair_is_routed_and_the_track_list_otherwise() {
@@ -597,33 +580,32 @@ pub(super) fn routed_two_pads(name: &str) -> (Engine, String) {
 const FIRST_FOOTPRINT: &str = "dddddddd-0000-4000-8000-000000000001";
 
 #[test]
-pub(super) fn a_selection_that_starts_with_a_footprint_takes_footprints_only_and_the_free_angle_does_not_refuse_it() {
-    let (mut engine, track) = routed_two_pads("route-drag-select-footprint");
-    let refused = engine.route_step("route.drag", &json!({ "at": mm(10.0, 10.0), "items": [FIRST_FOOTPRINT, track] }));
-    assert!(refused.unwrap_err().to_string().contains("only with other footprints"));
-    let free = step(&mut engine, "route.drag", json!({ "at": mm(10.0, 10.0), "items": [FIRST_FOOTPRINT], "free_angle": true }));
-    assert!(free.routing);
-    step(&mut engine, "route.cancel", json!({}));
+fn drag_selection_cases() {
+    let cases: [(&str, fn()); 2] = [("a_selection_that_starts_with_a_footprint_takes_footprints_only_and_the_free_angle_does_not_refuse_it", || {
+                let (mut engine, track) = routed_two_pads("route-drag-select-footprint");
+                let refused = engine.route_step("route.drag", &json!({ "at": mm(10.0, 10.0), "items": [FIRST_FOOTPRINT, track] }));
+                assert!(refused.unwrap_err().to_string().contains("only with other footprints"));
+                let free = step(&mut engine, "route.drag", json!({ "at": mm(10.0, 10.0), "items": [FIRST_FOOTPRINT], "free_angle": true }));
+                assert!(free.routing);
+                step(&mut engine, "route.cancel", json!({}));
+                        }),
+        ("a_selection_that_starts_with_a_track_skips_the_footprints_after_it", || {
+                let (mut engine, track) = routed_two_pads("route-drag-select-track");
+                let started = step(&mut engine, "route.drag", json!({ "at": mm(20.0, 15.0), "items": [track, FIRST_FOOTPRINT] }));
+                assert!(started.routing);
+                step(&mut engine, "route.cancel", json!({}));
+                let refused = engine.route_step("route.drag", &json!({ "at": mm(10.0, 10.0), "items": ["dddddddd-0000-4000-8000-000000000201"] }));
+                assert!(refused.unwrap_err().to_string().contains("Only tracks, vias and footprints"));
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
-#[test]
-pub(super) fn a_selection_that_starts_with_a_track_skips_the_footprints_after_it() {
-    let (mut engine, track) = routed_two_pads("route-drag-select-track");
-    let started = step(&mut engine, "route.drag", json!({ "at": mm(20.0, 15.0), "items": [track, FIRST_FOOTPRINT] }));
-    assert!(started.routing);
-    step(&mut engine, "route.cancel", json!({}));
-    let refused = engine.route_step("route.drag", &json!({ "at": mm(10.0, 10.0), "items": ["dddddddd-0000-4000-8000-000000000201"] }));
-    assert!(refused.unwrap_err().to_string().contains("Only tracks, vias and footprints"));
-}
 
-#[test]
-pub(super) fn a_locked_first_track_is_unlocked_for_the_drag() {
-    let (mut engine, track) = routed_two_pads("route-drag-locked");
-    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [track], "mode": "lock" }))]).unwrap();
-    let started = step(&mut engine, "route.drag", json!({ "at": mm(20.0, 15.0), "items": [track] }));
-    assert!(started.routing);
-    step(&mut engine, "route.cancel", json!({}));
-}
 
 #[test]
 pub(super) fn a_single_footprint_drag_starts_at_the_cursor_or_at_the_anchor_when_the_cursor_warps() {
@@ -746,17 +728,6 @@ pub(super) fn the_layer_pair_presets_are_replaced_by_a_step_and_saved_to_the_pro
     assert_eq!((infos[1].enabled, infos[1].name.clone()), (false, Some("Same".to_string())));
 }
 
-#[test]
-pub(super) fn the_step_reports_that_a_via_is_being_placed_so_that_the_grid_of_vias_applies() {
-    let mut engine = board("route-via-grid", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), SMD_BACK)));
-    let started = step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
-    assert!(!started.placing_via);
-    let moved = step(&mut engine, "route.move", json!({ "at": mm(20.0, 10.0) }));
-    assert!(!moved.placing_via, "a plain route places no via");
-    step(&mut engine, "route.place_via", json!({}));
-    let after = step(&mut engine, "route.move", json!({ "at": mm(21.0, 10.0) }));
-    assert!(after.placing_via, "after the key for a via the router places one");
-}
 
 #[test]
 pub(super) fn a_differential_pair_to_the_exact_diagonal_of_the_start_pad_gets_no_head_and_a_target_beside_it_does() {

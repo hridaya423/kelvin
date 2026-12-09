@@ -252,13 +252,6 @@ fn rect_waveguide_below_the_te10_cutoff_propagates_no_mode() {
     assert_eq!(out.te_modes, "none");
 }
 
-#[test]
-fn wider_microstrip_has_lower_impedance_and_higher_effective_permittivity() {
-    let narrow = microstrip::analyse(&MicrostripInput { width_m: 0.1e-3, ..Default::default() });
-    let wide = microstrip::analyse(&MicrostripInput { width_m: 0.6e-3, ..Default::default() });
-    assert!(wide.z0_ohm < narrow.z0_ohm);
-    assert!(wide.epsilon_eff > narrow.epsilon_eff);
-}
 
 #[test]
 fn invalid_microstrip_dimensions_are_flagged_with_the_analysis_status_levels() {

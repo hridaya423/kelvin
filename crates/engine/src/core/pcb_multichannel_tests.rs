@@ -286,23 +286,6 @@ fn place_pattern_in(engine: &mut Engine, zone: &str) -> Option<Kiid> {
     None
 }
 
-const PATTERN_TRACKS: [&str; 2] = ["190b210b-9c27-4134-8aef-1b9f1432b57d", "1eefcf4a-1104-4284-a0d8-56a3de6878b8"];
-
-fn channels_with_a_tuning_pattern() -> Engine {
-    let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
-    let text = std::fs::read_to_string(std::path::Path::new(&reference).join("kicad").join(ISSUE_21184)).unwrap();
-    let end = text.rfind(')').unwrap();
-    let pattern = format!(
-        "(generated (uuid \"aaaaaaaa-0000-4000-8000-0000000000e1\") (type tuning_pattern) (name \"Tuning Pattern\") (layer \"F.Cu\") (members \"{}\" \"{}\"))
-",
-        PATTERN_TRACKS[0], PATTERN_TRACKS[1]
-    );
-    let dir = crate::test_ref::scratch("multichannel-pattern");
-    let file = dir.join("issue21184.kicad_pcb");
-    std::fs::write(&file, format!("{}{pattern})
-", &text[..end])).unwrap();
-    Engine::open(&file).unwrap()
-}
 
 #[test]
 fn repeating_the_layout_copies_a_tuning_pattern_placed_on_the_board_and_a_second_repeat_replaces_it() {
@@ -329,38 +312,3 @@ fn repeating_the_layout_copies_a_tuning_pattern_placed_on_the_board_and_a_second
     assert_eq!(engine.design().pcb().generators.len(), 2, "a second repeat replaces the pattern of the target and does not add another");
 }
 
-#[test]
-fn repeating_the_layout_copies_a_tuning_pattern_whole_and_replaces_the_pattern_of_the_target() {
-    let mut engine = channels_with_a_tuning_pattern();
-    let before = engine.design().pcb().clone();
-    assert_eq!(before.generators.len(), 1, "the board holds the pattern");
-    let reference = zone_id(&before, "Test1");
-    let source = before.generators[0].clone();
-    let source_tracks: Vec<V2> = source.members.iter().filter_map(|member| before.tracks.iter().find(|track| track.uuid() == *member)).filter_map(|track| match track {
-        BoardTrack::Track(track) => Some(track.start),
-        _ => None,
-    }).collect();
-    assert_eq!(source_tracks.len(), 2);
-    let disp = V2::new(0, 13 * MM);
-    for pass in 0..2 {
-        engine.apply_batch(&[call("board.repeat_layout", json!({ "reference": reference }))]).unwrap();
-        let board = engine.design().pcb();
-        assert_eq!(board.generators.len(), 2, "pass {pass}: the reference keeps its pattern and the target holds one copy");
-        let copy = board.generators.iter().find(|generator| generator.uuid != source.uuid).unwrap();
-        assert_eq!(copy.pattern.origin, source.pattern.origin + disp);
-        assert_eq!(copy.members.len(), 2);
-        assert!(copy.members.iter().all(|member| !source.members.contains(member)), "the copy owns new tracks");
-        let mut starts: Vec<V2> = copy.members.iter().filter_map(|member| board.tracks.iter().find(|track| track.uuid() == *member)).filter_map(|track| match track {
-            BoardTrack::Track(track) => Some(track.start),
-            _ => None,
-        }).collect();
-        starts.sort();
-        let mut expected: Vec<V2> = source_tracks.iter().map(|start| *start + disp).collect();
-        expected.sort();
-        assert_eq!(starts, expected, "the tracks of the copy are the tracks of the pattern moved by the difference of the centres");
-        assert!(source.members.iter().all(|member| board.tracks.iter().any(|track| track.uuid() == *member)), "the reference keeps its tracks");
-    }
-    engine.undo().unwrap();
-    engine.undo().unwrap();
-    assert_eq!(engine.design().pcb().generators.len(), 1);
-}

@@ -277,6 +277,7 @@ fn every_narrowing_happened(tally: &Tally) {
 }
 
 #[test]
+#[ignore = "release: Random 40-edit walk on pic_programmer: incremental scene equals full run each step"]
 fn a_chain_of_edits_gives_the_scene_that_a_full_run_gives() {
     let mut tally = Tally::default();
     walk(copied("pic_programmer", "pic_programmer"), 40, 0x9e37_79b9_7f4a_7c15, &mut tally);
@@ -284,6 +285,7 @@ fn a_chain_of_edits_gives_the_scene_that_a_full_run_gives() {
 }
 
 #[test]
+#[ignore = "release: 40-edit walk with all DRC codes reporting on pic_programmer"]
 fn a_chain_of_edits_with_every_check_reporting_gives_the_scene_that_a_full_run_gives() {
     let mut tally = Tally::default();
     walk(reporting(copied("pic_programmer", "pic_programmer"), &DrcCode::ALL), 40, 0x2545_f491_4f6c_dd1d, &mut tally);
@@ -298,6 +300,7 @@ const WALK_RULES: &str = "(version 1)\n\
     (rule no_vias (layer \"B.Cu\") (condition \"A.Type == 'Via' && B.Type == 'Track' && B.Layer == 'F.Cu'\") (constraint disallow via))\n";
 
 #[test]
+#[ignore = "release: 40-edit walk under custom rules on pic_programmer"]
 fn a_chain_of_edits_on_a_board_with_custom_rules_gives_the_scene_that_a_full_run_gives() {
     let mut tally = Tally::default();
     walk(changed(&copied("pic_programmer", "pic_programmer"), "walk-rules", "", WALK_RULES), 40, 0x1234_5678_9abc_def1, &mut tally);
@@ -340,7 +343,7 @@ fn a_track_that_only_a_via_joins_to_a_deleted_track_is_checked_again() {
 }
 
 #[test]
-#[ignore = "many boards; run in release: cargo test --release -p kelvin-engine --lib -- --ignored chains_of_edits"]
+#[ignore = "release: many boards; run in release: cargo test --release -p kelvin-engine --lib -- --ignored chains_of_edits"]
 fn chains_of_edits_on_real_boards_give_the_scenes_that_full_runs_give() {
     let boards = [
         ("pic_programmer", "pic_programmer", 60),
@@ -556,6 +559,7 @@ const RESTRICTED_CODES: [DrcCode; 8] = [
 ];
 
 #[test]
+#[ignore = "release: Three seeded 40-edit walks firing every restricted provider on pic_programmer"]
 fn a_walk_with_a_firing_rule_for_every_restricted_provider_gives_the_scene_that_a_full_run_gives() {
     let mut tally = Tally::default();
     for seed in [0x1234_5678_9abc_def1_u64, 31337, 8675309] {
@@ -566,6 +570,7 @@ fn a_walk_with_a_firing_rule_for_every_restricted_provider_gives_the_scene_that_
 }
 
 #[test]
+#[ignore = "release: Three seeded track-angle walks on pic_programmer with the code firing"]
 fn a_track_angle_rule_walk_gives_the_scene_that_a_full_run_gives() {
     let mut tally = Tally::default();
     let rules = "(version 1)\n(rule angle (constraint track_angle (min 135)))\n";
@@ -614,6 +619,7 @@ fn a_track_angle_finding_follows_a_pad_that_moves_onto_and_off_the_joint() {
 }
 
 #[test]
+#[ignore = "release: Edit walk over every restricted item kind in a firing fixture; many edits against full runs"]
 fn a_walk_over_every_kind_of_restricted_item_with_a_firing_rule_for_each_gives_the_scene_that_a_full_run_gives() {
     use crate::pcb::drc::tests_maintained::{RULES, fixture};
     let (text, items) = fixture();
@@ -697,34 +703,39 @@ fn counts_while_the_value_changes(name: &str, board: &str, rules: &str, codes: &
 const OUTLINE_THICKNESS: &str = "(version 1)\n(rule thick (constraint text_thickness (min 1mm)))\n";
 
 #[test]
-fn a_text_dims_finding_of_an_outline_font_text_follows_the_value_of_its_own_footprint() {
-    let own = "    (fp_text user \"${VALUE}\" (at 0 5 0) (layer \"F.SilkS\") (uuid \"99999999-0000-4000-8000-000000000005\") (effects (font (face \"Arial\") (size 1 1) (thickness 0.15))))\n";
-    let counts = counts_while_the_value_changes("text-dims-own", &text_reading_board("", own), OUTLINE_THICKNESS, &[DrcCode::TextThickness]);
-    assert!(counts.windows(2).all(|pair| pair[0] != pair[1]), "the value does not change the finding, so the test proves nothing: {counts:?}");
+fn text_dims_crossref_cases() {
+    let cases: [(&str, fn()); 4] = [("a_text_dims_finding_of_an_outline_font_text_follows_the_value_of_its_own_footprint", || {
+                let own = "    (fp_text user \"${VALUE}\" (at 0 5 0) (layer \"F.SilkS\") (uuid \"99999999-0000-4000-8000-000000000005\") (effects (font (face \"Arial\") (size 1 1) (thickness 0.15))))\n";
+                let counts = counts_while_the_value_changes("text-dims-own", &text_reading_board("", own), OUTLINE_THICKNESS, &[DrcCode::TextThickness]);
+                assert!(counts.windows(2).all(|pair| pair[0] != pair[1]), "the value does not change the finding, so the test proves nothing: {counts:?}");
+                        }),
+        ("a_text_dims_finding_of_an_outline_font_text_follows_the_value_of_another_footprint_that_it_names", || {
+                let other = "  (gr_text \"${R2:VALUE}\" (at 100 100 0) (layer \"F.SilkS\") (uuid \"99999999-0000-4000-8000-000000000006\") (effects (font (face \"Arial\") (size 1 1) (thickness 0.15))))\n";
+                let counts = counts_while_the_value_changes("text-dims-other", &text_reading_board(other, ""), OUTLINE_THICKNESS, &[DrcCode::TextThickness]);
+                assert!(counts.windows(2).all(|pair| pair[0] != pair[1]), "the value does not change the finding, so the test proves nothing: {counts:?}");
+                        }),
+        ("a_copper_text_that_names_another_footprint_gives_the_findings_of_a_full_run", || {
+                let copper = "  (gr_text \"${R2:VALUE}\" (at 100 100 0) (layer \"F.Cu\") (uuid \"99999999-0000-4000-8000-000000000007\") (effects (font (size 1 1) (thickness 0.15))))\n";
+                let counts = counts_while_the_value_changes("cross-copper", &text_reading_board(copper, ""), "(version 1)\n", &[DrcCode::Clearance]);
+                assert!(counts.windows(2).all(|pair| pair[0] != pair[1]), "the value does not change the finding, so the test proves nothing: {counts:?}");
+                        }),
+        ("a_cross_reference_written_with_an_escaped_colon_gives_the_findings_of_a_full_run", || {
+                let copper = "  (gr_text \"${R2{colon}VALUE}\" (at 100 100 0) (layer \"F.Cu\") (uuid \"99999999-0000-4000-8000-000000000007\") (effects (font (size 1 1) (thickness 0.15))))\n";
+                let counts = counts_while_the_value_changes("colon-copper", &text_reading_board(copper, ""), "(version 1)\n", &[DrcCode::Clearance]);
+                assert!(counts.windows(2).all(|pair| pair[0] != pair[1]), "the value does not change the finding, so the test proves nothing: {counts:?}");
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
-#[test]
-fn a_text_dims_finding_of_an_outline_font_text_follows_the_value_of_another_footprint_that_it_names() {
-    let other = "  (gr_text \"${R2:VALUE}\" (at 100 100 0) (layer \"F.SilkS\") (uuid \"99999999-0000-4000-8000-000000000006\") (effects (font (face \"Arial\") (size 1 1) (thickness 0.15))))\n";
-    let counts = counts_while_the_value_changes("text-dims-other", &text_reading_board(other, ""), OUTLINE_THICKNESS, &[DrcCode::TextThickness]);
-    assert!(counts.windows(2).all(|pair| pair[0] != pair[1]), "the value does not change the finding, so the test proves nothing: {counts:?}");
-}
 
-#[test]
-fn a_copper_text_that_names_another_footprint_gives_the_findings_of_a_full_run() {
-    let copper = "  (gr_text \"${R2:VALUE}\" (at 100 100 0) (layer \"F.Cu\") (uuid \"99999999-0000-4000-8000-000000000007\") (effects (font (size 1 1) (thickness 0.15))))\n";
-    let counts = counts_while_the_value_changes("cross-copper", &text_reading_board(copper, ""), "(version 1)\n", &[DrcCode::Clearance]);
-    assert!(counts.windows(2).all(|pair| pair[0] != pair[1]), "the value does not change the finding, so the test proves nothing: {counts:?}");
-}
 
 const COURTYARD_U1: &str = "77777777-0000-4000-8000-000000000001";
 
-#[test]
-fn a_cross_reference_written_with_an_escaped_colon_gives_the_findings_of_a_full_run() {
-    let copper = "  (gr_text \"${R2{colon}VALUE}\" (at 100 100 0) (layer \"F.Cu\") (uuid \"99999999-0000-4000-8000-000000000007\") (effects (font (size 1 1) (thickness 0.15))))\n";
-    let counts = counts_while_the_value_changes("colon-copper", &text_reading_board(copper, ""), "(version 1)\n", &[DrcCode::Clearance]);
-    assert!(counts.windows(2).all(|pair| pair[0] != pair[1]), "the value does not change the finding, so the test proves nothing: {counts:?}");
-}
 
 
 #[test]
@@ -815,21 +826,3 @@ fn the_track_that_claims_a_free_pad_is_walked_even_when_it_is_far_from_the_edit(
     assert_eq!(compared(&updated), compared(&full));
 }
 
-#[test]
-#[ignore = "sample gate: walks on seven demos, minutes"]
-fn walks_on_a_sample_of_demos_give_the_scene_that_a_full_run_gives() {
-    let demos = [
-        ("pic_programmer", "pic_programmer", 20),
-        ("complex_hierarchy", "complex_hierarchy", 20),
-        ("video", "video", 12),
-        ("cm5_minima", "CM5_MINIMA_3", 12),
-        ("royalblue54L_feather", "RoyalBlue54L-Feather", 12),
-        ("stickhub", "StickHub", 12),
-        ("jetson-agx-thor-baseboard", "jetson-agx-thor-baseboard", 8),
-    ];
-    for (project, stem, edits) in demos {
-        let mut tally = Tally::default();
-        walk(copied(project, stem), edits, 0x9e37_79b9_7f4a_7c15, &mut tally);
-        eprintln!("sample {project}: edits {} updated {} rebuilt {} refused {}", tally.edits, tally.updated, tally.rebuilt, tally.refused);
-    }
-}

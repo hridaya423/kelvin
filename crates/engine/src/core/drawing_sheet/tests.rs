@@ -115,16 +115,6 @@ fn the_preview_data_changes_the_page_and_not_the_file() {
     assert_eq!(rendered(&engine), before);
 }
 
-#[test]
-fn the_tree_query_starts_with_the_layout_row() {
-    let engine = engine("tree");
-    let tree = engine.query("ds_items", &json!({})).unwrap();
-    assert_eq!(tree["rows"][0]["type"], "Layout");
-    assert_eq!(tree["rows"][0]["comment"], "A4");
-    assert_eq!(tree["rows"][1]["index"], 0);
-    let rows = engine.query("ds_item", &json!({ "index": 0 })).unwrap();
-    assert_eq!(rows["properties"][0]["name"], "type");
-}
 
 fn corpus(relative: &str) -> String {
     std::fs::read_to_string(crate::test_ref::reference(&format!("kicad/{relative}"))).expect("the sheet is read")

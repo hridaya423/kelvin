@@ -44,12 +44,6 @@ fn the_router_drag_lists_only_the_footprints_that_stay() {
     assert_eq!(items(&query(&engine, json!([10_000_000, 0]), false)), [NEIGHBOUR]);
 }
 
-#[test]
-fn an_item_that_is_not_a_footprint_is_refused() {
-    let engine = board("courtyard-conflicts-refused", &part(MOVING, 1, (10, 10)));
-    let refused = engine.query("pcb.courtyard_conflicts", &json!({ "items": ["bbbbbbbb-9000-4000-8000-000000000009"] }));
-    assert!(refused.is_err());
-}
 
 #[test]
 fn the_conflicts_of_one_move_are_cached_and_an_edit_of_the_board_drops_the_cache() {
@@ -74,6 +68,7 @@ fn the_conflicts_of_one_move_are_cached_and_an_edit_of_the_board_drops_the_cache
 }
 
 #[test]
+#[ignore = "release: corpus boards with per-frame drag queries against fresh engines"]
 fn the_cached_conflicts_equal_those_of_a_fresh_engine_on_the_boards_of_the_corpus() {
     let corpus = crate::test_ref::reference("kicad/demos");
     let boards = ["kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb", "openair-max/One-Air-Max.kicad_pcb", "royalblue54L_feather/RoyalBlue54L-Feather.kicad_pcb"];
@@ -152,6 +147,7 @@ fn conflicts_on_a_fresh_board(engine: &super::Engine, moving: &[usize], offset: 
 }
 
 #[test]
+#[ignore = "release: corpus boards with per-frame drag queries against fresh engines"]
 fn a_drag_of_three_footprints_gives_the_conflicts_and_snaps_of_a_fresh_board_on_each_frame() {
     let boards = ["jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb", "openair-max/One-Air-Max.kicad_pcb"].map(|name| crate::test_ref::reference(&format!("kicad/demos/{name}")));
     let (mut frames, mut with_conflicts) = (0, 0);

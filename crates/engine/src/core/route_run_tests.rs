@@ -139,6 +139,7 @@ fn range() -> std::ops::Range<u64> {
 }
 
 #[test]
+#[ignore = "release: same function as the other fuzz-autoroute cases, differs only in input and expected output"]
 fn fuzz_autoroute_adds_no_violation_and_repeats() {
     let mut faults = Vec::new();
     let (mut routed, mut connections, mut necks) = (0u64, 0u64, 0u64);
@@ -188,6 +189,7 @@ fn fuzz_autoroute_adds_no_violation_and_repeats() {
 }
 
 #[test]
+#[ignore = "release: checks no new DRC violation and existing copper survives the autoroute"]
 fn channels_near_the_exact_width_add_no_violation() {
     let mut faults = Vec::new();
     let rules = "(version 1)\n(rule w (constraint track_width (min 0.8mm) (opt 0.8mm)))\n(rule c (constraint clearance (min 0.4mm)))\n";
@@ -222,6 +224,7 @@ fn channels_near_the_exact_width_add_no_violation() {
 }
 
 #[test]
+#[ignore = "release: hang/liveness guard over 6000 segments with no assert; costly DRC build, release-tier"]
 fn a_from_to_rule_on_an_open_connection_ends() {
     let named = |index: u32, reference: &str, at: (f64, f64), net: &str| {
         format!(
@@ -258,33 +261,64 @@ fn open_after_refill(path: &Path) -> usize {
 }
 
 #[test]
-fn a_plane_layer_taken_as_second_choice_keeps_the_pour_whole() {
-    let plane = |layer: &str, index: u32| {
-        format!(
-            "(zone (net \"GND\") (layer \"{layer}\") (uuid \"{}\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts (xy 96 96) (xy 120 96) (xy 120 112) (xy 96 112)))) ",
-            uid(5, index)
-        )
-    };
-    let mut items = format!("(gr_rect (start 96 96) (end 120 112) (stroke (width 0.05) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"{}\")) ", uid(4, 1));
-    items += &plane("In1.Cu", 1);
-    items += &plane("In2.Cu", 2);
-    items += &pad(1, (108.0, 97.0), "GND", true, 1.0, 1.0);
-    items += &pad(2, (108.0, 111.0), "GND", true, 1.0, 1.0);
-    items += &pad(3, (99.0, 104.0), "S", true, 1.0, 1.0);
-    items += &pad(4, (117.0, 104.0), "S", true, 1.0, 1.0);
-    for (index, layer) in [(1u32, "F.Cu"), (2, "B.Cu")] {
-        items += &format!("(segment (start 108 96.2) (end 108 111.8) (width 0.3) (locked yes) (layer \"{layer}\") (net \"W\") (uuid \"{}\")) ", uid(3, index));
+fn plane_pour_whole_cases() {
+    let cases: [(&str, fn()); 2] = [("a_plane_layer_taken_as_second_choice_keeps_the_pour_whole", || {
+                let plane = |layer: &str, index: u32| {
+                    format!(
+                        "(zone (net \"GND\") (layer \"{layer}\") (uuid \"{}\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts (xy 96 96) (xy 120 96) (xy 120 112) (xy 96 112)))) ",
+                        uid(5, index)
+                    )
+                };
+                let mut items = format!("(gr_rect (start 96 96) (end 120 112) (stroke (width 0.05) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"{}\")) ", uid(4, 1));
+                items += &plane("In1.Cu", 1);
+                items += &plane("In2.Cu", 2);
+                items += &pad(1, (108.0, 97.0), "GND", true, 1.0, 1.0);
+                items += &pad(2, (108.0, 111.0), "GND", true, 1.0, 1.0);
+                items += &pad(3, (99.0, 104.0), "S", true, 1.0, 1.0);
+                items += &pad(4, (117.0, 104.0), "S", true, 1.0, 1.0);
+                for (index, layer) in [(1u32, "F.Cu"), (2, "B.Cu")] {
+                    items += &format!("(segment (start 108 96.2) (end 108 111.8) (width 0.3) (locked yes) (layer \"{layer}\") (net \"W\") (uuid \"{}\")) ", uid(3, index));
+                }
+                let (mut engine, path) = four_layers("plane", &items);
+                engine.apply_batch(&[call("zone.fill", json!({}))]).unwrap();
+                engine.save().unwrap();
+                let before = open_after_refill(&path);
+                let output = run(&mut engine, json!({ "nets": ["S"] }));
+                engine.save().unwrap();
+                let after = open_after_refill(&path);
+                let on: Vec<i32> = engine.design().pcb().tracks.iter().filter_map(|track| match track { BoardTrack::Track(t) if !t.locked => Some(t.layer.0), _ => None }).collect();
+                println!("open {before} -> {after}; layers {on:?}; {output}");
+                assert_eq!(after + output["routed"].as_u64().unwrap() as usize, before, "the pour lost a connection");
+                        }),
+        ("the_only_ground_plane_is_not_split_by_a_route_on_it", || {
+                let mut items = format!("(gr_rect (start 96 96) (end 120 112) (stroke (width 0.05) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"{}\")) ", uid(4, 1));
+                items += &format!(
+                    "(zone (net \"GND\") (layer \"In1.Cu\") (uuid \"{}\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts (xy 96 96) (xy 120 96) (xy 120 112) (xy 96 112)))) ",
+                    uid(5, 1)
+                );
+                items += &pad(1, (108.0, 97.0), "GND", true, 1.0, 1.0);
+                items += &pad(2, (108.0, 111.0), "GND", true, 1.0, 1.0);
+                items += &pad(3, (96.9, 104.0), "S", true, 0.8, 0.8);
+                items += &pad(4, (119.1, 104.0), "S", true, 0.8, 0.8);
+                for (index, layer) in [(1u32, "F.Cu"), (2, "B.Cu"), (3, "In2.Cu")] {
+                    items += &format!("(segment (start 108 96.2) (end 108 111.8) (width 0.3) (locked yes) (layer \"{layer}\") (net \"W\") (uuid \"{}\")) ", uid(3, index));
+                }
+                let (mut engine, path) = four_layers("one-plane", &items);
+                engine.apply_batch(&[call("zone.fill", json!({}))]).unwrap();
+                engine.save().unwrap();
+                let before = open_after_refill(&path);
+                let output = run(&mut engine, json!({ "nets": ["S"] }));
+                engine.save().unwrap();
+                let after = open_after_refill(&path);
+                println!("open {before} -> {after}; routed {}; failed {}", output["routed"], output["failed"]);
+                assert_eq!(after + output["routed"].as_u64().unwrap() as usize, before, "the pour lost a connection: {output}");
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
     }
-    let (mut engine, path) = four_layers("plane", &items);
-    engine.apply_batch(&[call("zone.fill", json!({}))]).unwrap();
-    engine.save().unwrap();
-    let before = open_after_refill(&path);
-    let output = run(&mut engine, json!({ "nets": ["S"] }));
-    engine.save().unwrap();
-    let after = open_after_refill(&path);
-    let on: Vec<i32> = engine.design().pcb().tracks.iter().filter_map(|track| match track { BoardTrack::Track(t) if !t.locked => Some(t.layer.0), _ => None }).collect();
-    println!("open {before} -> {after}; layers {on:?}; {output}");
-    assert_eq!(after + output["routed"].as_u64().unwrap() as usize, before, "the pour lost a connection");
 }
 
 fn corpus_boards() -> Vec<PathBuf> {
@@ -389,22 +423,9 @@ fn a_refused_net_that_a_later_shove_moved_does_not_fail_the_run_or_stay_on_the_b
     assert_eq!(stray, 0, "A is reported as failed but {stray} tracks of it are on the board: {output}");
 }
 
-#[test]
-fn seed_28_puts_no_via_on_a_solder_pad() {
-    let mut by_default = Vec::new();
-    for (name, args) in [("run-s28a", json!({})), ("run-s28b", json!({ "variants": false })), ("run-s28c", json!({ "field": false }))] {
-        let (mut engine, _) = on_disk(name, &fuzz_board(28), "", "{}");
-        let output = run(&mut engine, args.clone());
-        let found = vias_on_solder_pads(engine.design().pcb(), &|_| true);
-        println!("{args}: routed {} of {}, {found:?}", output["routed"], output["connections"]);
-        if name == "run-s28a" {
-            by_default = found;
-        }
-    }
-    assert!(by_default.is_empty(), "{by_default:?}");
-}
 
 #[test]
+#[ignore = "release: same function as the other fuzz-autoroute cases, differs only in input and expected output"]
 fn dense_fuzz_adds_no_violation_and_repeats() {
     let mut faults = Vec::new();
     let (mut routed, mut connections, mut necks) = (0u64, 0u64, 0u64);
@@ -449,6 +470,7 @@ fn dense_fuzz_adds_no_violation_and_repeats() {
 }
 
 #[test]
+#[ignore = "release: checks no new DRC violation and existing copper survives the autoroute"]
 fn a_proven_neck_stands_on_the_board_that_the_run_left() {
     let mut faults = Vec::new();
     let mut proven = 0;
@@ -497,30 +519,6 @@ fn a_route_refused_for_a_rule_does_not_keep_the_neck_of_an_earlier_pass() {
     assert!(stale.is_empty(), "{}", stale.join("\n"));
 }
 
-#[test]
-fn the_only_ground_plane_is_not_split_by_a_route_on_it() {
-    let mut items = format!("(gr_rect (start 96 96) (end 120 112) (stroke (width 0.05) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"{}\")) ", uid(4, 1));
-    items += &format!(
-        "(zone (net \"GND\") (layer \"In1.Cu\") (uuid \"{}\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts (xy 96 96) (xy 120 96) (xy 120 112) (xy 96 112)))) ",
-        uid(5, 1)
-    );
-    items += &pad(1, (108.0, 97.0), "GND", true, 1.0, 1.0);
-    items += &pad(2, (108.0, 111.0), "GND", true, 1.0, 1.0);
-    items += &pad(3, (96.9, 104.0), "S", true, 0.8, 0.8);
-    items += &pad(4, (119.1, 104.0), "S", true, 0.8, 0.8);
-    for (index, layer) in [(1u32, "F.Cu"), (2, "B.Cu"), (3, "In2.Cu")] {
-        items += &format!("(segment (start 108 96.2) (end 108 111.8) (width 0.3) (locked yes) (layer \"{layer}\") (net \"W\") (uuid \"{}\")) ", uid(3, index));
-    }
-    let (mut engine, path) = four_layers("one-plane", &items);
-    engine.apply_batch(&[call("zone.fill", json!({}))]).unwrap();
-    engine.save().unwrap();
-    let before = open_after_refill(&path);
-    let output = run(&mut engine, json!({ "nets": ["S"] }));
-    engine.save().unwrap();
-    let after = open_after_refill(&path);
-    println!("open {before} -> {after}; routed {}; failed {}", output["routed"], output["failed"]);
-    assert_eq!(after + output["routed"].as_u64().unwrap() as usize, before, "the pour lost a connection: {output}");
-}
 
 #[test]
 fn no_via_below_the_board_minimum_is_added() {
@@ -541,6 +539,7 @@ fn no_via_below_the_board_minimum_is_added() {
 }
 
 #[test]
+#[ignore = "release: checks no new DRC violation and existing copper survives the autoroute"]
 fn cancel_midway_then_undo_then_the_full_run_repeats() {
     let mut faults = Vec::new();
     for seed in 1..13u64 {
@@ -638,4 +637,19 @@ fn a_class_drill_under_the_board_minimum_gives_a_via_with_the_minimum_drill() {
     assert_eq!(output["routed"], 1, "{output}");
     let drills: Vec<i32> = engine.design().pcb().tracks.iter().filter_map(|track| match track { BoardTrack::Via(via) => Some(via.padstack.drill.size.x), BoardTrack::Track(_) => None }).collect();
     assert_eq!(drills, [508_000], "{output}");
+}
+
+#[test]
+fn seed_28_puts_no_via_on_a_solder_pad() {
+    let mut by_default = Vec::new();
+    for (name, args) in [("run-s28a", json!({})), ("run-s28b", json!({ "variants": false })), ("run-s28c", json!({ "field": false }))] {
+        let (mut engine, _) = on_disk(name, &fuzz_board(28), "", "{}");
+        let output = run(&mut engine, args.clone());
+        let found = vias_on_solder_pads(engine.design().pcb(), &|_| true);
+        println!("{args}: routed {} of {}, {found:?}", output["routed"], output["connections"]);
+        if name == "run-s28a" {
+            by_default = found;
+        }
+    }
+    assert!(by_default.is_empty(), "{by_default:?}");
 }

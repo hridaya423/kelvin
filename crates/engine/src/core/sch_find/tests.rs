@@ -26,31 +26,64 @@ fn replaced(text: &str, find: &str, replacement: &str, mode: Mode, match_case: b
 }
 
 #[test]
-fn plain_and_whole_word_matches() {
-    assert!(search("r1", Mode::Plain, false).matches("Resistor R1"));
-    assert!(!search("r1", Mode::Plain, true).matches("Resistor R1"));
-    assert!(search("R1", Mode::WholeWord, false).matches("R10 R1"));
-    assert!(!search("R1", Mode::WholeWord, false).matches("R10 xR1 R1_A"));
-    assert!(search("R1", Mode::WholeWord, false).matches("(R1)"));
+fn sch_find_match_cases() {
+    let cases: [(&str, fn()); 3] = [("plain_and_whole_word_matches", || {
+                assert!(search("r1", Mode::Plain, false).matches("Resistor R1"));
+                assert!(!search("r1", Mode::Plain, true).matches("Resistor R1"));
+                assert!(search("R1", Mode::WholeWord, false).matches("R10 R1"));
+                assert!(!search("R1", Mode::WholeWord, false).matches("R10 xR1 R1_A"));
+                assert!(search("R1", Mode::WholeWord, false).matches("(R1)"));
+                        }),
+        ("wildcard_matches_the_whole_text", || {
+                assert!(search("R*", Mode::Wildcard, false).matches("r10"));
+                assert!(search("R?", Mode::Wildcard, true).matches("R1"));
+                assert!(!search("R?", Mode::Wildcard, true).matches("R10"));
+                assert!(search("*1*", Mode::Wildcard, true).matches("C10"));
+                assert!(!search("*1", Mode::Wildcard, true).matches("C10"));
+                assert!(search("a*b*c", Mode::Wildcard, true).matches("aXbYbZc"));
+                        }),
+        ("regex_matches_search_text_and_pattern_in_upper_case_when_the_case_is_not_matched_as_kicad_does", || {
+                assert!(search("R[0-9]+", Mode::Regex, false).matches("Resistor r12"));
+                assert!(!search("R[0-9]+", Mode::Regex, true).matches("Resistor r12"));
+                assert!(search("^R1$", Mode::Regex, true).matches("R1"));
+                assert!(!search("^R1$", Mode::Regex, true).matches("R10"));
+                assert!(!search("R(", Mode::Regex, false).matches("R("), "a pattern that does not compile matches nothing");
+                assert!(search("R\\d", Mode::Regex, false).matches("RA"), "KiCad turns the pattern to upper case first, so the class d becomes D");
+                assert!(!search("R\\d", Mode::Regex, false).matches("R1"));
+                assert!(search("R\\d", Mode::Regex, true).matches("R1"));
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
-#[test]
-fn wildcard_matches_the_whole_text() {
-    assert!(search("R*", Mode::Wildcard, false).matches("r10"));
-    assert!(search("R?", Mode::Wildcard, true).matches("R1"));
-    assert!(!search("R?", Mode::Wildcard, true).matches("R10"));
-    assert!(search("*1*", Mode::Wildcard, true).matches("C10"));
-    assert!(!search("*1", Mode::Wildcard, true).matches("C10"));
-    assert!(search("a*b*c", Mode::Wildcard, true).matches("aXbYbZc"));
-}
 
 #[test]
-fn replace_keeps_the_original_case_outside_the_matches() {
-    assert_eq!(replaced("Abc aBc", "ABC", "X", Mode::Plain, false), ("X X".to_string(), true));
-    assert_eq!(replaced("Abc aBc", "ABC", "X", Mode::Plain, true), ("Abc aBc".to_string(), false));
-    assert_eq!(replaced("R1 R10 R1", "R1", "R2", Mode::WholeWord, true), ("R2 R10 R2".to_string(), true));
-    assert_eq!(replaced("a*b", "*", "-", Mode::Wildcard, true), ("a-b".to_string(), true));
-    assert_eq!(replaced("", "x", "y", Mode::Plain, true), (String::new(), false));
+fn sch_find_replace_cases() {
+    let cases: [(&str, fn()); 2] = [("replace_keeps_the_original_case_outside_the_matches", || {
+                assert_eq!(replaced("Abc aBc", "ABC", "X", Mode::Plain, false), ("X X".to_string(), true));
+                assert_eq!(replaced("Abc aBc", "ABC", "X", Mode::Plain, true), ("Abc aBc".to_string(), false));
+                assert_eq!(replaced("R1 R10 R1", "R1", "R2", Mode::WholeWord, true), ("R2 R10 R2".to_string(), true));
+                assert_eq!(replaced("a*b", "*", "-", Mode::Wildcard, true), ("a-b".to_string(), true));
+                assert_eq!(replaced("", "x", "y", Mode::Plain, true), (String::new(), false));
+                        }),
+        ("regex_replace_keeps_the_text_outside_the_matches_and_takes_groups_and_the_whole_match_in_the_replacement", || {
+                assert_eq!(replaced("R12 and R7", "R([0-9]+)", "C\\1", Mode::Regex, true), ("C12 and C7".to_string(), true));
+                assert_eq!(replaced("R12", "R[0-9]+", "<&>", Mode::Regex, true), ("<R12>".to_string(), true));
+                assert_eq!(replaced("R12", "R[0-9]+", "\\&", Mode::Regex, true), ("&".to_string(), true));
+                assert_eq!(replaced("abc", "x+", "y", Mode::Regex, true), ("abc".to_string(), false));
+                assert_eq!(replaced("abc", "(", "y", Mode::Regex, true), ("abc".to_string(), false));
+                assert_eq!(replaced("ABC", "b", "-", Mode::Regex, false), ("A-C".to_string(), true));
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
 fn replacing(found: &Value, find: &str, replacement: &str) -> Value {
@@ -101,27 +134,7 @@ fn replace_changes_the_one_match_while_it_still_matches() {
     assert_eq!(shown, ["R9"], "the sheet shows the new reference");
 }
 
-#[test]
-fn regex_matches_search_text_and_pattern_in_upper_case_when_the_case_is_not_matched_as_kicad_does() {
-    assert!(search("R[0-9]+", Mode::Regex, false).matches("Resistor r12"));
-    assert!(!search("R[0-9]+", Mode::Regex, true).matches("Resistor r12"));
-    assert!(search("^R1$", Mode::Regex, true).matches("R1"));
-    assert!(!search("^R1$", Mode::Regex, true).matches("R10"));
-    assert!(!search("R(", Mode::Regex, false).matches("R("), "a pattern that does not compile matches nothing");
-    assert!(search("R\\d", Mode::Regex, false).matches("RA"), "KiCad turns the pattern to upper case first, so the class d becomes D");
-    assert!(!search("R\\d", Mode::Regex, false).matches("R1"));
-    assert!(search("R\\d", Mode::Regex, true).matches("R1"));
-}
 
-#[test]
-fn regex_replace_keeps_the_text_outside_the_matches_and_takes_groups_and_the_whole_match_in_the_replacement() {
-    assert_eq!(replaced("R12 and R7", "R([0-9]+)", "C\\1", Mode::Regex, true), ("C12 and C7".to_string(), true));
-    assert_eq!(replaced("R12", "R[0-9]+", "<&>", Mode::Regex, true), ("<R12>".to_string(), true));
-    assert_eq!(replaced("R12", "R[0-9]+", "\\&", Mode::Regex, true), ("&".to_string(), true));
-    assert_eq!(replaced("abc", "x+", "y", Mode::Regex, true), ("abc".to_string(), false));
-    assert_eq!(replaced("abc", "(", "y", Mode::Regex, true), ("abc".to_string(), false));
-    assert_eq!(replaced("ABC", "b", "-", Mode::Regex, false), ("A-C".to_string(), true));
-}
 
 #[test]
 fn net_names_match_the_pins_and_labels_of_the_net_on_their_sheet_path() {

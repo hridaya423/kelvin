@@ -135,83 +135,87 @@ mod tests {
     use super::*;
 
     #[test]
-    fn adiabatic_copper_wire_equation_9b_from_adam_research_white_paper_10() {
-        let input = FusingCurrentInput::default();
-        let out = calculate(&input).unwrap();
-        let volumic_energy = 8940.0 * ((1084.0 - 25.0) * 385.0 + 205350.0);
-        let mean_resistivity = (((25.0 + 273.15 - 293.0) * 0.00393 + 1.0)
-            + ((1084.0 + 273.15 - 293.0) * 0.00393 + 1.0))
-            / 2.0
-            * 1.72e-8;
-        let area = 0.1e-3 * 0.035e-3;
-        let expected = area * (volumic_energy / mean_resistivity / 0.01f64).sqrt();
-        assert!((out.current_a - expected).abs() / expected < 1e-12);
-        assert!((out.current_a - 11.2192).abs() < 1e-3, "{}", out.current_a);
+    fn fusing_current_calc_cases() {
+        let cases: [(&str, fn()); 5] = [("adiabatic_copper_wire_equation_9b_from_adam_research_white_paper_10", || {
+                    let input = FusingCurrentInput::default();
+                    let out = calculate(&input).unwrap();
+                    let volumic_energy = 8940.0 * ((1084.0 - 25.0) * 385.0 + 205350.0);
+                    let mean_resistivity = (((25.0 + 273.15 - 293.0) * 0.00393 + 1.0)
+                        + ((1084.0 + 273.15 - 293.0) * 0.00393 + 1.0))
+                        / 2.0
+                        * 1.72e-8;
+                    let area = 0.1e-3 * 0.035e-3;
+                    let expected = area * (volumic_energy / mean_resistivity / 0.01f64).sqrt();
+                    assert!((out.current_a - expected).abs() / expected < 1e-12);
+                    assert!((out.current_a - 11.2192).abs() < 1e-3, "{}", out.current_a);
+                                        }),
+            ("solving_each_variable_in_turn_returns_the_others_unchanged", || {
+                    let base = FusingCurrentInput::default();
+                    let current = calculate(&base).unwrap().current_a;
+                    let width = calculate(&FusingCurrentInput {
+                        solve_for: FusingSolveFor::Width,
+                        current_a: current,
+                        width_m: 1.0,
+                        ..base
+                    })
+                    .unwrap();
+                    assert!((width.width_m - base.width_m).abs() < 1e-15);
+                    let thickness = calculate(&FusingCurrentInput {
+                        solve_for: FusingSolveFor::Thickness,
+                        current_a: current,
+                        thickness_m: 1.0,
+                        ..base
+                    })
+                    .unwrap();
+                    assert!((thickness.thickness_m - base.thickness_m).abs() < 1e-15);
+                    let time = calculate(&FusingCurrentInput {
+                        solve_for: FusingSolveFor::Time,
+                        current_a: current,
+                        time_s: 1.0,
+                        ..base
+                    })
+                    .unwrap();
+                    assert!((time.time_s - base.time_s).abs() < 1e-12);
+                                        }),
+            ("fusing_time_scales_with_the_inverse_square_of_current", || {
+                    let at = |current_a| {
+                        calculate(&FusingCurrentInput {
+                            solve_for: FusingSolveFor::Time,
+                            current_a,
+                            ..Default::default()
+                        })
+                        .unwrap()
+                        .time_s
+                    };
+                    assert!((at(10.0) / at(20.0) - 4.0).abs() < 1e-12);
+                                        }),
+            ("melting_point_below_ambient_is_rejected", || {
+                    let result = calculate(&FusingCurrentInput {
+                        ambient_temperature_c: 1100.0,
+                        ..Default::default()
+                    });
+                    assert_eq!(result, Err(FusingCurrentError));
+                                        }),
+            ("long_fusing_time_is_flagged_as_underestimated", || {
+                    let short = calculate(&FusingCurrentInput::default()).unwrap();
+                    assert!(!short.underestimated_for_long_fusing_time);
+                    let long = calculate(&FusingCurrentInput {
+                        solve_for: FusingSolveFor::Time,
+                        current_a: 1.0,
+                        ..Default::default()
+                    })
+                    .unwrap();
+                    assert!(long.underestimated_for_long_fusing_time);
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn solving_each_variable_in_turn_returns_the_others_unchanged() {
-        let base = FusingCurrentInput::default();
-        let current = calculate(&base).unwrap().current_a;
-        let width = calculate(&FusingCurrentInput {
-            solve_for: FusingSolveFor::Width,
-            current_a: current,
-            width_m: 1.0,
-            ..base
-        })
-        .unwrap();
-        assert!((width.width_m - base.width_m).abs() < 1e-15);
-        let thickness = calculate(&FusingCurrentInput {
-            solve_for: FusingSolveFor::Thickness,
-            current_a: current,
-            thickness_m: 1.0,
-            ..base
-        })
-        .unwrap();
-        assert!((thickness.thickness_m - base.thickness_m).abs() < 1e-15);
-        let time = calculate(&FusingCurrentInput {
-            solve_for: FusingSolveFor::Time,
-            current_a: current,
-            time_s: 1.0,
-            ..base
-        })
-        .unwrap();
-        assert!((time.time_s - base.time_s).abs() < 1e-12);
-    }
 
-    #[test]
-    fn fusing_time_scales_with_the_inverse_square_of_current() {
-        let at = |current_a| {
-            calculate(&FusingCurrentInput {
-                solve_for: FusingSolveFor::Time,
-                current_a,
-                ..Default::default()
-            })
-            .unwrap()
-            .time_s
-        };
-        assert!((at(10.0) / at(20.0) - 4.0).abs() < 1e-12);
-    }
 
-    #[test]
-    fn melting_point_below_ambient_is_rejected() {
-        let result = calculate(&FusingCurrentInput {
-            ambient_temperature_c: 1100.0,
-            ..Default::default()
-        });
-        assert_eq!(result, Err(FusingCurrentError));
-    }
 
-    #[test]
-    fn long_fusing_time_is_flagged_as_underestimated() {
-        let short = calculate(&FusingCurrentInput::default()).unwrap();
-        assert!(!short.underestimated_for_long_fusing_time);
-        let long = calculate(&FusingCurrentInput {
-            solve_for: FusingSolveFor::Time,
-            current_a: 1.0,
-            ..Default::default()
-        })
-        .unwrap();
-        assert!(long.underestimated_for_long_fusing_time);
-    }
 }

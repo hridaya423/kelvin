@@ -354,31 +354,37 @@ mod tests {
     }
 
     #[test]
-    fn a_corner_divides_the_nearest_segment() {
-        let mut engine = engine("nearest", &[(0, 0), (10, 0), (10, 10)], &[(0, 0), (10, 0), (10, 10), (0, 10)]);
-        assert!(edit(&mut engine, "shape.add_corner", POLY, (5, 1)));
-        assert_eq!(corners(&engine, POLY), [(0, 0), (5, 1), (10, 0), (10, 10)]);
-        assert!(edit(&mut engine, "shape.add_corner", AREA, (0, 5)));
-        assert_eq!(corners(&engine, AREA), [(0, 0), (10, 0), (10, 10), (0, 10), (0, 5)]);
+    fn shape_corners_cases() {
+        let cases: [(&str, fn()); 3] = [("a_corner_divides_the_nearest_segment", || {
+                    let mut engine = engine("nearest", &[(0, 0), (10, 0), (10, 10)], &[(0, 0), (10, 0), (10, 10), (0, 10)]);
+                    assert!(edit(&mut engine, "shape.add_corner", POLY, (5, 1)));
+                    assert_eq!(corners(&engine, POLY), [(0, 0), (5, 1), (10, 0), (10, 10)]);
+                    assert!(edit(&mut engine, "shape.add_corner", AREA, (0, 5)));
+                    assert_eq!(corners(&engine, AREA), [(0, 0), (10, 0), (10, 10), (0, 10), (0, 5)]);
+                                        }),
+            ("a_corner_goes_only_above_the_minimum", || {
+                    let mut engine = engine("minimum", &[(0, 0), (10, 0)], &[(0, 0), (10, 0), (10, 10)]);
+                    assert!(!edit(&mut engine, "shape.remove_corner", POLY, (0, 0)));
+                    assert!(!edit(&mut engine, "shape.remove_corner", AREA, (0, 0)));
+                    assert!(edit(&mut engine, "shape.add_corner", AREA, (5, 5)));
+                    assert!(!edit(&mut engine, "shape.remove_corner", AREA, (3, 3)));
+                    assert!(edit(&mut engine, "shape.remove_corner", AREA, (10, 0)));
+                    assert_eq!(corners(&engine, AREA), [(0, 0), (10, 10), (5, 5)]);
+                                        }),
+            ("the_new_first_corner_closes_the_outline", || {
+                    let mut engine = engine("closing", &[(0, 0), (10, 0), (10, 10), (0, 0)], &[(0, 0), (10, 0), (10, 10)]);
+                    assert!(edit(&mut engine, "shape.remove_corner", POLY, (0, 0)));
+                    assert_eq!(corners(&engine, POLY), [(10, 0), (10, 10), (10, 0)]);
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn a_corner_goes_only_above_the_minimum() {
-        let mut engine = engine("minimum", &[(0, 0), (10, 0)], &[(0, 0), (10, 0), (10, 10)]);
-        assert!(!edit(&mut engine, "shape.remove_corner", POLY, (0, 0)));
-        assert!(!edit(&mut engine, "shape.remove_corner", AREA, (0, 0)));
-        assert!(edit(&mut engine, "shape.add_corner", AREA, (5, 5)));
-        assert!(!edit(&mut engine, "shape.remove_corner", AREA, (3, 3)));
-        assert!(edit(&mut engine, "shape.remove_corner", AREA, (10, 0)));
-        assert_eq!(corners(&engine, AREA), [(0, 0), (10, 10), (5, 5)]);
-    }
 
-    #[test]
-    fn the_new_first_corner_closes_the_outline() {
-        let mut engine = engine("closing", &[(0, 0), (10, 0), (10, 10), (0, 0)], &[(0, 0), (10, 0), (10, 10)]);
-        assert!(edit(&mut engine, "shape.remove_corner", POLY, (0, 0)));
-        assert_eq!(corners(&engine, POLY), [(10, 0), (10, 10), (10, 0)]);
-    }
 
     #[test]
     fn the_point_editor_moves_a_corner_and_a_side_of_a_rule_area_and_a_polyline_and_one_undo_gives_each_back() {

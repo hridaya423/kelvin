@@ -11,7 +11,7 @@ crates/app/src/shell/tools/draw.rs	1524
 crates/app/src/shell/tools/mod.rs	1517
 crates/app/src/shell/tools/sheet_draw.rs	2292
 crates/engine/src/core/pcb_select_point.rs	1056
-crates/engine/src/core/pcb_tests.rs	2323
+crates/engine/src/core/pcb_tests.rs	2318
 crates/engine/src/core/sch_create.rs	1094
 crates/engine/src/core/symbol_edit/tests.rs	1033
 crates/engine/src/geom/shape_line_chain/mod.rs	1045

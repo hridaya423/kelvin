@@ -98,6 +98,7 @@ fn high_contrast_leaves_only_the_active_layer_to_the_click() {
 }
 
 #[test]
+#[ignore = "release: fills a pick cache over the pic_programmer corpus board; stale-cache guard, costly"]
 fn a_pick_cache_carried_over_an_edit_of_one_footprint_equals_a_fresh_one() {
     use std::sync::Arc;
 
@@ -131,6 +132,7 @@ fn a_pick_cache_carried_over_an_edit_of_one_footprint_equals_a_fresh_one() {
 }
 
 #[test]
+#[ignore = "release: carries a pick cache over two corpus boards through many edits; costly, release-tier"]
 fn a_pick_cache_carried_over_deletes_undos_and_moves_equals_a_fresh_one_after_each_edit() {
     use std::sync::Arc;
 

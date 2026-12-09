@@ -255,31 +255,38 @@ fn convert_to_arc_refuses_a_rectangle_and_ignores_a_polygon() {
 }
 
 #[test]
-fn convert_to_lines_and_tracks_split_a_rectangle_into_its_edges() {
-    let mut engine = board("convert-lines", &rect_text(1, (0.0, 0.0), (10.0, 5.0)));
-    engine.apply_batch(&[call("board_item.convert_to_lines", json!({ "ids": [line_id(1)], "layer": "F.SilkS" }))]).unwrap();
-    let all = shapes(&engine);
-    assert_eq!(all.len(), 4, "{all:?}");
-    assert!(all.iter().all(|(kind, _, _)| *kind == ShapeType::Segment));
-    assert!(all.iter().any(|(_, a, b)| [*a, *b].contains(&V2::new(10_000_000, 5_000_000)) && [*a, *b].contains(&V2::new(10_000_000, 0))));
+fn convert_lines_cases() {
+    let cases: [(&str, fn()); 2] = [("convert_to_lines_and_tracks_split_a_rectangle_into_its_edges", || {
+                let mut engine = board("convert-lines", &rect_text(1, (0.0, 0.0), (10.0, 5.0)));
+                engine.apply_batch(&[call("board_item.convert_to_lines", json!({ "ids": [line_id(1)], "layer": "F.SilkS" }))]).unwrap();
+                let all = shapes(&engine);
+                assert_eq!(all.len(), 4, "{all:?}");
+                assert!(all.iter().all(|(kind, _, _)| *kind == ShapeType::Segment));
+                assert!(all.iter().any(|(_, a, b)| [*a, *b].contains(&V2::new(10_000_000, 5_000_000)) && [*a, *b].contains(&V2::new(10_000_000, 0))));
 
-    let mut engine = board("convert-tracks", &rect_text(1, (0.0, 0.0), (10.0, 5.0)));
-    engine.apply_batch(&[call("board_item.convert_to_tracks", json!({ "ids": [line_id(1)] }))]).unwrap();
-    assert_eq!(tracks(&engine).len(), 4);
-    assert!(shapes(&engine).is_empty());
+                let mut engine = board("convert-tracks", &rect_text(1, (0.0, 0.0), (10.0, 5.0)));
+                engine.apply_batch(&[call("board_item.convert_to_tracks", json!({ "ids": [line_id(1)] }))]).unwrap();
+                assert_eq!(tracks(&engine).len(), 4);
+                assert!(shapes(&engine).is_empty());
 
-    let mut engine = board("convert-tracks-silk", &rect_text(1, (0.0, 0.0), (10.0, 5.0)));
-    let silk = engine.apply_batch(&[call("board_item.convert_to_tracks", json!({ "ids": [line_id(1)], "layer": "F.SilkS" }))]);
-    assert!(silk.is_err());
+                let mut engine = board("convert-tracks-silk", &rect_text(1, (0.0, 0.0), (10.0, 5.0)));
+                let silk = engine.apply_batch(&[call("board_item.convert_to_tracks", json!({ "ids": [line_id(1)], "layer": "F.SilkS" }))]);
+                assert!(silk.is_err());
+                        }),
+        ("convert_to_lines_keeps_the_originals_on_request", || {
+                let mut engine = board("convert-keep", &rect_text(1, (0.0, 0.0), (10.0, 5.0)));
+                let keep = json!({ "ids": [line_id(1)], "layer": "F.SilkS", "delete_originals": false });
+                engine.apply_batch(&[call("board_item.convert_to_lines", keep)]).unwrap();
+                assert_eq!(shapes(&engine).len(), 5);
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
-#[test]
-fn convert_to_lines_keeps_the_originals_on_request() {
-    let mut engine = board("convert-keep", &rect_text(1, (0.0, 0.0), (10.0, 5.0)));
-    let keep = json!({ "ids": [line_id(1)], "layer": "F.SilkS", "delete_originals": false });
-    engine.apply_batch(&[call("board_item.convert_to_lines", keep)]).unwrap();
-    assert_eq!(shapes(&engine).len(), 5);
-}
 
 fn square_of_segments() -> String {
     segment_text(1, (0.0, 0.0), (10.0, 0.0))

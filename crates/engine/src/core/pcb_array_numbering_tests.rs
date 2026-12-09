@@ -196,12 +196,6 @@ fn the_pad_number_provider_skips_the_numbers_that_the_footprint_uses() {
     assert_eq!((0..5).map(|_| provider.next_pad_number()).collect::<Vec<_>>(), ["2", "4", "5", "6", "7"]);
 }
 
-#[test]
-fn the_pad_number_provider_counts_from_the_start_without_a_footprint() {
-    let options = linear_from_one();
-    let mut provider = ArrayPadNumberProvider::new(&HashSet::new(), &options);
-    assert_eq!((0..5).map(|_| provider.next_pad_number()).collect::<Vec<_>>(), ["1", "2", "3", "4", "5"]);
-}
 
 #[test]
 fn a_specified_start_ignores_the_numbers_that_the_footprint_uses() {

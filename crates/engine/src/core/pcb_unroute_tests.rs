@@ -53,21 +53,28 @@ fn left(engine: &super::Engine) -> Vec<String> {
 }
 
 #[test]
-fn unroute_selected_deletes_the_copper_from_the_pads_of_a_footprint_up_to_the_next_pad_and_leaves_other_nets_alone() {
-    let mut engine = routed();
-    assert_eq!(left(&engine).len(), 4);
-    engine.apply_batch(&[call("board.unroute_selected", json!({ "ids": [FIRST] }))]).unwrap();
-    assert_eq!(left(&engine), [OTHER], "the three segments of the net are gone and the other net stays");
-    engine.undo().unwrap();
-    assert_eq!(left(&engine).len(), 4);
+fn unroute_selected_cases() {
+    let cases: [(&str, fn()); 2] = [("unroute_selected_deletes_the_copper_from_the_pads_of_a_footprint_up_to_the_next_pad_and_leaves_other_nets_alone", || {
+                let mut engine = routed();
+                assert_eq!(left(&engine).len(), 4);
+                engine.apply_batch(&[call("board.unroute_selected", json!({ "ids": [FIRST] }))]).unwrap();
+                assert_eq!(left(&engine), [OTHER], "the three segments of the net are gone and the other net stays");
+                engine.undo().unwrap();
+                assert_eq!(left(&engine).len(), 4);
+                        }),
+        ("unroute_selected_of_a_track_deletes_it_and_the_tracks_that_it_leads_to_as_far_as_a_pad", || {
+                let mut engine = routed();
+                engine.apply_batch(&[call("board.unroute_selected", json!({ "ids": [BRANCH] }))]).unwrap();
+                assert_eq!(left(&engine), [OTHER]);
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
-#[test]
-fn unroute_selected_of_a_track_deletes_it_and_the_tracks_that_it_leads_to_as_far_as_a_pad() {
-    let mut engine = routed();
-    engine.apply_batch(&[call("board.unroute_selected", json!({ "ids": [BRANCH] }))]).unwrap();
-    assert_eq!(left(&engine), [OTHER]);
-}
 
 #[test]
 fn unroute_segment_deletes_only_the_selected_segment_and_names_the_touching_ones_it_leaves() {

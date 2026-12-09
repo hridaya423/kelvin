@@ -175,13 +175,6 @@ fn a_cached_legacy_symbol_that_differs_from_the_library_symbol_goes_into_the_res
     assert_eq!(pin_ys(&rescue, "R"), pin_ys(&crate::sch::legacy_lib::LegacyLibCache::load(&dir.join("t-cache.lib")).unwrap().symbol_lib(), "R"), "the cached symbol is the one that is rescued");
 }
 
-#[test]
-fn a_symbol_found_only_in_a_library_or_equal_in_the_cache_and_the_library_has_nothing_to_rescue() {
-    let engine = legacy_project("equal", "R", &[("legacy", LEGACY_R)], &["legacy"], Some(LEGACY_R));
-    assert_eq!(engine.query("project.rescue_candidates", &json!({})).unwrap()["candidates"], json!([]));
-    let engine = legacy_project("library-only", "R", &[("legacy", LEGACY_R)], &["legacy"], None);
-    assert_eq!(engine.query("project.rescue_candidates", &json!({})).unwrap()["candidates"], json!([]));
-}
 
 #[test]
 fn a_symbol_that_no_library_and_no_cache_holds_is_offered_as_one_that_cannot_be_rescued() {

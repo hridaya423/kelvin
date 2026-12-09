@@ -280,60 +280,96 @@ mod tests {
     }
 
     #[test]
-    fn align_basic() {
-        let helper = helper(100.0, V2::ZERO);
-        assert_eq!(helper.align(V2::new(149, 251)), V2::new(100, 300));
-        assert_eq!(helper.align(V2::new(200, 300)), V2::new(200, 300));
-        assert_eq!(helper.align(V2::new(-149, -251)), V2::new(-100, -300));
+    fn grid_helper_align_cases() {
+        let cases: [(&str, fn()); 9] = [("align_basic", || {
+                    let helper = helper(100.0, V2::ZERO);
+                    assert_eq!(helper.align(V2::new(149, 251)), V2::new(100, 300));
+                    assert_eq!(helper.align(V2::new(200, 300)), V2::new(200, 300));
+                    assert_eq!(helper.align(V2::new(-149, -251)), V2::new(-100, -300));
+                                        }),
+            ("align_grid_with_custom_grid", || {
+                    let helper = helper(50.0, V2::ZERO);
+                    assert_eq!(helper.align_grid(V2::new(26, 74)), V2::new(50, 50));
+                    assert_eq!(helper.align_grid_with(V2::new(26, 74), V2D::new(25.0, 25.0), V2D::new(0.0, 0.0)), V2::new(25, 75));
+                                        }),
+            ("align_with_origin_offset", || {
+                    let helper = helper(100.0, V2::new(25, 25));
+                    assert_eq!(helper.align_grid(V2::new(149, 251)), V2::new(125, 225));
+                                        }),
+            ("align_with_auxiliary_axes", || {
+                    let mut helper = helper(100.0, V2::ZERO);
+                    helper.set_aux_axes(true, V2::new(75, 75));
+                    assert_eq!(helper.align(V2::new(80, 80)), V2::new(75, 75));
+                    assert_eq!(helper.align(V2::new(95, 95)), V2::new(100, 100));
+                    helper.set_aux_axes(false, V2::ZERO);
+                    assert_eq!(helper.align(V2::new(80, 80)), V2::new(100, 100));
+                                        }),
+            ("grid_snapping_disabled", || {
+                    let mut helper = helper(100.0, V2::ZERO);
+                    helper.manual_grid_snapping = false;
+                    let original = V2::new(149, 251);
+                    assert_eq!(helper.align(original), original);
+                    assert_eq!(helper.align_grid(original), V2::new(100, 300));
+                                        }),
+            ("use_grid_disabled", || {
+                    let mut helper = helper(100.0, V2::ZERO);
+                    helper.enable_grid = false;
+                    let original = V2::new(149, 251);
+                    assert_eq!(helper.align(original), original);
+                                        }),
+            ("asymmetric_grid", || {
+                    let mut helper = helper(25.0, V2::ZERO);
+                    helper.manual_grid = V2D::new(25.0, 75.0);
+                    assert_eq!(helper.align(V2::new(30, 100)), V2::new(25, 75));
+                    assert_eq!(helper.align(V2::new(40, 120)), V2::new(50, 150));
+                                        }),
+            ("edge_cases", || {
+                    let mut helper = helper(1.0, V2::ZERO);
+                    assert_eq!(helper.align(V2::new(5, 5)), V2::new(5, 5));
+                    assert_eq!(helper.align(V2::ZERO), V2::ZERO);
+                    helper.manual_grid = V2D::new(10000.0, 10000.0);
+                    assert_eq!(helper.align(V2::new(3000, 7000)), V2::new(0, 10000));
+                                        }),
+            ("align_grid_with_non_page_origin", || {
+                    let cases = [
+                        GridCase { grid_mm: 1.0, origin: V2::new(47_300_000, 25_300_000), point: V2::new(127_400_000, 95_400_000) },
+                        GridCase { grid_mm: 0.5, origin: V2::new(47_300_000, 25_300_000), point: V2::new(127_400_000, 95_400_000) },
+                        GridCase { grid_mm: 0.1, origin: V2::new(47_300_000, 25_300_000), point: V2::new(127_340_000, 95_340_000) },
+                        GridCase { grid_mm: 0.635, origin: V2::new(47_625_000, 25_400_000), point: V2::new(127_960_000, 95_250_000) },
+                        GridCase { grid_mm: 0.254, origin: V2::new(47_752_000, 25_400_000), point: V2::new(127_960_000, 95_250_000) },
+                        GridCase { grid_mm: 1.27, origin: V2::new(47_625_000, 25_400_000), point: V2::new(127_960_000, 95_250_000) },
+                    ];
+
+                    for case in cases {
+                        let size = rounded_grid(case.grid_mm);
+                        let expected = |p: i32, o: i32| ki_round(f64::from(p - o) / f64::from(size)) * size + o;
+                        let expected = V2::new(expected(case.point.x, case.origin.x), expected(case.point.y, case.origin.y));
+
+                        let grid_d = V2D::new(case.grid_mm * IU_PER_MM, case.grid_mm * IU_PER_MM);
+                        let helper = helper(case.grid_mm * IU_PER_MM, case.origin);
+
+                        let result_d = helper.align_grid_with(case.point, grid_d, V2D::from(case.origin));
+                        let result_i = helper.align_grid(case.point);
+
+                        assert_eq!(result_d, expected, "{} mm grid", case.grid_mm);
+                        assert_eq!(result_i, expected, "{} mm grid", case.grid_mm);
+                        assert_eq!((result_d.x - case.origin.x) % size, 0);
+                        assert_eq!((result_d.y - case.origin.y) % size, 0);
+                    }
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn align_grid_with_custom_grid() {
-        let helper = helper(50.0, V2::ZERO);
-        assert_eq!(helper.align_grid(V2::new(26, 74)), V2::new(50, 50));
-        assert_eq!(helper.align_grid_with(V2::new(26, 74), V2D::new(25.0, 25.0), V2D::new(0.0, 0.0)), V2::new(25, 75));
-    }
 
-    #[test]
-    fn align_with_origin_offset() {
-        let helper = helper(100.0, V2::new(25, 25));
-        assert_eq!(helper.align_grid(V2::new(149, 251)), V2::new(125, 225));
-    }
 
-    #[test]
-    fn align_with_auxiliary_axes() {
-        let mut helper = helper(100.0, V2::ZERO);
-        helper.set_aux_axes(true, V2::new(75, 75));
-        assert_eq!(helper.align(V2::new(80, 80)), V2::new(75, 75));
-        assert_eq!(helper.align(V2::new(95, 95)), V2::new(100, 100));
-        helper.set_aux_axes(false, V2::ZERO);
-        assert_eq!(helper.align(V2::new(80, 80)), V2::new(100, 100));
-    }
 
-    #[test]
-    fn grid_snapping_disabled() {
-        let mut helper = helper(100.0, V2::ZERO);
-        helper.manual_grid_snapping = false;
-        let original = V2::new(149, 251);
-        assert_eq!(helper.align(original), original);
-        assert_eq!(helper.align_grid(original), V2::new(100, 300));
-    }
 
-    #[test]
-    fn use_grid_disabled() {
-        let mut helper = helper(100.0, V2::ZERO);
-        helper.enable_grid = false;
-        let original = V2::new(149, 251);
-        assert_eq!(helper.align(original), original);
-    }
 
-    #[test]
-    fn asymmetric_grid() {
-        let mut helper = helper(25.0, V2::ZERO);
-        helper.manual_grid = V2D::new(25.0, 75.0);
-        assert_eq!(helper.align(V2::new(30, 100)), V2::new(25, 75));
-        assert_eq!(helper.align(V2::new(40, 120)), V2::new(50, 150));
-    }
 
     #[test]
     fn mask_operations_keep_the_anchors_that_fit_the_mask() {
@@ -356,14 +392,6 @@ mod tests {
         assert_eq!(helper.skip_point, V2::new(i32::MIN, i32::MIN));
     }
 
-    #[test]
-    fn edge_cases() {
-        let mut helper = helper(1.0, V2::ZERO);
-        assert_eq!(helper.align(V2::new(5, 5)), V2::new(5, 5));
-        assert_eq!(helper.align(V2::ZERO), V2::ZERO);
-        helper.manual_grid = V2D::new(10000.0, 10000.0);
-        assert_eq!(helper.align(V2::new(3000, 7000)), V2::new(0, 10000));
-    }
 
     #[test]
     fn snap_point_management() {
@@ -385,34 +413,6 @@ mod tests {
         ki_round(grid_mm * IU_PER_MM)
     }
 
-    #[test]
-    fn align_grid_with_non_page_origin() {
-        let cases = [
-            GridCase { grid_mm: 1.0, origin: V2::new(47_300_000, 25_300_000), point: V2::new(127_400_000, 95_400_000) },
-            GridCase { grid_mm: 0.5, origin: V2::new(47_300_000, 25_300_000), point: V2::new(127_400_000, 95_400_000) },
-            GridCase { grid_mm: 0.1, origin: V2::new(47_300_000, 25_300_000), point: V2::new(127_340_000, 95_340_000) },
-            GridCase { grid_mm: 0.635, origin: V2::new(47_625_000, 25_400_000), point: V2::new(127_960_000, 95_250_000) },
-            GridCase { grid_mm: 0.254, origin: V2::new(47_752_000, 25_400_000), point: V2::new(127_960_000, 95_250_000) },
-            GridCase { grid_mm: 1.27, origin: V2::new(47_625_000, 25_400_000), point: V2::new(127_960_000, 95_250_000) },
-        ];
-
-        for case in cases {
-            let size = rounded_grid(case.grid_mm);
-            let expected = |p: i32, o: i32| ki_round(f64::from(p - o) / f64::from(size)) * size + o;
-            let expected = V2::new(expected(case.point.x, case.origin.x), expected(case.point.y, case.origin.y));
-
-            let grid_d = V2D::new(case.grid_mm * IU_PER_MM, case.grid_mm * IU_PER_MM);
-            let helper = helper(case.grid_mm * IU_PER_MM, case.origin);
-
-            let result_d = helper.align_grid_with(case.point, grid_d, V2D::from(case.origin));
-            let result_i = helper.align_grid(case.point);
-
-            assert_eq!(result_d, expected, "{} mm grid", case.grid_mm);
-            assert_eq!(result_i, expected, "{} mm grid", case.grid_mm);
-            assert_eq!((result_d.x - case.origin.x) % size, 0);
-            assert_eq!((result_d.y - case.origin.y) % size, 0);
-        }
-    }
 
     #[test]
     fn movement_from_an_off_grid_anchor_ends_on_the_grid() {

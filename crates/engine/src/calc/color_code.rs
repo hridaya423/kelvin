@@ -116,39 +116,43 @@ mod tests {
     use Band::*;
 
     #[test]
-    fn iec_60062_yellow_violet_red_gold_is_4k7_5_percent() {
-        let out = decode(&[Yellow, Violet, Red, Gold]).unwrap();
-        assert_eq!(out.resistance_ohm, 4700.0);
-        assert_eq!(out.tolerance_percent, 5.0);
+    fn color_code_decode_cases() {
+        let cases: [(&str, fn()); 5] = [("iec_60062_yellow_violet_red_gold_is_4k7_5_percent", || {
+                    let out = decode(&[Yellow, Violet, Red, Gold]).unwrap();
+                    assert_eq!(out.resistance_ohm, 4700.0);
+                    assert_eq!(out.tolerance_percent, 5.0);
+                                        }),
+            ("iec_60062_five_band_brown_black_black_orange_brown_is_100k_1_percent", || {
+                    let out = decode(&[Brown, Black, Black, Orange, Brown]).unwrap();
+                    assert_eq!(out.resistance_ohm, 100_000.0);
+                    assert_eq!(out.tolerance_percent, 1.0);
+                                        }),
+            ("gold_and_silver_multipliers_give_fractional_ohms", || {
+                    let gold = decode(&[Brown, Black, Gold, Silver]).unwrap();
+                    assert!((gold.resistance_ohm - 1.0).abs() < 1e-12);
+                    let silver = decode(&[Brown, Black, Silver, Silver]).unwrap();
+                    assert!((silver.resistance_ohm - 0.1).abs() < 1e-12);
+                                        }),
+            ("three_band_resistor_has_20_percent_tolerance", || {
+                    let out = decode(&[Red, Red, Orange]).unwrap();
+                    assert_eq!(out.resistance_ohm, 22_000.0);
+                    assert_eq!(out.tolerance_percent, 20.0);
+                                        }),
+            ("invalid_band_sequences_are_rejected", || {
+                    assert_eq!(decode(&[Red, Red]), Err(ColorCodeError::BandCount));
+                    assert_eq!(decode(&[Gold, Red, Red, Gold]), Err(ColorCodeError::DigitBand));
+                    assert_eq!(decode(&[Red, Red, NoBand, Gold]), Err(ColorCodeError::MultiplierBand));
+                    assert_eq!(decode(&[Red, Red, Red, Orange]), Err(ColorCodeError::ToleranceBand));
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn iec_60062_five_band_brown_black_black_orange_brown_is_100k_1_percent() {
-        let out = decode(&[Brown, Black, Black, Orange, Brown]).unwrap();
-        assert_eq!(out.resistance_ohm, 100_000.0);
-        assert_eq!(out.tolerance_percent, 1.0);
-    }
 
-    #[test]
-    fn gold_and_silver_multipliers_give_fractional_ohms() {
-        let gold = decode(&[Brown, Black, Gold, Silver]).unwrap();
-        assert!((gold.resistance_ohm - 1.0).abs() < 1e-12);
-        let silver = decode(&[Brown, Black, Silver, Silver]).unwrap();
-        assert!((silver.resistance_ohm - 0.1).abs() < 1e-12);
-    }
 
-    #[test]
-    fn three_band_resistor_has_20_percent_tolerance() {
-        let out = decode(&[Red, Red, Orange]).unwrap();
-        assert_eq!(out.resistance_ohm, 22_000.0);
-        assert_eq!(out.tolerance_percent, 20.0);
-    }
 
-    #[test]
-    fn invalid_band_sequences_are_rejected() {
-        assert_eq!(decode(&[Red, Red]), Err(ColorCodeError::BandCount));
-        assert_eq!(decode(&[Gold, Red, Red, Gold]), Err(ColorCodeError::DigitBand));
-        assert_eq!(decode(&[Red, Red, NoBand, Gold]), Err(ColorCodeError::MultiplierBand));
-        assert_eq!(decode(&[Red, Red, Red, Orange]), Err(ColorCodeError::ToleranceBand));
-    }
 }

@@ -203,78 +203,82 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lm317_datasheet_formula_for_240_and_720_ohm_gives_5_v() {
-        let out = calculate(&RegulatorInput {
-            iadj_typ_ua: 0.0,
-            iadj_max_ua: 0.0,
-            ..Default::default()
-        })
-        .unwrap();
-        assert!((out.vout_typ_v - 1.25 * (1.0 + 720.0 / 240.0)).abs() < 1e-12);
-    }
-
-    #[test]
-    fn adjust_pin_current_adds_r2_times_iadj() {
-        let out = calculate(&RegulatorInput::default()).unwrap();
-        let expected = 1.25 * (240.0 + 720.0) / 240.0 + 720.0 * 50e-6;
-        assert!((out.vout_typ_v - expected).abs() < 1e-12);
-    }
-
-    #[test]
-    fn four_terminal_divider_matches_the_textbook_formula() {
-        let out = calculate(&RegulatorInput {
-            regulator_type: RegulatorType::FourTerminal,
-            r1_ohm: 3000.0,
-            r2_ohm: 1000.0,
-            ..Default::default()
-        })
-        .unwrap();
-        assert!((out.vout_typ_v - 5.0).abs() < 1e-12);
-        assert!((out.vout_min_v - 1.2 * (2970.0 + 1010.0) / 1010.0).abs() < 1e-12);
-        assert!((out.vout_max_v - 1.3 * (3030.0 + 990.0) / 990.0).abs() < 1e-12);
-    }
-
-    #[test]
-    fn solving_r1_then_vout_round_trips_for_both_regulator_types() {
-        for regulator_type in [RegulatorType::FourTerminal, RegulatorType::ThreeTerminal] {
-            let base = RegulatorInput {
-                regulator_type,
-                vout_typ_v: 3.3,
-                ..Default::default()
-            };
-            let solved = calculate(&RegulatorInput { solve_for: RegulatorSolveFor::R1, ..base }).unwrap();
-            let back = calculate(&RegulatorInput {
-                solve_for: RegulatorSolveFor::Vout,
-                r1_ohm: solved.r1_typ_ohm,
-                ..base
-            })
-            .unwrap();
-            assert!((back.vout_typ_v - 3.3).abs() < 1e-9, "{regulator_type:?}");
-            let solved_r2 = calculate(&RegulatorInput { solve_for: RegulatorSolveFor::R2, ..base }).unwrap();
-            let back = calculate(&RegulatorInput {
-                solve_for: RegulatorSolveFor::Vout,
-                r2_ohm: solved_r2.r2_typ_ohm,
-                ..base
-            })
-            .unwrap();
-            assert!((back.vout_typ_v - 3.3).abs() < 1e-9, "{regulator_type:?}");
+    fn regulator_calc_cases() {
+        let cases: [(&str, fn()); 5] = [("lm317_datasheet_formula_for_240_and_720_ohm_gives_5_v", || {
+                    let out = calculate(&RegulatorInput {
+                        iadj_typ_ua: 0.0,
+                        iadj_max_ua: 0.0,
+                        ..Default::default()
+                    })
+                    .unwrap();
+                    assert!((out.vout_typ_v - 1.25 * (1.0 + 720.0 / 240.0)).abs() < 1e-12);
+                                        }),
+            ("adjust_pin_current_adds_r2_times_iadj", || {
+                    let out = calculate(&RegulatorInput::default()).unwrap();
+                    let expected = 1.25 * (240.0 + 720.0) / 240.0 + 720.0 * 50e-6;
+                    assert!((out.vout_typ_v - expected).abs() < 1e-12);
+                                        }),
+            ("four_terminal_divider_matches_the_textbook_formula", || {
+                    let out = calculate(&RegulatorInput {
+                        regulator_type: RegulatorType::FourTerminal,
+                        r1_ohm: 3000.0,
+                        r2_ohm: 1000.0,
+                        ..Default::default()
+                    })
+                    .unwrap();
+                    assert!((out.vout_typ_v - 5.0).abs() < 1e-12);
+                    assert!((out.vout_min_v - 1.2 * (2970.0 + 1010.0) / 1010.0).abs() < 1e-12);
+                    assert!((out.vout_max_v - 1.3 * (3030.0 + 990.0) / 990.0).abs() < 1e-12);
+                                        }),
+            ("solving_r1_then_vout_round_trips_for_both_regulator_types", || {
+                    for regulator_type in [RegulatorType::FourTerminal, RegulatorType::ThreeTerminal] {
+                        let base = RegulatorInput {
+                            regulator_type,
+                            vout_typ_v: 3.3,
+                            ..Default::default()
+                        };
+                        let solved = calculate(&RegulatorInput { solve_for: RegulatorSolveFor::R1, ..base }).unwrap();
+                        let back = calculate(&RegulatorInput {
+                            solve_for: RegulatorSolveFor::Vout,
+                            r1_ohm: solved.r1_typ_ohm,
+                            ..base
+                        })
+                        .unwrap();
+                        assert!((back.vout_typ_v - 3.3).abs() < 1e-9, "{regulator_type:?}");
+                        let solved_r2 = calculate(&RegulatorInput { solve_for: RegulatorSolveFor::R2, ..base }).unwrap();
+                        let back = calculate(&RegulatorInput {
+                            solve_for: RegulatorSolveFor::Vout,
+                            r2_ohm: solved_r2.r2_typ_ohm,
+                            ..base
+                        })
+                        .unwrap();
+                        assert!((back.vout_typ_v - 3.3).abs() < 1e-9, "{regulator_type:?}");
+                    }
+                                        }),
+            ("invalid_vref_and_vout_are_reported_with_the_panel_messages", || {
+                    let zero_vref = calculate(&RegulatorInput { vref_min_v: 0.0, ..Default::default() });
+                    assert_eq!(zero_vref, Err(RegulatorError::VrefIsZero));
+                    let unordered = calculate(&RegulatorInput { vref_min_v: 1.4, ..Default::default() });
+                    assert_eq!(unordered, Err(RegulatorError::VrefNotOrdered));
+                    let low_vout = calculate(&RegulatorInput {
+                        solve_for: RegulatorSolveFor::R1,
+                        vout_typ_v: 1.0,
+                        ..Default::default()
+                    });
+                    assert_eq!(low_vout, Err(RegulatorError::VoutNotGreaterThanVref));
+                    assert_eq!(RegulatorError::VrefIsZero.to_string(), "Vref set to 0 !");
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
         }
     }
 
-    #[test]
-    fn invalid_vref_and_vout_are_reported_with_the_panel_messages() {
-        let zero_vref = calculate(&RegulatorInput { vref_min_v: 0.0, ..Default::default() });
-        assert_eq!(zero_vref, Err(RegulatorError::VrefIsZero));
-        let unordered = calculate(&RegulatorInput { vref_min_v: 1.4, ..Default::default() });
-        assert_eq!(unordered, Err(RegulatorError::VrefNotOrdered));
-        let low_vout = calculate(&RegulatorInput {
-            solve_for: RegulatorSolveFor::R1,
-            vout_typ_v: 1.0,
-            ..Default::default()
-        });
-        assert_eq!(low_vout, Err(RegulatorError::VoutNotGreaterThanVref));
-        assert_eq!(RegulatorError::VrefIsZero.to_string(), "Vref set to 0 !");
-    }
+
+
+
 
     #[test]
     fn round_to_rounds_half_away_from_zero_at_the_precision() {

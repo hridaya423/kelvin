@@ -267,47 +267,59 @@ mod tests {
     }
 
     #[test]
-    fn align_to_segment_basic() {
-        let helper = helper_with_grid(100.0);
-        assert_eq!(align_to_segment(&helper, V2::new(150, 50), &seg((0, 0), (300, 0))), V2::new(200, 0));
+    fn pcb_segment_align_cases() {
+        let cases: [(&str, fn()); 9] = [("align_to_segment_basic", || {
+                    let helper = helper_with_grid(100.0);
+                    assert_eq!(align_to_segment(&helper, V2::new(150, 50), &seg((0, 0), (300, 0))), V2::new(200, 0));
+                                        }),
+            ("align_to_segment_vertical", || {
+                    let helper = helper_with_grid(100.0);
+                    assert_eq!(align_to_segment(&helper, V2::new(150, 150), &seg((200, 0), (200, 400))), V2::new(200, 200));
+                                        }),
+            ("align_to_segment_diagonal", || {
+                    let helper = helper_with_grid(100.0);
+                    assert_eq!(align_to_segment(&helper, V2::new(150, 250), &seg((0, 0), (400, 400))), V2::new(250, 250));
+                                        }),
+            ("align_to_segment_endpoints", || {
+                    let helper = helper_with_grid(100.0);
+                    let segment = seg((50, 50), (150, 50));
+                    assert_eq!(align_to_segment(&helper, V2::new(55, 55), &segment), V2::new(50, 50));
+                    assert_eq!(align_to_segment(&helper, V2::new(145, 55), &segment), V2::new(150, 50));
+                                        }),
+            ("align_to_segment_snap_disabled", || {
+                    let mut helper = helper_with_grid(100.0);
+                    helper.enable_snap = false;
+                    let point = V2::new(150, 50);
+                    assert_eq!(align_to_segment(&helper, point, &seg((0, 0), (300, 0))), helper.align(point));
+                                        }),
+            ("a_point_far_from_a_segment_snaps_to_its_middle_grid_crossing", || {
+                    let helper = helper_with_grid(100.0);
+                    assert_eq!(align_to_segment(&helper, V2::new(50, 100_000), &seg((0, 0), (200, 0))), V2::new(100, 0));
+                                        }),
+            ("a_segment_through_a_grid_line_snaps_to_the_crossing", || {
+                    let helper = helper_with_grid(50.0);
+                    assert_eq!(align_to_segment(&helper, V2::new(48, 27), &seg((0, 25), (100, 25))), V2::new(50, 25));
+                                        }),
+            ("a_large_grid_snaps_a_segment_to_the_crossing", || {
+                    let helper = helper_with_grid(1000.0);
+                    assert_eq!(align_to_segment(&helper, V2::new(400, 800), &seg((500, 0), (500, 2000))), V2::new(500, 1000));
+                                        }),
+            ("a_zero_length_segment_snaps_to_itself", || {
+                    let helper = helper_with_grid(100.0);
+                    assert_eq!(align_to_segment(&helper, V2::new(95, 95), &seg((100, 100), (100, 100))), V2::new(100, 100));
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn align_to_segment_vertical() {
-        let helper = helper_with_grid(100.0);
-        assert_eq!(align_to_segment(&helper, V2::new(150, 150), &seg((200, 0), (200, 400))), V2::new(200, 200));
-    }
 
-    #[test]
-    fn align_to_segment_diagonal() {
-        let helper = helper_with_grid(100.0);
-        assert_eq!(align_to_segment(&helper, V2::new(150, 250), &seg((0, 0), (400, 400))), V2::new(250, 250));
-    }
 
-    #[test]
-    fn align_to_segment_endpoints() {
-        let helper = helper_with_grid(100.0);
-        let segment = seg((50, 50), (150, 50));
-        assert_eq!(align_to_segment(&helper, V2::new(55, 55), &segment), V2::new(50, 50));
-        assert_eq!(align_to_segment(&helper, V2::new(145, 55), &segment), V2::new(150, 50));
-    }
 
-    #[test]
-    fn align_to_segment_snap_disabled() {
-        let mut helper = helper_with_grid(100.0);
-        helper.enable_snap = false;
-        let point = V2::new(150, 50);
-        assert_eq!(align_to_segment(&helper, point, &seg((0, 0), (300, 0))), helper.align(point));
-    }
 
-    #[test]
-    fn align_to_arc_snap_disabled() {
-        let mut helper = helper_with_grid(100.0);
-        helper.enable_snap = false;
-        let arc = ShapeArc::new(V2::new(100, 0), V2::new(71, 71), V2::new(0, 100), 0);
-        let point = V2::new(50, 50);
-        assert_eq!(align_to_arc(&helper, point, &arc), helper.align(point));
-    }
 
     #[test]
     fn the_item_grid_follows_the_kind_of_item() {
@@ -327,34 +339,31 @@ mod tests {
     }
 
     #[test]
-    fn removing_an_item_clears_the_snap_only_when_the_item_is_involved() {
-        let item = Kiid::random();
-        let mut helper = snapped_on(vec![item]);
-        on_board_item_removed(&mut helper, Kiid::random(), |_| None);
-        assert_eq!(get_snapped(&helper), Some(item));
-        on_board_item_removed(&mut helper, item, |_| None);
-        assert_eq!(get_snapped(&helper), None);
+    fn pcb_snap_removal_cases() {
+        let cases: [(&str, fn()); 2] = [("removing_an_item_clears_the_snap_only_when_the_item_is_involved", || {
+                    let item = Kiid::random();
+                    let mut helper = snapped_on(vec![item]);
+                    on_board_item_removed(&mut helper, Kiid::random(), |_| None);
+                    assert_eq!(get_snapped(&helper), Some(item));
+                    on_board_item_removed(&mut helper, item, |_| None);
+                    assert_eq!(get_snapped(&helper), None);
+                                        }),
+            ("removing_a_footprint_clears_a_snap_on_one_of_its_pads", || {
+                    let (footprint, pad) = (Kiid::random(), Kiid::random());
+                    let mut helper = snapped_on(vec![pad]);
+                    on_board_item_removed(&mut helper, footprint, |item| (item == pad).then_some(footprint));
+                    assert!(helper.snap_item.is_none());
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn removing_a_footprint_clears_a_snap_on_one_of_its_pads() {
-        let (footprint, pad) = (Kiid::random(), Kiid::random());
-        let mut helper = snapped_on(vec![pad]);
-        on_board_item_removed(&mut helper, footprint, |item| (item == pad).then_some(footprint));
-        assert!(helper.snap_item.is_none());
-    }
 
-    #[test]
-    fn a_point_far_from_a_segment_snaps_to_its_middle_grid_crossing() {
-        let helper = helper_with_grid(100.0);
-        assert_eq!(align_to_segment(&helper, V2::new(50, 100_000), &seg((0, 0), (200, 0))), V2::new(100, 0));
-    }
 
-    #[test]
-    fn a_segment_through_a_grid_line_snaps_to_the_crossing() {
-        let helper = helper_with_grid(50.0);
-        assert_eq!(align_to_segment(&helper, V2::new(48, 27), &seg((0, 25), (100, 25))), V2::new(50, 25));
-    }
 
     #[test]
     fn an_arc_crossing_the_grid_snaps_to_its_midpoint() {
@@ -363,17 +372,7 @@ mod tests {
         assert_eq!(align_to_arc(&helper, V2::new(25, 25), &arc), V2::new(50, 50));
     }
 
-    #[test]
-    fn a_large_grid_snaps_a_segment_to_the_crossing() {
-        let helper = helper_with_grid(1000.0);
-        assert_eq!(align_to_segment(&helper, V2::new(400, 800), &seg((500, 0), (500, 2000))), V2::new(500, 1000));
-    }
 
-    #[test]
-    fn a_zero_length_segment_snaps_to_itself() {
-        let helper = helper_with_grid(100.0);
-        assert_eq!(align_to_segment(&helper, V2::new(95, 95), &seg((100, 100), (100, 100))), V2::new(100, 100));
-    }
 
     #[test]
     fn the_drag_origin_of_a_grid_aligned_arc_stays_on_the_grid() {

@@ -178,38 +178,42 @@ mod tests {
     static TEST: Action = test_action("common.test", 'A' as i32);
 
     #[test]
-    fn user_bound_detection_default_untouched() {
-        assert!(!BoundAction::new(&TEST).is_hot_key_user_bound('A' as i32));
+    fn user_bound_hotkey_cases() {
+        let cases: [(&str, fn()); 5] = [("user_bound_detection_default_untouched", || {
+                    assert!(!BoundAction::new(&TEST).is_hot_key_user_bound('A' as i32));
+                                        }),
+            ("user_bound_detection_custom_value", || {
+                    let mut action = BoundAction::new(&TEST);
+                    action.set_hot_key('B' as i32, 0);
+                    assert!(action.is_hot_key_user_bound('B' as i32));
+                    assert!(!action.is_hot_key_user_bound('A' as i32));
+                                        }),
+            ("user_bound_detection_identity_rebind_is_indistinguishable", || {
+                    let mut action = BoundAction::new(&TEST);
+                    action.set_hot_key('A' as i32, 0);
+                    assert!(!action.is_hot_key_user_bound('A' as i32));
+                                        }),
+            ("user_bound_detection_alt_slot_independent", || {
+                    let mut action = BoundAction::new(&TEST);
+                    action.set_hot_key('A' as i32, 'B' as i32);
+                    assert!(!action.is_hot_key_user_bound('A' as i32));
+                    assert!(action.is_hot_key_user_bound('B' as i32));
+                                        }),
+            ("user_bound_detection_shared_default_collision_preserved", || {
+                    static COMMON: Action = test_action("common.showDatasheet", 'D' as i32);
+                    static FRAME: Action = test_action("pcbnew.dragMove45", 'D' as i32);
+                    assert!(!BoundAction::new(&COMMON).is_hot_key_user_bound('D' as i32));
+                    assert!(!BoundAction::new(&FRAME).is_hot_key_user_bound('D' as i32));
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn user_bound_detection_custom_value() {
-        let mut action = BoundAction::new(&TEST);
-        action.set_hot_key('B' as i32, 0);
-        assert!(action.is_hot_key_user_bound('B' as i32));
-        assert!(!action.is_hot_key_user_bound('A' as i32));
-    }
 
-    #[test]
-    fn user_bound_detection_identity_rebind_is_indistinguishable() {
-        let mut action = BoundAction::new(&TEST);
-        action.set_hot_key('A' as i32, 0);
-        assert!(!action.is_hot_key_user_bound('A' as i32));
-    }
 
-    #[test]
-    fn user_bound_detection_alt_slot_independent() {
-        let mut action = BoundAction::new(&TEST);
-        action.set_hot_key('A' as i32, 'B' as i32);
-        assert!(!action.is_hot_key_user_bound('A' as i32));
-        assert!(action.is_hot_key_user_bound('B' as i32));
-    }
 
-    #[test]
-    fn user_bound_detection_shared_default_collision_preserved() {
-        static COMMON: Action = test_action("common.showDatasheet", 'D' as i32);
-        static FRAME: Action = test_action("pcbnew.dragMove45", 'D' as i32);
-        assert!(!BoundAction::new(&COMMON).is_hot_key_user_bound('D' as i32));
-        assert!(!BoundAction::new(&FRAME).is_hot_key_user_bound('D' as i32));
-    }
 }

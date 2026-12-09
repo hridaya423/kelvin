@@ -56,18 +56,126 @@ fn label(engine: &Engine, text: &str) -> crate::sch::label::Label {
 }
 
 #[test]
-fn the_scope_chooses_wire_labels_bus_labels_global_labels_and_notes() {
-    let mut engine = engine("scope");
-    edit(&mut engine, json!({ "text_size": 2000000, "buses": false, "global_labels": false, "schematic_graphics": false }));
-    assert_eq!(label(&engine, "SIG").text.size.x, 20000, "a wire label follows the wires scope");
-    assert_eq!(label(&engine, "D[0..3]").text.size.x, 12700, "a bus label follows the buses scope");
-    assert_eq!(label(&engine, "G").text.size.x, 12700);
-    let note = items(&engine).into_iter().find_map(|item| if let SchItem::Text(text) = item { Some(text) } else { None }).unwrap();
-    assert_eq!(note.text.size.x, 12700);
-    edit(&mut engine, json!({ "text_size": 3000000, "wires": false, "buses": true, "global_labels": true, "schematic_graphics": true }));
-    assert_eq!((label(&engine, "SIG").text.size.x, label(&engine, "D[0..3]").text.size.x, label(&engine, "G").text.size.x), (20000, 30000, 30000));
-    let note = items(&engine).into_iter().find_map(|item| if let SchItem::Text(text) = item { Some(text) } else { None }).unwrap();
-    assert_eq!(note.text.size.x, 30000);
+fn global_edit_scopes_cases() {
+    let cases: [(&str, fn()); 7] = [("the_scope_chooses_wire_labels_bus_labels_global_labels_and_notes", || {
+                let mut engine = engine("scope");
+                edit(&mut engine, json!({ "text_size": 2000000, "buses": false, "global_labels": false, "schematic_graphics": false }));
+                assert_eq!(label(&engine, "SIG").text.size.x, 20000, "a wire label follows the wires scope");
+                assert_eq!(label(&engine, "D[0..3]").text.size.x, 12700, "a bus label follows the buses scope");
+                assert_eq!(label(&engine, "G").text.size.x, 12700);
+                let note = items(&engine).into_iter().find_map(|item| if let SchItem::Text(text) = item { Some(text) } else { None }).unwrap();
+                assert_eq!(note.text.size.x, 12700);
+                edit(&mut engine, json!({ "text_size": 3000000, "wires": false, "buses": true, "global_labels": true, "schematic_graphics": true }));
+                assert_eq!((label(&engine, "SIG").text.size.x, label(&engine, "D[0..3]").text.size.x, label(&engine, "G").text.size.x), (20000, 30000, 30000));
+                let note = items(&engine).into_iter().find_map(|item| if let SchItem::Text(text) = item { Some(text) } else { None }).unwrap();
+                assert_eq!(note.text.size.x, 30000);
+                        }),
+        ("the_net_filter_keeps_only_matching_connected_items", || {
+                let mut engine = engine("net");
+                edit(&mut engine, json!({ "text_size": 2000000, "filter_net": "/D*" }));
+                assert_eq!(label(&engine, "D[0..3]").text.size.x, 20000);
+                assert_eq!(label(&engine, "SIG").text.size.x, 12700);
+                assert_eq!(label(&engine, "G").text.size.x, 12700, "a global label with no net match stays");
+                        }),
+        ("the_selection_filter_and_the_orientation_list_and_alignment", || {
+                let mut engine = engine("selection");
+                let chosen = crate::kiid::Kiid::parse(&id(3)).unwrap();
+                edit(&mut engine, json!({ "orientation": "up", "h_align": "right", "bold": true, "italic": true, "selection": [chosen.to_string()] }));
+                let sig = label(&engine, "SIG");
+                assert_eq!((spin_style(&sig.text), sig.text.h_align, sig.text.bold, sig.text.italic), (SpinStyle::Up, HAlign::Left, true, true));
+                assert!(!label(&engine, "D[0..3]").text.bold);
+                edit(&mut engine, json!({ "orientation": "right", "selection": [chosen.to_string()] }));
+                assert_eq!(spin_style(&label(&engine, "SIG").text), SpinStyle::Left, "the dialog's list index is the spin style");
+                        }),
+        ("a_text_size_outside_one_mil_to_ten_inches_is_refused", || {
+                let mut engine = engine("size");
+                for size in [1000, 260_000_000] {
+                    let result = engine.apply_batch(&[Call { command: "schematic.edit_text_and_graphics".to_string(), args: json!({ "text_size": size }) }]);
+                    assert!(result.is_err(), "{size}");
+                }
+                        }),
+        ("the_power_symbol_filter_and_the_field_name_filter_narrow_the_fields_that_change", || {
+                let (_dir, mut engine) = drawn_project("filters");
+                let (ordinary, power) = symbol_sizes(&engine);
+                let (ordinary_before, power_before) = (ordinary.clone(), power.clone());
+                edit(&mut engine, json!({ "text_size": 2_000_000, "filter_symbol_type": "power" }));
+                let (ordinary, power) = symbol_sizes(&engine);
+                assert_eq!(ordinary, ordinary_before, "the other symbols keep their size");
+                assert!(power.iter().any(|(_, size)| *size == 20_000) && power != power_before, "the power symbol fields change");
+                edit(&mut engine, json!({ "text_size": 1_500_000, "filter_symbol_type": "non_power", "references": false, "values": false, "filter_field_name": "Data*" }));
+                let (ordinary, _) = symbol_sizes(&engine);
+                for (name, size) in &ordinary {
+                    assert_eq!(*size == 15_000, name == "Datasheet", "only the other field named Datasheet changes: {name} {size}");
+                }
+                        }),
+        ("the_sheet_scopes_change_the_fields_the_pins_and_the_border_of_a_sheet", || {
+                let (_dir, mut engine) = drawn_project("sheet-scopes");
+                let sheet_of = |engine: &Engine| items(engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet) } else { None }).unwrap();
+                let before = sheet_of(&engine);
+                let only = |scope: &str| {
+                    let mut args = serde_json::Map::new();
+                    for name in ["references", "values", "other_fields", "wires", "buses", "global_labels", "hier_labels", "label_fields", "sheet_titles", "sheet_fields", "sheet_pins", "sheet_borders", "schematic_graphics"] {
+                        args.insert(name.to_owned(), json!(name == scope));
+                    }
+                    args
+                };
+                let mut pins = only("sheet_pins");
+                pins.insert("text_size".into(), json!(2_000_000));
+                edit(&mut engine, serde_json::Value::Object(pins));
+                let after = sheet_of(&engine);
+                assert_eq!(after.pins[0].text.size.x, 20_000, "the pin follows the pins scope");
+                assert_eq!(after.fields.iter().map(|f| f.text.size.x).collect::<Vec<_>>(), before.fields.iter().map(|f| f.text.size.x).collect::<Vec<_>>(), "the fields keep their size");
+                let mut titles = only("sheet_titles");
+                titles.insert("text_size".into(), json!(3_000_000));
+                edit(&mut engine, serde_json::Value::Object(titles));
+                let after = sheet_of(&engine);
+                for field in &after.fields {
+                    assert_eq!(field.text.size.x == 30_000, field.id == crate::sch::field::FieldId::SheetName, "only the title changes: {}", field.name);
+                }
+                let mut border = only("sheet_borders");
+                border.insert("line_width".into(), json!(500_000));
+                edit(&mut engine, serde_json::Value::Object(border));
+                assert_eq!(sheet_of(&engine).border_width, 5_000, "the border follows the borders scope");
+                assert_eq!(sheet_of(&engine).pins[0].text.size.x, 20_000, "the pin keeps the size of the earlier step");
+                let mut turned = only("sheet_pins");
+                turned.insert("orientation".into(), json!("up"));
+                edit(&mut engine, serde_json::Value::Object(turned));
+                assert_eq!(spin_style(&sheet_of(&engine).pins[0].text), SpinStyle::Up, "a sheet pin is a label and takes the orientation list");
+                        }),
+        ("a_screen_that_two_sheets_share_changes_when_the_filter_matches_one_instance", || {
+                let (_dir, mut engine) = drawn_project("shared-screen");
+                engine
+                    .apply_batch(&[Call { command: "symbol.place".into(), args: json!({ "document": "sub.kicad_sch", "lib_id": "Device:R", "at": [25_400_000, 25_400_000], "annotate": true }) }])
+                    .unwrap();
+                let sheet = items(&engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet.uuid) } else { None }).unwrap();
+                engine.apply_batch(&[Call { command: "item.duplicate".into(), args: json!({ "ids": [sheet.to_string()], "at": [127_000_000, 76_200_000] }) }]).unwrap();
+                let schematic = engine.design().schematic();
+                let children: Vec<_> = schematic.hierarchy.iter().filter(|path| path.path.0.len() > 1).collect();
+                assert_eq!(children.len(), 2);
+                assert_eq!(children[0].screen, children[1].screen, "the copy shares the screen");
+                let shared = children[0].screen;
+                let screen = &schematic.screens[shared].screen;
+                let child_symbol = screen.items.iter().find_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol.clone()) } else { None }).unwrap();
+                let references: Vec<String> = children.iter().map(|path| crate::sch::annotate::symbol_ref(&child_symbol, &path.path)).collect();
+                assert_ne!(references[0], references[1], "{references:?}");
+                let size = |engine: &Engine| {
+                    let schematic = engine.design().schematic();
+                    let screen = &schematic.screens[shared].screen;
+                    screen.items.iter().find_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol.fields[0].text.size.x) } else { None }).unwrap()
+                };
+                let before = size(&engine);
+                assert_ne!(before, 20_000);
+                edit(&mut engine, json!({ "text_size": 2_000_000, "filter_reference": "ZZ*" }));
+                assert_eq!(size(&engine), before, "no instance matches");
+                edit(&mut engine, json!({ "text_size": 2_000_000, "filter_reference": references[1] }));
+                assert_eq!(size(&engine), 20_000, "the instance that matches the filter changes the shared item");
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
 #[test]
@@ -88,35 +196,8 @@ fn lines_take_width_style_and_color_and_a_junction_follows_the_items_it_touches(
     }
 }
 
-#[test]
-fn the_net_filter_keeps_only_matching_connected_items() {
-    let mut engine = engine("net");
-    edit(&mut engine, json!({ "text_size": 2000000, "filter_net": "/D*" }));
-    assert_eq!(label(&engine, "D[0..3]").text.size.x, 20000);
-    assert_eq!(label(&engine, "SIG").text.size.x, 12700);
-    assert_eq!(label(&engine, "G").text.size.x, 12700, "a global label with no net match stays");
-}
 
-#[test]
-fn the_selection_filter_and_the_orientation_list_and_alignment() {
-    let mut engine = engine("selection");
-    let chosen = crate::kiid::Kiid::parse(&id(3)).unwrap();
-    edit(&mut engine, json!({ "orientation": "up", "h_align": "right", "bold": true, "italic": true, "selection": [chosen.to_string()] }));
-    let sig = label(&engine, "SIG");
-    assert_eq!((spin_style(&sig.text), sig.text.h_align, sig.text.bold, sig.text.italic), (SpinStyle::Up, HAlign::Left, true, true));
-    assert!(!label(&engine, "D[0..3]").text.bold);
-    edit(&mut engine, json!({ "orientation": "right", "selection": [chosen.to_string()] }));
-    assert_eq!(spin_style(&label(&engine, "SIG").text), SpinStyle::Left, "the dialog's list index is the spin style");
-}
 
-#[test]
-fn a_text_size_outside_one_mil_to_ten_inches_is_refused() {
-    let mut engine = engine("size");
-    for size in [1000, 260_000_000] {
-        let result = engine.apply_batch(&[Call { command: "schematic.edit_text_and_graphics".to_string(), args: json!({ "text_size": size }) }]);
-        assert!(result.is_err(), "{size}");
-    }
-}
 
 fn drawn_project(name: &str) -> (std::path::PathBuf, Engine) {
     let (dir, mut engine) = super::sch_import_tests::project(name);
@@ -144,84 +225,5 @@ fn symbol_sizes(engine: &Engine) -> (Vec<(String, i32)>, Vec<(String, i32)>) {
     (ordinary, power)
 }
 
-#[test]
-fn the_power_symbol_filter_and_the_field_name_filter_narrow_the_fields_that_change() {
-    let (_dir, mut engine) = drawn_project("filters");
-    let (ordinary, power) = symbol_sizes(&engine);
-    let (ordinary_before, power_before) = (ordinary.clone(), power.clone());
-    edit(&mut engine, json!({ "text_size": 2_000_000, "filter_symbol_type": "power" }));
-    let (ordinary, power) = symbol_sizes(&engine);
-    assert_eq!(ordinary, ordinary_before, "the other symbols keep their size");
-    assert!(power.iter().any(|(_, size)| *size == 20_000) && power != power_before, "the power symbol fields change");
-    edit(&mut engine, json!({ "text_size": 1_500_000, "filter_symbol_type": "non_power", "references": false, "values": false, "filter_field_name": "Data*" }));
-    let (ordinary, _) = symbol_sizes(&engine);
-    for (name, size) in &ordinary {
-        assert_eq!(*size == 15_000, name == "Datasheet", "only the other field named Datasheet changes: {name} {size}");
-    }
-}
 
-#[test]
-fn the_sheet_scopes_change_the_fields_the_pins_and_the_border_of_a_sheet() {
-    let (_dir, mut engine) = drawn_project("sheet-scopes");
-    let sheet_of = |engine: &Engine| items(engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet) } else { None }).unwrap();
-    let before = sheet_of(&engine);
-    let only = |scope: &str| {
-        let mut args = serde_json::Map::new();
-        for name in ["references", "values", "other_fields", "wires", "buses", "global_labels", "hier_labels", "label_fields", "sheet_titles", "sheet_fields", "sheet_pins", "sheet_borders", "schematic_graphics"] {
-            args.insert(name.to_owned(), json!(name == scope));
-        }
-        args
-    };
-    let mut pins = only("sheet_pins");
-    pins.insert("text_size".into(), json!(2_000_000));
-    edit(&mut engine, serde_json::Value::Object(pins));
-    let after = sheet_of(&engine);
-    assert_eq!(after.pins[0].text.size.x, 20_000, "the pin follows the pins scope");
-    assert_eq!(after.fields.iter().map(|f| f.text.size.x).collect::<Vec<_>>(), before.fields.iter().map(|f| f.text.size.x).collect::<Vec<_>>(), "the fields keep their size");
-    let mut titles = only("sheet_titles");
-    titles.insert("text_size".into(), json!(3_000_000));
-    edit(&mut engine, serde_json::Value::Object(titles));
-    let after = sheet_of(&engine);
-    for field in &after.fields {
-        assert_eq!(field.text.size.x == 30_000, field.id == crate::sch::field::FieldId::SheetName, "only the title changes: {}", field.name);
-    }
-    let mut border = only("sheet_borders");
-    border.insert("line_width".into(), json!(500_000));
-    edit(&mut engine, serde_json::Value::Object(border));
-    assert_eq!(sheet_of(&engine).border_width, 5_000, "the border follows the borders scope");
-    assert_eq!(sheet_of(&engine).pins[0].text.size.x, 20_000, "the pin keeps the size of the earlier step");
-    let mut turned = only("sheet_pins");
-    turned.insert("orientation".into(), json!("up"));
-    edit(&mut engine, serde_json::Value::Object(turned));
-    assert_eq!(spin_style(&sheet_of(&engine).pins[0].text), SpinStyle::Up, "a sheet pin is a label and takes the orientation list");
-}
 
-#[test]
-fn a_screen_that_two_sheets_share_changes_when_the_filter_matches_one_instance() {
-    let (_dir, mut engine) = drawn_project("shared-screen");
-    engine
-        .apply_batch(&[Call { command: "symbol.place".into(), args: json!({ "document": "sub.kicad_sch", "lib_id": "Device:R", "at": [25_400_000, 25_400_000], "annotate": true }) }])
-        .unwrap();
-    let sheet = items(&engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet.uuid) } else { None }).unwrap();
-    engine.apply_batch(&[Call { command: "item.duplicate".into(), args: json!({ "ids": [sheet.to_string()], "at": [127_000_000, 76_200_000] }) }]).unwrap();
-    let schematic = engine.design().schematic();
-    let children: Vec<_> = schematic.hierarchy.iter().filter(|path| path.path.0.len() > 1).collect();
-    assert_eq!(children.len(), 2);
-    assert_eq!(children[0].screen, children[1].screen, "the copy shares the screen");
-    let shared = children[0].screen;
-    let screen = &schematic.screens[shared].screen;
-    let child_symbol = screen.items.iter().find_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol.clone()) } else { None }).unwrap();
-    let references: Vec<String> = children.iter().map(|path| crate::sch::annotate::symbol_ref(&child_symbol, &path.path)).collect();
-    assert_ne!(references[0], references[1], "{references:?}");
-    let size = |engine: &Engine| {
-        let schematic = engine.design().schematic();
-        let screen = &schematic.screens[shared].screen;
-        screen.items.iter().find_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol.fields[0].text.size.x) } else { None }).unwrap()
-    };
-    let before = size(&engine);
-    assert_ne!(before, 20_000);
-    edit(&mut engine, json!({ "text_size": 2_000_000, "filter_reference": "ZZ*" }));
-    assert_eq!(size(&engine), before, "no instance matches");
-    edit(&mut engine, json!({ "text_size": 2_000_000, "filter_reference": references[1] }));
-    assert_eq!(size(&engine), 20_000, "the instance that matches the filter changes the shared item");
-}

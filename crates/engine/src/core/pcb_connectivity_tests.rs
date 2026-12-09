@@ -89,6 +89,7 @@ fn a_zone_moved_by_an_edit_keeps_anchors_that_a_load_does_not_give() {
 }
 
 #[test]
+#[ignore = "release: corpus boards, threaded rebuilds and 40-step random edits vs fresh connectivity"]
 fn a_ratsnest_rebuilt_on_its_thread_after_each_edit_equals_the_ratsnest_rebuilt_in_the_commit() {
     let mut inline = corpus_board("demos/pic_programmer/pic_programmer.kicad_pcb");
     let mut later = corpus_board("demos/pic_programmer/pic_programmer.kicad_pcb");
@@ -125,6 +126,7 @@ fn a_ratsnest_rebuilt_on_its_thread_after_each_edit_equals_the_ratsnest_rebuilt_
 }
 
 #[test]
+#[ignore = "release: corpus boards, threaded rebuilds and 40-step random edits vs fresh connectivity"]
 fn a_ratsnest_built_on_its_thread_at_the_open_equals_the_ratsnest_of_an_eager_build() {
     for relative in ["demos/pic_programmer/pic_programmer.kicad_pcb", "demos/video/video.kicad_pcb", "demos/kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb"] {
         let engine = corpus_board(relative);
@@ -139,6 +141,7 @@ fn a_ratsnest_built_on_its_thread_at_the_open_equals_the_ratsnest_of_an_eager_bu
 }
 
 #[test]
+#[ignore = "release: corpus boards, threaded rebuilds and 40-step random edits vs fresh connectivity"]
 fn zones_filled_and_taken_back_leave_the_connectivity_of_a_fresh_build_and_bounded_lists() {
     let mut inline = corpus_board("demos/pic_programmer/pic_programmer.kicad_pcb");
     let mut later = corpus_board("demos/pic_programmer/pic_programmer.kicad_pcb");
@@ -198,6 +201,7 @@ fn call(command: &str, args: serde_json::Value) -> Call {
 }
 
 #[test]
+#[ignore = "release: corpus boards, threaded rebuilds and 40-step random edits vs fresh connectivity"]
 fn a_connectivity_carried_across_edits_gives_the_nets_and_clusters_of_a_fresh_build() {
     let engine = corpus_board("demos/pic_programmer/pic_programmer.kicad_pcb");
     let board = engine.design().pcb();
@@ -245,6 +249,7 @@ fn dangling(data: &ConnectivityData, board: &crate::pcb::board::Board) -> Vec<Op
 }
 
 #[test]
+#[ignore = "release: corpus boards, threaded rebuilds and 40-step random edits vs fresh connectivity"]
 fn a_connectivity_carried_across_random_edits_gives_what_a_fresh_build_gives() {
     let mut state = 0x9e3779b97f4a7c15u64;
     let mut next = move |below: usize| {

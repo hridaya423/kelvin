@@ -93,7 +93,6 @@ crates/cli/src/session.rs::the_default_surface_is_four_tools_within_4600_bytes	t
 crates/engine/src/ax/tests.rs::an_updated_scene_equals_a_full_one	ignored measurement or listing program, run by name; seeded 2026-12-09
 crates/engine/src/ax/tests.rs::an_updated_scene_equals_a_full_one_on_large_boards	ignored measurement or listing program, run by name; seeded 2026-12-09
 crates/engine/src/ax/tests/narrow.rs::a_track_that_only_a_via_joins_to_a_deleted_track_is_checked_again	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/ax/tests/narrow.rs::walks_on_a_sample_of_demos_give_the_scene_that_a_full_run_gives	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/ax/tests/narrow/places.rs::walks_with_disallow_rules_on_every_kind_of_item	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/cache/tests.rs::a_warm_open_installs_the_same_triangulations_as_a_cold_open_on_every_corpus_board_with_zones	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/board_items_tests.rs::the_sorted_item_table_answers_what_the_hash_maps_answered_on_the_corpus	the test prints what it measures; seeded 2026-12-09
@@ -101,7 +100,6 @@ crates/engine/src/core/drawing_sheet/tests.rs::appending_a_file_adds_its_items_a
 crates/engine/src/core/edit_speed_tests.rs::the_courtyard_shades_of_a_drag_on_jetson_equal_those_of_a_fresh_cache	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/edit_speed_tests.rs::the_incremental_net_propagation_equals_a_full_propagation_after_each_edit_undo_and_redo	no assert in the test body or a same-file helper; seeded 2026-12-09
 crates/engine/src/core/impedance_targets_tests.rs::four_and_six_layer_widths_hold_the_target_in_the_routing_card_calculator_and_bind_classes_without_their_own_width	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/inspection_tests.rs::the_report_of_a_footprint_compare_agrees_with_the_drc_verdict	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/lookup_carry_attack_tests.rs::many_commands_in_a_row_keep_the_lookups_equal	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/lookup_carry_attack_tests.rs::real_path_delete_and_add_of_footprints_and_tracks_then_undo	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/lookup_carry_tests.rs::the_carried_lookups_equal_fresh_ones_on_corpus_boards	the test prints what it measures; seeded 2026-12-09
@@ -109,32 +107,29 @@ crates/engine/src/core/pcb_cleanup_tracks_tests.rs::the_tracks_cleaner_finds_the
 crates/engine/src/core/pcb_courtyard_conflicts_tests.rs::a_warmed_session_answers_the_first_query_at_once_follows_an_edit_and_goes_when_it_is_idle	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/pcb_inspect_tests.rs::export_specctra_dsn_names_the_output_path_and_places_the_footprint	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/engine/src/core/pcb_route_spec/tests.rs::a_cached_answer_equals_a_fresh_one_on_corpus_boards	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/pcb_route_spec/tests.rs::a_jetson_pair_has_its_width_and_gap_per_layer	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/pcb_route_spec/tests.rs::planned_from_to_paths_name_the_rules_that_drc_finds_on_the_routed_board	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/pcb_route_spec/tests.rs::the_timed_nets_of_the_corpus_all_read	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/pcb_route_tune/tests.rs::a_net_of_pic_programmer_is_tuned_without_a_new_violation	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/pcb_route_tune/tests.rs::a_short_net_is_meandered_into_its_window	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/route_critic_tests.rs::crit_a_route_without_a_net_is_the_same_in_a_kept_world	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_critic_tests.rs::crit_a_rules_file_written_after_the_world_was_built	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/route_critic_tests.rs::crit_a_track_started_in_empty_space_keeps_its_net_in_a_kept_world	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_critic_tests.rs::crit_a_zone_cut_behind_a_higher_priority_zone	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_critic_tests.rs::crit_a_zone_cut_from_outside_its_bounding_box	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_critic_tests.rs::crit_cancel_keeps_no_cut_zone	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_critic_tests.rs::crit_default_run_with_locked_arcs_stubs_and_teardrop_free_items	the test prints what it measures; seeded 2026-12-09
+crates/engine/src/core/route_critic_tests.rs::crit_kept_world_nonet_cases	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_critic_tests.rs::crit_length_window_is_refused_and_named	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_critic_tests.rs::crit_one_cutter_does_not_refuse_the_innocent	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_critic_tests.rs::crit_unfilled_zone_does_not_refuse_a_signal	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_field_tests.rs::the_field_search_routes_the_bench_boards_without_moving_existing_copper	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_run_tests.rs::a_from_to_rule_on_an_open_connection_ends	no assert in the test body or a same-file helper; seeded 2026-12-09; also: the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/route_run_tests.rs::a_plane_layer_taken_as_second_choice_keeps_the_pour_whole	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_run_tests.rs::a_proven_neck_stands_on_the_board_that_the_run_left	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_run_tests.rs::a_refused_net_that_a_later_shove_moved_does_not_fail_the_run_or_stay_on_the_board	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_run_tests.rs::corpus_runs_keep_existing_copper_and_print_a_digest	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_run_tests.rs::dense_fuzz_adds_no_violation_and_repeats	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_run_tests.rs::fuzz_autoroute_adds_no_violation_and_repeats	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_run_tests.rs::no_via_below_the_board_minimum_is_added	the test prints what it measures; seeded 2026-12-09
+crates/engine/src/core/route_run_tests.rs::plane_pour_whole_cases	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_run_tests.rs::seed_28_puts_no_via_on_a_solder_pad	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/route_run_tests.rs::the_only_ground_plane_is_not_split_by_a_route_on_it	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_run_tests.rs::the_via_ban_refuses_every_point_that_overlaps_a_solder_pad	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_safety_tests.rs::the_safety_matrix_of_the_default_autoroute	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_tune_run_tests.rs::a_group_of_eight_nets_is_honest_and_prints_a_digest	the test prints what it measures; seeded 2026-12-09
@@ -144,7 +139,6 @@ crates/engine/src/core/route_tune_run_tests.rs::a_refused_meander_of_a_three_pad
 crates/engine/src/core/route_tune_run_tests.rs::a_rule_for_another_layer_does_not_switch_tuning_off	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_tune_run_tests.rs::a_tee_net_ends_in_its_window_or_is_failed	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_tune_run_tests.rs::a_three_pad_net_ends_in_its_window	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/route_tune_run_tests.rs::meanders_do_not_touch_themselves	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_tune_run_tests.rs::real_boards_keep_other_copper_and_add_nothing	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_tune_run_tests.rs::routing_part_of_a_net_does_not_meander_the_part_to_the_whole_length	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/vcs_tests.rs::a_remote_with_a_password_or_key_checks_its_sign_in_before_it_changes_anything	the test spells a drive-letter corpus path; seeded 2026-12-09

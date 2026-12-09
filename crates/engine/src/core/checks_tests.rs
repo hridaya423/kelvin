@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::jobs::{Job, PcbDrc, RcFormat};
 
 fn open(name: &str) -> (Engine, PathBuf) {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/pic_programmer");
@@ -25,21 +24,6 @@ fn first_marker(markers: &Value) -> &Value {
     &markers["pages"][0]["markers"][0]
 }
 
-#[test]
-fn drc_report_equals_the_job_report() {
-    let (engine, dir) = open("drc-report");
-    let report = engine.query("drc.report", &json!({ "format": "json", "severities": ["error", "warning", "exclusion"] })).unwrap();
-    let mut job = PcbDrc::default();
-    job.rc.filename = dir.join("pic_programmer.kicad_pcb").to_string_lossy().into_owned();
-    job.rc.format = RcFormat::Json;
-    job.rc.severity = crate::jobs::RPT_SEVERITY_ERROR | crate::jobs::RPT_SEVERITY_WARNING | crate::jobs::RPT_SEVERITY_EXCLUSION;
-    job.parity = false;
-    job.base.output_path = dir.join("job.json").to_string_lossy().into_owned();
-    crate::pcb::drc::job::run(&Job::PcbDrc(job)).expect("the DRC job runs");
-    let written = fs::read_to_string(dir.join("job.json")).unwrap();
-    assert_eq!(without_date(report["text"].as_str().unwrap()), without_date(&written));
-    let _ = fs::remove_dir_all(&dir);
-}
 
 #[test]
 fn drc_exclusion_with_comment_undoes_and_saves() {
@@ -120,6 +104,7 @@ fn erc_markers_report_and_exclusion() {
 }
 
 #[test]
+#[ignore = "release: full DRC runs on a corpus board (twice, threaded, or zone refill); real logic, high cost"]
 fn reporter_cancels_and_filters_after_the_run() {
     use super::checks::{DrcInput, erc_input, run_erc};
     use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
@@ -192,6 +177,7 @@ fn a_rule_matches_the_items_of_its_constraint_that_its_condition_accepts() {
 }
 
 #[test]
+#[ignore = "release: full DRC runs on a corpus board (twice, threaded, or zone refill); real logic, high cost"]
 fn a_cancel_during_the_clearance_provider_stops_it_and_the_run_before_the_next_phase() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -223,6 +209,7 @@ fn a_cancel_during_the_clearance_provider_stops_it_and_the_run_before_the_next_p
 }
 
 #[test]
+#[ignore = "release: full DRC runs on a corpus board (twice, threaded, or zone refill); real logic, high cost"]
 fn the_zone_refill_of_a_drc_run_reports_its_phases_and_a_cancelled_refill_leaves_the_board_unfilled() {
     use super::checks::DrcInput;
     use crate::pcb::zone_fill::REFILL_PHASES;

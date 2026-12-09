@@ -105,27 +105,33 @@ mod tests {
     }
 
     #[test]
-    fn mil_std_889_gold_against_aluminium_differs_by_nearly_one_volt() {
-        let cell = corrosion_cell(find("Au"), find("Al"), 0.0);
-        assert_eq!(cell.difference_mv_text, "-960");
-        assert_eq!(cell.verdict, CorrosionVerdict::RowIsMoreAnodic);
+    fn galvanic_cell_cases() {
+        let cases: [(&str, fn()); 3] = [("mil_std_889_gold_against_aluminium_differs_by_nearly_one_volt", || {
+                    let cell = corrosion_cell(find("Au"), find("Al"), 0.0);
+                    assert_eq!(cell.difference_mv_text, "-960");
+                    assert_eq!(cell.verdict, CorrosionVerdict::RowIsMoreAnodic);
+                                        }),
+            ("same_metal_pair_is_flagged_and_reads_zero", || {
+                    let cell = corrosion_cell(find("Cu"), find("Cu"), 0.0);
+                    assert_eq!(cell.verdict, CorrosionVerdict::SameMetal);
+                    assert_eq!(cell.difference_mv_text, "0");
+                                        }),
+            ("pair_within_the_threshold_is_acceptable", || {
+                    let cell = corrosion_cell(find("Sn"), find("Sn60Pb40"), 50.0);
+                    assert_eq!(cell.difference_mv_text, "10");
+                    assert_eq!(cell.verdict, CorrosionVerdict::WithinThreshold);
+                    let strict = corrosion_cell(find("Sn"), find("Sn60Pb40"), 5.0);
+                    assert_eq!(strict.verdict, CorrosionVerdict::RowIsMoreNoble);
+                                        }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+            }
+        }
     }
 
-    #[test]
-    fn same_metal_pair_is_flagged_and_reads_zero() {
-        let cell = corrosion_cell(find("Cu"), find("Cu"), 0.0);
-        assert_eq!(cell.verdict, CorrosionVerdict::SameMetal);
-        assert_eq!(cell.difference_mv_text, "0");
-    }
 
-    #[test]
-    fn pair_within_the_threshold_is_acceptable() {
-        let cell = corrosion_cell(find("Sn"), find("Sn60Pb40"), 50.0);
-        assert_eq!(cell.difference_mv_text, "10");
-        assert_eq!(cell.verdict, CorrosionVerdict::WithinThreshold);
-        let strict = corrosion_cell(find("Sn"), find("Sn60Pb40"), 5.0);
-        assert_eq!(strict.verdict, CorrosionVerdict::RowIsMoreNoble);
-    }
 
     #[test]
     fn table_is_antisymmetric_in_potential_difference() {

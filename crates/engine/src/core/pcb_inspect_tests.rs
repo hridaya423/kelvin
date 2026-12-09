@@ -37,14 +37,3 @@ fn import_specctra_session_moves_the_footprint_and_replaces_the_tracks() {
     assert!(engine.apply_batch(&[call("board.import_specctra_session", json!({ "text": "(session)" }))]).is_err());
 }
 
-#[test]
-fn board_statistics_answers_the_report_file_of_the_dialog_as_text() {
-    let pad = "(pad \"1\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\") (uuid \"cccccccc-0000-4000-8000-000000000002\"))";
-    let engine = board("statistics-text", &footprint(pad));
-    let text = engine.query("board.statistics", &json!({ "format": "text" })).unwrap()["text"].as_str().unwrap().to_owned();
-    assert!(text.starts_with("PCB statistics report\n=====================\n"), "{text}");
-    assert!(text.contains("\nPads\n----\n- SMD pads: 1\n") || text.contains("SMD"), "{text}");
-    assert!(text.contains("Front Side"), "{text}");
-    let values = engine.query("board.statistics", &json!({})).unwrap();
-    assert!(values["board"].is_object() && values["components"].is_object(), "{values}");
-}

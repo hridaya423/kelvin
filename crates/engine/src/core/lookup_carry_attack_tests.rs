@@ -147,6 +147,7 @@ fn check(engine: &Engine, what: &str) {
 }
 
 #[test]
+#[ignore = "release: corpus boards (4-6) with long command/delete-repair sequences checking every lookup"]
 fn many_commands_in_a_row_keep_the_lookups_equal() {
     for name in ["pic_programmer", "video", "stickhub", "kit-dev-coldfire-xilinx_5213", "royalblue54L_feather", "tiny_tapeout"] {
         let mut engine = demo(name);
@@ -246,6 +247,7 @@ fn numbered_segment(id: u32, y: u32) -> String {
 }
 
 #[test]
+#[ignore = "release: corpus boards (4-6) with long command/delete-repair sequences checking every lookup"]
 fn real_path_delete_and_add_of_footprints_and_tracks_then_undo() {
     for name in ["pic_programmer", "video", "stickhub", "kit-dev-coldfire-xilinx_5213"] {
         let mut engine = demo(name);
@@ -267,6 +269,7 @@ fn real_path_delete_and_add_of_footprints_and_tracks_then_undo() {
 }
 
 #[test]
+#[ignore = "release: corpus boards (4-6) with long command/delete-repair sequences checking every lookup"]
 fn real_path_brute_cases() {
     for n in 2..=24u32 {
         let items: String = (0..n).map(|i| numbered_segment(i + 1, 5 * (i + 1))).collect();

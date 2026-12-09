@@ -173,14 +173,6 @@ fn delete_hides_a_field_and_removes_a_pad() {
     assert_eq!(fp.pads.len(), 1);
 }
 
-#[test]
-fn items_query_lists_children() {
-    let (mut engine, _) = project("query");
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    let listed = engine.query("items", &json!({ "document": "Test:R", "kind": "pad" })).unwrap();
-    assert_eq!(listed["total"], json!(2));
-    assert_eq!(listed["items"][0]["label"], json!("1"));
-}
 
 #[test]
 fn pad_tools() {

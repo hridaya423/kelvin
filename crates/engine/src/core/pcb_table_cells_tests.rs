@@ -37,33 +37,40 @@ fn corner(table: &Table) -> (i32, i32) {
 }
 
 #[test]
-fn a_row_goes_above_the_topmost_selected_cell_with_the_format_of_its_row_and_no_text() {
-    let (mut engine, before) = lettered_table("table-row-above");
-    assert_eq!((before.row_count(), before.col_count), (4, 4));
-    run(&mut engine, "board.table_add_row_above", &before, &[9, 6]).unwrap();
-    let after = tables(&engine).pop().unwrap();
-    assert_eq!(after.row_count(), 5);
-    assert_eq!(&texts(&after)[..4], ["c0", "c1", "c2", "c3"]);
-    assert!(texts(&after)[4..8].iter().all(String::is_empty));
-    assert_eq!(&texts(&after)[8..12], ["c4", "c5", "c6", "c7"]);
-    assert_eq!((0..5).map(|row| after.row_height(row)).collect::<Vec<_>>(), vec![before.row_height(0); 5]);
-    assert_eq!(corner(&after), corner(&before));
-    assert_eq!(after.cells[8].textbox.shape.start.y, after.cells[4].textbox.shape.start.y + before.row_height(1));
-    assert_ne!(after.cells[4].textbox.uuid, before.cells[4].textbox.uuid);
-    engine.undo().unwrap();
-    assert_eq!(texts(&tables(&engine).pop().unwrap()), texts(&before));
+fn table_insert_row_cases() {
+    let cases: [(&str, fn()); 2] = [("a_row_goes_above_the_topmost_selected_cell_with_the_format_of_its_row_and_no_text", || {
+                let (mut engine, before) = lettered_table("table-row-above");
+                assert_eq!((before.row_count(), before.col_count), (4, 4));
+                run(&mut engine, "board.table_add_row_above", &before, &[9, 6]).unwrap();
+                let after = tables(&engine).pop().unwrap();
+                assert_eq!(after.row_count(), 5);
+                assert_eq!(&texts(&after)[..4], ["c0", "c1", "c2", "c3"]);
+                assert!(texts(&after)[4..8].iter().all(String::is_empty));
+                assert_eq!(&texts(&after)[8..12], ["c4", "c5", "c6", "c7"]);
+                assert_eq!((0..5).map(|row| after.row_height(row)).collect::<Vec<_>>(), vec![before.row_height(0); 5]);
+                assert_eq!(corner(&after), corner(&before));
+                assert_eq!(after.cells[8].textbox.shape.start.y, after.cells[4].textbox.shape.start.y + before.row_height(1));
+                assert_ne!(after.cells[4].textbox.uuid, before.cells[4].textbox.uuid);
+                engine.undo().unwrap();
+                assert_eq!(texts(&tables(&engine).pop().unwrap()), texts(&before));
+                        }),
+        ("a_row_goes_below_the_bottommost_selected_cell", || {
+                let (mut engine, before) = lettered_table("table-row-below");
+                run(&mut engine, "board.table_add_row_below", &before, &[1, 6]).unwrap();
+                let after = tables(&engine).pop().unwrap();
+                assert_eq!(after.row_count(), 5);
+                assert_eq!(&texts(&after)[4..8], ["c4", "c5", "c6", "c7"]);
+                assert!(texts(&after)[8..12].iter().all(String::is_empty));
+                assert_eq!(&texts(&after)[12..16], ["c8", "c9", "c10", "c11"]);
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
-#[test]
-fn a_row_goes_below_the_bottommost_selected_cell() {
-    let (mut engine, before) = lettered_table("table-row-below");
-    run(&mut engine, "board.table_add_row_below", &before, &[1, 6]).unwrap();
-    let after = tables(&engine).pop().unwrap();
-    assert_eq!(after.row_count(), 5);
-    assert_eq!(&texts(&after)[4..8], ["c4", "c5", "c6", "c7"]);
-    assert!(texts(&after)[8..12].iter().all(String::is_empty));
-    assert_eq!(&texts(&after)[12..16], ["c8", "c9", "c10", "c11"]);
-}
 
 #[test]
 fn a_column_goes_before_the_leftmost_and_after_the_rightmost_selected_cell() {

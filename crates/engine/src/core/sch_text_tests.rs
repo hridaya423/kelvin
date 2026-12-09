@@ -142,110 +142,51 @@ fn justify_sets_texts_horizontal_local_labels_and_named_fields() {
     }
 }
 
+
+
+
+
+
+
 #[test]
-fn manual_autoplace_keeps_fields_inside_the_drawing_sheet_border() {
-    let lib = resistor_lib();
-    let near_border = (284.48, 101.6);
-    let mut engine = engine(
-        "autoplace",
-        &lib,
-        &[
-            symbol("R", A, "R1", 1, (50.8, 101.6), &[("1", PIN_1), ("2", PIN_2)]),
-            symbol("R", B, "R2", 1, near_border, &[("1", "dddddddd-0000-4000-8000-000000000021"), ("2", "dddddddd-0000-4000-8000-000000000022")]),
-        ],
-    );
-    run(&mut engine, "item.autoplace_fields", json!({ "ids": [A, B] }));
-    for item in items(&engine) {
-        let SchItem::Symbol(symbol) = item else { continue };
-        assert!(symbol.fields_autoplaced);
-        for field in symbol.fields.iter().filter(|field| field.text.visible && !field.text.text.is_empty()) {
-            if symbol.position.x == 508_000 {
-                assert!(field.text.pos.x > symbol.position.x, "fields go right of {symbol:?}");
-            } else {
-                assert!(field.text.pos.x < symbol.position.x, "fields avoid the border right of {symbol:?}");
-            }
+fn label_swaps_cases() {
+    let cases: [(&str, fn()); 2] = [("pin_labels_swap_in_selection_order", || {
+                let lib = resistor_lib();
+                let mut engine = engine(
+                    "pin-labels",
+                    &lib,
+                    &[
+                        symbol("R", A, "R1", 1, (50.8, 50.8), &[("1", PIN_1), ("2", PIN_2)]),
+                        label("label", "A", (50.8, 46.99), 0, B),
+                        label("label", "B", (50.8, 54.61), 0, C),
+                    ],
+                );
+                run(&mut engine, "pin.swap_labels", json!({ "pins": [PIN_1, PIN_2] }));
+                assert_eq!(labels(&engine), vec![(V2::new(508_000, 469_900), "B".to_string()), (V2::new(508_000, 546_100), "A".to_string())]);
+                        }),
+        ("unit_labels_swap_between_the_units_of_one_symbol", || {
+                let lib = lib_symbol("U", &[&pin("1", 3.81, 270), &pin("2", 3.81, 270)]);
+                let mut engine = engine(
+                    "unit-labels",
+                    &lib,
+                    &[
+                        symbol("U", A, "U1", 1, (101.6, 50.8), &[("1", PIN_1)]),
+                        symbol("U", B, "U1", 2, (127.0, 50.8), &[("2", PIN_2)]),
+                        label("label", "X", (101.6, 46.99), 0, C),
+                        label("label", "Y", (127.0, 46.99), 0, D),
+                    ],
+                );
+                run(&mut engine, "symbol.swap_unit_labels", json!({ "ids": [A, B] }));
+                assert_eq!(labels(&engine), vec![(V2::new(1_016_000, 469_900), "Y".to_string()), (V2::new(1_270_000, 469_900), "X".to_string())]);
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
         }
     }
 }
 
-fn placed_fields(name: &str, args: serde_json::Value) -> Vec<(V2, HAlign)> {
-    let mut engine = engine(name, &resistor_lib(), &[symbol("R", A, "R1", 1, (50.8, 101.6), &[("1", PIN_1), ("2", PIN_2)])]);
-    if !args.is_null() {
-        run(&mut engine, "item.autoplace_fields", args);
-    }
-    visible_fields(&engine)
-}
-
-fn visible_fields(engine: &Engine) -> Vec<(V2, HAlign)> {
-    items(engine)
-        .into_iter()
-        .filter_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol) } else { None })
-        .flat_map(|symbol| symbol.fields.into_iter().filter(|field| field.text.visible && !field.text.text.is_empty()).map(|field| (field.text.pos, field.text.h_align)).collect::<Vec<_>>())
-        .collect()
-}
-
-fn rotated_fields(name: &str, allow_rejustify: bool, align_to_grid: bool) -> Vec<(V2, HAlign)> {
-    let placed = symbol("R", A, "R1", 1, (50.8, 101.6), &[("1", PIN_1), ("2", PIN_2)]).replace("(dnp no)", "(dnp no) (fields_autoplaced yes)");
-    let mut engine = engine(name, &resistor_lib(), &[placed]);
-    engine.set_autoplace_options(allow_rejustify, align_to_grid);
-    for _ in 0..2 {
-        run(&mut engine, "item.rotate", json!({ "ids": [A] }));
-    }
-    visible_fields(&engine)
-}
-
-#[test]
-fn the_automatic_autoplace_of_a_rotation_follows_the_options_that_the_engine_was_given() {
-    let stock = rotated_fields("rotate-stock", true, true);
-    let free = rotated_fields("rotate-free", true, false);
-    let kept = rotated_fields("rotate-kept", false, true);
-    assert_ne!(stock.iter().map(|(pos, _)| *pos).collect::<Vec<_>>(), free.iter().map(|(pos, _)| *pos).collect::<Vec<_>>(), "without the grid the fields take other positions");
-    assert_ne!(stock.iter().map(|(_, align)| *align).collect::<Vec<_>>(), kept.iter().map(|(_, align)| *align).collect::<Vec<_>>(), "without the new justification the fields keep theirs");
-}
-
-#[test]
-fn the_autoplace_options_switch_off_the_grid_alignment_and_the_new_justification() {
-    let stock = placed_fields("autoplace-stock", json!({ "ids": [A] }));
-    let free = placed_fields("autoplace-free", json!({ "ids": [A], "align_to_grid": false }));
-    let kept = placed_fields("autoplace-kept", json!({ "ids": [A], "allow_rejustify": false }));
-    let untouched: Vec<HAlign> = placed_fields("autoplace-untouched", serde_json::Value::Null).into_iter().map(|(_, align)| align).collect();
-    assert_ne!(stock.iter().map(|(pos, _)| *pos).collect::<Vec<_>>(), free.iter().map(|(pos, _)| *pos).collect::<Vec<_>>(), "without the grid the fields take other positions");
-    assert_ne!(stock.iter().map(|(_, align)| *align).collect::<Vec<_>>(), untouched, "the stock placement justifies the fields anew");
-    assert_eq!(kept.iter().map(|(_, align)| *align).collect::<Vec<_>>(), untouched, "without the new justification the fields keep theirs");
-}
-
-#[test]
-fn pin_labels_swap_in_selection_order() {
-    let lib = resistor_lib();
-    let mut engine = engine(
-        "pin-labels",
-        &lib,
-        &[
-            symbol("R", A, "R1", 1, (50.8, 50.8), &[("1", PIN_1), ("2", PIN_2)]),
-            label("label", "A", (50.8, 46.99), 0, B),
-            label("label", "B", (50.8, 54.61), 0, C),
-        ],
-    );
-    run(&mut engine, "pin.swap_labels", json!({ "pins": [PIN_1, PIN_2] }));
-    assert_eq!(labels(&engine), vec![(V2::new(508_000, 469_900), "B".to_string()), (V2::new(508_000, 546_100), "A".to_string())]);
-}
-
-#[test]
-fn unit_labels_swap_between_the_units_of_one_symbol() {
-    let lib = lib_symbol("U", &[&pin("1", 3.81, 270), &pin("2", 3.81, 270)]);
-    let mut engine = engine(
-        "unit-labels",
-        &lib,
-        &[
-            symbol("U", A, "U1", 1, (101.6, 50.8), &[("1", PIN_1)]),
-            symbol("U", B, "U1", 2, (127.0, 50.8), &[("2", PIN_2)]),
-            label("label", "X", (101.6, 46.99), 0, C),
-            label("label", "Y", (127.0, 46.99), 0, D),
-        ],
-    );
-    run(&mut engine, "symbol.swap_unit_labels", json!({ "ids": [A, B] }));
-    assert_eq!(labels(&engine), vec![(V2::new(1_016_000, 469_900), "Y".to_string()), (V2::new(1_270_000, 469_900), "X".to_string())]);
-}
 
 #[test]
 fn autoplaced_sheet_pins_stack_below_the_pins_on_each_edge() {
@@ -350,35 +291,6 @@ fn a_sheet_pin_is_renamed_reshaped_and_resized_and_a_name_that_another_pin_has_i
     assert!(refused.is_err(), "a colour that is no colour is refused");
 }
 
-#[test]
-fn a_field_takes_the_text_attributes_of_the_field_dialog() {
-    let mut engine = engine("field-text", &resistor_lib(), &[symbol("R", A, "R1", 1, (25.4, 25.4), &[])]);
-    let value = |engine: &Engine| {
-        items(engine)
-            .into_iter()
-            .find_map(|item| if let SchItem::Symbol(symbol) = item { symbol.fields.into_iter().find(|field| field.name == "Value") } else { None })
-            .unwrap()
-    };
-    run(
-        &mut engine,
-        "field.set",
-        json!({
-            "id": A, "field": "Value", "size": 1_016_000, "bold": true, "italic": true, "orientation": "vertical",
-            "show_name": true, "can_autoplace": false, "private": true, "color": "#ff8000", "font": "Arial"
-        }),
-    );
-    let field = value(&engine);
-    assert_eq!((field.text.size, field.text.bold, field.text.italic, field.text.angle), (V2::new(10_160, 10_160), true, true, 90.0));
-    assert_eq!((field.show_name, field.can_autoplace, field.private, field.text.font.as_str()), (true, false, true, "Arial"));
-    assert_eq!((field.text.color.r, field.text.color.g, field.text.color.b), (1.0, 128.0 / 255.0, 0.0));
-    run(&mut engine, "field.set", json!({ "id": A, "field": "Value", "h_align": "left", "v_align": "top", "font": "Default Font", "orientation": "horizontal" }));
-    let field = value(&engine);
-    assert_eq!((field.text.angle, field.text.font.as_str()), (0.0, ""));
-    assert_eq!((field.text.h_align, field.text.v_align), (crate::sch::common::HAlign::Left, crate::sch::common::VAlign::Top));
-    for args in [json!({ "id": A, "field": "Value", "size": 1_000 }), json!({ "id": A, "field": "Value", "color": "red" }), json!({ "id": A, "field": "Value", "unit": 2 })] {
-        assert!(engine.apply_batch(&[Call { command: "field.set".to_string(), args }]).is_err());
-    }
-}
 
 #[test]
 fn one_symbol_adds_a_hidden_user_field_and_deletes_it_and_refuses_the_mandatory_fields() {

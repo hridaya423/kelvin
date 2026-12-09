@@ -179,6 +179,7 @@ fn a_meander_avoids_copper_beside_the_way() {
 }
 
 #[test]
+#[ignore = "release: loads and tunes a corpus board; real DRC guard but costly per run, release-tier"]
 fn a_net_of_pic_programmer_is_tuned_without_a_new_violation() {
     let source = crate::test_ref::reference("kicad").join("demos/pic_programmer/pic_programmer.kicad_pcb");
     let board = crate::pcb::parse_board(&std::fs::read_to_string(&source).unwrap()).unwrap();
@@ -265,6 +266,7 @@ fn measured_equals_drc(relative: &str, tails: &[&str], pick: impl Fn(&Board, i32
 }
 
 #[test]
+#[ignore = "release: loads six corpus boards to compare tune length with DRC length; costly, release-tier"]
 fn measure_is_the_length_that_the_drc_tests() {
     let named = |board: &Board, net: i32, prefix: &str, from: u32| board.nets[net as usize].strip_prefix(prefix).and_then(|bit| bit.parse::<u32>().ok()).is_some_and(|bit| bit >= from);
     assert!(measured_equals_drc("qa/data/pcbnew/length_calculations.kicad_pcb", &[""], |_, _| true) >= 6);

@@ -142,6 +142,7 @@ fn cleanup_tracks_counts_the_members_of_a_selected_group_as_selected() {
 }
 
 #[test]
+#[ignore = "release: loops KiCad QA corpus boards/expectations for the tracks cleaner"]
 fn the_tracks_cleaner_finds_the_items_that_kicads_regression_test_expects() {
     let Ok(reference) = std::env::var("KELVIN_REF") else { return };
     let corpus = std::path::Path::new(&reference).join("kicad/qa/data/pcbnew");

@@ -35,36 +35,42 @@ fn the_page_count_is_the_layer_count_or_one() {
 }
 
 #[test]
-fn a_page_per_layer_names_each_layer_and_adds_the_board_outline() {
-    let board = Board::default();
-    let mut settings = PcbnewPrintoutSettings { pagination: Pagination::LayerPerPage, ..PcbnewPrintoutSettings::default() };
-    settings.set_layer_set_from_list(&[B_CU, F_CU], true);
-    let pages = board_print_plan(&board, &BoardVisibility::default(), &settings, LETTER);
-    assert_eq!(pages.len(), 2);
-    assert_eq!(pages[0].title, board.layer_name(F_CU));
-    assert_eq!(pages[1].title, board.layer_name(B_CU));
-    assert!(pages[0].layers.contains(F_CU) && pages[0].layers.contains(EDGE_CUTS) && !pages[0].layers.contains(B_CU));
+fn print_plan_pagination_cases() {
+    let cases: [(&str, fn()); 3] = [
+        ("a_page_per_layer_names_each_layer_and_adds_the_board_outline", || {
+            let board = Board::default();
+            let mut settings = PcbnewPrintoutSettings { pagination: Pagination::LayerPerPage, ..PcbnewPrintoutSettings::default() };
+            settings.set_layer_set_from_list(&[B_CU, F_CU], true);
+            let pages = board_print_plan(&board, &BoardVisibility::default(), &settings, LETTER);
+            assert_eq!(pages.len(), 2);
+            assert_eq!(pages[0].title, board.layer_name(F_CU));
+            assert_eq!(pages[1].title, board.layer_name(B_CU));
+            assert!(pages[0].layers.contains(F_CU) && pages[0].layers.contains(EDGE_CUTS) && !pages[0].layers.contains(B_CU));
 
-    settings.print_edge_cuts_on_all_pages = false;
-    let pages = board_print_plan(&board, &BoardVisibility::default(), &settings, LETTER);
-    assert_eq!(pages[0].layers, Lset::of(&[F_CU]));
-}
-
-#[test]
-fn all_layers_on_one_page_is_titled_multiple_layers() {
-    let board = Board::default();
-    let mut settings = PcbnewPrintoutSettings::default();
-    settings.set_layer_set_from_list(&[F_CU, B_CU], false);
-    let pages = board_print_plan(&board, &BoardVisibility::default(), &settings, LETTER);
-    assert_eq!(pages.len(), 1);
-    assert_eq!(pages[0].title, MULTIPLE_LAYERS);
-}
-
-#[test]
-fn nothing_checked_prints_no_page() {
-    let board = Board::default();
-    let settings = PcbnewPrintoutSettings::default();
-    assert!(board_print_plan(&board, &BoardVisibility::default(), &settings, LETTER).is_empty());
+            settings.print_edge_cuts_on_all_pages = false;
+            let pages = board_print_plan(&board, &BoardVisibility::default(), &settings, LETTER);
+            assert_eq!(pages[0].layers, Lset::of(&[F_CU]));
+        }),
+        ("all_layers_on_one_page_is_titled_multiple_layers", || {
+            let board = Board::default();
+            let mut settings = PcbnewPrintoutSettings::default();
+            settings.set_layer_set_from_list(&[F_CU, B_CU], false);
+            let pages = board_print_plan(&board, &BoardVisibility::default(), &settings, LETTER);
+            assert_eq!(pages.len(), 1);
+            assert_eq!(pages[0].title, MULTIPLE_LAYERS);
+        }),
+        ("nothing_checked_prints_no_page", || {
+            let board = Board::default();
+            let settings = PcbnewPrintoutSettings::default();
+            assert!(board_print_plan(&board, &BoardVisibility::default(), &settings, LETTER).is_empty());
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]

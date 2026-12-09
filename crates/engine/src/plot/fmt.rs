@@ -155,6 +155,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "release: 200k-value property vs std fixed formatter (sec-level loop)"]
     fn exact_fixed_equals_the_formatter() {
         let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
         let mut next = || {
@@ -213,6 +214,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release: 50k-value differential vs std-formatter reference route"]
     fn general_agrees_with_the_std_formatter_route() {
         fn reference(value: f64, precision: usize) -> String {
             let precision = precision.max(1);

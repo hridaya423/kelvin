@@ -226,33 +226,41 @@ mod tests {
     const TABLE: &str = "(sym_lib_table\n\t(version 7)\n\t(lib (name \"A\") (type \"KiCad\") (uri \"${KIPRJMOD}/a.kicad_sym\") (options \"\") (descr \"d\"))\n\t(lib (name \"B\") (type \"KiCad\") (uri \"b.kicad_sym\") (options \"x=1|y\") (descr \"\") (disabled) (hidden))\n)\n";
 
     #[test]
-    fn rows_round_trip() {
-        let table = LibraryTable::parse(TABLE).unwrap();
-        assert_eq!(table.table_type, LibraryTableType::Symbol);
-        assert_eq!(table.rows.len(), 2);
-        assert!(table.rows[1].disabled && table.rows[1].hidden);
-        assert_eq!(table.write(), TABLE);
-    }
-
-    #[test]
-    fn a_design_block_row_is_written_in_the_row_layout_of_the_other_tables() {
-        let layout = |keyword: &str| format!("({keyword}
+    fn library_table_write_cases() {
+        let cases: [(&str, fn()); 2] = [
+            ("rows_round_trip", || {
+                let table = LibraryTable::parse(TABLE).unwrap();
+                assert_eq!(table.table_type, LibraryTableType::Symbol);
+                assert_eq!(table.rows.len(), 2);
+                assert!(table.rows[1].disabled && table.rows[1].hidden);
+                assert_eq!(table.write(), TABLE);
+            }),
+            ("a_design_block_row_is_written_in_the_row_layout_of_the_other_tables", || {
+                let layout = |keyword: &str| format!("({keyword}
 	(version 7)
 	(lib (name \"Blocks\") (type \"KiCad\") (uri \"${{KIPRJMOD}}/Blocks.kicad_blocks\") (options \"\") (descr \"d\"))
 	(lib (name \"Off\") (type \"KiCad\") (uri \"C:/blocks\") (options \"\") (descr \"\") (disabled) (hidden))
 )
 ");
-        for (keyword, table_type) in [("fp_lib_table", LibraryTableType::Footprint), ("sym_lib_table", LibraryTableType::Symbol), ("design_block_lib_table", LibraryTableType::DesignBlock)] {
-            let table = LibraryTable::parse(&layout(keyword)).unwrap();
-            assert_eq!(table.table_type, table_type);
-            assert_eq!(table.write(), layout(keyword));
-        }
-        let backslashes = LibraryTable::parse("(design_block_lib_table
+                for (keyword, table_type) in [("fp_lib_table", LibraryTableType::Footprint), ("sym_lib_table", LibraryTableType::Symbol), ("design_block_lib_table", LibraryTableType::DesignBlock)] {
+                    let table = LibraryTable::parse(&layout(keyword)).unwrap();
+                    assert_eq!(table.table_type, table_type);
+                    assert_eq!(table.write(), layout(keyword));
+                }
+                let backslashes = LibraryTable::parse("(design_block_lib_table
 	(version 7)
 	(lib (name \"A\") (type \"KiCad\") (uri \"C:\\blocks\\a.kicad_blocks\") (options \"\") (descr \"\"))
 )
 ").unwrap();
-        assert!(backslashes.write().contains("(uri \"C:/blocks/a.kicad_blocks\")"), "LIBRARY_TABLE::Format writes the uri with forward slashes");
+                assert!(backslashes.write().contains("(uri \"C:/blocks/a.kicad_blocks\")"), "LIBRARY_TABLE::Format writes the uri with forward slashes");
+            }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+                panic!("{label}: {message}");
+            }
+        }
     }
 
     #[test]

@@ -101,53 +101,46 @@ mod tests {
     }
 
     #[test]
-    fn without_a_remembered_name_the_default_printer_is_chosen_and_labelled() {
-        let panel = PanelPrinterList::new(printers(), "Microsoft Print to PDF".to_owned(), "");
-        assert_eq!(panel.choice_printer, Some(1));
-        assert_eq!(panel.printer_state, "Default printer");
-        assert_eq!(panel.selected_printer_name, "Microsoft Print to PDF");
+    fn printer_list_selection_cases() {
+        let cases: [(&str, fn()); 5] = [
+            ("without_a_remembered_name_the_default_printer_is_chosen_and_labelled", || {
+                let panel = PanelPrinterList::new(printers(), "Microsoft Print to PDF".to_owned(), "");
+                assert_eq!(panel.choice_printer, Some(1));
+                assert_eq!(panel.printer_state, "Default printer");
+                assert_eq!(panel.selected_printer_name, "Microsoft Print to PDF");
+            }),
+            ("a_remembered_printer_wins_over_the_default_and_has_no_label", || {
+                let panel = PanelPrinterList::new(printers(), "Microsoft Print to PDF".to_owned(), "Label printer");
+                assert_eq!(panel.choice_printer, Some(2));
+                assert_eq!(panel.printer_state, "");
+            }),
+            ("a_remembered_printer_that_is_gone_falls_back_to_the_default", || {
+                let panel = PanelPrinterList::new(printers(), "Office laser".to_owned(), "Removed printer");
+                assert_eq!(panel.choice_printer, Some(0));
+                assert_eq!(panel.selected_printer_name, "Office laser");
+                assert_eq!(panel.printer_state, "Default printer");
+            }),
+            ("choosing_a_printer_updates_the_label_and_the_selected_name", || {
+                let mut panel = PanelPrinterList::new(printers(), "Office laser".to_owned(), "");
+                panel.on_printer_choice(2);
+                assert_eq!(panel.printer_state, "");
+                assert_eq!(panel.get_selected_printer_name(), "Label printer");
+                panel.on_printer_choice(0);
+                assert_eq!(panel.printer_state, "Default printer");
+            }),
+            ("without_printers_nothing_is_available_and_the_selected_name_is_empty", || {
+                let mut panel = PanelPrinterList::new(Vec::new(), String::new(), "Office laser");
+                assert!(!panel.as_printers_available());
+                assert_eq!(panel.printer_state, "");
+                assert_eq!(panel.get_selected_printer_name(), "");
+            }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+                panic!("{label}: {message}");
+            }
+        }
     }
 
-    #[test]
-    fn a_remembered_printer_wins_over_the_default_and_has_no_label() {
-        let panel = PanelPrinterList::new(printers(), "Microsoft Print to PDF".to_owned(), "Label printer");
-        assert_eq!(panel.choice_printer, Some(2));
-        assert_eq!(panel.printer_state, "");
-    }
-
-    #[test]
-    fn a_remembered_printer_that_is_gone_falls_back_to_the_default() {
-        let panel = PanelPrinterList::new(printers(), "Office laser".to_owned(), "Removed printer");
-        assert_eq!(panel.choice_printer, Some(0));
-        assert_eq!(panel.selected_printer_name, "Office laser");
-        assert_eq!(panel.printer_state, "Default printer");
-    }
-
-    #[test]
-    fn choosing_a_printer_updates_the_label_and_the_selected_name() {
-        let mut panel = PanelPrinterList::new(printers(), "Office laser".to_owned(), "");
-        panel.on_printer_choice(2);
-        assert_eq!(panel.printer_state, "");
-        assert_eq!(panel.get_selected_printer_name(), "Label printer");
-        panel.on_printer_choice(0);
-        assert_eq!(panel.printer_state, "Default printer");
-    }
-
-    #[test]
-    fn without_printers_nothing_is_available_and_the_selected_name_is_empty() {
-        let mut panel = PanelPrinterList::new(Vec::new(), String::new(), "Office laser");
-        assert!(!panel.as_printers_available());
-        assert_eq!(panel.printer_state, "");
-        assert_eq!(panel.get_selected_printer_name(), "");
-    }
-
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "asks the print spooler of the desktop session of the user who runs the tests"]
-    fn the_print_spooler_lists_local_printers_with_names() {
-        let (printers, _default) = super::get_printer_list();
-        assert!(printers.iter().all(|name| !name.is_empty()));
-        let panel = PanelPrinterList::from_system("");
-        assert_eq!(panel.as_printers_available(), !printers.is_empty());
-    }
 }

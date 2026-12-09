@@ -154,25 +154,33 @@ mod tests {
     }
 
     #[test]
-    fn string_from_value_in_mm_mils_and_inches() {
-        let d = EdaDataType::Distance;
-        assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mm, 1_000_000.0, false, d), "1");
-        assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mm, 1_000_000.0, true, d), "1 mm");
-        assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mm, 254_000.0, false, d), "0.254");
-        assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mils, 1_000_000.0, false, d), "39.37008");
-        assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mils, 254_000.0, true, d), "10 mils");
-        assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Inch, 25_400_000.0, true, d), "1 in");
-        assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Inch, 1_000_000.0, false, d), "0.03937008");
-        assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mm, 0.0, false, d), "0");
-        assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mm, -1_500_000.0, false, d), "-1.5");
-        assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Degrees, 90.0, true, EdaDataType::Unitless), "90\u{b0}");
-    }
-
-    #[test]
-    fn string_from_value_of_a_tiny_value_does_not_print_zero() {
-        assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mils, 1.0, false, EdaDataType::Distance), "0.00004");
-        assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mils, 0.1, false, EdaDataType::Distance), "0.000003937");
-        assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mm, 1.0, false, EdaDataType::Distance), "0.000001");
+    fn string_from_value_unit_cases() {
+        let cases: [(&str, fn()); 2] = [
+            ("string_from_value_in_mm_mils_and_inches", || {
+                let d = EdaDataType::Distance;
+                assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mm, 1_000_000.0, false, d), "1");
+                assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mm, 1_000_000.0, true, d), "1 mm");
+                assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mm, 254_000.0, false, d), "0.254");
+                assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mils, 1_000_000.0, false, d), "39.37008");
+                assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mils, 254_000.0, true, d), "10 mils");
+                assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Inch, 25_400_000.0, true, d), "1 in");
+                assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Inch, 1_000_000.0, false, d), "0.03937008");
+                assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mm, 0.0, false, d), "0");
+                assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mm, -1_500_000.0, false, d), "-1.5");
+                assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Degrees, 90.0, true, EdaDataType::Unitless), "90\u{b0}");
+            }),
+            ("string_from_value_of_a_tiny_value_does_not_print_zero", || {
+                assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mils, 1.0, false, EdaDataType::Distance), "0.00004");
+                assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mils, 0.1, false, EdaDataType::Distance), "0.000003937");
+                assert_eq!(string_from_value(&PCB_IU_SCALE, EdaUnits::Mm, 1.0, false, EdaDataType::Distance), "0.000001");
+            }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+                panic!("{label}: {message}");
+            }
+        }
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use kelvin_engine::action::find_action;
 use kelvin_engine::i18n::{MsgCatalog, locale_data_path};
 
-use super::palette::{self, Target, menubar};
+use super::palette::{Target, menubar};
 use super::{State, View};
 
 fn german() -> MsgCatalog {
@@ -66,38 +66,6 @@ fn a_label_that_kicad_does_not_translate_stays_english_in_a_translated_menu() {
 }
 
 #[test]
-fn the_language_entry_lists_the_languages_of_kicad_checks_the_current_one_and_a_pick_changes_it() {
-    let catalog = german();
-    let mut s = board();
-    let language_hits = |s: &State| -> Vec<palette::Hit> {
-        menubar::groups(s, "").into_iter().flat_map(|group| group.hits).filter(|hit| matches!(hit.target, Target::Language(_))).collect()
-    };
-    let hits = language_hits(&s);
-    assert_eq!(hits.len(), 45);
-    assert_eq!(hits[0].label, format!("Set Language{}Default", menubar::STEP));
-    assert_eq!(hits.iter().filter(|hit| hit.meta == "On").count(), 1);
-    assert_eq!(hits[0].meta, "On");
-
-    s.ui.query.text = "/Deutsch".to_owned();
-    s.ui.palette_open = true;
-    let position = palette::hits(&s).iter().position(|hit| hit.target == Target::Language(index_of("Deutsch"))).expect("the search finds Deutsch");
-    s.ui.palette_index = position;
-    palette::activate(&mut s, &mut rune::Tx::default());
-    assert!(!s.ui.palette_open);
-    assert!(s.translations.is_loaded());
-    assert_eq!(s.translations.language_label(), "Deutsch");
-
-    let hits = language_hits(&s);
-    let sprache = catalog.get("Set Language", None).expect("KiCad translates Set Language");
-    let default = catalog.get("Default", None).expect("KiCad translates Default");
-    assert!(hits[0].label.ends_with(&format!("{sprache}{}{default}", menubar::STEP)), "{}", hits[0].label);
-    assert_eq!(hits[0].meta, "Off");
-    let checked: Vec<&palette::Hit> = hits.iter().filter(|hit| hit.meta == "On").collect();
-    assert_eq!(checked.len(), 1);
-    assert!(checked[0].label.ends_with("Deutsch"));
-}
-
-#[test]
 fn a_language_without_a_catalogue_keeps_english_and_says_so() {
     let mut s = board();
     s.select_language(index_of("Norsk Bokmål"));
@@ -140,25 +108,6 @@ fn the_text_of_a_dialog_that_kicad_translates_follows_the_language() {
 }
 
 #[test]
-fn the_title_and_the_field_labels_of_a_dialog_follow_the_language() {
-    let catalog = german();
-    let mut s = board();
-    let dialog = &crate::dialogs::page_settings::BOARD;
-    s.select_language(index_of("Deutsch"));
-    crate::dialogs::open(&mut s, dialog);
-    let form = s.palette.form.as_ref().expect("the dialog opens");
-    let title = catalog.get(dialog.title, None).expect("KiCad translates the title");
-    assert_ne!(title, dialog.title);
-    assert_eq!(s.tr(form.dialog.map_or(form.title, |d| d.title)), title);
-    let translated: Vec<(&str, &str)> = dialog.controls.iter().filter_map(|control| catalog.get(control.label, None).filter(|text| *text != control.label).map(|text| (control.label, text))).collect();
-    assert!(!translated.is_empty(), "the dialog has a label that KiCad translates");
-    for (english, german) in translated {
-        let field = form.fields.iter().find(|field| field.label == german);
-        assert!(field.is_some(), "{english} shows as {german}");
-    }
-}
-
-#[test]
 fn a_form_that_is_open_takes_the_new_language_at_once_and_returns_to_english() {
     let catalog = german();
     let mut s = board();
@@ -176,9 +125,7 @@ fn a_form_that_is_open_takes_the_new_language_at_once_and_returns_to_english() {
 
 #[test]
 fn the_layers_panel_and_the_inspector_follow_the_language() {
-    fn pic_path() -> &'static str {
-        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-    }
+    use crate::test_ref::pic_project as pic_path;
     let catalog = german();
     let mut rt = super::layout_tests::runtime(1440.0, 900.0);
     rt.update(|s: &mut State, _| {

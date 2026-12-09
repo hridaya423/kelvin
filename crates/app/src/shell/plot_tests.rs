@@ -8,17 +8,9 @@ use super::{State, View, open};
 
 pub(super) static ONE_PLOT_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
-fn schematic() -> State {
-    let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
-    s.set_view(View::Schematic);
-    s
-}
+use crate::test_ref::pic_schematic as schematic;
 
 fn plot_current_page_svg(s: &mut State, directory: &Path) -> String {
     let _ = std::fs::remove_dir_all(directory);
@@ -112,16 +104,6 @@ fn colours(svg: &str) -> std::collections::BTreeSet<String> {
 }
 
 #[test]
-fn the_output_mode_writes_a_pdf_an_svg_a_dxf_and_a_postscript_file() {
-    let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut s = schematic();
-    assert!(plot_with(&mut s, "mode-pdf", "pdf", |_| {}).starts_with(b"%PDF"));
-    assert!(svg_of(&mut s, "mode-svg", |_| {}).contains("<svg"));
-    assert!(String::from_utf8_lossy(&plot_with(&mut s, "mode-dxf", "dxf", |_| {})).contains("SECTION"));
-    assert!(plot_with(&mut s, "mode-post", "post", |_| {}).starts_with(b"%!PS-Adobe"));
-}
-
-#[test]
 fn the_page_size_plots_the_size_of_each_sheet_or_one_chosen_size_and_the_drawing_sheet_can_be_left_out() {
     let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut s = schematic();
@@ -182,6 +164,8 @@ fn a_design_variant_plots_the_value_that_the_variant_sets() {
     assert!(listed.contains(&"Shop".to_owned()), "the form offers the variants of the schematic: {listed:?}");
     let shop = svg_of(&mut s, "variant-shop", |form| form.choose("variant_name", "Shop"));
     assert_ne!(shop, base, "the variant changes the plot");
+    assert!(shop.contains("VARIANT-VALUE"), "the variant plot carries the value the variant sets");
+    assert!(!base.contains("VARIANT-VALUE"), "the base plot does not carry the variant value");
 }
 
 #[test]

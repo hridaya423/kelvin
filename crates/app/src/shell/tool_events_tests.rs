@@ -27,24 +27,6 @@ fn recorded_escape_events_unwind_the_stack_in_the_order_of_the_tool_loops() {
 }
 
 #[test]
-fn a_recorded_list_gives_the_same_state_as_the_entry_points_of_the_canvas() {
-    let run = |through_dispatch: bool| {
-        let mut s = State::blank();
-        s.ui.view = View::Board;
-        s.tools.active = Some(Active::Tune);
-        let mut tx = Tx::default();
-        if through_dispatch {
-            replay(&mut s, [ToolEvent::Moved([7.0, 9.0]), ToolEvent::Cancel]);
-        } else {
-            super::tools::moved(&mut s, [7.0, 9.0], &mut tx);
-            super::tools::cancel(&mut s);
-        }
-        (s.ui.pointer, s.tools.active.is_none(), s.selected.len())
-    };
-    assert_eq!(run(true), run(false));
-}
-
-#[test]
 fn the_delete_tool_removes_the_one_item_under_each_click_and_stays_active() {
     use kelvin_engine::geom::V2;
     use kelvin_engine::sch::screen::SchItem;

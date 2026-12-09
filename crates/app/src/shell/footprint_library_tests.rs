@@ -53,35 +53,3 @@ fn a_new_footprint_library_and_a_dropped_pretty_folder_join_the_project_table_an
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn a_pinned_footprint_library_moves_to_the_top_of_the_tree_until_it_is_unpinned_and_the_menu_follows() {
-    use super::keymap::Action;
-    use super::palette::menu::Row;
-    use super::palette::{Target, disabled};
-    use kelvin_engine::library::LibraryKind;
-    let dir = std::env::temp_dir().join(format!("kelvin-fp-pin-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    copy_dir(Path::new(pic_path()), &dir);
-    let mut s = State::blank();
-    s.install(open::open(&dir.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
-    s.set_view(View::Footprint);
-    s.footprint_rows();
-    let before = libraries(&s);
-    let last = before.last().cloned().unwrap();
-    assert_eq!(disabled(&s, &Target::Command(Action::LibraryPin)), Some("Select a library first."));
-    let name = s.engine.as_ref().unwrap().libraries().footprint_library(&last).unwrap().infos[0].name.clone();
-    s.open_library_footprint(format!("{last}:{name}"), false);
-    assert_eq!(disabled(&s, &Target::Command(Action::LibraryUnpin)), Some("The library is not pinned."));
-    s.run(Action::LibraryPin);
-    assert_eq!(libraries(&s).first(), Some(&last), "a pinned library is listed first");
-    assert_eq!(libraries(&s).len(), before.len());
-    assert_eq!(disabled(&s, &Target::Command(Action::LibraryPin)), Some("The library is pinned already."));
-    super::palette::menu::open_tree_menu(&mut s, [4.0, 4.0], None, Some((LibraryKind::Footprint, last.clone())));
-    let labels: Vec<String> = s.palette.menu.as_ref().unwrap().rows.iter().filter_map(|row| if let Row::Item { label, .. } = row { Some(label.clone()) } else { None }).collect();
-    assert!(labels.iter().any(|label| label == "Unpin Library") && !labels.iter().any(|label| label == "Pin Library"), "{labels:?}");
-    s.run(Action::LibraryUnpin);
-    assert_eq!(libraries(&s), before);
-    s.run(Action::LibraryTreeSearch);
-    assert!(s.footprint_editor.focus, "the search asks for the focus of the footprint filter");
-    let _ = fs::remove_dir_all(&dir);
-}

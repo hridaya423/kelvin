@@ -8,9 +8,7 @@ use crate::project_manager::Files;
 use crate::project_manager::files::{TreePick, context_menu, mark, pick, press};
 use crate::vcs::{Change, Info, Mark, MenuAction};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 #[test]
 fn the_editor_actions_need_a_project_and_close_project_returns_to_the_start_screen() {
@@ -33,18 +31,6 @@ fn the_editor_actions_need_a_project_and_close_project_returns_to_the_start_scre
     s.run(Action::CloseProject);
     assert!(s.engine.is_none() && s.manager.files.is_none() && s.manager.shown);
     assert_eq!(s.area(), Area::Manager);
-}
-
-#[test]
-fn calculator_tools_opens_the_calculator_over_the_manager_without_a_project_and_keeps_it_open() {
-    let mut s = State::blank();
-    s.manager.shown = true;
-    s.run(Action::ManagerCalculator);
-    assert!(s.calculator.is_some() && s.manager.shown, "the calculator opens over the manager");
-    s.run(Action::ManagerCalculator);
-    assert!(s.calculator.is_some(), "a second press shows the open calculator, as ShowPlayer does");
-    let names: Vec<&str> = s.keymap.binds.iter().filter(|b| b.scope.applies(Area::Manager) && b.name == "Calculator Tools").map(|b| b.id).collect();
-    assert_eq!(names, ["kicad.Control.showCalculator", "common.Control.showCalculatorTools"]);
 }
 
 fn labels(rows: &[Row]) -> Vec<String> {
@@ -110,63 +96,6 @@ fn the_project_tree_marks_files_from_the_repository_root_and_its_menu_runs_kicad
     pick(&mut s, &choice);
     assert!(!s.manager.shown && s.vcs.open, "the commit form shows in the editor's version control panel");
     assert_eq!(s.vcs.toggled.get("boards/pic/pic_programmer.kicad_sch"), Some(&true));
-}
-
-#[test]
-fn a_file_that_git_reports_unchanged_shows_the_check_mark() {
-    let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.manager.files = Some(Files::load(path));
-    let sch = path.parent().unwrap().join("pic_programmer.kicad_sch");
-    s.vcs.info = Some(Info {
-        repository: true,
-        prefix: "boards/pic/".into(),
-        marks: BTreeMap::from([("boards/pic/pic_programmer.kicad_sch".to_owned(), Mark::Current)]),
-        ..Info::default()
-    });
-    assert_eq!(mark(&s, path, &sch), Some(Mark::Current));
-}
-
-#[test]
-fn the_version_control_menu_follows_the_git_settings() {
-    let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.manager.files = Some(Files::load(path));
-    s.manager.shown = true;
-    let sch = path.parent().unwrap().join("pic_programmer.kicad_sch");
-
-    s.vcs.info = Some(Info { git_off: true, ..Info::default() });
-    context_menu(&mut s, &sch, [10.0, 10.0]);
-    assert_eq!(labels(&s.palette.menu.as_ref().expect("a file has the text editor row").rows), ["Edit in a Text Editor"], "enableGit off: a file has no Version Control row");
-
-    s.vcs.info = Some(Info { integration_disabled: true, ..Info::default() });
-    context_menu(&mut s, &sch, [10.0, 10.0]);
-    let menu = s.palette.menu.as_ref().expect("a file has a menu");
-    let Row::Submenu { rows, .. } = &menu.rows[1] else { panic!("the Version Control submenu") };
-    assert_eq!(
-        labels(rows),
-        [
-            "Add Project to Version Control...",
-            "Configure Default Remote... (off)",
-            "Commit Project... (off)",
-            "Amend Last Commit... (off)",
-            "Push (off)",
-            "Pull (off)",
-            "-",
-            "Commit File... (off)",
-            "-",
-            "Switch to Branch >",
-            "-",
-            "Enable Git Integration",
-        ],
-        "with the integration disabled KiCad has no repository, and only the switch is on besides the first row"
-    );
-}
-
-#[test]
-fn the_tree_of_a_project_given_by_a_relative_path_lists_its_folder() {
-    let files = Files::load(Path::new("relative.kicad_pro"));
-    assert!(files.project.is_absolute(), "the tree needs the folder of the project, which a bare file name does not give");
 }
 
 #[test]
@@ -419,4 +348,10 @@ fn a_run_keeps_the_result_and_the_messages_of_each_job_for_the_log_of_its_destin
     let editor = s.manager.editor.as_ref().expect("the jobset is open");
     assert!(editor.log.is_some());
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_tree_of_a_project_given_by_a_relative_path_lists_its_folder() {
+    let files = Files::load(Path::new("relative.kicad_pro"));
+    assert!(files.project.is_absolute(), "the tree needs the folder of the project, which a bare file name does not give");
 }

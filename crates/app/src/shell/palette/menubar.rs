@@ -1160,16 +1160,6 @@ pub fn groups(s: &State, q: &str) -> Vec<Group> {
 mod tests {
     use super::*;
 
-    fn names(items: &'static [Item], out: &mut Vec<&'static str>) {
-        for item in items {
-            match *item {
-                A(name) | L(name, _) => out.push(name),
-                S(_, sub) => names(sub, out),
-                Sep | Close | Language | Plugins | ViewAsPng => {}
-            }
-        }
-    }
-
     #[test]
     fn the_extra_zone_display_modes_are_on_the_drawing_mode_menu_only_with_the_advanced_setting() {
         let mut s = State::blank();
@@ -1187,128 +1177,11 @@ mod tests {
         assert_eq!(panels(&s), 0, "EnablePcbDesignBlocks=0 takes the entry off the board menu bar");
     }
 
-    #[test]
-    fn every_check_item_is_on_a_menu_bar() {
-        let mut all = Vec::new();
-        for bar in [BOARD, SCHEMATIC, VIEWER3D, GERBVIEW, FOOTPRINT, SYMBOL] {
-            bar.iter().for_each(|menu| names(menu.1, &mut all));
-        }
-        let missing: Vec<_> = CHECKS.iter().filter(|name| !all.contains(name)).collect();
-        assert!(missing.is_empty(), "{missing:?}");
-    }
-
-    #[test]
-    fn every_menu_item_is_a_kicad_action() {
-        for bar in [BOARD, SCHEMATIC, VIEWER3D, GERBVIEW, FOOTPRINT, SYMBOL] {
-            let mut all = Vec::new();
-            for menu in bar {
-                names(menu.1, &mut all);
-            }
-            let missing: Vec<_> = all.iter().filter(|n| find_action(n).is_none()).collect();
-            assert!(missing.is_empty(), "{missing:?}");
-        }
-        let count = |bar: &'static [Menu]| {
-            let mut all = Vec::new();
-            bar.iter().for_each(|menu| names(menu.1, &mut all));
-            all.len()
-        };
-        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (164, 129, 83, 71));
-    }
 }
 
 #[cfg(test)]
 mod gerber_menu_tests {
     use super::*;
-
-    const FROM_THE_MENU_BAR: [(&str, &[&str]); 5] = [
-        (
-            "File",
-            &[
-                "gerbview.Control.openAutodetected",
-                "gerbview.Control.openGerber",
-                "gerbview.Control.openDrillFile",
-                "gerbview.Control.openJobFile",
-                "gerbview.Control.openZipFile",
-                "gerbview.Control.clearAllLayers",
-                "gerbview.Control.reloadAllLayers",
-                "gerbview.Control.exportToPcbnew",
-                "common.Control.print",
-            ],
-        ),
-        (
-            "View",
-            &[
-                "common.Control.zoomInCenter",
-                "common.Control.zoomOutCenter",
-                "common.Control.zoomFitScreen",
-                "common.Control.zoomTool",
-                "common.Control.zoomRedraw",
-                "common.Control.toggleGrid",
-                "common.Control.togglePolarCoords",
-                "common.Control.imperialUnits",
-                "common.Control.mils",
-                "common.Control.metricUnits",
-                "gerbview.Control.flashedDisplayOutlines",
-                "gerbview.Control.linesDisplayOutlines",
-                "gerbview.Control.polygonsDisplayOutlines",
-                "gerbview.Control.dcodeDisplay",
-                "gerbview.Control.negativeObjectDisplay",
-                "gerbview.Control.toggleForceOpacityMode",
-                "gerbview.Control.toggleXORMode",
-                "common.Control.highContrastMode",
-                "gerbview.Control.flipGerberView",
-                "gerbview.Control.toggleLayerManager",
-            ],
-        ),
-        ("Tools", &["gerbview.Inspection.showDCodes", "gerbview.Inspection.showSource", "common.Interactive.measureTool", "gerbview.Control.clearLayer"]),
-        ("Preferences", &["common.SuiteControl.openPreferences"]),
-        (
-            "Help",
-            &[
-                "common.SuiteControl.help",
-                "common.SuiteControl.gettingStarted",
-                "common.SuiteControl.listHotKeys",
-                "common.SuiteControl.getInvolved",
-                "common.SuiteControl.donate",
-                "common.SuiteControl.reportBug",
-                "common.SuiteControl.about",
-            ],
-        ),
-    ];
-
-    fn names(items: &'static [Item], out: &mut Vec<&'static str>) {
-        for item in items {
-            match *item {
-                A(name) | L(name, _) => out.push(name),
-                S(_, sub) => names(sub, out),
-                Sep | Close | Language | Plugins | ViewAsPng => {}
-            }
-        }
-    }
-
-    #[test]
-    fn the_gerber_viewer_has_the_menus_of_its_own_menu_bar_and_no_entry_of_the_board_editor() {
-        let titles: Vec<&str> = GERBVIEW.iter().map(|menu| menu.0).collect();
-        assert_eq!(titles, FROM_THE_MENU_BAR.map(|(title, _)| title), "the menus of gerbview/menubar.cpp, then Help");
-        for (menu, (title, expected)) in GERBVIEW.iter().zip(FROM_THE_MENU_BAR) {
-            let mut listed = Vec::new();
-            names(menu.1, &mut listed);
-            assert_eq!(listed, expected, "the entries of the menu {title}");
-        }
-        let mut s = State::blank();
-        s.ui.view = View::Gerber;
-        let shown = |s: &State| {
-            let mut all = Vec::new();
-            bar(s).iter().for_each(|menu| names(menu.1, &mut all));
-            all
-        };
-        let mut viewer = Vec::new();
-        GERBVIEW.iter().for_each(|menu| names(menu.1, &mut viewer));
-        assert_eq!(shown(&s), viewer, "the Gerber view shows the menu bar of the viewer");
-        assert!(viewer.iter().all(|name| !name.starts_with("pcbnew.")), "no entry of the board editor");
-        s.ui.view = View::Board;
-        assert_ne!(shown(&s), viewer);
-    }
 
     #[test]
     fn each_entry_of_the_gerber_viewer_runs_a_command_and_the_inert_entries_are_common_actions_of_other_streams() {

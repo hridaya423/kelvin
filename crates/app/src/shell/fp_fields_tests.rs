@@ -4,9 +4,7 @@ use rune::Tx;
 
 use super::{State, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn editor() -> State {
     let path = Path::new(pic_path());
@@ -83,34 +81,3 @@ fn a_reference_with_a_space_is_refused_with_the_message_of_the_field_validator_a
     assert_eq!(fields(&s), before);
 }
 
-#[test]
-fn the_layer_cell_is_a_read_only_list_of_all_layers_and_the_orientation_cell_a_combobox_of_four_angles() {
-    let mut s = editor();
-    let mut tx = Tx::default();
-    s.fp_fields_begin(1, 7, Some("x"), &mut tx);
-    let table = s.fp_fields.as_ref().unwrap();
-    assert!(table.cell.is_none(), "the layer cell takes no typed text");
-    let pick = table.pick.as_ref().expect("the layer list is open");
-    let current = table.rows[1].cells[7].clone();
-    assert_eq!(pick.index.map(|index| pick.choices[index].value.clone()), Some(current.clone()), "the list opens on the layer of the field");
-    assert!(pick.choices.len() > 40 && pick.choices.iter().any(|choice| choice.label == "User.9"));
-    s.fp_fields_cancel(&mut tx);
-    assert!(s.fp_fields.as_ref().unwrap().pick.is_none() && s.fp_fields.as_ref().unwrap().rows[1].cells[7] == current, "Escape closes the list and keeps the layer");
-
-    s.fp_fields_begin(1, 8, None, &mut tx);
-    let table = s.fp_fields.as_ref().unwrap();
-    assert!(table.cell.is_some(), "the orientation cell is a text box with a list");
-    let labels: Vec<&str> = table.pick.as_ref().unwrap().choices.iter().map(|choice| choice.label.as_str()).collect();
-    assert_eq!(labels, ["0°", "90°", "-90°", "180°"]);
-    let opened = s.fp_fields.as_ref().unwrap().pick.as_ref().unwrap().index.expect("the current angle is in the list");
-    crate::fp_fields::pick::step(&mut s, 1, &mut tx);
-    let table = s.fp_fields.as_ref().unwrap();
-    assert_eq!(table.edit.text, table.pick.as_ref().unwrap().choices[(opened + 1).min(3)].value, "the arrow key puts the next angle in the box");
-    s.fp_fields_choose(3, &mut tx);
-    let table = s.fp_fields.as_ref().unwrap();
-    assert!(table.cell.is_none() && table.pick.is_none());
-    assert_eq!(table.rows[1].cells[8], "180");
-    s.fp_fields_begin(1, 8, Some("45"), &mut tx);
-    s.fp_fields_commit(0, 0, &mut tx);
-    assert_eq!(s.fp_fields.as_ref().unwrap().rows[1].cells[8], "45", "the combobox still takes another angle typed in");
-}

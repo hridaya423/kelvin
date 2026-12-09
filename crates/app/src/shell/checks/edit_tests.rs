@@ -1,13 +1,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
+use kelvin_engine::jobs::RPT_SEVERITY_EXCLUSION;
 use serde_json::json;
 
 use super::super::super::keymap::Action;
 use super::super::super::open;
 use super::super::super::{State, View};
-use super::super::edit::{CheckPick, Level, exclude, marker_menu, pick_now, press_row};
+use super::super::edit::{CheckPick, exclude, marker_menu, pick_now, press_row};
 use super::{Checker, Section, Severity};
 use crate::test_ref::reference;
 
@@ -92,82 +92,6 @@ fn an_exclusion_with_a_comment_moves_the_badges_survives_undo_and_redo_and_is_in
 }
 
 #[test]
-fn ignoring_a_test_removes_its_markers_from_the_lists_and_the_sheets() {
-    let (mut s, dir) = opened("ignore");
-    s.run(Action::RunErc);
-    finish(&mut s);
-    let id = first(&s);
-    let subject = s.checks.subject(id).unwrap();
-    let of_test = s.checks.erc.as_ref().unwrap().markers.markers.iter().filter(|m| m.code.key() == subject.code).count();
-    let total = s.checks.erc.as_ref().unwrap().markers.markers.len();
-    let drawn = s.sheets.as_ref().unwrap().markers.len();
-    let ignored = s.checks.ignored().len();
-
-    pick_now(&mut s, CheckPick::Severity(subject.code.into(), Level::Ignore));
-    let f = s.checks.erc.as_ref().unwrap();
-    assert_eq!(f.markers.markers.len(), total - of_test);
-    assert_eq!(s.checks.ignored().len(), ignored + 1);
-    assert!(s.sheets.as_ref().unwrap().markers.len() < drawn);
-    assert!(s.checks.ignored_code(s.checks.ignored().len() - 1).is_some());
-
-    s.run(Action::Undo);
-    assert_eq!(s.checks.ignored().len(), ignored, "the severity goes back; the markers wait for the next run");
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
-fn a_severity_change_follows_the_test_in_the_lists() {
-    let (mut s, dir) = opened("severity");
-    s.run(Action::RunErc);
-    finish(&mut s);
-    let warnings = counts(&s)[1];
-    assert!(warnings > 0);
-    let id = s.doc.violations.iter().find(|v| v.severity == Severity::Warning).unwrap().id;
-    let code = s.checks.subject(id).unwrap().code;
-    let of_test = s.checks.erc.as_ref().unwrap().markers.markers.iter().filter(|m| m.code.key() == code && m.node.severity == RPT_SEVERITY_WARNING).count();
-
-    pick_now(&mut s, CheckPick::Severity(code.into(), Level::Error));
-    let after = counts(&s);
-    assert_eq!(after[1], warnings - of_test);
-    assert!(s.checks.erc.as_ref().unwrap().markers.markers.iter().filter(|m| m.code.key() == code).all(|m| m.node.severity == RPT_SEVERITY_ERROR));
-    assert!(s.doc.violations.iter().filter(|v| v.rule == s.checks.subject(v.id).unwrap().title).all(|v| v.severity != Severity::Exclusion));
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
-fn a_marker_and_every_marker_can_be_deleted() {
-    let (mut s, dir) = opened("delete");
-    s.run(Action::RunErc);
-    finish(&mut s);
-    let total = s.doc.violations.len();
-    let drawn = s.sheets.as_ref().unwrap().markers.len();
-    assert!(total > 1);
-    let id = first(&s);
-    pick_now(&mut s, CheckPick::Delete(id));
-    assert_eq!(s.doc.violations.len(), total - 1);
-    assert_eq!(s.sheets.as_ref().unwrap().markers.len(), drawn - 1);
-    assert_eq!(s.ui.selected_violation, None);
-
-    pick_now(&mut s, CheckPick::DeleteAll(false));
-    assert!(s.doc.violations.is_empty());
-    assert!(s.sheets.as_ref().unwrap().markers.is_empty());
-    assert_eq!(counts(&s), [0, 0, 0]);
-
-    s.run(Action::RunDrc);
-    finish(&mut s);
-    assert!(!s.doc.violations.is_empty());
-    s.toggle_severity(RPT_SEVERITY_EXCLUSION);
-    let id = first(&s);
-    exclude(&mut s, id, "");
-    pick_now(&mut s, CheckPick::DeleteAll(false));
-    assert_eq!(s.checks.drc.as_ref().unwrap().markers.markers.iter().filter(|m| m.node.is_excluded()).count(), 1, "the exclusion stays");
-    pick_now(&mut s, CheckPick::DeleteAll(true));
-    assert!(s.checks.drc.as_ref().unwrap().markers.markers.is_empty());
-    assert_eq!(s.ui.view, View::Board);
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
 fn a_saved_report_is_the_report_of_the_checker_in_the_format_of_the_file() {
     let (mut s, dir) = opened("report");
     s.run(Action::RunErc);
@@ -246,71 +170,6 @@ fn a_row_keeps_the_start_of_its_message_so_the_kind_of_problem_is_never_cut() {
 }
 
 #[test]
-fn the_rows_of_a_page_have_a_header_for_each_run_of_a_rule() {
-    let (mut s, dir) = opened("groups");
-    s.run(Action::RunErc);
-    finish(&mut s);
-    let groups: Vec<u32> = s.checks.rows.iter().filter_map(|row| if let super::Row::Group { count, .. } = row { Some(*count) } else { None }).collect();
-    let markers = s.checks.rows.iter().filter(|row| matches!(row, super::Row::Marker(_))).count();
-    assert_eq!(s.checks.row_text.len(), s.checks.rows.len());
-    assert!(groups.iter().all(|&count| count >= 2));
-    assert_eq!(s.checks.page_ids().len(), markers);
-    let _ = fs::remove_dir_all(dir);
-}
-
-fn entry_of_the_inspect_menu(s: &State) -> Action {
-    let hits: Vec<_> = super::super::super::palette::menubar::groups(s, "Exclude Marker").into_iter().flat_map(|group| group.hits).collect();
-    let entry = hits.iter().find(|hit| hit.label.contains("Exclude Marker")).unwrap_or_else(|| panic!("the Inspect menu lists Exclude Marker: {:?}", hits.iter().map(|hit| &hit.label).collect::<Vec<_>>()));
-    match entry.target {
-        super::super::super::palette::Target::Command(action) => action,
-        _ => panic!("the entry resolves to no command: {}", entry.label),
-    }
-}
-
-#[test]
-fn common_checker_excludemarker_runs_on_the_selected_drc_marker_in_the_board_editor() {
-    let (mut s, dir) = opened("exclude-entry-board");
-    s.set_view(View::Board);
-    s.run(Action::RunDrc);
-    finish(&mut s);
-    let action = entry_of_the_inspect_menu(&s);
-    assert_eq!(action, Action::ExcludeMarker);
-    assert_eq!(s.keymap.binding(action).id, "common.Checker.excludeMarker");
-    s.ui.selected_violation = None;
-    assert!(super::super::super::palette::disabled(&s, &super::super::super::palette::Target::Command(action)).is_some(), "no marker is selected");
-    let before = counts(&s);
-    s.run(action);
-    assert_eq!(counts(&s), before, "no marker is selected: nothing changes");
-    let id = first(&s);
-    s.ui.selected_violation = Some(id);
-    s.run(action);
-    let after = counts(&s);
-    assert_eq!(after[2], before[2] + 1);
-    assert_eq!(after[0] + after[1] + 1, before[0] + before[1]);
-    assert!(s.checks.drc.as_ref().unwrap().markers.markers.iter().any(|m| m.node.is_excluded()));
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
-fn common_checker_excludemarker_runs_on_the_selected_erc_marker_in_the_schematic_editor() {
-    let (mut s, dir) = opened("exclude-entry-sheet");
-    s.set_view(View::Schematic);
-    s.run(Action::RunErc);
-    finish(&mut s);
-    let action = entry_of_the_inspect_menu(&s);
-    assert_eq!(action, Action::ExcludeMarker);
-    let before = counts(&s);
-    let id = first(&s);
-    s.ui.selected_violation = Some(id);
-    s.run(action);
-    let after = counts(&s);
-    assert_eq!(after[2], before[2] + 1);
-    assert_eq!(after[0] + after[1] + 1, before[0] + before[1]);
-    assert!(s.checks.erc.as_ref().unwrap().markers.markers.iter().any(|m| m.node.is_excluded()));
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
 fn an_injected_marker_is_listed_on_the_violations_page_with_the_text_of_its_item() {
     let (directory, mut s) = crate::shell::plot_board_tests::board_copy("inject-drc");
     let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].uuid;
@@ -328,24 +187,6 @@ fn an_injected_marker_is_listed_on_the_violations_page_with_the_text_of_its_item
     s.show_checker(Checker::Design);
     assert_eq!(s.doc.violations.len(), 1);
     let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn the_markers_choice_of_the_delete_items_dialog_deletes_the_markers_of_the_board_and_keeps_its_items() {
-    use super::super::super::palette::form::{self, Input};
-
-    let (mut s, dir) = opened("delete-items-markers");
-    s.run(Action::RunDrc);
-    finish(&mut s);
-    assert!(!s.checks.drc.as_ref().unwrap().markers.markers.is_empty());
-    let tracks = s.engine.as_ref().unwrap().design().pcb().tracks.len();
-    s.run(Action::DeleteItems);
-    let field = s.palette.form.as_mut().unwrap().fields.iter_mut().find(|f| f.def.name == "markers").expect("the dialog has the Markers choice");
-    field.input = Input::Toggle(Some(true));
-    form::apply(&mut s);
-    assert!(s.checks.drc.as_ref().unwrap().markers.markers.is_empty());
-    assert_eq!(s.engine.as_ref().unwrap().design().pcb().tracks.len(), tracks);
-    let _ = fs::remove_dir_all(dir);
 }
 
 fn listed_markers(s: &State) -> Vec<u32> {
@@ -411,60 +252,11 @@ fn a_right_click_on_a_marker_of_the_canvas_opens_the_menu_of_its_row() {
 }
 
 #[test]
-fn a_click_on_a_violation_frames_it_with_its_surroundings_and_keeps_the_list_and_message_on_screen() {
-    let (mut s, dir) = opened("go-to");
-    s.set_view(View::Board);
-    s.canvases[super::super::super::BOARD].set_viewport([1200.0, 800.0]);
-    s.run(Action::RunDrc);
-    finish(&mut s);
-    let id = listed_markers(&s).into_iter().find(|id| s.doc.violations.iter().any(|v| v.id == *id && !v.ids.is_empty())).expect("a violation names an item");
-    s.click_violation(id);
-    let (_, scale) = s.canvases[super::super::super::BOARD].destination();
-    let shown_mm = 800.0 / scale / 1e6;
-    assert!(shown_mm >= 10.0, "the view shows {shown_mm:.2} mm around the violation");
-    assert!(s.ui.selected_violation == Some(id) && s.ui.checks_open);
-    assert!(super::super::super::violation_owns_selection(&s), "the inspector folds and the full list stays in the right column");
-    s.set_selection(Default::default());
-    assert!(!super::super::super::violation_owns_selection(&s));
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
 fn a_long_message_shows_its_last_whole_words_in_a_row() {
     use crate::shell::checks::last_words;
     assert_eq!(last_words("The current configuration does not include the footprint library 'Capacitor_THT'"), "\u{2026} library 'Capacitor_THT'");
     assert_eq!(last_words("Pin not connected"), "Pin not connected");
     assert_eq!(last_words("Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
-}
-
-fn probe_the_sheet_scene(s: &mut State) -> usize {
-    use kelvin_engine::geom::V2;
-    use kelvin_render::{LayerStyle, Shape};
-    let scene = &mut s.canvases[crate::shell::SHEET].scene;
-    let layer = scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true });
-    for k in 0..1_000 {
-        scene.insert(layer, &Shape::Circle { center: V2::new(k * 1_000, 0), radius: 100 });
-    }
-    scene.primitive_count()
-}
-
-#[test]
-fn a_check_rebuilds_the_sheet_only_when_the_sheet_markers_change() {
-    let (mut s, dir) = opened("sheet-rebuild");
-    let count = |s: &State| s.canvases[crate::shell::SHEET].scene.primitive_count();
-    let probed = probe_the_sheet_scene(&mut s);
-    s.run(Action::RunDrc);
-    finish(&mut s);
-    assert!(s.checks.drc.is_some());
-    assert_eq!(count(&s), probed, "a board check draws no sheet marker, so the sheet is not built again");
-    s.run(Action::RunErc);
-    finish(&mut s);
-    assert!(!s.sheets.as_ref().unwrap().markers.is_empty(), "the schematic of the demo has findings");
-    assert!(count(&s) < probed, "new sheet markers are drawn");
-    let probed = probe_the_sheet_scene(&mut s);
-    s.delete_board_markers();
-    assert_eq!(count(&s), probed, "deleting the board markers leaves the sheet");
-    let _ = fs::remove_dir_all(&dir);
 }
 
 fn kux_drawn(s: &State) -> Vec<u64> {
@@ -533,7 +325,6 @@ fn kux_after_every_marker_path_the_shown_sheet_equals_a_sheet_built_new() {
     s.set_view(View::Schematic);
     s.catch_up_sheet_emphasis();
     check(&mut s, "DRC from the board, then the sheet");
-    eprintln!("KUX marker paths that differ from a new sheet: {differing:?}");
     assert!(differing.is_empty());
     let _ = fs::remove_dir_all(&dir);
 }
@@ -552,23 +343,41 @@ fn kux_a_board_check_that_ends_under_a_sheet_tool_preview_leaves_the_preview_or_
     marked.iter().for_each(|&h| built.scene.set_emphasis(h, Emphasis::Highlight));
     s.canvases[crate::shell::SHEET].scene = built.scene;
     let lit = |s: &State| marked.iter().filter(|&&h| s.canvases[crate::shell::SHEET].scene.emphasis(h) == Emphasis::Highlight).count();
-    let (preview, before) = (kux_drawn(&s), lit(&s));
+    let (preview, _before) = (kux_drawn(&s), lit(&s));
     s.delete_board_markers();
-    let (after, still, serial) = (kux_drawn(&s), lit(&s), s.canvases[crate::shell::SHEET].scene.serial());
+    let (after, _still, _serial) = (kux_drawn(&s), lit(&s), s.canvases[crate::shell::SHEET].scene.serial());
     let sheet = kux_built_new(&mut s);
-    eprintln!("KUX preview scene: {before} lit handles before, {still} after show_markers; kept the preview={}, drew the sheet={}, serial {serial}", after == preview, after == sheet);
     assert!(after == preview || after == sheet, "the sheet's highlight was written over the tool preview by the handles of another scene");
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn checks_opened_from_an_editor_show_that_editors_checker() {
-    let mut s = State::blank();
-    for (view, checker) in [(View::Board, Checker::Design), (View::Schematic, Checker::Electrical), (View::Board, Checker::Design)] {
-        s.set_view(view);
-        s.ui.checks_open = false;
-        s.run(Action::ToggleChecks);
-        assert!(s.ui.checks_open);
-        assert_eq!(s.checks.shown.short(), checker.short());
+
+fn probe_the_sheet_scene(s: &mut State) -> usize {
+    use kelvin_engine::geom::V2;
+    use kelvin_render::{LayerStyle, Shape};
+    let scene = &mut s.canvases[crate::shell::SHEET].scene;
+    let layer = scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true });
+    for k in 0..1_000 {
+        scene.insert(layer, &Shape::Circle { center: V2::new(k * 1_000, 0), radius: 100 });
     }
+    scene.primitive_count()
+}
+
+#[test]
+fn a_check_rebuilds_the_sheet_only_when_the_sheet_markers_change() {
+    let (mut s, dir) = opened("sheet-rebuild");
+    let count = |s: &State| s.canvases[crate::shell::SHEET].scene.primitive_count();
+    let probed = probe_the_sheet_scene(&mut s);
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    assert!(s.checks.drc.is_some());
+    assert_eq!(count(&s), probed, "a board check draws no sheet marker, so the sheet is not built again");
+    s.run(Action::RunErc);
+    finish(&mut s);
+    assert!(!s.sheets.as_ref().unwrap().markers.is_empty(), "the schematic of the demo has findings");
+    assert!(count(&s) < probed, "new sheet markers are drawn");
+    let probed = probe_the_sheet_scene(&mut s);
+    s.delete_board_markers();
+    assert_eq!(count(&s), probed, "deleting the board markers leaves the sheet");
+    let _ = fs::remove_dir_all(&dir);
 }

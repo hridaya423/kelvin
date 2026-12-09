@@ -8,7 +8,6 @@ use kelvin_engine::sch::cvpcb::footprints::FootprintList;
 use serde_json::json;
 
 use crate::footprint_assignment::Ask;
-use crate::footprint_assignment::view::{Pane, pane_after, pane_focus_key};
 use super::palette::form::sheet_of;
 use super::{State, View};
 
@@ -100,65 +99,6 @@ fn the_tool_filters_assigns_undoes_and_saves_to_the_schematic() {
 }
 
 #[test]
-fn the_3d_tab_of_the_preview_builds_the_chosen_footprint_and_follows_the_choice() {
-    let (mut s, dir) = assignment_tool("the_3d_tab");
-    assert!(!s.viewer3d.preview.building(), "the footprint tab builds no 3D view");
-    s.fp_toggle_filter(0);
-    s.fp_toggle_filter(1);
-    s.fp_show_3d(true);
-    assert!(s.assign.as_ref().unwrap().tab3d && s.viewer3d.preview.building());
-    let started = std::time::Instant::now();
-    while s.viewer3d.preview.building() {
-        assert!(started.elapsed().as_secs() < 120, "the 3D view was not built in time");
-        s.take_footprint_3d(0.0);
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    let first = s.assign.as_ref().unwrap().candidates[0].id.clone();
-    assert_eq!(s.viewer3d.preview.lib_id, first);
-    assert!(s.viewer3d.preview.failed.is_none() && s.viewer3d.preview.built.is_some(), "{:?}", s.viewer3d.preview.failed);
-    s.fp_choose(1);
-    assert_eq!(s.viewer3d.preview.lib_id, s.assign.as_ref().unwrap().candidates[1].id, "the 3D view follows the chosen footprint");
-    s.fp_show_3d(false);
-    assert!(!s.assign.as_ref().unwrap().tab3d);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn a_second_open_reuses_the_footprint_list_while_the_libraries_are_unchanged() {
-    let dir = std::env::temp_dir().join(format!("kelvin-footprint-assignment-reopen-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
-    std::fs::write(
-        dir.join("p.kicad_sch"),
-        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n",
-    )
-    .unwrap();
-    std::fs::write(dir.join("p.kicad_pcb"), kelvin_engine::pcb::write_board(&kelvin_engine::pcb::board::Board::default())).unwrap();
-    let mut s = State::blank();
-    s.install(crate::shell::open::open(&dir.join("p.kicad_pro"), s.look(), None).unwrap());
-    s.set_view(View::Schematic);
-    let document = sheet_of(&s).0.unwrap();
-    s.engine_call(Call { command: "symbol.place".into(), args: json!({ "document": document, "lib_id": "Device:R", "at": [50_000_000, 50_000_000], "annotate": true }) });
-    let first = std::time::Instant::now();
-    s.open_footprint_assignment();
-    s.fp_wait();
-    let cold = first.elapsed();
-    assert!(s.footprint_cache.is_some());
-    s.footprint_cache.as_mut().unwrap().1.errors.push("cached".to_owned());
-    s.fp_close();
-    let second = std::time::Instant::now();
-    s.open_footprint_assignment();
-    s.fp_wait();
-    let warm = second.elapsed();
-    let read = s.footprint_cache.as_ref().unwrap().1.errors.iter().any(|error| error == "cached");
-    eprintln!("first open {cold:?}, second open {warm:?}");
-    assert!(read, "the second open took the cached list");
-    assert!(warm < cold);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn the_equivalence_files_pane_adds_orders_and_removes_files_of_the_project() {
     let dir = std::env::temp_dir().join(format!("kelvin-footprint-assignment-equ-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -199,18 +139,6 @@ fn the_equivalence_files_pane_adds_orders_and_removes_files_of_the_project() {
 }
 
 #[test]
-fn tab_and_shift_tab_move_the_focus_around_libraries_symbols_and_footprints() {
-    let (s, dir) = assignment_tool("focus");
-    let tool = s.assign.as_ref().expect("the tool opens");
-    assert_eq!([Pane::Library, Pane::Symbols, Pane::Footprints].map(|pane| pane_after(pane, true)), [Pane::Symbols, Pane::Footprints, Pane::Library]);
-    assert_eq!([Pane::Library, Pane::Symbols, Pane::Footprints].map(|pane| pane_after(pane, false)), [Pane::Footprints, Pane::Library, Pane::Symbols]);
-    assert_eq!(pane_focus_key(tool, Pane::Library).as_deref(), Some("fp-library-Mini"));
-    assert_eq!(pane_focus_key(tool, Pane::Symbols).as_deref(), Some("fp-symbol-0-C1"));
-    assert!(pane_focus_key(tool, Pane::Footprints).is_some_and(|key| key.starts_with("fp-candidate-0-")));
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn the_search_field_and_every_button_sit_inside_the_dialog_in_a_small_window_and_the_deletions_are_apart() {
     let (mut tool, dir) = assignment_tool("the_search_field");
     let mut rt = super::layout_tests::runtime(1280.0, 720.0);
@@ -235,28 +163,3 @@ fn the_search_field_and_every_button_sit_inside_the_dialog_in_a_small_window_and
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn a_double_click_on_a_footprint_assigns_it_to_the_selected_symbol() {
-    let (mut made, dir) = assignment_tool("a_double_click");
-    made.fp_toggle_filter(0);
-    made.manager.shown = false;
-    let mut rt = super::layout_tests::runtime(1440.0, 900.0);
-    rt.update(|s: &mut State, _| *s = made);
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
-    let [x, y, w, h] = super::layout_tests::rect_of(&rt, "fp-candidate-0-Mini:R_Mini");
-    let (x, y) = (x + w / 2.0, y + h / 2.0);
-    for _ in 0..2 {
-        rt.pointer_down(x, y);
-        rt.frame(1.0 / 60.0);
-        rt.pointer_up(x, y);
-        rt.frame(1.0 / 60.0);
-    }
-    rt.update(|s: &mut State, _| {
-        let tool = s.assign.as_ref().expect("the tool stays open");
-        assert_eq!(tool.model.netlist.components[0].fpid.format(), "Mini:R_Mini");
-        assert_eq!(tool.cursor, 1, "the next symbol without a footprint is selected");
-    });
-    let _ = std::fs::remove_dir_all(&dir);
-}

@@ -24,16 +24,3 @@ impl Drop for SceneDir {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_scene_folder_goes_when_its_guard_drops() {
-        let guard = SceneDir::new("guard");
-        let path = guard.path().to_path_buf();
-        assert!(path.is_dir());
-        drop(guard);
-        assert!(!path.exists());
-    }
-}

@@ -3,9 +3,7 @@ use std::path::Path;
 use super::keymap::Action;
 use super::{State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn opened() -> State {
     let mut s = State::blank();
@@ -71,7 +69,8 @@ fn find_net_puts_the_net_of_the_selection_in_the_filter_and_lists_that_net_alone
     s.run(Action::FindNetInNavigator);
     let navigator = s.net_navigator.as_ref().unwrap();
     assert!(navigator.nets.iter().any(|net| net.name == name), "{name} is listed");
-    assert!(navigator.nets.len() < 40, "the filter {:?} narrows the list: {}", navigator.filter.text, navigator.nets.len());
+    let listed: Vec<&str> = navigator.nets.iter().map(|net| net.name.as_str()).collect();
+    assert_eq!(listed, [name.as_str()], "the filter {:?} leaves that net alone", navigator.filter.text);
 }
 
 #[test]

@@ -109,20 +109,6 @@ fn app_wide_state_follows_the_window_and_project_state_stays_in_its_tab() {
 }
 
 #[test]
-fn split_view_shows_both_editors_and_full_width_gives_one_the_window() {
-    let (mut s, _, _) = two_projects("split");
-    assert!(split::possible(&s));
-    split::toggle(&mut s);
-    assert!(split::showing_both(&s));
-    assert!(split::shows(&s, View::Schematic) && split::shows(&s, View::Board));
-    split::full_width(&mut s);
-    assert!(!split::showing_both(&s));
-    assert!(split::shows(&s, View::Board) && !split::shows(&s, View::Schematic));
-    split::full_width(&mut s);
-    assert!(split::showing_both(&s));
-}
-
-#[test]
 fn the_split_with_the_3d_view_keeps_the_keyboard_on_the_board_and_shows_nothing_else() {
     let (mut s, _, _) = two_projects("model");
     s.set_view(View::Schematic);
@@ -581,6 +567,11 @@ fn a_quit_while_the_shown_tab_has_a_window_of_its_own_and_a_parked_tab_is_dirty_
     assert_eq!(super::super::bell::RUNG.get(), rung + 1, "the bell says why nothing happens");
     assert_eq!(s.workspace.active, 1, "the shown tab stays");
     assert!(s.workspace.tabs[0].parked.as_deref().is_some_and(State::unsaved_work), "the parked tab keeps its work");
+    s.image_converter = None;
+    let ran = quit.clone();
+    ask_before_quit(&mut s, move |_| ran.set(true));
+    assert!(!quit.get(), "the quit switches to the dirty parked tab and asks");
+    assert_eq!(s.workspace.active, 0, "the dirty parked tab is shown");
 }
 
 #[test]

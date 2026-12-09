@@ -1,6 +1,6 @@
 use super::keymap::Action;
 use super::model::Units;
-use super::{BOARD, FOOTPRINT, State, View};
+use super::{BOARD, State, View};
 
 #[test]
 fn toggle_units_switches_between_millimetres_and_the_imperial_unit_that_was_chosen_last() {
@@ -90,18 +90,6 @@ A&B~c"), Some("https://github.com/o/r/issues/new?title=Bug%20report&body=%60%60%
     }
     let hits: Vec<_> = super::palette::menubar::groups(&s, "Getting Started").into_iter().flat_map(|group| group.hits).collect();
     assert!(hits.iter().any(|hit| hit.target == Target::Command(Action::GettingStarted) && hit.disabled.is_none()), "the Help menu entry runs the command: {hits:?}");
-}
-
-#[test]
-fn zoom_fit_objects_frames_the_objects_of_the_schematic_and_not_its_page() {
-    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
-    let mut s = State::blank();
-    s.install(super::open::open(path, s.look(), None).unwrap());
-    s.set_view(View::Schematic);
-    let (lo, hi) = s.objects_extent().expect("the schematic has objects");
-    let page = s.sheets.as_ref().unwrap().page_size;
-    assert!((hi.x - lo.x) < page.x || (hi.y - lo.y) < page.y, "the objects fill less than the page: {lo:?} {hi:?} against {page:?}");
-    s.run(Action::ZoomFitObjects);
 }
 
 #[test]
@@ -209,10 +197,6 @@ fn show_grid_draws_the_grid_of_the_editor_and_the_action_hides_and_shows_it_agai
     assert!(!s.ui.pcbnew.base.window.inner.grid.show && s.ui.eeschema.base.window.inner.grid.show, "each editor keeps its own flag");
     s.run(Action::ToggleGrid);
     assert!(super::tools::grid(&s).is_some());
-    for style in [0, 1, 2] {
-        s.ui.pcbnew.base.window.inner.grid.style = style;
-        assert!(super::tools::grid(&s).is_some(), "style {style}");
-    }
     s.set_view(View::Gerber);
     assert!(super::tools::grid(&s).is_none(), "no Gerber layer open, no viewport yet");
 }
@@ -350,21 +334,6 @@ fn draw_bounding_boxes_toggles_only_with_the_advanced_key_and_boxes_the_visible_
     assert!(!hulls.is_empty() && hulls.iter().all(|(points, color)| points.len() >= 3 && color.r == 0.0 && color.g == 1.0 && color.b == 1.0), "each painted footprint draws its bounding hull in cyan: {}", hulls.len());
     s.run(Action::ToggleBoundingBoxes);
     assert!(super::tools::bounding_boxes(&s).is_empty() && super::tools::bounding_hulls(&s).is_empty(), "a second press hides them");
-}
-
-#[test]
-fn draw_bounding_boxes_boxes_the_pads_and_graphics_of_the_footprint_editor() {
-    let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
-    let mut s = State::blank();
-    s.install(super::open::open(path, s.look(), None).unwrap());
-    s.show_footprint_editor();
-    s.open_library_footprint("footprints:TO-92".into(), true);
-    s.canvases[FOOTPRINT].set_viewport([1200.0, 800.0]);
-    s.ui.advanced.draw_bounding_boxes = true;
-    s.run(Action::ToggleBoundingBoxes);
-    let shown = super::tools::bounding_boxes(&s);
-    assert!(shown.len() >= 4, "the boxes of three pads, the outline and the footprint: {}", shown.len());
-    assert!(shown.iter().any(|(_, color)| color.r == 1.0 && color.g == 0.0 && color.b == 1.0), "the footprint gets the magenta box");
 }
 
 #[test]

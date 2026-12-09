@@ -10,9 +10,7 @@ use super::{Editor, SheetEditor};
 use crate::shell::sheets::box_of;
 use crate::shell::{SHEET, State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn opened() -> State {
     let path = Path::new(pic_path());
@@ -181,12 +179,3 @@ fn a_click_on_a_symbol_field_takes_the_field_alone_and_r_and_delete_act_on_it_an
     assert!(screen.items.iter().any(|item| matches!(item, SchItem::Symbol(found) if found.uuid == symbol)), "the symbol stays");
 }
 
-#[test]
-fn the_field_dialog_opens_for_a_lone_selected_field_and_the_selection_stays_the_field() {
-    let mut s = opened();
-    let field = s.sheets.as_ref().unwrap().subs.iter().find(|sub| sub.kind == "symbol field").expect("a symbol field").id;
-    s.set_selection(std::iter::once(field).collect());
-    crate::dialogs::sch::field_properties::open_field(&mut s, "Value");
-    assert!(s.palette.form.is_some(), "the field dialog opens for the symbol of the selected field");
-    assert_eq!(s.shown_selection(), vec![field], "the selection stays the field");
-}

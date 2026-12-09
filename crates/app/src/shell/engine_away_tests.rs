@@ -342,10 +342,12 @@ fn sheet_drawn(s: &State) -> SheetDrawn {
 
 #[test]
 fn schematic_edits_on_the_command_thread_leave_the_sheet_scene_of_a_full_rebuild() {
+    let mut ran = 0;
     for project in sheet_projects_path() {
         if !std::path::Path::new(project).is_file() {
             continue;
         }
+        ran += 1;
         let mut rt = super::layout_tests::runtime(1440.0, 900.0);
         rt.update(|s: &mut State, _| {
             s.install(super::open::open(std::path::Path::new(project), s.look(), None).unwrap());
@@ -371,6 +373,7 @@ fn schematic_edits_on_the_command_thread_leave_the_sheet_scene_of_a_full_rebuild
         }
         assert!(away > 0, "{project}: the edits went to the command thread");
     }
+    assert!(ran > 0, "a corpus project ran");
 }
 
 fn first_sheet(rt: &mut rune::Runtime<State>) {
@@ -384,10 +387,12 @@ fn first_sheet(rt: &mut rune::Runtime<State>) {
 
 #[test]
 fn a_schematic_edit_shows_its_sheet_before_the_nets_and_ends_as_a_full_rebuild() {
+    let mut ran = 0;
     for project in sheet_projects_path() {
         if !std::path::Path::new(project).is_file() {
             continue;
         }
+        ran += 1;
         let mut rt = super::layout_tests::runtime(1440.0, 900.0);
         rt.update(|s: &mut State, _| {
             s.install(super::open::open(std::path::Path::new(project), s.look(), None).unwrap());
@@ -420,4 +425,5 @@ fn a_schematic_edit_shows_its_sheet_before_the_nets_and_ends_as_a_full_rebuild()
             assert_eq!(edited, sheet_drawn(&rt.state), "{project}: the sheet after {input:?}");
         }
     }
+    assert!(ran > 0, "a corpus project ran");
 }

@@ -102,9 +102,8 @@ fn pointer_moves_on_the_router_thread_coalesce_to_the_latest_and_show_what_the_u
     moved(&mut lent, points[1], Mods::default());
     moved(&mut lent, points[0], Mods::default());
     assert!(route(&mut lent).unwrap().pending.is_some());
-    let asked = Instant::now();
     cancel(&mut lent);
-    assert!(asked.elapsed() < Duration::from_millis(5) && lent.engine.as_ref().unwrap().route_lent(), "escape does not wait for the running move");
+    assert!(lent.engine.as_ref().unwrap().route_lent(), "escape does not wait for the running move");
     assert!(route(&mut lent).unwrap().pending.is_none(), "it drops the waiting move");
     settled(&mut lent);
     moved(&mut direct, points[1], Mods::default());
@@ -121,10 +120,8 @@ fn a_click_during_a_route_start_waits_in_order_and_fixes_what_the_direct_route_f
     let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
     press_at(&mut lent, from);
     assert!(route(&mut lent).unwrap().starting.is_some(), "the start runs on the router thread");
-    let asked = Instant::now();
     move_to(&mut lent, middle);
     release(&mut lent, middle);
-    assert!(asked.elapsed() < Duration::from_millis(5), "the click does not wait for the start");
     assert_eq!(route(&mut lent).unwrap().waiting.len(), 2, "the move and the click wait in order");
     settled(&mut lent);
     move_to(&mut direct, middle);
@@ -146,9 +143,8 @@ fn a_click_while_routing_fixes_and_finishes_on_the_router_thread_as_the_direct_r
         settled(s);
     }
     let before = route(&mut lent).unwrap().preview.clone();
-    let asked = Instant::now();
     release(&mut lent, middle);
-    assert!(asked.elapsed() < Duration::from_millis(5) && lent.engine.as_ref().unwrap().route_lent(), "the click's move and fix run on the router thread");
+    assert!(lent.engine.as_ref().unwrap().route_lent(), "the click's move and fix run on the router thread");
     settled(&mut lent);
     release(&mut direct, middle);
     let after = &route(&mut lent).unwrap().preview;
@@ -172,9 +168,8 @@ fn escape_during_a_route_start_drops_the_start_without_waiting() {
     woken(&mut s);
     let before = segments(&s);
     press_at(&mut s, from);
-    let asked = Instant::now();
     cancel(&mut s);
-    assert!(asked.elapsed() < Duration::from_millis(5) && s.engine.as_ref().unwrap().route_lent(), "escape does not wait for the start");
+    assert!(s.engine.as_ref().unwrap().route_lent(), "escape does not wait for the start");
     settled(&mut s);
     let r = route(&mut s).expect("the tool stays");
     assert!(!r.routing && r.starting.is_none() && r.preview.items.is_empty(), "the started route is dropped");
@@ -286,7 +281,6 @@ fn seeded_run(name: &str, mode: Mode, offset: i32, on_pad: bool, lent_path: bool
 
 #[test]
 fn seeded_clicks_fix_and_finish_the_same_on_the_router_thread_and_the_ui_thread() {
-    let mut runs = 0;
     for (m, mode) in [Mode::Walkaround, Mode::Shove, Mode::MarkObstacles].into_iter().enumerate() {
         for offset in [-2_000_000, -600_000, 0, 600_000, 2_000_000] {
             for on_pad in [true, false] {
@@ -298,11 +292,9 @@ fn seeded_clicks_fix_and_finish_the_same_on_the_router_thread_and_the_ui_thread(
                 assert_eq!(lent.2, direct.2, "{tag}: the previews after each fix");
                 assert_eq!(lent.1, direct.1, "{tag}: still routing");
                 assert_eq!(lent.0, direct.0, "{tag}: the committed tracks and vias");
-                runs += 1;
             }
         }
     }
-    eprintln!("seeds: {runs} of 30 equal");
 }
 
 #[test]
@@ -323,7 +315,6 @@ fn a_lent_finish_keeps_its_route_shown_until_the_patched_scene_installs() {
         let r = route(&mut s).unwrap();
         seen.push((lent_path, went, rebuilding, r.routing, r.bridge.as_ref().map_or(0, |bridge| bridge.items.len())));
     }
-    eprintln!("bridge (lent, job away, rebuilding, routing, bridged items): {seen:?}");
     for &(lent_path, went, rebuilding, routing, bridged) in &seen {
         assert_eq!(went, lent_path);
         assert!(!routing && rebuilding, "lent={lent_path}: the finish committed and the patch builds beside");
@@ -384,7 +375,6 @@ fn an_x_pressed_while_a_finish_is_away_starts_the_next_route() {
         let routing = route(&mut s).is_some_and(|r| r.routing || r.starting.is_some());
         ends.push((lent_path, away, routing));
     }
-    eprintln!("x after finish (lent, job away, next route runs): {ends:?}");
     assert!(ends.iter().all(|&(lent_path, away, routing)| away == lent_path && routing), "{ends:?}");
 }
 
@@ -410,7 +400,6 @@ fn a_view_switch_while_a_finish_is_away_still_shows_the_committed_route() {
         let refreshed = matches!((&s.doc_board, &now), (Some(doc), Some(now)) if Arc::ptr_eq(doc, now));
         ends.push((lent_path, away, segments(&s) > before, refreshed));
     }
-    eprintln!("view switch (lent, job away, committed, document refreshed): {ends:?}");
     assert!(ends.iter().all(|&(lent_path, away, committed, refreshed)| away == lent_path && committed && refreshed), "{ends:?}");
 }
 

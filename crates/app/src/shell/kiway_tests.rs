@@ -4,9 +4,7 @@ use super::kiway::{Frame, Mail};
 use super::sync_selection::footprint_spec;
 use super::{State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 fn hierarchy_path() -> &'static str {
     crate::test_ref::demo("complex_hierarchy/complex_hierarchy.kicad_pro")
 }
@@ -386,7 +384,7 @@ fn a_pin_of_another_unit_of_a_multi_unit_symbol_is_not_the_target_of_a_pad_mail(
             })
         })
     };
-    let Some((reference, own, other, other_unit, symbol_id)) = found else { panic!("no multi-unit symbol") };
+    let Some((reference, own, other, other_unit, _symbol_id)) = found else { panic!("no multi-unit symbol") };
     let component = s.doc.components.iter().find(|component| component.reference == reference).unwrap().clone();
     let holds_other_unit = component.symbols.iter().any(|placed| {
         let schematic = s.engine.as_ref().unwrap().design().schematic();
@@ -396,7 +394,6 @@ fn a_pin_of_another_unit_of_a_multi_unit_symbol_is_not_the_target_of_a_pad_mail(
     if !holds_other_unit {
         assert!(s.pin_of(&reference, &other).is_none(), "pin {other} of unit {other_unit} is not a pin of the placed unit");
     }
-    let _ = symbol_id;
 }
 
 #[test]

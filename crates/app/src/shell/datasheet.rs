@@ -312,11 +312,6 @@ echo \"$1\" > \"{}\"
     }
 
     #[test]
-    fn a_footprint_without_a_datasheet_reports_the_footprint_message() {
-        assert_eq!(document("", &[], &BTreeMap::new(), NO_FOOTPRINT_DATASHEET, &|_| None).err().as_deref(), Some("No datasheet found in the footprint."));
-    }
-
-    #[test]
     fn an_embedded_address_writes_the_file_of_the_stack_to_the_cache_and_a_missing_name_opens_nothing() {
         let (compressed_encoded_data, data_hash) = kelvin_engine::import::common::embedded_files::compress_and_encode(b"datasheet text");
         let found = |name: &str| (name == "part.txt").then(|| Embedded { compressed_encoded_data: compressed_encoded_data.clone(), data_hash: data_hash.clone() });

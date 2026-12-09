@@ -1,23 +1,7 @@
 use kelvin_engine::kiid::Kiid;
 
 use super::*;
-use crate::project_manager::Manager;
-use crate::shell::palette::Session;
-use crate::shell::{Class, List, Ui};
-
-#[test]
-fn the_classes_name_what_follows_the_window_and_what_stays_in_the_tab() {
-    assert_eq!(State::field_names(Class::Window), ["theme", "keymap", "api", "updates", "navlib", "adapter", "presses_seen", "background_jobs", "translations", "follow_system", "system_dark", "support", "workspace"]);
-    assert_eq!(State::field_names(Class::Carried), ["agents", "palette", "manager"]);
-    assert_eq!(State::field_names(Class::Handed), ["ui", "waker", "leaving"]);
-    assert_eq!(Ui::field_names(Class::Tab), ["view", "hierarchy_collapsed", "hover", "selected_violation", "marquee", "inspect"]);
-    assert_eq!(Ui::field_names(Class::Carried), ["palette_open"]);
-    assert_eq!(Manager::field_names(Class::Tab), ["files", "locks"]);
-    assert_eq!(Session::field_names(Class::Tab), ["form", "form_from_list", "import_layers"]);
-    for tab_field in ["doc", "engine", "sheets", "canvases", "selected", "tools", "viewer3d", "agent_bar", "vcs", "gerbview", "sync", "native"] {
-        assert!(State::field_names(Class::Tab).contains(&tab_field), "{tab_field} is a field of the tab");
-    }
-}
+use crate::shell::List;
 
 fn tab_values(s: &mut State, tag: &str, view: View) {
     s.doc.project = tag.to_owned();

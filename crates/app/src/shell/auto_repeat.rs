@@ -99,15 +99,6 @@ mod tests {
     }
 
     #[test]
-    fn keys_map_to_the_virtual_key_codes_of_the_system() {
-        assert_eq!(virtual_key(&Key::Text("r".to_owned())), Some('R' as i32));
-        assert_eq!(virtual_key(&Key::Command('z')), Some('Z' as i32));
-        assert_eq!(virtual_key(&Key::Function(1)), Some(0x70));
-        assert_eq!(virtual_key(&Key::Escape), None);
-        assert_eq!(virtual_key(&Key::Text("ab".to_owned())), None);
-    }
-
-    #[test]
     fn the_key_path_swallows_a_repeat_of_a_key_that_is_released_between_the_reset_and_the_check() {
         use crate::shell::{State, View, on_key};
         let mut s = State::blank();

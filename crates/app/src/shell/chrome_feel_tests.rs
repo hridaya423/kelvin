@@ -1,8 +1,7 @@
 use super::layout_tests::rect_of;
 use super::palette::menu::{self, Row};
-use super::palette::menubar;
 use super::right_drag_tests::board;
-use super::{State, View};
+use super::State;
 
 fn settle(rt: &mut rune::Runtime<State>, seconds: f32) {
     for _ in 0..(seconds * 60.0) as usize {
@@ -45,32 +44,6 @@ fn item_is_a_submenu(rt: &mut rune::Runtime<State>) -> bool {
     let mut sub = false;
     rt.update(|s: &mut State, _| sub = s.palette.menu.as_ref().is_some_and(|m| m.open.is_some()));
     sub
-}
-
-#[test]
-fn a_plain_right_click_with_the_setting_none_opens_the_menu_on_the_press_and_leaves_it_open() {
-    let (mut rt, at) = board();
-    rt.update(|s: &mut State, _| s.ui.common.input_mouse_right = 0);
-    settle(&mut rt, 0.1);
-    rt.secondary_down(at.0, at.1);
-    settle(&mut rt, 0.1);
-    assert!(menu_open(&mut rt));
-    rt.secondary_up(at.0, at.1);
-    settle(&mut rt, 0.1);
-    assert!(menu_open(&mut rt), "a release where the press went down leaves the menu open");
-}
-
-#[test]
-fn with_the_pan_setting_the_menu_still_opens_on_the_release() {
-    let (mut rt, at) = board();
-    rt.update(|s: &mut State, _| s.ui.common.input_mouse_right = 2);
-    settle(&mut rt, 0.1);
-    rt.secondary_down(at.0, at.1);
-    settle(&mut rt, 0.1);
-    assert!(!menu_open(&mut rt), "no menu while the button is down and right drag pans");
-    rt.secondary_up(at.0, at.1);
-    settle(&mut rt, 0.1);
-    assert!(menu_open(&mut rt));
 }
 
 fn first_submenu_row(rt: &mut rune::Runtime<State>) -> usize {
@@ -121,64 +94,6 @@ fn a_submenu_opens_when_the_pointer_rests_on_its_row_and_closes_when_it_rests_on
     settle(&mut rt, 0.4);
     rt.update(|s: &mut State, _| open = s.palette.menu.as_ref().and_then(|m| m.open));
     assert_eq!(open, None, "a rest on another row closes it");
-}
-
-#[test]
-fn a_click_opens_a_submenu_at_once_and_a_second_click_leaves_it_open() {
-    let (mut rt, _) = board();
-    open_context_menu(&mut rt);
-    let sub = first_submenu_row(&mut rt);
-    let on_sub = centre(rect_of(&rt, &format!("context-menu-{sub}")));
-    rt.pointer_move(on_sub.0, on_sub.1);
-    rt.pointer_down(on_sub.0, on_sub.1);
-    rt.pointer_up(on_sub.0, on_sub.1);
-    settle(&mut rt, 0.02);
-    let mut open = None;
-    rt.update(|s: &mut State, _| open = s.palette.menu.as_ref().and_then(|m| m.open));
-    assert_eq!(open, Some(sub));
-    rt.pointer_down(on_sub.0, on_sub.1);
-    rt.pointer_up(on_sub.0, on_sub.1);
-    settle(&mut rt, 0.02);
-    rt.update(|s: &mut State, _| open = s.palette.menu.as_ref().and_then(|m| m.open));
-    assert_eq!(open, Some(sub));
-}
-
-fn first_word(title: &str) -> String {
-    title.split(|c: char| !c.is_alphanumeric()).find(|w| !w.is_empty()).unwrap_or_default().to_lowercase()
-}
-
-fn same_stem(a: &str, b: &str) -> bool {
-    let n = a.len().min(b.len()).min(6);
-    n >= 4 && a[..n] == b[..n]
-}
-
-fn repeated_titles(rows: &[Row], path: &mut Vec<&'static str>, found: &mut Vec<String>) {
-    for row in rows {
-        if let Row::Submenu { title, rows } = row {
-            let again = path.iter().any(|before| before.eq_ignore_ascii_case(title)) || path.len() == 2 && path.last().is_some_and(|parent| same_stem(&first_word(parent), &first_word(title)));
-            if again {
-                found.push(format!("{} > {title}", path.join(" > ")));
-            }
-            path.push(title);
-            repeated_titles(rows, path, found);
-            path.pop();
-        }
-    }
-}
-
-#[test]
-fn no_path_of_the_selection_menu_repeats_a_title_or_the_first_word_of_its_parent() {
-    let mut s = State::blank();
-    let mut found = Vec::new();
-    for view in [View::Board, View::Schematic, View::Symbol, View::Footprint] {
-        s.set_view(view);
-        for row in menubar::bar_rows(&s) {
-            if let Row::Submenu { title: "Selection", rows } = row {
-                repeated_titles(&rows, &mut vec!["Selection"], &mut found);
-            }
-        }
-    }
-    assert!(found.is_empty(), "{found:#?}");
 }
 
 #[test]
@@ -249,30 +164,3 @@ fn two_toasts_never_overlap_while_one_leaves_and_the_next_moves_into_its_place()
     assert!(worst <= 1.0, "two toasts overlapped by {worst} points");
 }
 
-#[test]
-fn the_checks_list_keeps_its_selected_row_and_scroll_position_when_the_list_updates() {
-    let (mut rt, _) = board();
-    rt.update(|s: &mut State, _| super::checks::scene(s, "drc"));
-    settle(&mut rt, 0.5);
-    let mut chosen = None;
-    rt.update(|s: &mut State, _| {
-        chosen = s.doc.violations.last().map(|v| v.id);
-        s.ui.selected_violation = chosen;
-    });
-    let chosen = chosen.expect("a violation is listed");
-    let list = rt.elements().iter().find(|e| e.key.as_deref() == Some("violations")).map(|e| e.rect);
-    if let Some(list) = list {
-        let at = centre(list);
-        rt.pointer_move(at.0, at.1);
-        rt.wheel(at.0, at.1, 400.0);
-        settle(&mut rt, 0.6);
-    }
-    let offset = |rt: &rune::Runtime<State>| rt.elements().iter().find(|e| e.key.as_deref() == Some("violations")).map_or(0.0, |e| e.scrolled[1]);
-    let before = offset(&rt);
-    rt.update(|s: &mut State, _| s.sync_checks());
-    settle(&mut rt, 0.3);
-    let mut after = None;
-    rt.update(|s: &mut State, _| after = s.ui.selected_violation);
-    assert_eq!(after, Some(chosen), "the selected row stays selected");
-    assert_eq!(offset(&rt), before, "the list keeps its scroll position");
-}

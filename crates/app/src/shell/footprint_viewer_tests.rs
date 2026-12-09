@@ -86,24 +86,9 @@ fn the_filters_keep_the_matching_libraries_and_the_footprints_that_match_a_term_
 }
 
 #[test]
-fn add_footprint_to_board_closes_the_viewer_and_places_the_footprint_on_the_board() {
-    let (mut s, dir) = viewer_state("add");
-    s.open_footprint_viewer();
-    s.fpv_click_library("Mini");
-    s.fpv_click_footprint("R_Mini");
-    s.fpv_add_to_board();
-    assert!(s.footprint_viewer.is_none() && s.ui.view == View::Board);
-    let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
-    assert_eq!(board.footprints.iter().map(|footprint| footprint.fpid.format()).collect::<Vec<_>>(), ["Mini:R_Mini"]);
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
 #[ignore = "needs KiCad's 3D model library, which this reference set does not hold: run where KICAD10_3DMODEL_DIR names it"]
 fn the_3d_tab_of_the_viewer_draws_the_library_model_of_the_footprint_with_its_body() {
-    fn pic_path() -> &'static str {
-        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-    }
+    use crate::test_ref::pic_project as pic_path;
     let mut s = State::blank();
     s.install(crate::shell::open::open(std::path::Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Board);

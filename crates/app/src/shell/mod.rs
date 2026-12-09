@@ -210,6 +210,7 @@ mod toolbar_strip_tests;
 mod sheet_toolbar_tests;
 #[cfg(test)]
 mod footprint_toolbar_tests;
+#[cfg(test)]
 mod board_group_tests;
 #[cfg(test)]
 mod track_layer_tests;

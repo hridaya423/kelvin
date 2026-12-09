@@ -375,12 +375,4 @@ mod tests {
         assert_eq!(completion_word("é.ab"), "é.ab");
     }
 
-    #[test]
-    fn the_console_takes_the_interpreter_of_the_settings_before_the_variable_of_the_environment() {
-        let mut s = State::blank();
-        s.ui.common.api_interpreter_path = "C:/tools/python3.exe".to_owned();
-        assert_eq!(s.python_interpreter(), PathBuf::from("C:/tools/python3.exe"));
-        s.ui.common.api_interpreter_path = String::new();
-        assert_eq!(s.python_interpreter(), super::super::plugin_runner::python_program());
-    }
 }

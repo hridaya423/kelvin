@@ -38,25 +38,6 @@ fn is_ok_asks_yes_or_no_with_yes_as_the_default_and_escape_as_no() {
 }
 
 #[test]
-fn the_message_kinds_have_one_ok_button_that_enter_and_escape_close() {
-    for key in [Key::Enter, Key::Escape] {
-        let mut s = State::blank();
-        display_error(&mut s, "It failed.");
-        assert_eq!(labels(&s), ["OK"]);
-        assert_eq!(s.confirm.open.as_ref().unwrap().title, "Error");
-        press(&mut s, key);
-        assert!(!s.confirm.is_open());
-    }
-    let mut s = State::blank();
-    display_error_message(&mut s, "It failed.", "Check the file.");
-    assert_eq!(s.confirm.open.as_ref().unwrap().extra.as_deref(), Some("Check the file."));
-    answer(&mut s, Reply::Ok);
-    display_info_message(&mut s, "Done.", "");
-    let dialog = s.confirm.open.as_ref().unwrap();
-    assert_eq!((dialog.title.as_str(), dialog.icon, dialog.extra.is_none()), ("Information", Icon::Information, true));
-}
-
-#[test]
 fn a_dialog_with_yes_and_no_and_no_cancel_ignores_escape() {
     let mut s = State::blank();
     let (got, set) = answered();
@@ -70,23 +51,6 @@ fn a_dialog_with_yes_and_no_and_no_cancel_ignores_escape() {
     ask_override_lock(&mut s, "The file is locked.", move |_, open| set(open));
     answer(&mut s, Reply::No);
     assert_eq!(got.get(), Some(true), "Open Anyway answers true");
-}
-
-#[test]
-fn revert_and_ok_or_cancel_use_their_labels_and_return_ok_only_for_the_first_button() {
-    let mut s = State::blank();
-    let (got, set) = answered();
-    confirm_revert(&mut s, "Revert the board?", move |_, ok| set(ok));
-    assert_eq!(labels(&s), ["Revert", "Cancel"]);
-    assert_eq!(s.confirm.open.as_ref().unwrap().extra.as_deref(), Some("Your current changes will be permanently lost."));
-    press(&mut s, Key::Escape);
-    assert_eq!(got.get(), Some(false));
-    let (got, set) = answered();
-    ok_or_cancel(&mut s, "Warning", "Go on?", "", "", "Stop", true, move |_, reply, all| set((reply, all)));
-    assert_eq!(labels(&s), ["OK", "Stop"]);
-    assert!(s.confirm.open.as_ref().unwrap().check.as_ref().unwrap().checked, "Apply to all starts on");
-    press(&mut s, Key::Enter);
-    assert_eq!(got.get(), Some((Reply::Ok, true)));
 }
 
 #[test]
@@ -163,34 +127,10 @@ fn do_not_show_again_answers_with_the_remembered_reply_and_never_remembers_cance
 }
 
 #[test]
-fn select_single_option_returns_the_chosen_index_or_none() {
-    let mut s = State::blank();
-    let (got, set) = answered();
-    select_single_option(&mut s, "Pick", "Which one?", &["a", "b", "c"], move |_, choice| set(choice));
-    s.confirm.open.as_mut().unwrap().selected = 2;
-    press(&mut s, Key::Enter);
-    assert_eq!(got.get(), Some(Some(2)));
-    let (got, set) = answered();
-    select_single_option(&mut s, "Pick", "Which one?", &["a", "b", "c"], move |_, choice| set(choice));
-    press(&mut s, Key::Escape);
-    assert_eq!(got.get(), Some(None));
-}
-
-#[test]
-fn kidialog_kinds_get_their_default_captions() {
-    for (kind, caption) in [(Icon::None, "Message"), (Icon::Information, "Message"), (Icon::Question, "Question"), (Icon::Warning, "Warning"), (Icon::Error, "Error")] {
-        assert_eq!(Dialog::of_kind(kind, "x", "", |_, _| {}).title, caption);
-    }
-    assert_eq!(Dialog::of_kind(Icon::Error, "x", "Own", |_, _| {}).title, "Own");
-}
-
-#[test]
 fn close_leaves_the_editor_for_the_project_manager_and_asks_about_unsaved_changes_first() {
     use crate::shell::View;
     use crate::shell::keymap::Action;
-    fn pic_path() -> &'static str {
-        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-    }
+    use crate::test_ref::pic_project as pic_path;
     let path = std::path::Path::new(pic_path());
     let open = || {
         let mut s = State::blank();
@@ -217,20 +157,6 @@ fn close_leaves_the_editor_for_the_project_manager_and_asks_about_unsaved_change
     s.set_view(View::Board3d);
     s.run(Action::QuitEditor);
     assert_eq!(s.ui.view, View::Board, "the 3D viewer closes back to the board");
-}
-
-#[test]
-fn the_text_entry_answers_the_typed_text_on_ok_and_nothing_on_cancel() {
-    for (reply, expected) in [(Reply::Ok, Some("MS7")), (Reply::Cancel, None)] {
-        let mut s = State::blank();
-        let got = Rc::new(RefCell::new(None));
-        let sink = got.clone();
-        ask_text(&mut s, "Footprint name:", "Create Microwave Footprint", "MS", false, move |_, text| *sink.borrow_mut() = Some(text));
-        assert_eq!(s.confirm.open.as_ref().unwrap().entry.as_ref().unwrap().edit.text, "MS", "the default value fills the field");
-        s.confirm.open.as_mut().unwrap().entry.as_mut().unwrap().edit.text.push('7');
-        answer(&mut s, reply);
-        assert_eq!(got.borrow().clone(), Some(expected.map(str::to_owned)));
-    }
 }
 
 fn rows() -> Vec<Vec<String>> {

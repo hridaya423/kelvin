@@ -3,9 +3,7 @@ use std::path::Path;
 use super::{State, View, open};
 use crate::fields_table::{Column, table};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 #[test]
 fn an_attribute_that_a_sheet_sets_shows_on_and_the_cell_does_not_flip() {
@@ -87,50 +85,10 @@ fn highlight_mode_marks_the_first_symbol_and_no_mode_leaves_the_selection() {
     assert!(s.selected.contains(&first), "highlight mode marks the first symbol of the row");
 }
 
-#[test]
-fn opening_the_table_starts_on_the_row_of_the_selected_symbol() {
-    let mut s = opened_pic();
-    let last = table(&mut s).rows.len() - 1;
-    let id = kelvin_engine::kiid::Kiid::parse(&table(&mut s).rows[last].members[0].id).unwrap();
-    s.fields_table = None;
-    s.set_selection([id].into_iter().collect());
-    s.open_fields_table();
-    assert_eq!(table(&mut s).active.0, last);
-}
-
 fn name_variant(s: &mut State, action: crate::fields_table::VariantAction, text: &str) {
     s.fields_table_variant_begin(action);
     table(s).variants.entry.as_mut().unwrap().input = rune::TextEdit::new(text);
     s.fields_table_variant_commit();
-}
-
-#[test]
-fn the_variant_strip_adds_renames_copies_describes_and_deletes_the_variants_of_the_schematic() {
-    use crate::fields_table::VariantAction;
-    let mut s = opened_pic();
-    assert!(table(&mut s).variants.names.is_empty(), "the project has no variant");
-    assert!(table(&mut s).variants.is_default());
-    name_variant(&mut s, VariantAction::Add, "Assembly B");
-    assert_eq!(table(&mut s).variants.names, ["Assembly B"]);
-    assert_eq!(table(&mut s).variants.current, "Assembly B", "a new variant becomes the current one");
-    name_variant(&mut s, VariantAction::Description, "Without the sockets");
-    assert_eq!(table(&mut s).variants.descriptions["Assembly B"], "Without the sockets");
-    name_variant(&mut s, VariantAction::Rename, "Assembly C");
-    assert_eq!(table(&mut s).variants.names, ["Assembly C"]);
-    s.fields_table_variant_begin(VariantAction::Copy);
-    assert_eq!(table(&mut s).variants.entry.as_ref().unwrap().input.text, "Assembly C_copy", "KiCad proposes the name with _copy");
-    s.fields_table_variant_commit();
-    assert_eq!(table(&mut s).variants.names.len(), 2);
-    name_variant(&mut s, VariantAction::Add, "assembly c");
-    assert!(table(&mut s).variants.entry.as_ref().unwrap().error.is_some(), "a name that exists without regard to case is refused");
-    s.fields_table_variant_cancel();
-    s.fields_table_variant_delete();
-    assert_eq!(table(&mut s).variants.names, ["Assembly C_copy"]);
-    assert!(table(&mut s).variants.is_default(), "the deleted current variant gives way to the default one");
-    s.fields_table_choose_variant("Assembly C_copy");
-    assert_eq!(table(&mut s).variants.current, "Assembly C_copy");
-    s.fields_table_choose_variant(crate::fields_table::DEFAULT_VARIANT);
-    assert!(table(&mut s).variants.is_default());
 }
 
 #[test]

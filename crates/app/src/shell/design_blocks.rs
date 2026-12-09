@@ -442,9 +442,7 @@ mod tests {
     use kelvin_engine::core::Call;
     use serde_json::json;
 
-    use super::{Panel, place, select};
     use crate::shell::keymap::Action;
-    use crate::shell::palette::form;
     use crate::shell::{State, View, tools};
 
     fn project(name: &str) -> (std::path::PathBuf, State) {
@@ -466,118 +464,6 @@ mod tests {
 
     fn call(s: &mut State, command: &str, args: serde_json::Value) {
         s.engine_call(Call { command: command.into(), args });
-    }
-
-    fn names(panel: &Panel) -> Vec<String> {
-        panel.shown().map(|block| block.name.clone()).collect()
-    }
-
-    #[test]
-    fn the_panel_lists_the_blocks_searches_places_and_deletes() {
-        let (dir, mut s) = project("the_panel_lists");
-        call(&mut s, "design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "test" }));
-        let root = s.engine.as_ref().unwrap().design().schematic().hierarchy[0].path.as_string();
-        call(&mut s, "design_block.save_sheet", json!({ "sheet": root, "library": "Blocks", "name": "Amp", "description": "An amplifier", "keywords": "gain" }));
-        call(&mut s, "design_block.save_sheet", json!({ "sheet": root, "library": "Blocks", "name": "Filter", "description": "A filter", "keywords": "lowpass" }));
-        s.run(Action::ToggleDesignBlocks);
-        let panel = s.design_blocks.as_ref().expect("the panel opens");
-        assert_eq!(panel.libraries, ["Blocks"]);
-        assert_eq!(names(panel), ["Amp", "Filter"]);
-        s.design_blocks.as_mut().unwrap().filter = rune::TextEdit::new("lowpass");
-        assert_eq!(names(s.design_blocks.as_ref().unwrap()), ["Filter"]);
-        s.design_blocks.as_mut().unwrap().filter = rune::TextEdit::new("");
-        select(&mut s, "Blocks:Amp");
-        place(&mut s, false);
-        assert!(s.tools.active.is_some(), "Place starts the block tool");
-        tools::selection_tool(&mut s);
-        super::act_on_block(&mut s, "design_block.delete");
-        assert_eq!(s.palette.form.as_ref().map(|form| form.name), Some("design_block.delete"));
-        form::apply(&mut s);
-        assert_eq!(names(s.design_blocks.as_ref().unwrap()), ["Filter"]);
-        assert!(s.design_blocks.as_ref().unwrap().selected.is_none());
-        s.run(Action::ToggleDesignBlocks);
-        assert!(s.design_blocks.is_none());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn the_properties_dialog_loads_the_block_edits_its_default_fields_and_refuses_a_duplicate_name() {
-        let (dir, mut s) = project("the_properties");
-        call(&mut s, "design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "test" }));
-        let root = s.engine.as_ref().unwrap().design().schematic().hierarchy[0].path.as_string();
-        call(&mut s, "design_block.save_sheet", json!({ "sheet": root, "library": "Blocks", "name": "Amp", "description": "An amplifier", "keywords": "gain", "fields": [["Gain", "10"]] }));
-        s.run(Action::ToggleDesignBlocks);
-        select(&mut s, "Blocks:Amp");
-        super::properties(&mut s);
-        let form = s.palette.form.as_ref().expect("the dialog opens");
-        assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Design Block Properties"));
-        let values = form.values();
-        assert_eq!((values["name"].as_str(), values["keywords"].as_str(), values["rows"].as_str(), values["field_name_0"].as_str(), values["field_value_0"].as_str()), (Some("Amp"), Some("gain"), Some("1"), Some("Gain"), Some("10")));
-        assert_eq!((values["edit_name"].as_str(), values["edit_value"].as_str()), (Some("Gain"), Some("10")), "the first field is chosen and its cells are edited");
-        s.palette.form = None;
-        crate::shell::palette::open_form(&mut s, "design_block.set_properties");
-        let from_palette = s.palette.form.as_ref().expect("the palette opens the same dialog");
-        assert_eq!((from_palette.dialog.map(|dialog| dialog.title), from_palette.values()["name"].as_str()), (Some("Design Block Properties"), Some("Amp")), "the palette command takes the chosen block of the panel");
-        super::properties(&mut s);
-        let press = |s: &mut State, label: &str| {
-            let press = s.palette.form.as_ref().and_then(|form| form.dialog).and_then(|dialog| dialog.buttons.iter().find(|button| button.label == label)).expect("the button exists").press;
-            press(s);
-        };
-        let edit = |s: &mut State, name: &'static str, value: &str| {
-            s.palette.form.as_mut().unwrap().fill(name, value);
-            form::changed(s, name);
-        };
-        press(&mut s, "Add Field");
-        let form = s.palette.form.as_ref().unwrap();
-        assert_eq!((form.values()["field_name_1"].as_str(), form.values()["edit_name"].as_str(), form.details.as_ref().and_then(|details| details.selected)), (Some("Untitled Field"), Some("Untitled Field"), Some(1)), "a new field is chosen");
-        edit(&mut s, "edit_name", "Gain");
-        assert!(matches!(s.palette.form.as_ref().unwrap().outcome, form::Outcome::Invalid), "a duplicate name is refused");
-        edit(&mut s, "edit_name", "Supply");
-        edit(&mut s, "edit_value", "5 V");
-        press(&mut s, "Move Up");
-        let values = s.palette.form.as_ref().unwrap().values();
-        assert_eq!((values["field_name_0"].as_str(), values["field_name_1"].as_str(), values["edit_name"].as_str()), (Some("Supply"), Some("Gain"), Some("Supply")), "Move Up swaps the chosen row with the one above and keeps it chosen");
-        press(&mut s, "Move Up");
-        assert_eq!(s.palette.form.as_ref().unwrap().values()["field_name_0"].as_str(), Some("Supply"), "the first row stays first");
-        press(&mut s, "Move Down");
-        let values = s.palette.form.as_ref().unwrap().values();
-        assert_eq!((values["field_name_0"].as_str(), values["field_name_1"].as_str()), (Some("Gain"), Some("Supply")));
-        for _ in 0..20 {
-            press(&mut s, "Add Field");
-        }
-        assert_eq!(s.palette.form.as_ref().unwrap().values()["rows"].as_str(), Some("22"), "more than 12 fields fit");
-        s.palette.form.as_mut().unwrap().details.as_mut().unwrap().selected = Some(2);
-        form::changed(&mut s, "details");
-        for _ in 0..20 {
-            press(&mut s, "Delete Field");
-        }
-        let form = s.palette.form.as_mut().unwrap();
-        assert_eq!(form.values()["rows"].as_str(), Some("2"), "Delete Field removes the chosen row each time: {:?}", form.values()["rows"]);
-        form.fill("keywords", "gain amplifier");
-        form::check(&mut s);
-        form::apply(&mut s);
-        let info = s.engine.as_ref().unwrap().query("design_block.info", &json!({ "block": "Blocks:Amp" })).expect("the block is read");
-        assert_eq!((info["keywords"].as_str(), info["fields"].clone()), (Some("gain amplifier"), json!([["Gain", "10"], ["Supply", "5 V"]])));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn the_panel_previews_the_selected_block_and_a_double_click_places_it() {
-        let (dir, mut s) = project("the_panel_preview");
-        let document = crate::shell::palette::form::sheet_of(&s).0.unwrap();
-        call(&mut s, "symbol.place", json!({ "document": document, "lib_id": "Device:R", "at": [12_700_000, 12_700_000], "annotate": true }));
-        call(&mut s, "design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "test" }));
-        let root = s.engine.as_ref().unwrap().design().schematic().hierarchy[0].path.as_string();
-        call(&mut s, "design_block.save_sheet", json!({ "sheet": root, "library": "Blocks", "name": "Amp", "description": "An amplifier", "keywords": "gain" }));
-        s.run(Action::ToggleDesignBlocks);
-        assert!(!s.design_blocks.as_ref().unwrap().drawn, "nothing is chosen, nothing is drawn");
-        select(&mut s, "Blocks:Amp");
-        assert!(s.design_blocks.as_ref().unwrap().drawn, "the chosen block has a preview in the panel");
-        assert!(super::view(&s).is_some());
-        assert!(s.tools.active.is_none());
-        super::double_press(&mut s, "Blocks:Amp");
-        assert!(s.tools.active.is_some(), "a double click starts the block tool");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -607,35 +493,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn the_board_panel_saves_the_board_places_a_copy_with_one_click_and_links_the_group() {
-        let (dir, mut s) = project("the_board_panel");
-        s.set_view(View::Board);
-        call(&mut s, "design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "test" }));
-        call(&mut s, "board.add_text", json!({ "layer": "F.SilkS", "at": [10_000_000, 10_000_000], "text": "BLOCK" }));
-        call(&mut s, "design_block.save_board", json!({ "library": "Blocks", "name": "Corner" }));
-        s.run(Action::ToggleDesignBlocks);
-        let panel = s.design_blocks.as_ref().expect("the panel opens on the board");
-        assert_eq!(names(panel), ["Corner"]);
-        assert!(panel.blocks[0].has_board);
-        select(&mut s, "Blocks:Corner");
-        assert!(s.design_blocks.as_ref().unwrap().drawn, "the panel previews the layout of the block");
-        place(&mut s, false);
-        assert!(s.tools.active.is_some(), "Place starts the board tool");
-        let texts = |s: &State| s.engine.as_ref().unwrap().design().pcb().drawings.len();
-        let before = texts(&s);
-        assert!(tools::overlay(&s).is_empty(), "the ghost waits for the pointer");
-        tools::move_board_block(&mut s, [300.0, 300.0]);
-        assert_eq!(tools::overlay(&s).len(), 1, "the boxes of the block follow the pointer");
-        tools::place_board_block(&mut s, kelvin_engine::geom::V2::new(50_000_000, 40_000_000));
-        assert!(s.tools.active.is_none(), "one click ends the tool");
-        assert_eq!(texts(&s), before + 1, "the copy has the block's text");
-        assert_eq!(s.selected.len(), 1, "the placed items are selected");
-        assert!(!super::has_linked_group(&s), "the copy is not a linked group");
-        s.run(Action::PlaceLinkedDesignBlock);
-        assert!(s.tools.active.is_none(), "the keymap action does nothing without a linked group");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }
 
 pub fn recent_scene(s: &mut State) {

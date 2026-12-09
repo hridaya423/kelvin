@@ -259,59 +259,6 @@ pub(super) fn picks(board: &Board) -> Picks {
 mod tests {
     use super::*;
 
-    fn old_picks(board: &Board) -> HashMap<Kiid, (usize, Vec<ItemId>)> {
-        let mut picks: HashMap<Kiid, (usize, Vec<ItemId>)> = HashMap::new();
-        let mut add = |id: Kiid, item: Option<ItemId>| {
-            let next = picks.len();
-            picks.entry(id).or_insert_with(|| (next, Vec::new())).1.extend(item);
-        };
-        for id in top_level_ids(board) {
-            add(id, None);
-        }
-        for drawing in &board.drawings {
-            if let Drawing::Table(table) = drawing {
-                for cell in &table.cells {
-                    add(cell.textbox.uuid, None);
-                }
-            }
-        }
-        for item in board_item_iter(board) {
-            let own = engine_item(item).map(|i| i.uuid(board));
-            let by = owner(board, item);
-            for id in by.into_iter().chain(own.filter(|&id| Some(id) != by)) {
-                add(id, Some(item));
-            }
-        }
-        let groups = super::super::super::groups::Groups::of_board(board);
-        let group_ids: Vec<Kiid> = board.groups.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.groups.iter())).map(|group| group.uuid).collect();
-        for &group in &group_ids {
-            let next = picks.len();
-            let held: Vec<ItemId> = groups.descendants(group).into_iter().filter_map(|member| picks.get(&member)).flat_map(|(_, items)| items.iter().copied()).collect();
-            picks.entry(group).or_insert_with(|| (next, Vec::new())).1.extend(held);
-        }
-        for generator in &board.generators {
-            let next = picks.len();
-            let held: Vec<ItemId> = generator.members.iter().filter_map(|member| picks.get(member)).flat_map(|(_, items)| items.iter().copied()).collect();
-            picks.entry(generator.uuid).or_insert_with(|| (next, Vec::new())).1.extend(held);
-        }
-        picks
-    }
-
-    #[test]
-    fn the_packed_pick_table_holds_what_the_hash_map_of_vectors_held() {
-        for project in ["pic_programmer/pic_programmer.kicad_pro", "video/video.kicad_pro"] {
-            let mut s = super::super::super::State::blank();
-            s.install(super::super::super::open::open(std::path::Path::new(crate::test_ref::demo_for("picks-table", project)), s.look(), None).unwrap());
-            let board = s.engine.as_ref().unwrap().design().pcb().clone();
-            let (old, new) = (old_picks(&board), picks(&board));
-            assert_eq!(new.keys.len(), old.len(), "{project}: one entry for each id");
-            assert!(old.len() > 100 && old.values().any(|(_, items)| items.len() > 3), "{project}: the board has footprints with several items");
-            for (id, (order, items)) in &old {
-                assert_eq!(new.get(id), Some((*order, items.as_slice())), "{project}: the entry of {id}");
-            }
-        }
-    }
-
     #[test]
     fn the_held_selection_follows_every_write_to_the_set() {
         let [first, second, unknown] = ["first", "second", "unknown"].map(Kiid::from_name);

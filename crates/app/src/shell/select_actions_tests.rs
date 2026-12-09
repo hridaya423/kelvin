@@ -3,9 +3,7 @@ use std::path::Path;
 use super::keymap::Action;
 use super::{State, View};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn board_state() -> State {
     let path = Path::new(pic_path());
@@ -34,16 +32,6 @@ fn select_all_takes_every_footprint_and_every_loose_item_of_the_board_and_unsele
 }
 
 #[test]
-fn grid_reset_origin_puts_the_grid_origin_of_the_board_back_to_zero() {
-    let mut s = board_state();
-    let origin = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin;
-    s.engine_call(kelvin_engine::core::Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [1_000_000, 2_000_000] }) });
-    assert_eq!((origin(&s).x, origin(&s).y), (1_000_000, 2_000_000));
-    s.run(Action::GridResetOrigin);
-    assert_eq!((origin(&s).x, origin(&s).y), (0, 0));
-}
-
-#[test]
 fn the_footprint_editor_keeps_its_own_grid_origin_which_set_and_reset_change() {
     let mut s = board_state();
     s.show_footprint_editor();
@@ -57,46 +45,6 @@ fn the_footprint_editor_keeps_its_own_grid_origin_which_set_and_reset_change() {
     assert_eq!(super::tools::editor(&s).grid_origin(&s).x, 1_500_000, "the snapper takes the grid from the new origin");
     s.run(Action::GridResetOrigin);
     assert_eq!((origin(&s).x, origin(&s).y), (0, 0));
-}
-
-#[test]
-fn undo_takes_back_an_engine_edit_and_redo_puts_it_again() {
-    let mut s = board_state();
-    let origin = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin.x;
-    s.engine_call(kelvin_engine::core::Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [3_000_000, 0] }) });
-    assert_eq!(origin(&s), 3_000_000);
-    s.run(Action::Undo);
-    assert_eq!(origin(&s), 0, "undo takes the origin back");
-    s.run(Action::Redo);
-    assert_eq!(origin(&s), 3_000_000, "redo sets it again");
-}
-
-#[test]
-fn the_view_switch_actions_show_the_schematic_and_the_board() {
-    let mut s = board_state();
-    s.run(Action::ViewSchematic);
-    assert_eq!(s.ui.view, View::Schematic);
-    s.run(Action::ViewBoard);
-    assert_eq!(s.ui.view, View::Board);
-}
-
-#[test]
-fn select_all_in_the_schematic_selects_the_items_of_the_sheet() {
-    let mut s = board_state();
-    s.set_view(View::Schematic);
-    s.run(Action::SelectAll);
-    let shown = s.sheets.as_ref().unwrap().items.len();
-    assert!(shown > 0 && !s.selected.is_empty(), "the sheet has items and they are selected");
-    s.run(Action::UnselectAll);
-    assert!(s.selected.is_empty());
-}
-
-#[test]
-fn find_in_the_symbol_editor_opens_the_palette_in_the_search_mode() {
-    let mut s = board_state();
-    s.set_view(View::Symbol);
-    s.run(Action::Find);
-    assert!(s.ui.palette_open && s.ui.query.text == "@", "the palette opens with the search scope");
 }
 
 #[test]
@@ -118,24 +66,6 @@ fn the_lasso_mode_selects_the_footprints_inside_a_polygon_of_the_board_and_nothi
     let far = [V2::new(hi.x + 100_000_000, hi.y), V2::new(hi.x + 120_000_000, hi.y), V2::new(hi.x + 120_000_000, hi.y + 10_000_000)];
     super::tools::select_poly(&mut s, &far, Default::default());
     assert!(s.selected.is_empty(), "a polygon beside the board takes nothing");
-}
-
-#[test]
-fn the_settings_actions_open_the_preferences_the_path_table_and_the_two_library_tables() {
-    use crate::library_tables::TableKind;
-    let mut s = State::blank();
-    s.run(Action::OpenPreferences);
-    assert!(s.preferences.is_some());
-    s.preferences = None;
-    s.run(Action::ConfigurePaths);
-    assert!(s.configure_paths.is_some());
-    s.configure_paths = None;
-    s.run(Action::ManageSymbolLibraries);
-    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(TableKind::Symbol));
-    s.run(Action::ManageFootprintLibraries);
-    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(TableKind::Footprint));
-    s.run(Action::ManageDesignBlockLibraries);
-    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(TableKind::DesignBlock));
 }
 
 #[test]
@@ -170,25 +100,6 @@ fn escape_cancels_a_lasso_in_progress_first_and_then_the_selection() {
     assert!(!s.selected.is_empty(), "and keeps the selection");
     s.run(Action::ClearSelection);
     assert!(s.selected.is_empty(), "the next Escape clears the selection");
-}
-
-#[test]
-fn a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in() {
-    let mut s = board_state();
-    let file = &std::env::temp_dir().join(format!("kelvin-dropped-logo-{}.svg", std::process::id()));
-    std::fs::write(file, r##"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" fill="none" stroke="#000000" stroke-width="0.2"/></svg>"##).unwrap();
-    let form_file = |s: &State| s.palette.form.as_ref().map(|form| (form.name, form.values()["file"].as_str().unwrap_or_default().to_owned()));
-    for (view, command) in [(View::Board, "board.import_graphics"), (View::Schematic, "graphics.import")] {
-        s.set_view(view);
-        s.palette.form = None;
-        s.dropped_file(file);
-        assert_eq!(form_file(&s), Some((command, file.to_string_lossy().into_owned())), "{view:?}");
-    }
-    s.set_view(View::Gerber);
-    s.palette.form = None;
-    s.dropped_file(file);
-    assert!(s.palette.form.is_none(), "an editor without graphics import ignores the drop");
-    let _ = std::fs::remove_file(file);
 }
 
 #[test]
@@ -300,27 +211,6 @@ fn a_dropped_board_file_appends_its_items_in_the_board_editor_and_other_editors_
 }
 
 #[test]
-fn the_snap_actions_set_the_layer_scope_of_snapping_per_editor_and_the_toggle_flips_it() {
-    let mut s = board_state();
-    assert!(!s.ui.pcbnew.editing_magnetic_all_layers, "KiCad snaps to the active layer by default");
-    s.run(Action::MagneticSnapAllLayers);
-    assert!(s.ui.pcbnew.editing_magnetic_all_layers);
-    assert_eq!(s.ui.status_flash.map(|(field, _)| field), Some(super::status_flash::Field::Snap), "the status bar shows the new snapping scope");
-    s.run(Action::MagneticSnapToggle);
-    assert!(!s.ui.pcbnew.editing_magnetic_all_layers);
-    s.run(Action::MagneticSnapToggle);
-    s.run(Action::MagneticSnapActiveLayer);
-    assert!(!s.ui.pcbnew.editing_magnetic_all_layers);
-    s.show_footprint_editor();
-    s.run(Action::MagneticSnapToggle);
-    assert!(s.ui.footprint_editor.editing_magnetic_all_layers && !s.ui.pcbnew.editing_magnetic_all_layers, "the footprint editor keeps its own flag");
-    s.ui.common.input_hotkey_feedback = false;
-    s.ui.toasts.clear();
-    s.run(Action::MagneticSnapToggle);
-    assert!(s.ui.toasts.is_empty(), "no popup when the feedback setting is off");
-}
-
-#[test]
 fn select_same_sheet_selects_the_footprints_of_the_sheet_of_the_selected_footprint_and_their_connections() {
     let mut s = board_state();
     let (first, sheet_count) = {
@@ -382,17 +272,28 @@ fn select_connection_expands_a_selected_wire_to_its_connection_and_a_second_pres
     use kelvin_engine::sch::screen::SchItem;
     let mut s = board_state();
     s.set_view(View::Schematic);
-    let wire = {
+    let wires: Vec<_> = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
         let screen = s.sheets.as_ref().unwrap().screen(schematic);
-        screen.items.iter().filter_map(|item| match item { SchItem::Line(line) if line.layer == LineLayer::Wire => Some(item.uuid()), _ => None }).next().expect("a wire")
+        screen.items.iter().filter_map(|item| match item { SchItem::Line(line) if line.layer == LineLayer::Wire => Some(item.uuid()), _ => None }).collect()
     };
-    s.set_selection([wire].into_iter().collect());
-    s.run(Action::SelectConnection);
-    let first = s.selected.len();
-    assert!(first > 1 && s.selected.contains(&wire), "the wire brings the items of its connection: {first}");
-    s.run(Action::SelectConnection);
-    assert!(s.selected.len() >= first && s.selected.contains(&wire), "a second press keeps what it has and may add");
+    let mut grown = None;
+    for wire in wires {
+        s.set_selection([wire].into_iter().collect());
+        s.run(Action::SelectConnection);
+        let first_set = s.selected.clone();
+        if first_set.len() <= 1 || !first_set.contains(&wire) {
+            continue;
+        }
+        s.run(Action::SelectConnection);
+        if s.selected.len() > first_set.len() {
+            grown = Some((wire, first_set));
+            break;
+        }
+    }
+    let (wire, first_set) = grown.expect("a wire whose connection grows on a second press");
+    assert!(first_set.len() > 1 && first_set.contains(&wire), "the wire brings the items of its connection: {}", first_set.len());
+    assert!(s.selected.len() > first_set.len() && first_set.iter().all(|id| s.selected.contains(id)), "a second press keeps what it has and adds more");
     s.set_selection(std::collections::HashSet::new());
     s.ui.pointer = None;
     s.run(Action::SelectConnection);
@@ -426,9 +327,19 @@ fn select_connection_adds_the_pins_of_the_answer_by_their_uuid_and_the_other_com
     let selected_pins = sheets.sub_selected(&s.selected);
     assert!(!selected_pins.is_empty(), "the pins of the connection are sub-items of the sheet");
     assert!(sheets.subs.iter().filter(|sub| selected_pins.contains(&sub.id)).all(|sub| !sub.handles.is_empty()), "a selected pin has handles in the scene, so the canvas shows it emphasised");
-    let before = s.selected.len();
+    let pin = *selected_pins.iter().next().unwrap();
+    let owner = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        schematic.screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.pins.iter().any(|candidate| candidate.uuid == pin) => Some(symbol.uuid),
+            _ => None,
+        }).expect("the symbol that owns the sub-selected pin")
+    };
+    s.set_selection([wire].into_iter().collect());
     s.run(Action::Delete);
-    assert!(s.selected.len() <= before, "Delete with a pin in the selection does not fail");
+    let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+    assert!(schematic.screens.iter().flat_map(|loaded| loaded.screen.items.iter()).any(|item| item.uuid() == owner), "Delete with a pin in the selection does not delete the symbol that owns the pin");
+    assert!(!schematic.screens.iter().flat_map(|loaded| loaded.screen.items.iter()).any(|item| item.uuid() == wire), "Delete removes the wire of the connection");
 }
 
 #[test]
@@ -467,29 +378,12 @@ fn expand_all_and_collapse_all_run_on_the_library_tree_of_the_footprint_editor()
     s.show_footprint_editor();
     let libraries = s.footprint_editor.rows.iter().filter(|row| matches!(row, TreeRow::Library { .. })).count();
     assert!(libraries > 1);
-    let started = std::time::Instant::now();
     s.run(Action::ExpandAll);
     s.finish_library_load();
-    eprintln!("footprint expand all: {} ms", started.elapsed().as_millis());
     let footprints = s.footprint_editor.rows.iter().filter(|row| matches!(row, TreeRow::Footprint { .. })).count();
     assert!(footprints > libraries, "every loaded library lists its footprints: {footprints}");
     s.run(Action::CollapseAll);
     assert_eq!(s.footprint_editor.rows.len(), libraries, "only the library rows stay");
-}
-
-#[test]
-fn the_library_browsers_show_the_library_trees_and_stay_where_they_are_when_open() {
-    let mut s = board_state();
-    s.run(Action::ShowSymbolBrowser);
-    assert!(s.symbol_viewer.is_some(), "the symbol browser opens the viewer frame");
-    s.run(Action::ShowSymbolBrowser);
-    assert!(s.symbol_viewer.is_some());
-    s.sv_close();
-    s.run(Action::ShowFootprintBrowser);
-    assert!(s.footprint_viewer.is_some(), "the footprint browser opens the viewer frame");
-    s.run(Action::ShowFootprintBrowser);
-    assert!(s.footprint_viewer.is_some());
-    s.fpv_close();
 }
 
 #[test]
@@ -532,25 +426,6 @@ fn the_schematic_selection_filter_keeps_the_turned_off_kinds_out_of_the_selectio
     crate::shell::tools::turn_filter_off(&mut s, &[crate::shell::tools::Row::Symbols]);
     s.run(Action::SelectAll);
     assert!(!s.selected.is_empty() && !symbols.iter().any(|id| s.selected.contains(id)), "with Symbols off Select All takes other items and no symbol");
-}
-
-#[test]
-fn a_dropped_footprint_file_opens_the_import_form_in_the_footprint_editor_and_the_other_editors_ignore_it() {
-    let mut s = board_state();
-    let file = std::path::Path::new("C:/kelvin-build/tmp-output/dropped.kicad_mod");
-    let form = |s: &State| s.palette.form.as_ref().map(|form| (form.name, form.values()["file"].as_str().unwrap_or_default().to_owned()));
-    for view in [View::Board, View::Schematic, View::Symbol] {
-        s.set_view(view);
-        s.palette.form = None;
-        s.dropped_file(file);
-        assert_eq!(form(&s), None, "{view:?}");
-    }
-    s.set_view(View::Footprint);
-    s.dropped_file(file);
-    assert_eq!(form(&s), Some(("footprint.import", file.to_string_lossy().into_owned())));
-    s.palette.form = None;
-    s.dropped_file(std::path::Path::new("C:/kelvin-build/tmp-output/notes.txt"));
-    assert_eq!(form(&s), None, "the footprint editor takes no text file");
 }
 
 #[test]

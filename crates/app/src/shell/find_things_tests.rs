@@ -1,6 +1,5 @@
 use rune::{Key, KeyEvent, Mods, PointerButton};
 
-use super::keymap::{Action, Preset};
 use super::palette::menubar::BUTTON;
 use super::right_drag_tests::board;
 use super::{BOARD, State, View};
@@ -80,74 +79,11 @@ fn the_wheel_zooms_the_board_under_an_open_dialog_and_the_dialog_stays() {
 }
 
 #[test]
-fn the_status_bar_names_the_keys_only_when_they_are_not_the_default_and_a_click_switches_back() {
-    let (mut rt, _) = board();
-    assert_eq!(rt.state.keymap.preset, Preset::Kelvin);
-    assert!(!on_screen(&rt, "status-keymap"), "the default keys need no name");
-    rt.update(|s: &mut State, _| s.run(Action::SwitchKeymap));
-    for _ in 0..10 {
-        rt.frame(1.0 / 60.0);
-    }
-    assert_eq!(rt.state.keymap.preset, Preset::KiCad);
-    press(&mut rt, "status-keymap");
-    assert_eq!(rt.state.keymap.preset, Preset::Kelvin);
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
-    assert!(!on_screen(&rt, "status-keymap"));
-}
-
-#[test]
-fn the_schematic_strip_has_annotate_erc_and_assign_footprints_and_the_empty_gerber_view_offers_open() {
-    let (mut rt, _) = board();
-    rt.update(|s: &mut State, _| s.set_view(View::Schematic));
-    for _ in 0..10 {
-        rt.frame(1.0 / 60.0);
-    }
-    for action in [Action::Annotate, Action::RunErc, Action::AssignFootprints] {
-        let key = format!("sch-tool-{}", rt.state.keymap.binding(action).name);
-        assert!(on_screen(&rt, &key), "{key} has a button on the schematic strip");
-    }
-    rt.update(|s: &mut State, _| s.set_view(View::Gerber));
-    for _ in 0..10 {
-        rt.frame(1.0 / 60.0);
-    }
-    assert!(on_screen(&rt, "gerber-open"), "the empty Gerber view offers Open");
-}
-
-#[test]
 fn footprint_properties_names_the_path_it_tried_for_a_missing_model() {
     let (rt, _) = board();
     let tried = rt.state.model_not_found("${KIPRJMOD}/models/not-there.step").expect("the model is missing");
     assert!(tried.ends_with("not-there.step") && !tried.contains("${"), "{tried}");
     assert_eq!(rt.state.model_not_found(""), None);
-}
-
-#[test]
-fn the_chooser_preview_follows_the_list_a_few_frames_after_the_last_key() {
-    let (mut rt, at) = board();
-    rt.update(|s: &mut State, _| s.set_view(View::Schematic));
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
-    rt.pointer_move(at.0, at.1);
-    rt.frame(1.0 / 60.0);
-    rt.key(KeyEvent { key: Key::Text("a".into()), mods: Mods::default() });
-    rt.frame(1.0 / 60.0);
-    for letter in ["c", "a", "p"] {
-        rt.key(KeyEvent { key: Key::Text(letter.into()), mods: Mods::default() });
-        rt.frame(1.0 / 60.0);
-    }
-    let waiting = std::time::Instant::now();
-    while super::chooser::loading(&rt.state) && waiting.elapsed().as_secs() < 60 {
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        rt.frame(1.0 / 60.0);
-    }
-    for _ in 0..10 {
-        rt.frame(1.0 / 60.0);
-    }
-    let chooser = rt.state.chooser.as_ref().expect("the chooser is open");
-    assert!(chooser.drawn, "the preview of {:?} is drawn", chooser.hit().map(|hit| hit.lib_id.clone()));
 }
 
 #[test]

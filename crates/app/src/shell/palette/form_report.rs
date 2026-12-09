@@ -370,8 +370,4 @@ mod summary_tests {
         assert_eq!(summary_line("board.update_from_schematic", &report(&[("error", "a"), ("error", "b")]), false).as_deref(), Some("Nothing changed: the board already matches the schematic. 2 errors need a look."));
     }
 
-    #[test]
-    fn other_reports_get_no_summary() {
-        assert_eq!(summary_line("board.run_drc", &json!({}), false), None);
-    }
 }

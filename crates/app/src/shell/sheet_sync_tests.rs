@@ -10,9 +10,7 @@ use super::keymap::Action;
 use super::sheet_sync::{self, Change};
 use super::{State, View};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn with_sheet() -> (State, Kiid) {
     let path = Path::new(pic_path());
@@ -174,17 +172,6 @@ fn breaking_an_association_moves_the_pair_back_to_the_two_lists_and_a_template_p
     sheet_sync::toggle_pin(&mut s, 0);
     sheet_sync::apply(&mut s, Change::UseLabelAsTemplate);
     assert_eq!((page(&s).labels.len(), page(&s).pins.len(), page(&s).matched.len()), (0, 0, 2), "the pair is a pair again");
-}
-
-#[test]
-fn the_sync_all_action_opens_a_page_for_each_sheet_of_the_schematic_and_a_page_names_its_file() {
-    let (mut s, sheet) = with_sheet();
-    add_label(&mut s, "CLK", "input", 2_540_000);
-    s.run(Action::SyncAllSheetsPins);
-    let dialog = s.sheet_sync.as_ref().expect("the dialog opens");
-    let power = dialog.pages.iter().find(|page| page.sheet == sheet).expect("the new sheet has a page");
-    assert_eq!((power.name.as_str(), power.file.as_str()), ("Power", "power.kicad_sch"));
-    assert!(dialog.pages.len() >= 1);
 }
 
 #[test]

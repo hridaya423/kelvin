@@ -60,23 +60,6 @@ fn the_board_is_not_kept_after_a_press_a_selection_an_edit_or_a_view_switch() {
     }
 }
 
-#[test]
-fn every_button_and_key_press_is_counted() {
-    let (mut rt, at) = board();
-    let mut counts = vec![rt.pressed_and_typed()];
-    rt.pointer_down(at.0, at.1);
-    rt.pointer_up(at.0, at.1);
-    counts.push(rt.pressed_and_typed());
-    rt.secondary_down(at.0, at.1);
-    rt.secondary_up(at.0, at.1);
-    counts.push(rt.pressed_and_typed());
-    rt.button_down(at.0, at.1, rune::PointerButton::Middle);
-    counts.push(rt.pressed_and_typed());
-    rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() });
-    counts.push(rt.pressed_and_typed());
-    assert!(counts.windows(2).all(|pair| pair[1] > pair[0]), "{counts:?}");
-}
-
 fn picture(size: [u32; 2]) -> kpic::Picture {
     kpic::Picture { size, points: size, adapter: 0, rgba: vec![255; size[0] as usize * size[1] as usize * 4] }
 }

@@ -158,20 +158,8 @@ fn an_edit_with_its_result_at_the_pointer_gets_no_toast_and_an_edit_elsewhere_ge
     assert_eq!(rt.state.ui.toasts.len(), before + 1, "an annotate has no place on screen: one toast");
 }
 
-#[test]
-fn the_in_place_list_holds_the_canvas_commands_and_none_of_the_bulk_ones() {
-    for command in ["wire.add", "symbol.place", "item.move", "item.rotate", "board.add_track", "board.add_via", "board_item.flip", "label.add", "sheet.add", "bus.add"] {
-        assert!(super::words::answers_in_place(command), "{command} shows its result at the pointer");
-    }
-    for command in ["schematic.annotate", "board.update_from_schematic", "zone.fill", "board.cleanup_tracks_and_vias", "symbol.assign_footprints", "item.move_to_sheet", "board.import_netlist", "item.delete", "board_item.delete", "item.autoplace_fields"] {
-        assert!(!super::words::answers_in_place(command), "{command} has no place on screen");
-    }
-}
-
 fn pic() -> State {
-    fn pic_path() -> &'static str {
-        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-    }
+    use crate::test_ref::pic_project as pic_path;
     let mut s = State::blank();
     s.install(super::open::open(std::path::Path::new(pic_path()), s.look(), None).unwrap());
     s.set_view(View::Board);

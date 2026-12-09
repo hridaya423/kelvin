@@ -3,9 +3,7 @@ use std::path::Path;
 use super::clipboard::Clip;
 use super::State;
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn pads(s: &State) -> usize {
     s.footprint_editor.board.as_ref().map_or(0, |board| board.footprints[0].pads.len())
@@ -32,14 +30,3 @@ fn copy_cut_and_paste_work_on_the_items_of_the_open_footprint() {
     assert_eq!(pads(&s), before, "a cut takes the selected pad out");
 }
 
-#[test]
-fn copy_as_text_in_the_footprint_editor_takes_the_shown_text_of_the_selected_fields() {
-    let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(super::open::open(path, s.look(), None).unwrap());
-    s.show_footprint_editor();
-    s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
-    let reference = s.footprint_editor.board.as_ref().map(|board| board.footprints[0].fields[0].text.uuid).unwrap();
-    s.set_selection(std::iter::once(reference).collect());
-    assert_eq!(s.selection_as_text().as_deref(), Some("REF**"));
-}

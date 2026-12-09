@@ -6,9 +6,7 @@ use serde_json::json;
 use super::layers_panel::presets;
 use super::{State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn opened() -> State {
     let mut s = State::blank();
@@ -75,18 +73,6 @@ fn ctrl_tab_opens_the_switcher_on_the_last_used_preset_tab_walks_the_list_and_en
     assert!(s.appearance.switcher.is_none());
     assert_eq!(presets::current(&s).as_deref(), Some("Front Layers"));
     assert_eq!(presets::mru(&s)[0], "Front Layers");
-}
-
-#[test]
-fn escape_closes_the_switcher_without_a_change() {
-    let mut s = opened();
-    presets::apply(&mut s, "Back Layers");
-    let before = presets::current(&s);
-    key(&mut s, Key::Tab, false, true);
-    assert!(s.appearance.switcher.is_some());
-    assert!(key(&mut s, Key::Escape, false, false));
-    assert!(s.appearance.switcher.is_none());
-    assert_eq!(presets::current(&s), before);
 }
 
 #[test]

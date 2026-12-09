@@ -4,9 +4,7 @@ use super::keymap::Action;
 use super::palette::form::Input;
 use super::{State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn opened() -> State {
     let mut s = State::blank();
@@ -21,31 +19,6 @@ fn typed(s: &State, name: &str) -> String {
     match &field.input {
         Input::Text(edit) => edit.text.clone(),
         _ => panic!("{name} is not a text field"),
-    }
-}
-
-#[test]
-fn the_length_controls_show_their_unit_beside_the_value() {
-    let s = opened();
-    let form = s.palette.form.as_ref().unwrap();
-    for name in ["text_size", "line_width", "junction_size"] {
-        let field = form.fields.iter().find(|field| field.def.name == name).unwrap();
-        assert!(field.unit(form.units).is_some(), "{name} shows a unit");
-    }
-}
-
-#[test]
-fn the_filters_come_back_when_the_dialog_opens_again() {
-    let mut s = opened();
-    let form = s.palette.form.as_mut().unwrap();
-    for (name, text) in [("filter_field_name", "Val*"), ("filter_reference", "R*"), ("filter_symbol", "Device:*"), ("filter_net", "GND")] {
-        assert!(form.fill(name, text));
-    }
-    crate::dialogs::remember(&mut s);
-    s.palette.form = None;
-    s.run(Action::SchEditTextAndGraphics);
-    for (name, text) in [("filter_field_name", "Val*"), ("filter_reference", "R*"), ("filter_symbol", "Device:*"), ("filter_net", "GND")] {
-        assert_eq!(typed(&s, name), text, "{name} is remembered");
     }
 }
 

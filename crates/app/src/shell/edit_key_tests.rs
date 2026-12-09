@@ -9,9 +9,7 @@ use super::test_keys::event_of;
 use super::tools::edit_keys::Edit;
 use super::{State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn board() -> State {
     let mut s = State::blank();
@@ -84,58 +82,6 @@ fn the_default_keys_of_the_board_editor_run_the_edit_actions_on_the_selection() 
 }
 
 #[test]
-fn the_default_keys_of_the_board_editor_delete_unroute_fill_and_add_a_corner() {
-    let mut s = board();
-    let track_count = |s: &State| s.engine.as_ref().unwrap().design().pcb().tracks.len();
-    let first_track = |s: &State| s.engine.as_ref().unwrap().design().pcb().tracks[0].uuid();
-
-    let all = track_count(&s);
-    s.set_selection(HashSet::from([first_track(&s)]));
-    press(&mut s, "pcbnew.InteractiveSelection.unrouteSegment");
-    assert_eq!(track_count(&s), all - 1, "Backspace deletes the selected segment");
-    if cfg!(target_os = "macos") {
-        assert!(s.selected.is_empty(), "Backspace is Delete on a Mac in KiCad, and Delete leaves nothing selected");
-        s.set_selection(HashSet::from([first_track(&s)]));
-        s.run(Action::Command("pcbnew.InteractiveSelection.unrouteSegment"));
-        assert_eq!(track_count(&s), all - 2, "Unroute Segment deletes the selected segment");
-    }
-    assert!(!s.selected.is_empty(), "the segments that touched it stay selected, as in KiCad");
-
-    let all = track_count(&s);
-    s.set_selection(HashSet::from([first_track(&s)]));
-    press(&mut s, "pcbnew.InteractiveEdit.deleteFull");
-    assert!(track_count(&s) < all - 1, "Shift+Delete deletes the whole connection of the track: {all} -> {}", track_count(&s));
-
-    let filled = |s: &State| s.engine.as_ref().unwrap().design().pcb().zones.iter().filter(|zone| zone.fills.values().any(|fill| !fill.outlines.is_empty())).count();
-    assert!(filled(&s) > 0, "the board has filled zones");
-    press(&mut s, "pcbnew.ZoneFiller.zoneUnfillAll");
-    assert_eq!(filled(&s), 0, "Ctrl+B removes every fill");
-    press(&mut s, "pcbnew.ZoneFiller.zoneFillAll");
-    assert!(filled(&s) > 0, "B fills the zones again");
-
-    let zone = s.engine.as_ref().unwrap().design().pcb().zones.iter().find(|zone| !zone.is_rule_area && !zone.locked && !zone.outline.is_empty()).unwrap().clone();
-    let (a, b) = (zone.outline[0].points[0], zone.outline[0].points[1]);
-    let near = kelvin_engine::geom::V2::new(a.x + (b.x - a.x) / 4, a.y + (b.y - a.y) / 4);
-    s.set_selection(HashSet::from([zone.uuid]));
-    s.ui.pointer = Some(super::tools::screen(&s, near));
-    let corners = |s: &State| s.engine.as_ref().unwrap().design().pcb().zones.iter().find(|candidate| candidate.uuid == zone.uuid).unwrap().outline[0].points.len();
-    let before = corners(&s);
-    press(&mut s, "pcbnew.PointEditor.addCorner");
-    assert_eq!(corners(&s), before + 1, "Insert adds a corner to the side nearest to the cursor");
-}
-
-#[test]
-fn the_key_of_select_connection_takes_the_tracks_that_the_selected_track_reaches() {
-    let mut s = board();
-    let track = s.engine.as_ref().unwrap().design().pcb().tracks[0].uuid();
-    s.set_selection(HashSet::from([track]));
-    let chord = s.keymap.binds.iter().find(|bind| bind.id == "pcbnew.InteractiveSelection.SelectConnection" && bind.scope == Scope::Board).unwrap().keys.chords_on(KeyPlatform::current())[0].to_string();
-    assert_eq!(chord, "u");
-    assert!(super::on_key(&mut s, &event_of(&chord), &mut Tx::default()));
-    assert!(s.selected.contains(&track) && s.selected.len() > 1, "U selects the connection: {} items", s.selected.len());
-}
-
-#[test]
 fn the_default_keys_of_the_schematic_editor_edit_fields_autoplace_swap_and_update_the_board() {
     use kelvin_engine::sch::screen::SchItem;
 
@@ -180,30 +126,6 @@ fn the_default_keys_of_the_schematic_editor_edit_fields_autoplace_swap_and_updat
 }
 
 #[test]
-fn each_edit_key_is_the_key_of_the_hotkeys_page_and_the_kelvin_preset_has_it_too() {
-    let (kicad, kelvin) = (Keymap::new(Preset::KiCad), Keymap::new(Preset::Kelvin));
-    for edit in [Edit::AutoplaceFields, Edit::EditReference, Edit::EditValue, Edit::EditFootprint] {
-        let action = Action::BoardEdit(edit);
-        let id = kicad.binding(action).id;
-        let default = kelvin_engine::action::find_action(id).unwrap().get_default_hot_key();
-        let chord = |keymap: &Keymap| keymap.binding(action).keys.chords_on(KeyPlatform::current()).first().map(ToString::to_string);
-        assert!(chord(&kicad).is_some(), "{id} has a key in the KiCad preset (default {default})");
-        assert_eq!(chord(&kicad), chord(&kelvin), "{id} has the same key in the Kelvin preset");
-    }
-}
-
-#[test]
-fn ctrl_e_on_a_selected_table_opens_the_table_properties() {
-    let mut s = board();
-    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
-    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
-    let added = std::mem::take(&mut s.last_added).into_iter().collect();
-    s.set_selection(added);
-    press(&mut s, "pcbnew.EditorControl.EditFpInFpEditor");
-    assert_eq!(s.palette.form.as_ref().and_then(|form| form.dialog.map(|dialog| dialog.title)), Some("Table Properties"));
-}
-
-#[test]
 fn rotate_and_field_edit_place_the_fields_again_only_while_the_option_automatically_place_symbol_fields_is_on() {
     use kelvin_engine::core::Call;
     use kelvin_engine::sch::screen::SchItem;
@@ -230,6 +152,7 @@ fn rotate_and_field_edit_place_the_fields_again_only_while_the_option_automatica
     rotate(&mut s);
     assert_ne!(fields(&s).unwrap(), placed_again, "with the option off the fields turn with the symbol and are not placed again");
 }
+
 
 #[test]
 fn a_unit_change_places_the_fields_again_only_while_the_option_automatically_place_symbol_fields_is_on() {

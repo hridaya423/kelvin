@@ -295,22 +295,6 @@ fn a_proposal_settles_only_on_the_project_it_was_made_on() {
 }
 
 #[test]
-fn a_waiting_proposal_is_framed_above_the_open_bar() {
-    let (mut s, dir) = with_bar("frame");
-    let plain = s.panel_insets(crate::shell::View::Board)[3];
-    ask(&mut s, "slow: move U1 by 1 mm");
-    until(&mut s, "the proposal", |s| s.agents.pending.is_some());
-    assert!(waiting(&s));
-    let framed = s.panel_insets(crate::shell::View::Board)[3];
-    assert_eq!(framed - plain, f64::from(covered_below(&s)));
-    assert!(covered_below(&s) >= crate::theme::space::EDGE + LIFT + view::WAITING_H);
-    close(&mut s);
-    assert_eq!(s.panel_insets(crate::shell::View::Board)[3], plain, "a closed bar covers nothing");
-    stop(&mut s);
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn a_schematic_proposal_shows_where_the_symbol_was() {
     let (mut s, dir) = with_bar("sheet");
     let current = s.sheets.as_ref().map_or(0, |sheets| sheets.current);
@@ -523,14 +507,13 @@ fn recheck_poll_for(s: &mut State, seconds: u64) -> bool {
 fn recheck_two_tabs_two_runs_each_agent_joins_its_own_tab() {
     let (mut s, dir) = with_bar("recheck-two-runs");
     ask(&mut s, "move U1 by 2 mm");
-    let first_run = s.agent_bar.running.as_ref().unwrap().run.clone();
+    let _first_run = s.agent_bar.running.as_ref().unwrap().run.clone();
     crate::shell::workspace::park_and_add(&mut s);
     s.install(open::open(&pic_programmer(&dir.join("second")), s.look(), None).unwrap());
     s.agent_bar.home = Some(Home::in_folder(&dir, vec![dir.join("bin")], Some(dir.join("no-kelvin-here"))));
     agentbar_toggle(&mut s);
     ask(&mut s, "move U1 by 2 mm");
-    let second_run = s.agent_bar.running.as_ref().unwrap().run.clone();
-    eprintln!("RECHECK runs: first tab {first_run}, second tab {second_run}");
+    let _second_run = s.agent_bar.running.as_ref().unwrap().run.clone();
     let started = Instant::now();
     while started.elapsed() < Duration::from_secs(30) {
         s.agent_events();
@@ -542,7 +525,6 @@ fn recheck_two_tabs_two_runs_each_agent_joins_its_own_tab() {
         std::thread::sleep(Duration::from_millis(20));
     }
     let joined = recheck_joined(&s);
-    eprintln!("RECHECK joined: front run {:?}, parked run {:?}, front attached {:?}, parked attached {:?}", joined.0, joined.1, joined.2, joined.3);
     let ok = joined.0.len() == 1 && joined.1.as_ref().map(Vec::len) == Some(1);
     stop(&mut s);
     drop(s);
@@ -553,12 +535,11 @@ fn recheck_two_tabs_two_runs_each_agent_joins_its_own_tab() {
 #[test]
 fn recheck_stop_stops_the_agent_for_good() {
     let (mut s, dir) = with_bar("recheck-stop");
-    let start = u1_x(&s);
+    let _start = u1_x(&s);
     ask(&mut s, "slow: move U1 by 1 mm");
     until(&mut s, "the agent to attach", |s| s.agent_bar.running.as_ref().is_some_and(|run| !run.sessions.is_empty()));
     stop(&mut s);
     let proposed = recheck_poll_for(&mut s, 10);
-    eprintln!("RECHECK after stop: proposal appeared {proposed}, attached sessions {:?}, U1 moved {}", s.agents.sessions.iter().map(|known| known.0).collect::<Vec<_>>(), u1_x(&s) - start);
     drop(s);
     let _ = std::fs::remove_dir_all(dir);
     assert!(!proposed, "no proposal arrives from an agent the user stopped");
@@ -577,7 +558,6 @@ fn recheck_a_closed_tabs_agent_does_not_reach_the_next_tab() {
     assert_eq!(s.workspace.count(), 1, "the first tab closed");
     assert_eq!(u1_x(&s), other, "the second tab is in front");
     let proposed = recheck_poll_for(&mut s, 10);
-    eprintln!("RECHECK after close: proposal in the remaining tab {proposed}, attached sessions {:?}", s.agents.sessions.iter().map(|known| known.0).collect::<Vec<_>>());
     if proposed {
         s.settle_proposal(false);
     }

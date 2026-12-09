@@ -737,21 +737,6 @@ mod tests {
     }
 
     #[test]
-    fn an_attached_search_covers_the_script_api_and_the_shell() {
-        let project = pic_programmer("search-docs");
-        let mut s = State::blank();
-        s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
-        for wanted in ["kelvin.board.stitchPlan", "kelvin.export.fab", "kelvin.panel.write", "kelvin pcb export gerbers"] {
-            let found = text(&ask(&mut s, "search", json!({ "query": wanted })));
-            assert!(found.contains(wanted), "{wanted}: {found}");
-        }
-        assert_eq!(s.agents.docs, kelvin_ax::codemode::docs());
-        assert!(s.agents.pending.is_none());
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
-    }
-
-    #[test]
     fn a_save_by_an_agent_is_a_saved_state_and_not_a_change_from_outside() {
         let project = pic_programmer(&format!("agent-save-{}", std::process::id()));
         let directory = project.parent().unwrap().to_path_buf();

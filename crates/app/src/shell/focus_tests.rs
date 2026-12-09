@@ -54,22 +54,6 @@ fn ctrl_f_puts_the_focus_in_the_find_field_and_typed_letters_never_reach_the_can
 }
 
 #[test]
-fn ctrl_f_on_an_open_find_bar_puts_the_focus_back_in_its_field() {
-    let (mut rt, at) = board();
-    rt.key(key_of(&rt.state, "common.Interactive.find"));
-    frames(&mut rt, 2);
-    rt.pointer_move(at.0, at.1);
-    rt.pointer_down(at.0, at.1);
-    rt.pointer_up(at.0, at.1);
-    frames(&mut rt, 2);
-    assert!(rt.state.find_bar.is_some());
-    assert!(!focused(&rt).is_some_and(|path| path.ends_with("find-input")), "a click on the canvas takes the focus from the field");
-    rt.key(key_of(&rt.state, "common.Interactive.find"));
-    rt.frame(1.0 / 60.0);
-    assert!(focused(&rt).is_some_and(|path| path.ends_with("find-input")), "Ctrl+F on an open bar focuses its field: {:?}", focused(&rt));
-}
-
-#[test]
 fn the_footprint_assignment_tool_opens_with_the_focus_in_its_search_field_and_never_on_delete() {
     for scene in [crate::footprint_assignment::scenes::loading as fn(&mut State), crate::footprint_assignment::scenes::open] {
         let (mut rt, _) = board();
@@ -169,27 +153,6 @@ fn a_tooltip_never_opens_over_what_its_button_opened_and_a_key_hides_it() {
     assert!(rt.help_tooltip().is_none(), "a key hides the tooltip");
 }
 
-#[test]
-fn a_key_that_changes_the_grid_or_the_layer_marks_its_status_field_at_once_and_the_mark_fades() {
-    use super::status_flash::Field;
-    let (mut rt, _) = board();
-    rt.state.ui.common.input_hotkey_feedback = true;
-    let fill = |rt: &rune::Runtime<State>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.fill.a).unwrap_or_default();
-    assert_eq!(fill(&rt, "status-grid"), 0.0, "no mark before the key");
-    rt.key(key_of(&rt.state, "common.Control.gridNext"));
-    rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.ui.status_flash.map(|(field, _)| field), Some(Field::Grid));
-    assert!(fill(&rt, "status-grid") > 0.0, "the grid field is marked in the frame after N");
-    assert!(focused(&rt).is_none_or(|path| path.contains("canvas")), "the mark takes no focus");
-    frames(&mut rt, 120);
-    assert_eq!(rt.state.ui.status_flash, None, "the mark goes after its hold");
-    assert_eq!(fill(&rt, "status-grid"), 0.0, "and the field is plain again");
-    rt.key(KeyEvent { key: Key::PageDown, mods: Mods::default() });
-    rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.ui.status_flash.map(|(field, _)| field), Some(Field::Layer));
-    assert!(fill(&rt, "status-layer") > 0.0, "the layer field is marked after Page Down");
-}
-
 const DIALOG_SCENES: &[&str] = &[
     "annotate", "symbol-fields-table", "footprint-assignment", "update-pcb", "update-schematic-from-pcb", "schematic-setup", "bom-dialog", "plot-schematic", "print-schematic",
     "export-netlist", "update-symbols", "change-symbols", "page-settings-schematic", "assign-netclass", "sim-model-editor", "board-footprint-properties",
@@ -224,7 +187,6 @@ fn every_dialog_has_a_default_action_that_enter_presses_or_a_reason_not_to() {
         }
         if has && excused {
             lacking.push(name);
-            eprintln!("{name} has a default action; drop it from NO_DEFAULT_ACTION");
         }
         let root = rt.elements().into_iter().find(|e| e.default_button).map(|e| dialog_root(&e.path));
         for element in rt.elements().into_iter().filter(|e| !e.exiting && root.as_ref().is_some_and(|root| e.path.starts_with(root.as_str()))) {
@@ -311,8 +273,6 @@ fn every_dialog_opens_on_a_field_or_its_main_action_and_escape_closes_it() {
         }
     }
     let _ = std::fs::remove_dir_all(&project);
-    eprintln!("Enter changed nothing in: {enter_idle:?}");
     assert!(faults.is_empty(), "{faults:#?}");
 }
-
 

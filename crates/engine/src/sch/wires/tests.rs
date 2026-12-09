@@ -48,146 +48,127 @@ fn analyze(items: &[SchItem], point: (i32, i32)) -> PointInfo {
 }
 
 #[test]
-fn empty() {
-    assert!(!analyze(&[], (0, 0)).is_junction);
-}
-
-#[test]
-fn single_wire_end() {
-    assert!(!analyze(&[make_wire((0, 0), (0, 100))], (0, 0)).is_junction);
-}
-
-#[test]
-fn wire_corner() {
-    assert!(!analyze(&[make_wire((0, 0), (100, 0)), make_wire((0, 0), (0, 100))], (0, 0)).is_junction);
-}
-
-#[test]
-fn wire_tee() {
-    let info = analyze(&[make_wire((0, 0), (100, 0)), make_wire((0, 0), (-100, 0)), make_wire((0, 0), (0, 100))], (0, 0));
-    assert!(info.is_junction);
-    assert!(!info.has_bus_entry);
-    assert!(!info.has_bus_entry_to_multiple_wires);
-}
-
-#[test]
-fn wire_four_way_stub_cross() {
-    let items = [make_wire((0, 0), (100, 0)), make_wire((0, 0), (-100, 0)), make_wire((0, 0), (0, 100)), make_wire((0, 0), (0, -100))];
-    assert!(analyze(&items, (0, 0)).is_junction);
-}
-
-#[test]
-fn wire_midsegment_cross() {
-    assert!(!analyze(&[make_wire((-100, 0), (100, 0)), make_wire((0, -100), (0, 100))], (0, 0)).is_junction);
-}
-
-#[test]
-fn bus_entry_on_bus() {
-    let items = [make_bus((0, 0), (0, BE_SIZE)), bus_entry_at_origin()];
-    let start = analyze(&items, (0, 0));
-    assert!(!start.is_junction);
-    assert!(start.has_bus_entry);
-    let end = analyze(&items, (BE_SIZE, BE_SIZE));
-    assert!(!end.is_junction);
-    assert!(end.has_bus_entry);
-    assert!(!end.has_bus_entry_to_multiple_wires);
-}
-
-#[test]
-fn bus_entry_to_wire() {
-    let items = [bus_entry_at_origin(), make_wire((BE_SIZE, BE_SIZE), (2 * BE_SIZE, BE_SIZE))];
-    let info = analyze(&items, (BE_SIZE, BE_SIZE));
-    assert!(!info.is_junction);
-    assert!(info.has_bus_entry);
-    assert!(!info.has_bus_entry_to_multiple_wires);
-}
-
-#[test]
-fn wire_direct_to_bus() {
-    let info = analyze(&[make_bus((0, 0), (0, BE_SIZE)), make_wire((0, 0), (BE_SIZE, 0))], (0, 0));
-    assert!(!info.is_junction);
-    assert!(!info.has_bus_entry);
-    assert!(!info.has_bus_entry_to_multiple_wires);
-}
-
-#[test]
-fn wire_crossing_bus() {
-    let items = [
-        make_bus((0, 0), (0, -BE_SIZE)),
-        make_bus((0, 0), (0, BE_SIZE)),
-        make_wire((0, 0), (BE_SIZE, 0)),
-        make_wire((0, 0), (-BE_SIZE, 0)),
+fn wires_junction_analyze_cases() {
+    let cases: [(&str, fn()); 16] = [
+        ("empty", || {
+            assert!(!analyze(&[], (0, 0)).is_junction);
+        }),
+        ("single_wire_end", || {
+            assert!(!analyze(&[make_wire((0, 0), (0, 100))], (0, 0)).is_junction);
+        }),
+        ("wire_corner", || {
+            assert!(!analyze(&[make_wire((0, 0), (100, 0)), make_wire((0, 0), (0, 100))], (0, 0)).is_junction);
+        }),
+        ("wire_tee", || {
+            let info = analyze(&[make_wire((0, 0), (100, 0)), make_wire((0, 0), (-100, 0)), make_wire((0, 0), (0, 100))], (0, 0));
+            assert!(info.is_junction);
+            assert!(!info.has_bus_entry);
+            assert!(!info.has_bus_entry_to_multiple_wires);
+        }),
+        ("wire_four_way_stub_cross", || {
+            let items = [make_wire((0, 0), (100, 0)), make_wire((0, 0), (-100, 0)), make_wire((0, 0), (0, 100)), make_wire((0, 0), (0, -100))];
+            assert!(analyze(&items, (0, 0)).is_junction);
+        }),
+        ("wire_midsegment_cross", || {
+            assert!(!analyze(&[make_wire((-100, 0), (100, 0)), make_wire((0, -100), (0, 100))], (0, 0)).is_junction);
+        }),
+        ("bus_entry_on_bus", || {
+            let items = [make_bus((0, 0), (0, BE_SIZE)), bus_entry_at_origin()];
+            let start = analyze(&items, (0, 0));
+            assert!(!start.is_junction);
+            assert!(start.has_bus_entry);
+            let end = analyze(&items, (BE_SIZE, BE_SIZE));
+            assert!(!end.is_junction);
+            assert!(end.has_bus_entry);
+            assert!(!end.has_bus_entry_to_multiple_wires);
+        }),
+        ("bus_entry_to_wire", || {
+            let items = [bus_entry_at_origin(), make_wire((BE_SIZE, BE_SIZE), (2 * BE_SIZE, BE_SIZE))];
+            let info = analyze(&items, (BE_SIZE, BE_SIZE));
+            assert!(!info.is_junction);
+            assert!(info.has_bus_entry);
+            assert!(!info.has_bus_entry_to_multiple_wires);
+        }),
+        ("wire_direct_to_bus", || {
+            let info = analyze(&[make_bus((0, 0), (0, BE_SIZE)), make_wire((0, 0), (BE_SIZE, 0))], (0, 0));
+            assert!(!info.is_junction);
+            assert!(!info.has_bus_entry);
+            assert!(!info.has_bus_entry_to_multiple_wires);
+        }),
+        ("wire_crossing_bus", || {
+            let items = [
+                make_bus((0, 0), (0, -BE_SIZE)),
+                make_bus((0, 0), (0, BE_SIZE)),
+                make_wire((0, 0), (BE_SIZE, 0)),
+                make_wire((0, 0), (-BE_SIZE, 0)),
+            ];
+            let info = analyze(&items, (0, 0));
+            assert!(!info.is_junction);
+            assert!(!info.has_bus_entry);
+            assert!(!info.has_bus_entry_to_multiple_wires);
+        }),
+        ("wire_to_bus_entry_root", || {
+            let items = [make_bus((0, 0), (0, BE_SIZE)), make_wire((0, 0), (BE_SIZE, 0)), bus_entry_at_origin()];
+            let info = analyze(&items, (0, 0));
+            assert!(!info.is_junction);
+            assert!(info.has_bus_entry);
+            assert!(!info.has_bus_entry_to_multiple_wires);
+        }),
+        ("wire_crossing_bus_entry_root", || {
+            let items = [
+                make_bus((0, 0), (0, -BE_SIZE)),
+                make_bus((0, 0), (0, BE_SIZE)),
+                make_wire((0, 0), (BE_SIZE, 0)),
+                make_wire((0, 0), (-BE_SIZE, 0)),
+                bus_entry_at_origin(),
+            ];
+            let info = analyze(&items, (0, 0));
+            assert!(info.is_junction);
+            assert!(info.has_bus_entry);
+            assert!(!info.has_bus_entry_to_multiple_wires);
+        }),
+        ("wire_corner_to_bus_entry", || {
+            let items = [
+                make_bus((0, 0), (0, BE_SIZE)),
+                make_wire((BE_SIZE, BE_SIZE), (2 * BE_SIZE, BE_SIZE)),
+                make_wire((BE_SIZE, BE_SIZE), (BE_SIZE, 2 * BE_SIZE)),
+                bus_entry_at_origin(),
+            ];
+            let info = analyze(&items, (BE_SIZE, BE_SIZE));
+            assert!(info.is_junction);
+            assert!(info.has_bus_entry);
+            assert!(info.has_bus_entry_to_multiple_wires);
+        }),
+        ("wire_tee_to_bus_entry", || {
+            let items = [
+                make_bus((0, 0), (0, BE_SIZE)),
+                make_wire((BE_SIZE, BE_SIZE), (2 * BE_SIZE, BE_SIZE)),
+                make_wire((BE_SIZE, BE_SIZE), (BE_SIZE, 0)),
+                make_wire((BE_SIZE, BE_SIZE), (BE_SIZE, 2 * BE_SIZE)),
+                bus_entry_at_origin(),
+            ];
+            let info = analyze(&items, (BE_SIZE, BE_SIZE));
+            assert!(info.is_junction);
+            assert!(info.has_bus_entry);
+            assert!(info.has_bus_entry_to_multiple_wires);
+        }),
+        ("sheet_pin_to_one_wire", || {
+            let info = analyze(&[make_wire((0, 0), (BE_SIZE, 0)), sheet_with_right_pin_at_origin()], (0, 0));
+            assert!(!info.is_junction);
+            assert!(!info.has_bus_entry);
+        }),
+        ("sheet_pin_to_two_wires", || {
+            let items = [make_wire((0, 0), (BE_SIZE, 0)), make_wire((0, 0), (BE_SIZE, BE_SIZE)), sheet_with_right_pin_at_origin()];
+            let info = analyze(&items, (0, 0));
+            assert!(info.is_junction);
+            assert!(!info.has_bus_entry);
+        }),
     ];
-    let info = analyze(&items, (0, 0));
-    assert!(!info.is_junction);
-    assert!(!info.has_bus_entry);
-    assert!(!info.has_bus_entry_to_multiple_wires);
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
-#[test]
-fn wire_to_bus_entry_root() {
-    let items = [make_bus((0, 0), (0, BE_SIZE)), make_wire((0, 0), (BE_SIZE, 0)), bus_entry_at_origin()];
-    let info = analyze(&items, (0, 0));
-    assert!(!info.is_junction);
-    assert!(info.has_bus_entry);
-    assert!(!info.has_bus_entry_to_multiple_wires);
-}
-
-#[test]
-fn wire_crossing_bus_entry_root() {
-    let items = [
-        make_bus((0, 0), (0, -BE_SIZE)),
-        make_bus((0, 0), (0, BE_SIZE)),
-        make_wire((0, 0), (BE_SIZE, 0)),
-        make_wire((0, 0), (-BE_SIZE, 0)),
-        bus_entry_at_origin(),
-    ];
-    let info = analyze(&items, (0, 0));
-    assert!(info.is_junction);
-    assert!(info.has_bus_entry);
-    assert!(!info.has_bus_entry_to_multiple_wires);
-}
-
-#[test]
-fn wire_corner_to_bus_entry() {
-    let items = [
-        make_bus((0, 0), (0, BE_SIZE)),
-        make_wire((BE_SIZE, BE_SIZE), (2 * BE_SIZE, BE_SIZE)),
-        make_wire((BE_SIZE, BE_SIZE), (BE_SIZE, 2 * BE_SIZE)),
-        bus_entry_at_origin(),
-    ];
-    let info = analyze(&items, (BE_SIZE, BE_SIZE));
-    assert!(info.is_junction);
-    assert!(info.has_bus_entry);
-    assert!(info.has_bus_entry_to_multiple_wires);
-}
-
-#[test]
-fn wire_tee_to_bus_entry() {
-    let items = [
-        make_bus((0, 0), (0, BE_SIZE)),
-        make_wire((BE_SIZE, BE_SIZE), (2 * BE_SIZE, BE_SIZE)),
-        make_wire((BE_SIZE, BE_SIZE), (BE_SIZE, 0)),
-        make_wire((BE_SIZE, BE_SIZE), (BE_SIZE, 2 * BE_SIZE)),
-        bus_entry_at_origin(),
-    ];
-    let info = analyze(&items, (BE_SIZE, BE_SIZE));
-    assert!(info.is_junction);
-    assert!(info.has_bus_entry);
-    assert!(info.has_bus_entry_to_multiple_wires);
-}
-
-#[test]
-fn sheet_pin_to_one_wire() {
-    let info = analyze(&[make_wire((0, 0), (BE_SIZE, 0)), sheet_with_right_pin_at_origin()], (0, 0));
-    assert!(!info.is_junction);
-    assert!(!info.has_bus_entry);
-}
-
-#[test]
-fn sheet_pin_to_two_wires() {
-    let items = [make_wire((0, 0), (BE_SIZE, 0)), make_wire((0, 0), (BE_SIZE, BE_SIZE)), sheet_with_right_pin_at_origin()];
-    let info = analyze(&items, (0, 0));
-    assert!(info.is_junction);
-    assert!(!info.has_bus_entry);
-}

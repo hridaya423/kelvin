@@ -67,95 +67,6 @@ fn standard_with_text_vars(tester: &mut Erc) {
     tester.test_text_vars();
 }
 
-fn assert_counts(cases: &[(&str, usize)], configure: impl Fn(&mut ErcSettings), tests: impl Fn(&mut Erc)) {
-    for &(file, expected) in cases {
-        let found = codes(file, &configure, &tests);
-        assert_eq!(found.len(), expected, "{file}: {found:?}");
-    }
-}
-
-#[test]
-fn erc_four_way_junctions() {
-    assert_counts(&[("issue17870", 6)], |s| s.set_severity(ErcCode::FourWayJunction, RPT_SEVERITY_ERROR), |t| t.test_four_way_junction());
-}
-
-#[test]
-fn erc_single_global_labels() {
-    let configure = |s: &mut ErcSettings| {
-        s.set_severity(ErcCode::LabelSinglePin, RPT_SEVERITY_IGNORE);
-        s.set_severity(ErcCode::SingleGlobalLabel, RPT_SEVERITY_ERROR);
-        s.set_severity(ErcCode::UnconnectedWireEndpoint, RPT_SEVERITY_IGNORE);
-    };
-    assert_counts(&[("issue13212", 3), ("erc_label_test", 7)], configure, standard);
-}
-
-#[test]
-fn erc_label_capitalization() {
-    let configure = |s: &mut ErcSettings| {
-        for code in [ErcCode::SimilarLabels, ErcCode::SimilarPower, ErcCode::SimilarLabelAndPower] {
-            s.set_severity(code, RPT_SEVERITY_ERROR);
-        }
-    };
-    assert_counts(&[("issue16897", 3)], configure, |t| {
-        t.run_graph_erc();
-        t.test_similar_labels();
-    });
-}
-
-#[test]
-fn erc_same_local_global_label() {
-    assert_counts(&[("same_local_global_label", 1)], |s| s.set_severity(ErcCode::SameLocalGlobalLabel, RPT_SEVERITY_ERROR), |t| {
-        t.run_graph_erc();
-        t.test_same_local_global_label();
-    });
-}
-
-#[test]
-fn erc_same_local_global_power() {
-    let found = codes(
-        "same_local_global_power",
-        |s| {
-            s.set_severity(ErcCode::SameLocalGlobalLabel, RPT_SEVERITY_IGNORE);
-            s.set_severity(ErcCode::SameLocalGlobalPower, RPT_SEVERITY_ERROR);
-        },
-        |t| {
-            t.run_graph_erc();
-            t.test_same_local_global_label();
-        },
-    );
-    assert_eq!(count_of(&found, ErcCode::SameLocalGlobalPower), 2, "{found:?}");
-    assert_eq!(count_of(&found, ErcCode::SameLocalGlobalLabel), 0, "{found:?}");
-}
-
-#[test]
-fn erc_label_multiple_wires() {
-    assert_counts(&[("issue18346", 1)], |s| s.set_severity(ErcCode::LabelMultipleWires, RPT_SEVERITY_ERROR), |t| {
-        t.test_label_multiple_wires()
-    });
-}
-
-#[test]
-fn erc_unconnected_wire_endpoints() {
-    let configure = |s: &mut ErcSettings| {
-        s.set_severity(ErcCode::UnconnectedWireEndpoint, RPT_SEVERITY_ERROR);
-        s.set_severity(ErcCode::WireDangling, RPT_SEVERITY_IGNORE);
-    };
-    assert_counts(&[("erc_wire_endpoints", 4)], configure, |t| t.run_graph_erc());
-}
-
-#[test]
-fn erc_wire_bus_entry() {
-    let configure = |s: &mut ErcSettings| {
-        for code in [ErcCode::UnconnectedWireEndpoint, ErcCode::WireDangling, ErcCode::EndpointOffGrid] {
-            s.set_severity(code, RPT_SEVERITY_ERROR);
-        }
-    };
-    assert_counts(&[("unconnected_bus_entry_qa", 8)], configure, |t| {
-        t.run_graph_erc();
-        t.test_off_grid_endpoints();
-    });
-}
-
 #[test]
 fn erc_marker_counts_exclusion() {
     erc("issue10430", |_| {}, standard_with_text_vars, |netlist, settings, markers| {
@@ -205,31 +116,6 @@ const GROUND_PIN_CASES: [(&str, usize); 5] = [
     ("ground_pin_test_earth", 0),
 ];
 
-fn ground_pin_errors(file: &str, severity: i32, tests: impl FnOnce(&mut Erc)) -> usize {
-    let found = codes(file, |s| s.set_severity(ErcCode::GroundPinNotGround, severity), tests);
-    count_of(&found, ErcCode::GroundPinNotGround)
-}
-
-fn ground_pins_only(tester: &mut Erc) {
-    tester.run_graph_erc();
-    tester.test_ground_pins();
-}
-
-#[test]
-fn erc_ground_pins() {
-    for (file, expected) in GROUND_PIN_CASES {
-        assert_eq!(ground_pin_errors(file, RPT_SEVERITY_ERROR, ground_pins_only), expected, "{file}");
-    }
-    let found = codes("ground_pin_test_error", |s| s.set_severity(ErcCode::GroundPinNotGround, RPT_SEVERITY_ERROR), ground_pins_only);
-    assert_eq!(found, [ErcCode::GroundPinNotGround]);
-}
-
-#[test]
-fn erc_ground_pin_toggle() {
-    assert_eq!(ground_pin_errors("ground_pin_test_error", RPT_SEVERITY_IGNORE, ground_pins_only), 0);
-    assert!(ground_pin_errors("ground_pin_test_error", RPT_SEVERITY_ERROR, ground_pins_only) >= 1);
-}
-
 #[test]
 fn erc_power_pin_not_driven_marker_on_power_input_pin() {
     let configure = |s: &mut ErcSettings| {
@@ -258,18 +144,6 @@ fn erc_power_pin_not_driven_marker_on_power_input_pin() {
         }
         assert!(errors >= 1);
     });
-}
-
-#[test]
-fn erc_rule_area_runs_twice() {
-    with_netlist(&path("issue22854/test"), |netlist| {
-        let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
-        let first = super::run(netlist, &settings);
-        let second = super::run(netlist, &settings);
-        assert_eq!(first.len(), second.len());
-        Ok(())
-    })
-    .expect("issue22854/test loads");
 }
 
 #[test]

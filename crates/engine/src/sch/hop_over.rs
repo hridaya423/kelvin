@@ -95,26 +95,35 @@ mod tests {
     }
 
     #[test]
-    fn a_horizontal_wire_hops_over_a_vertical_wire() {
-        let horizontal = wire(V2::new(0, 0), V2::new(1000, 0));
-        let vertical = wire(V2::new(500, -500), V2::new(500, 500));
-        let lines = [horizontal.clone(), vertical.clone()];
-        assert_eq!(
-            build_wire_with_hop_shape(&horizontal, lines.iter(), 100.0),
-            vec![
-                HopPiece::Segment { start: V2::new(0, 0), end: V2::new(400, 0) },
-                HopPiece::Arc { start: V2::new(400, 0), mid: V2::new(500, -100), end: V2::new(600, 0) },
-                HopPiece::Segment { start: V2::new(600, 0), end: V2::new(1000, 0) },
-            ]
-        );
-        assert_eq!(build_wire_with_hop_shape(&vertical, lines.iter(), 100.0), vec![HopPiece::Segment { start: vertical.start, end: vertical.end }]);
+    fn hop_over_cases() {
+        let cases: [(&str, fn()); 2] = [
+            ("a_horizontal_wire_hops_over_a_vertical_wire", || {
+                let horizontal = wire(V2::new(0, 0), V2::new(1000, 0));
+                let vertical = wire(V2::new(500, -500), V2::new(500, 500));
+                let lines = [horizontal.clone(), vertical.clone()];
+                assert_eq!(
+                    build_wire_with_hop_shape(&horizontal, lines.iter(), 100.0),
+                    vec![
+                        HopPiece::Segment { start: V2::new(0, 0), end: V2::new(400, 0) },
+                        HopPiece::Arc { start: V2::new(400, 0), mid: V2::new(500, -100), end: V2::new(600, 0) },
+                        HopPiece::Segment { start: V2::new(600, 0), end: V2::new(1000, 0) },
+                    ]
+                );
+                assert_eq!(build_wire_with_hop_shape(&vertical, lines.iter(), 100.0), vec![HopPiece::Segment { start: vertical.start, end: vertical.end }]);
+            }),
+            ("wires_that_meet_at_an_end_do_not_hop", || {
+                let horizontal = wire(V2::new(0, 0), V2::new(1000, 0));
+                let tee = wire(V2::new(500, 0), V2::new(500, 500));
+                let lines = [horizontal.clone(), tee];
+                assert_eq!(build_wire_with_hop_shape(&horizontal, lines.iter(), 100.0), vec![HopPiece::Segment { start: horizontal.start, end: horizontal.end }]);
+            }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+                panic!("{label}: {message}");
+            }
+        }
     }
 
-    #[test]
-    fn wires_that_meet_at_an_end_do_not_hop() {
-        let horizontal = wire(V2::new(0, 0), V2::new(1000, 0));
-        let tee = wire(V2::new(500, 0), V2::new(500, 500));
-        let lines = [horizontal.clone(), tee];
-        assert_eq!(build_wire_with_hop_shape(&horizontal, lines.iter(), 100.0), vec![HopPiece::Segment { start: horizontal.start, end: horizontal.end }]);
-    }
 }

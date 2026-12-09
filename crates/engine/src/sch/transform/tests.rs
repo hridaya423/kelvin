@@ -213,11 +213,20 @@ fn mirror_twice(direction: FlipDirection) {
 }
 
 #[test]
-fn mirror_horizontally() {
-    mirror_twice(FlipDirection::LeftRight);
+fn transform_mirror_twice_cases() {
+    let cases: [(&str, fn()); 2] = [
+        ("mirror_horizontally", || {
+            mirror_twice(FlipDirection::LeftRight);
+        }),
+        ("mirror_vertically", || {
+            mirror_twice(FlipDirection::TopBottom);
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
-#[test]
-fn mirror_vertically() {
-    mirror_twice(FlipDirection::TopBottom);
-}

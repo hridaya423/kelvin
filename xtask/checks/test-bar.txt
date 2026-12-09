@@ -174,19 +174,14 @@ crates/engine/src/libeval/tests_drc.rs::corpus_dru_files_parse	the test prints w
 crates/engine/src/libeval/tests_drc.rs::help_page_examples_parse	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/pcb/model3d/stock_tests.rs::a_cancel_stops_a_download_whose_server_never_finishes_the_tls_handshake	the test waits on a real timer; seeded 2026-12-09
 crates/engine/src/pcb/model3d/stock_tests.rs::a_model_path_never_leaves_the_cache_folder_and_a_download_has_a_size_cap	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/engine/src/pcb/zone_fill/dag_tests.rs::an_inner_pool_thread_has_room_for_the_fills_of_every_zone_thread_nested_on_it	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/project/advanced_config.rs::a_missing_file_and_missing_keys_give_the_defaults	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/engine/src/project/library_table.rs::a_design_block_row_is_written_in_the_row_layout_of_the_other_tables	the test spells a drive-letter corpus path; seeded 2026-12-09
+crates/engine/src/project/advanced_config.rs::advanced_config_parse_cases	the test spells a drive-letter corpus path; seeded 2026-12-09
+crates/engine/src/project/library_table.rs::library_table_write_cases	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/engine/src/project/manager_tests.rs::archiving_keeps_the_partial_archive_when_a_file_cannot_be_read	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/project/manager_tests.rs::every_stock_template_creates_a_project_by_kicads_rules	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/project/pcm_tests.rs::archive_entry_names_split_as_wx_filename_does	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/engine/src/project/start_wizard_tests.rs::an_existing_chained_row_is_pointed_at_the_stock_table_and_never_added_twice	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/engine/src/project/start_wizard_tests.rs::migrating_the_built_in_libraries_replaces_the_versioned_rows_by_one_chained_row	the test spells a drive-letter corpus path; seeded 2026-12-09
+crates/engine/src/project/start_wizard_tests.rs::migrate_built_in_libraries_cases	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/engine/src/project/start_wizard_tests.rs::the_settings_page_imports_a_previous_version_or_writes_the_defaults	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/engine/src/remote_provider/stand_in_tests.rs::interactive_sign_in_against_a_real_provider	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/router/tests/diff_pair.rs::dp_gateways_build_from_primitive_pair_smd_pads_0_degrees	no assert in the test body or a same-file helper; seeded 2026-12-09
-crates/engine/src/router/tests/diff_pair.rs::dp_gateways_build_from_primitive_pair_smd_pads_45_degrees	no assert in the test body or a same-file helper; seeded 2026-12-09
-crates/engine/src/router/tests/diff_pair.rs::dp_gateways_build_from_primitive_pair_smd_pads_90_degrees	no assert in the test body or a same-file helper; seeded 2026-12-09
 crates/engine/src/sch/bom_plugins.rs::an_xsl_generator_runs_xsltproc_and_a_missing_script_says_so	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/engine/src/sch/bom_plugins.rs::the_command_line_expands_the_four_symbols_and_the_command_runs	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/engine/src/sch/hierarchy.rs::the_prefetched_sub_sheets_load_the_same_schematic_as_reading_them_one_after_another	the test returns early when its environment variable is unset; seeded 2026-12-09
@@ -202,7 +197,6 @@ crates/engine/src/vcs/tests_remote.rs::a_command_that_outlives_its_limit_is_kill
 crates/engine/src/vcs/tests_remote.rs::connection_types_and_remote_addresses_follow_kicad	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/engine/src/vcs/tests_remote.rs::kux_git_itself_reads_each_address_as_the_connection_type_says	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/vcs/tests_remote.rs::setup_remote_creates_then_updates_origin	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/engine/tests/font_kicad_tests.rs::outline_interline_ignores_face_height_ratio	the test prints what it measures; seeded 2026-12-09
 crates/engine/tests/kill_mid_save.rs::a_process_killed_during_autosave_save_or_restore_leaves_whole_files	the test prints what it measures; seeded 2026-12-09
 crates/engine/tests/kill_mid_save.rs::the_child_that_writes_until_it_is_killed	the test returns early when its environment variable is unset; seeded 2026-12-09
 crates/engine/tests/undo_redo_save.rs::a_random_walk_of_edits_undos_redos_and_saves_loses_nothing	the test prints what it measures; seeded 2026-12-09

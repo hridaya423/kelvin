@@ -233,7 +233,9 @@ fn closed_chain(p: &[(i32, i32)]) -> ShapeLineChain {
 }
 
 #[test]
-fn compare_geometry() {
+fn compare_geometry_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("compare_geometry", || {
     let chain1 = closed_chain(&[(0, 0), (100, 0), (100, 100), (0, 100)]);
     let mut chain2 = chain1.clone();
     assert!(chain1.compare_geometry(&chain2, false, 0));
@@ -247,14 +249,20 @@ fn compare_geometry() {
     assert!(!chain1.compare_geometry(&chain3, true, 0));
     let chain4 = closed_chain(&[(0, 0), (50, 0), (100, 0), (100, 100), (0, 100)]);
     assert!(chain1.compare_geometry(&chain4, false, 0));
-}
-
-#[test]
-fn compare_geometry_reversed() {
+}),
+        ("compare_geometry_reversed", || {
     let chain_a = ShapeLineChain::from_points(&pts(&[(0, 0), (100, 0), (100, 100), (0, 100)]), true);
     let chain_b = ShapeLineChain::from_points(&pts(&[(0, 0), (0, 100), (100, 100), (100, 0)]), true);
     assert!(!chain_a.compare_geometry(&chain_b, false, 0));
     assert!(chain_a.compare_geometry(&chain_b, true, 0));
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 const ISSUE_22597_POINTS: [(i32, i32); 164] = [
@@ -442,80 +450,60 @@ fn open_chain(p: &[(i32, i32)]) -> ShapeLineChain {
 }
 
 #[test]
-fn self_intersecting_no_intersection_open_chain() {
+fn self_intersecting_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("self_intersecting_no_intersection_open_chain", || {
     assert!(open_chain(&[(0, 0), (1000, 0), (2000, 1000), (3000, 0)]).self_intersecting().is_none());
-}
-
-#[test]
-fn self_intersecting_no_intersection_closed_chain() {
+}),
+        ("self_intersecting_no_intersection_closed_chain", || {
     let mut chain = open_chain(&[(0, 0), (10000, 0), (10000, 10000), (0, 10000)]);
     chain.set_closed(true);
     assert!(chain.self_intersecting().is_none());
-}
-
-#[test]
-fn self_intersecting_crossing_segments() {
+}),
+        ("self_intersecting_crossing_segments", || {
     let result = open_chain(&[(0, 0), (10000, 10000), (10000, 0), (0, 10000)]).self_intersecting().unwrap();
     assert_eq!(result.index_our, 0);
     assert_eq!(result.index_their, 2);
-}
-
-#[test]
-fn self_intersecting_closed_figure_eight() {
+}),
+        ("self_intersecting_closed_figure_eight", || {
     let mut chain = open_chain(&[(0, 0), (10000, 10000), (10000, 0), (0, 10000)]);
     chain.set_closed(true);
     assert!(chain.self_intersecting().is_some());
-}
-
-#[test]
-fn self_intersecting_vertex_on_segment() {
+}),
+        ("self_intersecting_vertex_on_segment", || {
     let chain = open_chain(&[(0, 0), (20000, 0), (20000, 10000), (10000, 0), (10000, -10000)]);
     let result = chain.self_intersecting().unwrap();
     assert_eq!(result.p, V2::new(10000, 0));
-}
-
-#[test]
-fn self_intersecting_two_segments() {
+}),
+        ("self_intersecting_two_segments", || {
     assert!(open_chain(&[(0, 0), (10000, 0)]).self_intersecting().is_none());
-}
-
-#[test]
-fn self_intersecting_single_point() {
+}),
+        ("self_intersecting_single_point", || {
     let mut chain = ShapeLineChain::new();
     chain.append(V2::new(0, 0), false);
     assert!(chain.self_intersecting().is_none());
-}
-
-#[test]
-fn self_intersecting_adjacent_segments_ignored() {
+}),
+        ("self_intersecting_adjacent_segments_ignored", || {
     let chain = open_chain(&[(0, 0), (5000, 10000), (10000, 0), (15000, 10000), (20000, 0)]);
     assert!(chain.self_intersecting().is_none());
-}
-
-#[test]
-fn self_intersecting_closed_triangle() {
+}),
+        ("self_intersecting_closed_triangle", || {
     let mut chain = open_chain(&[(0, 0), (10000, 0), (5000, 10000)]);
     chain.set_closed(true);
     assert!(chain.self_intersecting().is_none());
-}
-
-#[test]
-fn self_intersecting_spatially_distant() {
+}),
+        ("self_intersecting_spatially_distant", || {
     let chain = open_chain(&[(0, 0), (1000, 0), (1000, 1000000), (2000, 1000000), (2000, 2000000), (3000, 2000000)]);
     assert!(chain.self_intersecting().is_none());
-}
-
-#[test]
-fn self_intersecting_large_non_intersecting() {
+}),
+        ("self_intersecting_large_non_intersecting", || {
     let mut chain = ShapeLineChain::new();
     for i in 0..200 {
         chain.append(V2::new(i * 1000, (i % 2) * 5000), false);
     }
     assert!(chain.self_intersecting().is_none());
-}
-
-#[test]
-fn self_intersecting_large_with_crossing() {
+}),
+        ("self_intersecting_large_with_crossing", || {
     let mut chain = ShapeLineChain::new();
     for i in 0..50 {
         chain.append(V2::new(i * 1000, 0), false);
@@ -523,4 +511,13 @@ fn self_intersecting_large_with_crossing() {
     chain.append(V2::new(5000, 10000), false);
     chain.append(V2::new(5000, -10000), false);
     assert!(chain.self_intersecting().is_some());
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
+

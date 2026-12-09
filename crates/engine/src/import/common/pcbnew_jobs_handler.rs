@@ -397,9 +397,7 @@ mod tests {
 
     #[test]
     fn auto_detection_imports_a_kicad_board_by_loading_and_saving_it() {
-        let dir = std::env::temp_dir().join(format!("kelvin-import-kicad-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("import-kicad");
         let input = dir.join("in.kicad_pcb");
         let output = dir.join("out.kicad_pcb");
         let text = crate::pcb::write_board(&Board::default());
@@ -416,12 +414,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("kelvin-import-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
 
     #[test]
     fn imported_design_rules_and_a_report_that_cannot_be_written_are_named_as_in_kicad() {
@@ -430,7 +422,7 @@ mod tests {
 <board><classes><class number="0" name="default" width="0" drill="0"></class><class number="1" name="power" width="0" drill="0"><clearance class="1" value="0.5"/></class></classes></board></drawing></eagle>
 "#;
         const PADS: &str = "!PADS-POWERPCB-V9.0-METRIC! DESIGN DATABASE ASCII FILE 1.0\n*PCB*\nUNITS 1\n*DIFFPAIR*\nDIFFPAIR USB D_P D_N 0.2 0.15\n*END*\n";
-        let dir = scratch("rules");
+        let dir = crate::test_ref::scratch("rules");
         for (input, format, source) in [("eagle.brd", ImportFormat::Eagle, EAGLE), ("pads.asc", ImportFormat::PadsAscii, PADS)] {
             let input = dir.join(input);
             fs::write(&input, source).unwrap();
@@ -458,7 +450,7 @@ mod tests {
 
     #[test]
     fn a_footprint_that_a_library_conversion_cannot_save_is_named() {
-        let dir = scratch("skipped-footprint");
+        let dir = crate::test_ref::scratch("skipped-footprint");
         let long = "N".repeat(300);
         let mut library = format!("PCBNEW-LibModule-V1  1/1/2026\nUnits mm\n$INDEX\nGOOD\n{long}\n$EndINDEX\n");
         for name in ["GOOD", long.as_str()] {

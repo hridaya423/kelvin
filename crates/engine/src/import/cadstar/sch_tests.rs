@@ -44,7 +44,7 @@ fn the_intersheet_refs_of_each_global_label_are_autoplaced_for_the_final_net_nam
     use crate::sch::transform::label_autoplace_fields;
 
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../xtask/fixtures/import/cadstar/c3.csa");
-    let folder = std::env::temp_dir().join(format!("cadstar-isr-{}", std::process::id()));
+    let folder = crate::test_ref::scratch("cadstar-isr");
     let loaded = load_schematic_file(&file, &folder, "c3", &mut WxLog::untimed()).expect("the archive loads");
     let settings = crate::sch::bounding_box::DrawingSettings::default();
     let mut checked = 0;

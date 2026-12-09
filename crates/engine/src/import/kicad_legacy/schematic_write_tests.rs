@@ -7,12 +7,6 @@ use super::schematic_write::{save_schematic_file, write_schematic};
 
 const SAMPLE: &str = "EESchema Schematic File Version 4\nEELAYER 30 0\nEELAYER END\n$Descr A4 11693 8268\nencoding utf-8\nSheet 1 1\nTitle \"A \\\"quoted\\\" title\"\nDate \"2020-01-02\"\nRev \"B\"\nComp \"Acme\"\nComment1 \"first\"\nComment2 \"\"\nComment3 \"\"\nComment4 \"\"\nComment5 \"\"\nComment6 \"\"\nComment7 \"\"\nComment8 \"\"\nComment9 \"last\"\n$EndDescr\n$Comp\nL Device:R R1\nU 1 1 5A1B2C3D\nP 4000 3000\nF 0 \"R1\" H 4070 3046 50  0000 L CNN\nF 1 \"10k\" H 4070 2955 50  0000 L CNN\nF 2 \"\" V 3930 3000 50  0001 C CNN\nF 3 \"~\" H 4000 3000 50  0001 C CNN\n\t1    4000 3000\n\t1    0    0    -1  \n$EndComp\n$Sheet\nS 5000 1000 1500 1000\nU 5A1B2C3E\nF0 \"Power\" 60\nF1 \"power.sch\" 60\nF2 \"VIN\" I L 5000 1200 60\nF3 \"OUT\" O R 6500 1500 60\n$EndSheet\nConnection ~ 4000 2500\nNoConn ~ 4500 2500\nWire Wire Line\n\t4000 2500 4000 2800\nWire Bus Line\n\t3000 2000 3500 2000\nWire Notes Line width 20 style dashed\n\t1000 1000 2000 1000\nEntry Wire Line\n\t3500 2000 3600 2100\nText Notes 1000 5000 0 60 Italic 0\nline one\\nline two\nText Label 2000 6000 0 60 ~ 0\nNET1\nText GLabel 2500 6500 2 60 BiDi ~ 0\nGNET\nText HLabel 3000 7000 1 60 Input ~ 0\nHNET\n$EndSCHEMATC\n";
 
-fn scratch(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("kelvin-legacy-sch-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
-    directory
-}
 
 #[test]
 fn a_legacy_schematic_is_written_in_the_order_and_the_layout_of_kicad() {
@@ -70,7 +64,7 @@ fn every_legacy_schematic_of_the_corpus_reads_again_as_it_was_written() {
     schematics(&reference, &mut found);
     found.sort();
     let kept = std::env::var("KELVIN_LEGACY_SCH_OUT").ok().map(PathBuf::from);
-    let directory = kept.clone().unwrap_or_else(|| scratch("corpus"));
+    let directory = kept.clone().unwrap_or_else(|| crate::test_ref::scratch("corpus"));
     std::fs::create_dir_all(&directory).unwrap();
     let (mut equal, mut different) = (0, Vec::new());
     for (index, path) in found.iter().enumerate() {

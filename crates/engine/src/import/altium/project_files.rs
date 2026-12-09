@@ -78,8 +78,7 @@ mod tests {
 
     #[test]
     fn a_relative_document_path_with_backslashes_is_resolved_from_the_project_folder() {
-        let directory = std::env::temp_dir().join(format!("kelvin-prjpcb-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).expect("the folder is created");
+        let directory = crate::test_ref::scratch("prjpcb");
         let project = directory.join("A.PrjPcb");
         std::fs::write(&project, "[Document1]\r\nDocumentPath=sub\\..\\One.SCHDOC\r\n[Document2]\r\nDocumentPath=lib\\Parts.PcbLib\r\n[DocumentX]\r\nDocumentPath=Skip.SchDoc\r\n").expect("the project is written");
         let documents = altium_project_documents(&project);

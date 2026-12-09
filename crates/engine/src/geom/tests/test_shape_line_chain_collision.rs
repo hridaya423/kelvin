@@ -27,38 +27,41 @@ fn collide(a: &ShapeLineChain, b: &ShapeLineChain, clearance: i32) -> (bool, i32
 }
 
 #[test]
-fn collide_line_to_line() {
+fn linechain_collide_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("collide_line_to_line", || {
     let line_a = line(V2::new(0, 0), V2::new(10, 0));
     let line_b = line(V2::new(5, 5), V2::new(5, -5));
     assert_eq!(collide(&line_a, &line_b, 0), (true, 0, V2::new(5, 0)));
-}
-
-#[test]
-fn collide_line_to_arc() {
+}),
+        ("collide_line_to_arc", || {
     let line_a = line(V2::new(0, 0), V2::new(10, 0));
     let arc_b = arc_chain(V2::new(5, 5), V2::new(6, 4), V2::new(7, 0));
     assert_eq!(collide(&line_a, &arc_b, 0), (true, 0, V2::new(7, 0)));
-}
-
-#[test]
-fn collide_arc_to_arc() {
+}),
+        ("collide_arc_to_arc", || {
     let arc_a = arc_chain(V2::new(0, 0), V2::new(10, 0), V2::new(5, 5));
     let arc_b = arc_chain(V2::new(5, 5), V2::new(5, -5), V2::new(10, 0));
     assert_eq!(collide(&arc_a, &arc_b, 0), (true, 0, V2::new(5, 5)));
-}
-
-#[test]
-fn collide_with_clearance() {
+}),
+        ("collide_with_clearance", || {
     let line_a = line(V2::new(0, 0), V2::new(10, 0));
     let line_b = line(V2::new(5, 6), V2::new(-5, 6));
     assert_eq!(collide(&line_a, &line_b, 7), (true, 6, V2::new(0, 0)));
-}
-
-#[test]
-fn collide_no_clearance() {
+}),
+        ("collide_no_clearance", || {
     let line_a = line(V2::new(0, 0), V2::new(10, 0));
     let line_b = line(V2::new(5, 6), V2::new(-5, 6));
     let (collided, actual, _) = collide(&line_a, &line_b, 0);
     assert!(!collided);
     assert_eq!(actual, 0);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
+

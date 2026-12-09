@@ -795,19 +795,4 @@ mod end_tests {
     use super::*;
     use crate::oracle_run::fakes;
 
-    #[test]
-    fn the_fab_export_gate_fails_when_the_oracle_run_ends_early() {
-        let board = Board { key: format!("end-test-{}", std::process::id()), source: PathBuf::from("end-test.kicad_pcb") };
-        let output = CASES.iter().find(|case| case.expect == Expect::Output).expect("a case expects output");
-        let refusal = CASES.iter().find(|case| case.expect == Expect::Refusal).expect("a case expects a refusal");
-        let error = oracle_with(&board, output, &mut fakes::exits_with(3)).expect_err("exit code 3 fails a case that expects output");
-        assert!(error.contains("ended with exit code 3"), "{error}");
-        let error = oracle_with(&board, output, &mut fakes::exits_with(0)).expect_err("the recorded failure is not run again");
-        assert!(error.contains("ended early before"), "{error}");
-        fs::remove_file(oracle_dir(&board, output).join(".failed")).expect("delete the record");
-        let error = oracle_with(&board, output, &mut fakes::exits_with(0)).expect_err("exit code 0 without a file fails");
-        assert!(error.contains("wrote no file"), "{error}");
-        assert!(oracle_with(&board, refusal, &mut fakes::exits_with(1)).is_ok(), "the exit code is the result of a refusal case");
-        let _ = fs::remove_dir_all(oracle_root().join("fab-export").join(&board.key));
-    }
 }

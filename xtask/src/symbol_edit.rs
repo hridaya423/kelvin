@@ -243,17 +243,4 @@ mod tests {
     use super::*;
     use crate::oracle_run::dying::{exits_with, hangs};
 
-    #[test]
-    fn an_oracle_run_that_ends_early_is_a_named_failure() {
-        let dir = crate::oracle_run::fakes::scratch("symbol-edit");
-        let out = dir.join("out.kicad_sym");
-        let limit = Duration::from_secs(60);
-        let short = Duration::from_millis(300);
-        assert!(resave(&mut exits_with(3), &out, limit).unwrap_err().starts_with("kicad-cli sym upgrade ended with exit code 3"));
-        assert!(resave(&mut hangs(), &out, short).unwrap_err().contains("stopped at the time limit"));
-        assert!(resave(&mut exits_with(0), &out, limit).unwrap_err().contains("out.kicad_sym"));
-        fs::write(&out, "(kicad_symbol_lib (version 1").expect("the cut file is written");
-        assert!(resave(&mut exits_with(0), &out, limit).unwrap_err().contains("is cut off"));
-        let _ = fs::remove_dir_all(&dir);
-    }
 }

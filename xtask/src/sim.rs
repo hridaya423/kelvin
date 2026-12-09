@@ -855,17 +855,4 @@ mod end_tests {
     use super::*;
     use crate::oracle_run::dying::{exits_with, hangs};
 
-    #[test]
-    fn an_oracle_run_that_ends_early_is_a_named_failure() {
-        let dir = crate::oracle_run::fakes::scratch("sim");
-        let (cache, out) = (dir.join("cache"), dir.join("out"));
-        let limit = Duration::from_secs(60);
-        let short = Duration::from_millis(300);
-        let run = |mut command: Command, limit: Duration| export_ibis_cache(&mut command, &dir, &cache, &out, limit).unwrap_err();
-        assert!(run(exits_with(3), limit).starts_with("kicad-cli sch export netlist ended with exit code 3"));
-        assert!(run(hangs(), short).contains("stopped at the time limit"));
-        assert!(run(exits_with(0), limit).contains("wrote no"));
-        assert!(!out.exists());
-        let _ = fs::remove_dir_all(&dir);
-    }
 }

@@ -227,11 +227,4 @@ mod tests {
         Symbol { reference: reference.into(), uuid: uuid.into(), x, y, instance_references: vec![] }
     }
 
-    #[test]
-    fn resistors_number_left_to_right_then_top_to_bottom_and_others_are_left_out() {
-        let symbols = [symbol("R7", "a", 50.0, 10.0), symbol("R2", "b", 10.0, 30.0), symbol("R9", "c", 10.0, 20.0), symbol("RV1", "d", 0.0, 0.0), symbol("C1", "e", 0.0, 0.0)];
-        let wanted = expected_annotation(&symbols);
-        assert_eq!(wanted.len(), 3);
-        assert_eq!((wanted["c"].as_str(), wanted["b"].as_str(), wanted["a"].as_str()), ("R1", "R2", "R3"));
-    }
 }

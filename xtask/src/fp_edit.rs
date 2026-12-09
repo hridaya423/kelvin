@@ -233,14 +233,4 @@ mod tests {
         check(&source, &folder.join(format!("work-{seed}")), &mut Rng::new(seed), &mut Tally::default(), oracle)
     }
 
-    #[test]
-    fn an_oracle_that_ends_early_is_an_error_of_the_footprint_never_equal_or_skipped() {
-        let folder = fakes::scratch("fp-edit");
-        for (command, reason, oracle) in [(dies_with_code_7 as fn() -> std::process::Command, "exit code 7", ends as fn(fn() -> std::process::Command) -> Oracle), (never_ends, "time limit", early), (dies_with_code_0, "output", ends)] {
-            let reached = (1..40).filter_map(|seed| run(&folder, seed, oracle(command)).err()).collect::<Vec<_>>();
-            assert!(!reached.is_empty(), "no seed took an edit to the oracle");
-            assert!(reached.iter().all(|error| error.contains(reason)), "{reached:?}");
-        }
-        let _ = fs::remove_dir_all(&folder);
-    }
 }

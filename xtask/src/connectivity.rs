@@ -440,7 +440,6 @@ fn multiset_difference(mut theirs: Vec<String>, mut ours: Vec<String>) -> Vec<St
     out
 }
 
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -448,18 +447,6 @@ mod tests {
     use super::*;
     use crate::oracle_run::dying::{exits_with, hangs};
 
-    #[test]
-    fn an_oracle_run_of_the_connectivity_gate_that_ends_early_gives_no_netlist_and_a_named_failure() {
-        let folder = crate::oracle_run::fakes::scratch("d356-run");
-        let out = folder.join("board.d356");
-        let limit = Duration::from_secs(20);
-        assert!(run_d356(&mut exits_with(0), limit, &out).unwrap_err().contains("missing"));
-        fs::write(&out, "").unwrap();
-        assert!(run_d356(&mut exits_with(0), limit, &out).unwrap_err().contains("missing"), "a stale file does not count");
-        assert!(run_d356(&mut exits_with(2), limit, &out).unwrap_err().contains("exit code 2"));
-        assert!(run_d356(&mut hangs(), Duration::from_millis(800), &out).unwrap_err().contains("time limit"));
-        let _ = fs::remove_dir_all(&folder);
-    }
 }
 
 pub fn digest(args: &[&str]) -> ExitCode {

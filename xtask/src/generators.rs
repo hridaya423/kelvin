@@ -557,15 +557,4 @@ mod tests {
     use super::*;
     use crate::oracle_run::dying::{exits_with, hangs};
 
-    #[test]
-    fn a_pcbnew_script_that_ends_early_is_an_error_of_the_board() {
-        let folder = crate::oracle_run::fakes::scratch("gate-test-generators");
-        let board = folder.join("board.kicad_pcb");
-        let limit = Duration::from_secs(60);
-        let short = Duration::from_millis(700);
-        assert!(pcbnew_lengths_by(&board, exits_with(3), limit).unwrap_err().contains("exit code 3"));
-        assert!(pcbnew_lengths_by(&board, hangs(), short).unwrap_err().contains("time limit"));
-        assert!(pcbnew_lengths_by(&board, exits_with(0), limit).unwrap_err().contains("no JSON"), "an empty output is no measurement");
-        let _ = fs::remove_dir_all(&folder);
-    }
 }

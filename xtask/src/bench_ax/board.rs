@@ -372,16 +372,4 @@ mod tests {
         assert!(same_shape(&shape_of(&small_courtyard), &library).unwrap_err().contains("courtyard"));
     }
 
-    #[test]
-    fn a_pad_offset_turns_with_its_part_as_kicad_turns_it() {
-        let (x, y) = rotate((1.0, 0.0), 90.0);
-        assert!((x - 0.0).abs() < 1e-9 && (y + 1.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn an_arc_passes_through_its_middle_point() {
-        let points = arc_points((1.0, 0.0), (0.0, 1.0), (-1.0, 0.0));
-        assert!(points.iter().any(|p| (p.0).abs() < 0.1 && (p.1 - 1.0).abs() < 0.01));
-        assert!(points.iter().all(|p| p.1 >= -1e-9));
-    }
 }

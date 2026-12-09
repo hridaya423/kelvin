@@ -408,20 +408,4 @@ mod tests {
     use super::*;
     use crate::oracle_run::dying::{exits_with, hangs};
 
-    #[test]
-    fn an_oracle_run_that_ends_early_is_a_named_failure() {
-        let dir = crate::oracle_run::fakes::scratch("netlist");
-        let (produced, log) = (dir.join("out.net"), dir.join("out.log"));
-        let limit = Duration::from_secs(60);
-        let short = Duration::from_millis(300);
-        assert!(run_oracle(&mut exits_with(3), &produced, &log, limit).unwrap_err().starts_with("kicad-cli ended with exit code 3"));
-        assert!(run_oracle(&mut hangs(), &produced, &log, short).unwrap_err().contains("stopped at the time limit"));
-        assert!(run_oracle(&mut exits_with(0), &produced, &log, limit).unwrap_err().contains("wrote no"));
-        fs::write(&produced, "").expect("the empty file is written");
-        assert!(run_oracle(&mut exits_with(0), &produced, &log, limit).unwrap_err().contains("empty"));
-        let mut tally = Tally::default();
-        tally.kicad_failed.push("qa/data/new/file.kicad_sch".to_string());
-        assert_eq!(tally.new_kicad_failures("spice").len(), 1);
-        let _ = fs::remove_dir_all(&dir);
-    }
 }

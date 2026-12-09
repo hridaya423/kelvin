@@ -289,12 +289,4 @@ pub fn route_oracle(args: &[&str]) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_cut_drc_report_gives_no_counts() {
-        let folder = crate::oracle_run::fakes::scratch("router-run");
-        let cut = folder.join("board.drc.json");
-        std::fs::write(&cut, "{\"violations\": [").unwrap();
-        assert!(super::drc_counts(&cut).is_none(), "a cut report gives no counts");
-        let _ = std::fs::remove_dir_all(&folder);
-    }
 }

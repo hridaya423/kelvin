@@ -57,11 +57,3 @@ impl Canvas {
         true
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-
-
-}

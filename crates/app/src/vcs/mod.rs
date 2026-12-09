@@ -10,7 +10,6 @@ mod tests_dialogs;
 mod tree_menu;
 
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 

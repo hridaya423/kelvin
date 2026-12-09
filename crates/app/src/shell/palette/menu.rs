@@ -28,7 +28,7 @@ mod edit;
 mod board_tools;
 mod footprint;
 mod sch_tools;
-pub(in crate::shell) use sch_tools::{is_sheet_tool, is_wire_tool};
+pub(in crate::shell) use sch_tools::is_sheet_tool;
 
 type Condition = fn(&State) -> bool;
 

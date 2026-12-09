@@ -225,7 +225,7 @@ fn a_neck_mark_returns_when_an_undo_opens_the_connection_again() {
 #[test]
 #[ignore = "release: real autoroute runs (incl. walled-in and frame-budget cases); valuable end-to-end, but each run is seconds to minutes"]
 fn the_press_of_autoroute_and_the_frames_beside_the_route_stay_under_a_frame_of_work() {
-    use super::export_frame_tests::{held, open_in_runtime, timed};
+    use super::export_frame_tests::{open_in_runtime, timed};
     let mut rt = open_in_runtime(crate::test_ref::demo("stickhub/StickHub.kicad_pro"));
     rt.update(|s: &mut State, _| {
         let ids: Vec<String> = s.engine.as_ref().unwrap().design().pcb().tracks.iter().map(|track| track.uuid().to_string()).collect();

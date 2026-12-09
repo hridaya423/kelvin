@@ -500,10 +500,7 @@ pub(crate) fn compute_board_statistics(board: &Board, options: &BoardStatisticsO
 }
 
 fn exponent3(value: f64) -> String {
-    let text = format!("{value:.3e}");
-    let (mantissa, exp) = text.split_once('e').expect("exponent form");
-    let exp: i32 = exp.parse().expect("exponent");
-    format!("{mantissa}e{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs())
+    crate::plot::fmt::exponent(value, 3)
 }
 
 fn message_text_from_value(units: Units, value: f64, data_type: DataType) -> String {

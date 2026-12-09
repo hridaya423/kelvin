@@ -319,31 +319,10 @@ pub fn format_g(value: f64) -> String {
 }
 
 pub fn format_g_precision(value: f64, precision: usize) -> String {
-    if value.is_nan() {
-        return if value.is_sign_negative() { "-nan".to_string() } else { "nan".to_string() };
+    if value.is_nan() && value.is_sign_negative() {
+        return "-nan".to_string();
     }
-    if value.is_infinite() {
-        return if value < 0.0 { "-inf".to_string() } else { "inf".to_string() };
-    }
-    let p = precision.max(1);
-    if value == 0.0 {
-        return if value.is_sign_negative() { "-0".to_string() } else { "0".to_string() };
-    }
-    let scientific = format!("{:.*e}", p - 1, value);
-    let (mantissa, exp) = scientific.split_once('e').expect("Rust writes an exponent");
-    let x: i32 = exp.parse().expect("the exponent is an integer");
-    if x < -4 || x >= p as i32 {
-        let mantissa = strip_zeros(mantissa);
-        let sign = if x < 0 { '-' } else { '+' };
-        format!("{mantissa}e{sign}{:02}", x.abs())
-    } else {
-        let decimals = (p as i32 - 1 - x).max(0) as usize;
-        strip_zeros(&format!("{value:.decimals$}")).to_string()
-    }
-}
-
-fn strip_zeros(text: &str) -> &str {
-    if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.') } else { text }
+    crate::plot::fmt::general(value, precision)
 }
 
 #[cfg(test)]

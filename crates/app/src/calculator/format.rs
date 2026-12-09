@@ -1,26 +1,5 @@
 pub fn g(value: f64) -> String {
-    if value.is_nan() {
-        return "nan".into();
-    }
-    if value.is_infinite() {
-        return if value < 0.0 { "-inf" } else { "inf" }.into();
-    }
-    if value == 0.0 {
-        return if value.is_sign_negative() { "-0" } else { "0" }.into();
-    }
-    let scientific = format!("{value:.5e}");
-    let (mantissa, exponent) = scientific.split_once('e').expect("scientific notation has an exponent");
-    let exponent: i32 = exponent.parse().expect("the exponent is an integer");
-    if !(-4..6).contains(&exponent) {
-        let mantissa = trim_zeros(mantissa);
-        return format!("{mantissa}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs());
-    }
-    let decimals = (5 - exponent).max(0) as usize;
-    trim_zeros(&format!("{value:.decimals$}")).to_owned()
-}
-
-fn trim_zeros(figure: &str) -> &str {
-    if figure.contains('.') { figure.trim_end_matches('0').trim_end_matches('.') } else { figure }
+    kelvin_engine::plot::fmt::general(value, 6)
 }
 
 pub fn f(value: f64) -> String {

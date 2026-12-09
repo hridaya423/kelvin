@@ -91,26 +91,10 @@ pub fn fmt_shortest(num: f64) -> String {
 }
 
 pub fn printf_g(num: f64) -> String {
-    if num.is_nan() {
-        return if num.is_sign_negative() { "-nan" } else { "nan" }.to_string();
+    if num.is_nan() && num.is_sign_negative() {
+        return "-nan".to_string();
     }
-    if num.is_infinite() {
-        return if num < 0.0 { "-inf" } else { "inf" }.to_string();
-    }
-    if num == 0.0 {
-        return if num.is_sign_negative() { "-0" } else { "0" }.to_string();
-    }
-    let scientific = format!("{num:.5e}");
-    let (mantissa, exp) = scientific.split_once('e').expect("an exponent form");
-    let exp: i32 = exp.parse().expect("an exponent");
-    let strip = |digits: &str| -> String {
-        if digits.contains('.') { digits.trim_end_matches('0').trim_end_matches('.').to_string() } else { digits.to_string() }
-    };
-    if (-4..6).contains(&exp) {
-        let decimals = (5 - exp) as usize;
-        return strip(&format!("{num:.decimals$}"));
-    }
-    format!("{}e{}{:02}", strip(mantissa), if exp < 0 { '-' } else { '+' }, exp.abs())
+    crate::plot::fmt::general(num, 6)
 }
 
 pub fn to_char(value: &Value) -> char {

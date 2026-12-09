@@ -26,10 +26,7 @@ fn normal(triangle: &Triangle) -> Point {
 }
 
 fn scientific(value: f64) -> String {
-    let text = format!("{value:.6e}");
-    let (mantissa, exponent) = text.split_once('e').expect("scientific notation has an exponent");
-    let exponent: i32 = exponent.parse().expect("exponent is a number");
-    format!("{mantissa}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
+    crate::plot::fmt::exponent(value, 6)
 }
 
 pub fn write_stl(bodies: &[Body], origin: V2) -> Vec<u8> {

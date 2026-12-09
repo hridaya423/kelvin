@@ -65,10 +65,7 @@ impl Units {
 }
 
 fn c_exponent(value: f64) -> String {
-    let formatted = format!("{value:.3e}");
-    let (mantissa, exponent) = formatted.split_once('e').expect("an exponent format has an e");
-    let exponent: i32 = exponent.parse().expect("the exponent is a number");
-    format!("{mantissa}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
+    crate::plot::fmt::exponent(value, 3)
 }
 
 pub fn ellipsize_menu_text(text: &str) -> String {

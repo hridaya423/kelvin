@@ -44,23 +44,7 @@ fn strip_fraction_zeros(mut text: String) -> String {
 }
 
 pub fn format_g(value: f64, precision: usize) -> String {
-    let precision = precision.max(1);
-    if value == 0.0 {
-        return if value.is_sign_negative() { "-0".to_string() } else { "0".to_string() };
-    }
-    if !value.is_finite() {
-        return if value.is_nan() { "nan".to_string() } else if value < 0.0 { "-inf".to_string() } else { "inf".to_string() };
-    }
-    let scientific = format!("{:.*e}", precision - 1, value);
-    let (mantissa, exponent) = scientific.split_once('e').expect("exponent form");
-    let exponent: i32 = exponent.parse().expect("exponent digits");
-    if exponent < -4 || exponent >= precision as i32 {
-        let mantissa = if mantissa.contains('.') { strip_fraction_zeros(mantissa.to_string()) } else { mantissa.to_string() };
-        let sign = if exponent < 0 { '-' } else { '+' };
-        return format!("{mantissa}e{sign}{:02}", exponent.abs());
-    }
-    let fixed = format!("{:.*}", (precision as i32 - 1 - exponent) as usize, value);
-    if fixed.contains('.') { strip_fraction_zeros(fixed) } else { fixed }
+    crate::plot::fmt::general(value, precision)
 }
 
 #[cfg(test)]

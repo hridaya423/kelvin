@@ -128,6 +128,13 @@ pub fn general(value: f64, precision: usize) -> String {
     }
 }
 
+pub fn exponent(value: f64, precision: usize) -> String {
+    let formatted = format!("{:.*e}", precision, value);
+    let (mantissa, exponent) = formatted.split_once('e').expect("exponent form");
+    let exponent: i32 = exponent.parse().expect("exponent digits");
+    format!("{mantissa}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
+}
+
 pub fn shortest(value: f64) -> String {
     let scientific = format!("{value:e}");
     let (mantissa, exponent) = scientific.split_once('e').expect("exponent form");
@@ -189,10 +196,79 @@ mod tests {
         assert_eq!(general(-2.25, 3), "-2.25");
         assert_eq!(fixed(0.25, 1), "0.2");
         assert_eq!(fixed(-0.0, 4), "-0.0000");
+        assert_eq!(general(2.5, 1), "2");
+        assert_eq!(general(3.5, 1), "4");
+        assert_eq!(general(9.9, 0), "1e+01");
+        assert_eq!(general(999999.5, 6), "1e+06");
+        assert_eq!(general(100000.4, 6), "100000");
+        assert_eq!(general(0.0001, 6), "0.0001");
+        assert_eq!(exponent(12345.678, 3), "1.235e+04");
+        assert_eq!(exponent(0.00001234, 6), "1.234000e-05");
+        assert_eq!(exponent(0.0, 3), "0.000e+00");
         assert_eq!(shortest(0.125), "0.125");
         assert_eq!(shortest(1.0), "1");
         assert_eq!(shortest(-0.0), "-0");
         assert_eq!(shortest(6.123233995736766e-17), "6.123233995736766e-17");
         assert_eq!(shortest(1e16), "1e+16");
+    }
+
+    #[test]
+    fn general_agrees_with_the_std_formatter_route() {
+        fn reference(value: f64, precision: usize) -> String {
+            let precision = precision.max(1);
+            if value == 0.0 {
+                return if value.is_sign_negative() { "-0".into() } else { "0".into() };
+            }
+            if !value.is_finite() {
+                return if value.is_nan() { "nan".into() } else if value < 0.0 { "-inf".into() } else { "inf".into() };
+            }
+            let scientific = format!("{:.*e}", precision - 1, value);
+            let (mantissa, exponent) = scientific.split_once('e').expect("exponent marker");
+            let exponent: i32 = exponent.parse().expect("exponent digits");
+            let strip = |s: &str| -> String {
+                if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s.to_string() }
+            };
+            if exponent < -4 || exponent >= precision as i32 {
+                format!("{}e{}{:02}", strip(mantissa), if exponent < 0 { '-' } else { '+' }, exponent.abs())
+            } else {
+                strip(&format!("{:.*}", (precision as i32 - 1 - exponent).max(0) as usize, value))
+            }
+        }
+        let mut state: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut values = vec![
+            0.0,
+            -0.0,
+            f64::NAN,
+            f64::from_bits(0xfff8_0000_0000_0000),
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            2.5,
+            3.5,
+            999999.5,
+            100000.4,
+            5e-324,
+            1e300,
+            -1e-300,
+        ];
+        for _ in 0..50_000 {
+            let r = next();
+            values.push(match r % 4 {
+                0 => f64::from_bits(r),
+                1 => ((r >> 20) % 1_000_000_000) as f64 / 1e6,
+                2 => ((r >> 11) as f64 / (1u64 << 53) as f64) * 400.0 - 200.0,
+                _ => f64::from_bits(next() & 0x800f_ffff_ffff_ffff | ((200 + (next() % 400)) << 52)),
+            });
+        }
+        for value in values {
+            for precision in [0, 1, 3, 6, 9, 10, 16, 17] {
+                assert_eq!(general(value, precision), reference(value, precision), "{value:e} at {precision}");
+            }
+        }
     }
 }

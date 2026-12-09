@@ -10,7 +10,7 @@ use crate::import::easyeda::sch_parser::scale_size;
 use crate::import::easyeda::IoError;
 use crate::import::easyeda::common::unescape_html;
 use crate::kiid::Kiid;
-use crate::sch::common::{Color, EdaText, HAlign, LineStyle, Stroke, VAlign, KICAD_FONT_NAME};
+use crate::sch::common::{Color, EdaText, HAlign, LineStyle, Stroke, VAlign, KICAD_FONT_NAME, flip_h, flip_v};
 use crate::sch::field::{Field, FieldId};
 use crate::sch::format::mils_to_iu;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinType, PowerKind};
@@ -92,22 +92,6 @@ fn color_from_string(text: &str) -> Color {
 
 fn font_name_of(name: &str) -> String {
     if name.is_empty() || name.starts_with(KICAD_FONT_NAME) { KICAD_FONT_NAME.to_string() } else { name.to_string() }
-}
-
-fn flip_h(align: HAlign) -> HAlign {
-    match align {
-        HAlign::Left => HAlign::Right,
-        HAlign::Right => HAlign::Left,
-        other => other,
-    }
-}
-
-fn flip_v(align: VAlign) -> VAlign {
-    match align {
-        VAlign::Top => VAlign::Bottom,
-        VAlign::Bottom => VAlign::Top,
-        other => other,
-    }
 }
 
 pub fn replace_celsius(text: &str) -> String {

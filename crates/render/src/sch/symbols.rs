@@ -10,7 +10,7 @@ use kelvin_engine::geom::eda_angle::ANGLE_90;
 use kelvin_engine::geom::trigo::rotate_point_around;
 use kelvin_engine::geom::{V2, V2D};
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::sch::common::{EdaText, HAlign, VAlign};
+use kelvin_engine::sch::common::{EdaText, HAlign, VAlign, flip_h, flip_v};
 use kelvin_engine::sch::format::mils_to_iu;
 use kelvin_engine::sch::lib_symbol::{LibItem, LibSymbol, Pin, PowerKind};
 use kelvin_engine::sch::shape::{Shape, ShapeKind};
@@ -113,22 +113,6 @@ fn normalize_justification(text: &mut EdaText, inverse: bool) {
         delta.x = -across;
     }
     text.pos = if inverse { text.pos - delta } else { text.pos + delta };
-}
-
-fn flip_h(align: HAlign) -> HAlign {
-    match align {
-        HAlign::Left => HAlign::Right,
-        HAlign::Right => HAlign::Left,
-        HAlign::Center => HAlign::Center,
-    }
-}
-
-fn flip_v(align: VAlign) -> VAlign {
-    match align {
-        VAlign::Top => VAlign::Bottom,
-        VAlign::Bottom => VAlign::Top,
-        VAlign::Center => VAlign::Center,
-    }
 }
 
 fn rotate_text_ccw(text: &mut EdaText) {

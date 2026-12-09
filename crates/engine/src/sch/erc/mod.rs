@@ -7,6 +7,8 @@ pub mod diff_report;
 mod geometry;
 pub mod item;
 mod label_text;
+
+pub use label_text::is_operating_point;
 mod labels;
 pub mod marker_list;
 pub(crate) mod library;

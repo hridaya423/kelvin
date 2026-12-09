@@ -95,6 +95,22 @@ pub enum VAlign {
     Bottom,
 }
 
+pub fn flip_h(align: HAlign) -> HAlign {
+    match align {
+        HAlign::Left => HAlign::Right,
+        HAlign::Right => HAlign::Left,
+        HAlign::Center => HAlign::Center,
+    }
+}
+
+pub fn flip_v(align: VAlign) -> VAlign {
+    match align {
+        VAlign::Top => VAlign::Bottom,
+        VAlign::Bottom => VAlign::Top,
+        VAlign::Center => VAlign::Center,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct EdaText {
     pub text: String,

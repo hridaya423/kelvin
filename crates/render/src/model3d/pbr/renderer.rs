@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex};
 use super::bake::{bake_slope, bake_surface, slope_texture, BlurUniform, Mipper};
 use super::env::{brdf_lut, Environment, SPECULAR_MIPS};
 use super::instances::{Instance, Instances};
-use super::presets::{srgb_to_linear, Lighting, Preset};
+use kelvin_engine::pcb::export::step::component::srgb_to_linear;
+
+use super::presets::{Lighting, Preset};
 use super::scene::{Finish, StudioScene, SurfaceVertex};
 use super::util::{
     bind_group, bind_layout, data_buffer, float_texture, linear_sampler, pipeline, sampler_entry, shader, texture, texture_entry, uniform_buffer, uniform_entry, PipelineSpec,

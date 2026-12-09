@@ -125,7 +125,7 @@ impl<'g, 'a> LabelText<'g, 'a> {
     }
 }
 
-fn is_operating_point(token: &str) -> bool {
+pub fn is_operating_point(token: &str) -> bool {
     let Some(rest) = token.strip_prefix("OP") else { return false };
     let mut chars = rest.chars();
     if chars.next().is_none() {

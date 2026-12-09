@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
+use kelvin_engine::import::easyedapro::json::type_name;
 use kelvin_engine::json_schema::JsonSchemaValidator;
 use regex::Regex;
 use serde_json::Value;
@@ -216,17 +217,6 @@ impl ApiPlugin {
 pub fn is_absolute(path: &str) -> bool {
     let path = Path::new(path);
     path.is_absolute() || path.has_root() || matches!(path.components().next(), Some(Component::Prefix(_)))
-}
-
-fn type_name(value: &Value) -> &'static str {
-    match value {
-        Value::Null => "null",
-        Value::Bool(_) => "boolean",
-        Value::Number(_) => "number",
-        Value::String(_) => "string",
-        Value::Array(_) => "array",
-        Value::Object(_) => "object",
-    }
 }
 
 fn at<'a>(json: &'a Value, key: &str) -> Result<&'a Value, String> {

@@ -1,4 +1,5 @@
 use bytemuck::{Pod, Zeroable};
+use kelvin_engine::pcb::export::step::component::srgb_to_linear;
 
 use super::super::glm::{cross, normalize, Vec3};
 
@@ -117,10 +118,6 @@ fn env(lights: &[Light], zenith: [f32; 4], horizon: [f32; 3], ground: [f32; 4]) 
 
 fn scaled(color: [f32; 3], factor: f32) -> [f32; 3] {
     color.map(|c| c * factor)
-}
-
-pub fn srgb_to_linear(c: f32) -> f32 {
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
 fn linear(c: [f32; 3]) -> [f32; 3] {

@@ -4,10 +4,11 @@
 
 use kelvin_engine::font::{self, Angle, Font, Metrics, TextAttributes, TextItem};
 use kelvin_engine::geom::box2::Box2I;
-use kelvin_engine::geom::eda_angle::{EdaAngle, ANGLE_180, ANGLE_90};
+use kelvin_engine::geom::eda_angle::EdaAngle;
 use kelvin_engine::geom::trigo::{get_rotated, rotate_point_around};
 use kelvin_engine::geom::{V2, V2D};
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::sch::bounding_box::spin_rotate;
 use kelvin_engine::sch::common::{EdaText, HAlign, VAlign};
 use kelvin_engine::sch::field::{Field, FieldId};
 use kelvin_engine::sch::format::mils_to_iu;
@@ -103,15 +104,6 @@ pub struct TextDraw<'t> {
     pub uuid: Kiid,
     pub dimmed: bool,
     pub offset: V2,
-}
-
-fn spin_rotate(p: V2, spin: SpinStyle) -> V2 {
-    match spin {
-        SpinStyle::Left => p,
-        SpinStyle::Up => get_rotated(p, -ANGLE_90),
-        SpinStyle::Right => get_rotated(p, ANGLE_180),
-        SpinStyle::Bottom => get_rotated(p, ANGLE_90),
-    }
 }
 
 fn hier_template(shape: LabelShape, spin: SpinStyle) -> &'static [i32] {

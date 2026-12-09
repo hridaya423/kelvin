@@ -7,7 +7,7 @@ use crate::geom::box2::Box2I;
 use crate::geom::shape::FlipDirection;
 use crate::geom::util::ki_round;
 use crate::sch::bounding_box::{field_bbox, lib_pin_bbox, shape_bbox, text_bbox, text_box, text_box_bbox};
-use crate::sch::common::{EdaText, HAlign, VAlign};
+use crate::sch::common::{EdaText, HAlign, VAlign, flip_h, flip_v};
 use crate::sch::field::Field;
 use crate::sch::lib_symbol::{LibItem, LibSymbol};
 use crate::sch::screen::SchItem;
@@ -117,32 +117,16 @@ fn normalize_justification(text: &mut EdaText, inverse: bool) {
     }
 }
 
-fn flip_h(text: &mut EdaText) {
-    text.h_align = match text.h_align {
-        HAlign::Left => HAlign::Right,
-        HAlign::Right => HAlign::Left,
-        HAlign::Center => HAlign::Center,
-    };
-}
-
-fn flip_v(text: &mut EdaText) {
-    text.v_align = match text.v_align {
-        VAlign::Top => VAlign::Bottom,
-        VAlign::Bottom => VAlign::Top,
-        VAlign::Center => VAlign::Center,
-    };
-}
-
 fn device_text_mirror(text: &mut EdaText, centre: i32, direction: FlipDirection) {
     normalize_justification(text, false);
     let horizontal = is_horizontal(text.angle);
     match direction {
         FlipDirection::LeftRight => {
-            if horizontal { flip_h(text) } else { flip_v(text) }
+            if horizontal { text.h_align = flip_h(text.h_align); } else { text.v_align = flip_v(text.v_align); }
             text.pos.x = -(text.pos.x - centre) + centre;
         }
         FlipDirection::TopBottom => {
-            if horizontal { flip_v(text) } else { flip_h(text) }
+            if horizontal { text.v_align = flip_v(text.v_align); } else { text.h_align = flip_h(text.h_align); }
             text.pos.y = -(text.pos.y - centre) + centre;
         }
     }

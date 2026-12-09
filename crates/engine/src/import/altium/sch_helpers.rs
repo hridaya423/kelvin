@@ -12,7 +12,7 @@ use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2D as GeomV2D;
 use crate::geom::V2;
 use crate::sch::bounding_box::{lib_pin_bbox, shape_bbox, text_bbox, text_box_bbox};
-use crate::sch::common::{Color, EdaText, FillType, HAlign, LineStyle, Stroke, VAlign};
+use crate::sch::common::{Color, EdaText, FillType, HAlign, LineStyle, Stroke, VAlign, flip_h, flip_v};
 use crate::sch::format::mils_to_iu;
 use crate::sch::lib_symbol::{LibItem, LibSymbol};
 use crate::sch::plot::{color4d, inverse_transform, transform_coordinate};
@@ -143,22 +143,6 @@ pub fn set_text_positioning(text: &mut EdaText, justification: i32, orientation:
     text.v_align = vertical;
     text.h_align = horizontal;
     text.angle = angle;
-}
-
-pub fn flip_h(align: HAlign) -> HAlign {
-    match align {
-        HAlign::Left => HAlign::Right,
-        HAlign::Right => HAlign::Left,
-        HAlign::Center => HAlign::Center,
-    }
-}
-
-pub fn flip_v(align: VAlign) -> VAlign {
-    match align {
-        VAlign::Top => VAlign::Bottom,
-        VAlign::Bottom => VAlign::Top,
-        VAlign::Center => VAlign::Center,
-    }
 }
 
 pub fn adjust_field_for_symbol_orientation(text: &mut EdaText, symbol_orientation: i32, is_mirrored: bool) {

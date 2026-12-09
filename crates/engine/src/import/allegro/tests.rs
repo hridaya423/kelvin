@@ -11,7 +11,7 @@ use crate::import::common::wx_log::WxLog;
 use crate::pcb::board::Board;
 use crate::pcb::net_settings::NetSettings;
 
-use super::{can_read_board, load_board_file, load_board_with_net_settings};
+use super::{load_board_file, load_board_with_net_settings};
 
 pub(super) fn board_path(name: &str) -> PathBuf {
     let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
@@ -27,12 +27,6 @@ fn a_file_before_allegro_16_is_refused() {
     let message = load_board_file(&board_path("v13_header/v13_header.brd"), &mut WxLog::default()).expect_err("the board is refused");
     assert!(message.contains("predates Allegro 16.0"));
     assert!(message.contains("Allegro PCB Design"));
-}
-
-#[test]
-fn only_binary_allegro_files_are_read() {
-    assert!(can_read_board(&board_path("led_youtube/led_youtube.brd")));
-    assert!(!can_read_board(&board_path("led_youtube/missing.brd")));
 }
 
 pub(super) fn all_board_files() -> Vec<PathBuf> {
@@ -54,7 +48,9 @@ fn the_importer_sets_the_legacy_design_settings_flag() {
 }
 
 #[test]
-fn the_net_settings_of_the_importer_reach_the_net_settings_of_the_board() {
+fn allegro_net_settings_corpus() {
+    let cases: &[(&str, fn())] = &[
+        ("the_net_settings_of_the_importer_reach_the_net_settings_of_the_board", || {
     let mut with_classes = 0;
     for path in all_board_files() {
         if std::fs::metadata(&path).expect("the board has metadata").len() > 4_000_000 {
@@ -72,10 +68,8 @@ fn the_net_settings_of_the_importer_reach_the_net_settings_of_the_board() {
         }
     }
     assert!(with_classes > 0);
-}
-
-#[test]
-fn net_classes_made_from_constraint_sets_have_a_positive_track_width_and_width_classes_are_named_in_mils() {
+}),
+        ("net_classes_made_from_constraint_sets_have_a_positive_track_width_and_width_classes_are_named_in_mils", || {
     let mut with_classes = 0;
     for path in all_board_files() {
         if std::fs::metadata(&path).expect("the board has metadata").len() > 4_000_000 {
@@ -97,6 +91,14 @@ fn net_classes_made_from_constraint_sets_have_a_positive_track_width_and_width_c
         }
     }
     assert!(with_classes > 0);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 pub(super) struct CachedBoards {

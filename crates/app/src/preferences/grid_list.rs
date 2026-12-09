@@ -50,21 +50,13 @@ fn message_text(grid: &Grid, scale: &IuScale, unit: EdaUnits) -> String {
     if x == y { x } else { format!("{x} x {y}") }
 }
 
-fn user_unit(units: Units) -> EdaUnits {
-    match units {
-        Units::Mm => EdaUnits::Mm,
-        Units::Mil => EdaUnits::Mils,
-        Units::Inch => EdaUnits::Inch,
-    }
-}
-
 pub fn user_units_message_text(grid: &Grid, file: File, units: Units) -> String {
-    message_text(grid, &scale_of(file), user_unit(units))
+    message_text(grid, &scale_of(file), units.eda())
 }
 
 pub fn label_of(grid: &Grid, file: File, units: Units) -> String {
     let scale = scale_of(file);
-    let primary = user_unit(units);
+    let primary = units.eda();
     let secondary = if units == Units::Mm { EdaUnits::Mils } else { EdaUnits::Mm };
     let name = if grid.name.is_empty() { String::new() } else { format!("{}: ", grid.name) };
     format!("{name}{} ({})", message_text(grid, &scale, primary), message_text(grid, &scale, secondary))

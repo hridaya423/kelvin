@@ -45,7 +45,6 @@ pub use import::Import;
 
 use crate::shell::chrome::{caps, glide, hovered};
 use crate::shell::confirm;
-use crate::shell::model::Units;
 use crate::shell::{List, State};
 use crate::theme::{Colors, radius, space, text as ty};
 
@@ -124,14 +123,6 @@ pub struct Dialog {
     pub units: EdaUnits,
     pub kit: Kit,
     delete_removed: bool,
-}
-
-pub fn units_of(units: Units) -> EdaUnits {
-    match units {
-        Units::Mm => EdaUnits::Mm,
-        Units::Mil => EdaUnits::Mils,
-        Units::Inch => EdaUnits::Inch,
-    }
 }
 
 use crate::theme::kit;
@@ -297,7 +288,7 @@ impl State {
             self.toast(kind.title(), "The design has no project file (.kicad_pro), so it has no project settings.", false);
             return;
         }
-        let units = units_of(self.doc.cursor.units);
+        let units = self.doc.cursor.units.eda();
         let pages = layout(kind)
             .into_iter()
             .map(|page| {
@@ -433,9 +424,9 @@ pub fn scene_error(s: &mut State) {
 pub fn scene_removed_layer_items(s: &mut State) {
     for (index, text) in ["Fixture note", "Rework area", "Keep clear"].into_iter().enumerate() {
         let y = 10_000_000 + index as i64 * 3_000_000;
-        let _ = s.engine_apply(Call { command: "board.add_text".into(), args: json!({ "layer": "Dwgs.User", "at": [20_000_000, y], "text": text }) });
+        s.engine_apply(Call { command: "board.add_text".into(), args: json!({ "layer": "Dwgs.User", "at": [20_000_000, y], "text": text }) }).expect("scene board-setup-removed-layer-items: board.add_text");
     }
-    let _ = s.engine_apply(Call { command: "board.add_line".into(), args: json!({ "layer": "Dwgs.User", "start": [10_000_000, 10_000_000], "end": [60_000_000, 10_000_000] }) });
+    s.engine_apply(Call { command: "board.add_line".into(), args: json!({ "layer": "Dwgs.User", "start": [10_000_000, 10_000_000], "end": [60_000_000, 10_000_000] }) }).expect("scene board-setup-removed-layer-items: board.add_line");
     s.open_setup(Kind::Board);
     let Some(d) = s.setup.as_mut() else { return };
     d.current = d.page_index("Board Editor Layers");

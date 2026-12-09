@@ -12,9 +12,9 @@ pub fn open(s: &mut State) {
 pub fn unreachable(s: &mut State) {
     s.set_view(View::Schematic);
     let dir = std::env::temp_dir().join(format!("kelvin-dbl-scene-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("scene database_settings unreachable: create fixture directory");
     let path = dir.join("parts.kicad_dbl");
-    let _ = std::fs::write(&path, r#"{"meta":{"version":0},"name":"Parts","source":{"type":"odbc","dsn":"kelvin-parts","username":"reader","password":"secret","timeout_seconds":1,"connection_string":""},"libraries":[]}"#);
+    std::fs::write(&path, r#"{"meta":{"version":0},"name":"Parts","source":{"type":"odbc","dsn":"kelvin-parts","username":"reader","password":"secret","timeout_seconds":1,"connection_string":""},"libraries":[]}"#).expect("scene database_settings unreachable: write fixture database");
     s.open_database_settings(&path);
 }
 

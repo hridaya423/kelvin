@@ -509,7 +509,7 @@ pub mod scenes {
 
     pub fn mask(s: &mut State) {
         let call = kelvin_engine::core::Call { command: "mask_paste.set".into(), args: serde_json::json!({ "solder_mask_min_width": 100_000 }) };
-        let _ = s.engine_apply(call);
+        s.engine_apply(call).expect("scene plot-board-mask: mask_paste.set");
         open(s);
     }
 

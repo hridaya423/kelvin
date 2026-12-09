@@ -8,7 +8,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde_json::json;
 
 use super::chrome::surface;
-use super::model::Units;
+use super::model::typed_text;
 use super::palette::form::{exact_length, length_nm};
 use super::{State, View};
 use crate::theme::{motion, radius, space, text as ty};
@@ -55,14 +55,6 @@ fn cell_key(row: usize, column: usize) -> String {
 
 fn row_key(row: usize) -> String {
     format!("vertex-row-{row}")
-}
-
-fn unit_name(units: Units) -> &'static str {
-    match units {
-        Units::Mm => "mm",
-        Units::Mil => "mil",
-        Units::Inch => "in",
-    }
 }
 
 impl State {
@@ -163,13 +155,6 @@ impl State {
     }
 }
 
-fn typed_text(ev: &KeyEvent) -> Option<&str> {
-    match &ev.key {
-        Key::Text(t) if !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt => Some(t.as_str()),
-        _ => None,
-    }
-}
-
 fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match &ev.key {
         Key::Up => s.vertex_step(-1, 0, tx),
@@ -266,7 +251,7 @@ pub(super) fn overlay(s: &State) -> Option<El> {
     let p = s.vertex_pane.as_ref()?;
     let c = &s.theme.c;
     let k = crate::theme::kit(c);
-    let unit = unit_name(s.doc.cursor.units);
+    let unit = s.doc.cursor.units.short_name();
     let head = |label: String, column: usize| sized(row().h(30.0).px(space::ROW_PAD).items_center().child(text(label).font(ty::LABEL_STRONG).color(c.ink)), column);
     let header = row().h(30.0).px(8.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.edge).child(head("#".into(), 0)).child(head(format!("X ({unit})"), 1)).child(head(format!("Y ({unit})"), 2));
     let body = if p.id.is_none() {

@@ -66,7 +66,7 @@ Verdict words: fixed, partly (what is left), not fixed, worse. "New" means a pic
 | F43 | fixed | `misc/misc__python-console.png`: one sentence with the fix; the traceback is under "Details". |
 | F44 | partly | US spelling is consistent. History still reads "Edit Properties · You" next to sentence-case titles (glossary: kept on purpose). Title Case in the inspector against sentence case in dialogs is the glossary's rule. |
 | F45 | partly | Board numbers have 4 decimals in the inspector and status bar (`board/board__selection.png`), the zoom reads "%" in 3D. The edit field of the same value has 3 decimals (G1). |
-| F46 | fixed | 2 literal `.radius(n)` calls are left outside the theme (`crates/app/src/viewer3d/models_panel.rs:395`, `crates/app/src/bin/canvas_spike.rs:191`); 66 before. |
+| F46 | fixed | 2 literal `.radius(n)` calls are left outside the theme (`crates/app/src/viewer3d/models_panel.rs:395`, `crates/app/src/bin/canvas_spike.rs:191`, since deleted in gardening lane g-app5); 66 before. |
 | F47 | fixed | `3d/3d__3d-loaded.png`: the view sits on the chrome ground. |
 | F48 | partly | The menus, palette and pick menu use the real ellipsis. About 60 button labels in code still use "..." (G16). |
 | F49 | partly | Bright is editable, grey is read-only (`inspect/inspect__inspect-zone.png`). The rule holds, nothing on screen says it. |

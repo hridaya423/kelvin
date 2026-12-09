@@ -6,10 +6,10 @@ use crate::shell::{State, View};
 pub fn open(s: &mut State) {
     s.set_view(View::Board);
     let dir = std::env::temp_dir().join(format!("kelvin-embedded-scene-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("scene embedded_files open: create fixture directory");
     for (name, size) in [("pic_programmer_datasheet.pdf", 12_000usize), ("lm7805.step", 40_000), ("notes.txt", 300)] {
         let path = dir.join(name);
-        let _ = std::fs::write(&path, vec![0x6b_u8; size]);
+        std::fs::write(&path, vec![0x6b_u8; size]).expect("scene embedded_files open: write fixture file");
         s.engine_call(Call { command: "board.add_embedded_file".into(), args: json!({ "file": path.to_string_lossy() }) });
     }
     s.open_embedded_files();
@@ -21,9 +21,9 @@ pub fn footprint(s: &mut State) {
     s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
     let Some(document) = s.footprint_editor.open.clone() else { return };
     let dir = std::env::temp_dir().join(format!("kelvin-embedded-scene-fp-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("scene embedded_files footprint: create fixture directory");
     let path = dir.join("soic8_datasheet.pdf");
-    let _ = std::fs::write(&path, vec![0x6b_u8; 9_000]);
+    std::fs::write(&path, vec![0x6b_u8; 9_000]).expect("scene embedded_files footprint: write fixture file");
     s.engine_call(Call { command: "footprint.add_embedded_file".into(), args: json!({ "document": document, "file": path.to_string_lossy() }) });
     s.engine_call(Call { command: "footprint.set_embedded_fonts".into(), args: json!({ "document": document, "embed": true }) });
     s.open_document_embedded_files();

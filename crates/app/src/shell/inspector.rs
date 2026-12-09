@@ -20,7 +20,7 @@ pub use scenes::{long_sheet_path, scene};
 
 use super::chrome::{face, group_label, icon_button, surface};
 use super::keymap::Action;
-use super::model::{PropValue, Property, Selection, StandInNote, ItemAction, Units};
+use super::model::{PropValue, Property, Selection, StandInNote, ItemAction};
 use super::props::Edit;
 use super::{LayerId, State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -39,14 +39,6 @@ pub fn row_key(name: &str) -> String {
 
 pub fn cell_key(name: &str) -> String {
     format!("prop-cell-{name}")
-}
-
-fn units_of(units: Units) -> EdaUnits {
-    match units {
-        Units::Mm => EdaUnits::Mm,
-        Units::Mil => EdaUnits::Mils,
-        Units::Inch => EdaUnits::Inch,
-    }
 }
 
 fn plain(t: &str, ink: Color) -> El {
@@ -98,7 +90,7 @@ fn value(s: &State, p: &Property, ink: Color, c: &Colors) -> El {
         }
         PropValue::Distance { iu, schematic, area: true } => {
             let scale = if *schematic { &SCH_IU_SCALE } else { &PCB_IU_SCALE };
-            measure(scale, units_of(s.doc.cursor.units), *iu, EdaDataType::Area, ink, c)
+            measure(scale, s.doc.cursor.units.eda(), *iu, EdaDataType::Area, ink, c)
         }
         PropValue::Time { iu } => measure(&PCB_IU_SCALE, EdaUnits::Ps, *iu, EdaDataType::Time, ink, c),
         PropValue::Flag(on) if p.edit == Edit::Toggle => switch(Some(*on), c),

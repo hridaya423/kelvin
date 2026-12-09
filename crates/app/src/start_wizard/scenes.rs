@@ -10,8 +10,8 @@ use crate::theme::kit;
 const KELVIN: &str = "/Applications/Kelvin.app/Contents/MacOS/kelvin";
 
 fn put(path: &Path, text: &str) {
-    let _ = std::fs::create_dir_all(path.parent().unwrap_or(path));
-    let _ = std::fs::write(path, text);
+    std::fs::create_dir_all(path.parent().unwrap_or(path)).expect("scene start_wizard put: create fixture directory");
+    std::fs::write(path, text).expect("scene start_wizard put: write fixture file");
 }
 
 fn base() -> PathBuf {

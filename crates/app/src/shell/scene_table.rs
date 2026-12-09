@@ -1327,7 +1327,7 @@ Produce PCB")),
     ("schematic-setup-embedded", |s| {
         let file = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.dir().join("pic_programmer.kicad_pro"));
         if let Some(file) = file {
-            let _ = s.engine_apply(Call { command: "sch.add_embedded_file".into(), args: serde_json::json!({ "file": file.to_string_lossy() }) });
+            s.engine_apply(Call { command: "sch.add_embedded_file".into(), args: serde_json::json!({ "file": file.to_string_lossy() }) }).expect("scene schematic-setup-embedded: sch.add_embedded_file");
         }
         setup_page(s, Action::SchematicSetup, "Embedded Files")
     }),

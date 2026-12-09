@@ -1,9 +1,9 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_export_netlist.cpp (NETLIST_DIALOG) and eeschema/eeschema_jobs_handler.cpp (JobExportNetlist): Export Netlist as the argument form of the netlist job, one output folder and the file that the chosen format names.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use kelvin_ax::cli::execute;
-use kelvin_engine::core::{ArgDef, ArgKind, CommandError, DocId, Engine};
+use kelvin_engine::core::{ArgDef, ArgKind, CommandError, Engine};
 use kelvin_engine::jobs::SchNetlistFormat;
 use kelvin_engine::sch::bom_plugins::{make_command_line, execute as run_command_line};
 use kelvin_engine::sch::netlist::with_netlist;
@@ -13,6 +13,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde_json::{Value, json};
 
 use super::job_run::Written;
+use super::plot::{output_directory, root_file};
 use super::palette::form::{ExportSpec, Extras, Form, JobSpec, Runner, Task, chip};
 use super::{State, View};
 use crate::dialogs::save_app_settings;
@@ -68,15 +69,6 @@ pub(super) fn shown(values: &Value, name: &str) -> bool {
         "plugin_title" | "plugin_command" => values["format"].as_str() == Some(PLUGIN),
         _ => true,
     }
-}
-
-fn root_file(engine: &Engine) -> Option<PathBuf> {
-    engine.design().schematic.as_ref()?;
-    Some(engine.design().file(DocId::Screen(0)).to_path_buf())
-}
-
-fn output_directory(engine: &Engine) -> Option<String> {
-    Some(root_file(engine)?.parent()?.to_string_lossy().into_owned())
 }
 
 fn notice(engine: &Engine) -> Option<String> {
@@ -226,6 +218,7 @@ fn script_command(path: &Path) -> String {
 }
 
 impl State {
+    #[cfg(test)]
     pub fn netlist_exporters(&self) -> Vec<(String, String)> {
         exporters(self)
     }

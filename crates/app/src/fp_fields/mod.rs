@@ -102,11 +102,7 @@ fn is_back_layer(name: &str) -> bool {
 
 impl FpFields {
     pub fn length_unit(&self) -> &'static str {
-        match self.display {
-            Units::Mm => "mm",
-            Units::Mil => "mil",
-            Units::Inch => "in",
-        }
+        self.display.short_name()
     }
 
     pub fn changed(&self) -> bool {

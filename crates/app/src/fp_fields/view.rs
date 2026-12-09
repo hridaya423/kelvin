@@ -7,6 +7,7 @@ use rune_kit::{Button, ButtonVariant};
 
 use super::{COLUMNS, FpFields, Kind, ORIENTATION, cell_key, pick, row_key, table};
 use crate::shell::State;
+use crate::shell::model::typed_text;
 use crate::shell::chrome::caps;
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
@@ -39,13 +40,6 @@ fn sized(e: El, column: usize) -> El {
     match WIDTHS[column] {
         Some(w) => e.w(w).shrink(),
         None => e.grow(1.0).min_w(160.0),
-    }
-}
-
-fn typed_text(ev: &KeyEvent) -> Option<&str> {
-    match &ev.key {
-        Key::Text(t) if !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt => Some(t.as_str()),
-        _ => None,
     }
 }
 

@@ -137,11 +137,7 @@ impl PinTable {
     }
 
     pub fn length_unit(&self) -> &'static str {
-        match self.display {
-            Units::Mm => "mm",
-            Units::Mil => "mil",
-            Units::Inch => "in",
-        }
+        self.display.short_name()
     }
 
     pub fn changed(&self) -> bool {

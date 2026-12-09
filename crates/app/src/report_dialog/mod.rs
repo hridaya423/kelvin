@@ -38,15 +38,6 @@ impl Report {
         self.pages.push(Page { title: title.to_owned(), lines });
     }
 
-    pub fn delete_all_pages(&mut self) {
-        self.pages.clear();
-        self.page = 0;
-    }
-
-    pub fn page_count(&self) -> usize {
-        self.pages.len()
-    }
-
     pub fn shown(&self) -> Vec<Block> {
         self.pages.get(self.page).map(|page| blocks(&page.lines)).unwrap_or_default()
     }
@@ -190,30 +181,4 @@ mod tests {
         assert!(s.report.is_none());
     }
 
-    #[test]
-    fn the_book_reporter_keeps_its_pages_in_order_shows_one_of_them_and_delete_all_pages_empties_the_notebook() {
-        let mut s = State::blank();
-        let mut report = Report::book("diff-symbols", "Differences");
-        assert_eq!(report.page_count(), 0);
-        report.add_html_page("Summary", vec!["<h7>Schematic vs library diff for:</h7>".to_owned()]);
-        report.add_html_page("Visual", vec!["No relevant differences detected.".to_owned()]);
-        assert_eq!(report.page_count(), 2);
-        s.show_report(report);
-        assert_eq!(s.report.as_ref().unwrap().shown(), vec![Block::Heading("Schematic vs library diff for:".into())]);
-        s.report.as_mut().unwrap().page = 1;
-        assert_eq!(s.report.as_ref().unwrap().shown(), vec![Block::Text("No relevant differences detected.".into())]);
-        s.report.as_mut().unwrap().delete_all_pages();
-        assert_eq!(s.report.as_ref().unwrap().page_count(), 0);
-        assert!(s.report.as_ref().unwrap().shown().is_empty());
-    }
-
-    #[test]
-    fn the_clear_button_of_the_messages_dialog_empties_the_pages_and_closes_it() {
-        let mut s = State::blank();
-        let mut report = Report::html("Messages", vec!["Warning one.".to_owned()]);
-        report.clearable = true;
-        s.show_report(report);
-        s.clear_report();
-        assert!(s.report.is_none());
-    }
 }

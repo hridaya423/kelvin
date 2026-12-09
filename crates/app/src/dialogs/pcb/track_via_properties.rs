@@ -12,7 +12,7 @@ use kelvin_engine::pcb::track::{BoardTrack, Track, Via, ViaType};
 use serde_json::{Value, json};
 
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, title_key};
+use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, title_key, text};
 use crate::shell::State;
 use crate::shell::palette::form::{Form, Input};
 use rune::TextEdit;
@@ -128,10 +128,6 @@ pub static TRACK_VIA_PROPERTIES: Dialog = Dialog {
     load,
     closed: no_close,
 };
-
-fn text<'a>(values: &'a Values, name: &str) -> &'a str {
-    values.get(name).and_then(Value::as_str).unwrap_or_default()
-}
 
 fn shown(values: &Values, name: &str) -> bool {
     let kinds = text(values, "kinds");

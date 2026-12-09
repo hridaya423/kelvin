@@ -495,13 +495,9 @@ fn on_top(s: &State, held: Option<u64>) -> bool {
     held.is_some() && held == revision(s)
 }
 
-pub fn turn(s: &mut State, command: &str, args: serde_json::Value) -> bool {
-    edit::turn(s, command, args)
-}
+pub use edit::turn;
 
-pub fn delete_moving(s: &mut State) {
-    edit::delete(s);
-}
+pub use edit::delete as delete_moving;
 
 pub fn moving(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Move(_)))
@@ -594,9 +590,7 @@ pub fn offset_done(s: &mut State) {
     }
 }
 
-pub fn start_microwave_line(s: &mut State) {
-    microwave_line::start(s);
-}
+pub use microwave_line::start as start_microwave_line;
 
 pub fn microwave_line_scene(s: &mut State, from: [f32; 2], to: [f32; 2]) {
     microwave_line::click(s, from, Mods::default());
@@ -609,9 +603,7 @@ pub fn probing(s: &State) -> bool {
 
 pub use hover::touched;
 
-pub fn cursor_shape(s: &State) -> rune::Cursor {
-    cursors::shape(s)
-}
+pub use cursors::shape as cursor_shape;
 
 pub fn tuning(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Tune))
@@ -650,17 +642,11 @@ pub fn drill_origin_click(s: &mut State, at: V2) {
     drill_origin::click(s, point, Mods::default(), "drill");
 }
 
-pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
-    pick::start(s, item, x, y, then);
-}
+pub use pick::start as start_pick;
 
-pub fn start_pick_area(s: &mut State) {
-    pick::start_area(s);
-}
+pub use pick::start_area as start_pick_area;
 
-pub fn start_pick_member(s: &mut State) {
-    pick::start_member(s);
-}
+pub use pick::start_member as start_pick_member;
 
 #[cfg(test)]
 pub fn dynamic_ratsnest_lines(s: &State) -> usize {
@@ -690,27 +676,16 @@ pub fn courtyard_outlines(s: &State) -> &[Vec<V2>] {
     }
 }
 
-#[cfg(test)]
-pub fn place_board_block(s: &mut State, at: V2) {
-    block::place_at(s, at);
-}
-
 pub fn move_board_block(s: &mut State, point: [f32; 2]) -> bool {
     block::moved(s, point, Mods::default())
 }
 
-pub fn start_board_block(s: &mut State, id: String, linked: bool) {
-    block::start(s, id, linked);
-}
+pub use block::start as start_board_block;
 
-pub fn start_delete_tool(s: &mut State) {
-    delete_tool::start(s);
-}
+pub use delete_tool::start as start_delete_tool;
 
 #[cfg(test)]
-pub fn delete_at_for_tests(s: &mut State, point: [f32; 2]) -> bool {
-    delete_tool::delete_at(s, point)
-}
+pub use delete_tool::delete_at as delete_at_for_tests;
 
 pub fn start_probe(s: &mut State) {
     probe::start(s, Active::Probe);
@@ -720,127 +695,71 @@ pub fn start_tune(s: &mut State) {
     probe::start(s, Active::Tune);
 }
 
-pub fn start_local_ratsnest(s: &mut State) {
-    local_ratsnest::start(s);
-}
+pub use local_ratsnest::start as start_local_ratsnest;
 
 #[cfg(test)]
 pub fn local_ratsnest_active(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::LocalRatsnest))
 }
 
-pub fn inspect_pick_scene(s: &mut State) {
-    inspect_pick::scene(s);
-}
+pub use inspect_pick::scene as inspect_pick_scene;
 
-pub fn start_inspect_pick(s: &mut State, clearance: bool, first: Option<Kiid>) {
-    inspect_pick::start(s, clearance, first);
-}
+pub use inspect_pick::start as start_inspect_pick;
 
-pub fn brightened(s: &State) -> Option<Kiid> {
-    inspect_pick::brightened(s)
-}
+pub use inspect_pick::brightened;
 
 pub fn start_drill_origin(s: &mut State) {
     drill_origin::start(s, "drill");
 }
 
-pub fn arc_edit_mode(s: &State) -> i32 {
-    point_edit::arc_edit_mode(s)
-}
+pub use point_edit::arc_edit_mode;
 
-pub fn set_arc_edit_mode(s: &mut State, mode: i32) {
-    point_edit::set_arc_edit_mode(s, mode);
-}
+pub use point_edit::set_arc_edit_mode;
 
-pub fn handle_under_pointer(s: &State, midpoint: bool) -> Option<(kelvin_engine::kiid::Kiid, usize, V2)> {
-    point_edit::handle_under_pointer(s, midpoint)
-}
+pub use point_edit::handle_under_pointer;
 
-pub fn corner_under_pointer(s: &State) -> Option<V2> {
-    point_edit::corner_under_pointer(s)
-}
+pub use point_edit::corner_under_pointer;
 
-pub fn cycle_arc_edit_mode(s: &mut State) {
-    point_edit::cycle_arc_edit_mode(s);
-}
+pub use point_edit::cycle_arc_edit_mode;
 
-pub fn sheet_point_edit_scene(s: &mut State) {
-    point_edit::sheet_scene(s);
-}
+pub use point_edit::sheet_scene as sheet_point_edit_scene;
 
-pub fn sheet_image_point_edit_scene(s: &mut State) {
-    point_edit::sheet_image_scene(s);
-}
+pub use point_edit::sheet_image_scene as sheet_image_point_edit_scene;
 
-pub fn sheet_line_point_edit_scene(s: &mut State) {
-    point_edit::sheet_line_scene(s);
-}
+pub use point_edit::sheet_line_scene as sheet_line_point_edit_scene;
 
-pub fn hierarchical_sheet_point_edit_scene(s: &mut State) {
-    point_edit::hierarchical_sheet_scene(s);
-}
+pub use point_edit::hierarchical_sheet_scene as hierarchical_sheet_point_edit_scene;
 
-pub fn symbol_point_edit_scene(s: &mut State) {
-    point_edit::symbol_scene(s);
-}
+pub use point_edit::symbol_scene as symbol_point_edit_scene;
 
-pub fn polygon_point_edit_scene(s: &mut State) {
-    point_edit::polygon_scene(s);
-}
+pub use point_edit::polygon_scene as polygon_point_edit_scene;
 
-pub fn fixed_length_point_edit_scene(s: &mut State) {
-    point_edit::fixed_length_scene(s);
-}
+pub use point_edit::fixed_length_scene as fixed_length_point_edit_scene;
 
-pub fn point_edit_snap_lines_scene(s: &mut State) {
-    point_edit::snap_lines_scene(s);
-}
+pub use point_edit::snap_lines_scene as point_edit_snap_lines_scene;
 
-pub fn point_edit_anchors_debug_scene(s: &mut State) {
-    point_edit::anchors_debug_scene(s);
-}
+pub use point_edit::anchors_debug_scene as point_edit_anchors_debug_scene;
 
-pub fn point_edit_extension_snap_scene(s: &mut State) {
-    point_edit::extension_snap_scene(s);
-}
+pub use point_edit::extension_snap_scene as point_edit_extension_snap_scene;
 
-pub fn point_edit_arc_scene(s: &mut State, mode: i32) {
-    point_edit::arc_scene(s, mode);
-}
+pub use point_edit::arc_scene as point_edit_arc_scene;
 
-pub fn move_corner_scene(s: &mut State) {
-    point_edit::move_corner_scene(s);
-}
+pub use point_edit::move_corner_scene;
 
-pub fn point_edit_scene(s: &mut State) {
-    point_edit::scene(s);
-}
+pub use point_edit::scene as point_edit_scene;
 
-pub fn start_zoom_area(s: &mut State) {
-    zoom_area::start(s);
-}
+pub use zoom_area::start as start_zoom_area;
 
 #[cfg(test)]
-pub fn finish_zoom_area(s: &mut State, from: [f32; 2], to: [f32; 2]) {
-    zoom_area::finish(s, from, to);
-}
+pub use zoom_area::finish as finish_zoom_area;
 
-pub fn carry_placed(s: &mut State, call: kelvin_engine::core::Call) {
-    edit::carry_placed(s, call);
-}
+pub use edit::carry_placed;
 
-pub fn carry_pasted(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
-    edit::carry_pasted(s, call, at);
-}
+pub use edit::carry_pasted;
 
-pub fn duplicate(s: &mut State) {
-    edit::duplicate(s);
-}
+pub use edit::duplicate;
 
-pub fn carry_symbol_item(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
-    edit::carry_symbol_item(s, call, at);
-}
+pub use edit::carry_symbol_item;
 
 pub fn start_grid_origin(s: &mut State) {
     drill_origin::start(s, "grid");
@@ -856,13 +775,9 @@ pub fn set_drill_origin(s: &mut State, at: V2) {
     drill_origin::set(s, at, "drill");
 }
 
-pub fn reset_grid_origin(s: &mut State) {
-    drill_origin::reset_grid(s);
-}
+pub use drill_origin::reset_grid as reset_grid_origin;
 
-pub fn start_highlight_nets(s: &mut State) {
-    highlight_net::start(s);
-}
+pub use highlight_net::start as start_highlight_nets;
 
 #[cfg(test)]
 #[cfg(test)]
@@ -902,9 +817,7 @@ pub fn start_move_individually(s: &mut State) {
     }
 }
 
-pub fn skip(s: &mut State) {
-    edit::skip(s);
-}
+pub use edit::skip;
 
 pub fn skippable(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Move(m)) if m.individually())
@@ -914,13 +827,9 @@ pub fn start_reference(s: &mut State, copy: bool) {
     reference::start(s, if copy { reference::Then::Copy } else { reference::Then::Move });
 }
 
-pub fn free_pad_scene(s: &mut State) {
-    edit::free_pad_scene(s);
-}
+pub use edit::free_pad_scene;
 
-pub fn individually_scene(s: &mut State) {
-    edit::individually_scene(s);
-}
+pub use edit::individually_scene;
 
 pub fn reference_scene(s: &mut State) {
     s.set_view(View::Board);
@@ -947,9 +856,7 @@ pub fn start_move_at_origin(s: &mut State) {
     edit::carry_by_origin(s);
 }
 
-pub fn start_symbol_draw(s: &mut State, kind: SymbolDrawKind) {
-    symbol_draw::start(s, kind);
-}
+pub use symbol_draw::start as start_symbol_draw;
 
 #[cfg(test)]
 pub fn finish_symbol_draw(s: &mut State, tx: &mut Tx) {
@@ -961,19 +868,13 @@ pub fn symbol_draw_scene(s: &mut State, kind: SymbolDrawKind, points: &[(i32, i3
     s.tools.active = Some(Active::SymbolDraw(symbol_draw::Draw::rigged(kind, points.iter().map(to).collect(), to(&cursor))));
 }
 
-pub fn start_sheet_draw(s: &mut State, kind: SheetDrawKind) {
-    sheet_draw::start(s, kind);
-}
+pub use sheet_draw::start as start_sheet_draw;
 
 #[cfg(test)]
-pub fn edit_start(s: &mut State, point: [f32; 2], from_drag: bool) {
-    edit::start(s, point, from_drag);
-}
+pub use edit::start as edit_start;
 
 #[cfg(test)]
-pub fn move_keeps_connections(s: &State) -> Option<bool> {
-    edit::keeps_connections(s)
-}
+pub use edit::keeps_connections as move_keeps_connections;
 
 pub fn wire_end(s: &State, id: Kiid) -> Option<V2> {
     use kelvin_engine::sch::screen::SchItem;
@@ -984,9 +885,7 @@ pub fn wire_end(s: &State, id: Kiid) -> Option<V2> {
     })
 }
 
-pub fn carry_pin_wires(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
-    edit::carry_pin_wires(s, call, at);
-}
+pub use edit::carry_pin_wires;
 
 pub fn start_drag(s: &mut State) {
     if s.ui.view == View::Schematic {
@@ -996,41 +895,23 @@ pub fn start_drag(s: &mut State) {
     }
 }
 
-pub fn unfold_scene(s: &mut State, chain: bool, label: &str) {
-    sheet_draw::scene_unfold(s, chain, label);
-}
+pub use sheet_draw::scene_unfold as unfold_scene;
 
-pub fn refresh_sheet_draw(s: &mut State) {
-    sheet_draw::refresh(s);
-}
+pub use sheet_draw::refresh as refresh_sheet_draw;
 
-pub fn drag_scene(s: &mut State) {
-    sheet_draw::scene_drag(s);
-}
+pub use sheet_draw::scene_drag as drag_scene;
 
-pub fn drag_collision_scene(s: &mut State) {
-    sheet_draw::scene_drag_collision(s);
-}
+pub use sheet_draw::scene_drag_collision as drag_collision_scene;
 
-pub fn drop_scene(s: &mut State) {
-    edit::drop_scene(s);
-}
+pub use edit::drop_scene;
 
-pub fn next_unit_scene(s: &mut State) {
-    sheet_draw::scene_next_unit(s);
-}
+pub use sheet_draw::scene_next_unit as next_unit_scene;
 
-pub fn sheet_pin_scene(s: &mut State, labelled: bool, typed: &str) {
-    sheet_draw::scene_sheet_pin(s, labelled, typed);
-}
+pub use sheet_draw::scene_sheet_pin as sheet_pin_scene;
 
-pub fn find_bus(s: &State) -> Option<(Kiid, V2)> {
-    sheet_draw::find_bus(s)
-}
+pub use sheet_draw::find_bus;
 
-pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
-    sheet_draw::start_unfold(s, bus, member, at);
-}
+pub use sheet_draw::start_unfold;
 
 pub fn prime(s: &mut State, tx: &mut Tx) {
     if !s.ui.common.input_immediate_actions {
@@ -1067,41 +948,25 @@ fn click_running_tool(s: &mut State, point: [f32; 2], double: bool) {
     }
 }
 
-pub fn arrow_key(s: &mut State, dx: i8, dy: i8, fast: bool) {
-    edit::arrow(s, dx, dy, fast);
-}
+pub use edit::arrow as arrow_key;
 
-pub fn start_linked_sheet_block(s: &mut State, group: String) {
-    sheet_draw::start_linked_block(s, group);
-}
+pub use sheet_draw::start_linked_block as start_linked_sheet_block;
 
-pub fn start_block(s: &mut State, block: String, sheet: bool) {
-    sheet_draw::start_block(s, block, sheet);
-}
+pub use sheet_draw::start_block;
 
-pub fn start_next_unit(s: &mut State) {
-    sheet_draw::start_next_unit(s);
-}
+pub use sheet_draw::start_next_unit;
 
-pub fn start_unit_of(s: &mut State, id: Kiid, unit: i32) {
-    sheet_draw::start_unit_of(s, id, unit);
-}
+pub use sheet_draw::start_unit_of;
 
-pub fn selected_symbol(s: &State) -> Option<(Kiid, String)> {
-    sheet_draw::selected_symbol(s)
-}
+pub use sheet_draw::selected_symbol;
 
 pub fn selected_sheet_symbol(s: &State) -> bool {
     sheet_draw::selected_symbol(s).is_some()
 }
 
-pub fn start_symbol_place(s: &mut State, lib_id: String, power: bool) {
-    sheet_draw::start_placing(s, lib_id, power);
-}
+pub use sheet_draw::start_placing as start_symbol_place;
 
-pub fn start_symbol_place_chosen(s: &mut State, lib_id: String, power: bool, keep: bool, all_units: bool, unit: Option<i32>) {
-    sheet_draw::start_placing_chosen(s, lib_id, power, keep, all_units, unit);
-}
+pub use sheet_draw::start_placing_chosen as start_symbol_place_chosen;
 
 pub fn start_symbol_place_shape(s: &mut State, lib_id: String, unit: i32, body_style: i32) {
     sheet_draw::start_placing_shape(s, lib_id, false, Some(unit), Some(body_style));
@@ -1111,9 +976,7 @@ pub fn sheet_draw_scene_cursor(s: &mut State, at: (i32, i32)) {
     sheet_draw::put_cursor(s, V2::new(at.0, at.1));
 }
 
-pub fn sheet_draw_action(s: &mut State, a: Action) -> bool {
-    sheet_draw::action(s, a)
-}
+pub use sheet_draw::action as sheet_draw_action;
 
 pub fn sheet_drawing(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::SheetDraw(d)) if d.drawing())
@@ -1126,9 +989,7 @@ pub fn sheet_drawing_kind(s: &State) -> Option<SheetDrawKind> {
     }
 }
 
-pub fn sheet_form_scene(s: &mut State, browse: bool) {
-    sheet_draw::scene_sheet_form(s, browse);
-}
+pub use sheet_draw::scene_sheet_form as sheet_form_scene;
 
 pub fn sheet_draw_scene(s: &mut State, kind: SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
     let to = |&(x, y): &(i32, i32)| V2::new(x, y);
@@ -1153,13 +1014,9 @@ pub fn selection_tool(s: &mut State) {
     s.tools.active = None;
 }
 
-pub fn place_tuning_patterns(s: &mut State, count: usize) {
-    meander::place_patterns(s, count);
-}
+pub use meander::place_patterns as place_tuning_patterns;
 
-pub fn tune_scene(s: &mut State, state: &str) {
-    meander::scene(s, state);
-}
+pub use meander::scene as tune_scene;
 
 pub use autoroute_card::follow_board as autoroute_follow_board;
 pub use autoroute_card::running as autoroute_running;
@@ -1173,33 +1030,21 @@ pub use route::{forget_autoroute, take_autoroute};
 pub use route::autoroute_selected;
 
 #[cfg(test)]
-pub fn finish_failed_autoroute(s: &mut State) {
-    route::finish_by_hand(s);
-}
+pub use route::finish_by_hand as finish_failed_autoroute;
 
-pub fn clarify_highlight_scene(s: &mut State) {
-    clarify::highlight_scene(s);
-}
+pub use clarify::highlight_scene as clarify_highlight_scene;
 
-pub fn route_scene(s: &mut State, kind: &str) {
-    route::scene(s, kind);
-}
+pub use route::scene as route_scene;
 
-pub fn sheet_pin_template_scene(s: &mut State) {
-    sheet_draw::scene_sheet_pin_template(s);
-}
+pub use sheet_draw::scene_sheet_pin_template as sheet_pin_template_scene;
 
-pub fn class_label_form_scene(s: &mut State) {
-    sheet_draw::scene_class_label_form(s);
-}
+pub use sheet_draw::scene_class_label_form as class_label_form_scene;
 
 pub fn moved_edit(s: &mut State, point: [f32; 2]) {
     edit::moved(s, point, rune::Mods::default());
 }
 
-pub fn symbol_text_follows_scene(s: &mut State) {
-    symbol_draw::scene_text_follows(s);
-}
+pub use symbol_draw::scene_text_follows as symbol_text_follows_scene;
 
 pub fn request_sheet_file(s: &mut State, as_sheet: bool) {
     s.tools.sheet_file_requested = Some(as_sheet);
@@ -1220,41 +1065,23 @@ pub fn take_sheet_file(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
-pub fn sheet_import_staged_scene(s: &mut State) {
-    sheet_draw::scene_sheet_import_staged(s);
-}
+pub use sheet_draw::scene_sheet_import_staged as sheet_import_staged_scene;
 
-pub fn sheet_from_file_scene(s: &mut State) {
-    sheet_draw::scene_sheet_from_file(s);
-}
+pub use sheet_draw::scene_sheet_from_file as sheet_from_file_scene;
 
-pub fn image_staged_scene(s: &mut State) {
-    sheet_draw::scene_image_staged(s);
-}
+pub use sheet_draw::scene_image_staged as image_staged_scene;
 
-pub fn label_staged_scene(s: &mut State) {
-    sheet_draw::scene_label_staged(s);
-}
+pub use sheet_draw::scene_label_staged as label_staged_scene;
 
-pub fn stage_label(s: &mut State, call: kelvin_engine::core::Call) {
-    sheet_draw::stage(s, call);
-}
+pub use sheet_draw::stage as stage_label;
 
-pub fn remember_placed(s: &mut State, call: &kelvin_engine::core::Call) {
-    sheet_draw::remember(s, call);
-}
+pub use sheet_draw::remember as remember_placed;
 
-pub fn sheet_cursor(s: &mut State, at: kelvin_engine::geom::V2) {
-    sheet_draw::put_cursor(s, at);
-}
+pub use sheet_draw::put_cursor as sheet_cursor;
 
-pub fn stage_sheet_import(s: &mut State, call: kelvin_engine::core::Call, at: kelvin_engine::geom::V2) {
-    sheet_draw::stage_import(s, call, at);
-}
+pub use sheet_draw::stage_import as stage_sheet_import;
 
-pub fn begin_import(s: &mut State, args: serde_json::Value) {
-    draw_import::start(s, args);
-}
+pub use draw_import::start as begin_import;
 
 pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
     let kind = match kind {
@@ -1285,37 +1112,23 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
     draw::scene(s, kind, state);
 }
 
-pub fn via_track_scene(s: &mut State) {
-    draw::via_track_scene(s);
-}
+pub use draw::via_track_scene;
 
-pub fn import_scene(s: &mut State, state: &str) {
-    draw_import::scene(s, state);
-}
+pub use draw_import::scene as import_scene;
 
-pub fn cell_of(board: &kelvin_engine::pcb::board::Board, id: kelvin_engine::kiid::Kiid) -> Option<(usize, usize)> {
-    board::cell_of(board, id)
-}
+pub use board::cell_of;
 
-pub fn table_cells_scene(s: &mut State) {
-    select::table_cells_scene(s);
-}
+pub use select::table_cells_scene;
 
-pub fn table_cell_point_editor_scene(s: &mut State) {
-    select::table_cell_point_editor_scene(s);
-}
+pub use select::table_cell_point_editor_scene;
 
-pub fn draw_action(s: &mut State, a: Action) -> bool {
-    draw::action(s, a)
-}
+pub use draw::action as draw_action;
 
 pub fn drawing_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Draw(_)))
 }
 
-pub fn selected_zone(s: &State) -> Option<kelvin_engine::kiid::Kiid> {
-    draw::selected_zone(s)
-}
+pub use draw::selected_zone;
 
 pub fn draw_tool(s: &State) -> Option<&draw::Draw> {
     match &s.tools.active {
@@ -1328,17 +1141,13 @@ pub fn routing(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Route(r)) if r.routing())
 }
 
-pub fn routing_now(s: &State) -> bool {
-    route::routing_now(s)
-}
+pub use route::routing_now;
 
 pub fn route_has_other_end(s: &State) -> bool {
     routing_now(s) && s.net.zip(s.pcb.as_ref()).is_some_and(|(net, pcb)| pcb.has_unconnected(net))
 }
 
-pub fn route_corner_mode(s: &State) -> Option<String> {
-    route::corner_mode(s)
-}
+pub use route::corner_mode as route_corner_mode;
 
 pub fn via_tool(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Draw(d)) if d.kind() == draw::Kind::Via)
@@ -1367,118 +1176,75 @@ pub fn board_tool(s: &State) -> Option<Action> {
     }
 }
 
-pub fn breakable_track(s: &State) -> bool {
-    route::breakable(s)
-}
+pub use route::breakable as breakable_track;
 
 pub fn steppable_selection(s: &State) -> bool {
     route::steppable(s).is_some()
 }
 
-pub fn pad_scene(s: &mut State, state: &str) {
-    pad_tool::scene(s, state);
-}
+pub use pad_tool::scene as pad_scene;
 
-pub fn pad_action(s: &mut State, a: Action) -> bool {
-    pad_tool::action(s, a)
-}
+pub use pad_tool::action as pad_action;
 
-pub fn entered_pad(s: &State) -> Option<Kiid> {
-    pad_tool::entered_pad(s)
-}
+pub use pad_tool::entered_pad;
 
-pub fn editable_pad(s: &State) -> Option<Kiid> {
-    pad_tool::editable_pad(s)
-}
+pub use pad_tool::editable_pad;
 
-pub fn pair_dimensions_scene(s: &mut State) {
-    route::pair_dimensions_scene(s);
-}
+pub use route::pair_dimensions_scene;
 
-pub fn route_settings_scene(s: &mut State, mode: &str) {
-    route::settings_scene(s, mode);
-}
+pub use route::settings_scene as route_settings_scene;
 
-pub fn tuning_settings_settled(s: &mut State, settings: serde_json::Value) {
-    meander::settings_settled(s, settings);
-}
+pub use meander::settings_settled as tuning_settings_settled;
 
-pub fn tuning_settings_scene(s: &mut State, target: bool) {
-    meander::settings_scene(s, target);
-}
+pub use meander::settings_scene as tuning_settings_scene;
 
-pub fn tuning_settings_delay_scene(s: &mut State) {
-    meander::delay_scene(s);
-}
+pub use meander::delay_scene as tuning_settings_delay_scene;
 
 pub fn tuning_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Meander(_)))
 }
 
-pub fn route_settings_settled(s: &mut State, command: &str, settings: serde_json::Value) {
-    route::settings_settled(s, command, settings);
-}
+pub use route::settings_settled as route_settings_settled;
 
 pub fn route_action(s: &mut State, a: Action) -> bool {
     footprint_place::action(s, a) || meander::action(s, a) || route::action(s, a)
 }
 
-pub fn footprint_place_scene(s: &mut State, state: &str) {
-    footprint_place::scene(s, state);
-}
+pub use footprint_place::scene as footprint_place_scene;
 
-pub fn footprint_chosen(s: &mut State, lib_id: String) {
-    footprint_place::chosen(s, lib_id);
-}
+pub use footprint_place::chosen as footprint_chosen;
 
 pub fn set_lasso_mode(s: &mut State, lasso: bool) {
     selection_tool(s);
     s.tools.select.mode = if lasso { select::Mode::Lasso } else { select::Mode::Rect };
 }
 
+#[cfg(test)]
 pub fn filter_rows_of_view(s: &State) -> &'static [filter::Row] {
     editor(s).filter_rows()
 }
 
-pub fn turn_filter_off(s: &mut State, rows: &[filter::Row]) {
-    filter::turn_off(s, rows);
-}
+pub use filter::turn_off as turn_filter_off;
 
 pub fn toggle_filter(s: &mut State) {
     s.tools.select.filter_open = !s.tools.select.filter_open;
 }
 
-pub fn select_net(s: &mut State) {
-    select::select_net(s);
-}
+pub use select::select_net;
 
-pub fn select_node(s: &mut State) {
-    select::select_node(s);
-}
+pub use select::select_node;
 
-pub fn select_connection(s: &mut State) {
-    select::select_connection(s);
-}
+pub use select::select_connection;
 
-pub fn select_same_sheet(s: &mut State) {
-    select::select_same_sheet(s);
-}
+pub use select::select_same_sheet;
 
-pub fn select_sheet_on_board(s: &mut State, path: &str) {
-    select::select_sheet_on_board(s, path);
-}
+pub use select::select_sheet_on_board;
 
-pub fn select_unconnected(s: &mut State) {
-    unconnected::select(s);
-}
+pub use unconnected::select as select_unconnected;
 
-pub fn grab_unconnected(s: &mut State) {
-    unconnected::grab(s);
-}
+pub use unconnected::grab as grab_unconnected;
 
-pub fn deselect_net(s: &mut State) {
-    unconnected::deselect_net(s);
-}
+pub use unconnected::deselect_net;
 
 fn active_snapper(s: &mut State) -> Option<&mut grid::Snapper> {
     match s.tools.active.as_mut()? {
@@ -1525,57 +1291,33 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     routed | expired | moved | flash_ended | hint::watch(s)
 }
 
-pub fn grid(s: &State) -> Option<El> {
-    grid_view::view(s)
-}
+pub use grid_view::view as grid;
 
-pub fn cursor(s: &State) -> Option<El> {
-    cursor_view::view(s)
-}
+pub use cursor_view::view as cursor;
 
-pub fn set_cursor_mode(s: &mut State, mode: i32) {
-    cursor_view::set_mode(s, mode);
-}
+pub use cursor_view::set_mode as set_cursor_mode;
 
-pub fn toggle_cursor(s: &mut State) {
-    cursor_view::toggle_always(s);
-}
+pub use cursor_view::toggle_always as toggle_cursor;
 
-pub fn window(s: &State) -> Option<&kelvin_engine::settings::app_settings::WindowSettings> {
-    grid_view::window(s)
-}
+pub use grid_view::window;
 
-pub fn grid_shown(s: &State) -> bool {
-    grid_view::shown(s)
-}
+pub use grid_view::shown as grid_shown;
 
-pub fn grid_snapping(s: &State) -> bool {
-    grid_view::snapping(s)
-}
+pub use grid_view::snapping as grid_snapping;
 
-pub fn toggle_grid(s: &mut State) {
-    grid_view::toggle(s);
-}
+pub use grid_view::toggle as toggle_grid;
 
-pub fn grid_overridden(s: &State) -> bool {
-    grid_view::overridden(s)
-}
+pub use grid_view::overridden as grid_overridden;
 
-pub fn toggle_grid_overrides(s: &mut State) {
-    grid_view::toggle_overrides(s);
-}
+pub use grid_view::toggle_overrides as toggle_grid_overrides;
 
-pub fn bounding_boxes(s: &State) -> Vec<((V2, V2), rune::Color)> {
-    bounding_boxes::boxes(s)
-}
+#[cfg(test)]
+pub use bounding_boxes::boxes as bounding_boxes;
 
-pub fn bounding_hulls(s: &State) -> Vec<(Vec<kelvin_engine::geom::V2>, rune::Color)> {
-    bounding_boxes::hulls(s)
-}
+#[cfg(test)]
+pub use bounding_boxes::hulls as bounding_hulls;
 
-pub fn toggle_bounding_boxes(s: &mut State) {
-    bounding_boxes::toggle(s);
-}
+pub use bounding_boxes::toggle as toggle_bounding_boxes;
 
 pub fn overlay(s: &State) -> Vec<El> {
     let mut out = tool_overlay(s);
@@ -1627,39 +1369,27 @@ pub fn layer(s: &State) -> Vec<El> {
     out
 }
 
-pub fn guides_scene(s: &mut State, at: [f64; 2], points_per_mm: f64) {
-    smart_guides::scene(s, at, points_per_mm);
-}
+pub use smart_guides::scene as guides_scene;
 
-pub fn gap_guides_scene(s: &mut State, gap: i32, axis: usize, points_per_mm: f64) {
-    smart_guides::gap_scene(s, gap, axis, points_per_mm);
-}
+pub use smart_guides::gap_scene as gap_guides_scene;
 
 pub fn sheet_scene_at(s: &mut State, at: [f64; 2], points_per_mm: f64) {
     s.set_view(View::Schematic);
     s.canvases[super::SHEET].jump_to(([at[0] * 1e4, at[1] * 1e4], points_per_mm * 1e-4));
 }
 
-pub fn sizes_scene(s: &mut State, kind: &str) {
-    size_card::scene(s, kind);
-}
+pub use size_card::scene as sizes_scene;
 
-pub fn via_nets_scene(s: &mut State) {
-    via_net_card::scene(s);
-}
+pub use via_net_card::scene as via_nets_scene;
 
 pub fn via_scene(s: &mut State) {
     route_scene(s, "head");
     via_card::open(s, "through");
 }
 
-pub fn break_scene(s: &mut State) {
-    break_card::scene(s);
-}
+pub use break_card::scene as break_scene;
 
-pub fn pair_scene(s: &mut State, kind: &str) {
-    pair_card::scene(s, kind);
-}
+pub use pair_card::scene as pair_scene;
 
 pub fn status(s: &State) -> Option<String> {
     if let Some(Active::Draw(d)) = &s.tools.active {

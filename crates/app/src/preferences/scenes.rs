@@ -278,7 +278,7 @@ pub fn theme_files(s: &mut State) {
     use kelvin_engine::settings::settings_manager::SettingsManager;
     let mut manager = SettingsManager::new(std::env::temp_dir().join("kelvin-scene-theme-files"));
     let folder = manager.color_settings_path();
-    let _ = std::fs::create_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("scene preferences-theme-files: create theme directory");
     for (file, name, background) in [("user", "User", 0.2), ("sunset", "Sunset", 0.9), ("harbour", "Harbour", 0.5)] {
         let theme = manager.add_new_color_settings(file);
         theme.values.set_name(name);

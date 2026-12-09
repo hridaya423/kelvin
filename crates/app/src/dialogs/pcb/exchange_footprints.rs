@@ -2,9 +2,9 @@
 
 use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::pcb::footprint::Footprint;
-use serde_json::{Value, json};
+use serde_json::json;
 
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged, text as text_of};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -137,10 +137,6 @@ pub static CHANGE_FOOTPRINTS: Dialog = Dialog {
     load,
     closed: no_close,
 };
-
-fn text_of<'a>(values: &'a Values, name: &str) -> &'a str {
-    values.get(name).and_then(Value::as_str).unwrap_or_default()
-}
 
 fn shown(values: &Values, name: &str) -> bool {
     match name {

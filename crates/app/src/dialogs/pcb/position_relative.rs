@@ -9,7 +9,7 @@ use kelvin_engine::kiid::Kiid;
 use serde_json::{Value, json};
 
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_close, title_key};
+use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_close, title_key, text};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -58,10 +58,6 @@ pub static POSITION_RELATIVE: Dialog = Dialog {
 
 fn number(values: &Values, name: &str) -> f64 {
     values.get(name).and_then(Value::as_f64).unwrap_or(0.0)
-}
-
-fn text<'a>(values: &'a Values, name: &str) -> &'a str {
-    values.get(name).and_then(Value::as_str).unwrap_or("")
 }
 
 fn polar(values: &Values) -> bool {

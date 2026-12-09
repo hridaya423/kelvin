@@ -5,7 +5,7 @@ use kelvin_engine::pcb::zone::{HatchStyle, PlacementSource, Zone};
 use serde_json::{Value, json};
 
 use super::LENGTH;
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged, text};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -69,10 +69,6 @@ pub static RULE_AREA_PROPERTIES: Dialog = Dialog {
     load,
     closed: no_close,
 };
-
-fn text<'a>(values: &'a Values, name: &str) -> &'a str {
-    values.get(name).and_then(Value::as_str).unwrap_or_default()
-}
 
 fn shown(values: &Values, name: &str) -> bool {
     if let Some(at) = LAYER_NAMES.iter().position(|row| *row == name) {

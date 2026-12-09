@@ -110,6 +110,7 @@ fn handler_of(s: &State, name: &str) -> Option<Handler> {
 }
 
 impl State {
+    #[cfg(test)]
     pub(super) fn can_run_pcb_action(&self, name: &str) -> bool {
         handler_of(self, name).is_some()
     }

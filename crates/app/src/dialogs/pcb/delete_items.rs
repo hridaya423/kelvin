@@ -3,7 +3,7 @@
 use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::Value;
 
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged, on};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -57,10 +57,6 @@ pub static DELETE_ITEMS: Dialog = Dialog {
     load,
     closed: no_close,
 };
-
-fn on(values: &Values, name: &str) -> bool {
-    values.get(name) == Some(&Value::Bool(true))
-}
 
 fn shown(values: &Values, name: &str) -> bool {
     match name {

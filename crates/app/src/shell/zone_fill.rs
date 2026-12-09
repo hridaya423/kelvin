@@ -95,6 +95,7 @@ impl State {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn finish_zone_fill_for_test(&mut self) {
         while self.checks.fill.is_some() && self.away.is_none() && !self.engine.as_ref().is_some_and(|engine| engine.drafting()) && !self.take_zone_fill() {
             std::thread::sleep(std::time::Duration::from_millis(2));

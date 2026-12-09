@@ -26,7 +26,7 @@ pub fn inherited(s: &mut State) {
         _ => None,
     };
     if let Some(id) = sheet {
-        let _ = s.engine_apply(Call { command: "item.set".into(), args: json!({ "id": id.to_string(), "property": "Do not Populate", "value": true }) });
+        s.engine_apply(Call { command: "item.set".into(), args: json!({ "id": id.to_string(), "property": "Do not Populate", "value": true }) }).expect("scene fields_table inherited: item.set");
     }
     s.open_fields_table();
     if s.fields_table.is_some() {

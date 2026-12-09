@@ -516,10 +516,6 @@ impl ProjectFile {
         }
     }
 
-    pub fn set_rule_severity(&mut self, path: &str, code: &str, severity: Severity) {
-        self.set(&format!("{path}.{code}"), json!(severity.json_name()));
-    }
-
     pub fn schematic_drawing(&self) -> SchematicDrawing {
         let mut drawing: SchematicDrawing = self.get_as("schematic.drawing").unwrap_or_default();
         let version = self.get("schematic.meta.version").and_then(|version| version.as_i64());

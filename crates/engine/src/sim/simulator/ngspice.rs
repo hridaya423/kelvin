@@ -518,10 +518,6 @@ impl SimResults {
         self.plot(&self.current_plot).map(|plot| &plot.raw)
     }
 
-    pub fn current_plot_name(&self) -> &str {
-        &self.current_plot
-    }
-
     pub fn all_vectors(&self) -> Vec<String> {
         self.current().map(|plot| plot.vectors.iter().map(|v| v.name.clone()).collect()).unwrap_or_default()
     }
@@ -544,10 +540,6 @@ impl SimResults {
 
     pub fn get_real_vector(&self, name: &str, max_len: Option<usize>) -> Vec<f64> {
         self.values(name, max_len, |v| v, |re, _| Some(re))
-    }
-
-    pub fn get_imaginary_vector(&self, name: &str, max_len: Option<usize>) -> Vec<f64> {
-        self.values(name, max_len, |_| None, |_, im| Some(Some(im))).into_iter().flatten().collect()
     }
 
     pub fn get_gain_vector(&self, name: &str, max_len: Option<usize>) -> Vec<f64> {

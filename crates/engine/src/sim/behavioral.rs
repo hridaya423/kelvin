@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use super::generator::{SpiceGenerator, SpiceItem};
-use super::model::{Category, ParamInfo, SimModel};
+use super::model::{Category, ParamInfo};
 use super::types::Type;
-use super::value::{self, Notation, ValueType};
+use super::value::{self, ValueType};
 
 fn make_params(name: &str, description: &str, unit: &str) -> ParamInfo {
     ParamInfo {
@@ -27,15 +27,6 @@ pub fn param_infos(model_type: Type) -> Vec<Arc<ParamInfo>> {
         _ => make_params("i", "Expression for current", "A"),
     };
     vec![Arc::new(info)]
-}
-
-pub fn parse_value_field(model: &mut SimModel, value_field: &str) -> bool {
-    if !value_field.contains('=') {
-        return false;
-    }
-    let expr = value_field.replacen('=', "", 1);
-    model.set_param_value(0, expr.trim(), Notation::Si);
-    true
 }
 
 pub fn item_line(generator: &SpiceGenerator, item: &SpiceItem) -> String {

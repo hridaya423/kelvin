@@ -150,33 +150,6 @@ impl<'a> PadsSchSymbolBuilder<'a> {
         Some(&self.symbol_cache[&cache_key])
     }
 
-    pub fn get_or_create_connector_pin_symbol(&mut self, part_type: &ParttypeDef, symbol_def: &SymbolDef, pin_number: &str) -> &LibSymbol {
-        let cache_key = format!("{}:{}:{}", part_type.name, symbol_def.name, pin_number);
-        if !self.symbol_cache.contains_key(&cache_key) {
-            let mut lib_symbol = LibSymbol::new(&from_utf8(&symbol_def.name));
-            self.add_graphics(&mut lib_symbol, symbol_def, None);
-
-            for (p, base) in symbol_def.pins.iter().enumerate() {
-                let mut pin = base.clone();
-                pin.number = pin_number.to_string();
-                if let Some(gate_pin) = part_type.gates.first().and_then(|gate| gate.pins.get(p)) {
-                    pin.name = gate_pin.pin_name.clone();
-                    if gate_pin.pin_type != 0 {
-                        pin.pin_type = parse_pin_type_char(gate_pin.pin_type);
-                    }
-                }
-                lib_symbol.items.push(LibItem::Pin(self.create_pin(&pin)));
-                lib_symbol.sort_items();
-            }
-            self.add_texts(&mut lib_symbol, symbol_def, None);
-
-            lib_symbol.show_pin_numbers = false;
-            lib_symbol.show_pin_names = false;
-            self.symbol_cache.insert(cache_key.clone(), lib_symbol);
-        }
-        &self.symbol_cache[&cache_key]
-    }
-
     pub fn build_multi_unit_connector_symbol(&self, part_type: &ParttypeDef, symbol_def: &SymbolDef, pin_numbers: &[String]) -> LibSymbol {
         let unit_count = pin_numbers.len() as i32;
         let mut lib_symbol = LibSymbol::new(&from_utf8(&part_type.name));
@@ -224,10 +197,6 @@ impl<'a> PadsSchSymbolBuilder<'a> {
             self.symbol_cache.insert(cache_key.to_string(), symbol);
         }
         &self.symbol_cache[cache_key]
-    }
-
-    pub fn has_symbol(&self, name: &str) -> bool {
-        self.symbol_cache.contains_key(name)
     }
 
     pub fn get_symbol(&self, name: &str) -> Option<&LibSymbol> {

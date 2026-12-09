@@ -44,17 +44,6 @@ impl PadsUnitConverter {
         self.update_scale_factor();
     }
 
-    pub fn set_basic_units_scale(&mut self, scale: f64) {
-        self.basic_units_scale = scale;
-        if self.basic_units_mode {
-            self.update_scale_factor();
-        }
-    }
-
-    pub fn is_basic_units_mode(&self) -> bool {
-        self.basic_units_mode
-    }
-
     pub fn parse_file_header(&mut self, header: &str) -> bool {
         if header.contains("BASIC") || header.contains("basic") {
             self.set_basic_units_mode(true);
@@ -87,19 +76,6 @@ impl PadsUnitConverter {
         }
     }
 
-    pub fn push_unit_override(&mut self, unit_code: &str) -> bool {
-        let Some(unit_type) = Self::parse_unit_code(unit_code) else { return false };
-        self.unit_override_stack.push(unit_type);
-        self.update_scale_factor();
-        true
-    }
-
-    pub fn pop_unit_override(&mut self) {
-        if self.unit_override_stack.pop().is_some() {
-            self.update_scale_factor();
-        }
-    }
-
     fn update_scale_factor(&mut self) {
         if self.basic_units_mode {
             self.scale_factor = self.basic_units_scale;
@@ -111,10 +87,6 @@ impl PadsUnitConverter {
             PadsUnitType::Metric => MM_TO_NM,
             PadsUnitType::Inches => INCHES_TO_NM,
         };
-    }
-
-    pub fn to_nanometers(&self, value: f64) -> i64 {
-        (value * self.scale_factor).round() as i64
     }
 
     pub fn to_nanometers_size(&self, value: f64) -> i64 {

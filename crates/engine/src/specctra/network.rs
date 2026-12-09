@@ -143,9 +143,6 @@ impl Default for Net {
 }
 
 impl Net {
-    pub fn find_pin_ref(&self, component: &str) -> Option<usize> {
-        self.pins.iter().position(|pin| pin.component_id == component)
-    }
 
     pub fn format(&self, out: &mut Out, nest_level: usize) {
         let mut space = " ";

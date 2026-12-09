@@ -134,18 +134,3 @@ impl TextAttributes {
     }
 }
 
-pub fn flipped_halign(align: HAlign) -> HAlign {
-    match align {
-        HAlign::Left => HAlign::Right,
-        HAlign::Right => HAlign::Left,
-        HAlign::Center => HAlign::Center,
-    }
-}
-
-pub fn flipped_valign(align: VAlign) -> VAlign {
-    match align {
-        VAlign::Top => VAlign::Bottom,
-        VAlign::Bottom => VAlign::Top,
-        VAlign::Center => VAlign::Center,
-    }
-}

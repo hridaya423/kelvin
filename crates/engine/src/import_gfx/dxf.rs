@@ -2,7 +2,6 @@
 // blocks) and dxf_import_plugin.h (DXF2BRD_ENTITY_DATA, the layer, block and style helpers).
 
 use crate::geom::bezier_curves::{Bezier, transform_ellipse_to_beziers};
-use crate::geom::box2::Box2D;
 use crate::geom::eda_angle::{ANGLE_0, ANGLE_180, ANGLE_360, EdaAngle};
 use crate::geom::ellipse::Ellipse;
 use crate::geom::matrix3x3::Matrix3x3D;
@@ -47,10 +46,6 @@ pub const DXF_IMPORT_UNIT_CHOICES: [(DxfImportUnits, &str); 5] = [
     (DxfImportUnits::Cm, "Centimeter"),
     (DxfImportUnits::Mils, "Mils"),
 ];
-
-pub fn dxf_import_unit_from_choice(selection: i32) -> DxfImportUnits {
-    usize::try_from(selection).ok().and_then(|index| DXF_IMPORT_UNIT_CHOICES.get(index)).map_or(DxfImportUnits::Default, |choice| choice.0)
-}
 
 struct ImportLayer {
     name: String,
@@ -129,13 +124,6 @@ impl DxfPlugin {
 
     pub fn into_buffer(self) -> (Buffer, Vec<String>) {
         (self.internal, self.messages)
-    }
-
-    pub fn image_bbox(&self) -> Box2D {
-        let mut bbox = Box2D::default();
-        bbox.set_origin(V2D::new(self.min_x, self.min_y));
-        bbox.set_end(V2D::new(self.max_x, self.max_y));
-        bbox
     }
 
     fn unit_scale(&self) -> f64 {

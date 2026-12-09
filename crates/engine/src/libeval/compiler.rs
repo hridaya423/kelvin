@@ -124,10 +124,6 @@ impl<F: EnvFamily> Compiler<F> {
         self.error_callback = Some(callback);
     }
 
-    pub fn is_error_pending(&self) -> bool {
-        self.error_status.pending_error
-    }
-
     pub fn error(&self) -> &ErrorStatus {
         &self.error_status
     }

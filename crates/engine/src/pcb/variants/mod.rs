@@ -122,11 +122,6 @@ impl Footprint {
         self.variants.binary_search_by(|variant| cmp_no_case(&variant.name, name))
     }
 
-    pub fn variant_mut(&mut self, name: &str) -> Option<&mut FootprintVariant> {
-        let at = self.variant_index(name).ok()?;
-        Some(&mut self.variants[at])
-    }
-
     pub fn set_variant(&mut self, mut variant: FootprintVariant) {
         if is_default(&variant.name) {
             return;
@@ -169,9 +164,6 @@ impl Footprint {
 }
 
 impl FootprintVariant {
-    pub fn has_field_value(&self, name: &str) -> bool {
-        self.fields.contains_key(name)
-    }
 
     pub fn get_field_value(&self, name: &str) -> &str {
         self.fields.get(name).map_or("", String::as_str)

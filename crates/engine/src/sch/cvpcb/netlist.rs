@@ -116,19 +116,6 @@ impl Netlist {
         }
     }
 
-    pub fn any_footprints_linked(&self) -> bool {
-        self.components.iter().any(|component| !component.fpid.is_empty())
-    }
-
-    pub fn format_cvpcb_netlist(&self) -> String {
-        let quote = |text: &str| format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"));
-        let mut out = String::from("(cvpcb_netlist\n");
-        for component in &self.components {
-            out.push_str(&format!("  (ref {} (fpid {})\n  )\n", quote(&component.reference), quote(&component.fpid.format())));
-        }
-        out.push_str(")\n");
-        out
-    }
 }
 
 fn parse_component(comp: &List) -> Result<Component, String> {

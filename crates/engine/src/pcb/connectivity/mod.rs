@@ -341,21 +341,8 @@ impl ConnectivityData {
         self.nets.par_iter_mut().enumerate().filter(|(i, _)| dirty[*i]).for_each(|(_, net)| net.optimize_rn_edges(list, board));
     }
 
-    pub fn clear_ratsnest(&mut self) {
-        for net in &mut self.nets {
-            net.clear();
-        }
-    }
-
     pub fn net_count(&self) -> usize {
         self.algo.net_count()
-    }
-
-    pub fn ratsnest_for_net(&mut self, net: i32) -> Option<&mut RnNet> {
-        if net < 0 {
-            return None;
-        }
-        self.nets.get_mut(net as usize)
     }
 
     pub fn unconnected_count(&self, visible_only: bool) -> usize {

@@ -187,11 +187,6 @@ impl<'a> Parser<'a> {
         Ok(ki_round(value.clamp(-INT_LIMIT, INT_LIMIT)))
     }
 
-    pub fn parse_scaled(&mut self, what: &str, scale: f64) -> Result<i32> {
-        let value = self.parse_double(what)? * scale;
-        Ok(ki_round(value.clamp(-INT_LIMIT, INT_LIMIT)))
-    }
-
     pub fn parse_xy_values(&mut self) -> Result<V2> {
         let x = self.parse_board_units("X coordinate")?;
         let y = self.parse_board_units("Y coordinate")?;

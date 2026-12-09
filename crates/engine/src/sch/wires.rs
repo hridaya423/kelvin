@@ -449,12 +449,5 @@ pub fn buses_and_wires(items: &[SchItem], position: V2, ignore_endpoints: bool) 
     found
 }
 
-pub fn bus_at(items: &[SchItem], position: V2) -> bool {
-    items.iter().any(|item| match item {
-        SchItem::Line(line) => line.layer == LineLayer::Bus && line_box_contains(line, position) && line_hit_test(line, position, 0),
-        _ => false,
-    })
-}
-
 #[cfg(test)]
 mod tests;

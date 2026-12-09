@@ -143,10 +143,6 @@ pub fn walk_footprint(cx: &Cx, locked: &HashSet<Kiid>, item: &mut Footprint, vis
     footprint(&BoardCx { cx: *cx, locked: locked.clone() }, item, visit);
 }
 
-pub fn walk_board(board: &mut Board, visit: impl FnMut(ItemMut, &Cx)) {
-    walk_board_with(board, &[], visit);
-}
-
 pub fn walk_board_with(board: &mut Board, net_classes: &[String], mut visit: impl FnMut(ItemMut, &Cx)) {
     let nets = board.nets.clone();
     let legacy = board.legacy.clone();

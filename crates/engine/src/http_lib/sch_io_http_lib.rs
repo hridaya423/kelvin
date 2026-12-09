@@ -88,10 +88,6 @@ impl SchIoHttpLib {
         self.modify_hash
     }
 
-    pub fn get_error(&self) -> &str {
-        &self.last_error
-    }
-
     pub fn enumerate_symbol_lib(&mut self, library_path: &str, power_symbols_only: bool, loader: SymbolLoader) -> Result<Vec<Arc<LibSymbol>>, IoError> {
         self.ensure_settings(library_path)?;
         self.ensure_connection()?;
@@ -145,10 +141,6 @@ impl SchIoHttpLib {
         let _ = self.ensure_settings("");
         self.connect();
         self.conn.as_ref().map(|conn| conn.category_description(name)).unwrap_or_default()
-    }
-
-    pub fn get_available_symbol_fields(&self) -> Vec<String> {
-        self.custom_fields.iter().cloned().collect()
     }
 
     fn compute_signature(category_data: &CategoryData) -> u64 {

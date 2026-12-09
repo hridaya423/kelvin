@@ -218,10 +218,3 @@ pub fn get_items_matching_rule(board: &ExprBoard, rule: &DrcRule<PcbExpr>) -> Ve
     matched.into_iter().collect()
 }
 
-pub fn get_items_matching_condition(board: &ExprBoard, condition: &DrcRuleCondition<PcbExpr>, constraint: DrcConstraintType) -> Vec<ItemId> {
-    all_items(board.board)
-        .into_iter()
-        .filter(|&item| !is_skippable(board, item))
-        .filter(|&item| item.layer_set(board.board).seq().into_iter().any(|layer| evaluate_for(condition, board, Some(item), None, constraint as i32, layer, None)))
-        .collect()
-}

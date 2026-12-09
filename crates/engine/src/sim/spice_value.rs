@@ -295,10 +295,6 @@ impl SpiceValue {
         if self.spice_str { self.to_spice_string() } else { self.to_plain_string() }
     }
 
-    pub fn is_spice_string(&self) -> bool {
-        self.spice_str
-    }
-
     fn sum(&self, other: &SpiceValue, sign: f64) -> SpiceValue {
         let prefix_diff = self.prefix - other.prefix;
         let mut res = SpiceValue { spice_str: self.spice_str || other.spice_str, ..SpiceValue::default() };

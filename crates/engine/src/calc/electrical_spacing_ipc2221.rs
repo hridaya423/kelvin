@@ -32,12 +32,6 @@ const CLIST: [[f64; VALUE_COUNT]; CLASS_COUNT] = [
     [0.0025 * UNIT_MM, 0.005 * UNIT_MM, 0.025 * UNIT_MM, 0.00305 * UNIT_MM, 0.00305 * UNIT_MM, 0.00305 * UNIT_MM, 0.00305 * UNIT_MM],
 ];
 
-pub fn spacing_table_m() -> [[f64; VALUE_COUNT]; CLASS_COUNT - 1] {
-    let mut table = [[0.0; VALUE_COUNT]; CLASS_COUNT - 1];
-    table.copy_from_slice(&CLIST[..CLASS_COUNT - 1]);
-    table
-}
-
 pub fn spacing_above_500v_m(voltage_v: f64) -> [f64; VALUE_COUNT] {
     let voltage = if voltage_v < 500.0 { 500.0 } else { voltage_v };
     let mut row = [0.0; VALUE_COUNT];

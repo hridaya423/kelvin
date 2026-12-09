@@ -154,14 +154,6 @@ impl<'a> ExpressionEvaluator<'a> {
         ExpressionEvaluator { custom_callback: Some(Box::new(callback)), ..ExpressionEvaluator::new() }
     }
 
-    pub fn set_variable_callback(&mut self, callback: impl Fn(&str) -> Result<Value, String> + 'a) {
-        self.custom_callback = Some(Box::new(callback));
-    }
-
-    pub fn clear_variable_callback(&mut self) {
-        self.custom_callback = None;
-    }
-
     pub fn has_variable_callback(&self) -> bool {
         self.custom_callback.is_some()
     }
@@ -245,35 +237,6 @@ impl<'a> ExpressionEvaluator<'a> {
 
     pub fn clear_errors(&mut self) {
         self.last_errors.clear();
-    }
-
-    pub fn set_clear_variables_on_evaluate(&mut self, enable: bool) {
-        self.clear_variables_on_evaluate = enable;
-    }
-
-    pub fn test_expression(&mut self, expression: &str) -> bool {
-        let input = format!("@{{{expression}}}");
-        let callback = |_: &str| -> Result<Value, String> { Err("Test mode - no variables available".to_string()) };
-        let mut errors = std::mem::take(&mut self.last_errors);
-        evaluate_with_parser(&input, &callback, self.default_units, &self.vcs_context, &mut errors);
-        self.last_errors = errors;
-        !self.last_errors.iter().any(|error| error.contains("Syntax error") || error.contains("Parser failed"))
-    }
-
-    pub fn count_expressions(&self, input: &str) -> usize {
-        input.matches("@{").count()
-    }
-
-    pub fn extract_expressions(&self, input: &str) -> Vec<String> {
-        let mut expressions = Vec::new();
-        let mut pos = 0;
-        while let Some(found) = input[pos..].find("@{") {
-            let start = pos + found + 2;
-            let Some(end) = input[start..].find('}') else { break };
-            expressions.push(input[start..start + end].to_string());
-            pos = start + end + 1;
-        }
-        expressions
     }
 
     fn combined_callback(&self, name: &str, numbers: &HashMap<String, f64>, strings: &HashMap<String, String>) -> Result<Value, String> {

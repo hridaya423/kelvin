@@ -58,9 +58,6 @@ pub struct Pad {
 }
 
 impl Pad {
-    pub fn is_entered(&self) -> bool {
-        self.entered
-    }
 
     pub fn new(fp_pos: V2, board_copper_layers: i32) -> Pad {
         let mut padstack = Padstack::new();

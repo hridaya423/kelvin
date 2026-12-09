@@ -281,10 +281,6 @@ impl CnItem {
         &self.connected
     }
 
-    pub fn clear_connections(&mut self) {
-        self.connected.clear();
-    }
-
     pub fn can_change_net(&self) -> bool {
         self.can_change_net
     }

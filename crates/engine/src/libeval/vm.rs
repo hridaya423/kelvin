@@ -353,10 +353,6 @@ impl<F: EnvFamily> Ucode<F> {
         self.resolver.as_ref()
     }
 
-    pub fn resolver_mut(&mut self) -> &mut dyn Resolver<F> {
-        self.resolver.as_mut()
-    }
-
     pub fn create_var_ref(&mut self, var: &str, field: &str) -> Option<Box<dyn VarRef<F>>> {
         self.resolver.create_var_ref(var, field)
     }

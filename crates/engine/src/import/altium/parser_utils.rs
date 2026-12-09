@@ -3,8 +3,6 @@
 use std::collections::BTreeMap;
 
 use crate::font::strings::{escape_string, EscapeContext};
-use crate::geom::util::ki_round;
-use crate::geom::vector2d::V2;
 use crate::pcb::footprint::LibId;
 
 use super::super::common::string_utils::fix_illegal_library_name_chars;
@@ -155,14 +153,3 @@ pub fn altium_pin_designator_to_kicad(designator: &str) -> String {
     }
 }
 
-pub fn altium_get_elliptical_pos(major: f64, minor: f64, angle_radians: f64) -> V2 {
-    if major == 0.0 || minor == 0.0 {
-        return V2::new(0, 0);
-    }
-    let numerator = major * minor;
-    let major_term = major * angle_radians.sin();
-    let minor_term = minor * angle_radians.cos();
-    let denominator = (major_term * major_term + minor_term * minor_term).sqrt();
-    let radius = numerator / denominator;
-    V2::new(ki_round(radius * angle_radians.cos()), ki_round(radius * angle_radians.sin()))
-}

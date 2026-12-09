@@ -264,8 +264,3 @@ pub fn generate_param_value_pair(param: &Param) -> String {
     format!("{name}={value}")
 }
 
-pub fn is_legacy_pin_sequence(text: &str) -> bool {
-    let mut p: P = Peg::new(text, "");
-    let matched = p.list(|p| p.plus(|p| p.digit()), sep).unwrap_or(false);
-    matched && p.at_eof()
-}

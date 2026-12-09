@@ -513,13 +513,6 @@ impl Default for OffPageConnector {
 }
 
 #[derive(Debug, Clone)]
-pub struct SheetDef {
-    pub sheet_number: i32,
-    pub name: String,
-    pub size: SheetSize,
-}
-
-#[derive(Debug, Clone)]
 pub struct SheetHeader {
     pub sheet_num: i32,
     pub sheet_name: String,

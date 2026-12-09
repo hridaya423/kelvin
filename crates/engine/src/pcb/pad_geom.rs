@@ -27,13 +27,6 @@ use super::pad::{Pad, PadAttrib, ZoneLayerOverride};
 use super::padstack::{DrillShape, PadShape, Padstack, PadstackMode, UnconnectedLayerMode, INNER_LAYERS};
 use super::shape_geom::geom_angle;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Flashing {
-    Default,
-    AlwaysFlashed,
-    NeverFlashed,
-}
-
 #[derive(Debug, Clone)]
 pub struct PadShapes {
     pub layers: BTreeMap<PcbLayerId, ShapeCompound>,

@@ -19,10 +19,6 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<usize> {
     Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize)
 }
 
-pub fn is_zip(bytes: &[u8]) -> bool {
-    end_of_central_directory(bytes).is_some()
-}
-
 fn end_of_central_directory(bytes: &[u8]) -> Option<usize> {
     let lowest = bytes.len().saturating_sub(22 + 65535);
     (lowest..=bytes.len().checked_sub(22)?).rev().find(|&at| bytes[at..at + 4] == [0x50, 0x4b, 0x05, 0x06])

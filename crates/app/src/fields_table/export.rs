@@ -252,6 +252,9 @@ impl State {
     }
 
     pub(super) fn fields_table_persist_export(&mut self) {
+        if self.engine.as_ref().is_some_and(|engine| engine.project.is_none()) {
+            return;
+        }
         let Some(t) = self.fields_table.as_ref() else { return };
         let view = t.export_view();
         if t.export.opened_with.as_ref().is_none_or(|opened| *opened == view) {

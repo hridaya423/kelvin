@@ -801,3 +801,17 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Test: `settings::tests::a_settings_file_that_does_not_parse_is_kept_aside_before_it_is_written_over`.
 - Outputs: a settings file that parses is written as before, and no copy is made.
 - Decided: 2026-12-08, the orchestrator (pre-approved class).
+
+## Lane gardening (v0.2): a failed settings save is reported
+
+### Installed packages list and color theme: a failed save is reported
+
+- Lane: gardening (g-app2)
+- Reason class: loses or corrupts work
+- KiCad source: `pcm.cpp` lines 925 to 946 (the save of the list of installed packages, its result ignored); `common/settings/json_settings.cpp`, `JSON_SETTINGS::SaveToFile` (a failed write is traced only).
+- KiCad does: no message. The user believes that the packages are pinned or installed, or that a color theme is saved, when the file was not written.
+- Kelvin does: the Plugin and Content Manager shows "Could not save the list of installed packages: {error}" (`pcm_pin` in `crates/app/src/pcm_dialog/mod.rs`; the apply and install-from-file work in `crates/app/src/pcm_dialog/work.rs` pushes the same words as a `Report::Error`). The color theme saves return the error (`write_override_item_colors` and `restore_user_theme_in` in `crates/app/src/shell/layers_panel/colors.rs`); the callers toast "The color theme could not be written: {error}" (`close_preferences` in `crates/app/src/preferences/mod.rs`) or name the setting that could not be saved (`toggle_override_item_colors`).
+- Why: the user believes a setting was saved.
+- Test: `preferences::common_tests::cancel_writes_the_old_colours_back_to_the_user_theme_file_and_removes_a_file_that_the_session_made` (the theme write-back); the PCM toast and report lines are verified by throwaway probes run by the lane (a folder under a regular file), not kept.
+- Outputs: every file is written as before, with the same bytes and order. A save that succeeds shows nothing new. Only the report of a failed save differs.
+- Decided: 2026-12-09, the orchestrator (pre-approved class).

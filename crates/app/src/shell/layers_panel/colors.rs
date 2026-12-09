@@ -215,9 +215,16 @@ pub(crate) fn restore_user_theme_in(manager: &mut SettingsManager, file: &str, b
     match before {
         Some(theme) => {
             manager.get_color_settings(file).values.colors = (**theme).clone();
-            manager.save_color_settings(file, "board")?;
-            manager.save_color_settings(file, "schematic")?;
-            manager.save_color_settings(file, "gerbview").map(|_| ())
+            let mut first_error: Option<std::io::Error> = None;
+            for namespace in ["board", "schematic", "gerbview"] {
+                if let Err(error) = manager.save_color_settings(file, namespace) {
+                    first_error.get_or_insert(error);
+                }
+            }
+            match first_error {
+                Some(error) => Err(error),
+                None => Ok(()),
+            }
         }
         None => std::fs::remove_file(manager.color_settings_path().join(format!("{file}.json"))).or_else(|error| if error.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(error) }),
     }

@@ -662,4 +662,3 @@ pub fn symbol_scene(s: &mut State) {
 
 #[cfg(test)]
 mod tests;
-

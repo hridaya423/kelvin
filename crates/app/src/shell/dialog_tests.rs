@@ -2182,3 +2182,44 @@ fn the_image_dialog_sets_the_scale_and_the_greyscale_button_turns_the_pixels_gre
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+#[test]
+fn the_cleanup_tracks_preview_leaves_the_board_unchanged() {
+    let mut s = board();
+    let track = json!({ "layer": "F.Cu", "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "width": 250_000 });
+    for _ in 0..2 {
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_track".into(), args: track.clone() });
+    }
+    let tracks = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().map_or(0, |(_, board)| board.tracks.len());
+    let before = tracks(&s);
+    s.run(Action::CleanupTracks);
+    (crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS.buttons[0].press)(&mut s);
+    assert_eq!(tracks(&s), before, "the preview changes nothing");
+}
+
+#[test]
+fn the_reannotate_preview_leaves_the_board_unchanged() {
+    let mut s = board();
+    let references = |s: &State| -> Vec<String> { s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.reference().to_owned()).collect() };
+    let before = references(&s);
+    s.run(Action::Reannotate);
+    fill(&mut s, "back_start", "1000");
+    (crate::dialogs::pcb::REANNOTATE.buttons[0].press)(&mut s);
+    assert_eq!(references(&s), before, "the preview changes nothing");
+}
+
+#[test]
+fn configure_paths_name_validation_rejects_empty_reserved_and_malformed_names() {
+    let mut s = State::blank();
+    s.open_configure_paths();
+    s.configure_paths_add();
+    let last = s.configure_paths.as_ref().unwrap().rows.len() - 1;
+    crate::configure_paths::edit_of(&mut s, last, true).clone_from(&rune::TextEdit::new("D:/libraries"));
+    s.configure_paths_ok();
+    assert_eq!(s.configure_paths.as_ref().unwrap().status.as_deref(), Some("Environment variable name cannot be empty."));
+    crate::configure_paths::edit_of(&mut s, last, false).clone_from(&rune::TextEdit::new("KIPRJMOD"));
+    s.configure_paths_ok();
+    assert_eq!(s.configure_paths.as_ref().unwrap().status.as_deref(), Some("The name KIPRJMOD is reserved, and cannot be used."));
+    crate::configure_paths::edit_of(&mut s, last, false).clone_from(&rune::TextEdit::new("my lib"));
+    s.configure_paths_ok();
+    assert_eq!(s.configure_paths.as_ref().unwrap().status.as_deref(), Some("A name takes upper case letters, digits and underscores only."));
+}

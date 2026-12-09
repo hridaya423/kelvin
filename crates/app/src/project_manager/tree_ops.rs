@@ -227,10 +227,8 @@ pub(crate) fn start_editor(editor: &str, paths: &[PathBuf]) -> std::io::Result<(
     };
     let mut first_error: Option<std::io::Error> = None;
     let mut launch = |path: Option<&Path>| {
-        if first_error.is_none()
-            && let Err(error) = Command::new(&program).args(&first).args(path).spawn()
-        {
-            first_error = Some(error);
+        if let Err(error) = Command::new(&program).args(&first).args(path).spawn() {
+            first_error.get_or_insert(error);
         }
     };
     if paths.is_empty() {

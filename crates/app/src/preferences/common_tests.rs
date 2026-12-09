@@ -160,5 +160,3 @@ fn the_action_plugins_page_orders_and_shows_the_plugins_and_ok_gives_the_order_t
     let menu: Vec<String> = crate::shell::plugin_runner::ordered(&s.plugins.entries, &saved).into_iter().map(|(entry, _)| entry.name).collect();
     assert_eq!(menu, ["Gamma", "Alpha", "Beta"]);
 }
-
-

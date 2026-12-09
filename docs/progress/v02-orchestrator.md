@@ -710,3 +710,4 @@ Wave 1 (2026-12-05): p001, p002, p003, p004, p005, p011. Task ids in `~/kelvin-b
 
 - 2026-12-09 07:47 g-eng1 review pass (formatter vs Python printf on 440k values, hashes vs hashlib/zlib, 0 diffs; te 3484/0/38, roundtrip 767/351/1 known, netlists 0 different). Merged 0a9eb4425 into v02; nits fixed (pub(super) helpers private, blank line); cargo check --workspace --all-targets exit 0.
 - 2026-12-09 07:53 g-app5 done (head d1ccfb3d2: Papp-03, scene staging panics, 134 tools forwarders to pub use, canvas_spike deleted; app tests 1589 to 1586, all pass). Sonnet review g-app5-rev started.
+- 2026-12-09 08:20 g-app5 review: block on e06057f50 (deleted RunAction plugin API test; cancel no-op passed the rest), others pass. Orchestrator restored the test (passes; fails with the cancel handler a no-op) and the split PNS doc line in d8d1c7a41; merged into v02 (75d2a46cb); cargo check --workspace --all-targets on the merge exit 0.

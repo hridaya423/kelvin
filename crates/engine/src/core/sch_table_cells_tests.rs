@@ -133,8 +133,7 @@ fn merge_and_unmerge_refuse_the_selections_that_kicad_does_not_offer_them_for() 
 
 #[test]
 fn the_table_goes_to_a_csv_file_with_quotes_where_a_field_needs_them() {
-    let directory = std::env::temp_dir().join(format!("kelvin-sch-table-csv-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("sch-table-csv");
     let mut cells: Vec<String> = (0..16).map(|at| format!("c{at}")).collect();
     cells[1] = "a,b".to_string();
     cells[2] = "say \"hi\"".to_string();
@@ -200,7 +199,7 @@ fn a_covered_cell_that_holds_text_is_empty_in_the_saved_file_after_table_edit() 
     let (mut engine, before) = lettered_table("sch-table-saved");
     run(&mut engine, "table.merge_cells", &before, &[0, 1]).unwrap();
     engine.save().unwrap();
-    let dir = std::env::temp_dir().join(format!("kelvin-import-sch-table-saved-{}", std::process::id()));
+    let dir = crate::test_ref::scratch("import-sch-table-saved");
     let file = dir.join("p.kicad_sch");
     let written = std::fs::read_to_string(&file).unwrap();
     let marker = "(table_cell \"\"";

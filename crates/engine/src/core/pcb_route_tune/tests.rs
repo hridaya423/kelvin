@@ -20,14 +20,6 @@ use super::super::pcb_route_spec::Window;
 use super::super::Engine;
 use super::*;
 
-fn scratch(name: &str) -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let index = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("kelvin-tune-{name}-{}-{index}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn drc(file: &Path, project: Option<&ProjectFile>, board: &Board, codes: &[DrcCode]) -> Vec<(DrcCode, String)> {
     check(DrcBoard::new(file, board.clone(), project.cloned()), codes)
@@ -78,7 +70,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(name: &str, board: &str, rules: &str) -> Fixture {
-        let file = scratch(name).join("b.kicad_pcb");
+        let file = crate::test_ref::scratch(name).join("b.kicad_pcb");
         std::fs::write(&file, board).unwrap();
         std::fs::write(file.with_extension("kicad_pro"), "{}").unwrap();
         std::fs::write(file.with_extension("kicad_dru"), rules).unwrap();
@@ -201,7 +193,7 @@ fn a_net_of_pic_programmer_is_tuned_without_a_new_violation() {
         .unwrap();
     let net = longest.net;
     let name = board.nets[net as usize].clone();
-    let dir = scratch("pic");
+    let dir = crate::test_ref::scratch("pic");
     let file = dir.join("pic_programmer.kicad_pcb");
     for extension in ["kicad_pcb", "kicad_pro"] {
         std::fs::copy(source.with_extension(extension), file.with_extension(extension)).unwrap();
@@ -245,7 +237,7 @@ fn measured_equals_drc(relative: &str, tails: &[&str], pick: impl Fn(&Board, i32
     let project = std::fs::read_to_string(source.with_extension("kicad_pro")).ok().map(|text| ProjectFile::parse(&text).unwrap());
     let routed: BTreeSet<i32> = board.tracks.iter().map(BoardTrack::net).filter(|&net| net > 0 && pick(&board, net)).collect();
     let asked: Vec<(i32, &str)> = routed.iter().take(12 / tails.len()).flat_map(|&net| tails.iter().map(move |&tail| (net, tail))).collect();
-    let dir = scratch("measure");
+    let dir = crate::test_ref::scratch("measure");
     let file = dir.join(source.file_name().unwrap());
     let write = |bounds: &[i64]| {
         let mut text = String::from("(version 1)\n");

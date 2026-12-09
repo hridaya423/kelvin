@@ -9,7 +9,7 @@ fn source_file() -> std::path::PathBuf {
     let pad = format!("(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (uuid \"{PAD}\"))");
     let segment = format!("(segment (start 0 5) (end 10 5) (width 0.25) (layer \"F.Cu\") (uuid \"{SEGMENT}\"))");
     let source = board("append-source", &format!("{}\n{segment}", footprint(&pad)));
-    let path = std::env::temp_dir().join(format!("kelvin-append-source-{}.kicad_pcb", std::process::id()));
+    let path = crate::test_ref::scratch("append-source").join("source.kicad_pcb");
     std::fs::write(&path, source.design().render(DocId::Board)).unwrap();
     path
 }

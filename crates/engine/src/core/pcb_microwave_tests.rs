@@ -74,7 +74,7 @@ fn an_arc_stub_is_one_custom_pad_with_a_fan_of_points_on_the_radius_and_the_angl
 const SHAPE_FILE: &str = "# a shape\nUnit=MM\nXScale=10\nYScale=2\n\n$COORD\n0 0.5\n0.5 1\n1 0.5\n$ENDCOORD\n";
 
 fn shape_file(name: &str, text: &str) -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!("kelvin-microwave-{name}-{}.txt", std::process::id()));
+    let path = crate::test_ref::scratch(&format!("microwave-{name}")).join(format!("microwave-{name}.txt"));
     std::fs::write(&path, text).unwrap();
     path
 }

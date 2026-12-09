@@ -14,8 +14,7 @@ fn symbol(reference: &str, value: &str, uuid: u32, y: u32) -> String {
 }
 
 fn open(name: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-core-fields-table-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("core-fields-table-{name}"));
     std::fs::write(
         dir.join("t.kicad_sch"),
         format!(
@@ -90,8 +89,7 @@ fn a_format_gives_the_text_of_the_export_tab_with_the_delimiters_of_the_format()
 
 #[test]
 fn a_symbol_below_a_dnp_sheet_shows_the_attribute_on_and_the_cell_is_inherited() {
-    let dir = std::env::temp_dir().join(format!("kelvin-core-fields-table-inherited-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("core-fields-table-inherited");
     let lib = format!(
         "(lib_symbols (symbol \"Device:R\" (exclude_from_sim no) (in_bom yes) (on_board yes) (property \"Reference\" \"R\" (at 0 0 0) {FONT}) (property \"Value\" \"R\" (at 0 0 0) {FONT})))"
     );

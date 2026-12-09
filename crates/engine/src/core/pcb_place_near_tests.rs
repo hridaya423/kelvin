@@ -120,8 +120,7 @@ fn a_footprint_that_shares_two_nets_is_turned_to_face_them_and_equals_one_placed
 
 #[test]
 fn the_supply_pad_of_a_decoupling_capacitor_faces_the_supply_pin_it_is_placed_near() {
-    let dir = std::env::temp_dir().join(format!("kelvin-near-facing-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("near-facing");
     for entry in std::fs::read_dir(crate::test_ref::reference("kicad/demos/pic_programmer")).unwrap().flatten() {
         if entry.path().is_file() {
             std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();

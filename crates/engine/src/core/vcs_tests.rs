@@ -3,9 +3,7 @@ use serde_json::{Value, json};
 use super::*;
 
 fn project(name: &str) -> Engine {
-    let dir = std::env::temp_dir().join("vcs").join(format!("core-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("vcs-core-{name}"));
     std::fs::write(dir.join("t.kicad_pro"), "{}\n").unwrap();
     std::fs::write(
         dir.join("t.kicad_sch"),
@@ -109,7 +107,7 @@ fn a_remote_with_a_password_or_key_checks_its_sign_in_before_it_changes_anything
     };
     assert!(refused(json!({ "url": "https://example.com/x.git", "password": "secret" })).contains("user name"));
     assert!(refused(json!({ "url": "git@example.com:x.git", "ssh_key": "C:/no/such/key" })).contains("cannot be read"));
-    let not_a_key = std::env::temp_dir().join("vcs").join(format!("not-a-key-{}", std::process::id()));
+    let not_a_key = crate::test_ref::scratch("vcs-not-a-key").join("key");
     std::fs::write(&not_a_key, "hello\n").unwrap();
     assert!(refused(json!({ "url": "git@example.com:x.git", "ssh_key": not_a_key.to_string_lossy() })).contains("not a valid SSH private key"));
     let repository = engine.query("vcs.repository", &json!({})).unwrap();
@@ -121,7 +119,7 @@ fn a_remote_with_a_password_or_key_checks_its_sign_in_before_it_changes_anything
 }
 
 fn missing_source() -> String {
-    std::env::temp_dir().join("vcs").join("no-such-repository.git").to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")
+    crate::test_ref::scratch("vcs-no-such-repository").join("no-such-repository.git").to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")
 }
 
 fn clone_args(user: &str, password: &str, target: &std::path::Path) -> Value {
@@ -131,7 +129,7 @@ fn clone_args(user: &str, password: &str, target: &std::path::Path) -> Value {
 #[test]
 #[ignore = "starts git on an http address: the offline guard of rule 30 records it; run with KELVIN_OFFLINE=0"]
 fn a_clone_goes_on_without_the_credential_store_and_writes_no_password_of_a_failed_clone() {
-    let target = std::env::temp_dir().join("vcs").join(format!("clone-no-store-{}", std::process::id()));
+    let target = crate::test_ref::scratch("vcs-clone-no-store");
     let user = format!("kelvin-test-{}", std::process::id());
     let error = vcs_command(None, "vcs.clone", &clone_args(&user, &"x".repeat(3000), &target)).unwrap_err().to_string();
     assert!(error.contains("Could not clone repository"), "the typed password reaches git without the store, as in KiCad: {error}");
@@ -144,7 +142,7 @@ fn a_clone_goes_on_without_the_credential_store_and_writes_no_password_of_a_fail
 fn a_failed_clone_leaves_the_credential_store_as_it_was() {
     let user = format!("kelvin-test-{}", std::process::id());
     let service = crate::vcs::remote_url(&missing_source(), &user, crate::vcs::ConnType::Https);
-    let target = std::env::temp_dir().join("vcs").join(format!("clone-failed-{}", std::process::id()));
+    let target = crate::test_ref::scratch("vcs-clone-failed");
     let error = vcs_command(None, "vcs.clone", &clone_args(&user, "typed-password", &target)).unwrap_err();
     assert!(matches!(error, CommandError::Refused(_)), "{error}");
     assert_eq!(crate::vcs::get_secret(&service, &user), None);

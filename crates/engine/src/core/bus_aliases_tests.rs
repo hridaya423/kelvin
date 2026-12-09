@@ -11,9 +11,7 @@ fn fixture() -> PathBuf {
 }
 
 fn copy_fixture(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-bus-alias-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("bus-alias-{name}"));
     for file in ["alias.kicad_pro", "alias.kicad_sch", "sub.kicad_sch"] {
         fs::copy(fixture().join(file), dir.join(file)).unwrap();
     }

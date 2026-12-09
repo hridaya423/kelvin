@@ -7,9 +7,7 @@ use super::{Call, Engine};
 const ROOT: &str = "eeeeeeee-0000-4000-8000-0000000000ff";
 
 fn engine(name: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-page-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("page-{name}"));
     let file = dir.join("t.kicad_sch");
     std::fs::write(&file, format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") (paper \"A4\") (lib_symbols) (embedded_fonts no))\n")).unwrap();
     Engine::open(&file).unwrap()
@@ -38,9 +36,7 @@ fn page_settings_and_the_root_page_number_change_and_undo_as_one_step_each() {
 
 #[test]
 fn the_drawing_sheet_file_is_a_project_setting_that_loads_refuses_a_bad_file_and_undoes() {
-    let dir = std::env::temp_dir().join(format!("kelvin-page-sheet-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("page-sheet");
     let file = dir.join("t.kicad_sch");
     std::fs::write(&file, format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") (paper \"A4\") (lib_symbols) (embedded_fonts no))\n")).unwrap();
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();

@@ -5,9 +5,7 @@ use serde_json::json;
 use super::super::Engine;
 
 fn engine() -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-terminal-a_wire_ends-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("sch-terminal-a-wire-ends");
     let file: PathBuf = dir.join("t.kicad_sch");
     std::fs::write(
         &file,

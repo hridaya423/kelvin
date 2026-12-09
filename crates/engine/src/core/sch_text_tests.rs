@@ -17,8 +17,7 @@ const PIN_1: &str = "dddddddd-0000-4000-8000-000000000011";
 const PIN_2: &str = "dddddddd-0000-4000-8000-000000000012";
 
 fn engine(name: &str, lib_symbols: &str, items: &[String]) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-text-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("sch-text-{name}"));
     let file = dir.join("t.kicad_sch");
     std::fs::write(
         &file,
@@ -249,8 +248,7 @@ fn unit_labels_swap_between_the_units_of_one_symbol() {
 
 #[test]
 fn autoplaced_sheet_pins_stack_below_the_pins_on_each_edge() {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-text-sheet-pins-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("sch-text-sheet-pins");
     let hier = |text: &str, shape: &str, y: f64, id: &str| {
         format!("(hierarchical_label \"{text}\" (shape {shape}) (at 25.4 {y} 180) (effects (font (size 1.27 1.27)) (justify right)) (uuid \"{id}\"))")
     };
@@ -415,7 +413,7 @@ fn one_symbol_adds_a_hidden_user_field_and_deletes_it_and_refuses_the_mandatory_
 #[test]
 fn a_template_field_that_the_symbol_lacks_is_added_by_setting_it_as_the_symbol_dialog_does() {
     drop(engine("template-field", &resistor_lib(), &[symbol("R", A, "R1", 1, (25.4, 25.4), &[])]));
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-text-template-field-{}", std::process::id()));
+    let dir = crate::test_ref::scratch("sch-text-template-field");
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
     let mut engine = Engine::open(&dir.join("t.kicad_sch")).unwrap();
     run(&mut engine, "field_name_templates.set", json!({ "templates": [{ "name": "MPN", "visible": true, "url": false }] }));

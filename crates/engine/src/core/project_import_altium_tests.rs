@@ -17,9 +17,7 @@ fn corpus(relative: &str) -> PathBuf {
 }
 
 fn private_dir(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("kelvin-altium-project-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).expect("the private folder is created");
+    let directory = crate::test_ref::scratch(&format!("altium-project-{name}"));
     directory
 }
 

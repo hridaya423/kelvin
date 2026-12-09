@@ -13,9 +13,7 @@ pub(super) fn call(command: &str, args: Value) -> Call {
 }
 
 pub(super) fn project(name: &str) -> (PathBuf, Engine) {
-    let dir = std::env::temp_dir().join(format!("kelvin-import-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("import-{name}"));
     std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
     std::fs::write(
         dir.join("p.kicad_sch"),

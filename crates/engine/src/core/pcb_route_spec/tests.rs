@@ -197,8 +197,7 @@ const FIXTURE_RULES: &str = r#"(version 1)
 fn fixture() -> (Board, PathBuf) {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let index = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("kelvin-spec-{}-{index}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("spec-{index}"));
     let file = dir.join("spec.kicad_pcb");
     std::fs::write(file.with_extension("kicad_dru"), FIXTURE_RULES).unwrap();
     (crate::pcb::parse_board(FIXTURE).unwrap(), file)

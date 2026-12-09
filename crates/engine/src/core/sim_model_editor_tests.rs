@@ -37,9 +37,7 @@ fn engine(name: &str) -> (Engine, std::path::PathBuf) {
 }
 
 fn engine_with_value(name: &str, r_value: &str) -> (Engine, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("kelvin-sim-model-editor-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("sim-model-editor-{name}"));
     let file = dir.join("t.kicad_sch");
     let items = [symbol("R", R1, "R1", r_value, 25.4, &[]), symbol("Q", Q1, "Q1", "Q", 50.8, &[])];
     std::fs::write(
@@ -184,9 +182,7 @@ fn an_unknown_parameter_and_an_unknown_op_are_reported() {
 fn ibis_engine(name: &str, diff_pin: bool) -> (Engine, String) {
     let reference = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory"));
     let source = reference.join("kicad/demos/simulation/ibis");
-    let dir = std::env::temp_dir().join(format!("kelvin-sim-model-ibis-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("sim-model-ibis-{name}"));
     for file in ["ibis.kicad_pro", "ibis.kicad_sch"] {
         std::fs::copy(source.join(file), dir.join(file)).unwrap();
     }

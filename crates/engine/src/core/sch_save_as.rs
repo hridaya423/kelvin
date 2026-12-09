@@ -77,8 +77,8 @@ mod tests {
     fn a_schematic_copy_holds_every_sheet_and_a_project_that_names_itself() {
         let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/complex_hierarchy");
         let tag = std::process::id();
-        let old = std::env::temp_dir().join(format!("kelvin-sch-save-as-old-{tag}"));
-        let new = std::env::temp_dir().join(format!("kelvin-sch-save-as-new-{tag}"));
+        let old = crate::test_ref::scratch(&format!("sch-save-as-old-{tag}"));
+        let new = crate::test_ref::scratch(&format!("sch-save-as-new-{tag}"));
         let _ = std::fs::remove_dir_all(&old);
         let _ = std::fs::remove_dir_all(&new);
         copy_dir(&source, &old);

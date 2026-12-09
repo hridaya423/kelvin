@@ -8,9 +8,7 @@ use crate::sch::items::BusAlias;
 
 fn open_copy(project: &str, name: &str) -> (Engine, PathBuf, String) {
     let source = crate::test_ref::reference(&format!("kicad/demos/{project}"));
-    let dir = std::env::temp_dir().join(format!("kelvin-setup-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("setup-{name}"));
     let mut pro = None;
     for entry in std::fs::read_dir(&source).unwrap() {
         let path = entry.unwrap().path();

@@ -17,9 +17,7 @@ fn pin(number: u32, y: f64, angle: u32) -> String {
 }
 
 fn project(name: &str, legacy_libraries: bool) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-remap-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("remap-{name}"));
     let list = if legacy_libraries { r#"["legacy"]"# } else { "[]" };
     std::fs::write(dir.join("t.kicad_pro"), format!(r#"{{"schematic": {{"legacy_lib_list": {list}, "legacy_lib_dir": ""}}}}"#)).unwrap();
     std::fs::write(dir.join("legacy.lib"), LEGACY).unwrap();

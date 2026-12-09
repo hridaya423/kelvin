@@ -24,9 +24,7 @@ fn the_vrml_export_follows_an_edit_that_is_not_saved() {
 #[test]
 fn the_models_folder_is_made_only_when_the_models_are_copied() {
     let engine = super::pcb_tests::board("vrml-copy", &super::pcb_tests::footprint(""));
-    let dir = std::env::temp_dir().join(format!("kelvin-vrml-copy-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("vrml-copy");
     let path = dir.join("b.wrl").to_string_lossy().into_owned();
     let run = |copy: bool| engine.query("board.export_vrml", &json!({ "path": path, "models_dir": "shapes3D", "copy_models": copy })).unwrap();
     run(false);

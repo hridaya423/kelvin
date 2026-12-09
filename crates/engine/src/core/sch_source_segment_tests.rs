@@ -10,8 +10,7 @@ const FIRST: &str = "dddddddd-0000-4000-8000-000000000001";
 const SECOND: &str = "dddddddd-0000-4000-8000-000000000002";
 
 fn engine() -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-source-segment-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("sch-source-segment");
     let file = dir.join("t.kicad_sch");
     std::fs::write(
         &file,

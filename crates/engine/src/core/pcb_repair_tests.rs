@@ -12,9 +12,7 @@ fn segment(id: &str, y: i32) -> String {
 }
 
 fn board_with_the_items_in_the_file(items: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-pcb-repair-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("pcb-repair");
     let file = dir.join("b.kicad_pcb");
     let empty = crate::pcb::write_board(&crate::pcb::board::Board::default());
     let end = empty.trim_end().rfind(')').expect("a board file ends with a parenthesis");

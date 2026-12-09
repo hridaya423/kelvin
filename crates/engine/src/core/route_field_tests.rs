@@ -80,9 +80,7 @@ fn length_of(board: &Board, nets: &BTreeSet<i32>) -> (f64, usize) {
 
 fn run(folder: &str, project: &str, pick: Result<usize, &[&str]>, args: Value) -> Run {
     let from = crate::test_ref::reference(folder);
-    let dir = std::env::temp_dir().join(format!("kelvin-route-field-{}-{}", project.replace('.', "-"), std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("route-field-{}", project.replace('.', "-")));
     for entry in std::fs::read_dir(&from).unwrap().flatten() {
         if entry.path().is_file() {
             std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();

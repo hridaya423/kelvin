@@ -7,8 +7,7 @@ use crate::progress_reporter::ProgressReporter;
 
 fn board(name: &str) -> (std::path::PathBuf, Engine) {
     let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
-    let directory = std::env::temp_dir().join(format!("kelvin-stamp-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch(&format!("stamp-{name}"));
     let file = directory.join(name);
     std::fs::write(&file, std::fs::read(std::path::Path::new(&reference).join("kicad/qa/data/pcbnew").join(name)).unwrap()).unwrap();
     (directory, Engine::open(&file).unwrap())

@@ -10,9 +10,7 @@ fn reference(relative: &str) -> PathBuf {
 }
 
 fn private_directory(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("kelvin-import-layers-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).expect("the private folder is created");
+    let directory = crate::test_ref::scratch(&format!("import-layers-{name}"));
     directory
 }
 

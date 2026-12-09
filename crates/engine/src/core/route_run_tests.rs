@@ -243,9 +243,7 @@ fn a_from_to_rule_on_an_open_connection_ends() {
 }
 
 fn four_layers(name: &str, items: &str) -> (Engine, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("kelvin-route-run-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("route-run-{name}"));
     let file = dir.join("b.kicad_pcb");
     let text = format!(
         "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (setup) {items})"
@@ -311,7 +309,7 @@ fn corpus_runs_keep_existing_copper_and_print_a_digest() {
     let mut faults = Vec::new();
     for source in corpus_boards() {
         let name = source.file_stem().unwrap().to_string_lossy().into_owned();
-        let file = copy_project(&source, &std::env::temp_dir().join(format!("kelvin-route-corpus-{name}-{}", std::process::id())));
+        let file = copy_project(&source, &crate::test_ref::scratch(&format!("route-corpus-{name}")));
         let mut engine = Engine::open(&file).unwrap();
         let board = engine.design().pcb().clone();
         let mut nets: Vec<i32> = board.tracks.iter().map(BoardTrack::net).filter(|&net| net > 0).collect();

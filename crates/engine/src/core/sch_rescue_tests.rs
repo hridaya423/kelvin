@@ -17,9 +17,7 @@ fn pin(number: u32, y: f64, angle: u32) -> String {
 }
 
 fn project(name: &str, with_cache: bool) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-rescue-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("rescue-{name}"));
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
     let body = |pins: String| {
         format!(
@@ -100,9 +98,7 @@ const LEGACY_R: &str = "EESchema-LIBRARY Version 2.4\n#encoding utf-8\n#\n# R\n#
                         X ~ 1 0 100 50 D 50 50 1 1 P\nX ~ 2 0 -100 50 U 50 50 1 1 P\nENDDRAW\nENDDEF\n#\n#End Library\n";
 
 fn legacy_project(name: &str, lib_id: &str, libraries: &[(&str, &str)], listed: &[&str], cache: Option<&str>) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-rescue-legacy-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("rescue-legacy-{name}"));
     let list = listed.iter().map(|name| format!("{name:?}")).collect::<Vec<_>>().join(", ");
     std::fs::write(dir.join("t.kicad_pro"), format!(r#"{{"schematic": {{"legacy_lib_list": [{list}], "legacy_lib_dir": ""}}}}"#)).unwrap();
     for (file, text) in libraries {

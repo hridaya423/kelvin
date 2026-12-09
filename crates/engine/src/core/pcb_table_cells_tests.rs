@@ -147,8 +147,7 @@ fn the_table_goes_to_a_csv_file_with_quotes_where_a_field_needs_them() {
     cells[5] = "two\nlines".to_string();
     engine.apply_batch(&[call("board.edit_table", json!({ "id": table.uuid.to_string(), "cells": cells }))]).unwrap();
     let table = tables(&engine).pop().unwrap();
-    let directory = std::env::temp_dir().join("kelvin-table-csv");
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("table-csv");
     let path = directory.join("table");
     engine.apply_batch(&[call("board.export_table_csv", json!({ "ids": ids(&table, &[0]), "path": path.to_string_lossy() }))]).unwrap();
     let written = std::fs::read_to_string(directory.join("table.csv")).unwrap();

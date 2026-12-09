@@ -18,8 +18,7 @@ fn mm(iu: i32) -> f64 {
 }
 
 fn engine(name: &str, items: &[String]) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-drag-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("sch-drag-{name}"));
     let file = dir.join("t.kicad_sch");
     std::fs::write(
         &file,
@@ -217,8 +216,7 @@ fn align_to_grid_puts_a_text_on_the_text_grid() {
 
 #[test]
 fn align_to_grid_snaps_the_corners_and_the_pins_of_a_sheet() {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-drag-align-sheet-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("sch-drag-align-sheet");
     std::fs::write(
         dir.join("s.kicad_sch"),
         "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \

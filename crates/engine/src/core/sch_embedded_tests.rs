@@ -4,9 +4,7 @@ use super::{Call, Engine};
 use crate::sch::embedded::EmbeddedFileType;
 
 fn engine(name: &str) -> (std::path::PathBuf, Engine) {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-embed-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("sch-embed-{name}"));
     std::fs::write(
         dir.join("s.kicad_sch"),
         "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000fe\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n",

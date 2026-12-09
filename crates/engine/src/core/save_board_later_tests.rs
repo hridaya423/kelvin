@@ -7,9 +7,7 @@ use super::*;
 
 fn opened(name: &str) -> (Engine, PathBuf) {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/pic_programmer");
-    let dir = std::env::temp_dir().join(format!("kelvin-save-later-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("save-later-{name}"));
     for entry in fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
         fs::write(dir.join(entry.file_name()), fs::read(entry.path()).unwrap()).unwrap();
     }
@@ -21,9 +19,7 @@ fn opened(name: &str) -> (Engine, PathBuf) {
 
 fn hierarchy(name: &str) -> (Engine, PathBuf) {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/complex_hierarchy");
-    let dir = std::env::temp_dir().join(format!("kelvin-save-later-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("save-later-{name}"));
     for entry in fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
         fs::write(dir.join(entry.file_name()), fs::read(entry.path()).unwrap()).unwrap();
     }

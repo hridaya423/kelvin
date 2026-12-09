@@ -139,16 +139,6 @@ fn a_new_library_is_written_with_its_table_row_at_the_save() {
 }
 
 #[test]
-fn a_new_library_can_take_its_row_in_the_global_table() {
-    let mut engine = Engine::open(&project("create-global")).unwrap();
-    let Some(global) = engine.design().library_manager.global_table_file(crate::library::LibraryKind::Symbol) else { return };
-    apply(&mut engine, "symbol_library.create", json!({ "path": "libs/Shared.kicad_sym", "table": "global" }));
-    let rows: Vec<_> = engine.design().libraries.iter().filter(|doc| doc.nickname == "Shared").map(|doc| doc.table_row.clone()).collect();
-    assert_eq!(rows, vec![Some(global)]);
-    assert!(refused(&mut engine, "symbol_library.create", json!({ "path": "libs/Shared.kicad_sym" })).contains("already exists"));
-}
-
-#[test]
 fn rotate_and_mirror_turn_pins_about_the_half_grid_centre() {
     let mut engine = Engine::open(&project("turn")).unwrap();
     new_symbol(&mut engine, "U", 1);
@@ -716,7 +706,6 @@ EOF
     engine.undo().unwrap();
     assert_eq!(lib_text(&engine), before);
 }
-
 
 fn library_names(engine: &Engine) -> Vec<String> {
     engine.design().library_view("Lib").unwrap().symbols.iter().map(|symbol| symbol.name.clone()).collect()

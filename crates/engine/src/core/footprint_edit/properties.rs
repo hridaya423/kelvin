@@ -17,7 +17,7 @@ use crate::pcb::layer::{
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
-use super::super::CommandError;
+use super::super::{CommandError, bad};
 use super::library::{check_name, make_room};
 use super::{footprint_document, modify_footprint};
 
@@ -69,10 +69,6 @@ pub(in super::super) const SET_PROPERTIES: CommandDef = CommandDef {
     kicad_actions: &["pcbnew.ModuleEditor.footprintProperties"],
     run: set_properties,
 };
-
-fn bad(name: &str, reason: &str) -> CommandError {
-    CommandError::argument(name, reason.to_string())
-}
 
 fn length(json: &Json, name: &str) -> Result<Option<i32>, CommandError> {
     if json.is_null() {

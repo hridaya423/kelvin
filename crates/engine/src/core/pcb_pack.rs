@@ -10,6 +10,7 @@ use crate::geom::box2::Box2I;
 use crate::geom::rectpack2d::{RectXywhf, find_best_packing};
 use crate::kiid::Kiid;
 use crate::pcb::item_bbox::footprint_bbox;
+use crate::pcb::footprint_editor::trailing_int;
 use crate::pcb::units::ki_round;
 use crate::sch::connectivity::design::ref_des_prefix;
 
@@ -45,16 +46,6 @@ const SCALE: i32 = 10_000;
 const COMPONENT_GAP: i32 = 1_000_000;
 const GROUP_GAP: i32 = 1_500_000;
 const SINGLE_LINE_RATIO: u64 = 5;
-
-fn trailing_int(text: &str) -> i32 {
-    let (mut number, mut base) = (0i32, 1i32);
-    for chr in text.chars().rev() {
-        let Some(digit) = chr.to_digit(10).filter(|_| chr.is_ascii_digit()) else { break };
-        number = number.wrapping_add((digit as i32).wrapping_mul(base));
-        base = base.wrapping_mul(10);
-    }
-    number
-}
 
 fn compare_by_ref(a: &str, b: &str) -> Ordering {
     let (a_prefix, b_prefix) = (ref_des_prefix(a), ref_des_prefix(b));

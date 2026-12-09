@@ -11,7 +11,7 @@ use super::commands::{CommandDef, set_item_property};
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
-use super::CommandError;
+use super::{CommandError, bad};
 
 const EMPTY: &str = "Without it the footprint keeps its value.";
 
@@ -46,10 +46,6 @@ pub(super) const SET_FOOTPRINT_PROPERTIES: CommandDef = CommandDef {
     kicad_actions: &["pcbnew.InteractiveEdit.properties"],
     run: set_footprint_properties,
 };
-
-fn bad(name: &str, reason: &str) -> CommandError {
-    CommandError::argument(name, reason.to_string())
-}
 
 fn length(json: &Json, name: &str) -> Result<Option<i32>, CommandError> {
     if json.is_null() {

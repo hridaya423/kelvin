@@ -24,7 +24,7 @@ use crate::pcb::shape_geom::geom_angle;
 use crate::pcb::text::FieldId;
 use crate::pcb::text_polygons::attributes;
 use crate::pcb::text_vars::field_shown_text;
-use crate::pcb::track::{BoardTrack, Via};
+use crate::pcb::track::{BoardTrack, Via, via_layer_set};
 use crate::pcb::trigo::{calc_arc_center, rotate_point, EdaAngle, ANGLE_0};
 use crate::pcb::units::{ki_round, IU_PER_MILS};
 
@@ -172,10 +172,6 @@ fn via_sort(board: &Board, a: &Via, b: &Via) -> bool {
         return set_a.0 < set_b.0;
     }
     false
-}
-
-fn via_layer_set(board: &Board, via: &Via) -> Lset {
-    via.layer_set(board.copper_layer_count, board.design.tent_vias_front, board.design.tent_vias_back)
 }
 
 struct GencadExporter<'a> {

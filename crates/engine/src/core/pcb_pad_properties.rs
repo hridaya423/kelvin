@@ -17,7 +17,7 @@ use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
 use super::pcb_pad_primitives;
 use super::pcb_transform::reverse_pad_of_back_footprint;
-use super::CommandError;
+use super::{CommandError, bad};
 
 const EMPTY: &str = "Without it the pad keeps its value.";
 
@@ -105,10 +105,6 @@ pub(super) const SET_PAD_PROPERTIES: CommandDef = CommandDef {
     kicad_actions: &["pcbnew.InteractiveEdit.properties"],
     run: set_pad_properties,
 };
-
-fn bad(name: &str, reason: &str) -> CommandError {
-    CommandError::argument(name, reason.to_string())
-}
 
 fn length(args: &Args, name: &str) -> Result<Option<i32>, CommandError> {
     args.opt_int(name).map(|value| i32::try_from(value).map_err(|_| bad(name, "the length is too large"))).transpose()

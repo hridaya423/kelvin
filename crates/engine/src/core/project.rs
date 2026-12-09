@@ -14,7 +14,7 @@ use crate::project::platform::LocalTime;
 use crate::project::template::{Category, ProjectTemplate, TemplateFolders};
 use crate::project::tree::{self, in_git_repository};
 
-use super::CommandError;
+use super::{CommandError, refused};
 use super::project_import_sch::SchematicFormat;
 use super::project_pcm as pcm;
 use super::args::{ArgDef, ArgKind, Args};
@@ -278,10 +278,6 @@ fn templates(args: &Args) -> Result<Value, CommandError> {
     let folders = TemplateFolders::resolve(&Environment::from_process());
     let list = folders.templates(args.opt_text("browsed").map(Path::new));
     Ok(json!({ "folders": to_json(&folders), "templates": to_json(list) }))
-}
-
-fn refused(error: impl std::fmt::Display) -> CommandError {
-    CommandError::Refused(error.to_string())
 }
 
 fn new(args: &Args) -> Result<Value, CommandError> {

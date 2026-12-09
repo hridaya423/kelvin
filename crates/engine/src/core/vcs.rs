@@ -11,7 +11,7 @@ use crate::vcs::{self, InitResult, LocalHistory, Repo, VcsError};
 use super::args::{ArgDef, ArgKind, Args};
 use super::compare;
 use super::queries::QueryDef;
-use super::{CommandError, Engine};
+use super::{CommandError, Engine, refused};
 
 pub struct VcsCommandDef {
     pub name: &'static str,
@@ -356,10 +356,6 @@ pub static VCS_COMMANDS: &[VcsCommandDef] = &[
 
 pub fn find_vcs_command(name: &str) -> Option<&'static VcsCommandDef> {
     VCS_COMMANDS.iter().find(|def| def.name == name)
-}
-
-fn refused(error: impl std::fmt::Display) -> CommandError {
-    CommandError::Refused(error.to_string())
 }
 
 fn repo(project: &VcsProject) -> Result<Repo, CommandError> {

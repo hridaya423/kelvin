@@ -8,7 +8,7 @@ use crate::vcs::review::{NewPin, Review, ReviewError};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::vcs::{project_of, VcsProject};
-use super::CommandError;
+use super::{CommandError, refused};
 
 pub(super) const COMPARE_ARGS: &[ArgDef] = &[
     ArgDef::new("document", ArgKind::Text, "The document to compare.").values(&["board", "schematic"]).default("\"board\""),
@@ -32,10 +32,6 @@ pub(super) const PIN_ADD_ARGS: &[ArgDef] = &[
 pub(super) const PIN_RESOLVE_ARGS: &[ArgDef] = &[ID, ArgDef::new("resolved", ArgKind::Bool, "false to open the pin again.").default("true")];
 
 pub(super) const PIN_REMOVE_ARGS: &[ArgDef] = &[ID];
-
-fn refused(error: impl std::fmt::Display) -> CommandError {
-    CommandError::Refused(error.to_string())
-}
 
 pub(super) fn compare(project: &VcsProject, args: &Args) -> Result<Value, CommandError> {
     let kind = if args.text("document") == "schematic" { DocKind::Schematic } else { DocKind::Board };

@@ -579,6 +579,18 @@ impl CommandError {
     }
 }
 
+pub(super) fn refused(error: impl std::fmt::Display) -> CommandError {
+    CommandError::Refused(error.to_string())
+}
+
+pub(super) fn bad(name: &str, message: &str) -> CommandError {
+    CommandError::argument(name, message.to_string())
+}
+
+pub(super) fn bad_rows(reason: impl Into<String>) -> CommandError {
+    CommandError::argument("rows", reason.into())
+}
+
 impl fmt::Display for CommandError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

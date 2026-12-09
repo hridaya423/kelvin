@@ -356,7 +356,7 @@ pub fn is_bus_label(label: &str) -> bool {
     parse_bus_vector(&unescaped).is_some() || parse_bus_group(&unescaped).is_some()
 }
 
-fn is_super_sub_overbar(c: char) -> bool {
+pub(crate) fn is_super_sub_overbar(c: char) -> bool {
     matches!(c, '_' | '^' | '~')
 }
 

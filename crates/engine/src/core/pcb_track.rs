@@ -20,6 +20,8 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_draw::{drawing_layer, point};
 use super::pcb_item::BoardItem;
+use crate::pcb::dimension_geom::squared_distance;
+
 use super::CommandError;
 
 const WIDTH_DOC: &str = "The track width in nanometres; without it, the width that KiCad's router takes.";
@@ -79,11 +81,6 @@ impl Picked<'_> {
             Picked::Pad(pad) => pad.net,
         }
     }
-}
-
-fn squared_distance(a: V2, b: V2) -> i64 {
-    let (dx, dy) = (a.x as i64 - b.x as i64, a.y as i64 - b.y as i64);
-    dx * dx + dy * dy
 }
 
 fn offer<'b>(slot: &mut Option<(i64, Picked<'b>)>, d: i64, item: Picked<'b>) {

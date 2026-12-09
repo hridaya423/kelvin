@@ -20,7 +20,7 @@ use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::queries::QueryDef;
-use super::super::{CommandError, Engine};
+use super::super::{CommandError, Engine, bad_rows};
 use super::{footprint_document, modify_footprint};
 
 pub(in super::super) const FIELD_TABLE: QueryDef = QueryDef {
@@ -89,16 +89,12 @@ fn field_table(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     Ok(json!({ "document": design.library_footprint(doc).lib_id(), "fields": footprint.fields.iter().map(|field| row(footprint, field)).collect::<Vec<_>>() }))
 }
 
-fn bad(reason: impl Into<String>) -> CommandError {
-    CommandError::argument("rows", reason.into())
-}
-
 fn length(row: &Value, key: &str) -> Result<i32, CommandError> {
-    row[key].as_i64().and_then(|value| i32::try_from(value).ok()).ok_or_else(|| bad(format!("`{key}` is not a length in nanometres")))
+    row[key].as_i64().and_then(|value| i32::try_from(value).ok()).ok_or_else(|| bad_rows(format!("`{key}` is not a length in nanometres")))
 }
 
 fn flag(row: &Value, key: &str) -> Result<bool, CommandError> {
-    row[key].as_bool().ok_or_else(|| bad(format!("`{key}` is not true or false")))
+    row[key].as_bool().ok_or_else(|| bad_rows(format!("`{key}` is not true or false")))
 }
 
 fn bad_characters(found: &[&str]) -> String {
@@ -155,7 +151,7 @@ pub(in super::super) fn set_row(footprint: &Footprint, field: &mut Field, row: &
     if !field.is_mandatory() {
         field.name = name.to_string();
     }
-    let layer = row["layer"].as_str().and_then(PcbLayerId::name_to_layer).ok_or_else(|| bad("`layer` is not a layer name"))?;
+    let layer = row["layer"].as_str().and_then(PcbLayerId::name_to_layer).ok_or_else(|| bad_rows("`layer` is not a layer name"))?;
     let base = &mut field.text.base;
     let text = row["text"].as_str().unwrap_or_default();
     if text != base.text
@@ -170,7 +166,7 @@ pub(in super::super) fn set_row(footprint: &Footprint, field: &mut Field, row: &
     base.italic = flag(row, "italic")?;
     base.keep_upright = flag(row, "upright")?;
     base.mirrored = flag(row, "mirrored")?;
-    base.angle = EdaAngle(row["orientation"].as_f64().ok_or_else(|| bad("`orientation` is not a number"))? + footprint.orient.0);
+    base.angle = EdaAngle(row["orientation"].as_f64().ok_or_else(|| bad_rows("`orientation` is not a number"))? + footprint.orient.0);
     base.pos = rotate_point(V2 { x: length(row, "x")?, y: length(row, "y")? }, footprint.orient) + footprint.pos;
     field.text.layer = layer;
     field.text.knockout = flag(row, "knockout")?;
@@ -194,7 +190,7 @@ fn check_size(size: V2, thickness: i32) -> Result<(), CommandError> {
 
 fn edit_fields(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = footprint_document(commit.design(), args.text("document"))?;
-    let rows = args.json("rows").as_array().ok_or_else(|| bad("expected an array of rows"))?;
+    let rows = args.json("rows").as_array().ok_or_else(|| bad_rows("expected an array of rows"))?;
     let held = commit.design().footprint(doc).clone();
     let mandatory = held.fields.iter().filter(|field| field.is_mandatory()).count();
     for (index, field) in held.fields.iter().take(mandatory).enumerate() {

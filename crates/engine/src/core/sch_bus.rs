@@ -22,6 +22,8 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::queries::QueryDef;
+use crate::sch::connectivity::connection::is_super_sub_overbar;
+
 use super::{CommandError, Engine, sch_connection, sch_create, sch_wire};
 
 pub(super) const BUS_MEMBERS: QueryDef = QueryDef {
@@ -138,10 +140,6 @@ fn drop_last(name: &str) -> String {
 
 fn entry_json(name: &str, members: Vec<Value>, submenu: bool) -> Value {
     json!({ "name": name, "ui": print_bus_for_ui(name), "members": members, "submenu": submenu })
-}
-
-fn is_super_sub_overbar(c: char) -> bool {
-    matches!(c, '_' | '^' | '~')
 }
 
 pub fn print_bus_for_ui(group: &str) -> String {

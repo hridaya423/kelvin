@@ -8,6 +8,7 @@ use crate::sch::label::SpinStyle;
 use crate::sch::lib_symbol::PinOrientation;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, SYM_ORIENT_90, SYM_ORIENT_180, SYM_ORIENT_270, Symbol};
+use crate::sch::transform::{spin_mirror_x, spin_mirror_y};
 use crate::sch::wires::symbol_pins;
 
 fn on_segment(a: V2, b: V2, p: V2) -> bool {
@@ -26,22 +27,6 @@ fn normalize90(mut angle: f64) -> f64 {
         angle -= 180.0;
     }
     angle
-}
-
-fn swap_vertical(spin: SpinStyle) -> SpinStyle {
-    match spin {
-        SpinStyle::Up => SpinStyle::Bottom,
-        SpinStyle::Bottom => SpinStyle::Up,
-        other => other,
-    }
-}
-
-fn swap_horizontal(spin: SpinStyle) -> SpinStyle {
-    match spin {
-        SpinStyle::Left => SpinStyle::Right,
-        SpinStyle::Right => SpinStyle::Left,
-        other => other,
-    }
 }
 
 fn pin_spin_style(orientation: PinOrientation, symbol: &Symbol) -> SpinStyle {
@@ -65,14 +50,14 @@ fn pin_spin_style(orientation: PinOrientation, symbol: &Symbol) -> SpinStyle {
             SpinStyle::Left => SpinStyle::Up,
             SpinStyle::Right => SpinStyle::Bottom,
         },
-        SYM_ORIENT_180 => swap_horizontal(swap_vertical(ret)),
+        SYM_ORIENT_180 => spin_mirror_y(spin_mirror_x(ret)),
         _ => ret,
     };
     if symbol_orientation & SYM_MIRROR_X != 0 {
-        ret = swap_vertical(ret);
+        ret = spin_mirror_x(ret);
     }
     if symbol_orientation & SYM_MIRROR_Y != 0 {
-        ret = swap_horizontal(ret);
+        ret = spin_mirror_y(ret);
     }
     ret
 }

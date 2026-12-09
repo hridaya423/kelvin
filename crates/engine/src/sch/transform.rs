@@ -282,7 +282,7 @@ pub fn label_mirror(label: &mut Label, centre: i32, direction: FlipDirection) {
     }
 }
 
-fn spin_mirror_x(spin: SpinStyle) -> SpinStyle {
+pub(crate) fn spin_mirror_x(spin: SpinStyle) -> SpinStyle {
     match spin {
         SpinStyle::Up => SpinStyle::Bottom,
         SpinStyle::Bottom => SpinStyle::Up,
@@ -290,7 +290,7 @@ fn spin_mirror_x(spin: SpinStyle) -> SpinStyle {
     }
 }
 
-fn spin_mirror_y(spin: SpinStyle) -> SpinStyle {
+pub(crate) fn spin_mirror_y(spin: SpinStyle) -> SpinStyle {
     match spin {
         SpinStyle::Left => SpinStyle::Right,
         SpinStyle::Right => SpinStyle::Left,

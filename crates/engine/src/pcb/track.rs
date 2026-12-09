@@ -3,6 +3,7 @@
 use crate::geom::V2;
 use crate::kiid::Kiid;
 
+use super::board::Board;
 use super::legacy_settings::LegacySettings;
 use super::item::{PCB_ARC_T, PCB_TRACE_T, PCB_VIA_T};
 use super::layer::*;
@@ -268,6 +269,10 @@ impl Via {
         }
         (top, bottom)
     }
+}
+
+pub(crate) fn via_layer_set(board: &Board, via: &Via) -> Lset {
+    via.layer_set(board.copper_layer_count, board.design.tent_vias_front, board.design.tent_vias_back)
 }
 
 impl Parser<'_> {

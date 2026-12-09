@@ -10,12 +10,6 @@ fn round_trip(data: &[Vec<String>]) -> Option<Vec<Vec<String>>> {
     clipboard.get_tabular_data()
 }
 
-fn close(a: f64, b: f64, percent: f64) -> bool {
-    let difference = (a - b).abs();
-    let tolerance = percent / 100.0;
-    difference / a.abs() <= tolerance && difference / b.abs() <= tolerance
-}
-
 fn entry(mime_type: &str, data: &[u8]) -> ClipboardMimeData {
     ClipboardMimeData { mime_type: mime_type.to_string(), data: data.to_vec() }
 }
@@ -136,92 +130,4 @@ fn save_clipboard_with_mime_data_png_handled_as_bitmap() {
         0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
     ];
     assert_eq!(saved(text, &[entry("image/png", &minimal_png), entry(KICAD_MIME_TYPE, text.as_bytes())]), text.as_bytes());
-}
-
-fn alpha(white: [i32; 3], black: [i32; 3]) -> i32 {
-    let average_difference = ((white[0] - black[0]) + (white[1] - black[1]) + (white[2] - black[2])) / 3;
-    255 - average_difference
-}
-
-fn recovered(black: [i32; 3], alpha: i32) -> [i32; 3] {
-    black.map(|channel| (channel * 255 / alpha).min(255))
-}
-
-#[test]
-fn dual_buffer_alpha_fully_opaque() {
-    let (white, black) = ([255, 0, 0], [255, 0, 0]);
-    let opacity = alpha(white, black);
-    assert_eq!(opacity, 255);
-    assert_eq!(recovered(black, opacity), [255, 0, 0]);
-}
-
-#[test]
-fn dual_buffer_alpha_fully_transparent() {
-    assert_eq!(alpha([255, 255, 255], [0, 0, 0]), 0);
-}
-
-#[test]
-fn dual_buffer_alpha_semi_transparent() {
-    let (white, black) = ([177, 202, 227], [50, 75, 100]);
-    let opacity = alpha(white, black);
-    assert!(close(f64::from(opacity), 128.0, 1.0));
-    let [red, green, blue] = recovered(black, opacity);
-    assert!(close(f64::from(red), 99.0, 2.0));
-    assert!(close(f64::from(green), 149.0, 2.0));
-    assert!(close(f64::from(blue), 199.0, 2.0));
-}
-
-#[test]
-fn dual_buffer_alpha_anti_aliased_edge() {
-    let high = alpha([128, 128, 128], [115, 115, 115]);
-    assert!(high > 200);
-    let low = alpha([210, 210, 210], [38, 38, 38]);
-    assert!(low < 100);
-    assert!(low > 0);
-}
-
-fn bitmap_size(box_size: i32, view_scale: f64) -> i32 {
-    (f64::from(box_size) * view_scale + 0.5) as i32
-}
-
-#[test]
-fn bitmap_size_calculation_matches_view_scale() {
-    for (view_scale, width, height) in [(1.0, 1000, 500), (2.0, 2000, 1000), (0.5, 500, 250)] {
-        assert_eq!((bitmap_size(1000, view_scale), bitmap_size(500, view_scale)), (width, height));
-    }
-}
-
-#[test]
-fn bitmap_size_calculation_clamp_to_max_size() {
-    let max_bitmap_size = 4096;
-    let (mut width, mut height) = (bitmap_size(10000, 1.0), bitmap_size(5000, 1.0));
-    if width > max_bitmap_size || height > max_bitmap_size {
-        let scale_down = f64::from(max_bitmap_size) / f64::from(width.max(height));
-        width = (f64::from(width) * scale_down + 0.5) as i32;
-        height = (f64::from(height) * scale_down + 0.5) as i32;
-    }
-    assert!(width <= max_bitmap_size);
-    assert!(height <= max_bitmap_size);
-    assert!(close(f64::from(width) / f64::from(height), 2.0, 0.1));
-}
-
-#[test]
-fn zoom_factor_calculation_matches_view_scale() {
-    let (ppi, inch_to_iu) = (96.0, 1000.0 * 10.0);
-    let zoom_factor = |view_scale: f64| view_scale * inch_to_iu / ppi;
-    assert!(close(zoom_factor(1.0), 104.166666, 0.01));
-    assert!(close(zoom_factor(0.1), 10.416666, 0.01));
-    assert!(close(zoom_factor(1.0) / zoom_factor(0.1), 1.0 / 0.1, 0.01));
-}
-
-#[test]
-fn page_size_calculation_matches_bitmap_for_centering() {
-    let ppi = 96.0;
-    for (width, height) in [(800, 600), (1920, 1080)] {
-        let (page_width, page_height) = (f64::from(width) / ppi, f64::from(height) / ppi);
-        assert!(close(page_width, f64::from(width) / 96.0, 0.01));
-        assert!(close(page_height, f64::from(height) / 96.0, 0.01));
-        assert!(close(page_width * ppi, f64::from(width), 0.01));
-        assert!(close(page_height * ppi, f64::from(height), 0.01));
-    }
 }

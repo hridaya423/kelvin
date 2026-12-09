@@ -31,5 +31,11 @@ Branch t3/g-eng2 from 4604e330b (no base merge named in task). Builds on PC via 
   workspace finished 0 errors, 0 warnings in touched files; list 3642 (3662-20);
   cargo te 3464 passed 0 failed 38 ignored; xtask comments exit 0; action-audit exit 0;
   kelvin-app tests all pass (1996+21+5+1 passed, 0 failed).
-- Pengine-06/07/08/09: recon done, not edited. 08 needs import-compare runs first.
+- Pengine-06 done: deleted sch/clipboard_export_tests.rs (15) and
+  sch/symbol_clipboard_export_tests.rs (13) + mod lines; deleted 8 clipboard_tests
+  (dual_buffer x4, bitmap_size x2, zoom_factor, page_size) + helpers alpha, recovered,
+  bitmap_size, close (close served only deleted tests). 36 tests, 511 lines. Verify:
+  workspace check 0 errors, warnings 174 (same as Pengine-05, none new); list 3606;
+  cargo te 3428 passed 0 failed 38 ignored; comments exit 0.
+- Pengine-07/08/09: recon done, not edited. 08 needs import-compare runs first.
 - Disk rule (orchestrator, mid-lane): start builds/gates only at >=25 GB free on PC C.

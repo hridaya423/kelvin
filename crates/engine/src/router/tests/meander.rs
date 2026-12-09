@@ -239,6 +239,15 @@ fn meandered_line_meander_segment_straight() {
 }
 
 #[test]
+fn meander_settings_default_settings() {
+    let settings = MeanderSettings::default();
+    assert_eq!(settings.corner_style, crate::router::pns_meander::MeanderStyle::Round);
+    assert_eq!(settings.corner_radius_percentage, 80);
+    assert_eq!(settings.spacing, 600000);
+    assert!(settings.min_amplitude > 0);
+}
+
+#[test]
 fn meander_placer_base_amplitude_and_spacing_step() {
     let resolver = MockRuleResolver::default();
     let world = world(&resolver);

@@ -167,6 +167,10 @@ impl<'r> Router<'r> {
         world
     }
 
+    pub fn enable_router_dump(&mut self) {
+        self.logger = Some(Logger::new());
+    }
+
     pub fn set_mode(&mut self, mode: RouterMode) {
         self.mode = mode;
     }

@@ -80,3 +80,46 @@ Checked each Pengine-03 dead candidate against KiCad 10.0.8 source in `D:/kelvin
 - `cur_source` (`crates/engine/src/libeval/dsn.rs`): KiCad `DSNLEXER::CurSource` (`include/dsnlexer.h:465`), called from `common/dsnlexer.cpp` error paths and `common/embedded_files.cpp:423`.
 - `need_bar` (`crates/engine/src/pcb/lexer.rs`): KiCad `DSNLEXER::NeedBAR` (`common/dsnlexer.cpp:396`), called from `common/embedded_files.cpp:484`.
 - `saturate` (`crates/engine/src/settings/color4d.rs`): KiCad `COLOR4D::Saturate` (`common/gal/color4d.cpp:517`), called from `pcbnew/router/router_preview_item.cpp:572` and `common/widgets/wx_aui_art_providers.cpp:189`.
+
+### Review fixes (Sonnet review, `gardening/reviews/g-eng3-o10.md`)
+
+Restored byte-identical from each package's parent (verified: 19 files identical to parent; 4 mixed files differ only by the stay-deleted items `get_error`, `variant_mut`, `format_cvpcb_netlist`, `get_base_param`; `route_run_tests.rs` differs only by the new sweep ignore reason). One commit `garden g-eng3 review fixes` on top of `1e32659b8`.
+
+- `route_steps_are_well_formed` (test, `core/route_tests.rs`): guards the MCP `route.*` tool names; `crates/cli/src/session.rs:294` registers `ROUTE_STEPS` as MCP tools.
+- `corpus_runs_keep_existing_copper_and_print_a_digest` (ignored sweep, `core/route_run_tests.rs`, with `corpus_boards`/`copy_project`): no KiCad caller and no gate repeats its asserts; ignore reason now `sweep: ROUTE_BOARDS=<comma list of board files> cargo test -p kelvin-engine --lib corpus_runs_keep_existing_copper_and_print_a_digest -- --ignored`.
+- `enable_router_dump` (`router/pns_router/mod.rs`): KiCad `ROUTER::EnableRouterDump`, caller `pns_router.cpp:68-70` (logger creation in `ROUTER::ROUTER()`).
+- `get_events` (`router/pns_logger.rs`): KiCad `LOGGER::GetEvents`, caller `router_tool.cpp:697-711,757` (`saveRouterDebugLog`).
+- `format_log_file_as_string` (`router/pns_logger.rs`): KiCad `LOGGER::FormatLogFileAsString`, caller `router_tool.cpp:755`.
+- `meander_settings_default_settings` (test, `router/tests/meander.rs`): values from KiCad's `MEANDER_SETTINGS` constructor.
+- `SchIoDatabase::get_available_symbol_fields` (`database/sch_io_database.rs`): KiCad `SCH_IO_DATABASE::GetAvailableSymbolFields`, caller `symbol_library_adapter.cpp:370`.
+- `SchIoHttpLib::get_available_symbol_fields` (`http_lib/sch_io_http_lib.rs`): KiCad `SCH_IO_HTTP_LIB::GetAvailableSymbolFields`, caller `symbol_library_adapter.cpp:370`.
+- `peek_u32` (`import/altium/binary_parser.rs`): KiCad `ALTIUM_BINARY_PARSER::Peek<uint32_t>`, caller `altium_parser_pcb.cpp:1535`.
+- `get_number_of_steps_for_reporting` (`import/cadstar/archive.rs`): KiCad `CADSTAR_ARCHIVE_PARSER::GetNumberOfStepsForReporting`, callers `cadstar_pcb_archive_parser.cpp:48`, `cadstar_sch_archive_parser.cpp:48`.
+- `set_deferred_f64`, `set_deferred_string` (`libeval/value.rs`): KiCad `VALUE::SetDeferredEval`, callers `pcbexpr_functions.cpp:106,332,408`.
+- `item_exists` (`pcb/connectivity/algo.rs`): KiCad `CN_CONNECTIVITY_ALGO::ItemExists`, caller `connectivity_data.cpp:309`.
+- `clear_ratsnest` (`pcb/connectivity/mod.rs`): KiCad `CONNECTIVITY_DATA::ClearRatsnest`, callers `board_commit.cpp:587`, `zone_filler.cpp:501`, `specctra_import.cpp:607`, `drc_cache_generator.cpp:312`.
+- `ratsnest_for_net` (`pcb/connectivity/mod.rs`): KiCad `GetRatsnestForNet`, callers `router_tool.cpp:582,1853`, `search_handlers.cpp:567`.
+- `sort_by_fpid` (`pcb/netlist_reader/mod.rs`): KiCad `NETLIST::SortByFPID`, caller `pcbnew/netlist_reader/netlist.cpp:180`.
+- `Pad::is_entered` (`pcb/pad.rs`): KiCad `PAD::IsEntered`, callers `pcb_shape.cpp:624,1090`.
+- `FootprintVariant::has_field_value` (`pcb/variants/mod.rs`): KiCad `HasFieldValue`, callers `footprint.cpp:1434`, `pcb_field.cpp:146`, `board_netlist_updater.cpp:1578`.
+- `folder_has_files` (`project/create.rs`): KiCad `wxDir::HasFiles` in `newProjectDirectory`, caller `kicad_manager_control.cpp:132`.
+- `remove_layer_pair` (`project/layer_pairs.rs`): KiCad `LAYER_PAIR_SETTINGS::RemoveLayerPair`, caller `sel_layer.cpp:436`.
+- `ProjectTemplate::html_file` (`project/template.rs`): KiCad `PROJECT_TEMPLATE::GetHtmlFile`, callers `kicad_manager_control.cpp:251,370`, `dialog_template_selector.cpp:322,355`.
+- `any_footprints_linked` (`sch/cvpcb/netlist.rs`): KiCad `NETLIST::AnyFootprintsLinked`, caller `cvpcb/readwrite_dlgs.cpp:101`.
+- `Sheet::root_instance` (`sch/sheet.rs`): KiCad `SCH_SHEET::GetRootInstance`, caller `sch_io_kicad_sexpr.cpp:529`.
+- `Sheet::has_differentials` (`sch/variants/sheet.rs`): KiCad `SCH_SHEET_VARIANT::HasDifferentials`, caller `sch_io_kicad_sexpr.cpp:966`.
+- `Symbol::has_differentials` (`sch/variants/symbol.rs`): KiCad `SCH_SYMBOL_VARIANT::HasDifferentials`, caller `sch_io_kicad_sexpr.cpp:1223`.
+- `Symbol::set_value_field_text` (`sch/variants/symbol.rs`): KiCad `SCH_SYMBOL::SetValueFieldText`, callers `sch_symbol.cpp:704,1461`.
+- `path_for_settings_file` (`settings/settings_manager.rs`): KiCad `SETTINGS_MANAGER::GetPathForSettingsFile`, callers `settings_manager.cpp:121,136`, `pgm_base.cpp:656`, `kicad_manager_frame.cpp:1019,1159`.
+- `get_migrated_color_settings` (`settings/settings_manager.rs`): KiCad `GetMigratedColorSettings`, callers `eeschema_settings.cpp:886`, `pcbnew_settings.cpp:570`, `gerbview_settings.cpp:152`.
+- `SimModel::create_with_base` (`sim/model.rs`): KiCad `SIM_MODEL::Create(base, pins, reporter)`, caller `sim_lib_mgr.cpp:189`.
+- `exclude_item`, the `Flashing` enum, the rule-editor second load path, `get_error`, `variant_mut`, `format_cvpcb_netlist`, `get_base_param` and every other deleted item stay deleted.
+
+Mutation checks (each restored test, one line, restored after):
+
+- `ki_round_negative_half_goes_away_from_zero` (new pin in `ctext.rs`): `-0.5` to `-0.4` in `ki_round` — failed (`-2` vs `-3`); restored, passes.
+- `meander_settings_default_settings`: `corner_radius_percentage: 80` to `79` in `MeanderSettings::default` — failed (79 vs 80); restored, passes.
+- `route_steps_are_well_formed`: first `ROUTE_STEPS` name `route.start` to `start` — failed; restored, passes.
+- `corpus_runs_keep_existing_copper_and_print_a_digest` (run ignored with `ROUTE_BOARDS=.../demos/pic_programmer/pic_programmer.kicad_pcb ROUTE_NETS=6`): skipping `apply(commit, routed.changes)` in `keep()` (`core/pcb_route_auto.rs`) — failed (routed 24 claimed, open 26 -> 26); restored, passes (DIGEST printed, test ok).
+
+Verify on PC (final tree): `cargo check --workspace --all-targets` exit 0 (169 warning lines; diff against after-Pengine-03 shows only the summary count lines, lib 36 and lib-test 14 warnings unchanged); `cargo te` 3460 passed, 0 failed, 30 ignored (listed 3490: the 3 restored/pin tests plus the restored ignored sweep over the 3486 after Pengine-13); `cargo ti` exit 0 (148 passed, 0 failed across 20 test binaries); `cargo xtask pns-regressions` exit 0 (`SUMMARY: 10/10 tests cases PASSED`, `STRICT SUMMARY: 10/10 commits equal the log`); `cargo xtask comments` 0 forbidden.

@@ -322,6 +322,9 @@ fn zone_layers_in_parallel(board: &Board, jobs: &[(usize, PcbLayerId)]) -> Vec<V
 }
 
 impl ConnectivityAlgo {
+    pub fn item_exists(&self, item: ItemRef) -> bool {
+        self.item_map.contains_key(&item)
+    }
 
     pub fn item_entry(&self, item: ItemRef) -> &[ItemId] {
         self.item_map.get(&item).map(Vec::as_slice).unwrap_or(&[])

@@ -452,6 +452,16 @@ pub(super) fn route_selected_anchors_list_each_unrouted_end_on_the_selected_item
 }
 
 #[test]
+pub(super) fn route_steps_are_well_formed() {
+    let mut names = std::collections::BTreeSet::new();
+    for def in ROUTE_STEPS {
+        assert!(def.name.starts_with("route.") && def.description.ends_with('.'), "{}", def.name);
+        assert!(find_command(def.name).is_none() && find_query(def.name).is_none(), "{} is also a command or query", def.name);
+        assert!(names.insert(def.name), "{} twice", def.name);
+    }
+}
+
+#[test]
 pub(super) fn the_preview_holds_the_head_and_its_via_and_ends_with_the_route() {
     use crate::router::pns_kicad_iface::PreviewShape;
 

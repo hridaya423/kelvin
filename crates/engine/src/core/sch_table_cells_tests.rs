@@ -199,7 +199,7 @@ fn a_covered_cell_that_holds_text_is_empty_in_the_saved_file_after_table_edit() 
     let (mut engine, before) = lettered_table("sch-table-saved");
     run(&mut engine, "table.merge_cells", &before, &[0, 1]).unwrap();
     engine.save().unwrap();
-    let dir = crate::test_ref::scratch("import-sch-table-saved");
+    let dir = std::env::temp_dir().join(format!("kelvin-import-sch-table-saved-{}", std::process::id()));
     let file = dir.join("p.kicad_sch");
     let written = std::fs::read_to_string(&file).unwrap();
     let marker = "(table_cell \"\"";

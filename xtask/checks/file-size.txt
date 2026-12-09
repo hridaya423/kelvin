@@ -5,7 +5,7 @@ crates/app/src/shell/mod.rs	3718
 crates/app/src/shell/palette.rs	1293
 crates/app/src/shell/palette/form.rs	1877
 crates/app/src/shell/palette/menu.rs	1523
-crates/app/src/shell/palette/menubar.rs	1159
+crates/app/src/shell/palette/menubar.rs	1183
 crates/app/src/shell/scene_table.rs	2301
 crates/app/src/shell/tools/draw.rs	1524
 crates/app/src/shell/tools/mod.rs	1517

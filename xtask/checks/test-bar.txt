@@ -42,6 +42,7 @@ crates/app/src/shell/kiway_tests.rs::the_library_edit_mails_open_the_library_in_
 crates/app/src/shell/kiway_tests.rs::the_schematic_mails_highlight_a_net_select_a_part_and_navigate_to_a_sheet_file	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/app/src/shell/models_panel_tests.rs::a_model_file_that_the_chooser_returns_is_shortened_with_the_path_variables_as_the_dialog_does	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/app/src/shell/saving.rs::a_second_ctrl_s_during_a_save_returns_at_once_and_saves_again_when_the_first_ends	the test waits on a real timer; seeded 2026-12-09
+crates/app/src/shell/saving.rs::the_message_of_a_failed_save_names_the_file_that_failed_and_the_files_before_it	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/app/src/shell/tools/snap_drag_tests.rs::the_snap_of_a_drag_with_the_part_boxes_equals_the_snap_of_the_start_commit_on_real_boards	the test prints what it measures; seeded 2026-12-09
 crates/app/src/shell/words.rs::a_save_failure_names_the_file_and_the_cause_and_points_to_save_as	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/app/src/shell/workspace/recheck_tests.rs::recheck_i2_bom_of_two_projects_in_one_folder_placed_value	the test prints what it measures; seeded 2026-12-09

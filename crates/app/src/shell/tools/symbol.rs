@@ -87,6 +87,7 @@ mod tests {
     use super::super::select::{self, Modifiers};
     use super::super::{edit, screen};
     use super::*;
+    use crate::shell::keymap::Action;
     use crate::shell::symbol_editor::tests::editor;
 
     fn open_resistor() -> State {
@@ -139,4 +140,12 @@ mod tests {
     }
 
 
+    #[test]
+    fn a_derived_symbol_refuses_the_drawing_tools() {
+        let mut s = editor();
+        s.open_library_symbol("74xx:7400".into(), true);
+        assert!(s.symbol_drawing_locked().is_some_and(|reason| reason.contains("74LS00")));
+        s.run(Action::PlacePin);
+        assert!(s.tools.active.is_none());
+    }
 }

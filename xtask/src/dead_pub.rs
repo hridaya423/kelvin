@@ -75,7 +75,7 @@ fn evaluate(files: &[(String, String)], entries: &[String]) -> Vec<String> {
     let unused_allow = ["#![allow(un", "used"].concat();
     for (path, source) in files {
         for line in source.lines() {
-            if line.contains(&dead_allow) && line.contains("#[") {
+            if line.contains(&dead_allow) {
                 faults.push(format!("{path}::allow_dead_code"));
             }
             if line.contains(&unused_allow) {

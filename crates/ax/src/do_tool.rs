@@ -558,32 +558,6 @@ mod tests {
         assert!(reply.contains("failed_after_the_change") && log.iter().all(|call| call.0 != "save"), "{reply}");
     }
 
-    fn report(items: &[(&str, &str)]) -> Value {
-        let violations: Vec<Value> = items.iter().map(|(items, detail)| json!({ "items": items, "detail": detail })).collect();
-        json!({ "errors": items.len(), "warnings": 0, "rules": [{ "rule": "clearance", "severity": "error", "count": items.len(), "violations": violations }] })
-    }
-
-    #[test]
-    fn an_error_that_takes_the_place_of_another_of_its_rule_is_new() {
-        let (verdict, new_errors) = delta(&report(&[("A, B", "actual 0.10 mm")]), &report(&[("C, D", "actual 0.10 mm")]));
-        assert!(new_errors, "{verdict}");
-        assert_eq!((verdict["worse"][0]["more"].as_u64(), verdict["better"][0]["fewer"].as_u64()), (Some(1), Some(1)), "{verdict}");
-    }
-
-    #[test]
-    fn another_segment_of_the_same_pair_at_the_same_place_is_not_new() {
-        let at = |segment: &str, x: f64| json!({ "errors": 1, "warnings": 0, "rules": [{ "rule": "clearance", "severity": "error", "count": 1, "violations": [{ "items": "C11.1, track N B.Cu", "uuids": ["pad", segment], "x": x, "y": 1.0, "detail": "d" }] }] });
-        let (verdict, new_errors) = delta(&at("one", 5.0), &at("other", 5.0));
-        assert!(!new_errors && verdict.get("worse").is_none() && verdict.get("better").is_none(), "{verdict}");
-        assert!(delta(&at("one", 5.0), &at("other", 9.0)).1, "the same names 4 mm away are another error");
-    }
-
-    #[test]
-    fn the_same_items_with_another_measure_are_the_same_error() {
-        let (verdict, new_errors) = delta(&report(&[("A, B", "actual 0.10 mm"), ("E, F", "x")]), &report(&[("A, B", "actual 0.20 mm")]));
-        assert!(!new_errors && verdict.get("worse").is_none(), "{verdict}");
-        assert_eq!(verdict["better"][0]["fewer"].as_u64(), Some(1), "{verdict}");
-    }
 }
 
 #[cfg(test)]
@@ -599,44 +573,40 @@ mod attack {
     }
 
     #[test]
-    fn attack_an_error_on_two_other_tracks_of_the_same_nets_is_new() {
-        let before = one_rule(vec![spot("track GND F.Cu, track VCC F.Cu", "#aaaaaa #bbbbbb", "", 10.0)], false);
-        let after = one_rule(vec![spot("track GND F.Cu, track VCC F.Cu", "#cccccc #dddddd", "", 90.0)], false);
-        let (verdict, new_errors) = delta(&before, &after);
-        assert!(new_errors, "{verdict}");
-    }
-
-    #[test]
-    fn attack_a_second_error_of_a_known_name_that_replaces_another_is_new() {
-        let x = |id: &str, at: f64| spot("via GND, track VCC F.Cu", id, "", at);
-        let y = spot("R1.1, R2.1", "", "", 5.0);
-        let before = one_rule(vec![x("#a1a1a1 #b1b1b1", 1.0), x("#a2a2a2 #b2b2b2", 2.0), y], false);
-        let after = one_rule(vec![x("#a1a1a1 #b1b1b1", 1.0), x("#a2a2a2 #b2b2b2", 2.0), x("#a3a3a3 #b3b3b3", 3.0)], false);
-        let (verdict, new_errors) = delta(&before, &after);
-        assert!(new_errors, "{verdict}");
-    }
-
-    #[test]
-    fn attack_an_erc_error_that_moves_to_another_sheet_is_new() {
-        let before = one_rule(vec![spot("wire", "#aaaaaa", "/A/", 10.0)], false);
-        let after = one_rule(vec![spot("wire", "#eeeeee", "/B/", 10.0)], false);
-        let (verdict, new_errors) = delta(&before, &after);
-        assert!(new_errors, "{verdict}");
-    }
-
-    #[test]
-    fn attack_a_capped_rule_cannot_prove_that_nothing_is_new() {
+    fn delta_matches_new_errors_over_swaps_moves_and_renames() {
+        let report = |items: &[(&str, &str)]| {
+            let violations: Vec<Value> = items.iter().map(|(items, detail)| json!({ "items": items, "detail": detail })).collect();
+            json!({ "errors": items.len(), "warnings": 0, "rules": [{ "rule": "clearance", "severity": "error", "count": items.len(), "violations": violations }] })
+        };
+        let at = |segment: &str, x: f64| json!({ "errors": 1, "warnings": 0, "rules": [{ "rule": "clearance", "severity": "error", "count": 1, "violations": [{ "items": "C11.1, track N B.Cu", "uuids": ["pad", segment], "x": x, "y": 1.0, "detail": "d" }] }] });
+        let pairs = |rows: &[(&str, [&str; 2], f64)]| {
+            let violations: Vec<Value> = rows.iter().map(|(items, uuids, x)| json!({ "items": items, "uuids": uuids, "x": x, "y": 1.0, "detail": "d" })).collect();
+            json!({ "errors": rows.len(), "warnings": 0, "rules": [{ "rule": "clearance", "severity": "error", "count": rows.len(), "violations": violations }] })
+        };
+        let via = |id: &str, x: f64| spot("via GND, track VCC F.Cu", id, "", x);
         let held = vec![spot("U1.1, U1.2", "", "", 1.0); 3];
-        let (verdict, new_errors) = delta(&one_rule(held.clone(), true), &one_rule(held, true));
-        assert!(new_errors, "a rule that KiCad stopped counting is reported as unchanged: {verdict}");
-    }
-
-    #[test]
-    fn attack_a_renamed_part_does_not_turn_its_old_errors_into_new_ones() {
-        let before = one_rule(vec![spot("R1.1, R2.1", "", "", 5.0)], false);
-        let after = one_rule(vec![spot("R101.1, R2.1", "", "", 5.0)], false);
-        let (verdict, new_errors) = delta(&before, &after);
-        assert!(!new_errors, "{verdict}");
+        let cases: Vec<(&str, Value, Value, bool, Option<fn(&str, &Value)>)> = vec![
+            ("an_error_that_takes_the_place_of_another_of_its_rule_is_new", report(&[("A, B", "actual 0.10 mm")]), report(&[("C, D", "actual 0.10 mm")]), true, Some(|label, verdict| assert_eq!((verdict["worse"][0]["more"].as_u64(), verdict["better"][0]["fewer"].as_u64()), (Some(1), Some(1)), "{label}: {verdict}"))),
+            ("another_segment_of_the_same_pair_at_the_same_place_is_not_new", at("one", 5.0), at("other", 5.0), false, Some(|label, verdict| assert!(verdict.get("worse").is_none() && verdict.get("better").is_none(), "{label}: {verdict}"))),
+            ("another_segment_of_the_same_pair_at_the_same_place_is_not_new/moved", at("one", 5.0), at("other", 9.0), true, None),
+            ("the_same_items_with_another_measure_are_the_same_error", report(&[("A, B", "actual 0.10 mm"), ("E, F", "x")]), report(&[("A, B", "actual 0.20 mm")]), false, Some(|label, verdict| {
+                assert!(verdict.get("worse").is_none(), "{label}: {verdict}");
+                assert_eq!(verdict["better"][0]["fewer"].as_u64(), Some(1), "{label}: {verdict}");
+            })),
+            ("attack_an_error_on_two_other_tracks_of_the_same_nets_is_new", one_rule(vec![spot("track GND F.Cu, track VCC F.Cu", "#aaaaaa #bbbbbb", "", 10.0)], false), one_rule(vec![spot("track GND F.Cu, track VCC F.Cu", "#cccccc #dddddd", "", 90.0)], false), true, None),
+            ("attack_a_second_error_of_a_known_name_that_replaces_another_is_new", one_rule(vec![via("#a1a1a1 #b1b1b1", 1.0), via("#a2a2a2 #b2b2b2", 2.0), spot("R1.1, R2.1", "", "", 5.0)], false), one_rule(vec![via("#a1a1a1 #b1b1b1", 1.0), via("#a2a2a2 #b2b2b2", 2.0), via("#a3a3a3 #b3b3b3", 3.0)], false), true, None),
+            ("attack_an_erc_error_that_moves_to_another_sheet_is_new", one_rule(vec![spot("wire", "#aaaaaa", "/A/", 10.0)], false), one_rule(vec![spot("wire", "#eeeeee", "/B/", 10.0)], false), true, None),
+            ("attack_a_capped_rule_cannot_prove_that_nothing_is_new", one_rule(held.clone(), true), one_rule(held, true), true, None),
+            ("attack_a_renamed_part_does_not_turn_its_old_errors_into_new_ones", one_rule(vec![spot("R1.1, R2.1", "", "", 5.0)], false), one_rule(vec![spot("R101.1, R2.1", "", "", 5.0)], false), false, None),
+            ("gate2_two_errors_that_swap_partners_are_new", pairs(&[("A, B", ["a", "b"], 1.0), ("C, D", ["c", "d"], 50.0)]), pairs(&[("A, D", ["a", "d"], 1.0), ("C, B", ["c", "b"], 50.0)]), true, None),
+        ];
+        for (label, before, after, expected_new, check) in cases {
+            let (verdict, new_errors) = delta(&before, &after);
+            assert_eq!(new_errors, expected_new, "{label}: {verdict}");
+            if let Some(check) = check {
+                check(label, &verdict);
+            }
+        }
     }
 
     type Log = Vec<(String, Value)>;
@@ -731,19 +701,6 @@ mod attack2 {
             let mut log = Log::new();
             assert!(run(&mut log, clean, args.clone()).is_err() && log.is_empty(), "{args}");
         }
-    }
-
-    fn pairs(rows: &[(&str, [&str; 2], f64)]) -> Value {
-        let violations: Vec<Value> = rows.iter().map(|(items, uuids, x)| json!({ "items": items, "uuids": uuids, "x": x, "y": 1.0, "detail": "d" })).collect();
-        json!({ "errors": rows.len(), "warnings": 0, "rules": [{ "rule": "clearance", "severity": "error", "count": rows.len(), "violations": violations }] })
-    }
-
-    #[test]
-    fn gate2_two_errors_that_swap_partners_are_new() {
-        let before = pairs(&[("A, B", ["a", "b"], 1.0), ("C, D", ["c", "d"], 50.0)]);
-        let after = pairs(&[("A, D", ["a", "d"], 1.0), ("C, B", ["c", "b"], 50.0)]);
-        let (verdict, new_errors) = delta(&before, &after);
-        assert!(new_errors, "{verdict}");
     }
 
     fn reads(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {

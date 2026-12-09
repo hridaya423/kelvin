@@ -388,28 +388,18 @@ mod tests {
     }
 
     #[test]
-    fn claude_desktop_gets_its_config_file() {
-        file_client(Client::ClaudeDesktop, "mcpServers", false);
-    }
-
-    #[test]
-    fn vs_code_gets_a_stdio_server_in_its_user_mcp_file() {
-        file_client(Client::VsCode, "servers", true);
-    }
-
-    #[test]
-    fn windsurf_gets_its_config_file() {
-        file_client(Client::Windsurf, "mcpServers", false);
-    }
-
-    #[test]
-    fn gemini_gets_its_settings_file() {
-        file_client(Client::Gemini, "mcpServers", false);
-    }
-
-    #[test]
-    fn zed_gets_a_context_server() {
-        file_client(Client::Zed, "context_servers", false);
+    fn each_client_config_file_gets_its_server_key_and_stdio_shape() {
+        let cases = [
+            ("claude_desktop_gets_its_config_file", Client::ClaudeDesktop, "mcpServers", false),
+            ("vs_code_gets_a_stdio_server_in_its_user_mcp_file", Client::VsCode, "servers", true),
+            ("windsurf_gets_its_config_file", Client::Windsurf, "mcpServers", false),
+            ("gemini_gets_its_settings_file", Client::Gemini, "mcpServers", false),
+            ("zed_gets_a_context_server", Client::Zed, "context_servers", false),
+        ];
+        for (label, client, servers, stdio_type) in cases {
+            let result = std::panic::catch_unwind(|| file_client(client, servers, stdio_type));
+            assert!(result.is_ok(), "{label}");
+        }
     }
 
     #[test]

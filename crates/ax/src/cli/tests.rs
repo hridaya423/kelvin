@@ -28,28 +28,149 @@ fn failure_of(line: &str) -> (i32, String) {
 }
 
 #[test]
-fn gerbers_line_and_json_build_the_same_job() {
-    let line = "pcb export gerbers -o out/ --layers F.Cu,B.Cu --no-x2 --precision 5 --erd --subtract-soldermask -D A=1 -D B=2";
-    let job = from_line(line);
-    let json_job = from_json(
-        "pcb export gerbers",
-        json!({
-            "output": "out/", "layers": "F.Cu,B.Cu", "no_x2": true, "precision": 5, "exclude_refdes": true,
-            "subtract_soldermask": true, "define_var": ["A=1", "B=2"]
-        }),
-    );
-    assert_eq!(job, json_job);
-    let Job::ExportPcbGerbers(gerbers) = job else { panic!("not a gerbers job") };
-    assert_eq!(gerbers.base.output_path, "out/");
-    assert_eq!(gerbers.plot.filename, EXISTING_FILE);
-    assert_eq!(gerbers.plot.arg_layers.as_deref(), Some("F.Cu,B.Cu"));
-    assert!(!gerbers.gerber.use_x2_format);
-    assert!(gerbers.gerber.include_netlist_attributes);
-    assert_eq!(gerbers.gerber.precision, 5);
-    assert!(!gerbers.plot.plot_ref_des);
-    assert!(gerbers.plot.plot_footprint_values);
-    assert!(gerbers.plot.subtract_solder_mask_from_silk);
-    assert_eq!(gerbers.base.var_overrides.get("B").map(String::as_str), Some("2"));
+fn line_and_json_build_the_same_job_for_each_command() {
+    struct Case {
+        label: &'static str,
+        line: &'static str,
+        json_path: &'static str,
+        json: Value,
+        check: fn(&str, &Job),
+    }
+    let cases = [
+        Case {
+            label: "gerbers_line_and_json_build_the_same_job",
+            line: "pcb export gerbers -o out/ --layers F.Cu,B.Cu --no-x2 --precision 5 --erd --subtract-soldermask -D A=1 -D B=2",
+            json_path: "pcb export gerbers",
+            json: json!({
+                "output": "out/", "layers": "F.Cu,B.Cu", "no_x2": true, "precision": 5, "exclude_refdes": true,
+                "subtract_soldermask": true, "define_var": ["A=1", "B=2"]
+            }),
+            check: |label, job| {
+                let Job::ExportPcbGerbers(gerbers) = job else { panic!("{label}: not a gerbers job") };
+                assert_eq!(gerbers.base.output_path, "out/", "{label}");
+                assert_eq!(gerbers.plot.filename, EXISTING_FILE, "{label}");
+                assert_eq!(gerbers.plot.arg_layers.as_deref(), Some("F.Cu,B.Cu"), "{label}");
+                assert!(!gerbers.gerber.use_x2_format, "{label}");
+                assert!(gerbers.gerber.include_netlist_attributes, "{label}");
+                assert_eq!(gerbers.gerber.precision, 5, "{label}");
+                assert!(!gerbers.plot.plot_ref_des, "{label}");
+                assert!(gerbers.plot.plot_footprint_values, "{label}");
+                assert!(gerbers.plot.subtract_solder_mask_from_silk, "{label}");
+                assert_eq!(gerbers.base.var_overrides.get("B").map(String::as_str), Some("2"), "{label}");
+            },
+        },
+        Case {
+            label: "drill_line_and_json_build_the_same_job",
+            line: "pcb export drill --format gerber --excellon-units in --excellon-separate-th --generate-map --map-format svg",
+            json_path: "pcb export drill",
+            json: json!({ "format": "gerber", "excellon_units": "in", "excellon_separate_th": true, "generate_map": true, "map_format": "svg" }),
+            check: |label, job| {
+                let Job::ExportPcbDrill(drill) = job else { panic!("{label}: not a drill job") };
+                assert_eq!(drill.format, DrillFormat::Gerber, "{label}");
+                assert_eq!(drill.drill_units, DrillUnits::Inch, "{label}");
+                assert!(!drill.excellon_combine_pth_npth, "{label}");
+                assert!(drill.generate_map, "{label}");
+                assert_eq!(drill.map_format, DrillMapFormat::Svg, "{label}");
+                assert_eq!(drill.gerber_precision, 6, "{label}");
+            },
+        },
+        Case {
+            label: "drc_line_and_json_build_the_same_job",
+            line: "pcb drc --format json --severity-error --severity-warning --units mils --schematic-parity --refill-zones --exit-code-violations",
+            json_path: "pcb drc",
+            json: json!({
+                "format": "json", "severity_error": true, "severity_warning": true, "units": "mils", "schematic_parity": true,
+                "refill_zones": true, "exit_code_violations": true
+            }),
+            check: |label, job| {
+                let Job::PcbDrc(drc) = job else { panic!("{label}: not a DRC job") };
+                assert_eq!(drc.rc.format, RcFormat::Json, "{label}");
+                assert_eq!(drc.rc.units, RcUnits::Mils, "{label}");
+                assert_eq!(drc.rc.severity, RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING, "{label}");
+                assert!(drc.parity && drc.refill_zones && drc.rc.exit_code_violations, "{label}");
+                assert_eq!(drc.rc.filename, EXISTING_FILE, "{label}");
+                assert_eq!(failure_of("pcb drc --units furlongs"), (1, "Invalid units specified".to_string()), "{label}");
+            },
+        },
+        Case {
+            label: "sch_export_pdf_line_and_json_build_the_same_job",
+            line: "sch export pdf -o out.pdf -t Dark --pages 1,,3 -b --exclude-pdf-metadata -n --variant A",
+            json_path: "sch export pdf",
+            json: json!({ "output": "out.pdf", "theme": "Dark", "pages": "1,,3", "black_and_white": true, "exclude_pdf_metadata": true, "no_background_color": true, "variant": ["A"] }),
+            check: |label, job| {
+                let Job::ExportSchPlot(pdf) = job else { panic!("{label}: not a plot job") };
+                assert_eq!(pdf.plot.plot_format, SchPlotFormat::Pdf, "{label}");
+                assert_eq!(pdf.plot.plot_pages, ["1", "3"], "{label}");
+                assert!(!pdf.plot.plot_all, "{label}");
+                assert!(pdf.plot.black_and_white, "{label}");
+                assert!(!pdf.plot.pdf_metadata && pdf.plot.pdf_property_popups && pdf.plot.pdf_hierarchical_links, "{label}");
+                assert!(!pdf.plot.use_background_color, "{label}");
+                assert_eq!(pdf.plot.theme, "Dark", "{label}");
+                assert_eq!(pdf.plot.variant_names, ["A"], "{label}");
+                assert_eq!(pdf.base.output_path, "out.pdf", "{label}");
+                assert!(!pdf.base.output_path_is_directory, "{label}");
+            },
+        },
+        Case {
+            label: "sch_erc_line_and_json_build_the_same_job",
+            line: "sch erc --severity-all --format json -o erc.json",
+            json_path: "sch erc",
+            json: json!({ "severity_all": true, "format": "json", "output": "erc.json" }),
+            check: |label, job| {
+                let Job::SchErc(erc) = job else { panic!("{label}: not an ERC job") };
+                assert_eq!(erc.rc.severity, RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING | RPT_SEVERITY_EXCLUSION, "{label}");
+                assert_eq!(erc.rc.format, RcFormat::Json, "{label}");
+                assert_eq!(erc.base.output_path, "erc.json", "{label}");
+                assert_eq!(erc.rc.units, RcUnits::Mm, "{label}");
+            },
+        },
+        Case {
+            label: "render_line_and_json_build_the_same_job",
+            line: "pcb render -o board.jpg -w 800 --side bottom --quality high --rotate -45,0,45 --light-top 0.5 --zoom 2.5",
+            json_path: "pcb render",
+            json: json!({ "output": "board.jpg", "width": 800, "side": "bottom", "quality": "high", "rotate": "-45,0,45", "light_top": "0.5", "zoom": 2.5 }),
+            check: |label, job| {
+                let Job::PcbRender(render) = job else { panic!("{label}: not a render job") };
+                assert_eq!((render.width, render.height), (800, 900), "{label}");
+                assert_eq!(render.side, RenderSide::Bottom, "{label}");
+                assert_eq!(render.quality, RenderQuality::High, "{label}");
+                assert_eq!(render.format, RenderFormat::Jpeg, "{label}");
+                assert_eq!([render.rotation_x, render.rotation_y, render.rotation_z], [-45.0, 0.0, 45.0], "{label}");
+                assert_eq!(render.light_top_intensity, [0.5; 3], "{label}");
+                assert_eq!(render.zoom, 2.5, "{label}");
+                assert_eq!(render.appearance_preset, "follow_plot_settings", "{label}");
+                assert_eq!(failure_of("pcb render -o board.bmp"), (1, "Invalid image format".to_string()), "{label}");
+            },
+        },
+        Case {
+            label: "jobset_run_line_and_json_build_the_same_job",
+            line: "jobset run --stop-on-error -f jobs.kicad_jobset --output Fab",
+            json_path: "jobset run",
+            json: json!({ "stop_on_error": true, "file": "jobs.kicad_jobset", "output": "Fab" }),
+            check: |label, job| {
+                assert_eq!(
+                    job,
+                    &Job::JobsetRun(JobsetRun {
+                        project_file: EXISTING_FILE.to_string(),
+                        jobset_file: "jobs.kicad_jobset".to_string(),
+                        output_key: "Fab".to_string(),
+                        stop_on_error: true,
+                    }),
+                    "{label}"
+                );
+            },
+        },
+    ];
+    for case in cases {
+        let job = from_line(case.line);
+        let json_job = from_json(case.json_path, case.json);
+        assert_eq!(job, json_job, "{}", case.label);
+        (case.check)(case.label, &job);
+    }
+    let mut words = argv("pcb render -o board.jpg -w 800 --side bottom --quality high --rotate -45,0,45 --light-top 0.5 --zoom 2.5", EXISTING_FILE);
+    words.insert(words.len() - 1, "--background".to_string());
+    words.insert(words.len() - 1, "clear".to_string());
+    assert_eq!(job_from_argv(&words).expect_err("an unknown background is refused").message.as_deref(), Some("Invalid background"), "render_line_and_json_build_the_same_job");
 }
 
 #[test]
@@ -57,116 +178,6 @@ fn gerbers_refuse_a_bad_precision_and_a_missing_board() {
     assert_eq!(failure_of("pcb export gerbers --precision 7"), (1, "Gerber coordinate precision should be either 5 or 6".to_string()));
     let missing = job_from_argv(&argv("pcb export gerbers", "no/such/board.kicad_pcb")).expect_err("a missing board is refused");
     assert_eq!((missing.code, missing.message.as_deref()), (3, Some("Board file does not exist or is not accessible")));
-}
-
-#[test]
-fn drill_line_and_json_build_the_same_job() {
-    let job = from_line("pcb export drill --format gerber --excellon-units in --excellon-separate-th --generate-map --map-format svg");
-    let json_job = from_json(
-        "pcb export drill",
-        json!({ "format": "gerber", "excellon_units": "in", "excellon_separate_th": true, "generate_map": true, "map_format": "svg" }),
-    );
-    assert_eq!(job, json_job);
-    let Job::ExportPcbDrill(drill) = job else { panic!("not a drill job") };
-    assert_eq!(drill.format, DrillFormat::Gerber);
-    assert_eq!(drill.drill_units, DrillUnits::Inch);
-    assert!(!drill.excellon_combine_pth_npth);
-    assert!(drill.generate_map);
-    assert_eq!(drill.map_format, DrillMapFormat::Svg);
-    assert_eq!(drill.gerber_precision, 6);
-}
-
-#[test]
-fn drc_line_and_json_build_the_same_job() {
-    let job = from_line("pcb drc --format json --severity-error --severity-warning --units mils --schematic-parity --refill-zones --exit-code-violations");
-    let json_job = from_json(
-        "pcb drc",
-        json!({
-            "format": "json", "severity_error": true, "severity_warning": true, "units": "mils", "schematic_parity": true,
-            "refill_zones": true, "exit_code_violations": true
-        }),
-    );
-    assert_eq!(job, json_job);
-    let Job::PcbDrc(drc) = job else { panic!("not a DRC job") };
-    assert_eq!(drc.rc.format, RcFormat::Json);
-    assert_eq!(drc.rc.units, RcUnits::Mils);
-    assert_eq!(drc.rc.severity, RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING);
-    assert!(drc.parity && drc.refill_zones && drc.rc.exit_code_violations);
-    assert_eq!(drc.rc.filename, EXISTING_FILE);
-    assert_eq!(failure_of("pcb drc --units furlongs"), (1, "Invalid units specified".to_string()));
-}
-
-#[test]
-fn sch_export_pdf_line_and_json_build_the_same_job() {
-    let job = from_line("sch export pdf -o out.pdf -t Dark --pages 1,,3 -b --exclude-pdf-metadata -n --variant A");
-    let json_job = from_json(
-        "sch export pdf",
-        json!({ "output": "out.pdf", "theme": "Dark", "pages": "1,,3", "black_and_white": true, "exclude_pdf_metadata": true, "no_background_color": true, "variant": ["A"] }),
-    );
-    assert_eq!(job, json_job);
-    let Job::ExportSchPlot(pdf) = job else { panic!("not a plot job") };
-    assert_eq!(pdf.plot.plot_format, SchPlotFormat::Pdf);
-    assert_eq!(pdf.plot.plot_pages, ["1", "3"]);
-    assert!(!pdf.plot.plot_all);
-    assert!(pdf.plot.black_and_white);
-    assert!(!pdf.plot.pdf_metadata && pdf.plot.pdf_property_popups && pdf.plot.pdf_hierarchical_links);
-    assert!(!pdf.plot.use_background_color);
-    assert_eq!(pdf.plot.theme, "Dark");
-    assert_eq!(pdf.plot.variant_names, ["A"]);
-    assert_eq!(pdf.base.output_path, "out.pdf");
-    assert!(!pdf.base.output_path_is_directory);
-}
-
-#[test]
-fn sch_erc_line_and_json_build_the_same_job() {
-    let job = from_line("sch erc --severity-all --format json -o erc.json");
-    let json_job = from_json("sch erc", json!({ "severity_all": true, "format": "json", "output": "erc.json" }));
-    assert_eq!(job, json_job);
-    let Job::SchErc(erc) = job else { panic!("not an ERC job") };
-    assert_eq!(erc.rc.severity, RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING | RPT_SEVERITY_EXCLUSION);
-    assert_eq!(erc.rc.format, RcFormat::Json);
-    assert_eq!(erc.base.output_path, "erc.json");
-    assert_eq!(erc.rc.units, RcUnits::Mm);
-}
-
-#[test]
-fn render_line_and_json_build_the_same_job() {
-    let mut words = argv("pcb render -o board.jpg -w 800 --side bottom --quality high --rotate -45,0,45 --light-top 0.5 --zoom 2.5", EXISTING_FILE);
-    let job = job_from_argv(&words).expect("the render command line builds a job");
-    let json_job = from_json(
-        "pcb render",
-        json!({ "output": "board.jpg", "width": 800, "side": "bottom", "quality": "high", "rotate": "-45,0,45", "light_top": "0.5", "zoom": 2.5 }),
-    );
-    assert_eq!(job, json_job);
-    let Job::PcbRender(render) = job else { panic!("not a render job") };
-    assert_eq!((render.width, render.height), (800, 900));
-    assert_eq!(render.side, RenderSide::Bottom);
-    assert_eq!(render.quality, RenderQuality::High);
-    assert_eq!(render.format, RenderFormat::Jpeg);
-    assert_eq!([render.rotation_x, render.rotation_y, render.rotation_z], [-45.0, 0.0, 45.0]);
-    assert_eq!(render.light_top_intensity, [0.5; 3]);
-    assert_eq!(render.zoom, 2.5);
-    assert_eq!(render.appearance_preset, "follow_plot_settings");
-    words.insert(words.len() - 1, "--background".to_string());
-    words.insert(words.len() - 1, "clear".to_string());
-    assert_eq!(job_from_argv(&words).expect_err("an unknown background is refused").message.as_deref(), Some("Invalid background"));
-    assert_eq!(failure_of("pcb render -o board.bmp"), (1, "Invalid image format".to_string()));
-}
-
-#[test]
-fn jobset_run_line_and_json_build_the_same_job() {
-    let job = from_line("jobset run --stop-on-error -f jobs.kicad_jobset --output Fab");
-    let json_job = from_json("jobset run", json!({ "stop_on_error": true, "file": "jobs.kicad_jobset", "output": "Fab" }));
-    assert_eq!(job, json_job);
-    assert_eq!(
-        job,
-        Job::JobsetRun(JobsetRun {
-            project_file: EXISTING_FILE.to_string(),
-            jobset_file: "jobs.kicad_jobset".to_string(),
-            output_key: "Fab".to_string(),
-            stop_on_error: true,
-        })
-    );
 }
 
 #[test]

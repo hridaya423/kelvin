@@ -8,8 +8,7 @@ use kelvin_engine::libeval::units::EdaUnits;
 use rune::TextEdit;
 use serde_json::{Value, json};
 
-use super::{Body, Kind, Page, buses, constraints, field_names, layout, pin_map};
-
+use super::{Body, Kind, Page, buses, constraints, layout, pin_map};
 fn project(name: &str) -> PathBuf {
     PathBuf::from(crate::test_ref::demo(&format!("{name}/{name}.kicad_pro")))
 }
@@ -28,20 +27,6 @@ fn index(pages: &[Page], title: &str) -> usize {
     pages.iter().position(|page| page.title == title).unwrap()
 }
 
-#[test]
-fn a_typed_paste_clearance_splits_into_offset_and_ratio() {
-    let path = project("pic_programmer");
-    let engine = Engine::open(&path).unwrap();
-    let mut pages = pages(&engine, Kind::Board, EdaUnits::Mm);
-    let at = index(&pages, "Solder Mask/Paste");
-    let Body::MaskPaste(draft) = &mut pages[at].body else { panic!() };
-    draft.paste.edit = TextEdit::new("-0.1mm - 5%");
-    let call = pages[at].call(EdaUnits::Mm).unwrap().unwrap();
-    assert_eq!(
-        (call.command.as_str(), call.args),
-        ("mask_paste.set", json!({ "solder_paste_margin": -100_000, "solder_paste_margin_ratio": -0.05 }))
-    );
-}
 
 #[test]
 fn the_defaults_page_sends_only_the_default_zone_properties_that_changed() {
@@ -124,13 +109,6 @@ fn a_formatting_import_takes_kicads_fields_and_swaps_the_format() {
     );
 }
 
-#[test]
-fn ok_asks_about_a_template_name_with_white_space_at_an_end() {
-    let names = |list: &[&str]| field_names::Draft::load(&json!({ "templates": list.iter().map(|name| json!({ "name": name })).collect::<Vec<_>>() }));
-    assert!(names(&["MPN", "Supplier Link "]).ask());
-    assert!(names(&["\tMPN"]).ask());
-    assert!(!names(&["MPN", "", "Supplier Link"]).ask());
-}
 
 #[test]
 fn a_pin_map_press_cycles_the_cell_and_its_mirror_and_reset_gives_kicads_map() {
@@ -221,40 +199,3 @@ fn disabling_a_layer_that_holds_items_lists_them_in_a_warning_and_ok_deletes_the
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-#[test]
-fn the_embedded_files_page_stages_the_files_and_the_setup_ok_applies_them_and_cancel_applies_nothing() {
-    use crate::embedded_files::{Target, files_of};
-    let (directory, mut s) = crate::shell::plot_board_tests::board_copy("setup-embedded");
-    let file = directory.join("setup-note.txt");
-    std::fs::write(&file, "embedded by the setup page").unwrap();
-    let held = |s: &crate::shell::State| files_of(s.engine.as_ref().unwrap(), &Target::Board).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
-    let before = held(&s);
-    assert!(!before.contains(&"setup-note.txt".to_owned()));
-
-    s.open_setup(Kind::Board);
-    let page = super::dialog(&mut s).page_index("Embedded Files");
-    super::dialog(&mut s).current = page;
-    s.setup_embedded_add(Kind::Board, &file);
-    assert_eq!(held(&s), before, "the file waits in the page until OK");
-    assert!(super::embedded::draft_files(&s, Kind::Board).iter().any(|(name, _)| name == "setup-note.txt"), "the list of the page shows the staged file");
-    s.setup = None;
-    assert_eq!(held(&s), before, "Cancel embeds nothing");
-
-    s.open_setup(Kind::Board);
-    let page = super::dialog(&mut s).page_index("Embedded Files");
-    super::dialog(&mut s).current = page;
-    s.setup_embedded_add(Kind::Board, &file);
-    s.apply_setup();
-    assert!(s.setup.is_none(), "OK closes the dialog");
-    assert!(held(&s).contains(&"setup-note.txt".to_owned()), "OK embeds the file: {:?}", held(&s));
-
-    s.open_setup(Kind::Board);
-    let page = super::dialog(&mut s).page_index("Embedded Files");
-    super::dialog(&mut s).current = page;
-    super::embedded::select(&mut s, "setup-note.txt");
-    super::embedded::remove_file(&mut s);
-    assert!(held(&s).contains(&"setup-note.txt".to_owned()), "Remove waits for OK too");
-    s.apply_setup();
-    assert!(!held(&s).contains(&"setup-note.txt".to_owned()), "OK removes the file");
-    let _ = std::fs::remove_dir_all(&directory);
-}

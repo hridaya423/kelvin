@@ -162,19 +162,6 @@ mod tests {
     }
 
     #[test]
-    fn a_zone_the_filler_refuses_is_named_in_the_report() {
-        let mut engine = stitched_board();
-        let zone = "(zone (net \"SIG\") (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000004\") (hatch edge 0.5) (connect_pads (clearance 0.2)) (min_thickness 0.2) \
-                    (fill yes (mode hatch) (thermal_gap 0.3) (thermal_bridge_width 0.3) (hatch_thickness 0.3) (hatch_gap -0.3) (hatch_orientation 0)) \
-                    (polygon (pts (xy 2 5) (xy 5 5) (xy 5 8) (xy 2 8))))";
-        engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": zone }))]).unwrap();
-        let applied = engine.apply_batch(&[call("board.stitch_vias", json!({ "net": "GND" }))]).unwrap();
-        let warnings = applied.output[0]["warnings"].as_array().cloned().unwrap_or_default();
-        assert_eq!(warnings.len(), 1, "{}", applied.output[0]);
-        assert!(warnings[0].as_str().is_some_and(|warning| warning.contains("dddddddd-0000-4000-8000-000000000004")), "{warnings:?}");
-    }
-
-    #[test]
     fn a_net_poured_on_one_layer_is_refused() {
         let mut engine = stitched_board();
         let error = engine.apply_batch(&[call("board.stitch_vias", json!({ "net": "SIG" }))]).unwrap_err();

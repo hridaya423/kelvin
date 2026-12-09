@@ -12,6 +12,7 @@ crates/engine/src/parts/fetch.rs::silencer	1	best-effort private cache directory
 crates/engine/src/pcb/zone_fill/memo.rs	1	idle memo cleanup thread; nothing waits for it and slots also release by path
 crates/engine/src/project/embedded_sheet.rs	1	materialized temp file; the is_file check after the write turns a failure into None
 crates/engine/src/project/pcm.rs	3	PCM repository cache files; a failed write only re-fetches on the next open
+crates/engine/src/vcs/local_history.rs	1	KiCad ignores a failed write of the seed .gitignore and README.txt (common/local_history.cpp LOCAL_HISTORY::Init writes only if the file opened)
 xtask/src/barcode.rs	2	diagnostic region dumps beside the case; the comparison runs in memory
 xtask/src/connectivity.rs	1	.fail record; the failure itself is returned
 xtask/src/import_compare.rs	4	diff dumps for inspection; the difference is reported either way

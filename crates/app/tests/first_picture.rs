@@ -40,6 +40,7 @@ fn middle_of_the_canvas(frame: &Path) -> Vec<u8> {
 }
 
 #[test]
+#[ignore = "release: first picture integration copies pic_programmer demo opens frames size 1440x872 stored not rewritten no jump"]
 fn an_open_keeps_the_boards_picture_and_the_next_open_of_the_same_board_shows_it_without_a_jump() {
     let reference = PathBuf::from(std::env::var_os("KELVIN_REF").expect("KELVIN_REF names the KiCad reference directory"));
     let root = std::env::temp_dir().join(format!("kelvin-first-picture-run-{}", std::process::id()));

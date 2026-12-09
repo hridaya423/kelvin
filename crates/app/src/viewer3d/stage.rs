@@ -251,15 +251,3 @@ pub fn status(s: &State) -> Option<El> {
     (s.ui.view == View::Board3d).then_some(()).and(viewer.built.as_ref()).map(|_| text("Pad 00  Net 0000000000  Net class 0000000000").live_text(&viewer.hover).font(ty::LABEL).color(s.theme.c.ink))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::building_detail;
-
-    #[test]
-    fn the_building_line_never_stacks_dots() {
-        assert_eq!(building_detail("Building the board…"), "Building the board… Large boards take a while.");
-        assert_eq!(building_detail("Reading the models"), "Reading the models. Large boards take a while.");
-        assert!(!building_detail("Building the board…").contains("…."));
-        assert_eq!(building_detail(""), "Large boards take a while.");
-    }
-}

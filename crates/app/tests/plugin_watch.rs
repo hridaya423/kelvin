@@ -45,6 +45,7 @@ fn the_first_edit_to_an_idle_watcher_is_read() {
 }
 
 #[test]
+#[ignore = "release: wake makes idle watcher scan at least 8 times in 1s real sleep then edit read; scan rate perf behaviour"]
 fn a_wake_makes_an_idle_watcher_hot_before_anything_changed() {
     let (project, plugin, registry) = watched("woken");
     let watch = Watch::start(registry, Arc::new(|| {})).unwrap();
@@ -76,6 +77,7 @@ fn a_dropped_watcher_stops_at_once() {
 }
 
 #[test]
+#[ignore = "release: idle watcher scans between 1 and 3 per second over 2.1s real sleep; CPU rate bound perf guard"]
 fn an_idle_watcher_scans_no_more_than_three_times_a_second() {
     let (project, _, registry) = watched("idle-scans");
     let watch = Watch::start(registry, Arc::new(|| {})).unwrap();

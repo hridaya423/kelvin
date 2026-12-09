@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::{Git, VcsError};
+use crate::import::common::wx_log::WxLog;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InitResult {
@@ -26,7 +27,7 @@ pub fn is_repository(path: &Path) -> bool {
     path.join(".git").exists() || (path.join("HEAD").is_file() && path.join("objects").is_dir())
 }
 
-fn ensure_project_gitignore(project_path: &Path) {
+fn ensure_project_gitignore(project_path: &Path, log: &mut WxLog) {
     let file = project_path.join(".gitignore");
     let existed = file.is_file();
     let contents = if existed {
@@ -49,16 +50,16 @@ fn ensure_project_gitignore(project_path: &Path) {
         added.push('\n');
     }
     added.push_str(&missing);
-    let _ = std::fs::write(&file, contents + &added);
+    log.append_file(&file, added.as_bytes());
 }
 
-pub fn initialize_repository(path: &Path) -> Result<InitResult, VcsError> {
+pub fn initialize_repository(path: &Path, log: &mut WxLog) -> Result<InitResult, VcsError> {
     if is_repository(path) {
         return Ok(InitResult::AlreadyExists);
     }
     std::fs::create_dir_all(path).map_err(|error| VcsError::Io { path: path.to_path_buf(), error })?;
     Git::new(path).run(&["init", "--quiet"])?;
-    ensure_project_gitignore(path);
+    ensure_project_gitignore(path, log);
     Ok(InitResult::Success)
 }
 

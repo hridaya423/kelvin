@@ -262,3 +262,18 @@ Install LTspice or put its library files into "));
     assert_eq!(lookup(), (local.join("LTspice").join("lib"), None));
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_device_library_that_cannot_be_copied_into_the_project_is_named() {
+    let dir = scratch("cmp");
+    fs::create_dir_all(dir.join("lib").join("cmp")).unwrap();
+    write(&dir.join("lib").join("cmp").join("standard.dio"), ".model D D\n");
+    write(&dir.join("a.asc"), "Version 4\nSHEET 1 880 680\nWIRE 0 16 16 16\n");
+    let project = dir.join("out");
+    fs::create_dir_all(&project).unwrap();
+    write(&project.join("ltspice_cmp"), "a file where the folder belongs");
+    let loaded = load_with_data_dir(&dir.join("a.asc"), &project, "a", dir.join("lib"));
+    let lost = format!("Error: can't open file '{}' (error ", project.join("ltspice_cmp").join("standard.dio").display());
+    assert!(loaded.reports.iter().any(|report| report.starts_with(&lost)), "{:?}", loaded.reports);
+    let _ = fs::remove_dir_all(&dir);
+}

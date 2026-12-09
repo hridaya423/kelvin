@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::pcb::layer::PcbLayerId;
 use crate::project::archiver::{self, Report};
-use crate::project::backup::{self, AutoBackup};
+use crate::project::backup::{self, AutoBackup, BackupOutcome};
 use crate::project::create::{self, new_project_file};
 use crate::project::env_vars::Environment;
 use crate::project::history::ManagerSettings;
@@ -397,8 +397,8 @@ fn backup(args: &Args) -> Result<Value, CommandError> {
     let now = LocalTime::now();
     if flag(args, "force")? {
         let root = backup::backup_root(&project, settings.location).ok_or_else(|| CommandError::Refused("KiCad's settings folder is unknown".into()))?;
-        let file = backup::backup_project(&project, &root, now).map_err(refused)?;
-        return Ok(json!({ "outcome": "written", "file": file, "removed": [] }));
+        let (file, unread) = backup::backup_project(&project, &root, now).map_err(refused)?;
+        return Ok(to_json(BackupOutcome::Written { file, removed: Vec::new(), unread }));
     }
     Ok(to_json(backup::trigger_backup_if_needed(&project, &settings, now).map_err(refused)?))
 }

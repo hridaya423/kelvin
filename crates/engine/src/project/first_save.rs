@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use super::archiver::{self, Report};
+use super::archiver;
 use super::backup::{self, AutoBackup, BackupFormat, BackupLocation};
 use super::platform::LocalTime;
 use crate::vcs::{HistoryConfig, LocalHistory, local_history_dir};
@@ -144,9 +144,7 @@ fn zip_into(folder: &Path, directory: &Path, name: &str) -> Result<PathBuf, Back
     std::fs::create_dir_all(folder).map_err(|error| failed(error.kind().to_string()))?;
     let target = folder.join(name);
     let reports = archiver::archive(directory, &target, false, false).map_err(|error| failed(error.to_string()))?;
-    let dangling = archiver::files_to_archive(directory, false).iter().filter(|(_, path)| !path.exists()).count();
-    let mut unread = reports.into_iter().filter_map(|report| if let Report::Error(cause) = report { Some(cause) } else { None });
-    if let Some(cause) = unread.nth(dangling) {
+    if let Some(cause) = backup::unread_files(reports, directory).into_iter().next() {
         let _ = std::fs::remove_file(&target);
         return Err(failed(cause));
     }

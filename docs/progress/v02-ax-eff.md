@@ -91,3 +91,7 @@ Tasks 2, 7, 9 to 12: 6/6 passed. Cost-weighted: task 2 54.1 k*, 7 50.8 k, 9 52.3
 - Task 2: footprint field positions come back relative to the footprint while `item.set` takes absolute ones.
 - Reply budget 6 KB (was 3 KB): of 22 cut results in the dev transcripts, 10 were under 6 KB and 5 were refused outright.
 
+## Addendum: tasks 6 and 9 on v02 e5abe24fd (axeff9-r1..r3)
+
+6/6 passed. Task 6 median 41,950 (0.15x KiCad), no undo and no hand routing. Task 9 median 42,300 (1.00x). With these in place: dev 0.36x, held out 0.63x (target 0.5 still missed), all 12 0.42x, 36/36 over two binaries. Task 9's fix came from reading its transcript, so it is not held out any more. Of "What remains", items 2 and 3 are closed; held out 0.5x (tasks 9 and 10 at KiCad's cost), task 1 and task 7 stay.
+

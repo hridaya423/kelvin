@@ -723,6 +723,9 @@ pub fn init() -> State {
     }
     s.loads_wait &= !std::env::args().any(|argument| argument == "--realtime");
     s.timed = args.trace.is_some();
+    if let Some(dir) = kelvin_engine::project::user_settings_dir().filter(|_| !crate::dialogs::session_only()) {
+        crate::dialogs::warn_of_unreadable_settings(&mut s, &dir);
+    }
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
     s.ui.common = Box::new(crate::dialogs::app_settings(new_common_settings));

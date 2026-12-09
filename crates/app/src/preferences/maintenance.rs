@@ -86,6 +86,7 @@ impl State {
         clear_do_not_show_again_of(&mut p.common);
         p.notice = Some(notice);
         clear_do_not_show_again_values(&mut self.ui.common);
+        self.confirm.clear_do_not_show_again_dialogs();
     }
 
     pub fn preferences_reset_all(&mut self) {
@@ -93,6 +94,7 @@ impl State {
             reset_to_defaults(&dir);
         }
         let page = panel(self).page;
+        self.confirm.clear_do_not_show_again_dialogs();
         self.ui.common = Box::new(app_settings(new_common_settings));
         self.ui.eeschema = Box::new(app_settings(new_eeschema_settings));
         self.ui.pcbnew = Box::new(app_settings(new_pcbnew_settings));

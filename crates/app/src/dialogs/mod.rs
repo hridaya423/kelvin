@@ -13,6 +13,7 @@ use kelvin_engine::properties::CoordType;
 use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::common_settings::new_common_settings;
 use kelvin_engine::settings::json_settings::JsonSettings;
+use kelvin_engine::settings::maintenance::unreadable_settings;
 use kelvin_engine::settings::params::Params;
 use serde_json::{Map, Value};
 
@@ -224,6 +225,14 @@ fn load_app_settings<T: Params + Default>(new: fn() -> JsonSettings<T>, dir: Opt
     let mut settings = new();
     let _ = settings.load_from_file(dir);
     settings.values
+}
+
+pub(crate) fn warn_of_unreadable_settings(s: &mut State, dir: &Path) {
+    let files = unreadable_settings(dir);
+    if !files.is_empty() {
+        let list = files.iter().map(|file| file.display().to_string()).collect::<Vec<_>>().join("\n");
+        s.toast("Settings not read", format!("Kelvin uses its defaults. Before it writes one of these files, it keeps yours beside it, ending in .unreadable.\n{list}"), false);
+    }
 }
 
 pub fn save_app_settings<T: Params + Default + Clone>(new: fn() -> JsonSettings<T>, values: &T) {

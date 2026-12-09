@@ -115,26 +115,34 @@ pub fn migrate_built_in_libraries(table: &mut LibraryTable, stock_path: &str, st
     !to_remove.is_empty() || insert_stock || chained_repointed
 }
 
-pub fn finish_libraries(settings_dir: &Path, environment: &Environment, mode: LibrariesMode, migrate_built_in: bool) {
+pub fn finish_libraries(settings_dir: &Path, environment: &Environment, mode: LibrariesMode, migrate_built_in: bool) -> Vec<String> {
+    let mut failures = Vec::new();
     if mode == LibrariesMode::Import && migrate_built_in {
         for table_type in [LibraryTableType::Symbol, LibraryTableType::Footprint] {
             let table_path = default_global_table_path(settings_dir, table_type);
             let stock_path = stock_table_path(environment, table_type);
             let Ok(mut table) = LibraryTable::read(&table_path, table_type) else { continue };
             if is_table_valid(&table_path) && migrate_built_in_libraries(&mut table, &stock_path.to_string_lossy(), is_table_valid(&stock_path)) {
-                let _ = crate::atomic_file::write_text(&table_path, &table.write());
+                if let Err(error) = crate::atomic_file::write_text(&table_path, &table.write()) {
+                    failures.push(format!("{}: {error}", table_path.display()));
+                }
             }
         }
     }
-    for table_type in invalid_global_tables(settings_dir) {
-        create_global_table(settings_dir, environment, table_type, mode == LibrariesMode::UseDefaults);
-    }
+    failures.extend(create_missing_tables(settings_dir, environment, mode == LibrariesMode::UseDefaults));
+    failures
 }
 
-pub fn apply_library_defaults(settings_dir: &Path, environment: &Environment) {
-    for table_type in invalid_global_tables(settings_dir) {
-        create_global_table(settings_dir, environment, table_type, true);
-    }
+pub fn apply_library_defaults(settings_dir: &Path, environment: &Environment) -> Vec<String> {
+    create_missing_tables(settings_dir, environment, true)
+}
+
+fn create_missing_tables(settings_dir: &Path, environment: &Environment, populate_default_libraries: bool) -> Vec<String> {
+    invalid_global_tables(settings_dir)
+        .into_iter()
+        .filter(|&table_type| !create_global_table(settings_dir, environment, table_type, populate_default_libraries))
+        .map(|table_type| format!("{} could not be written", default_global_table_path(settings_dir, table_type).display()))
+        .collect()
 }
 
 pub fn stock_tables_missing(environment: &Environment, missing: &[LibraryTableType]) -> bool {

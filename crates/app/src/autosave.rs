@@ -303,10 +303,9 @@ fn write(snapshot: Snapshot, config: &HistoryConfig, baseline: Option<JoinHandle
     if !config.enabled {
         return manager.run_registered_savers_as_autosave_files();
     }
-    let written = manager.run_registered_savers_and_commit("Autosave", "");
-    manager.wait_for_pending_save();
-    manager.history().note_the_files_under_the_autosave(files_at_open);
-    written
+    let written = manager.run_registered_savers_and_commit("Autosave", "") && manager.wait_for_pending_save();
+    let noted = manager.history().note_the_files_under_the_autosave(files_at_open);
+    written && noted
 }
 
 pub fn documents(engine: &Engine) -> Vec<PathBuf> {

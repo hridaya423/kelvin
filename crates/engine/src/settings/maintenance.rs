@@ -2,7 +2,7 @@
 // Forced by SettingsManager: KiCad walks the settings objects that the running programs registered; Kelvin has no registry, so each function names the settings files that KiCad registers for a user.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
@@ -14,7 +14,7 @@ use super::eda_3d_viewer_settings::new_eda_3d_viewer_settings;
 use super::eeschema_settings::new_eeschema_settings;
 use super::footprint_editor_settings::new_footprint_editor_settings;
 use super::gerbview_settings::new_gerbview_settings;
-use super::json_settings::{JsonSettings, SettingsError};
+use super::json_settings::{JsonSettings, SettingsError, unreadable};
 use super::kicad_settings::new_kicad_settings;
 use super::params::Params;
 use super::pcb_calculator_settings::new_pcb_calculator_settings;
@@ -31,6 +31,17 @@ fn existing<T: Params + Default>(new: fn() -> JsonSettings<T>, dir: &Path) -> Op
         Err(SettingsError::Missing(_)) => None,
         _ => Some(settings),
     }
+}
+
+pub fn unreadable_settings(dir: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = [dir.to_path_buf(), dir.join("colors"), dir.join("toolbars")]
+        .iter()
+        .flat_map(|folder| fs::read_dir(folder).into_iter().flatten().flatten())
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "json") && fs::read(path).is_ok_and(|contents| unreadable(&contents)))
+        .collect();
+    found.sort();
+    found
 }
 
 pub fn clear_file_history_of<T: Params + Default>(settings: &mut JsonSettings<T>) -> bool {

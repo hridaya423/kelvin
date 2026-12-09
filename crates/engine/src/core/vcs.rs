@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::import::common::wx_log::WxLog;
 use crate::vcs::{self, InitResult, LocalHistory, Repo, VcsError};
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -460,8 +461,13 @@ fn changes(project: &VcsProject, args: &Args) -> Result<Value, CommandError> {
 }
 
 fn init(project: Option<&VcsProject>, _: &Args) -> Result<Value, CommandError> {
-    let result = vcs::initialize_repository(&project_of(project)?.dir).map_err(refused)?;
-    Ok(json!({ "result": result.name(), "success": result == InitResult::Success }))
+    let mut log = WxLog::untimed();
+    let result = vcs::initialize_repository(&project_of(project)?.dir, &mut log).map_err(refused)?;
+    let mut reply = json!({ "result": result.name(), "success": result == InitResult::Success });
+    if !log.lines.is_empty() {
+        reply["errors"] = log.lines.iter().map(|line| line.trim_end()).collect();
+    }
+    Ok(reply)
 }
 
 fn remove(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {

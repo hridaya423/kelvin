@@ -437,7 +437,7 @@ fn report(name: &str, result: &Value) -> Outcome {
         ("vcs.pull", true) if result["result"] == "up_to_date" => "Already up to date.".to_owned(),
         ("vcs.pull", true) => "Pulled.".to_owned(),
         ("vcs.init", _) if result["result"] == "already_exists" => "The project is already in a Git repository.".to_owned(),
-        ("vcs.init", true) => "The project is now in a Git repository.".to_owned(),
+        ("vcs.init", true) => result["errors"].as_array().into_iter().flatten().filter_map(Value::as_str).fold("The project is now in a Git repository.".to_owned(), |text, error| format!("{text}\n{error}")),
         ("vcs.commit" | "vcs.amend", _) => format!("Committed to {}.", text(result, "branch")),
         ("vcs.switch", _) => format!("Switched to {}.", text(result, "branch")),
         ("vcs.branch", _) => format!("Created {}.", text(result, "branch")),

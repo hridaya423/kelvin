@@ -790,9 +790,3 @@ pub fn print_normalized(file: &str) -> ExitCode {
     }
 }
 
-#[cfg(test)]
-mod end_tests {
-    use super::*;
-    use crate::oracle_run::fakes;
-
-}

@@ -717,12 +717,12 @@ mod tests {
     #[test]
     fn pin_name_and_number_keep_their_sides_clearance_and_gap_at_every_rotation() {
         let face = font::get_font("", false, false, &[]);
-        let parent = parent(true, 0);
+        let named_parent = parent(true, 0);
         let (mut number_ref, mut name_ref) = (None, None);
         for transform in &ROTATIONS {
             for pin in resistor_pins() {
                 let placed = placed(&pin, transform, false);
-                let layout = layout(&placed, &parent, &face);
+                let layout = layout(&placed, &named_parent, &face);
                 let info = layout.number_info().expect("the pin shows its number");
                 let line_end = {
                     let length = pin.length;
@@ -766,9 +766,9 @@ mod tests {
                 assert!((name_clearance - name_ref).abs() <= 100, "name_and_number_keep_one_clearance_from_the_pin_for_every_pin_and_rotation: name clearance {name_clearance} of {} at {transform:?} differs from {name_ref}", pin.number);
             }
         }
-        for (pins, parent) in [(resistor_pins(), parent(true, 0)), (number_only_pins(), parent(false, mils_to_iu(40.0)))] {
+        for (pins, pin_parent) in [(resistor_pins(), parent(true, 0)), (number_only_pins(), parent(false, mils_to_iu(40.0)))] {
             for pin in pins {
-                let gaps = number_gaps(&pin, &parent);
+                let gaps = number_gaps(&pin, &pin_parent);
                 let (low, high) = (gaps.iter().min().unwrap(), gaps.iter().max().unwrap());
                 assert!(high - low <= 2, "the_gap_from_the_number_to_the_pin_does_not_change_with_the_rotation_with_names_and_without: pin {} gaps {gaps:?}", pin.number);
             }

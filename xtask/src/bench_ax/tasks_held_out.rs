@@ -219,12 +219,3 @@ fn check_models(checking: &Checking) -> Vec<Verdict> {
     verdicts
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{Symbol, expected_annotation};
-
-    fn symbol(reference: &str, uuid: &str, x: f64, y: f64) -> Symbol {
-        Symbol { reference: reference.into(), uuid: uuid.into(), x, y, instance_references: vec![] }
-    }
-
-}

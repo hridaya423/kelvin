@@ -403,9 +403,3 @@ pub(crate) fn first_difference(written: &str, expected: &str) -> Option<String> 
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::oracle_run::dying::{exits_with, hangs};
-
-}

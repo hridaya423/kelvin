@@ -850,9 +850,3 @@ pub fn compare(args: &[&str]) -> ExitCode {
     if gate_failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
-#[cfg(test)]
-mod end_tests {
-    use super::*;
-    use crate::oracle_run::dying::{exits_with, hangs};
-
-}

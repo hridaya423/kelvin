@@ -231,9 +231,3 @@ pub fn gate() -> ExitCode {
     if tally.different == 0 && tally.failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::oracle_run::dying::{exits_with, hangs};
-
-}

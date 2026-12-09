@@ -550,11 +550,3 @@ pub fn pcbnew_compare(args: &[&str]) -> ExitCode {
     if different_boards == 0 && failed_boards == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::*;
-    use crate::oracle_run::dying::{exits_with, hangs};
-
-}

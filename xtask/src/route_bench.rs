@@ -682,8 +682,3 @@ pub fn run(args: &[&str]) -> ExitCode {
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-}

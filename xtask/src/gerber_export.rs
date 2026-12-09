@@ -151,12 +151,3 @@ pub fn run_gate(filter: Option<&str>) -> ExitCode {
     if bad == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::process::Command;
-    use std::time::Duration;
-
-    use super::kicad_oracle;
-    use crate::oracle_run::fakes;
-
-}

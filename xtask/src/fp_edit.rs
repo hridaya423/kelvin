@@ -215,22 +215,3 @@ pub fn oracle(args: &[&str]) -> ExitCode {
     if tally.different.is_empty() && tally.errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::oracle_run::fakes;
-    use crate::pcb::tests::{dies_with_code_0, dies_with_code_7, early, ends, never_ends};
-
-    const FOOTPRINT: &str = "(footprint \"R\" (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (layer \"F.Cu\") (attr smd) \
-        (property \"Reference\" \"REF**\" (at 0 -1.5 0) (layer \"F.SilkS\") (uuid \"00000000-0000-4000-8000-000000000001\") (effects (font (size 1 1) (thickness 0.15)))) \
-        (property \"Value\" \"R\" (at 0 1.5 0) (layer \"F.Fab\") (uuid \"00000000-0000-4000-8000-000000000002\") (effects (font (size 1 1) (thickness 0.15)))) \
-        (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\" \"F.Paste\") (uuid \"00000000-0000-4000-8000-000000000003\")) \
-        (pad \"2\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\" \"F.Paste\") (uuid \"00000000-0000-4000-8000-000000000004\")))";
-
-    fn run(folder: &Path, seed: u64, oracle: Oracle) -> Result<(), String> {
-        let source = folder.join("R.kicad_mod");
-        fs::write(&source, FOOTPRINT).unwrap();
-        check(&source, &folder.join(format!("work-{seed}")), &mut Rng::new(seed), &mut Tally::default(), oracle)
-    }
-
-}

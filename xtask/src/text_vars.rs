@@ -381,9 +381,3 @@ fn pcb(filter: Option<&str>) -> ExitCode {
     tally.print("pcb", &failed)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::oracle_run::dying::{exits_with, hangs};
-
-}

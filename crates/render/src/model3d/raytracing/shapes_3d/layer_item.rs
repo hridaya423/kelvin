@@ -281,7 +281,7 @@ mod tests {
             let mut hit = HitInfo { t_hit: f32::MAX, ..HitInfo::default() };
             assert!(object.intersect(*face, &ray, &mut hit), "{label}");
             if let Some((t_hit, tolerance)) = distance {
-                assert!((hit.t_hit - t_hit).abs() < tolerance, "{label} distance");
+                assert!((hit.t_hit - *t_hit).abs() < *tolerance, "{label} distance");
             }
             if let Some(normal) = normal {
                 assert_eq!(hit.hit_normal, *normal, "{label} normal");

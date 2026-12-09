@@ -97,27 +97,6 @@ fn the_back_side_and_the_rotation_do_not_change_the_part() {
     }
 }
 
-fn printed_lean(name: &str, reference: &str, pads: Pads, body: (f32, f32)) -> [f32; 2] {
-    let triangles = |value: &str| -> Vec<[[f32; 3]; 3]> {
-        let part = only(footprint(name, reference, value, false, 0.0, pads, body, ""));
-        part.model.meshes.iter().flat_map(|mesh| mesh.face_idx.chunks_exact(3).map(|t| [0, 1, 2].map(|i| mesh.positions[t[i] as usize]))).collect()
-    };
-    let blank = triangles("~");
-    let ink: Vec<[[f32; 3]; 3]> = triangles("LL").into_iter().filter(|triangle| !blank.contains(triangle)).collect();
-    assert!(!ink.is_empty(), "{name} prints nothing");
-    let (mut sum, mut total) = ([0.0f32; 2], 0.0f32);
-    let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
-    for [a, b, c] in &ink {
-        let area = ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs();
-        total += area;
-        for i in 0..2 {
-            sum[i] += area * (a[i] + b[i] + c[i]) / 3.0;
-            low[i] = low[i].min(a[i]).min(b[i]).min(c[i]);
-            high[i] = high[i].max(a[i]).max(b[i]).max(c[i]);
-        }
-    }
-    std::array::from_fn(|i| sum[i] / total - (low[i] + high[i]) / 2.0)
-}
 
 #[test]
 fn through_hole_leads_pass_the_board_at_their_pads() {

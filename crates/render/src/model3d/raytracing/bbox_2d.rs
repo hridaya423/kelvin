@@ -149,9 +149,3 @@ impl BoundingBox2d {
         (tmax >= 0.0 && tmax >= tmin).then_some((if tmin > 0.0 { tmin } else { 0.0 }, tmax))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-}

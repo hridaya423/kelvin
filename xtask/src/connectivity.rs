@@ -440,14 +440,6 @@ fn multiset_difference(mut theirs: Vec<String>, mut ours: Vec<String>) -> Vec<St
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::*;
-    use crate::oracle_run::dying::{exits_with, hangs};
-
-}
 
 pub fn digest(args: &[&str]) -> ExitCode {
     let [out, boards @ ..] = args else {

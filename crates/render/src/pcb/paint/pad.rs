@@ -733,9 +733,3 @@ impl Painter<'_> {
         kelvin_engine::font::strings::unescape_string(name.rsplit('/').next().unwrap_or(&name))
     }
 }
-
-#[cfg(test)]
-mod via_color_tests {
-    use super::*;
-
-}

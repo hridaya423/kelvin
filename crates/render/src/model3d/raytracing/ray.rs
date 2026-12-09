@@ -196,9 +196,3 @@ pub fn intersect_segment(start_a: [f32; 2], end_minus_start_a: [f32; 2], start_b
     let u = (pq[0] * end_minus_start_a[1] - pq[1] * end_minus_start_a[0]) * inv_rxs;
     (0.0..=1.0).contains(&u)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-}

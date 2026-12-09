@@ -135,9 +135,3 @@ pub fn setup_materials(adapter: &BoardAdapter) -> RaytraceMaterials {
         brushed_metal: generator(&MaterialGenerator::brushed_metal_normal(0.05 * mm_to_3d_units)),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-}

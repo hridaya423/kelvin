@@ -357,7 +357,7 @@ pub fn parse_symbols(path: &Path) -> Result<Vec<Symbol>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{arc_points, rotate, same_shape, shape};
+    use super::{same_shape, shape};
     use kelvin_engine::sexpr;
 
     const DISC: &str = "(footprint \"C\" (fp_line (start -1 -2) (end 6 -2) (layer \"F.CrtYd\")) (fp_line (start 6 -2) (end 6 2) (layer \"F.CrtYd\")) (fp_line (start -1 2) (end 6 2) (layer \"F.CrtYd\")) (pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\")) (pad \"2\" thru_hole circle (at 5 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\")))";

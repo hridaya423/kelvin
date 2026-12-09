@@ -53,10 +53,3 @@ impl BoardPage {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::pcb::color::Palette;
-
-}

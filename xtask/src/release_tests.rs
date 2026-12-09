@@ -78,8 +78,8 @@ fn parse_result_line(line: &str) -> Option<(u64, u64)> {
     let rest = line.trim().strip_prefix("test result:")?;
     let passed_at = rest.find("passed")?;
     let failed_at = rest.find("failed")?;
-    let passed: u64 = rest[..passed_at].trim().rsplit_whitespace().next()?.parse().ok()?;
-    let failed: u64 = rest[..failed_at].trim().rsplit_whitespace().next()?.parse().ok()?;
+    let passed: u64 = rest[..passed_at].split_whitespace().last()?.parse().ok()?;
+    let failed: u64 = rest[..failed_at].split_whitespace().last()?.parse().ok()?;
     Some((passed, failed))
 }
 
@@ -168,7 +168,8 @@ fn collect(root: &Path) -> Groups {
             let mut tests: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "rs")).collect();
             tests.sort();
             for test in tests {
-                roots.push((test, target_for_test_file(&package.dir.join("tests"), &test)));
+                let target_args = target_for_test_file(&package.dir.join("tests"), &test);
+                roots.push((test, target_args));
             }
         }
         for (file, target_args) in roots {
@@ -296,6 +297,7 @@ fn release_ignore_attr(trimmed: &str) -> bool {
     rest.trim_start().starts_with("\"release:")
 }
 
+#[cfg(test)]
 fn scan_source(source: &str, prefix: &[&str]) -> Vec<String> {
     let owned: Vec<String> = prefix.iter().map(|part| part.to_string()).collect();
     let mut found = Vec::new();

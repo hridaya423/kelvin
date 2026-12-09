@@ -809,9 +809,3 @@ fn frame_uniform(scene: &StudioScene, lighting: &Lighting, placed: &Placed, view
         output: [lighting.exposure, 0.0, 0.0, 0.0],
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::cut_core;
-
-}

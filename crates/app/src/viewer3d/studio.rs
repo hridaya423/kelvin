@@ -17,6 +17,7 @@ use rune::{El, el, row, text};
 use serde_json::{Value, json};
 
 use super::Viewer3d;
+use super::parts::read;
 use crate::shell::State;
 use crate::shell::chrome::{Weight, button_if, pill};
 use crate::shell::keymap::Action;
@@ -36,15 +37,6 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Look {
         Look { studio: true, preset: Preset::default() }
-    }
-}
-
-fn read(dir: &Path) -> Result<Value, String> {
-    let path = dir.join(FILE);
-    match std::fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|error| format!("{} is not valid JSON ({error}); fix or delete it", path.display())),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
-        Err(error) => Err(format!("{}: {error}", path.display())),
     }
 }
 

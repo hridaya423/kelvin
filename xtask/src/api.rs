@@ -17,7 +17,7 @@ use kelvin_api::kiapi::common::commands as cmd;
 use kelvin_api::kiapi::common::types as ct;
 use kelvin_api::kiapi::common::{ApiRequest, ApiRequestHeader, ApiResponse, ApiResponseHeader, ApiResponseStatus, ApiStatusCode};
 use kelvin_api::nng::{RequestClient, RequestServer};
-use kelvin_api::pcb::{drawing_type, ItemRef};
+use kelvin_api::pcb::{connected_item, drawing_type, ItemRef};
 use kelvin_api::server::ApiServer;
 use kelvin_api::utils::{pack_any, pack_vector2, unpack_any};
 use kelvin_engine::core::pcb_item::BoardItem;
@@ -549,18 +549,6 @@ fn item_uuid(item: &ItemRef) -> Kiid {
 
 fn net_message(&(code, name): &(i32, &str)) -> bt::Net {
     bt::Net { code: Some(bt::NetCode { value: code }), name: name.to_string() }
-}
-
-fn connected_item(board: &Board, item: ConnectedRef) -> ItemRef<'_> {
-    match item {
-        ConnectedRef::Pad { footprint, pad } => {
-            let footprint = &board.footprints[footprint as usize];
-            ItemRef::Pad(&footprint.pads[pad as usize], footprint)
-        }
-        ConnectedRef::Track(index) => ItemRef::Track(&board.tracks[index as usize]),
-        ConnectedRef::Zone(index) => ItemRef::Zone(&board.zones[index as usize], None),
-        ConnectedRef::Shape(index) => ItemRef::Drawing(&board.drawings[index as usize], None),
-    }
 }
 
 fn layer_id(board: &Board, name: &str) -> PcbLayerId {

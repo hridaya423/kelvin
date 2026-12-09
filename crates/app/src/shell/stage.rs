@@ -21,16 +21,6 @@ pub fn canvases(s: &mut State) -> &mut [Canvas] {
     &mut s.canvases
 }
 
-fn index_of(view: View) -> usize {
-    match view {
-        View::Board | View::Board3d => BOARD,
-        View::Schematic => SHEET,
-        View::Gerber => GERBER,
-        View::Footprint => FOOTPRINT,
-        View::Symbol => SYMBOL,
-    }
-}
-
 fn world(canvas: &Canvas, point: [f32; 2]) -> V2 {
     let w = canvas.world_at([f64::from(point[0]), f64::from(point[1])]);
     V2::new(w[0].round() as i32, w[1].round() as i32)
@@ -282,7 +272,7 @@ impl State {
 
     pub fn zoom_to_selection(&mut self, animate: bool) {
         match self.selection_bounds() {
-            Some((lo, hi)) => self.frame(index_of(self.ui.view), lo, hi, animate),
+            Some((lo, hi)) => self.frame(self.ui.view.canvas(), lo, hi, animate),
             None => self.fit(self.ui.view, animate),
         }
     }
@@ -295,7 +285,7 @@ impl State {
             self.focus_on_selection();
             return;
         }
-        let canvas = &mut self.canvases[index_of(self.ui.view)];
+        let canvas = &mut self.canvases[self.ui.view.canvas()];
         let scale = canvas.points_per_nm;
         canvas.jump_to(([at[0] as f64, at[1] as f64], scale));
     }
@@ -308,7 +298,7 @@ impl State {
     pub fn focus_on_location(&mut self, at: [f64; 2]) {
         let [left, top, right, bottom] = self.panel_insets(self.ui.view);
         let dialog = self.dialog_rect();
-        let canvas = &mut self.canvases[index_of(self.ui.view)];
+        let canvas = &mut self.canvases[self.ui.view.canvas()];
         let [width, height] = canvas.viewport();
         let screen = [left, top, width - right, height - bottom];
         let mirror = if canvas.scene.mirror { -1.0 } else { 1.0 };
@@ -363,7 +353,7 @@ impl State {
             return;
         }
         let insets = self.panel_insets(view);
-        let canvas = &mut self.canvases[index_of(view)];
+        let canvas = &mut self.canvases[view.canvas()];
         let viewport = canvas.viewport();
         let screen = [viewport[0] / canvas.points_per_nm, viewport[1] / canvas.points_per_nm];
         let editor = if view == View::Board { &probe::BOARD } else { &probe::SCHEMATIC };
@@ -378,7 +368,7 @@ impl State {
         }
         let insets = self.panel_insets(self.ui.view);
         let context = if self.ui.view == View::Schematic { GO_TO_CONTEXT_NM / super::SCH_IU_NM } else { GO_TO_CONTEXT_NM };
-        let canvas = &mut self.canvases[index_of(self.ui.view)];
+        let canvas = &mut self.canvases[self.ui.view.canvas()];
         let viewport = canvas.viewport();
         let free = [(viewport[0] - insets[0] - insets[2]).max(1.0), (viewport[1] - insets[1] - insets[3]).max(1.0)];
         let size = [f64::from((hi.x - lo.x).max(1)), f64::from((hi.y - lo.y).max(1))];
@@ -429,7 +419,7 @@ impl State {
     pub fn fit(&mut self, view: View, animate: bool) {
         let document = self.pcb.as_ref().filter(|_| view == View::Board).map(|pcb| pcb.zoom_to_fit_extent());
         let Some(extent) = document.or_else(|| self.view_extent(view)) else { return };
-        self.frame(index_of(view), extent.0, extent.1, animate);
+        self.frame(view.canvas(), extent.0, extent.1, animate);
     }
 
     pub fn objects_extent(&self) -> Option<(V2, V2)> {
@@ -445,7 +435,7 @@ impl State {
     }
 
     pub fn zoom_to_area(&mut self, lo: V2, hi: V2) {
-        self.frame(index_of(self.ui.view), lo, hi, true);
+        self.frame(self.ui.view.canvas(), lo, hi, true);
     }
 
     fn frame(&mut self, index: usize, lo: V2, hi: V2, animate: bool) {

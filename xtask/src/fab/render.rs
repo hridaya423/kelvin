@@ -3,26 +3,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use kelvin_engine::gerber::{self, Viewport};
-
-fn crc32(bytes: &[u8]) -> u32 {
-    let mut crc = u32::MAX;
-    for &byte in bytes {
-        crc ^= byte as u32;
-        for _ in 0..8 {
-            crc = if crc & 1 == 1 { crc >> 1 ^ 0xEDB8_8320 } else { crc >> 1 };
-        }
-    }
-    !crc
-}
-
-fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-    let start = out.len();
-    out.extend_from_slice(kind);
-    out.extend_from_slice(data);
-    let crc = crc32(&out[start..]);
-    out.extend_from_slice(&crc.to_be_bytes());
-}
+use kelvin_engine::sch::wx_image::chunk;
 
 fn png_gray(width: u32, height: u32, pixels: &[u8]) -> Vec<u8> {
     let mut raw = Vec::with_capacity((width as usize + 1) * height as usize);

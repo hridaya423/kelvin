@@ -175,7 +175,7 @@ fn raw_string_end(bytes: &[u8], after_prefix: usize) -> Option<usize> {
     Some(bytes.len())
 }
 
-fn quote_end(source: &str, start: usize) -> usize {
+pub(crate) fn quote_end(source: &str, start: usize) -> usize {
     let bytes = source.as_bytes();
     if bytes.get(start + 1) == Some(&b'\\') {
         return source[start + 3..].find('\'').map_or(source.len(), |close| start + 3 + close + 1);

@@ -97,13 +97,7 @@ pub fn row_key(row: usize) -> String {
 
 impl PadTable {
     pub fn numbers(&self) -> PinNumbers {
-        let mut numbers = PinNumbers::default();
-        for draft in &self.rows {
-            if !draft.cells[NUMBER].is_empty() {
-                numbers.insert(&draft.cells[NUMBER]);
-            }
-        }
-        numbers
+        crate::pin_table::collect_numbers(self.rows.iter().map(|draft| &draft.cells[NUMBER]))
     }
 
     pub fn is_duplicate(&self, at: usize) -> bool {

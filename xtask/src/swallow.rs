@@ -10,7 +10,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         return ExitCode::FAILURE;
     }
     let root = top_level();
-    let files = listed_sources(&root);
+    let files = crate::dup_fn::listed_sources(&root);
     let (entries, broken) = listed_counts(&root);
     let mut problems = evaluate(&files, &entries);
     problems.extend(broken);
@@ -24,22 +24,6 @@ pub fn run(args: &[&str]) -> ExitCode {
 fn top_level() -> PathBuf {
     let shown = Command::new("git").args(["rev-parse", "--show-toplevel"]).output().expect("git names the worktree of the current directory");
     PathBuf::from(String::from_utf8(shown.stdout).expect("git prints a UTF-8 path").trim_end())
-}
-
-fn listed_sources(root: &PathBuf) -> Vec<(String, String)> {
-    let shown = Command::new("git")
-        .current_dir(root)
-        .args(["ls-files", "--cached", "--others", "--exclude-standard", "--", "*.rs"])
-        .output()
-        .expect("git lists the Rust files");
-    let names = String::from_utf8(shown.stdout).expect("git prints UTF-8 paths");
-    let mut found = Vec::new();
-    for name in names.lines().filter(|name| !name.starts_with("vendor/")) {
-        if let Ok(text) = std::fs::read_to_string(root.join(name)) {
-            found.push((name.to_string(), text));
-        }
-    }
-    found
 }
 
 fn listed_counts(root: &PathBuf) -> (Vec<(String, usize)>, Vec<String>) {

@@ -656,6 +656,26 @@ mod tests {
     }
 
     #[test]
+    fn a_trust_list_with_one_bad_entry_is_unreadable_and_kept_aside() {
+        let (file, plugin) = project_plugin("one-bad-entry");
+        trust_in(&file, &plugin.dir).unwrap();
+        let mut saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        saved["trusted"].as_array_mut().unwrap().push(serde_json::json!({ "bad": 1 }));
+        let damaged = serde_json::to_vec(&saved).unwrap();
+        std::fs::write(&file, &damaged).unwrap();
+        trust_in(&file, &plugin.dir).unwrap();
+        let asides: Vec<PathBuf> = std::fs::read_dir(file.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.file_name().is_some_and(|name| name.to_string_lossy().contains(".unreadable-")))
+            .collect();
+        assert_eq!(asides.len(), 1, "{asides:?}");
+        assert_eq!(std::fs::read(&asides[0]).unwrap(), damaged);
+        check_in(&file, &plugin).unwrap();
+    }
+
+    #[test]
     fn an_entry_spelled_in_another_case_is_still_the_hashed_file() {
         let (file, plugin) = project_plugin_at("entry-case", "Lib/Main.py");
         if plugin.dir.join("lib/main.py").is_file() {

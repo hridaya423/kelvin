@@ -49,7 +49,14 @@ the closure row; no case was dropped and no assert was rewritten. No group was k
 - Mutation probes: for 55 of 56 merged groups, one product line was broken, the merged
   test failed naming the expected case label, and the line was restored (calc batch,
   action batch, clipboard/cache/find/grid batch, and the remaining core and ax groups).
-  `plane_pour_whole_cases` is the exception: three breaks in the verify path
-  (pours_of near() own-net flip, cut-empty inversion, cut filter inversion, touched
-  filter inversion) all left it passing, because the pour protection sits in the router
-  itself; the case body is verbatim and passes in the full suite.
+  `plane_pour_whole_cases` is the exception. Eight breaks were tried, each restored:
+  (1) pours_of near() own-net flip, (2) poured.cut.is_empty() inversion,
+  (3) cut filter `of(&is, net) > 0` inverted, (4) touched filter inverted,
+  (5) breaches() early return, (6) signal_layers restricted to zone layers with the
+  shared layers removed (verify also off), (7) signal_layers including zone layers with
+  VIA_NEAR_END = 0 (verify also off), (8) all of (6) plus VIA_NEAR_END = 0.
+  Every one left the test passing. The historical fixes are fa4c9fad8 (plane layers as
+  second choice, no via near an end) and 3b50c8867 (pours_of in the verify); in this
+  fixture the solver routes pad to pad on the plane layer and the gaps past the pads
+  are wider than the zone minimum thickness, so the pour stays connected under every
+  break above. The case body is verbatim and passes in the full suite.

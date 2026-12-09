@@ -45,8 +45,7 @@ struct Project {
 
 impl Project {
     fn new(name: &str) -> Project {
-        let dir = std::env::temp_dir().join(format!("kelvin-library-project-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_ref::scratch(&format!("library-project-{name}"));
         std::fs::create_dir_all(dir.join("Resistor_SMD.pretty")).unwrap();
         std::fs::write(dir.join("Device.kicad_sym"), SYMBOLS).unwrap();
         std::fs::write(
@@ -164,8 +163,7 @@ const LEGACY_SYMBOLS: &str = "EESchema-LIBRARY Version 2.4\n#encoding utf-8\n#\n
 #[test]
 fn migrating_a_legacy_library_writes_the_current_format_next_to_it() {
     use super::migrate::{migrate_footprint_library, migrate_symbol_library};
-    let dir = std::env::temp_dir().join(format!("kelvin-library-migrate-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("library-migrate");
     std::fs::write(dir.join("old.mod"), LEGACY_FOOTPRINTS).unwrap();
     std::fs::write(dir.join("old.lib"), LEGACY_SYMBOLS).unwrap();
     let footprints = migrate_footprint_library(&dir.join("old.mod"), &dir.join("old.pretty"));

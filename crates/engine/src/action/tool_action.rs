@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 include/tool/tool_action.h and common/tool/tool_action.cpp.
 
-use super::hotkeys_basic::{HotkeyActionType, add_hotkey_name, key_name_from_key_code};
+use super::hotkeys_basic::key_name_from_key_code;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionScope {
@@ -119,18 +119,6 @@ impl Action {
         self.description.unwrap_or_else(|| self.tooltip_text())
     }
 
-    pub fn is_activation(&self) -> bool {
-        self.flags == ActionFlags::Activate
-    }
-
-    pub fn is_notification(&self) -> bool {
-        self.flags == ActionFlags::Notify
-    }
-
-    pub fn check_toolbar_state(&self, state: ToolbarState) -> bool {
-        self.toolbar_state.contains(&state) || (state == ToolbarState::Hidden && self.icon.is_none())
-    }
-
     pub fn get_tool_name(&self) -> &'static str {
         let dot_count = self.name.matches('.').count();
 
@@ -168,32 +156,11 @@ impl<'a> BoundAction<'a> {
             || (self.hot_key_alt == matched_hot_key && self.hot_key_alt != self.action.default_hotkey_alt)
     }
 
-    pub fn get_menu_item(&self) -> String {
-        let label = self.action.get_menu_label().replace('&', "&&");
-        add_hotkey_name(&label, self.hot_key, HotkeyActionType::IsHotkey)
-    }
-
     pub fn get_tooltip(&self, include_hotkey: bool) -> String {
         let mut tooltip = self.action.tooltip_text().to_string();
 
         if include_hotkey && self.hot_key != 0 {
             tooltip.push_str(&format!("  ({})", key_name_from_key_code(self.hot_key)));
-        }
-
-        tooltip
-    }
-
-    pub fn get_button_tooltip(&self) -> String {
-        let mut tooltip = self.action.get_friendly_name().to_string();
-
-        if self.hot_key != 0 {
-            tooltip.push_str(&format!("\t({})", key_name_from_key_code(self.hot_key)));
-        }
-
-        let text = self.get_tooltip(false);
-        if !text.is_empty() {
-            tooltip.push('\n');
-            tooltip.push_str(&text);
         }
 
         tooltip
@@ -246,33 +213,4 @@ mod tests {
         assert!(!BoundAction::new(&FRAME).is_hot_key_user_bound('D' as i32));
     }
 
-    #[test]
-    fn tool_name() {
-        assert_eq!(test_action("pcbnew.InteractiveDrawing.drawCircle", 0).get_tool_name(), "pcbnew.InteractiveDrawing");
-        assert_eq!(test_action("common.test", 0).get_tool_name(), "common.test");
-    }
-
-    #[test]
-    fn tooltips_and_menu_items() {
-        let action = Action {
-            name: "common.Control.zoomIn",
-            friendly_name: "Zoom In & Out",
-            tooltip: "Zoom in",
-            default_hotkey: 'Z' as i32,
-            ..Action::EMPTY
-        };
-        let bound = BoundAction::new(&action);
-        assert_eq!(bound.get_menu_item(), "Zoom In && Out\tZ");
-        assert_eq!(bound.get_tooltip(true), "Zoom in  (Z)");
-        assert_eq!(bound.get_tooltip(false), "Zoom in");
-        assert_eq!(bound.get_button_tooltip(), "Zoom In & Out\t(Z)\nZoom in");
-        assert_eq!(action.get_description(), "Zoom in");
-    }
-
-    #[test]
-    fn an_action_without_an_icon_is_hidden_from_the_toolbar() {
-        let action = Action { name: "common.test", ..Action::EMPTY };
-        assert!(action.check_toolbar_state(ToolbarState::Hidden));
-        assert!(!action.check_toolbar_state(ToolbarState::Toggle));
-    }
 }

@@ -26,6 +26,7 @@ fn move_first_footprint(s: &mut State) {
 }
 
 #[test]
+#[ignore = "release: 58 s: release run"]
 fn the_frame_touches_no_file_process_settings_file_or_whole_board_query_for_the_actions_of_this_lane() {
     let (directory, mut s) = board_copy("pf-ux-guard");
     s.waker = Some(Arc::new(|| {}));

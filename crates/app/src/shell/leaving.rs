@@ -254,6 +254,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(directory);
     }
 
+
     #[test]
     fn a_quit_while_a_dialog_is_open_is_refused_with_the_bell_as_kicad_does() {
         let mut s = State::blank();

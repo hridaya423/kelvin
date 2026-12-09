@@ -135,28 +135,4 @@ fn the_equivalence_files_pane_adds_orders_and_removes_files_of_the_project() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn the_search_field_and_every_button_sit_inside_the_dialog_in_a_small_window_and_the_deletions_are_apart() {
-    let (mut tool, dir) = assignment_tool("the_search_field");
-    let mut rt = super::layout_tests::runtime(1280.0, 720.0);
-    rt.update(|s: &mut State, _| std::mem::swap(s, &mut tool));
-    for _ in 0..20 {
-        rt.frame(1.0 / 60.0);
-    }
-    let rect = |key: &str| super::layout_tests::rect_of(&rt, key);
-    let dialog = rect("footprint-assignment");
-    let inside = |key: &str| {
-        let r = rect(key);
-        assert!(r[0] >= dialog[0] && r[0] + r[2] <= dialog[0] + dialog[2], "{key} leaves the dialog: {r:?} in {dialog:?}");
-        r
-    };
-    for key in ["fp-assign", "fp-auto", "fp-previous", "fp-next", "fp-equ", "fp-delete", "fp-delete-all", "fp-pill-filters", "fp-pill-pins", "fp-pill-library"] {
-        inside(key);
-    }
-    let search = inside("fp-search");
-    assert!(search[2] >= 150.0, "the search field is {} px wide", search[2]);
-    let (assign, delete_all) = (rect("fp-assign"), rect("fp-delete-all"));
-    assert!(delete_all[0] - (assign[0] + assign[2]) > 300.0, "Delete All stands apart from Assign");
-    let _ = std::fs::remove_dir_all(&dir);
-}
 

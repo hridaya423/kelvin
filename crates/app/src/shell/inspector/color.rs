@@ -347,7 +347,9 @@ mod tests {
     }
 
     #[test]
-    fn unspecified_opens_at_full_value_and_takes_opacity_on_a_change() {
+    fn color_picker_channels_cases() {
+        let cases: &[(&str, fn())] = &[
+            ("unspecified_opens_at_full_value_and_takes_opacity_on_a_change", || {
         let mut p = Picker::new(Color4d::new(0.0, 0.0, 0.0, 0.0), Color4d::UNSPECIFIED, Host::Inspector);
         assert_eq!(p.field(Channel::Value).text, "255");
         assert_eq!(p.field(Channel::Opacity).text, "0");
@@ -355,10 +357,8 @@ mod tests {
         assert_eq!(p.field(Channel::Opacity).text, "100");
         assert_eq!(p.field(Channel::Hex).text, "#FF0000FF");
         assert_eq!(p.field(Channel::Hue).text, "0");
-    }
-
-    #[test]
-    fn hue_moves_through_hsv_and_hex_sets_every_channel() {
+    }),
+            ("hue_moves_through_hsv_and_hex_sets_every_channel", || {
         let mut p = Picker::new(Color4d::new(1.0, 0.0, 0.0, 1.0), Color4d::UNSPECIFIED, Host::Inspector);
         typed(&mut p, Channel::Hue, "120");
         assert_eq!(p.field(Channel::Green).text, "255");
@@ -369,5 +369,19 @@ mod tests {
         assert_eq!(p.field(Channel::Hex).text, "#3366CC80");
         let c = p.rgba();
         assert!((c.g - 0.4).abs() < 1e-9);
+    }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*case)) {
+                let message = if let Some(text) = payload.downcast_ref::<String>() {
+                    text.clone()
+                } else if let Some(text) = payload.downcast_ref::<&str>() {
+                    (*text).to_owned()
+                } else {
+                    String::new()
+                };
+                panic!("{label}: {message}");
+            }
+        }
     }
 }

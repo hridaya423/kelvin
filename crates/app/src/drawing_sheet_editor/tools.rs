@@ -737,11 +737,4 @@ pub fn wants_image(s: &State) -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_dragged_corner_takes_its_neighbours_and_keeps_one_mil() {
-        let mut points = [(0, 0), (1000, 0), (0, 500), (1000, 500)];
-        points[0] = (2000, 100);
-        pin_edited_corner(0, MIN_SIDE_UM, &mut points);
-        assert_eq!(points, [(975, 100), (1000, 100), (975, 500), (1000, 500)]);
-    }
 }

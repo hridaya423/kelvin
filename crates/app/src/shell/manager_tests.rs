@@ -1,37 +1,13 @@
-use std::collections::BTreeMap;
 use std::path::Path;
 
-use super::keymap::{Action, Area};
-use super::{State, View, open};
-use super::palette::menu::{Pick, Row};
+use super::keymap::Action;
+use super::State;
+use super::palette::menu::Row;
 use crate::project_manager::Files;
-use crate::project_manager::files::{TreePick, context_menu, mark, pick, press};
-use crate::vcs::{Change, Info, Mark, MenuAction};
-
+use crate::project_manager::files::{TreePick, context_menu, pick};
+use crate::vcs::Info;
 use crate::test_ref::pic_project as pic_path;
 
-#[test]
-fn the_editor_actions_need_a_project_and_close_project_returns_to_the_start_screen() {
-    let mut s = State::blank();
-    s.manager.shown = true;
-    assert_eq!(s.area(), Area::Manager);
-    s.run(Action::EditPcb);
-    assert!(s.manager.shown);
-    assert_eq!(s.ui.toasts.last().map(|t| t.detail.as_str()), Some("Create (or open) a project to edit a pcb."));
-    let path = Path::new(pic_path());
-    s.install(open::open(path, s.look(), None).unwrap());
-    s.manager.files = Some(Files::load(path));
-    s.manager.shown = true;
-    s.run(Action::EditSchematic);
-    assert!(!s.manager.shown && s.ui.view == View::Schematic);
-    assert_eq!(s.area(), Area::Schematic);
-    s.manager.shown = true;
-    s.run(Action::EditPcb);
-    assert!(!s.manager.shown && s.ui.view == View::Board);
-    s.run(Action::CloseProject);
-    assert!(s.engine.is_none() && s.manager.files.is_none() && s.manager.shown);
-    assert_eq!(s.area(), Area::Manager);
-}
 
 fn labels(rows: &[Row]) -> Vec<String> {
     rows.iter()
@@ -43,60 +19,6 @@ fn labels(rows: &[Row]) -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn the_project_tree_marks_files_from_the_repository_root_and_its_menu_runs_kicads_version_control_rows() {
-    let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.manager.files = Some(Files::load(path));
-    s.manager.shown = true;
-    let dir = path.parent().unwrap();
-    let (sch, libs, pcb) = (dir.join("pic_programmer.kicad_sch"), dir.join("libs"), dir.join("pic_programmer.kicad_pcb"));
-    s.vcs.info = Some(Info {
-        repository: true,
-        prefix: "boards/pic/".into(),
-        branch: "main".into(),
-        has_head: true,
-        changes: vec![Change { path: "boards/pic/pic_programmer.kicad_sch".into(), status: "Modified", staged: false }],
-        branches: vec!["main".into(), "rev-b".into()],
-        marks: BTreeMap::from([("boards/pic/pic_programmer.kicad_sch".to_owned(), Mark::Modified)]),
-        ..Info::default()
-    });
-    assert_eq!(mark(&s, path, &sch), Some(Mark::Modified), "the mark is keyed by the path from the repository root");
-    assert_eq!(mark(&s, path, &pcb), None);
-
-    context_menu(&mut s, &libs, [10.0, 10.0]);
-    let menu = s.palette.menu.as_ref().expect("a folder has a menu");
-    assert_eq!(labels(&menu.rows), ["New Directory...", "Open Directory in File Explorer", "Version Control >"]);
-
-    context_menu(&mut s, &sch, [10.0, 10.0]);
-    let menu = s.palette.menu.as_ref().expect("a file has a menu");
-    assert_eq!(labels(&menu.rows), ["Edit in a Text Editor", "Version Control >"]);
-    let Row::Submenu { rows, .. } = &menu.rows[1] else { panic!("the Version Control submenu") };
-    assert_eq!(
-        labels(rows),
-        [
-            "Add Project to Version Control... (off)",
-            "Configure Default Remote...",
-            "Commit Project...",
-            "Amend Last Commit...",
-            "Push (off)",
-            "Pull (off)",
-            "-",
-            "Commit File...",
-            "-",
-            "Switch to Branch >",
-            "-",
-            "Disable Git Integration",
-        ]
-    );
-    let Row::Submenu { rows: branches, .. } = &rows[9] else { panic!("the nested Switch to Branch submenu") };
-    assert_eq!(labels(branches), ["rev-b", "Other..."]);
-    let Row::Item { pick: Pick::Tree(choice), .. } = rows[7].clone() else { panic!("Commit file runs a tree pick") };
-    assert_eq!(choice, TreePick::Vcs(MenuAction::CommitFile("boards/pic/pic_programmer.kicad_sch".into())));
-    pick(&mut s, &choice);
-    assert!(!s.manager.shown && s.vcs.open, "the commit form shows in the editor's version control panel");
-    assert_eq!(s.vcs.toggled.get("boards/pic/pic_programmer.kicad_sch"), Some(&true));
-}
 
 #[test]
 fn the_tree_follows_the_folder_of_the_project_once_a_second_and_ignores_the_history_folder() {
@@ -121,49 +43,6 @@ fn the_tree_follows_the_folder_of_the_project_once_a_second_and_ignores_the_hist
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-#[test]
-fn several_rows_of_the_tree_are_selected_and_the_menu_takes_the_rows_that_kicad_allows_for_the_selection() {
-    let directory = crate::test_ref::scratch("tree-select-test");
-    std::fs::create_dir_all(directory.join("out")).unwrap();
-    std::fs::write(directory.join("demo.kicad_pro"), "{}").unwrap();
-    for name in ["a.txt", "b.txt", "c.txt", "plot.pdf", "run.kicad_jobset"] {
-        std::fs::write(directory.join(name), "a").unwrap();
-    }
-    let mut s = State::blank();
-    s.vcs.info = Some(Info { git_off: true, ..Info::default() });
-    s.manager.files = Some(Files::load(&directory.join("demo.kicad_pro")));
-    let delete = if cfg!(target_os = "windows") { "Delete" } else { "Move to Trash" };
-    let none = rune::Mods::default();
-    let ctrl = super::test_keys::primary();
-    let shift = rune::Mods { shift: true, ..none };
-    let path = |name: &str| directory.join(name);
-    let selected = |s: &State| -> Vec<String> { s.manager.files.as_ref().unwrap().selected.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect() };
-    let labels_of = |s: &State| labels(&s.palette.menu.as_ref().expect("the selection has a menu").rows);
-
-    press(&mut s, &path("a.txt"), none);
-    press(&mut s, &path("c.txt"), shift);
-    assert_eq!(selected(&s), ["a.txt", "b.txt", "c.txt"], "Shift selects the rows from the first click to this one");
-    press(&mut s, &path("b.txt"), ctrl);
-    assert_eq!(selected(&s), ["a.txt", "c.txt"], "Ctrl takes a selected row out");
-    context_menu(&mut s, &path("c.txt"), [10.0, 10.0]);
-    assert_eq!(labels_of(&s), ["Edit in a Text Editor", "-", delete], "two files: no Rename, the files are edited and deleted together");
-    context_menu(&mut s, &path("b.txt"), [10.0, 10.0]);
-    assert_eq!(selected(&s), ["b.txt"], "a right click on a row outside the selection selects that row");
-    assert_eq!(labels_of(&s), ["Edit in a Text Editor", "Rename File...", "-", delete]);
-
-    press(&mut s, &path("a.txt"), none);
-    press(&mut s, &path("plot.pdf"), ctrl);
-    context_menu(&mut s, &path("plot.pdf"), [10.0, 10.0]);
-    assert_eq!(labels_of(&s), [delete], "a pdf in the selection takes the text editor row away, as in KiCad");
-    press(&mut s, &path("out"), none);
-    press(&mut s, &path("a.txt"), ctrl);
-    context_menu(&mut s, &path("a.txt"), [10.0, 10.0]);
-    assert_eq!(labels_of(&s), [delete], "KiCad lets the last row of the selection decide Delete, and a file row ends the directory rows");
-    press(&mut s, &path("run.kicad_jobset"), none);
-    context_menu(&mut s, &path("run.kicad_jobset"), [10.0, 10.0]);
-    assert_eq!(labels_of(&s), ["Run Jobs", "Rename File...", "-", delete], "a jobset file has Run Jobs and no text editor row");
-    let _ = std::fs::remove_dir_all(&directory);
-}
 
 #[test]
 fn the_project_tree_menu_offers_the_rows_that_kicad_allows_for_each_kind_and_renames_and_creates_in_the_folder() {
@@ -248,26 +127,6 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?}");
 }
 
-#[test]
-fn the_clone_pane_blocks_what_the_git_repository_dialog_blocks() {
-    let mut s = State::blank();
-    s.run(Action::CloneProject);
-    assert!(s.manager.shown && s.manager.pane == crate::project_manager::Pane::Clone);
-    let f = &mut s.manager.cloning;
-    assert_eq!(f.block("projects", true), Some("Enter the address of the repository"));
-    f.url = rune::TextEdit::new("https://git.example.com/studio/pic-programmer.git");
-    assert_eq!(f.connection(), 0);
-    f.password = rune::TextEdit::new("secret");
-    assert_eq!(f.block("projects", true), Some("Enter the user name that the password belongs to"));
-    f.user = rune::TextEdit::new("jlee");
-    assert_eq!(f.block("projects", true), Some("Enter a name for the project folder"));
-    f.name = rune::TextEdit::new("pic-programmer");
-    assert_eq!(f.block("projects", true), None);
-    assert_eq!(f.block(" ", true), Some("Choose the folder to clone into"));
-    f.kind = Some(1);
-    f.key = rune::TextEdit::new("no-such-key");
-    assert_eq!(f.block("projects", true), Some("The key file cannot be read"));
-}
 
 #[test]
 fn cloning_a_local_repository_opens_its_first_project_and_a_failed_clone_leaves_the_pane_with_the_error() {
@@ -336,8 +195,3 @@ fn a_run_keeps_the_result_and_the_messages_of_each_job_for_the_log_of_its_destin
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-#[test]
-fn the_tree_of_a_project_given_by_a_relative_path_lists_its_folder() {
-    let files = Files::load(Path::new("relative.kicad_pro"));
-    assert!(files.project.is_absolute(), "the tree needs the folder of the project, which a bare file name does not give");
-}

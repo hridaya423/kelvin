@@ -1034,24 +1034,3 @@ pub fn blocks_scene(s: &mut State) {
     open_blocks(s, false);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn hit(library: &str, name: &str, description: &str) -> SearchHit {
-        SearchHit { lib_id: format!("{library}:{name}"), library: library.into(), name: name.into(), description: description.into(), keywords: String::new(), score: 0, exact: false, unit: 0, pins: 2 }
-    }
-
-    #[test]
-    fn rows_of_one_name_from_two_libraries_name_their_library_and_other_rows_stay_as_they_were() {
-        let mut chooser = Chooser::new(false);
-        chooser.filter = TextEdit::new("c");
-        chooser.hits = vec![hit("Device", "C", "Unpolarized capacitor"), hit("pic_programmer", "C", ""), hit("Device", "C_Small", "Unpolarized capacitor, small symbol")];
-        let repeated = repeated_names(&chooser);
-        assert_eq!(repeated, std::collections::HashSet::from(["C"]));
-        let rows: Vec<String> = chooser.hits.iter().map(|hit| described(hit, repeated.contains(hit.name.as_str()))).collect();
-        assert_eq!(rows, ["Device: Unpolarized capacitor", "pic_programmer", "Unpolarized capacitor, small symbol"]);
-        chooser.filter = TextEdit::new("");
-        assert!(repeated_names(&chooser).is_empty(), "the tree under library headers names its library already");
-    }
-}

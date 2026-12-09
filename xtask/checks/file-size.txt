@@ -1,6 +1,6 @@
-crates/app/src/shell/chooser.rs	1057
-crates/app/src/shell/dialog_tests.rs	2210
-crates/app/src/shell/keymap.rs	1705
+crates/app/src/shell/chooser.rs	1036
+crates/app/src/shell/dialog_tests.rs	1179
+crates/app/src/shell/keymap.rs	1694
 crates/app/src/shell/mod.rs	3718
 crates/app/src/shell/palette.rs	1293
 crates/app/src/shell/palette/form.rs	1877

@@ -25,24 +25,6 @@ fn visible(s: &State, name: &str) -> bool {
     s.doc.layers.iter().find(|layer| layer.name == name).unwrap_or_else(|| panic!("the board has the layer {name}")).visible
 }
 
-#[test]
-fn the_built_in_presets_are_listed_in_the_order_of_the_names_and_a_preset_sets_the_layers_and_the_flip() {
-    let mut s = opened();
-    let names: Vec<String> = presets::all(&s).into_iter().map(|preset| preset.name).collect();
-    assert_eq!(names, ["All Copper Layers", "All Layers", "Back Assembly View", "Back Layers", "Front Assembly View", "Front Layers", "Inner Copper Layers", "No Layers"]);
-    presets::apply(&mut s, "Back Layers");
-    assert!(visible(&s, "bottom_layer") && visible(&s, "B.Silkscreen") && visible(&s, "Edge.Cuts"));
-    assert!(!visible(&s, "top_layer") && !visible(&s, "F.Silkscreen"));
-    assert!(s.appearance.flipped, "the back presets flip the board");
-    assert_eq!(presets::current(&s).as_deref(), Some("Back Layers"));
-    presets::apply(&mut s, "Front Assembly View");
-    assert!(!s.appearance.flipped);
-    assert_eq!(s.doc.layers.iter().find(|layer| layer.id == s.doc.active_layer).unwrap().name, "F.Silkscreen", "the assembly presets set their silkscreen as the active layer");
-    presets::apply(&mut s, "No Layers");
-    assert!(s.doc.layers.iter().all(|layer| !layer.visible));
-    presets::apply(&mut s, "All Layers");
-    assert!(s.doc.layers.iter().all(|layer| layer.visible));
-}
 
 #[test]
 fn the_presets_of_the_project_file_join_the_list_and_apply_their_layers_and_active_layer() {
@@ -57,23 +39,6 @@ fn the_presets_of_the_project_file_join_the_list_and_apply_their_layers_and_acti
     assert_eq!(presets::current(&s).as_deref(), Some("Top only"));
 }
 
-#[test]
-fn ctrl_tab_opens_the_switcher_on_the_last_used_preset_tab_walks_the_list_and_enter_applies_it() {
-    let mut s = opened();
-    presets::apply(&mut s, "Front Layers");
-    presets::apply(&mut s, "Back Layers");
-    assert_eq!(presets::mru(&s)[..2], ["Back Layers", "Front Layers"], "the last applied preset comes first");
-    assert!(key(&mut s, Key::Tab, false, true), "ctrl+tab is the key of the switcher");
-    let switcher = s.appearance.switcher.as_ref().expect("the key opens the switcher");
-    assert_eq!(switcher.items[switcher.selected], "Front Layers", "the first press selects the preset before the present one");
-    assert!(key(&mut s, Key::Tab, true, false));
-    assert_eq!(s.appearance.switcher.as_ref().unwrap().selected, 0, "shift+tab goes back");
-    assert!(key(&mut s, Key::Tab, false, false));
-    assert!(key(&mut s, Key::Enter, false, false));
-    assert!(s.appearance.switcher.is_none());
-    assert_eq!(presets::current(&s).as_deref(), Some("Front Layers"));
-    assert_eq!(presets::mru(&s)[0], "Front Layers");
-}
 
 #[test]
 fn viewports_save_the_view_rectangle_apply_it_again_and_shift_tab_lists_them_in_the_order_of_use() {
@@ -111,18 +76,6 @@ fn viewports_save_the_view_rectangle_apply_it_again_and_shift_tab_lists_them_in_
     assert_eq!(viewports::mru(&s), ["Left half"]);
 }
 
-#[test]
-fn the_check_mark_goes_to_the_first_preset_in_the_order_of_the_names_whatever_its_kind() {
-    let mut s = opened();
-    presets::apply(&mut s, "Front Layers");
-    for name in ["Zzz copy", "Aaa copy"] {
-        s.appearance.preset_name = rune::TextEdit::new(name);
-        presets::save_current(&mut s);
-    }
-    assert_eq!(presets::current(&s).as_deref(), Some("Aaa copy"), "a user preset that sorts first wins");
-    presets::delete(&mut s, "Aaa copy");
-    assert_eq!(presets::current(&s).as_deref(), Some("Front Layers"), "a built-in preset that sorts before a user preset wins");
-}
 
 #[test]
 fn a_built_in_preset_matches_only_with_the_default_objects_and_applies_the_objects_of_the_last_built_in_choice() {

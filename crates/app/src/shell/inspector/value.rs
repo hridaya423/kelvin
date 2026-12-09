@@ -219,7 +219,9 @@ mod tests {
     }
 
     #[test]
-    fn unit_binder_takes_units_and_arithmetic() {
+    fn inspector_value_cases() {
+        let cases: &[(&str, fn())] = &[
+            ("unit_binder_takes_units_and_arithmetic", || {
         let width = prop(ValueKind::Int, Display::Size);
         assert_eq!(parse(&width, "0.25", MM), Ok(Value::Int(250_000)));
         assert_eq!(parse(&width, "0.25 mm", MM), Ok(Value::Int(250_000)));
@@ -229,43 +231,51 @@ mod tests {
         assert_eq!(parse(&width, "", MM), Ok(Value::Int(0)));
         assert_eq!(parse(&prop(ValueKind::OptInt, Display::Size), " ", MM), Ok(Value::OptInt(None)));
         assert_eq!(parse(&width, "50", SCH_MILS), Ok(Value::Int(12_700)));
-    }
-
-    #[test]
-    fn editor_text_carries_the_unit_label() {
+    }),
+            ("editor_text_carries_the_unit_label", || {
         let width = prop(ValueKind::Int, Display::Size);
         assert_eq!(field_text(&width, &Value::Int(250_000), MM), "0.25 mm");
         assert_eq!(field_text(&width, &Value::Int(12_700), SCH_MILS), "50 mils");
         assert_eq!(field_text(&prop(ValueKind::Double, Display::Degree), &Value::Double(90.0), MM), "90\u{b0}");
         assert_eq!(field_text(&prop(ValueKind::Int, Display::Decidegree), &Value::Int(900), MM), "90\u{b0}");
         assert_eq!(field_text(&prop(ValueKind::OptInt, Display::Size), &Value::OptInt(None), MM), "");
-    }
-
-    #[test]
-    fn angles_scale_to_the_property() {
+    }),
+            ("angles_scale_to_the_property", || {
         assert_eq!(parse(&prop(ValueKind::Int, Display::Decidegree), "45", MM), Ok(Value::Int(450)));
         assert_eq!(parse(&prop(ValueKind::Double, Display::Degree), "30+15", MM), Ok(Value::Double(45.0)));
         assert_eq!(parse(&prop(ValueKind::Angle, Display::Decidegree), "12.5\u{b0}", MM), Ok(Value::Angle(12.5)));
-    }
-
-    #[test]
-    fn plain_values_and_strings() {
+    }),
+            ("plain_values_and_strings", || {
         assert_eq!(parse(&prop(ValueKind::Uint, Display::Default), "3", MM), Ok(Value::Uint(3)));
         assert_eq!(parse(&prop(ValueKind::Uint, Display::Default), "-3", MM), Err(NOT_A_VALUE.to_owned()));
         assert_eq!(parse(&prop(ValueKind::OptDouble, Display::Ratio), "", MM), Ok(Value::OptDouble(None)));
         assert_eq!(parse(&prop(ValueKind::Str, Display::Default), "say \"hi\"", MM), Ok(Value::Str("say {dblquote}hi{dblquote}".into())));
-    }
-
-    #[test]
-    fn json_is_in_nanometres() {
+    }),
+            ("json_is_in_nanometres", || {
         assert_eq!(to_json(&prop(ValueKind::Int, Display::Size), &Value::Int(12_700), SCH_MILS), json!(1_270_000));
         assert_eq!(to_json(&prop(ValueKind::OptInt, Display::Size), &Value::OptInt(None), MM), Json::Null);
-    }
-
-    #[test]
-    fn a_limit_reads_in_user_units() {
+    }),
+            ("a_limit_reads_in_user_units", || {
         let radius = prop(ValueKind::Int, Display::Size);
         let error = PropError::TooLarge { actual: "2000000".into(), maximum: "1270000".into() };
         assert_eq!(refusal(&radius, &Value::Int(2_000_000), &error, MM), "Width: Value must be less than or equal to 1.27 mm");
+    }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*case)) {
+                let message = if let Some(text) = payload.downcast_ref::<String>() {
+                    text.clone()
+                } else if let Some(text) = payload.downcast_ref::<&str>() {
+                    (*text).to_owned()
+                } else {
+                    String::new()
+                };
+                panic!("{label}: {message}");
+            }
+        }
     }
+
+
+
+
 }

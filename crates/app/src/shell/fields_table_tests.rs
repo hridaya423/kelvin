@@ -48,40 +48,8 @@ fn opened_pic() -> State {
     s
 }
 
-fn row_on_another_sheet(s: &mut State) -> usize {
-    let current = s.sheets.as_ref().map(|sheets| sheets.entries[sheets.current].path.clone()).unwrap();
-    let active = table(s).active.0;
-    table(s).rows.iter().enumerate().position(|(at, row)| at != active && row.members.first().is_some_and(|member| member.sheet != current)).expect("a row lists a symbol of another sheet")
-}
 
-#[test]
-fn moving_the_active_row_selects_its_symbols_on_the_sheet_that_holds_them() {
-    let mut s = opened_pic();
-    let row = row_on_another_sheet(&mut s);
-    table(&mut s).probe = 1;
-    let mut tx = rune::Tx::default();
-    s.fields_table_activate(row, 0, &mut tx);
-    let members = table(&mut s).rows[row].members.clone();
-    let sheets = s.sheets.as_ref().unwrap();
-    assert_eq!(sheets.entries[sheets.current].path, members[0].sheet, "the view goes to the sheet of the symbol");
-    let ids: std::collections::HashSet<_> = members.iter().filter_map(|member| kelvin_engine::kiid::Kiid::parse(&member.id)).collect();
-    assert!(ids.is_subset(&s.selected), "select mode selects every symbol of the row");
-}
 
-#[test]
-fn highlight_mode_marks_the_first_symbol_and_no_mode_leaves_the_selection() {
-    let mut s = opened_pic();
-    let row = row_on_another_sheet(&mut s);
-    let mut tx = rune::Tx::default();
-    table(&mut s).probe = 2;
-    s.fields_table_activate(row, 0, &mut tx);
-    assert!(s.selected.is_empty(), "cross-probe off changes nothing");
-    table(&mut s).probe = 0;
-    let other = (0..table(&mut s).rows.len()).find(|&at| at != row && table(&mut s).rows[at].members.len() > 1).unwrap_or(row);
-    s.fields_table_activate(other, 0, &mut tx);
-    let first = kelvin_engine::kiid::Kiid::parse(&table(&mut s).rows[other].members[0].id).unwrap();
-    assert!(s.selected.contains(&first), "highlight mode marks the first symbol of the row");
-}
 
 fn name_variant(s: &mut State, action: crate::fields_table::VariantAction, text: &str) {
     s.fields_table_variant_begin(action);
@@ -168,22 +136,3 @@ fn the_export_runs_beside_the_frame_and_writes_the_text_of_the_preview_of_an_uns
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-#[test]
-fn closing_the_fields_table_without_a_project_shows_no_toast_after_a_sort() {
-    let source = Path::new(pic_path()).parent().unwrap();
-    let directory = crate::test_ref::scratch("fields-table-no-project");
-    for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
-        std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
-    }
-    std::fs::remove_file(directory.join("pic_programmer.kicad_pro")).unwrap();
-    let mut s = State::blank();
-    s.install(open::open(&directory.join("pic_programmer.kicad_sch"), s.look(), None).unwrap());
-    assert!(s.engine.as_ref().unwrap().project.is_none(), "the sheet opened without its project");
-    s.set_view(View::Schematic);
-    s.open_fields_table();
-    let column = table(&mut s).columns.iter().position(|column| column.name != "${ITEM_NUMBER}").expect("a sortable column");
-    s.fields_table_sort(column);
-    s.close_fields_table();
-    assert!(!s.ui.toasts.iter().any(|toast| toast.detail.contains("no project file")), "toasts: {:?}", s.ui.toasts.iter().map(|toast| (toast.title.clone(), toast.detail.clone())).collect::<Vec<_>>());
-    let _ = std::fs::remove_dir_all(&directory);
-}

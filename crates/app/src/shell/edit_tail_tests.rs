@@ -80,7 +80,9 @@ fn drawn_footprints(s: &State) -> Vec<Option<(V2, V2)>> {
 }
 
 #[test]
-fn edits_sent_before_the_last_one_ends_leave_the_board_and_the_history_of_edits_run_one_at_a_time() {
+fn edit_queue_equivalence_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("edits_sent_before_the_last_one_ends_leave_the_board_and_the_history_of_edits_run_one_at_a_time", || {
     let (mut fast, mut one) = (board(true), board(false));
     let pcb = one.engine.as_ref().unwrap().design().pcb();
     let footprint = pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
@@ -129,10 +131,8 @@ fn edits_sent_before_the_last_one_ends_leave_the_board_and_the_history_of_edits_
         assert_eq!(fast.doc.components, one.doc.components, "the components after an undo");
         assert_eq!(fast.doc.nets, one.doc.nets, "the nets after an undo");
     }
-}
-
-#[test]
-fn an_edit_key_sent_while_a_rebuild_runs_waits_beside_it_and_ends_on_the_scene_of_edits_run_one_at_a_time() {
+}),
+        ("an_edit_key_sent_while_a_rebuild_runs_waits_beside_it_and_ends_on_the_scene_of_edits_run_one_at_a_time", || {
     let (mut fast, mut one) = (board(true), board(false));
     let pcb = one.engine.as_ref().unwrap().design().pcb();
     let footprint = pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
@@ -165,10 +165,8 @@ fn an_edit_key_sent_while_a_rebuild_runs_waits_beside_it_and_ends_on_the_scene_o
         assert_eq!(drawn_footprints(&fast), drawn_footprints(&one), "the drawn footprints after {group:?}");
         assert_eq!(fast.selected, one.selected, "the selection after {group:?}");
     }
-}
-
-#[test]
-fn a_third_edit_key_on_one_selected_item_waits_beside_the_rebuild_and_ends_on_the_scene_of_edits_run_one_at_a_time() {
+}),
+        ("a_third_edit_key_on_one_selected_item_waits_beside_the_rebuild_and_ends_on_the_scene_of_edits_run_one_at_a_time", || {
     let (mut fast, mut one) = (board(true), board(false));
     let pcb = one.engine.as_ref().unwrap().design().pcb();
     let footprint = pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
@@ -200,7 +198,22 @@ fn a_third_edit_key_on_one_selected_item_waits_beside_the_rebuild_and_ends_on_th
         assert_eq!(drawn_footprints(&fast), drawn_footprints(&one), "the drawn footprints after {group:?}");
         assert_eq!(fast.selected, one.selected, "the selection after {group:?}");
     }
+}),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*case)) {
+            let message = if let Some(text) = payload.downcast_ref::<String>() {
+                text.clone()
+            } else if let Some(text) = payload.downcast_ref::<&str>() {
+                (*text).to_owned()
+            } else {
+                String::new()
+            };
+            panic!("{label}: {message}");
+        }
+    }
 }
+
 
 #[test]
 fn a_view_key_sent_while_a_rebuild_runs_does_not_wait_and_ends_on_the_scene_of_keys_run_one_at_a_time() {

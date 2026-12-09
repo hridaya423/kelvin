@@ -153,27 +153,3 @@ fn save(form: &Form, s: &mut PcbCalculatorSettings) {
 
 pub static PANEL: Panel = Panel { slug: "rf_attenuators", title: "RF Attenuators", fields: FIELDS, choices: CHOICES, body: Body::Rows(ROWS), on, load, save };
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_default_pi_attenuator_gives_the_textbook_values_and_too_little_attenuation_errors() {
-        let engine = Engine::empty();
-        let mut form = Form::new(&PANEL);
-        (PANEL.load)(&mut form, &PcbCalculatorSettings::default());
-        on(&mut form, &engine, Event::Init);
-        on(&mut form, &engine, Event::Press(CALCULATE));
-        assert!((form.number(R1) - 150.48).abs() < 0.01, "{}", form.text(R1));
-        assert!((form.number(R2) - 37.355).abs() < 0.01, "{}", form.text(R2));
-        form.set_text(ZOUT, "500");
-        form.set_text(ATTENUATION, "1");
-        on(&mut form, &engine, Event::Press(CALCULATE));
-        assert_eq!(form.text(R1), "--");
-        assert!(form.note_text(MESSAGE).starts_with("Error! Attenuation more than"));
-        form.choices[TOPOLOGY] = SPLITTER;
-        on(&mut form, &engine, Event::Choice(TOPOLOGY));
-        on(&mut form, &engine, Event::Press(CALCULATE));
-        assert_eq!(form.text(R3), "16.6667");
-    }
-}

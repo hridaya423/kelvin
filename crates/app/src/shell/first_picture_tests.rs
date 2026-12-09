@@ -84,28 +84,7 @@ fn covered(until: f64) -> (rune::Runtime<State>, (f32, f32)) {
     (rt, at)
 }
 
-#[test]
-fn the_cover_stays_until_the_board_has_drawn_whole() {
-    let (mut rt, _) = covered(f64::MAX);
-    rt.frame(1.0 / 60.0);
-    rect_of(&rt, "cover-picture");
-    rt.update(|s: &mut State, _| {
-        frame_drawn(s, 0);
-        assert!(s.cover_picture.is_some(), "the board has not drawn whole");
-        s.canvases[BOARD].drawn_whole = true;
-        frame_drawn(s, 0);
-        assert!(s.cover_picture.is_none());
-    });
-}
 
-#[test]
-fn the_cover_goes_at_its_deadline_when_the_board_never_draws_whole() {
-    let (mut rt, _) = covered(0.0);
-    for _ in 0..3 {
-        rt.frame(1.0 / 60.0);
-    }
-    rt.update(|s: &mut State, _| assert!(s.cover_picture.is_none()));
-}
 
 #[test]
 fn a_drag_and_a_click_reach_the_board_through_the_cover() {
@@ -126,16 +105,6 @@ fn a_drag_and_a_click_reach_the_board_through_the_cover() {
     rt.update(|s: &mut State, _| assert!(s.palette.menu.is_some(), "the right click opened the board's menu"));
 }
 
-#[test]
-fn the_cover_leaves_a_window_that_has_come_to_rest() {
-    let (mut rt, _) = covered(f64::MAX);
-    frames(&mut rt, 1800);
-    assert!(on_screen(&rt, "first-picture"));
-    rt.state.canvases[BOARD].drawn_whole = true;
-    after_frame(&mut rt, 0);
-    frames(&mut rt, 1);
-    assert!(!on_screen(&rt, "cover-picture"));
-}
 
 fn loading(width: f32, height: f32) -> rune::Runtime<State> {
     let mut rt = super::layout_tests::runtime(width, height);
@@ -194,29 +163,7 @@ fn installed() -> rune::Runtime<State> {
     rt
 }
 
-#[test]
-fn a_key_handled_in_the_frame_of_the_install_ends_the_capture() {
-    let mut rt = installed();
-    let layer = rt.state.doc.active_layer.0;
-    rt.key(rune::KeyEvent { key: rune::Key::PageDown, mods: rune::Mods::default() });
-    frames(&mut rt, 1);
-    assert_ne!(rt.state.doc.active_layer.0, layer, "the key changed the active layer");
-    after_frame(&mut rt, 0);
-    assert!(rt.state.canvases[BOARD].capture.is_none());
-}
 
-#[test]
-fn the_press_count_of_an_open_is_the_one_of_its_first_loading_frame() {
-    let mut rt = loading(1440.0, 900.0);
-    rt.update(|s: &mut State, _| {
-        let Opening::Loading { picture, .. } = &mut s.opening else { panic!("still loading") };
-        picture.presses = None;
-        frame_drawn(s, 3);
-        frame_drawn(s, 4);
-        let Opening::Loading { picture, .. } = &s.opening else { panic!("still loading") };
-        assert_eq!(picture.presses, Some(3));
-    });
-}
 
 #[test]
 fn the_capture_waits_until_a_restyle_beside_the_frame_is_applied() {

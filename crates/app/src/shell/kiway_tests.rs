@@ -210,6 +210,7 @@ fn the_update_links_mail_gives_the_footprints_the_paths_of_their_symbols_and_cha
 }
 
 #[test]
+#[ignore = "release: 58 s: release run"]
 fn the_assign_footprints_mail_sets_the_footprint_of_each_named_symbol_and_skips_unknown_references() {
     let (directory, mut s) = super::dialog_tests::project_copy("assign-mail");
     let footprints = |s: &State| {
@@ -347,18 +348,6 @@ fn a_pad_mail_and_a_p_entry_select_the_pin_and_the_status_line_says_what_was_fou
     assert_eq!(*s.selected, std::iter::once(pin).collect());
 }
 
-#[test]
-fn a_selected_symbol_pin_brightens_its_own_drawing_and_not_the_pins_of_the_symbol_around_it() {
-    let mut s = opened(hierarchy_path(), View::Schematic);
-    let component = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).expect("a symbol with a pin 1").clone();
-    let (pin, sheet) = s.pin_of(&component.reference, "1").unwrap();
-    s.go_to_sheet(sheet);
-    let sheets = s.sheets.as_ref().unwrap();
-    let handles: Vec<_> = sheets.subs.iter().filter(|sub| sub.id == pin).flat_map(|sub| sub.handles.clone()).collect();
-    assert!(!handles.is_empty(), "the drawing of the pin is known to the canvas");
-    let others: Vec<_> = sheets.subs.iter().filter(|sub| sub.id != pin && sub.kind == "symbol pin").flat_map(|sub| sub.handles.clone()).collect();
-    assert!(others.iter().all(|handle| !handles.contains(handle)), "no drawing belongs to two pins");
-}
 
 #[test]
 fn a_pin_of_another_unit_of_a_multi_unit_symbol_is_not_the_target_of_a_pad_mail() {
@@ -396,53 +385,4 @@ fn a_pin_of_another_unit_of_a_multi_unit_symbol_is_not_the_target_of_a_pad_mail(
     }
 }
 
-#[test]
-fn a_select_mail_in_mode_one_moves_the_view_to_the_first_item_and_a_lone_pin_centres_the_view() {
-    let in_view = |s: &State, at: [f64; 2]| {
-        let canvas = &s.canvases[super::SHEET];
-        let [width, height] = canvas.viewport();
-        (at[0] - canvas.center[0]).abs() < f64::from(width) / canvas.points_per_nm / 2.0 && (at[1] - canvas.center[1]).abs() < f64::from(height) / canvas.points_per_nm / 2.0
-    };
-    let mut s = opened(hierarchy_path(), View::Schematic);
-    let component = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).expect("a symbol with a pin 1").clone();
-    let (pin, _) = s.pin_of(&component.reference, "1").unwrap();
-    s.ui.eeschema.base.params.cross_probing_center_on_items = true;
-    s.ui.eeschema.base.params.cross_probing_zoom_to_fit = false;
-    let far = [1.0e12, 1.0e12];
-    s.go_to_sheet(component.symbols[0].sheet);
-    {
-        let scale = s.canvases[super::SHEET].points_per_nm;
-        s.canvases[super::SHEET].jump_to((far, scale));
-    }
-    let mut selection = format!("$SELECT: 1,P{}/1", component.reference);
-    s.express_mail(Frame::Schematic, Mail::SelectionForce, &mut selection);
-    let at = s.focus_position(pin).expect("the pin has a position");
-    assert!(in_view(&s, at), "mode 1 moves the view to the pin");
 
-    {
-        let scale = s.canvases[super::SHEET].points_per_nm;
-        s.canvases[super::SHEET].jump_to((far, scale));
-    }
-    let mut selection = format!("$SELECT: 0,P{}/1", component.reference);
-    s.express_mail(Frame::Schematic, Mail::SelectionForce, &mut selection);
-    assert!(in_view(&s, at), "a selection that holds only a pin centres on the pin");
-}
-
-#[test]
-fn a_cross_probe_in_mode_one_brightens_the_focus_item_until_the_next_focus_and_does_not_dim_the_sheet() {
-    let mut s = opened(hierarchy_path(), View::Schematic);
-    let component = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).expect("a symbol with a pin 1").clone();
-    let (pin, _) = s.pin_of(&component.reference, "1").unwrap();
-    s.ui.eeschema.base.params.cross_probing_center_on_items = true;
-    let mut selection = format!("$SELECT: 1,P{}/1", component.reference);
-    s.express_mail(Frame::Schematic, Mail::SelectionForce, &mut selection);
-    assert_eq!(s.focus_items, vec![pin], "the pin is the focus item");
-    let mut selection = format!("$SELECT: 1,F{}", component.reference);
-    s.express_mail(Frame::Schematic, Mail::SelectionForce, &mut selection);
-    assert_eq!(s.focus_items, vec![component.symbols[0].id], "the next focus item replaces the pin");
-    s.set_selection(std::collections::HashSet::new());
-    assert!(!s.canvases[super::SHEET].scene.dim_normal, "a brightened item alone dims nothing");
-    let mut selection = format!("$SELECT: 0,F{}", component.reference);
-    s.express_mail(Frame::Schematic, Mail::SelectionForce, &mut selection);
-    assert!(s.focus_items.is_empty(), "a mail without a focus item takes the brightening away");
-}

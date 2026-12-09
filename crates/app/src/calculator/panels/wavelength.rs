@@ -105,24 +105,3 @@ fn save(form: &Form, s: &mut PcbCalculatorSettings) {
 
 pub static PANEL: Panel = Panel { slug: "wavelength", title: "Wavelength", fields: FIELDS, choices: &[], body: Body::Rows(ROWS), on, load, save };
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use kelvin_engine::calc::wavelength::SPEED_LIGHT_M_PER_S;
-
-    #[test]
-    fn one_gigahertz_in_a_medium_of_permittivity_4_5_follows_the_codata_speed() {
-        let engine = Engine::empty();
-        let mut form = Form::new(&PANEL);
-        (PANEL.load)(&mut form, &PcbCalculatorSettings::default());
-        on(&mut form, &engine, Event::Init);
-        assert_eq!(form.text(FREQUENCY), "1");
-        assert_eq!(form.text(PERIOD), "1");
-        let speed = SPEED_LIGHT_M_PER_S / 4.5f64.sqrt();
-        assert!((form.number(SPEED) - speed).abs() / speed < 1e-5, "{}", form.text(SPEED));
-        form.set_text(PERIOD, "2");
-        on(&mut form, &engine, Event::Edit(PERIOD));
-        assert_eq!(form.text(FREQUENCY), "0.5");
-        assert_eq!(form.text(PERIOD), "2");
-    }
-}

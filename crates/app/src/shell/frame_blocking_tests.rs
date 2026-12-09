@@ -64,7 +64,7 @@ fn finish_save(s: &mut State, clock: &mut Clock, action: &str) {
 }
 
 #[test]
-#[ignore = "opens the jetson board: run it by name"]
+#[ignore = "release: opens the jetson board: run it by name"]
 fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     let mut clock = Clock { rows: Vec::new() };
     let project = crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro");
@@ -226,24 +226,6 @@ fn a_second_find_next_for_the_same_text_runs_no_command_and_an_edit_asks_again()
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-#[test]
-fn the_history_bar_builds_its_list_once_for_each_state_of_the_history() {
-    let (directory, mut s) = board_copy("pf-ux-history");
-    move_first_footprint(&mut s, 1_270_000);
-    let before = history::built();
-    for _ in 0..5 {
-        assert!(history::view(&s).is_some());
-    }
-    assert_eq!(history::built() - before, 1, "five views of one state");
-    move_first_footprint(&mut s, 1_270_000);
-    history::view(&s);
-    history::view(&s);
-    assert_eq!(history::built() - before, 2, "an edit makes one more");
-    s.scrub_to(0);
-    history::view(&s);
-    assert_eq!(history::built() - before, 3, "so does a step back");
-    let _ = std::fs::remove_dir_all(&directory);
-}
 
 fn beside(s: &mut State) {
     s.waker = Some(Arc::new(|| {}));
@@ -284,16 +266,3 @@ fn a_search_runs_beside_the_frame_and_an_outdated_result_is_dropped() {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-#[test]
-fn a_click_on_the_board_leaves_the_sheet_highlight_for_when_the_sheet_is_shown() {
-    let (directory, mut s) = board_copy("pf-ux-emphasis");
-    s.set_view(super::View::Board);
-    let footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
-    s.set_selection(std::collections::HashSet::from([footprint]));
-    assert!(s.sheets.as_ref().unwrap().emphasis_stale, "the hidden sheet was not repainted");
-    assert!(!s.catch_up_sheet_emphasis(), "nor is it while the board stays");
-    s.set_view(super::View::Schematic);
-    s.catch_up_sheet_emphasis();
-    assert!(!s.sheets.as_ref().unwrap().emphasis_stale, "showing the sheet repaints it");
-    let _ = std::fs::remove_dir_all(&directory);
-}

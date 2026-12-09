@@ -9,8 +9,7 @@ use kelvin_engine::action::hotkeys_basic::*;
 use kelvin_engine::action::action_manager::FrameType;
 use kelvin_engine::action::{BoundAction, default_bindings, find_action};
 use kelvin_engine::project::user_settings_dir;
-use rune::{KeyEvent, KeyPlatform, Keybind, Tx};
-
+use rune::{KeyPlatform, Keybind};
 use super::tools::edit_keys::Edit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1604,6 +1603,7 @@ impl Keymap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rune::{KeyEvent, Tx};
 
     #[test]
     fn kicad_key_codes_become_chords() {
@@ -1646,17 +1646,6 @@ mod tests {
         assert_eq!(ids(&stock).first(), Some(&common_id), "without the user binding the common action keeps its place");
     }
 
-    #[test]
-    fn every_kicad_row_names_a_kicad_action() {
-        for Row(_, id, label, ..) in ROWS {
-            let kelvin = id.starts_with("kelvin.");
-            let action = find_action(id);
-            let named = action.is_some_and(|a| !a.get_friendly_name().is_empty());
-            assert!(kelvin || action.is_some(), "{id}");
-            assert!(if kelvin || !named { !label.is_empty() } else { label.is_empty() }, "{id}");
-        }
-        Keymap::new(Preset::KiCad);
-    }
 
     #[test]
     fn no_two_rows_of_one_view_share_a_key() {

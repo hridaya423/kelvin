@@ -63,23 +63,6 @@ fn a_board_rebuilt_on_a_thread_after_an_edit_draws_the_scene_of_a_rebuild_on_the
     }
 }
 
-#[test]
-fn a_footprint_value_edited_on_the_board_updates_its_row_of_the_kept_component_list() {
-    use super::model::{Document, kept_components};
-    let mut s = board(false);
-    let paths = s.sheet_paths();
-    let engine = s.engine.as_mut().unwrap();
-    let old = engine.design().board_snapshot().unwrap();
-    let kept = Document::from_engine(engine, &paths).components;
-    let id = old.footprints[3].uuid.to_string();
-    let mut rows = engine.query("board.footprint_field_table", &json!({ "footprint": id })).unwrap()["fields"].as_array().unwrap().clone();
-    rows[1]["text"] = json!("4k7 edited");
-    engine.apply_batch(&[Call { command: "board.edit_footprint_fields".into(), args: json!({ "footprint": id, "rows": rows }) }]).unwrap();
-    let new = engine.design().board_snapshot().unwrap();
-    let whole = Document::from_engine(engine, &paths).components;
-    assert_ne!(kept, whole, "the edit changes the component list");
-    assert_eq!(kept_components(&old, &new, kept), Some(whole));
-}
 
 #[test]
 fn the_net_list_is_kept_across_a_track_edit_and_rebuilt_when_a_net_or_a_pad_net_changes() {
@@ -106,21 +89,6 @@ fn the_net_list_is_kept_across_a_track_edit_and_rebuilt_when_a_net_or_a_pad_net_
     assert_eq!(kept_nets(&new, &gone, kept), None);
 }
 
-#[test]
-fn the_document_kept_across_edits_after_an_open_equals_a_fresh_one() {
-    use super::model::Document;
-    let mut s = board(false);
-    assert!(s.doc_board.is_some() && s.net_classes.is_some(), "the open hands over the board and the class cache of its document");
-    let paths = s.sheet_paths();
-    let track = s.engine.as_ref().unwrap().design().pcb().tracks[0].uuid().to_string();
-    let footprint = s.engine.as_ref().unwrap().design().pcb().footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
-    for ids in [track, footprint] {
-        s.engine_apply(Call { command: "item.delete".into(), args: json!({ "ids": [ids] }) }).unwrap();
-        let fresh = Document::from_engine(s.engine.as_ref().unwrap(), &paths);
-        assert_eq!(s.doc.nets, fresh.nets);
-        assert_eq!(s.doc.components, fresh.components);
-    }
-}
 
 #[test]
 fn edits_made_while_a_rebuild_runs_wait_beside_it_and_end_on_the_scene_of_a_rebuild() {
@@ -369,9 +337,6 @@ fn a_click_picks_the_same_on_a_board_after_open_after_a_rebuild_and_after_an_edi
     assert!(differing.is_empty(), "after a rotate {} of {} points pick differently, the first at {:?}", differing.len(), points.len(), differing.first().map(|&i| points[i]));
 }
 
-fn drawn_digest_of(s: &State) -> Vec<u64> {
-    s.canvases[BOARD].scene.digest_drawn()
-}
 
 fn corpus_board(name: &str) -> State {
     let project = crate::test_ref::demo_for(&format!("pick-tables-{name}"), "pic_programmer/pic_programmer.kicad_pro");

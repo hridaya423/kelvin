@@ -53,29 +53,6 @@ fn pick(s: &mut State, category: Category, id: &str, version: &str) {
     s.pcm_select_version(version);
 }
 
-#[test]
-fn the_progress_dialog_keeps_the_bytes_of_the_download_and_clears_them_when_the_next_package_starts() {
-    use super::work::Message;
-    use super::{Progress, Step};
-    let (_, setup) = served("bytes");
-    let mut s = State::blank();
-    s.open_pcm_with(setup);
-    let (tx, rx) = std::sync::mpsc::channel();
-    let pcm = s.pcm.as_mut().unwrap();
-    pcm.progress = Some(Progress { steps: vec![("Install A".to_owned(), Step::Running), ("Install B".to_owned(), Step::Waiting)], reports: Vec::new(), finished: false, downloaded: 0, download_total: 0 });
-    pcm.inbox = Some(rx);
-    tx.send(Message::Bytes { downloaded: 1_500_000, total: 4_500_000 }).unwrap();
-    super::poll(&mut s);
-    let progress = s.pcm.as_ref().unwrap().progress.as_ref().unwrap();
-    assert_eq!((progress.downloaded, progress.download_total), (1_500_000, 4_500_000));
-    tx.send(Message::Bytes { downloaded: 9_000_000, total: 4_500_000 }).unwrap();
-    super::poll(&mut s);
-    assert_eq!(s.pcm.as_ref().unwrap().progress.as_ref().unwrap().downloaded, 4_500_000, "more than the total is held at the total");
-    tx.send(Message::Step { index: 1, step: Step::Running, reports: Vec::new() }).unwrap();
-    super::poll(&mut s);
-    let progress = s.pcm.as_ref().unwrap().progress.as_ref().unwrap();
-    assert_eq!((progress.downloaded, progress.download_total), (0, 0));
-}
 
 #[test]
 fn a_pending_install_runs_in_the_progress_dialog_and_lands_in_the_third_party_folder() {

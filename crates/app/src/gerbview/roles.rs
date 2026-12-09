@@ -191,26 +191,38 @@ mod tests {
     }
 
     #[test]
-    fn the_prefix_that_every_file_shares_leaves_the_name() {
+    fn gerbview_prefix_cases() {
+        let cases: &[(&str, fn())] = &[
+            ("the_prefix_that_every_file_shares_leaves_the_name", || {
         let stems = stems(&names(&["/out/pic_programmer-B_Courtyard.gbr", "/out/pic_programmer-top_layer.gtl", "/out/pic_programmer.drl"]));
         assert_eq!(stems, [("B_Courtyard".to_owned(), "gbr".to_owned()), ("top_layer".to_owned(), "gtl".to_owned()), ("pic_programmer".to_owned(), "drl".to_owned())]);
-    }
-
-    #[test]
-    fn a_prefix_that_ends_inside_a_word_is_cut_back_to_the_word() {
+    }),
+            ("a_prefix_that_ends_inside_a_word_is_cut_back_to_the_word", || {
         let stems = stems(&names(&["board-F_Cu.gbr", "board-F_Mask.gbr"]));
         assert_eq!(stems, [("F_Cu".to_owned(), "gbr".to_owned()), ("F_Mask".to_owned(), "gbr".to_owned())]);
-    }
-
-    #[test]
-    fn an_underscore_ends_the_prefix_when_no_stronger_mark_does() {
+    }),
+            ("an_underscore_ends_the_prefix_when_no_stronger_mark_does", || {
         let stems = stems(&names(&["board_top.gbr", "board_bottom.gbr"]));
         assert_eq!(stems, [("top".to_owned(), "gbr".to_owned()), ("bottom".to_owned(), "gbr".to_owned())]);
+    }),
+            ("one_file_keeps_its_whole_name", || {
+        assert_eq!(stems(&names(&["only.gtl"])), [("only".to_owned(), "gtl".to_owned())]);
+    }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*case)) {
+                let message = if let Some(text) = payload.downcast_ref::<String>() {
+                    text.clone()
+                } else if let Some(text) = payload.downcast_ref::<&str>() {
+                    (*text).to_owned()
+                } else {
+                    String::new()
+                };
+                panic!("{label}: {message}");
+            }
+        }
     }
 
-    #[test]
-    fn one_file_keeps_its_whole_name() {
-        assert_eq!(stems(&names(&["only.gtl"])), [("only".to_owned(), "gtl".to_owned())]);
-    }
+
 
 }

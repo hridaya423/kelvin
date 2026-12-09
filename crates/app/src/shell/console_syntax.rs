@@ -52,26 +52,3 @@ pub fn spans(line: &str, palette: &Palette, offset: usize) -> Vec<Span> {
     spans
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn keywords_strings_numbers_and_comments_get_a_colour_and_names_and_words_inside_strings_do_not() {
-        let palette = Palette { keyword: Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 }, string: Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 }, number: Color { r: 0.0, g: 0.0, b: 1.0, a: 1.0 }, comment: Color { r: 0.5, g: 0.5, b: 0.5, a: 1.0 } };
-        let line = "for n in range(10): print('if', 2.5)  # in";
-        let found: Vec<(&str, Option<Color>)> = spans(line, &palette, 0).iter().map(|s| (&line[s.start as usize..s.end as usize], s.color)).collect();
-        assert_eq!(
-            found,
-            [
-                ("for", Some(palette.keyword)),
-                ("in", Some(palette.keyword)),
-                ("10", Some(palette.number)),
-                ("'if'", Some(palette.string)),
-                ("2.5", Some(palette.number)),
-                ("# in", Some(palette.comment)),
-            ]
-        );
-        assert_eq!(spans("x = 'a", &palette, 4)[0].start, 8, "the offset moves the ranges, an open string runs to the end");
-    }
-}

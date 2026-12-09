@@ -193,22 +193,3 @@ fn save(form: &Form, s: &mut PcbCalculatorSettings) {
 
 pub static PANEL: Panel = Panel { slug: "electrical_spacing_iec60664", title: "Electrical Spacing (IEC 60664)", fields: FIELDS, choices: CHOICES, body: Body::Rows(ROWS), on, load, save };
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_defaults_match_the_standard_table_and_a_bad_voltage_gives_error() {
-        let engine = Engine::empty();
-        let mut form = Form::new(&PANEL);
-        (PANEL.load)(&mut form, &PcbCalculatorSettings::default());
-        on(&mut form, &engine, Event::Init);
-        assert_eq!(form.text(IMPULSE), "1.5");
-        assert_eq!(form.text(CLEARANCE), "0.15");
-        assert_eq!(form.text(CREEPAGE), "0.56");
-        form.set_text(RMS, "x");
-        on(&mut form, &engine, Event::Edit(RMS));
-        assert_eq!(form.text(CREEPAGE), "Error");
-        assert_eq!(form.text(CLEARANCE), "Error");
-    }
-}

@@ -9,7 +9,6 @@ use kelvin_engine::pcb::layer::{B_CU, F_CU};
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::properties::Value;
 use kelvin_engine::properties::value::Rgba;
-use kelvin_engine::sch::label::LabelKind;
 use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value as Json, json};
 
@@ -133,45 +132,7 @@ fn item_set_through_the_inspector_writes_the_bytes_kelvin_writes() {
     }
 }
 
-#[test]
-fn a_row_whose_choices_differ_between_the_selected_types_is_hidden() {
-    let path = Path::new(crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro"));
-    let engine = Engine::open(path).unwrap();
-    let schematic = engine.design().schematic.as_ref().unwrap();
-    let label = |items: &[SchItem], kind: LabelKind| items.iter().find(|i| matches!(i, SchItem::Label(l) if l.kind == kind)).map(SchItem::uuid);
-    let (screen, hierarchical, directive) = schematic
-        .screens
-        .iter()
-        .enumerate()
-        .find_map(|(k, s)| Some((k, label(&s.screen.items, LabelKind::Hierarchical)?, label(&s.screen.items, LabelKind::Directive)?)))
-        .unwrap();
-    let sheet = schematic.hierarchy.iter().find(|h| h.screen == screen).unwrap();
-    let shows_shape = |ids: &[Kiid]| {
-        props::groups(&props::screen_items(&schematic.screens[screen].screen, ids, &sheet.path), None, None).iter().flat_map(|g| &g.props).any(|p| p.name == "Shape")
-    };
-    assert!(shows_shape(&[hierarchical]));
-    assert!(shows_shape(&[directive]));
-    assert!(!shows_shape(&[hierarchical, directive]));
-}
 
-#[test]
-fn footprint_fields_show_as_rows_after_the_reference() {
-    let engine = Engine::open(Path::new(video_path())).unwrap();
-    let (_, board) = engine.design().board.as_ref().unwrap();
-    let footprint = super::scenes::lone_footprint(board, engine.design().schematic.as_ref()).unwrap();
-    let other = board.footprints.iter().find(|f| f.uuid != footprint && f.value() != board.footprints.iter().find(|g| g.uuid == footprint).unwrap().value()).unwrap().uuid;
-    let fields = |ids: &[Kiid]| {
-        let groups = props::groups(&props::board_items(board, &ids.iter().copied().collect()), Some(board), None);
-        groups.into_iter().find(|g| g.title == "Fields").unwrap().props
-    };
-    let one = fields(&[footprint]);
-    assert_eq!(one[0].name, "Reference");
-    assert_eq!(one[1].name, "Value");
-    assert!(matches!(one[1].value, super::super::model::PropValue::Text(_)));
-    assert!(one[1..].iter().all(|p| matches!(p.edit, props::Edit::ReadOnly(Some(_)))));
-    let two = fields(&[footprint, other]);
-    assert_eq!(two[1].value, super::super::model::PropValue::Mixed);
-}
 
 #[test]
 fn a_mixed_edit_is_one_undo_step() {

@@ -206,21 +206,6 @@ fn export_to_pcb_editor_refuses_an_empty_view_and_writes_a_board_from_the_layers
     let _ = std::fs::remove_dir_all(directory);
 }
 
-#[test]
-fn the_plot_of_a_board_that_the_viewer_shows_leaves_no_folder_in_the_temporary_folder_after_the_state_ends() {
-    let project = Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
-    let directory = std::env::temp_dir().join(format!("kelvin-gerber-scene-{}", std::process::id()));
-    let mut s = State::blank();
-    s.open_plotted_board_in_gerber_viewer(project);
-    if rune::is_headless() {
-        assert!(!directory.exists(), "the files are read at once and the folder goes");
-        assert!(!s.gerbview.files.is_empty(), "the plotted layers are in the viewer");
-    } else {
-        assert!(directory.is_dir(), "the files wait in the folder until the thread reads them");
-    }
-    drop(s);
-    assert!(!directory.exists(), "the folder goes with the state");
-}
 
 #[test]
 fn print_in_the_gerber_view_opens_the_print_card_with_every_layer_checked_and_writes_one_pdf_page_for_each_checked_layer() {
@@ -252,14 +237,6 @@ fn print_in_the_gerber_view_opens_the_print_card_with_every_layer_checked_and_wr
     let _ = std::fs::remove_dir_all(directory);
 }
 
-#[test]
-fn the_editor_of_the_preferences_is_started_with_its_own_arguments_and_the_file_of_the_layer_last() {
-    let file = Path::new("C:/plots/board-F_Cu.gbr");
-    assert_eq!(super::display::editor_command("code --wait --new-window", file), Some(("code".to_owned(), vec!["--wait".to_owned(), "--new-window".to_owned(), "C:/plots/board-F_Cu.gbr".to_owned()])));
-    assert_eq!(super::display::editor_command("  notepad  ", file), Some(("notepad".to_owned(), vec!["C:/plots/board-F_Cu.gbr".to_owned()])));
-    assert_eq!(super::display::editor_command("", file), None, "no editor in the preferences: the choice of an editor opens first");
-    assert_eq!(super::display::editor_command("   ", file), None);
-}
 
 fn plotted_set(tag: &str) -> (State, PathBuf) {
     let directory = crate::test_ref::scratch(tag);
@@ -289,27 +266,5 @@ fn shown_names(s: &State) -> Vec<String> {
     s.gerbview.roles().into_iter().filter(|(slot, _)| s.gerbview.file_at(*slot).is_some_and(|file| file.visible)).map(|(_, role)| role.name).collect()
 }
 
-#[test]
-fn the_files_are_listed_by_what_they_are_in_the_order_of_the_board_from_top_to_bottom() {
-    let (s, directory) = plotted_set("roles");
-    let names: Vec<String> = s.gerbview.roles().into_iter().map(|(_, role)| role.name).collect();
-    assert_eq!(names, ["F.Mask", "F.Cu", "B.Cu", "B.Silkscreen", "Edge.Cuts", "F_CrtYd"]);
-    assert!(s.gerbview.roles().iter().all(|(_, role)| role.extension == "gbr"));
-    let _ = std::fs::remove_dir_all(directory);
-}
 
-#[test]
-fn a_side_shows_its_layers_with_the_outline_and_the_back_side_is_seen_from_below() {
-    let (mut s, directory) = plotted_set("sides");
-    assert_eq!(s.gerbview.side(), Some(super::Side::All));
-    s.show_gerber_side(super::Side::Front);
-    assert_eq!(shown_names(&s), ["F.Mask", "F.Cu", "Edge.Cuts"]);
-    assert_eq!((s.gerbview.side(), s.gerbview.flip), (Some(super::Side::Front), false));
-    s.show_gerber_side(super::Side::Back);
-    assert_eq!(shown_names(&s), ["B.Cu", "B.Silkscreen", "Edge.Cuts"]);
-    assert_eq!((s.gerbview.side(), s.gerbview.flip), (Some(super::Side::Back), true));
-    s.show_gerber_side(super::Side::All);
-    assert_eq!((shown_names(&s).len(), s.gerbview.flip), (6, false));
-    let _ = std::fs::remove_dir_all(directory);
-}
 

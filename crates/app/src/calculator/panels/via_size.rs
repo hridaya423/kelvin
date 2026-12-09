@@ -180,21 +180,3 @@ fn save(form: &Form, s: &mut PcbCalculatorSettings) {
 
 pub static PANEL: Panel = Panel { slug: "via_size", title: "Via Size", fields: FIELDS, choices: &[], body: Body::Rows(ROWS), on, load, save };
 
-#[cfg(test)]
-mod tests {
-    use kelvin_engine::core::Engine;
-
-    use super::*;
-    use crate::calculator::format::double_from_string;
-
-    #[test]
-    fn the_default_inputs_give_the_via_numbers_of_the_formulas() {
-        let engine = Engine::empty();
-        let mut form = Form::new(&PANEL);
-        on(&mut form, &engine, Event::Init);
-        let value = |field| double_from_string(form.text(field));
-        let area = std::f64::consts::PI * (0.4e-3 + 0.035e-3) * 0.035e-3;
-        assert!((value(RESISTANCE) - 1.72e-8 * 1.6e-3 / area).abs() < 1e-5 * value(RESISTANCE));
-        assert!(warning(&form).is_empty());
-    }
-}

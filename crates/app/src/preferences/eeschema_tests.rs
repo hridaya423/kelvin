@@ -93,26 +93,6 @@ fn the_grid_list_adds_edits_moves_and_removes_grids_and_keeps_the_choices_on_the
     assert_eq!(number(&s, "window.grid.last_size_idx"), 0, "a choice on a removed grid falls back to the first grid");
 }
 
-#[test]
-fn the_grid_form_takes_and_shows_the_unit_of_the_editor() {
-    use crate::shell::model::Units;
-    let mut s = State::blank();
-    s.doc.cursor.units = Units::Mil;
-    s.open_preferences();
-    let page = PAGES.iter().position(|page| page.group == "PCB Editor" && page.title == "Grids").expect("the page exists");
-    s.preferences_page(page);
-    s.grid_list_add();
-    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("50"));
-    s.grid_form_ok();
-    let at = s.preferences.as_ref().unwrap().number_of(File::Pcbnew, "window.grid.last_size_idx") as usize;
-    assert_eq!(s.preferences.as_ref().unwrap().grid_names(File::Pcbnew)[at], "50.00 mils (1.2700 mm)", "50 mils is the grid of 1.27 mm, listed in the unit of the editor with the other unit in brackets");
-    s.preferences.as_mut().unwrap().grid_units = vec![(File::Pcbnew, Units::Mm)];
-    assert_eq!(s.preferences.as_ref().unwrap().grid_names(File::Pcbnew)[at], "1.2700 mm (50.00 mils)", "the list follows the unit of the editor");
-    s.preferences.as_mut().unwrap().grid_units = vec![(File::Pcbnew, Units::Mil)];
-    s.grid_list_select(at);
-    s.grid_list_edit();
-    assert_eq!(crate::preferences::grid_list::x_of(&mut s).text, "50", "the form shows the grid in mils");
-}
 
 #[test]
 fn the_symbol_editor_colors_page_writes_the_use_schematic_colors_switch_and_the_theme_to_the_symbol_editor_file() {

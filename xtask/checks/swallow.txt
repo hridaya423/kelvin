@@ -11,7 +11,6 @@ crates/app/src/shell/attach/wire.rs	1	dropped error calls counted 2026-12-09; ma
 crates/app/src/shell/chooser_columns.rs::silencer	1	silencer counted 2026-12-09; may only shrink
 crates/app/src/shell/ghost_diff.rs	1	dropped error calls counted 2026-12-09; may only shrink
 crates/app/src/shell/mod.rs	1	dropped error calls counted 2026-12-09; may only shrink
-crates/app/src/shell/net_navigator_tests.rs::silencer	1	silencer counted 2026-12-09; may only shrink
 crates/app/src/shell/tools/draw_import.rs	1	dropped error calls counted 2026-12-09; may only shrink
 crates/app/src/start_wizard/pictures.rs	1	dropped error calls counted 2026-12-09; may only shrink
 crates/engine/src/core/ar_matrix.rs::silencer	1	silencer counted 2026-12-09; may only shrink

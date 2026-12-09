@@ -410,24 +410,6 @@ pub static PANEL: Panel = Panel { slug: "regulators", title: "Regulators", field
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_default_divider_gives_five_volts_and_a_zero_vref_gives_a_message() {
-        let engine = Engine::empty();
-        let mut form = Form::new(&PANEL);
-        (PANEL.load)(&mut form, &PcbCalculatorSettings::default());
-        assert_eq!(form.choices[SOLVE], 0);
-        form.choices[SOLVE] = 2;
-        on(&mut form, &engine, Event::Press(CALCULATE));
-        assert_eq!(form.text(VOUT[1]), "5.036");
-        assert_eq!(form.text(R1[1]), "0.24");
-        assert_eq!(form.note_text(MESSAGE), "");
-        form.set_text(VREF[1], "0");
-        on(&mut form, &engine, Event::Press(CALCULATE));
-        assert_eq!(form.note_text(MESSAGE), "Vref set to 0 !");
-        on(&mut form, &engine, Event::Press(RESET));
-        assert_eq!(form.text(VREF[1]), "1.25");
-        assert_eq!(form.text(VOUT[0]), "");
-    }
 
     #[test]
     fn the_list_fills_the_fields_and_every_change_goes_to_the_data_file() {

@@ -197,7 +197,9 @@ fn edit_vertices_opens_the_corner_pane_that_follows_the_selection_and_each_edite
 }
 
 #[test]
-fn select_rows_columns_and_table_extend_the_selected_cells_to_whole_rows_columns_and_the_table() {
+fn table_cell_select_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("select_rows_columns_and_table_extend_the_selected_cells_to_whole_rows_columns_and_the_table", || {
     use kelvin_engine::pcb::item::Drawing;
     let mut s = loaded();
     super::tools::table_cells_scene(&mut s);
@@ -215,10 +217,8 @@ fn select_rows_columns_and_table_extend_the_selected_cells_to_whole_rows_columns
     assert_eq!(cols, (0..count.len()).filter(|k| k % columns == 1).collect::<Vec<_>>(), "the column of the cell");
     s.run_kicad_action("common.InteractiveSelection.SelectTable");
     assert_eq!(s.selected.iter().copied().collect::<Vec<_>>(), vec![table], "the table replaces the cells");
-}
-
-#[test]
-fn select_rows_columns_and_table_work_on_the_cells_of_a_schematic_table() {
+}),
+        ("select_rows_columns_and_table_work_on_the_cells_of_a_schematic_table", || {
     use kelvin_engine::sch::screen::SchItem;
     let mut s = State::blank();
     s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
@@ -246,4 +246,18 @@ fn select_rows_columns_and_table_work_on_the_cells_of_a_schematic_table() {
     assert_eq!(picked(&s), (0..cells.len()).filter(|k| k % columns == 1).collect::<Vec<_>>(), "the column of the cell");
     s.run_kicad_action("common.InteractiveSelection.SelectTable");
     assert_eq!(s.selected.iter().copied().collect::<Vec<_>>(), vec![table], "the table replaces the cells");
+}),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*case)) {
+            let message = if let Some(text) = payload.downcast_ref::<String>() {
+                text.clone()
+            } else if let Some(text) = payload.downcast_ref::<&str>() {
+                (*text).to_owned()
+            } else {
+                String::new()
+            };
+            panic!("{label}: {message}");
+        }
+    }
 }

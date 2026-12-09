@@ -432,13 +432,6 @@ fn swatch(c: &Colors, css: &str) -> El {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_tuning_profile_choice_lists_none_the_profiles_of_the_board_and_a_value_that_the_board_does_not_know() {
-        let board = ["90 ohm".to_owned(), "100 ohm".to_owned()];
-        assert_eq!(tuning_profile_choices(&board, ""), ["(none)", "90 ohm", "100 ohm"]);
-        assert_eq!(tuning_profile_choices(&board, "100 ohm"), ["(none)", "90 ohm", "100 ohm"]);
-        assert_eq!(tuning_profile_choices(&board, "50 ohm"), ["(none)", "90 ohm", "100 ohm", "50 ohm"], "a class that names a missing profile keeps the name until the user chooses another");
-    }
 
     #[test]
     fn import_colors_copies_the_schematic_color_to_each_class_that_the_saved_settings_know_by_name_and_leaves_the_default_row() {

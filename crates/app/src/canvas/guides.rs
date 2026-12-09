@@ -362,15 +362,15 @@ mod tests {
     }
 
     #[test]
-    fn without_a_guide_in_reach_the_part_goes_where_the_grid_snap_puts_it() {
+    fn guides_snap_cases() {
+        let cases: &[(&str, fn())] = &[
+            ("without_a_guide_in_reach_the_part_goes_where_the_grid_snap_puts_it", || {
         let targets = [part(40, 40, 3, 3)];
         let guided = ask(body(0, 0, 4, 2), &targets, V2::new(10_130_000, 7_870_000), V2::new(10_000_000, 8_000_000));
         assert_eq!(guided.by, V2::new(10_000_000, 8_000_000));
         assert!(guided.lines.is_empty() && guided.gaps.is_empty() && guided.held == [false, false]);
-    }
-
-    #[test]
-    fn an_edge_within_reach_pulls_the_part_off_the_grid_onto_the_line() {
+    }),
+            ("an_edge_within_reach_pulls_the_part_off_the_grid_onto_the_line", || {
         let targets = [part(20, 20, 3, 3)];
         let raw = V2::new(19_800_000, 5 * MM);
         let guided = ask(body(0, 0, 4, 2), &targets, raw, V2::new(19 * MM, 5 * MM));
@@ -379,20 +379,16 @@ mod tests {
         let line = guided.lines.iter().find(|l| l.axis == 0).expect("a vertical line");
         assert_eq!(line.at, 20 * MM);
         assert_eq!(line.span, [5 * MM, 23 * MM], "the line spans the part and the target");
-    }
-
-    #[test]
-    fn a_centre_aligns_to_a_centre_and_never_to_an_edge() {
+    }),
+            ("a_centre_aligns_to_a_centre_and_never_to_an_edge", || {
         let targets = [part(20, 20, 4, 4)];
         let moving = body(0, 0, 2, 2);
         let centred = ask(moving, &targets, V2::new(20_700_000, 0), V2::new(20_700_000, 0));
         assert_eq!(centred.by.x, 21 * MM);
         let mid_to_edge = ask(moving, &targets, V2::new(18_900_000, 0), V2::new(18_900_000, 0));
         assert_eq!(mid_to_edge.by.x, 18_900_000, "the centre of the part is not pulled to an edge");
-    }
-
-    #[test]
-    fn a_part_between_two_neighbours_snaps_to_equal_gaps_and_marks_both() {
+    }),
+            ("a_part_between_two_neighbours_snaps_to_equal_gaps_and_marks_both", || {
         let targets = [part(0, 0, 2, 2), part(20, 0, 2, 2)];
         let moving = body(0, 0, 4, 2);
         let raw = V2::new(8_800_000, 0);
@@ -400,38 +396,30 @@ mod tests {
         assert_eq!(guided.by.x, 9 * MM, "7 mm of room on each side");
         let widths: Vec<i32> = guided.gaps.iter().filter(|g| g.axis == 0).map(|g| g.to - g.from).collect();
         assert_eq!(widths, [7 * MM, 7 * MM]);
-    }
-
-    #[test]
-    fn a_part_continues_the_rhythm_of_a_row() {
+    }),
+            ("a_part_continues_the_rhythm_of_a_row", || {
         let targets = [part(0, 0, 2, 2), part(5, 0, 2, 2)];
         let moving = body(0, 0, 2, 2);
         let guided = ask(moving, &targets, V2::new(9_700_000, 0), V2::new(9_500_000, 0));
         assert_eq!(guided.by.x, 10 * MM, "the same 3 mm gap again");
         let gaps: Vec<[i32; 2]> = guided.gaps.iter().filter(|g| g.axis == 0).map(|g| [g.from, g.to]).collect();
         assert!(gaps.contains(&[7 * MM, 10 * MM]) && gaps.contains(&[2 * MM, 5 * MM]), "{gaps:?}");
-    }
-
-    #[test]
-    fn an_alignment_that_the_grid_already_meets_wins_over_a_closer_one_off_the_grid() {
+    }),
+            ("an_alignment_that_the_grid_already_meets_wins_over_a_closer_one_off_the_grid", || {
         let targets = [part(20, 30, 3, 3), Target { extent: Extent::new(V2::new(19_700_000, 40 * MM), V2::new(19_700_000, 41 * MM)), axes: [true, false], spaced: false, centres_only: false }];
         let guided = ask(body(0, 0, 4, 2), &targets, V2::new(19_750_000, 0), V2::new(20 * MM, 0));
         assert_eq!(guided.by.x, 20 * MM);
         assert_eq!(guided.held, [false, false]);
         assert!(guided.lines.iter().any(|l| l.axis == 0 && l.at == 20 * MM));
-    }
-
-    #[test]
-    fn a_locked_axis_keeps_the_grid_but_still_shows_what_it_meets() {
+    }),
+            ("a_locked_axis_keeps_the_grid_but_still_shows_what_it_meets", || {
         let targets = [part(20, 0, 3, 3)];
         let request = Request { moving: body(0, 0, 4, 2), targets: &targets, bodies: &[], obstacles: &[], raw: V2::new(19_800_000, 100_000), grid: V2::new(19_500_000, 0), tolerance: MM / 2, magnet: [false, false] };
         let guided = solve(&request);
         assert_eq!(guided.by, V2::new(19_500_000, 0));
         assert!(guided.lines.iter().any(|l| l.axis == 1 && l.at == 0), "the top edges meet");
-    }
-
-    #[test]
-    fn the_magnet_never_makes_two_courtyards_of_one_side_touch() {
+    }),
+            ("the_magnet_never_makes_two_courtyards_of_one_side_touch", || {
         let targets = [part(20, 0, 3, 3)];
         let moving = body(0, 0, 4, 2);
         let (raw, grid) = (V2::new(15_800_000, 0), V2::new(15_500_000, 0));
@@ -446,10 +434,8 @@ mod tests {
         assert_eq!(stacked.by.x, 19 * MM, "clear of it on the other axis, the edges still line up");
         let dragged_across = ask(&[on(false)], V2::new(19_800_000, 0), V2::new(19_400_000, 0));
         assert_eq!(dragged_across.by.x, 20 * MM, "where the grid already overlaps, the magnet adds no new clash");
-    }
-
-    #[test]
-    fn a_part_of_the_other_side_offers_its_centre_and_not_its_edges() {
+    }),
+            ("a_part_of_the_other_side_offers_its_centre_and_not_its_edges", || {
         let targets = [Target { spaced: false, centres_only: true, ..part(20, 20, 4, 4) }];
         let moving = body(0, 0, 2, 2);
         let centred = ask(moving, &targets, V2::new(20_700_000, 0), V2::new(20_700_000, 0));
@@ -457,5 +443,26 @@ mod tests {
         let edge = ask(moving, &targets, V2::new(19_800_000, 0), V2::new(19_800_000, 0));
         assert_eq!(edge.by.x, 19_800_000);
         assert!(edge.lines.is_empty());
+    }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*case)) {
+                let message = if let Some(text) = payload.downcast_ref::<String>() {
+                    text.clone()
+                } else if let Some(text) = payload.downcast_ref::<&str>() {
+                    (*text).to_owned()
+                } else {
+                    String::new()
+                };
+                panic!("{label}: {message}");
+            }
+        }
     }
+
+
+
+
+
+
+
 }

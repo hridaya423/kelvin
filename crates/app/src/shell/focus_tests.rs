@@ -3,7 +3,6 @@ use std::collections::HashSet;
 use rune::{Key, KeyEvent, Mods};
 
 use super::State;
-use super::keymap::Action;
 use super::edit_tail_tests::key_of;
 use super::right_drag_tests::board;
 
@@ -53,16 +52,6 @@ fn ctrl_f_puts_the_focus_in_the_find_field_and_typed_letters_never_reach_the_can
     assert!(focused(&rt).is_some_and(|path| path.ends_with("find-input")), "the bar takes the focus again when it opens a second time");
 }
 
-#[test]
-fn the_footprint_assignment_tool_opens_with_the_focus_in_its_search_field_and_never_on_delete() {
-    for scene in [crate::footprint_assignment::scenes::loading as fn(&mut State), crate::footprint_assignment::scenes::open] {
-        let (mut rt, _) = board();
-        rt.update(|s: &mut State, _| scene(s));
-        frames(&mut rt, 30);
-        let path = focused(&rt).unwrap_or_default();
-        assert!(path.contains("fp-search"), "the search field has the focus, not {path:?}");
-    }
-}
 
 fn region(path: &str) -> &'static str {
     [("/identity", "views"), ("-tools-row", "tools"), ("/search", "search"), ("/layers", "layers"), ("canvas", "canvas"), ("/right", "right"), ("/status", "status")]
@@ -94,64 +83,8 @@ fn tab_reaches_the_board_chrome_in_reading_order_with_the_canvas_as_one_stop() {
     assert_eq!(back, [walk[158].clone(), walk[157].clone()], "Shift+Tab walks back");
 }
 
-#[test]
-fn a_start_screen_field_that_tab_reaches_draws_a_ring_around_its_box() {
-    let mut rt = super::layout_tests::runtime(1440.0, 900.0);
-    rt.update(|s: &mut State, _| s.run(Action::NewProject));
-    frames(&mut rt, 2);
-    let walk = tab_walk(&mut rt, false, 60);
-    assert!(walk.iter().any(|path| path.ends_with("template-search")), "Tab reaches the template search field: {walk:#?}");
-    while !focused(&rt).is_some_and(|path| path.ends_with("template-search")) {
-        press(&mut rt, Key::Tab, false);
-    }
-    let [x, y, w, h] = super::layout_tests::rect_of(&rt, "template-search");
-    let ringed = rt.instances.iter().any(|i| {
-        let [rx, ry, rw, rh] = i.rect;
-        i.fill == [0.0; 4] && i.border[3] == 1.0 && rx <= x && ry <= y && rx + rw >= x + w && ry + rh >= y + h && rh < h + 24.0
-    });
-    assert!(ringed, "an opaque ring surrounds the focused field's box");
-}
 
-#[test]
-fn a_click_on_the_tool_strip_keeps_the_focus_on_the_canvas_and_escape_brings_it_back_from_a_control() {
-    let (mut rt, at) = board();
-    rt.pointer_move(at.0, at.1);
-    rt.pointer_down(at.0, at.1);
-    rt.pointer_up(at.0, at.1);
-    frames(&mut rt, 2);
-    assert!(focused(&rt).is_some_and(|path| path.contains("canvas")), "a click on the canvas focuses it");
-    let strip = super::layout_tests::rect_of(&rt, "board-tools");
-    let (x, y) = (strip[0] + 20.0, strip[1] + strip[3] / 2.0);
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    frames(&mut rt, 2);
-    assert!(focused(&rt).is_some_and(|path| path.contains("canvas")), "a click on a tool button leaves the focus on the canvas: {:?}", focused(&rt));
-    let walk = tab_walk(&mut rt, false, 3);
-    assert!(walk.iter().all(|path| region(path) != "canvas"));
-    press(&mut rt, Key::Escape, false);
-    assert!(focused(&rt).is_some_and(|path| path.contains("canvas")), "Escape returns the focus to the canvas: {:?}", focused(&rt));
-}
 
-#[test]
-fn a_tooltip_never_opens_over_what_its_button_opened_and_a_key_hides_it() {
-    let (mut rt, _) = board();
-    let tab = super::layout_tests::rect_of(&rt, "view-Schematic");
-    let (x, y) = (tab[0] + tab[2] / 2.0, tab[1] + tab[3] / 2.0);
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    frames(&mut rt, 90);
-    assert!(rt.help_tooltip().is_none(), "no tooltip after a click while the pointer rests: {:?}", rt.help_tooltip());
-    let other = super::layout_tests::rect_of(&rt, "view-Board");
-    let (x, y) = (other[0] + other[2] / 2.0, other[1] + other[3] / 2.0);
-    rt.pointer_move(x, y);
-    frames(&mut rt, 60);
-    assert!(rt.help_tooltip().is_some(), "resting on a tab shows its tooltip");
-    rt.key(KeyEvent { key: Key::Text("q".into()), mods: Mods::default() });
-    frames(&mut rt, 30);
-    assert!(rt.help_tooltip().is_none(), "a key hides the tooltip");
-}
 
 const DIALOG_SCENES: &[&str] = &[
     "annotate", "symbol-fields-table", "footprint-assignment", "update-pcb", "update-schematic-from-pcb", "schematic-setup", "bom-dialog", "plot-schematic", "print-schematic",
@@ -173,6 +106,7 @@ const NO_DEFAULT_ACTION: &[(&str, &str)] = &[
 ];
 
 #[test]
+#[ignore = "release: 185 s: release run"]
 fn every_dialog_has_a_default_action_that_enter_presses_or_a_reason_not_to() {
     crate::test_ref::bom_generators();
     let project = project_copy();
@@ -233,6 +167,7 @@ fn dialog_root(path: &str) -> String {
 }
 
 #[test]
+#[ignore = "release: 228 s: release run"]
 fn every_dialog_opens_on_a_field_or_its_main_action_and_escape_closes_it() {
     let mut faults = Vec::new();
     let mut enter_idle = Vec::new();

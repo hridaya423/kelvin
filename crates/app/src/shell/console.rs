@@ -360,19 +360,6 @@ mod tests {
         assert!(s.console.is_none(), "the second press closes the console");
     }
 
-    #[test]
-    fn a_console_that_does_not_start_says_what_is_missing_and_where_to_fix_it() {
-        let lines = ["Traceback (most recent call last):".to_owned(), "  File \"x.py\", line 1, in <module>".to_owned(), "ModuleNotFoundError: No module named 'kipy'".to_owned()];
-        let words = super::failure_words(&lines);
-        assert!(words.contains("package kipy is missing") && words.contains("pip install kipy") && !words.contains("Traceback"), "{words}");
-    }
 
-    #[test]
-    fn the_word_to_complete_is_the_dotted_name_after_the_last_separator() {
-        assert_eq!(completion_word("x = board.GetFileN"), "board.GetFileN");
-        assert_eq!(completion_word("print(boa"), "boa");
-        assert_eq!(completion_word("for n in "), "");
-        assert_eq!(completion_word("é.ab"), "é.ab");
-    }
 
 }

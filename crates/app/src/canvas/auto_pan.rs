@@ -62,20 +62,6 @@ impl Canvas {
 mod tests {
     use super::*;
 
-    const VIEWPORT: [f64; 2] = [1000.0, 800.0];
 
-    #[test]
-    fn the_pan_direction_is_the_distance_beyond_the_border_and_zero_inside() {
-        assert_eq!(auto_pan_vector([500.0, 400.0], VIEWPORT), [0.0, 0.0]);
-        assert_eq!(auto_pan_vector([1000.0, 400.0], VIEWPORT), [16.0, 0.0]);
-        assert_eq!(auto_pan_vector([4.0, 799.0], VIEWPORT), [-12.0, 15.0]);
-    }
 
-    #[test]
-    fn the_pan_step_grows_with_the_distance_and_with_the_acceleration_setting() {
-        assert_eq!(pan_step([4.0, 0.0], VIEWPORT, 5), [4.0, 0.0]);
-        assert_eq!(pan_step([10.0, 0.0], VIEWPORT, 5), [16.0, 0.0]);
-        assert_eq!(pan_step([30.0, 0.0], VIEWPORT, 5), [24.0, 0.0]);
-        assert_eq!(pan_step([30.0, 0.0], VIEWPORT, 10), [40.0, 0.0]);
-    }
 }

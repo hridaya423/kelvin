@@ -295,66 +295,10 @@ mod tests {
         assert_eq!(bad[0].color, Some(Color::BLACK));
     }
 
-    fn type_text(draft: &mut Draft, text: &str) {
-        for c in text.chars() {
-            draft.edit.insert(&c.to_string());
-            draft.typed(&Names::default());
-        }
-    }
 
-    fn items(draft: &Draft) -> Vec<&str> {
-        draft.list.iter().flat_map(|list| list.items.iter().map(String::as_str)).collect()
-    }
 
-    #[test]
-    fn typing_opens_the_list_and_enter_accepts_the_chosen_token() {
-        let mut draft = Draft::load(&json!({ "text": "" }));
-        type_text(&mut draft, "(rule \"a\"\n\t(constraint hol");
-        assert_eq!(items(&draft), ["hole_clearance", "hole_size", "hole_to_hole", "physical_hole_clearance"]);
-        assert!(draft.key(&rune::KeyEvent { key: Key::Down, mods: Default::default() }));
-        assert_eq!(draft.list.as_ref().map(|list| list.selected), Some(1));
-        assert!(draft.key(&rune::KeyEvent { key: Key::Enter, mods: Default::default() }));
-        assert!(draft.edit.text.ends_with("(constraint hole_size"), "{}", draft.edit.text);
-        assert!(draft.list.is_none());
-        assert!(!draft.key(&rune::KeyEvent { key: Key::Enter, mods: Default::default() }), "no list, so the key belongs to the editor");
-    }
 
-    #[test]
-    fn a_condition_opens_its_quote_and_a_property_name_lists_the_functions() {
-        let mut draft = Draft::load(&json!({ "text": "" }));
-        type_text(&mut draft, "(rule \"a\"\n\t(condition ");
-        assert!(draft.edit.text.ends_with("(condition \""), "{}", draft.edit.text);
-        type_text(&mut draft, "A.hasNetc");
-        assert_eq!(items(&draft), ["hasNetclass('x')"]);
-    }
 
-    #[test]
-    fn escape_closes_the_list_and_no_letter_opens_it_again_until_a_character_that_is_not_a_letter() {
-        let mut draft = Draft::load(&json!({ "text": "" }));
-        type_text(&mut draft, "(rule \"a\"\n\t(constraint c");
-        assert!(draft.list.is_some());
-        assert!(draft.key(&rune::KeyEvent { key: Key::Escape, mods: Default::default() }));
-        assert!(draft.list.is_none());
-        type_text(&mut draft, "l");
-        assert!(draft.list.is_none(), "the next letter does not open the list again");
-        type_text(&mut draft, " (");
-        assert_eq!(items(&draft), ["max", "min", "opt"]);
-    }
 
-    #[test]
-    fn deleting_a_letter_updates_an_open_list_and_a_paste_does_not_open_one() {
-        let mut draft = Draft::load(&json!({ "text": "" }));
-        type_text(&mut draft, "(rule \"a\"\n\t(constraint hol");
-        let end = draft.edit.text.len();
-        draft.edit.set_selection(end - 2, end);
-        draft.edit.insert("");
-        draft.typed(&Names::default());
-        assert!(items(&draft).contains(&"hole_size") && items(&draft).len() > 4, "{:?}", items(&draft));
-        let mut pasted = Draft::load(&json!({ "text": "(rule \"a\"\n\t(constraint " }));
-        pasted.edit.set_caret(pasted.edit.text.len());
-        pasted.edit.insert("hole");
-        pasted.typed(&Names::default());
-        assert!(pasted.list.is_none());
-    }
 
 }

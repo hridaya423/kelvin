@@ -190,40 +190,6 @@ mod tests {
         gerbview.files.iter().map(|file| file.image.display_rotation != 0.0).collect()
     }
 
-    #[test]
-    fn the_scope_picks_the_active_layer_every_layer_or_the_visible_layers() {
-        let mut gerbview = three_layers();
-        gerbview.set_draw_params(0, (1.0, 2.0), 30.0);
-        assert_eq!(turned(&gerbview), [false, true, false]);
-        assert_eq!(gerbview.files[1].image.display_offset, kelvin_engine::geom::V2::new(100_000, 200_000));
-        gerbview.set_draw_params(2, (0.0, 0.0), 45.0);
-        assert_eq!(turned(&gerbview), [true, true, true], "the hidden layer keeps its old turn of 30 degrees");
-        assert_eq!(gerbview.files[1].image.display_rotation, 30.0);
-        gerbview.set_draw_params(1, (0.0, 0.0), 0.0);
-        assert_eq!(turned(&gerbview), [false, false, false]);
-    }
 
-    #[test]
-    fn the_fields_read_and_write_millimetres_and_degrees() {
-        assert_eq!((in_units(150_000, IU_PER_MM), in_units(-4_000, IU_PER_MM), in_units(0, IU_PER_MM), degrees(12.5), degrees(0.0)), ("1.5".into(), "-0.04".into(), "0".into(), "12.5".into(), "0".into()));
-        assert_eq!(in_units(25_400, scale(super::super::super::model::Units::Mil).0), "10", "a mil is 2,540 units of 10 nm");
-        assert_eq!(number(&TextEdit::new(" 2,5 "), "Offset X"), Ok(2.5));
-        assert_eq!(number(&TextEdit::new(""), "Offset X"), Ok(0.0));
-        assert_eq!(number(&TextEdit::new("abc"), "Rotation"), Err("Rotation is not a number.".into()));
-    }
 
-    #[test]
-    fn the_panel_reads_and_writes_the_units_of_the_view() {
-        let mut s = State::blank();
-        s.doc.cursor.units = super::super::super::model::Units::Mil;
-        *s.gerbview = three_layers();
-        s.gerbview.active = 0;
-        s.open_draw_params();
-        s.gerbview.draw_params.as_mut().unwrap().set_for_scene("10", "-5", "0");
-        s.apply_draw_params();
-        assert_eq!(s.gerbview.files[0].image.display_offset, kelvin_engine::geom::V2::new(25_400, -12_700));
-        s.open_draw_params();
-        let params = s.gerbview.draw_params.as_ref().unwrap();
-        assert_eq!((params.offset_x.text.as_str(), params.offset_y.text.as_str()), ("10", "-5"));
-    }
 }

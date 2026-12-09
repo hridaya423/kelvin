@@ -222,17 +222,25 @@ fn seg_create_perpendicular() {
 }
 
 #[test]
-fn line_distance() {
+fn line_distance_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("line_distance", || {
     let s = Seg::from_coords(0, 0, 10, 0);
     assert_eq!(s.line_distance(V2::new(5, 0), false), 0);
     assert_eq!(s.line_distance(V2::new(5, 8), false), 8);
-}
-
-#[test]
-fn line_distance_sided() {
+}),
+        ("line_distance_sided", || {
     let s = Seg::from_coords(0, 0, 10, 0);
     assert_eq!(s.line_distance(V2::new(5, 8), true), 8);
     assert_eq!(s.line_distance(V2::new(5, -8), true), -8);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 fn near(p: V2, e: V2, tol: i32) -> bool {
@@ -253,31 +261,27 @@ fn seg_seg_intersection() {
 }
 
 #[test]
-fn intersect_large_coordinates() {
+fn seg_intersect_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("intersect_large_coordinates", || {
     let a = Seg::from_coords(1000000000, 0, -1000000000, 0);
     let b = Seg::from_coords(0, 1000000000, 0, -1000000000);
     assert_eq!(a.intersect(&b, false, false), Some(V2::new(0, 0)));
-}
-
-#[test]
-fn intersect_overflow_detection() {
+}),
+        ("intersect_overflow_detection", || {
     let m = i32::MAX;
     let a = Seg::from_coords(0, 0, m, m);
     let b = Seg::from_coords(m, 0, 0, m);
     let _ = a.intersect(&b, false, false);
-}
-
-#[test]
-fn intersect_precision_edge_cases() {
+}),
+        ("intersect_precision_edge_cases", || {
     let a = Seg::from_coords(0, 0, 1000000, 1);
     let b = Seg::from_coords(500000, -1, 500000, 2);
     let i = a.intersect(&b, false, false).unwrap();
     assert_eq!(i.x, 500000);
     assert!(i.y >= 0 && i.y <= 1);
-}
-
-#[test]
-fn intersect_ignore_endpoints_edge_cases() {
+}),
+        ("intersect_ignore_endpoints_edge_cases", || {
     let a = Seg::from_coords(0, 0, 10, 0);
     let b = Seg::from_coords(5, -5, 5, 5);
     assert_eq!(a.intersect(&b, false, false), Some(V2::new(5, 0)));
@@ -285,10 +289,8 @@ fn intersect_ignore_endpoints_edge_cases() {
     let c = Seg::from_coords(10, 0, 20, 0);
     assert_eq!(a.intersect(&c, false, false), Some(V2::new(10, 0)));
     assert_eq!(a.intersect(&c, true, false), None);
-}
-
-#[test]
-fn intersect_collinear_regression_tests() {
+}),
+        ("intersect_collinear_regression_tests", || {
     let i = Seg::from_coords(0, 5, 10, 5)
         .intersect(&Seg::from_coords(5, 5, 15, 5), false, false)
         .unwrap();
@@ -307,20 +309,16 @@ fn intersect_collinear_regression_tests() {
     assert_eq!(s7.intersect(&s8, true, false), None);
     let s9 = Seg::from_coords(0, 0, 5, 0);
     assert_eq!(s9.intersect(&Seg::from_coords(10, 0, 15, 0), false, false), None);
-}
-
-#[test]
-fn intersect_bounding_box_optimization() {
+}),
+        ("intersect_bounding_box_optimization", || {
     let s1 = Seg::from_coords(0, 0, 10, 10);
     assert_eq!(s1.intersect(&Seg::from_coords(100, 100, 110, 110), false, false), None);
     let s3 = Seg::from_coords(0, 0, 10, 0);
     assert_eq!(s3.intersect(&Seg::from_coords(5, 5, 15, 5), false, false), None);
     let s6 = Seg::from_coords(10, 0, 0, 10);
     assert_eq!(s1.intersect(&s6, false, false), Some(V2::new(5, 5)));
-}
-
-#[test]
-fn intersect_line_vs_segment_mode() {
+}),
+        ("intersect_line_vs_segment_mode", || {
     let s1 = Seg::from_coords(0, 0, 5, 0);
     let s2 = Seg::from_coords(10, -5, 10, 5);
     assert_eq!(s1.intersect(&s2, false, false), None);
@@ -329,10 +327,8 @@ fn intersect_line_vs_segment_mode() {
     let s4 = Seg::from_coords(20, 0, 30, 0);
     assert_eq!(s3.intersect(&s4, false, false), None);
     assert!(s3.intersect(&s4, false, true).is_some());
-}
-
-#[test]
-fn intersect_numerical_stability() {
+}),
+        ("intersect_numerical_stability", || {
     let i = Seg::from_coords(0, 0, 1, 1)
         .intersect(&Seg::from_coords(0, 1, 1, 0), false, false)
         .unwrap();
@@ -342,10 +338,8 @@ fn intersect_numerical_stability() {
     let s5 = Seg::from_coords(0, 0, 1000000, 1);
     let i = s5.intersect(&Seg::from_coords(500000, -1, 500000, 2), false, false);
     assert_eq!(i.unwrap().x, 500000);
-}
-
-#[test]
-fn intersect_zero_length_segments() {
+}),
+        ("intersect_zero_length_segments", || {
     let p1 = V2::new(5, 5);
     let p2 = V2::new(10, 10);
     let ps1 = Seg::new(p1, p1);
@@ -359,6 +353,14 @@ fn intersect_zero_length_segments() {
     let on_line = Seg::from_coords(100, 100, 100, 100);
     assert_eq!(on_line.intersect(&line, false, false), None);
     assert_eq!(on_line.intersect(&line, false, true), Some(V2::new(100, 100)));
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
@@ -373,53 +375,54 @@ fn seg_line_intersection() {
 }
 
 #[test]
-fn intersect_line_vertical_segments() {
+fn seg_line_intersect_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("intersect_line_vertical_segments", || {
     let v = Seg::from_coords(5, 0, 5, 10);
     assert_eq!(v.intersects_line(0.0, 7.0), Some(V2::new(5, 7)));
     assert_eq!(v.intersects_line(2.0, -5.0), Some(V2::new(5, 5)));
     assert_eq!(v.intersects_line(1.0, 20.0), None);
-}
-
-#[test]
-fn intersect_line_vertical_segments_correction() {
+}),
+        ("intersect_line_vertical_segments_correction", || {
     let v = Seg::from_coords(5, 0, 5, 10);
     assert_eq!(v.intersects_line(1.0, 20.0), None);
     assert_eq!(v.intersects_line(0.5, 2.0), Some(V2::new(5, 5)));
-}
-
-#[test]
-fn intersect_line_vertical_segment_miss_beyond_int_range() {
+}),
+        ("intersect_line_vertical_segment_miss_beyond_int_range", || {
     let v = Seg::from_coords(95808800, -71602600, 95808800, -66903600);
     assert_eq!(v.intersects_line(-1.0, -2219500000.0), None);
     assert_eq!(v.intersects_line(1.0, 2219500000.0), None);
     assert_eq!(v.intersects_line(-1.0, 26000000.0), Some(V2::new(95808800, -69808800)));
-}
-
-#[test]
-fn intersect_line_parallel_detection() {
+}),
+        ("intersect_line_parallel_detection", || {
     let h = Seg::from_coords(0, 5, 10, 5);
     assert_eq!(h.intersects_line(0.0, 8.0), None);
     assert_eq!(h.intersects_line(0.0, 5.0), Some(V2::new(5, 5)));
     let d = Seg::from_coords(0, 0, 10, 10);
     assert_eq!(d.intersects_line(1.0, 3.0), None);
     assert_eq!(d.intersects_line(1.0, 0.0), Some(V2::new(5, 5)));
-}
-
-#[test]
-fn intersect_line_precision_edge_cases() {
+}),
+        ("intersect_line_precision_edge_cases", || {
     let s = Seg::from_coords(0, 100, 1000000, 101);
     if let Some(i) = s.intersects_line(1000.0, -499900.0) {
         assert!(i.x >= 0 && i.x <= 1000000 && i.y >= 100 && i.y <= 101);
     }
     let l = Seg::from_coords(1000000, 1000000, 2000000, 2000000);
     assert_eq!(l.intersects_line(1.0, 0.0), Some(V2::new(1500000, 1500000)));
-}
-
-#[test]
-fn intersect_line_zero_length_segments() {
+}),
+        ("intersect_line_zero_length_segments", || {
     let p = V2::new(10, 20);
     let s = Seg::new(p, p);
     assert_eq!(s.intersects_line(2.0, 0.0), Some(p));
     assert_eq!(s.intersects_line(3.0, 0.0), None);
     assert_eq!(s.intersects_line(0.0, 20.0), Some(p));
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
+

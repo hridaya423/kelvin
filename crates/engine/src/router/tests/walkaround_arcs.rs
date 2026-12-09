@@ -32,29 +32,38 @@ fn build_obstacle_hull() -> ShapeLineChain {
 }
 
 #[test]
-fn arc_outside_the_obstacle_survives() {
-    let original = build_line_with_trailing_arc();
-    assert_eq!(original.arc_count(), 1);
+fn walkaround_arc_cases() {
+    let cases: [(&str, fn()); 2] = [
+        ("arc_outside_the_obstacle_survives", || {
+            let original = build_line_with_trailing_arc();
+            assert_eq!(original.arc_count(), 1);
 
-    let line = make_line(&original);
-    let mut path = ShapeLineChain::new();
-    assert!(line.walkaround(&build_obstacle_hull(), &mut path, true));
+            let line = make_line(&original);
+            let mut path = ShapeLineChain::new();
+            assert!(line.walkaround(&build_obstacle_hull(), &mut path, true));
 
-    assert!(path.arc_count() == 1, "The walkaround flattened an arc it never touched");
-    assert!(path.cpoint(-1) == original.cpoint(-1));
+            assert!(path.arc_count() == 1, "The walkaround flattened an arc it never touched");
+            assert!(path.cpoint(-1) == original.cpoint(-1));
+        }),
+        ("arcless_line_is_unaffected", || {
+            let mut original = ShapeLineChain::new();
+            original.append(V2::new(0, 0), false);
+            original.append(V2::new(100000000, 0), false);
+
+            let line = make_line(&original);
+            let mut path = ShapeLineChain::new();
+            assert!(line.walkaround(&build_obstacle_hull(), &mut path, true));
+
+            assert_eq!(path.arc_count(), 0);
+            assert!(path.cpoint(0) == original.cpoint(0));
+            assert!(path.cpoint(-1) == original.cpoint(-1));
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
-#[test]
-fn arcless_line_is_unaffected() {
-    let mut original = ShapeLineChain::new();
-    original.append(V2::new(0, 0), false);
-    original.append(V2::new(100000000, 0), false);
-
-    let line = make_line(&original);
-    let mut path = ShapeLineChain::new();
-    assert!(line.walkaround(&build_obstacle_hull(), &mut path, true));
-
-    assert_eq!(path.arc_count(), 0);
-    assert!(path.cpoint(0) == original.cpoint(0));
-    assert!(path.cpoint(-1) == original.cpoint(-1));
-}

@@ -437,56 +437,62 @@ fn drag(world: &mut World<'_>, start: V2, item: ItemId, to: V2) -> NodeId {
 }
 
 #[test]
-fn dragger_drag_segment45_moves_the_middle_leg() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
-    track(&mut world, (0, 0), (2000000, 0), NET);
-    let middle = track(&mut world, (2000000, 0), (2000000, 2000000), NET);
-    track(&mut world, (2000000, 2000000), (4000000, 2000000), NET);
-    track(&mut world, (-1000000, 3000000), (5000000, 3000000), OBSTACLE_NET);
+fn dragger_drag_cases() {
+    let cases: [(&str, fn()); 3] = [
+        ("dragger_drag_segment45_moves_the_middle_leg", || {
+            let resolver = MockRuleResolver::default();
+            let iface = MockIface::new(&resolver);
+            let mut world = new_world(&resolver, &iface);
+            track(&mut world, (0, 0), (2000000, 0), NET);
+            let middle = track(&mut world, (2000000, 0), (2000000, 2000000), NET);
+            track(&mut world, (2000000, 2000000), (4000000, 2000000), NET);
+            track(&mut world, (-1000000, 3000000), (5000000, 3000000), OBSTACLE_NET);
 
-    let node = drag(&mut world, V2::new(2000000, 1000000), middle, V2::new(3000000, 1000000));
-    let lines = net_lines(&world, node, NET);
-    assert_eq!(lines.len(), 1);
-    assert_eq!(starting_at(lines[0].clone(), (0, 0)), [(0, 0), (3000000, 0), (3000000, 2000000), (4000000, 2000000)]);
-    assert_drc_clean(&world, node, &[]);
-}
+            let node = drag(&mut world, V2::new(2000000, 1000000), middle, V2::new(3000000, 1000000));
+            let lines = net_lines(&world, node, NET);
+            assert_eq!(lines.len(), 1);
+            assert_eq!(starting_at(lines[0].clone(), (0, 0)), [(0, 0), (3000000, 0), (3000000, 2000000), (4000000, 2000000)]);
+            assert_drc_clean(&world, node, &[]);
+        }),
+        ("dragger_drag_corner45_moves_the_shared_vertex", || {
+            let resolver = MockRuleResolver::default();
+            let iface = MockIface::new(&resolver);
+            let mut world = new_world(&resolver, &iface);
+            let first = track(&mut world, (0, 0), (2000000, 0), NET);
+            track(&mut world, (2000000, 0), (2000000, 2000000), NET);
+            track(&mut world, (-1000000, 3000000), (5000000, 3000000), OBSTACLE_NET);
 
-#[test]
-fn dragger_drag_corner45_moves_the_shared_vertex() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
-    let first = track(&mut world, (0, 0), (2000000, 0), NET);
-    track(&mut world, (2000000, 0), (2000000, 2000000), NET);
-    track(&mut world, (-1000000, 3000000), (5000000, 3000000), OBSTACLE_NET);
+            let node = drag(&mut world, V2::new(2000000, 0), first, V2::new(3000000, 1000000));
+            let lines = net_lines(&world, node, NET);
+            assert_eq!(lines.len(), 1);
+            assert_eq!(starting_at(lines[0].clone(), (0, 0)), [(0, 0), (2000000, 0), (3000000, 1000000), (2000000, 2000000)]);
+            assert_drc_clean(&world, node, &[]);
+        }),
+        ("dragger_drag_via_mark_obstacles_drags_the_fanout", || {
+            let resolver = MockRuleResolver::default();
+            let iface = MockIface::new(&resolver);
+            let mut world = new_world(&resolver, &iface);
+            track(&mut world, (0, 0), (2000000, 0), NET);
+            let via = world.add_raw(World::ROOT, Item::Via(fixtures::through_via((2000000, 0), NET)));
+            track(&mut world, (-1000000, 3000000), (5000000, 3000000), OBSTACLE_NET);
 
-    let node = drag(&mut world, V2::new(2000000, 0), first, V2::new(3000000, 1000000));
-    let lines = net_lines(&world, node, NET);
-    assert_eq!(lines.len(), 1);
-    assert_eq!(starting_at(lines[0].clone(), (0, 0)), [(0, 0), (2000000, 0), (3000000, 1000000), (2000000, 2000000)]);
-    assert_drc_clean(&world, node, &[]);
-}
+            let node = drag(&mut world, V2::new(2000000, 0), via, V2::new(2000000, 1000000));
+            let vias: Vec<V2> =
+                world.all_items_in_net(node, NET, VIA_T).into_iter().map(|id| world.item(id).as_via().expect("via").pos).collect();
+            assert_eq!(vias, [V2::new(2000000, 1000000)]);
 
-#[test]
-fn dragger_drag_via_mark_obstacles_drags_the_fanout() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
-    track(&mut world, (0, 0), (2000000, 0), NET);
-    let via = world.add_raw(World::ROOT, Item::Via(fixtures::through_via((2000000, 0), NET)));
-    track(&mut world, (-1000000, 3000000), (5000000, 3000000), OBSTACLE_NET);
-
-    let node = drag(&mut world, V2::new(2000000, 0), via, V2::new(2000000, 1000000));
-    let vias: Vec<V2> =
-        world.all_items_in_net(node, NET, VIA_T).into_iter().map(|id| world.item(id).as_via().expect("via").pos).collect();
-    assert_eq!(vias, [V2::new(2000000, 1000000)]);
-
-    let lines = net_lines(&world, node, NET);
-    assert_eq!(lines.len(), 1);
-    assert_eq!(starting_at(lines[0].clone(), (0, 0)), [(0, 0), (1000000, 0), (2000000, 1000000)]);
-    assert_drc_clean(&world, node, &[]);
+            let lines = net_lines(&world, node, NET);
+            assert_eq!(lines.len(), 1);
+            assert_eq!(starting_at(lines[0].clone(), (0, 0)), [(0, 0), (1000000, 0), (2000000, 1000000)]);
+            assert_drc_clean(&world, node, &[]);
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]

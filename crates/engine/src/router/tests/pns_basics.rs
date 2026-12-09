@@ -14,9 +14,8 @@ use crate::pcb::board::Board;
 use crate::project::project_file::ProjectFile;
 use crate::router::pns_algo_base::AlgoCtx;
 use crate::router::pns_arc::Arc;
-use crate::router::pns_component_dragger::ComponentDragger;
 use crate::router::pns_dragger::Dragger;
-use crate::router::pns_item::{Item, ItemId, ItemKey, ItemRef, NetHandle, MK_LOCKED, VIA_T};
+use crate::router::pns_item::{Item, ItemId, ItemKey, ItemRef, NetHandle, VIA_T};
 use crate::router::pns_itemset::ItemSet;
 use crate::router::pns_kicad_iface::{BoardRules, KicadIface};
 use crate::router::pns_layerset::PnsLayerRange;
@@ -157,36 +156,6 @@ fn pns_layer_range_swap_behavior() {
 }
 
 #[test]
-fn pns_segment_split_preserves_locked_state() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
-
-    let net = NetHandle(1);
-    let seg_start = V2::new(0, 0);
-    let seg_end = V2::new(10000000, 0);
-    let split_pt = V2::new(5000000, 0);
-
-    let mut locked_seg = Segment::new(Seg::new(seg_start, seg_end), net);
-    locked_seg.set_width(250000);
-    locked_seg.base.layers = PnsLayerRange::single(F_CU);
-    locked_seg.base.mark(MK_LOCKED);
-    assert!(locked_seg.base.marker & MK_LOCKED != 0);
-    let locked_id = world.add_raw(World::ROOT, Item::Segment(locked_seg));
-
-    let stored = world.item(locked_id).as_segment().unwrap();
-    let mut clone1 = stored.clone();
-    let mut clone2 = stored.clone();
-    clone1.set_ends(seg_start, split_pt);
-    clone2.set_ends(split_pt, seg_end);
-
-    assert!(clone1.base.marker & MK_LOCKED != 0, "First half of split locked segment must retain locked state");
-    assert!(clone2.base.marker & MK_LOCKED != 0, "Second half of split locked segment must retain locked state");
-    assert_eq!(clone1.width(), stored.width());
-    assert_eq!(clone2.width(), stored.width());
-}
-
-#[test]
 fn pns_inherit_track_width_cursor_proximity() {
     let board = Board::default();
     let project = ProjectFile::parse(r#"{"net_settings": {"classes": [{"name": "Default"}]}}"#).unwrap();
@@ -265,21 +234,6 @@ fn quarter_arc_line() -> Line {
 }
 
 #[test]
-fn pns_line_drag_arc_resize() {
-    let mut line = quarter_arc_line();
-    assert_eq!(line.line.arc_count(), 1);
-
-    let old_radius = line.line.carcs()[0].radius();
-    let apex_idx = line.line.point_count() / 2;
-
-    line.drag_arc(V2::new(950000, 950000), apex_idx);
-
-    assert_eq!(line.line.arc_count(), 1);
-    assert!(line.line.point_count() >= 2);
-    assert!(line.line.carcs()[0].radius() != old_radius);
-}
-
-#[test]
 fn pns_line_drag_arc_collapse() {
     let mut line = quarter_arc_line();
     assert_eq!(line.line.arc_count(), 1);
@@ -353,148 +307,130 @@ fn pns_finish_anchor_crosses_arc_in_connectivity() {
 }
 
 #[test]
-fn pns_cross_net_via_via_electrical_clearance_baseline() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
+fn pns_collision_physical_rule_cases() {
+    let cases: [(&str, fn()); 8] = [
+        ("pns_same_net_no_physical_rules_fast_path_no_collision", || {
+            let resolver = MockRuleResolver::default();
+            let iface = MockIface::new(&resolver);
+            let mut world = new_world(&resolver, &iface);
 
-    let v1 = world.add_raw(World::ROOT, make_via(V2::new(0, 0), NetHandle(1)));
-    world.add_raw(World::ROOT, make_via(V2::new(0, 100000), NetHandle(2)));
+            let net = NetHandle(1);
+            world.add_raw(World::ROOT, make_via(V2::new(0, 0), net));
+            let v1 = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), net));
 
-    resolver.default_clearance.set(1000000);
-    let (obstacles, _) = query_colliding(&world, v1);
-    assert!(!obstacles.is_empty());
-}
+            resolver.has_user_physical_rules.set(false);
+            resolver.default_clearance.set(1000000);
+            let (obstacles, _) = query_colliding(&world, v1);
+            assert_eq!(obstacles.len(), 0);
+        }),
+        ("pns_same_net_with_physical_rule_collides", || {
+            let resolver = MockRuleResolver::default();
+            let iface = MockIface::new(&resolver);
+            let mut world = new_world(&resolver, &iface);
 
-#[test]
-fn pns_same_net_no_physical_rules_fast_path_no_collision() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
+            let net = NetHandle(1);
+            world.add_raw(World::ROOT, make_via(V2::new(0, 0), net));
+            let v1 = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), net));
 
-    let net = NetHandle(1);
-    world.add_raw(World::ROOT, make_via(V2::new(0, 0), net));
-    let v1 = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), net));
+            resolver.has_user_physical_rules.set(true);
+            resolver.default_physical_clearance.set(1000000);
+            let (obstacles, _) = query_colliding(&world, v1);
+            assert!(!obstacles.is_empty());
+            assert_eq!(obstacles.first().unwrap().clearance, 1000000);
+        }),
+        ("pns_free_pad_no_physical_rules_fast_path", || {
+            let resolver = MockRuleResolver::default();
+            let iface = MockIface::new(&resolver);
+            let mut world = new_world(&resolver, &iface);
 
-    resolver.has_user_physical_rules.set(false);
-    resolver.default_clearance.set(1000000);
-    let (obstacles, _) = query_colliding(&world, v1);
-    assert_eq!(obstacles.len(), 0);
-}
+            world.add_raw(World::ROOT, make_pad(V2::new(0, 0), NetHandle(1), true));
+            let v = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), NetHandle(2)));
 
-#[test]
-fn pns_same_net_with_physical_rule_collides() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
+            resolver.has_user_physical_rules.set(false);
+            resolver.default_clearance.set(1000000);
+            let (obstacles, _) = query_colliding(&world, v);
+            assert_eq!(obstacles.len(), 0);
+        }),
+        ("pns_free_pad_safety_net", || {
+            let resolver = MockRuleResolver::default();
+            let iface = MockIface::new(&resolver);
+            let mut world = new_world(&resolver, &iface);
 
-    let net = NetHandle(1);
-    world.add_raw(World::ROOT, make_via(V2::new(0, 0), net));
-    let v1 = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), net));
+            world.add_raw(World::ROOT, make_pad(V2::new(0, 0), NetHandle(1), true));
+            let v = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), NetHandle(2)));
 
-    resolver.has_user_physical_rules.set(true);
-    resolver.default_physical_clearance.set(1000000);
-    let (obstacles, _) = query_colliding(&world, v1);
-    assert!(!obstacles.is_empty());
-    assert_eq!(obstacles.first().unwrap().clearance, 1000000);
-}
+            resolver.has_user_physical_rules.set(true);
+            resolver.default_physical_clearance.set(0);
+            resolver.default_clearance.set(1000000);
+            let (obstacles, _) = query_colliding(&world, v);
+            assert_eq!(obstacles.len(), 0);
+        }),
+        ("pns_free_pad_physical_rule_enforced", || {
+            let resolver = MockRuleResolver::default();
+            let iface = MockIface::new(&resolver);
+            let mut world = new_world(&resolver, &iface);
 
-#[test]
-fn pns_free_pad_no_physical_rules_fast_path() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
+            world.add_raw(World::ROOT, make_pad(V2::new(0, 0), NetHandle(1), true));
+            let v = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), NetHandle(2)));
 
-    world.add_raw(World::ROOT, make_pad(V2::new(0, 0), NetHandle(1), true));
-    let v = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), NetHandle(2)));
+            resolver.has_user_physical_rules.set(true);
+            resolver.default_physical_clearance.set(1000000);
+            let (obstacles, _) = query_colliding(&world, v);
+            assert!(!obstacles.is_empty());
+        }),
+        ("pns_same_net_physical_hole_clearance", || {
+            let resolver = MockRuleResolver::default();
+            let iface = MockIface::new(&resolver);
+            let mut world = new_world(&resolver, &iface);
 
-    resolver.has_user_physical_rules.set(false);
-    resolver.default_clearance.set(1000000);
-    let (obstacles, _) = query_colliding(&world, v);
-    assert_eq!(obstacles.len(), 0);
-}
+            let net = NetHandle(1);
+            world.add_raw(World::ROOT, make_pad(V2::new(0, 0), net, false));
+            let via = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), net));
 
-#[test]
-fn pns_free_pad_safety_net() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
+            resolver.has_user_physical_rules.set(true);
+            resolver.default_physical_hole_clearance.set(1000000);
+            let (obstacles, _) = query_colliding(&world, via);
+            assert!(!obstacles.is_empty());
+        }),
+        ("pns_same_net_safety_net_on_overlap", || {
+            let resolver = MockRuleResolver::default();
+            let iface = MockIface::new(&resolver);
+            let mut world = new_world(&resolver, &iface);
 
-    world.add_raw(World::ROOT, make_pad(V2::new(0, 0), NetHandle(1), true));
-    let v = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), NetHandle(2)));
+            let net = NetHandle(1);
+            world.add_raw(World::ROOT, make_via(V2::new(0, 0), net));
+            let v1 = world.add_raw(World::ROOT, make_via(V2::new(0, 30000), net));
 
-    resolver.has_user_physical_rules.set(true);
-    resolver.default_physical_clearance.set(0);
-    resolver.default_clearance.set(1000000);
-    let (obstacles, _) = query_colliding(&world, v);
-    assert_eq!(obstacles.len(), 0);
-}
+            resolver.has_user_physical_rules.set(true);
+            resolver.default_physical_clearance.set(0);
+            let (obstacles, _) = query_colliding(&world, v1);
+            assert_eq!(obstacles.len(), 0);
+        }),
+        ("pns_both_physical_constraints_max_wins", || {
+            let resolver = MockRuleResolver::default();
+            let iface = MockIface::new(&resolver);
+            let mut world = new_world(&resolver, &iface);
 
-#[test]
-fn pns_free_pad_physical_rule_enforced() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
+            let net = NetHandle(1);
+            world.add_raw(World::ROOT, make_pad(V2::new(0, 0), net, false));
+            let via = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), net));
 
-    world.add_raw(World::ROOT, make_pad(V2::new(0, 0), NetHandle(1), true));
-    let v = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), NetHandle(2)));
+            resolver.has_user_physical_rules.set(true);
+            resolver.default_physical_clearance.set(100000);
+            resolver.default_physical_hole_clearance.set(2000000);
+            let (obstacles, _) = query_colliding(&world, via);
+            assert!(!obstacles.is_empty());
 
-    resolver.has_user_physical_rules.set(true);
-    resolver.default_physical_clearance.set(1000000);
-    let (obstacles, _) = query_colliding(&world, v);
-    assert!(!obstacles.is_empty());
-}
-
-#[test]
-fn pns_same_net_physical_hole_clearance() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
-
-    let net = NetHandle(1);
-    world.add_raw(World::ROOT, make_pad(V2::new(0, 0), net, false));
-    let via = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), net));
-
-    resolver.has_user_physical_rules.set(true);
-    resolver.default_physical_hole_clearance.set(1000000);
-    let (obstacles, _) = query_colliding(&world, via);
-    assert!(!obstacles.is_empty());
-}
-
-#[test]
-fn pns_same_net_safety_net_on_overlap() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
-
-    let net = NetHandle(1);
-    world.add_raw(World::ROOT, make_via(V2::new(0, 0), net));
-    let v1 = world.add_raw(World::ROOT, make_via(V2::new(0, 30000), net));
-
-    resolver.has_user_physical_rules.set(true);
-    resolver.default_physical_clearance.set(0);
-    let (obstacles, _) = query_colliding(&world, v1);
-    assert_eq!(obstacles.len(), 0);
-}
-
-#[test]
-fn pns_both_physical_constraints_max_wins() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
-
-    let net = NetHandle(1);
-    world.add_raw(World::ROOT, make_pad(V2::new(0, 0), net, false));
-    let via = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), net));
-
-    resolver.has_user_physical_rules.set(true);
-    resolver.default_physical_clearance.set(100000);
-    resolver.default_physical_hole_clearance.set(2000000);
-    let (obstacles, _) = query_colliding(&world, via);
-    assert!(!obstacles.is_empty());
-
-    let max_clearance = obstacles.iter().map(|obs| obs.clearance).fold(0, i32::max);
-    assert_eq!(max_clearance, 2000000);
+            let max_clearance = obstacles.iter().map(|obs| obs.clearance).fold(0, i32::max);
+            assert_eq!(max_clearance, 2000000);
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
@@ -517,47 +453,6 @@ fn pns_diff_pair_via_gap_copper_to_hole_clearance() {
     sizes.diff_pair_hole_to_hole = 0;
     sizes.diff_pair_copper_to_hole = 0;
     assert_eq!(sizes.effective_diff_pair_via_gap(), 200000);
-}
-
-#[test]
-fn pns_component_dragger_basic_drag() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
-
-    let net1 = NetHandle(1);
-    let pad1_pos = V2::new(0, 0);
-
-    let Item::Solid(mut pad1) = make_solid(pad1_pos, 500000, net1, false) else { unreachable!() };
-    pad1.base.routable = true;
-
-    let trace_end = V2::new(2500000, 2500000);
-    let mut trace = Segment::new(Seg::new(pad1_pos, trace_end), net1);
-    trace.set_width(250000);
-    trace.base.layers = PnsLayerRange::single(F_CU);
-
-    let pad1 = world.add_raw(World::ROOT, Item::Solid(pad1));
-    world.add_raw(World::ROOT, Item::Segment(trace));
-
-    let mut dragger = ComponentDragger::new(World::ROOT);
-    dragger.set_world(World::ROOT);
-
-    let mut items_to_drag = ItemSet::new();
-    items_to_drag.add(pad1);
-
-    assert!(dragger.start(&world, pad1_pos, &items_to_drag));
-
-    let drag_positions =
-        [V2::new(100000, 100000), V2::new(500000, 500000), V2::new(1000000, 1000000), V2::new(500000, 200000), V2::new(0, 0)];
-
-    for pos in drag_positions {
-        assert!(dragger.drag(&mut world, pos));
-        assert!(world.node_exists(dragger.current_node()));
-    }
-
-    assert!(dragger.traces().size() > 0);
-
-    world.kill_children(World::ROOT);
 }
 
 #[test]

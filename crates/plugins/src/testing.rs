@@ -12,6 +12,15 @@ use crate::reads::{self, Check};
 use crate::registry::Plugin;
 use crate::run::{Mode, Outcome};
 
+#[cfg(test)]
+pub fn scratch(name: &str) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let folder = std::env::temp_dir().join(format!("kelvin-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
 const COPY_LIMIT: u64 = 200 << 20;
 const ENTRY_LIMIT: usize = 5_000;
 const NEW_LISTED: usize = 20;

@@ -196,9 +196,7 @@ mod tests {
 
     #[test]
     fn a_library_footprint_loads_and_formats_back_to_the_same_text() {
-        let directory = std::env::temp_dir().join(format!("kelvin-library-query-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(&directory).expect("the scratch folder is created");
+        let directory = crate::tests::scratch("library-query");
         fs::write(directory.join("R_Test.kicad_mod"), FOOTPRINT).expect("the footprint is written");
         let board = Board::default();
         let path = directory.to_string_lossy().into_owned();

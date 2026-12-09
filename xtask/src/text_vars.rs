@@ -205,18 +205,34 @@ fn pcb_oracle(filter: Option<&str>) -> ExitCode {
         if work.join(".done").exists() {
             continue;
         }
-        let _ = fs::create_dir_all(&work);
+        if let Err(error) = fs::create_dir_all(&work) {
+            println!("{rel}: cannot create {}: {error}", work.display());
+            continue;
+        }
         let source = Path::new(REF).join(&rel);
         let file_name = source.file_name().expect("a board path has a file name").to_owned();
+        let mut copy_failed = false;
         for extension in ["kicad_pcb", "kicad_pro", "kicad_prl"] {
             let from = source.with_extension(extension);
             if from.exists() {
-                let _ = fs::copy(&from, work.join(&file_name).with_extension(extension));
+                if let Err(error) = fs::copy(&from, work.join(&file_name).with_extension(extension)) {
+                    println!("{rel}: cannot copy {}: {error}", from.display());
+                    copy_failed = true;
+                    break;
+                }
             }
         }
+        if copy_failed {
+            continue;
+        }
         let Some(board) = read_board(&source) else {
-            let _ = fs::write(work.join(".status"), "parse");
-            let _ = fs::write(work.join(".done"), "");
+            if let Err(error) = fs::write(work.join(".status"), "parse") {
+                println!("{rel}: cannot write {}: {error}", work.join(".status").display());
+                continue;
+            }
+            if let Err(error) = fs::write(work.join(".done"), "") {
+                println!("{rel}: cannot write {}: {error}", work.join(".done").display());
+            }
             continue;
         };
         let layers: Vec<String> = board.enabled_layers.seq().into_iter().map(PcbLayerId::name).collect();
@@ -229,8 +245,13 @@ fn pcb_oracle(filter: Option<&str>) -> ExitCode {
             .stderr(Stdio::null());
         let status = oracle_status(&mut command, &work.join("board.svg"), ORACLE_LIMIT);
         println!("{rel}: {status}");
-        let _ = fs::write(work.join(".status"), status);
-        let _ = fs::write(work.join(".done"), "");
+        if let Err(error) = fs::write(work.join(".status"), &status) {
+            println!("{rel}: cannot write {}: {error}", work.join(".status").display());
+            continue;
+        }
+        if let Err(error) = fs::write(work.join(".done"), "") {
+            println!("{rel}: cannot write {}: {error}", work.join(".done").display());
+        }
     }
     ExitCode::SUCCESS
 }

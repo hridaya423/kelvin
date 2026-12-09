@@ -185,17 +185,6 @@ fn cases(corpus: &Path) -> Vec<Case> {
     cases
 }
 
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).expect("create a work folder");
-    for entry in fs::read_dir(from).expect("read a case folder").flatten() {
-        let (source, target) = (entry.path(), to.join(entry.file_name()));
-        if source.is_dir() {
-            copy_tree(&source, &target);
-        } else {
-            fs::copy(&source, &target).expect("copy a case file");
-        }
-    }
-}
 
 fn copy_design(from: &Path, to: &Path, depth: usize) {
     fs::create_dir_all(to).expect("create a work folder");
@@ -216,7 +205,7 @@ fn prepare(case: &Case, folder: &Path) -> (PathBuf, String) {
     let source = folder.join("src");
     let _ = fs::remove_dir_all(&source);
     if case.kind == Kind::FootprintLib {
-        copy_tree(&case.folder.join(&case.input), &source.join(&case.input));
+        crate::fs_util::copy_tree(&case.folder.join(&case.input), &source.join(&case.input)).expect("copy a case file");
         return (source, case.input.clone());
     }
     let reaches_up = case.kind == Kind::Schematic
@@ -344,7 +333,7 @@ fn kicad_side(job: &Job, input: &str, source: &Path, folder: &Path) -> Ran {
         return Ran { ended, seconds: seconds.parse().unwrap_or(0.0), stderr: tail(&folder.with_file_name("kicad.err")) };
     }
     let _ = fs::remove_dir_all(folder);
-    copy_tree(source, folder);
+    crate::fs_util::copy_tree(source, folder).expect("copy a case file");
     fs::create_dir_all(folder.join("out")).expect("create the output folder");
     let mut command = crate::kicad_cli::command();
     command.args(&words);
@@ -469,7 +458,7 @@ fn compare_outputs(job: &Job, input: &str, kicad: &Path, kelvin: &Path, source: 
 
 fn kelvin_side(job: &Job, input: &str, source: &Path, folder: &Path, programs: &Programs, threads: Option<usize>) -> Ran {
     let _ = fs::remove_dir_all(folder);
-    copy_tree(source, folder);
+    crate::fs_util::copy_tree(source, folder).expect("copy a case file");
     let snapshot = job.compare == Compare::Snapshot;
     let mut command = Command::new(if snapshot { &programs.app } else { &programs.kelvin });
     if snapshot {
@@ -604,7 +593,7 @@ fn run_case(case: &Case, work: &Path, programs: &Programs, wanted: &[String], th
                 verdicts.push(Verdict { job: "fill".to_string(), class, detail: differences.first().map(|d| one_line(d)).unwrap_or_default() });
                 let filled = folder.join("filled");
                 let _ = fs::remove_dir_all(&filled);
-                copy_tree(&source, &filled);
+                crate::fs_util::copy_tree(&source, &filled).expect("copy a case file");
                 fs::copy(saved.join(&input), filled.join(&input)).expect("copy the board that KiCad filled");
                 source = filled;
             }

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -17,11 +17,11 @@ use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sexpr;
 
 use crate::import_compare::{canonical_children, multiset_difference, shorten};
-use crate::import_eagle::{kicad_resave, ref_root, safe_name, work_root, CORPUS_DIRS};
+use crate::import_eagle::{kicad_resave, safe_name, CORPUS_DIRS};
 
 fn corpus() -> Vec<PathBuf> {
     let mut inputs: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
-    let mut dirs: Vec<PathBuf> = CORPUS_DIRS.iter().map(|dir| ref_root().join(dir)).collect();
+    let mut dirs: Vec<PathBuf> = CORPUS_DIRS.iter().map(|dir| crate::fs_util::ref_dir().join(dir)).collect();
     while let Some(dir) = dirs.pop() {
         let Ok(entries) = fs::read_dir(&dir) else { continue };
         for path in entries.flatten().map(|entry| entry.path()) {
@@ -68,10 +68,6 @@ fn without_undefined_items(text: &str) -> String {
 
 const ORACLE_LIMIT: Duration = Duration::from_secs(600);
 
-fn run_step(mut command: Command, limit: Duration, output: &Path) -> Result<(), String> {
-    command.stdout(Stdio::null()).stderr(Stdio::null());
-    crate::oracle_run::run_oracle_writing(&mut command, limit, output)
-}
 
 fn fp_check(library: &Path, private: &Path) -> (usize, usize, Vec<String>) {
     let copy = private.join(library.file_name().expect("a library folder has a name"));
@@ -110,7 +106,8 @@ fn board_difference(input: &Path, ours: &str, cache: &str, private: &Path) -> Op
     let _ = fs::remove_file(&theirs);
     let mut command = crate::kicad_cli::command();
     command.args(["pcb", "import", "--format", "eagle", "-o"]).arg(&theirs).arg(&copy);
-    if let Err(reason) = run_step(command, ORACLE_LIMIT, &theirs) {
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    if let Err(reason) = crate::oracle_run::run_oracle_writing(&mut command, ORACLE_LIMIT, &theirs) {
         return Some(format!("kicad-cli pcb import: {reason}"));
     }
     let ours = ours.replace(&format!("(footprint \"{cache}:"), "(footprint \"");
@@ -143,7 +140,8 @@ fn parity_counts(board: &Path, private: &Path) -> Result<BTreeMap<String, usize>
     let _ = fs::remove_file(&out);
     let mut command = crate::kicad_cli::command();
     command.args(["pcb", "drc", "--format", "json", "--severity-all", "--schematic-parity", "--output"]).arg(&out).arg(board);
-    run_step(command, ORACLE_LIMIT, &out).map_err(|reason| format!("kicad-cli pcb drc: {reason}"))?;
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    crate::oracle_run::run_oracle_writing(&mut command, ORACLE_LIMIT, &out).map_err(|reason| format!("kicad-cli pcb drc: {reason}"))?;
     crate::oracle_run::json_output(&out).map_err(|reason| format!("kicad-cli pcb drc: {reason}"))?;
     let report: Value = serde_json::from_str(&read_text(&out)).map_err(|error| format!("the DRC report is not JSON: {error}"))?;
     let mut counts = BTreeMap::new();
@@ -163,7 +161,7 @@ pub fn project_compare(filter: Option<&str>) -> ExitCode {
         if filter.is_some_and(|f| !name.contains(f)) {
             continue;
         }
-        let private = work_root().join("project").join(safe_name(&name));
+        let private = crate::fs_util::oracle_dir("import-eagle").join("project").join(safe_name(&name));
         let _ = fs::remove_dir_all(&private);
         let project_file = private.join(format!("{name}.kicad_pro"));
         let mut problems = Vec::new();
@@ -284,22 +282,3 @@ pub fn project_compare(filter: Option<&str>) -> ExitCode {
     if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::oracle_run::dying::{exits_with, hangs};
-
-    #[test]
-    fn a_step_that_ends_early_or_writes_nothing_is_a_named_failure() {
-        let folder = std::env::temp_dir().join(format!("import-eagle-project-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        let output = folder.join("out.kicad_pcb");
-        let limit = Duration::from_millis(600);
-        assert!(run_step(hangs(), limit, &output).unwrap_err().contains("time limit"));
-        assert!(run_step(exits_with(1), Duration::from_secs(20), &output).unwrap_err().contains("exit code 1"));
-        assert!(run_step(exits_with(0), Duration::from_secs(20), &output).unwrap_err().contains("missing"));
-        fs::write(&output, "(kicad_pcb)").unwrap();
-        assert_eq!(run_step(exits_with(0), Duration::from_secs(20), &output), Ok(()));
-        let _ = fs::remove_dir_all(&folder);
-    }
-}

@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use kelvin_api::enums::{layer_to_proto, KicadT};
+use kelvin_api::enums::layer_to_proto;
 use kelvin_api::kiapi::board::commands as bc;
 use kelvin_api::kiapi::common::commands as cmd;
 use kelvin_api::kiapi::common::types as ct;
@@ -99,7 +99,6 @@ pub fn expectations(engine: &Engine, snapshot: &Snapshot, token: &str) -> Vec<(S
     let other = ct::DocumentSpecifier { identifier: Some(ct::document_specifier::Identifier::BoardFilename("other.kicad_pcb".to_string())), ..document.clone() };
     let get_other = cmd::GetBoundingBox { header: Some(ct::ItemHeader { document: Some(other.clone()), container: None, field_mask: None }), items: items.clone(), mode: 0 };
     out.push(("GetBoundingBox (other board)".to_string(), request(token, &get_other), error(token, ApiStatusCode::AsUnhandled, "no handler available for request of type kiapi.common.commands.GetBoundingBox")));
-    let _ = KicadT::PcbPad;
 
     let layer_proto = layer_to_proto(F_CU);
     let pads: Vec<Kiid> = pad_ids.clone();

@@ -7,7 +7,6 @@ use crate::cli_jobs::{copy_tree, kelvin_binary};
 use crate::design_blocks::copy_project;
 use crate::kipy::{clean_path, work_root, wx_python};
 use crate::netlist::run_captured;
-use crate::sch::ref_root;
 
 const PLUGIN_FIXTURES: &str = "D:/kelvin/plugin-fixtures";
 const PLUGIN_LIST: &str = include_str!("../fixtures/pcbnew/plugins.txt");
@@ -115,7 +114,7 @@ pub fn gate() -> ExitCode {
         println!("list: {names:?}");
         for (name, window) in PLUGINS {
             let Some(index) = names.iter().position(|listed| listed == name) else { continue };
-            let board = copy_project(&ref_root().join(BOARD), &work.join(format!("board-{index}")))?;
+            let board = copy_project(&crate::fs_util::kicad_ref().join(BOARD), &work.join(format!("board-{index}")))?;
             match run_plugin(&interpreter, &kelvin, &thirdparty, &board, &work, index, name, window) {
                 Ok(message) => println!("{message}"),
                 Err(message) => {

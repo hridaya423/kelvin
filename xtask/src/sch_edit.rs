@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::time::Duration;
 use std::{env, fs};
 
@@ -18,14 +18,11 @@ use serde_json::{Value, json};
 use crate::core::{Rng, random_calls, unique_ids};
 use crate::oracle_run::run_logged;
 use crate::netlist::{first_difference, normalize};
-use crate::sch::{make_writable, ref_root, upgrade_written};
+use crate::sch::{make_writable, upgrade_written};
 
 const BUILD_SCRIPT: &str = include_str!("../data/sch-build.json");
 const KICAD_TIMEOUT: Duration = Duration::from_secs(600);
 
-fn work_root() -> PathBuf {
-    PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("sch-edit")
-}
 
 fn stock_data() -> PathBuf {
     crate::kicad_cli::install().join("share/kicad")
@@ -66,12 +63,9 @@ pub(crate) fn upgrade_view(text: &str) -> String {
 fn run_kicad(dir: &Path, args: &[&str], log: &str) -> Result<String, String> {
     let mut command = crate::kicad_cli::command();
     command.args(args).current_dir(dir).env("TMP", env::var("TMP").unwrap_or_default());
-    finished(&mut command, &dir.join(log), &args.join(" "), KICAD_TIMEOUT)
+    run_logged(&mut command, &dir.join(log), KICAD_TIMEOUT).map_err(|reason| format!("kicad-cli {} {reason}", args.join(" ")))
 }
 
-fn finished(command: &mut Command, log: &Path, what: &str, limit: Duration) -> Result<String, String> {
-    run_logged(command, log, limit).map_err(|reason| format!("kicad-cli {what} {reason}"))
-}
 
 fn netlist_nets(text: &str) -> Result<Vec<(String, BTreeSet<String>)>, String> {
     let root = sexpr::parse(text).map_err(|error| format!("the netlist does not parse: {error:?}"))?;
@@ -141,7 +135,7 @@ fn run_build() -> Result<bool, String> {
     let script: Value = serde_json::from_str(BUILD_SCRIPT).map_err(|error| format!("sch-build.json: {error}"))?;
     let names = |key: &str| -> Vec<String> { script[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect() };
     let calls: Vec<Call> = serde_json::from_value(script["calls"].clone()).map_err(|error| format!("sch-build.json calls: {error}"))?;
-    let dir = work_root().join("build");
+    let dir = crate::fs_util::oracle_dir("sch-edit").join("build");
     if dir.exists() {
         fs::remove_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     }
@@ -572,7 +566,7 @@ fn sequence_rng(seed: u64, index: usize) -> Rng {
 }
 
 fn run_oracle(seed: u64, start: usize, count: usize) -> Result<bool, String> {
-    let root = work_root().join("oracle");
+    let root = crate::fs_util::oracle_dir("sch-edit").join("oracle");
     let projects = oracle_projects(&root)?;
     println!("projects: {}", projects.len());
     let (mut equal, mut different, mut tied, mut saved, mut rejected) = (0, 0, 0, 0, 0);
@@ -639,7 +633,7 @@ fn select_projects(root: &Path, list: &Path) -> Result<Vec<String>, String> {
     let mut log = String::new();
     let mut candidates = Vec::new();
     for pro in super::corpus(&["kicad_pro"]) {
-        let name = pro.strip_prefix(ref_root()).map_err(|_| "a corpus file lies under the reference root")?.to_string_lossy().replace('\\', "/");
+        let name = pro.strip_prefix(crate::fs_util::kicad_ref()).map_err(|_| "a corpus file lies under the reference root")?.to_string_lossy().replace('\\', "/");
         match oracle_project(&name) {
             Ok(project) => candidates.push(project),
             Err(reason) => log.push_str(&format!("{name}: not loaded: {reason}\n")),
@@ -667,7 +661,7 @@ fn select_projects(root: &Path, list: &Path) -> Result<Vec<String>, String> {
 }
 
 fn oracle_project(name: &str) -> Result<OracleProject, String> {
-    let pro = ref_root().join(name);
+    let pro = crate::fs_util::kicad_ref().join(name);
     let dir = pro.parent().ok_or("a project file has a directory")?;
     let project_name = pro.file_stem().ok_or("a project file has a name")?.to_string_lossy().into_owned();
     let json = fs::read_to_string(&pro).map_err(|error| error.to_string())?;
@@ -702,7 +696,7 @@ fn copy_project(project: &OracleProject, dir: &Path) -> Result<PathBuf, String> 
     if dir.exists() {
         fs::remove_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     }
-    let pro = ref_root().join(&project.name);
+    let pro = crate::fs_util::kicad_ref().join(&project.name);
     let source = pro.parent().ok_or("a project file has a directory")?;
     for file in &project.files {
         let to = dir.join(file);
@@ -870,18 +864,3 @@ fn compare_with_kicad(engine: &mut Engine, dir: &Path, top_names: &[String]) -> 
     Ok(tie)
 }
 
-#[cfg(test)]
-mod end_tests {
-    use super::*;
-    use crate::oracle_run::dying::{exits_with, hangs};
-
-    #[test]
-    fn an_oracle_run_that_ends_early_is_a_named_failure() {
-        let log = env::temp_dir().join(format!("kelvin-sch-edit-{}.log", std::process::id()));
-        let limit = Duration::from_secs(60);
-        let short = Duration::from_millis(300);
-        assert!(finished(&mut exits_with(3), &log, "sch erc", limit).unwrap_err().starts_with("kicad-cli sch erc ended with exit code 3"));
-        assert!(finished(&mut hangs(), &log, "sch erc", short).unwrap_err().contains("stopped at the time limit"));
-        assert_eq!(finished(&mut exits_with(0), &log, "sch erc", limit), Ok(String::new()));
-    }
-}

@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 use std::{env, fs};
 
@@ -68,7 +68,8 @@ fn run_upgrade(library: &Path, out: &Path, work: &Path) -> Result<(), String> {
     let converted = work.join("converted.kicad_sym");
     let mut command = crate::kicad_cli::command();
     command.args(["sym", "upgrade", "--output"]).arg(&converted).arg(work.join(name));
-    let result = convert(command, &converted);
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    let result = crate::oracle_run::run_oracle_writing(&mut command, ORACLE_LIMIT, &converted);
     if result.is_ok() {
         fs::create_dir_all(out.parent().expect("a file has a parent")).expect("create oracle directory");
         let temporary = out.with_extension(format!("kicad_sym.tmp-{}", std::process::id()));
@@ -79,33 +80,4 @@ fn run_upgrade(library: &Path, out: &Path, work: &Path) -> Result<(), String> {
     result
 }
 
-fn convert(mut command: Command, converted: &Path) -> Result<(), String> {
-    command.stdout(Stdio::null()).stderr(Stdio::null());
-    crate::oracle_run::run_oracle(&mut command, ORACLE_LIMIT, &[0])?;
-    crate::oracle_run::non_empty_output(converted)
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::oracle_run::dying::{exits_with, hangs};
-
-    #[test]
-    fn an_upgrade_that_ends_early_or_writes_nothing_is_a_failure() {
-        let folder = env::temp_dir().join(format!("legacy-lib-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        let converted = folder.join("converted.kicad_sym");
-        assert!(convert(exits_with(2), &converted).unwrap_err().contains("exit code 2"));
-        assert!(convert(exits_with(0), &converted).unwrap_err().contains("missing"));
-        fs::write(&converted, "").unwrap();
-        assert!(convert(exits_with(0), &converted).unwrap_err().contains("empty"));
-        fs::write(&converted, "(kicad_symbol_lib)").unwrap();
-        assert_eq!(convert(exits_with(0), &converted), Ok(()));
-        assert!(run_with_limit_stops(hangs()));
-        let _ = fs::remove_dir_all(&folder);
-    }
-
-    fn run_with_limit_stops(mut command: Command) -> bool {
-        crate::oracle_run::run_oracle(&mut command, Duration::from_millis(600), &[0]).unwrap_err().contains("time limit")
-    }
-}

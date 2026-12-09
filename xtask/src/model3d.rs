@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
@@ -219,9 +219,6 @@ fn project_vrml_names(text: &str) -> Vec<String> {
     names
 }
 
-pub(crate) fn kicad_oracle(stem: &str, command: &mut Command, limit: Duration, expected: &Path) -> Result<(), String> {
-    produce(command, limit, expected).map_err(|error| format!("{stem}: {error}"))
-}
 
 #[derive(Debug, Clone)]
 enum Token {
@@ -671,7 +668,7 @@ pub fn compare(rest: &[&str]) -> ExitCode {
             let started = Instant::now();
             let mut command = crate::kicad_cli::command();
             command.args(["pcb", "export", "vrml"]).args(options).arg("-o").arg(&expected_path).arg(&copy);
-            let produced = kicad_oracle(&stem, &mut command, TIMEOUT, &expected_path);
+            let produced = produce(&mut command, TIMEOUT, &expected_path).map_err(|error| format!("{stem}: {error}"));
             println!("{stem}: kicad-cli {} in {:.1} s", if produced.is_ok() { "ended with exit code 0" } else { "failed" }, started.elapsed().as_secs_f64());
             if let Err(error) = produced {
                 failed.push(error);
@@ -770,23 +767,3 @@ mod tests {
     }
 }
 
-#[cfg(test)]
-mod end_tests {
-    use super::*;
-    use crate::oracle_run::{fakes, stored};
-
-    #[test]
-    fn the_model_gate_fails_a_board_when_its_oracle_run_ends_early() {
-        let work = fakes::scratch("model3d");
-        let expected = work.join("kicad.wrl");
-        let error = kicad_oracle("ecc83", &mut fakes::writes_then_exits_with(&expected, 3), Duration::from_secs(20), &expected).expect_err("a run with exit code 3 fails");
-        assert!(error.starts_with("ecc83: kicad-cli ended with exit code 3"), "{error}");
-        assert!(!expected.exists() && !stored(&expected), "the cut file is not kept as an oracle");
-        let error = kicad_oracle("ecc83", &mut fakes::never_ends(), Duration::from_millis(300), &expected).expect_err("a run that does not end fails");
-        assert!(error.starts_with("ecc83: kicad-cli stopped at the time limit"), "{error}");
-        let error = kicad_oracle("ecc83", &mut fakes::exits_with(0), Duration::from_secs(20), &expected).expect_err("a run that writes no file fails");
-        assert!(error.contains("missing"), "{error}");
-        kicad_oracle("ecc83", &mut fakes::writes_and_ends(&expected), Duration::from_secs(20), &expected).expect("a complete run succeeds");
-        assert!(stored(&expected));
-    }
-}

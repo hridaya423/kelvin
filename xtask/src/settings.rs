@@ -33,7 +33,7 @@ struct Tally {
     notes: Vec<String>,
 }
 
-fn leaves(value: &Value, path: &str, out: &mut BTreeMap<String, Value>) {
+pub(crate) fn leaves(value: &Value, path: &str, out: &mut BTreeMap<String, Value>) {
     match value {
         Value::Object(members) if !members.is_empty() => {
             for (key, member) in members {

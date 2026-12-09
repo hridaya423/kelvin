@@ -1220,7 +1220,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "a wall-clock bound for an idle machine: run it alone"]
+    #[ignore = "release: a wall-clock bound for an idle machine: run it alone"]
     fn every_typed_letter_on_the_largest_bench_board_finds_its_rows_well_inside_a_frame() {
         let source = crate::test_ref::reference("kicad/demos/jetson-agx-thor-baseboard");
         let dir = crate::test_ref::scratch("palette-speed");

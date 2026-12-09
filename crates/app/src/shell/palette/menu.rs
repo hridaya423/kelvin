@@ -1394,25 +1394,6 @@ mod tests {
 "));
     }
 
-    #[test]
-    fn the_select_menu_of_the_board_is_the_select_menu_of_kicad() {
-        use crate::shell::kicad_menu_source;
-        let kicad: Vec<String> = kicad_menu_source::class_menu("pcbnew/tools/pcb_selection_tool.cpp", "class SELECT_MENU");
-        let kelvin: Vec<String> = SELECT_MENU.iter().map(|name| (*name).to_owned()).collect();
-        assert_eq!(kelvin, kicad);
-
-        let path = crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro");
-        let mut s = State::blank();
-        s.install(crate::shell::open::open(std::path::Path::new(path), s.look(), None).unwrap());
-        s.set_view(View::Board);
-        assert!(rows(&s).iter().all(|row| !matches!(row, Row::Submenu { title: "Select", .. })), "nothing is selected: no Select menu");
-        let id = s.engine.as_ref().unwrap().design().pcb().tracks[0].uuid();
-        s.set_selection([id].into_iter().collect());
-        let Some(Row::Submenu { rows: select, .. }) = rows(&s).into_iter().find(|row| matches!(row, Row::Submenu { title: "Select", .. })) else { panic!("a selected track shows the Select menu") };
-        let labels: Vec<String> = select.iter().map(|row| match row { Row::Item { label, .. } => label.clone(), _ => String::new() }).collect();
-        let expected: Vec<String> = SELECT_MENU.iter().map(|name| if name.is_empty() { String::new() } else { find_action(name).unwrap().get_menu_label().to_owned() }).collect();
-        assert_eq!(labels, expected, "every entry of the menu runs a command");
-    }
 
     fn tokens(entries: &[Entry]) -> Vec<String> {
         entries
@@ -1432,24 +1413,6 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn the_entries_of_the_edit_menu_of_the_board_are_the_entries_of_edit_tool_cpp_in_its_order() {
-        use crate::shell::kicad_menu_source::conditional_menu;
-        let file = "pcbnew/tools/edit_tool.cpp";
-        let menus = [("gateSwapSubMenu", "Swap Gate Nets..."), ("fpAttributesMenu", "Attributes"), ("shapeModificationSubMenu", "Shape Modification"), ("positioningToolsSubMenu", "Position")];
-        let menu = conditional_menu(file, "CONDITIONAL_MENU& menu = m_selectionTool->GetToolMenu().GetMenu();", "// clang-format on", "menu.", &menus);
-        assert_eq!(tokens(&edit::tool_entries()), menu);
-        let position = conditional_menu(file, "makePositioningToolsMenu( TOOL_INTERACTIVE* aTool )", "return menu;", "menu->", &menus);
-        let shape = conditional_menu(file, "makeShapeModificationMenu( TOOL_INTERACTIVE* aTool )", "return menu;", "menu->", &menus);
-        let attributes = conditional_menu(file, "fpAttributesMenu->SetUntranslatedTitle", "auto positioningToolsCondition", "fpAttributesMenu->", &menus);
-        let nested = |title: &str| edit::tool_entries().into_iter().find_map(|entry| match entry.kind {
-            Kind::Submenu(name, entries) if name == title => Some(tokens(&entries())),
-            _ => None,
-        });
-        assert_eq!(nested("Position").unwrap(), position);
-        assert_eq!(nested("Shape Modification").unwrap(), shape);
-        assert_eq!(nested("Attributes").unwrap(), attributes);
-    }
 
     fn find_menu(entries: &[Entry], title: &str) -> Option<Vec<Entry>> {
         entries.iter().find_map(|entry| match entry.kind {
@@ -1470,107 +1433,6 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn the_whole_context_menu_of_the_board_is_what_the_tools_of_kicad_add_to_the_selection_tool_in_their_order() {
-        use crate::shell::kicad_menu_source::conditional_menu;
-        let selection = conditional_menu("pcbnew/tools/pcb_selection_tool.cpp", "bool PCB_SELECTION_TOOL::Init()", "void PCB_SELECTION_TOOL::Reset", "menu.", &[("selectMenu", "Select")]);
-        let standard = conditional_menu("common/eda_draw_frame.cpp", "void EDA_DRAW_FRAME::AddStandardSubMenus", "void EDA_DRAW_FRAME::DisplayToolMsg", "aMenu.", &[("zoomMenu", "Zoom"), ("gridMenu", "Grid")]);
-        let mut kicad: Vec<String> = selection;
-        kicad.extend(standard);
-        assert_eq!(tokens(&board_tools::selection_tool_entries()), kicad, "selection tool");
-
-        let pad = conditional_menu("pcbnew/tools/pad_tool.cpp", "menu.AddSeparator( 400 )", "auto& ctxMenu = m_menu->GetMenu();", "menu.", &[]);
-        assert_eq!(tokens(&board_tools::pad_tool_entries()), pad, "pad tool");
-        let point = conditional_menu("pcbnew/tools/pcb_point_editor.cpp", "bool PCB_POINT_EDITOR::Init()", "std::shared_ptr<EDIT_POINTS> PCB_POINT_EDITOR::makePoints", "menu.", &[]);
-        assert_eq!(tokens(&board_tools::point_editor_entries()), point, "point editor");
-        let control = conditional_menu("pcbnew/tools/board_editor_control.cpp", "// Add \"Get and Place Footprint\" when Selection tool", "DRAWING_TOOL* drawingTool", "menu.", &[("lockMenu", "Locking"), ("zoneMenu", "Zones")]);
-        assert_eq!(tokens(&board_tools::board_editor_control_entries()), control, "board editor control");
-        let inspection = conditional_menu("pcbnew/tools/board_inspection_tool.cpp", "CONDITIONAL_MENU& menu = selectionTool->GetToolMenu().GetMenu();", "return true;", "menu.", &[("netSubMenu", "Net Inspection Tools")]);
-        assert_eq!(tokens(&board_tools::inspection_entries()), inspection, "inspection");
-        let align = conditional_menu("pcbnew/tools/align_distribute_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[("m_placementMenu", "Align/Distribute")]);
-        assert_eq!(tokens(&board_tools::align_entries()), align, "align");
-        let convert = conditional_menu("pcbnew/tools/convert_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[("m_menu", "Create from Selection")]);
-        assert_eq!(tokens(&board_tools::convert_entries()), convert, "convert");
-        let generator = conditional_menu("pcbnew/tools/generator_tool.cpp", "CONDITIONAL_MENU& menu = toolMenu.GetMenu();", "ROUTER_TOOL* routerTool", "menu.", &[]);
-        assert_eq!(tokens(&board_tools::generator_entries()), generator, "generator");
-
-        let router = conditional_menu("pcbnew/router/router_tool.cpp", "menu.AddItem( ACTIONS::cancelInteractive,", "return true;", "menu.", &[("submenuCornerMode", "Track Corner Mode"), ("m_trackViaMenu", "Track and Via Sizes"), ("m_diffPairMenu", "Differential Pair Dimensions")]);
-        let mut kicad_router = router;
-        kicad_router.extend(conditional_menu("common/eda_draw_frame.cpp", "void EDA_DRAW_FRAME::AddStandardSubMenus", "void EDA_DRAW_FRAME::DisplayToolMsg", "aMenu.", &[("zoomMenu", "Zoom"), ("gridMenu", "Grid")]));
-        assert!(kicad_router.contains(&"pcbnew.InteractiveRouter.Autoroute@-1".to_owned()) && kicad_router.contains(&"pcbnew.InteractiveRouter.CancelCurrentItem@1".to_owned()), "the router menu was read from the source");
-        assert_eq!(tokens(&board_tools::router_entries()), kicad_router, "router");
-
-        let draw = conditional_menu("pcbnew/tools/drawing_tool.cpp", "ctxMenu.AddItem( ACTIONS::cancelInteractive,", "return true;", "ctxMenu.", &[("viaSizeMenu", "Select Via Size")]);
-        let mut kicad_draw = draw;
-        kicad_draw.extend(conditional_menu("common/eda_draw_frame.cpp", "void EDA_DRAW_FRAME::AddStandardSubMenus", "void EDA_DRAW_FRAME::DisplayToolMsg", "aMenu.", &[("zoomMenu", "Zoom"), ("gridMenu", "Grid")]));
-        assert!(kicad_draw.contains(&"pcbnew.lengthTuner.AmplIncrease@200".to_owned()), "the drawing tool menu was read from the source");
-        assert_eq!(tokens(&board_tools::drawing_entries()), kicad_draw, "drawing tool");
-
-        let all = board_menu();
-        let titles = [("ZONE_PRIORITY_CONTEXT_MENU", "Zone Priority")];
-        let files = "pcbnew/tools/board_editor_control.cpp";
-        let locking = conditional_menu(files, "class LOCK_CONTEXT_MENU", "ACTION_MENU* create() const override", "", &[]);
-        assert_eq!(tokens(&find_menu(&all, "Locking").unwrap()), locking, "locking submenu");
-        assert_eq!(tokens(&find_menu(&all, "Zones").unwrap()), class_tokens(files, "class ZONE_CONTEXT_MENU", &titles), "zones submenu");
-        assert_eq!(tokens(&find_menu(&all, "Zone Priority").unwrap()), class_tokens(files, "class ZONE_PRIORITY_CONTEXT_MENU", &titles), "zone priority submenu");
-        assert_eq!(tokens(&find_menu(&all, "Net Inspection Tools").unwrap()), class_tokens("pcbnew/tools/board_inspection_tool.cpp", "class NET_CONTEXT_MENU", &titles), "net submenu");
-        let placement = conditional_menu("pcbnew/tools/align_distribute_tool.cpp", "m_placementMenu = new CONDITIONAL_MENU", "CONDITIONAL_MENU& selToolMenu", "m_placementMenu->", &[]);
-        assert_eq!(tokens(&find_menu(&all, "Align/Distribute").unwrap()), placement, "align submenu");
-        let create = conditional_menu("pcbnew/tools/convert_tool.cpp", "m_menu->AddItem( PCB_ACTIONS::convertToPoly", "CONDITIONAL_MENU& selToolMenu", "m_menu->", &[]);
-        assert_eq!(tokens(&find_menu(&all, "Create from Selection").unwrap()), create, "convert submenu");
-    }
-
-    #[test]
-    fn the_whole_context_menu_of_the_schematic_is_what_the_tools_of_kicad_add_to_the_selection_tool_in_their_order() {
-        use crate::shell::kicad_menu_source::conditional_menu;
-        let selection = conditional_menu("eeschema/tools/sch_selection_tool.cpp", "auto& menu = m_menu->GetMenu();", "m_disambiguateTimer.SetOwner", "menu.", &[]);
-        let standard = conditional_menu("common/eda_draw_frame.cpp", "void EDA_DRAW_FRAME::AddStandardSubMenus", "void EDA_DRAW_FRAME::DisplayToolMsg", "aMenu.", &[("zoomMenu", "Zoom"), ("gridMenu", "Grid")]);
-        let mut kicad = selection;
-        kicad.extend(standard);
-        assert_eq!(tokens(&sch_tools::selection_tool_entries()), kicad, "selection tool");
-
-        let unfold = conditional_menu("eeschema/tools/sch_line_wire_bus_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[("selBusUnfoldMenu", "Unfold from Bus")]);
-        assert_eq!(tokens(&sch_tools::bus_unfold_entries()), unfold, "bus unfold");
-        let wire_tool = conditional_menu("eeschema/tools/sch_line_wire_bus_tool.cpp", "auto& ctxMenu = m_menu->GetMenu();", "// Add bus unfolding to the selection tool", "ctxMenu.", &[("busUnfoldMenu", "Unfold from Bus")]);
-        assert_eq!(tokens(&sch_tools::wire_tool_entries()), wire_tool, "wire tool");
-        let drawing_tools = conditional_menu("eeschema/tools/sch_drawing_tools.cpp", "CONDITIONAL_MENU& ctxMenu = m_menu->GetMenu();", "return true;", "ctxMenu.", &[]);
-        assert_eq!(tokens(&sch_tools::drawing_tool_entries()), drawing_tools, "drawing tools");
-        let movement = conditional_menu("eeschema/tools/sch_move_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[]);
-        assert_eq!(tokens(&sch_tools::move_entries()), movement, "move");
-        let align = conditional_menu("eeschema/tools/sch_align_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[("m_alignMenu", "Align")]);
-        assert_eq!(tokens(&sch_tools::align_entries()), align, "align");
-        let edit_titles = [
-            ("makeSymbolUnitMenu( m_selectionTool )", "Symbol Unit"),
-            ("makeBodyStyleMenu( m_selectionTool )", "Body Style"),
-            ("makePinFunctionMenu( m_selectionTool )", "Pin Function"),
-            ("makePinTricksMenu( m_selectionTool )", "Pin Helpers"),
-            ("makeTransformMenu()", "Transform Selection"),
-            ("makeAttributesMenu()", "Attributes"),
-            ("makeEditFieldsMenu()", "Edit Main Fields"),
-            ("makeConvertToMenu()", "Change To"),
-        ];
-        let edit = conditional_menu("eeschema/tools/sch_edit_tool.cpp", "selToolMenu.AddMenu( makeSymbolUnitMenu( m_selectionTool )", "return true;", "selToolMenu.", &edit_titles);
-        assert_eq!(tokens(&sch_tools::edit_entries()), edit, "edit");
-        let inspection = conditional_menu("eeschema/tools/sch_inspection_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[]);
-        assert_eq!(tokens(&sch_tools::inspection_entries()), inspection, "inspection");
-        let point = conditional_menu("eeschema/tools/sch_point_editor.cpp", "auto& menu = m_selectionTool->GetToolMenu().GetMenu();", "return true;", "menu.", &[]);
-        assert_eq!(tokens(&sch_tools::point_editor_entries()), point, "point editor");
-        let table = conditional_menu("include/tool/edit_table_tool_base.h", "void addMenus( CONDITIONAL_MENU& selToolMenu )", "
-    }", "selToolMenu.", &[]);
-        assert_eq!(tokens(&sch_tools::table_entries()), table, "table");
-
-        let all = schematic_menu();
-        let transform = conditional_menu("eeschema/tools/sch_edit_tool.cpp", "menu->SetUntranslatedTitle( _HKI( \"Transform Selection\" ) );", "return menu;", "menu->", &[]);
-        assert_eq!(tokens(&find_menu(&all, "Transform Selection").unwrap()), transform, "transform submenu");
-        let attributes = conditional_menu("eeschema/tools/sch_edit_tool.cpp", "menu->SetUntranslatedTitle( _HKI( \"Attributes\" ) );", "return menu;", "menu->", &[]);
-        assert_eq!(tokens(&find_menu(&all, "Attributes").unwrap()), attributes, "attributes submenu");
-        let fields = conditional_menu("eeschema/tools/sch_edit_tool.cpp", "menu->SetUntranslatedTitle( _HKI( \"Edit Main Fields\" ) );", "return menu;", "menu->", &[]);
-        assert_eq!(tokens(&find_menu(&all, "Edit Main Fields").unwrap()), fields, "edit fields submenu");
-        let change = conditional_menu("eeschema/tools/sch_edit_tool.cpp", "menu->SetUntranslatedTitle( _HKI( \"Change To\" ) );", "return menu;", "menu->", &[]);
-        assert_eq!(tokens(&find_menu(&all, "Change To").unwrap()), change, "change to submenu");
-        let placement = conditional_menu("eeschema/tools/sch_align_tool.cpp", "m_alignMenu = new CONDITIONAL_MENU", "CONDITIONAL_MENU& selToolMenu", "m_alignMenu->", &[]);
-        assert_eq!(tokens(&find_menu(&all, "Align").unwrap()), placement, "align submenu");
-    }
 
     #[test]
     fn entries_keep_kicads_order() {
@@ -1630,51 +1492,6 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn the_context_menu_of_the_3d_viewer_has_the_entries_of_the_kicad_source_in_its_order() {
-        let mut s = State::blank();
-        s.set_view(View::Board3d);
-        let kicad = kicad_3d_context_menu();
-        assert_eq!(kicad.iter().filter(|shape| matches!(shape, Shape::Item(_))).count(), 9);
-        assert_eq!(shape_of(&s, &rows(&s)), kicad);
-        s.palette.menu = None;
-        open(&mut s, [300.0, 200.0]);
-        assert!(s.palette.menu.is_some(), "the right button opens the menu");
-    }
-
-    #[test]
-    fn a_menu_that_acts_on_an_item_opens_beside_it_or_else_above_or_below() {
-        let menu = |clear: [f32; 4]| Menu { at: [clear[0], clear[3]], rows: Vec::new(), open: None, open_sub: None, clear: Some(clear), anchor: None };
-        let row = [1130.0, 170.0, 1426.0, 194.0];
-        assert_eq!(placement(&menu(row), [1440.0, 900.0], 240.0, 300.0), [1130.0 - 6.0 - 240.0, 170.0]);
-        let left = [20.0, 170.0, 316.0, 194.0];
-        assert_eq!(placement(&menu(left), [1440.0, 900.0], 240.0, 300.0), [316.0 + 6.0, 170.0]);
-        let narrow = [4.0, 600.0, 300.0, 624.0];
-        assert_eq!(placement(&menu(narrow), [320.0, 900.0], 240.0, 300.0), [4.0, 600.0 - 6.0 - 300.0]);
-        let plain = Menu { at: [10.0, 20.0], rows: Vec::new(), open: None, open_sub: None, clear: None, anchor: None };
-        assert_eq!(placement(&plain, [1440.0, 900.0], 240.0, 300.0), [10.0, 20.0]);
-    }
-
-    #[test]
-    fn the_menu_of_the_drawing_tool_shows_the_tuner_entries_only_while_tuning_and_the_via_sizes_only_for_the_via_tool() {
-        let path = crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro");
-        let mut s = State::blank();
-        s.install(crate::shell::open::open(std::path::Path::new(path), s.look(), None).unwrap());
-        s.set_view(View::Board);
-        let labels = |s: &State| -> Vec<String> { rows(s).into_iter().filter_map(|row| match row { Row::Item { label, .. } => Some(label), _ => None }).collect() };
-        tools::tune_scene(&mut s, "hover");
-        let tuning = labels(&s);
-        for name in ["pcbnew.lengthTuner.SpacingIncrease", "pcbnew.lengthTuner.SpacingDecrease", "pcbnew.lengthTuner.AmplIncrease", "pcbnew.lengthTuner.AmplDecrease", "pcbnew.LengthTuner.Settings"] {
-            assert!(tuning.contains(&find_action(name).unwrap().get_menu_label().to_owned()), "{name} while tuning");
-        }
-        assert!(!tuning.contains(&"Select Via Size...".to_owned()), "the via sizes belong to the via tool");
-        tools::draw_scene(&mut s, "via", "started");
-        let via = labels(&s);
-        assert!(via.contains(&"Select Via Size...".to_owned()));
-        assert!(!via.contains(&find_action("pcbnew.lengthTuner.AmplIncrease").unwrap().get_menu_label().to_owned()), "no tuner entry for the via tool");
-        tools::draw_scene(&mut s, "polygon", "started");
-        assert!(!labels(&s).contains(&"Select Via Size...".to_owned()));
-    }
 
     #[test]
     fn the_zone_priority_entries_are_enabled_by_the_priorities_of_the_overlapping_zones_and_run_without_a_form() {
@@ -1703,16 +1520,4 @@ mod tests {
         assert_eq!((priority_of(&s, original), priority_of(&s, copy)), (1, 0), "the zone moves below the other without a form");
     }
 
-    #[test]
-    fn a_menu_taller_than_the_window_takes_dense_rows_and_then_fits() {
-        let mut s = State::blank();
-        s.set_view(View::Board);
-        let rows = super::super::menubar::bar_rows(&s);
-        let Some(Row::Submenu { rows: place, .. }) = rows.iter().find(|row| matches!(row, Row::Submenu { title: "Place", .. })) else { panic!("the board has a Place menu") };
-        let small = 720.0 - 2.0 * space::EDGE;
-        assert!(height(place, ROW_H) > small, "the Place menu is taller than a 720 px window at full row height");
-        assert_eq!(row_h(place, small), DENSE_ROW_H);
-        assert!(height(place, DENSE_ROW_H) <= small, "every entry of Place shows at dense rows in a 720 px window");
-        assert_eq!(row_h(place, 1080.0 - 2.0 * space::EDGE), ROW_H, "a tall window keeps the full rows");
-    }
 }

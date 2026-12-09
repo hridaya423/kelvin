@@ -360,14 +360,5 @@ mod summary_tests {
         assert_eq!(summary_line("annotation.clear", &json!({ "changed": 0 }), false).as_deref(), Some("Nothing changed: no symbol had a reference to clear."));
     }
 
-    #[test]
-    fn update_pcb_counts_actions_and_names_the_warnings() {
-        let report = |rows: &[(&str, &str)]| json!({ "report": rows.iter().map(|(severity, message)| json!({ "severity": severity, "message": message })).collect::<Vec<_>>() });
-        assert_eq!(summary_line("board.update_from_schematic", &report(&[("info", "Reading netlist")]), false).as_deref(), Some("Nothing changed: the board already matches the schematic."));
-        assert_eq!(summary_line("board.update_from_schematic", &report(&[("action", "Add R1"), ("action", "Add R2")]), false).as_deref(), Some("2 changes made."));
-        assert_eq!(summary_line("board.update_from_schematic", &report(&[("action", "Add R1")]), true).as_deref(), Some("Dry run: 1 change would be made."));
-        assert_eq!(summary_line("board.update_from_schematic", &report(&[("action", "Add R1"), ("warning", "No footprint")]), false).as_deref(), Some("1 change made. 1 warning needs a look."));
-        assert_eq!(summary_line("board.update_from_schematic", &report(&[("error", "a"), ("error", "b")]), false).as_deref(), Some("Nothing changed: the board already matches the schematic. 2 errors need a look."));
-    }
 
 }

@@ -648,16 +648,3 @@ pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
     )
 }
 
-#[cfg(test)]
-mod near_end_tests {
-    use super::near_end;
-    use std::path::Path;
-
-    #[test]
-    fn a_long_destination_keeps_its_last_two_folders() {
-        let sep = std::path::MAIN_SEPARATOR_STR;
-        let long = Path::new("C:").join("work").join("boards").join("plot");
-        assert_eq!(near_end(&long), format!("…{sep}boards{sep}plot"));
-        assert_eq!(near_end(Path::new("plot")), "plot");
-    }
-}

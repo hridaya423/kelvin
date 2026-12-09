@@ -289,7 +289,9 @@ fn an_embedded_library_is_read_from_the_session_and_ok_stores_it_in_the_schemati
 }
 
 #[test]
-fn a_type_keeps_its_parameters_while_another_type_is_chosen_and_a_device_returns_to_its_last_type() {
+fn sim_editor_type_memory() {
+    let cases: &[(&str, fn())] = &[
+        ("a_type_keeps_its_parameters_while_another_type_is_chosen_and_a_device_returns_to_its_last_type", || {
     let (engine, _) = engine("memory");
     let opened = open(&engine, Q1);
     let device = edit(&engine, Q1, &opened["session"], json!({ "op": "choose_device", "device": "NPN" }));
@@ -309,10 +311,8 @@ fn a_type_keeps_its_parameters_while_another_type_is_chosen_and_a_device_returns
     let again = edit(&engine, Q1, &away["session"], json!({ "op": "choose_device", "device": "NPN" }));
     assert_eq!(field(&again["session"], "Sim.Type").as_deref(), Some("GUMMELPOON"));
     assert_eq!(group_param(&again["view"], "bf")["value"], "150");
-}
-
-#[test]
-fn evaluating_the_parameters_replaces_an_expression_by_its_value_and_keeps_a_typed_value() {
+}),
+        ("evaluating_the_parameters_replaces_an_expression_by_its_value_and_keeps_a_typed_value", || {
     let (engine, _) = engine("evaluate");
     let opened = open(&engine, Q1);
     let device = edit(&engine, Q1, &opened["session"], json!({ "op": "choose_device", "device": "NPN" }));
@@ -324,10 +324,8 @@ fn evaluating_the_parameters_replaces_an_expression_by_its_value_and_keeps_a_typ
     let evaluated = edit(&engine, Q1, &typed["session"], json!({ "op": "evaluate_params" }));
     assert_eq!(group_param(&evaluated["view"], "bf")["value"], "150");
     assert_eq!(group_param(&evaluated["view"], "vaf")["value"], "75.0");
-}
-
-#[test]
-fn an_expression_typed_in_the_value_of_a_passive_keeps_its_type_until_it_is_evaluated() {
+}),
+        ("an_expression_typed_in_the_value_of_a_passive_keeps_its_type_until_it_is_evaluated", || {
     let (engine, _) = engine("expression");
     let opened = open(&engine, R1);
     let typed = edit(&engine, R1, &opened["session"], json!({ "op": "set_param", "name": "r", "value": "2200+500" }));
@@ -336,6 +334,14 @@ fn an_expression_typed_in_the_value_of_a_passive_keeps_its_type_until_it_is_eval
     let evaluated = edit(&engine, R1, &typed["session"], json!({ "op": "evaluate_params" }));
     assert_eq!(field(&evaluated["session"], "Value").as_deref(), Some("2.7k"));
     assert_eq!(group_param(&evaluated["view"], "r")["value"], "2.7k");
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]

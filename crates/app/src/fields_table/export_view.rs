@@ -66,8 +66,7 @@ pub fn side(t: &FieldsTable, c: &Colors) -> El {
         .child(text("A tab is typed as \\t.").font(ty::MICRO).color(c.ink_muted).px(space::ROW_PAD).pb(8.0))
 }
 
-fn preview_key(s: &State, i: usize) -> Cow<'_, str> {
-    let _ = s;
+fn preview_key(_s: &State, i: usize) -> Cow<'_, str> {
     Cow::Owned(format!("fields-preview-{i}"))
 }
 

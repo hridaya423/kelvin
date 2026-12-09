@@ -307,12 +307,15 @@ pub fn first_full_frame() {
             std::thread::sleep(Duration::from_secs_f64(rest));
             let text = report();
             match std::env::var("KPROBE_OUT") {
-                Ok(path) => {
-                    let _ = std::fs::write(path, &text);
+                Ok(path) => match std::fs::write(&path, &text) {
+                    Ok(()) => eprintln!("kprobe: report written"),
+                    Err(error) => eprintln!("kprobe: could not write the report to {path}: {error}"),
+                },
+                Err(_) => {
+                    eprint!("{text}");
+                    eprintln!("kprobe: report written");
                 }
-                Err(_) => eprint!("{text}"),
             }
-            eprintln!("kprobe: report written");
             if std::env::var("KPROBE_EXIT").is_ok() {
                 std::process::exit(0);
             }

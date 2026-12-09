@@ -517,7 +517,7 @@ fn the_diff_lists_files_and_the_patch() {
 fn commit_candidates_leave_out_lock_backup_and_outside_files() {
     let temp = Temp::new();
     let project = temp.path().join("proj");
-    let repo = repository(temp.path(), &[("outside.txt", "o\n"), ("proj/p.kicad_pro", "{}"), ("proj/b.kicad_pcb", "b\n")]);
+    let _repo = repository(temp.path(), &[("outside.txt", "o\n"), ("proj/p.kicad_pro", "{}"), ("proj/b.kicad_pcb", "b\n")]);
     write(&project, "b.kicad_pcb", "changed\n");
     write(&project, "new.kicad_sch", "n\n");
     write(&project, "~new.kicad_sch.lck", "");
@@ -532,7 +532,6 @@ fn commit_candidates_leave_out_lock_backup_and_outside_files() {
     let listed = repo_in_project.commit_candidates("proj", false).unwrap();
     let names: Vec<&str> = listed.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(names, ["proj/b.kicad_pcb", "proj/new.kicad_sch", "proj/p.kicad_prl", "proj/x.kicad_pcb-bak"]);
-    let _ = repo;
 }
 
 #[test]

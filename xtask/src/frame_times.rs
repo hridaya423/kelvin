@@ -135,7 +135,7 @@ fn run_app(app: &str, project: &Path, script_path: &Path, script: &[Value], trac
         .output()
         .map_err(|error| format!("cannot start {app}: {error}"))?;
     let text = String::from_utf8_lossy(&output.stderr).into_owned() + &String::from_utf8_lossy(&output.stdout);
-    let _ = fs::write(log, &text);
+    fs::write(log, &text).map_err(|error| format!("cannot write {}: {error}", log.display()))?;
     if !output.status.success() {
         return Err(format!("the app exited with {}", output.status));
     }

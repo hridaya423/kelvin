@@ -75,8 +75,8 @@ pub enum Ended {
     Finished { ok: bool, last_error: Option<String> },
 }
 
-fn spawn_reader(stream: impl std::io::Read + Send + 'static, send: Option<Sender<Said>>, errors: Arc<Mutex<VecDeque<String>>>, waker: Option<Waker>) {
-    let _ = std::thread::Builder::new().name("kelvin-agent-output".into()).spawn(move || {
+fn spawn_reader(stream: impl std::io::Read + Send + 'static, send: Option<Sender<Said>>, errors: Arc<Mutex<VecDeque<String>>>, waker: Option<Waker>) -> std::io::Result<()> {
+    std::thread::Builder::new().name("kelvin-agent-output".into()).spawn(move || {
         for line in BufReader::new(stream).lines() {
             let Ok(line) = line else { break };
             match &send {
@@ -101,7 +101,8 @@ fn spawn_reader(stream: impl std::io::Read + Send + 'static, send: Option<Sender
                 wake();
             }
         }
-    });
+    })?;
+    Ok(())
 }
 
 impl Process {
@@ -122,13 +123,22 @@ impl Process {
         let job = Job::holding(&child);
         let mut stdin = child.stdin.take().expect("stdin is piped");
         let prompt = launch.stdin.clone();
-        let _ = std::thread::Builder::new().name("kelvin-agent-prompt".into()).spawn(move || {
+        if let Err(error) = std::thread::Builder::new().name("kelvin-agent-prompt".into()).spawn(move || {
             let _ = stdin.write_all(prompt.as_bytes());
-        });
+        }) {
+            let _ = child.kill();
+            return Err(error);
+        }
         let (send, said) = channel();
         let errors = Arc::new(Mutex::new(VecDeque::new()));
-        spawn_reader(child.stdout.take().expect("stdout is piped"), Some(send), errors.clone(), waker.clone());
-        spawn_reader(child.stderr.take().expect("stderr is piped"), None, errors.clone(), waker);
+        if let Err(error) = spawn_reader(child.stdout.take().expect("stdout is piped"), Some(send), errors.clone(), waker.clone()) {
+            let _ = child.kill();
+            return Err(error);
+        }
+        if let Err(error) = spawn_reader(child.stderr.take().expect("stderr is piped"), None, errors.clone(), waker) {
+            let _ = child.kill();
+            return Err(error);
+        }
         Ok(Process {
             child,
             #[cfg(windows)]

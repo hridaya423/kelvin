@@ -270,7 +270,7 @@ pub fn of_calls(engine: &mut Engine, calls: &[Call], asked: &[Call], waker: Opti
             match jobs {
                 Ok((was, now)) => {
                     let (send, answer) = channel();
-                    let _ = std::thread::Builder::new().name("kelvin-ghost-drc".into()).spawn(move || {
+                    match std::thread::Builder::new().name("kelvin-ghost-drc".into()).spawn(move || {
                         let (was, now) = (identities(&was.run_aside()), identities(&now.run_aside()));
                         let new = now.difference(&was).cloned().collect();
                         let cleared = was.difference(&now).cloned().collect();
@@ -278,9 +278,13 @@ pub fn of_calls(engine: &mut Engine, calls: &[Call], asked: &[Call], waker: Opti
                         if let Some(wake) = waker {
                             wake();
                         }
-                    });
-                    ghost.drc = Drc::Checking;
-                    ghost.drc_answer = Some(answer);
+                    }) {
+                        Ok(_) => {
+                            ghost.drc = Drc::Checking;
+                            ghost.drc_answer = Some(answer);
+                        }
+                        Err(error) => ghost.drc = Drc::Unavailable(format!("the checking thread did not start: {error}")),
+                    }
                 }
                 Err(cause) => ghost.drc = Drc::Unavailable(cause),
             }

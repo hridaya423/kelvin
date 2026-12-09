@@ -298,7 +298,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     for (done, case) in all.iter().enumerate() {
         let directory = root.join("cases").join(&case.name);
         fs::create_dir_all(&directory).expect("create the case directory");
-        let _ = fs::write(directory.join("board.kicad_pcb"), &case.board);
+        fs::write(directory.join("board.kicad_pcb"), &case.board).expect("write the case board");
         let entry = tally.entry(case.kind).or_default();
         if !upgrade_unchanged(case, &directory) {
             entry.upgrade_changed += 1;

@@ -156,10 +156,12 @@ pub fn listen(port: u16, folder: Option<&Path>, waker: Waker) -> io::Result<List
             let Ok(held) = stream.try_clone() else { continue };
             waiting.add(session, held);
             let (send, waker, expected, open, waiting) = (send.clone(), waker.clone(), expected.clone(), open.clone(), waiting.clone());
-            let _ = std::thread::Builder::new().name("kelvin-agent".into()).spawn(move || {
+            if let Err(error) = std::thread::Builder::new().name("kelvin-agent".into()).spawn(move || {
                 serve(session, stream, &expected, (&waiting, &open), &send, &waker);
                 waiting.leave(session);
-            });
+            }) {
+                eprintln!("kelvin: `kelvin mcp --attach` cannot serve a connection, its thread did not start: {error}");
+            }
         }
     })?;
     Ok(Listening { port, token, events })

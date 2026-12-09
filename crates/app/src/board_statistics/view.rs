@@ -34,8 +34,7 @@ fn side(p: &BoardStatistics, c: &Colors) -> El {
         .child(option(p, c, "Subtract holes from copper areas", "statistics-holes-copper", o.subtract_holes_from_copper, |o| o.subtract_holes_from_copper = !o.subtract_holes_from_copper))
 }
 
-fn line_key(s: &State, i: usize) -> Cow<'_, str> {
-    let _ = s;
+fn line_key(_s: &State, i: usize) -> Cow<'_, str> {
     Cow::Owned(format!("statistics-line-{i}"))
 }
 

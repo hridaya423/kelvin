@@ -206,6 +206,7 @@ impl RouterTool {
         self.iface().take_commits().into_iter().flatten().collect()
     }
 
+    #[cfg(test)]
     pub fn world_digest(&mut self) -> u64 {
         self.with(|_, router, _| router.get_world().digest(super::pns_node::World::ROOT))
     }

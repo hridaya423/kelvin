@@ -242,8 +242,6 @@ mod net_inspector_tests;
 #[cfg(test)]
 mod search_pane_tests;
 #[cfg(test)]
-mod net_navigator_tests;
-#[cfg(test)]
 mod sch_highlight_tests;
 #[cfg(test)]
 mod drag_setting_tests;

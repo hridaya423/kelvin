@@ -722,7 +722,6 @@ impl LegacyBoard {
                 via.padstack.copper_layer_mut(F_CU).shape.size = V2 { x: width, y: width };
                 via.uuid = uuid;
                 via.pos = V2 { x: start_x, y: start_y };
-                let _ = (end_x, end_y);
                 via.padstack.drill.size = if drill < 0 { V2 { x: -1, y: -1 } } else { V2 { x: drill, y: drill } };
                 if via.via_type == ViaType::Through {
                     self.set_via_layer_pair(&mut via, F_CU, B_CU);

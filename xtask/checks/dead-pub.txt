@@ -259,7 +259,6 @@ crates/engine/src/router/pns_router/mod.rs::start_dragging	no caller outside tes
 crates/engine/src/router/pns_router/mod.rs::toggle_corner_mode	no caller outside test code today; kept (the checks lane removes no code)
 crates/engine/src/router/pns_shove/mod.rs::SHP_WALK_BACK	no caller outside test code today; kept (the checks lane removes no code)
 crates/engine/src/router/pns_shove/mod.rs::SHP_WALK_FORWARD	no caller outside test code today; kept (the checks lane removes no code)
-crates/engine/src/router/router_tool.rs::world_digest	no caller outside test code today; kept (the checks lane removes no code)
 crates/engine/src/sch/cvpcb/netlist.rs::any_footprints_linked	unwired KiCad port: cvpcb/readwrite_dlgs.cpp:101
 crates/engine/src/sch/sheet.rs::root_instance	unwired KiCad port: sch_io_kicad_sexpr.cpp:529
 crates/engine/src/sch/variants/symbol.rs::set_value_field_text	unwired KiCad port: sch_symbol.cpp:704,1461

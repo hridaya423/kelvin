@@ -160,7 +160,7 @@ fn header(t: &FieldsTable, c: &Colors) -> El {
     row().h(GRID_HEAD_H).px(8.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.edge).children(heads)
 }
 
-fn grid(s: &State, t: &FieldsTable, c: &Colors) -> El {
+fn grid(_s: &State, t: &FieldsTable, c: &Colors) -> El {
     if t.rows.is_empty() {
         let (title, hint) = if t.filter.text.is_empty() {
             ("No symbols", "The schematic has no symbol in this scope.")
@@ -173,7 +173,6 @@ fn grid(s: &State, t: &FieldsTable, c: &Colors) -> El {
         return col().grow(1.0).center().gap(4.0).child(text("No column is shown").font(ty::BODY_STRONG).color(c.ink)).child(text("Tick Show next to a field to see its column.").font(ty::LABEL).color(c.ink_muted));
     }
     let rows = col().key("fields-rows").growth(GrowthSpec::default()).virtual_rows(t.rows.len(), ROW_H, grid_key, grid_row);
-    let _ = s;
     col().grow(1.0).min_h(0.0).child(header(t, c)).child(col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
 }
 

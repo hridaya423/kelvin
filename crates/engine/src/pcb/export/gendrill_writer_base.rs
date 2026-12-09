@@ -638,18 +638,16 @@ impl<'a> GendrillWriterBase<'a> {
         for span in &hole_sets {
             self.build_holes_list(span, false);
             let _ = writeln!(out, "Drill file '{}' contains", drill_file_name(self, span, false, merge));
-            let total = if span.pair() == THROUGH_PAIR && !span.is_backdrill {
+            if span.pair() == THROUGH_PAIR && !span.is_backdrill {
                 out.push_str("    plated through holes:\n");
                 out.push_str(SEPARATOR);
                 let total = self.print_tool_summary(&mut out, ToolSummary::Plated);
                 let _ = writeln!(out, "    Total plated holes count {total}");
-                total
             } else if span.is_backdrill {
                 let _ = writeln!(out, "    backdrill span: '{}' to '{}':", self.pcb.layer_name(span.start_layer), self.pcb.layer_name(span.end_layer));
                 out.push_str(SEPARATOR);
                 let total = self.print_tool_summary(&mut out, ToolSummary::Backdrill);
                 let _ = writeln!(out, "    Total backdrilled holes count {total}");
-                total
             } else {
                 let kind = if span.pair().0 == F_CU || span.pair().1 == B_CU { "blind" } else { "buried" };
                 let _ = writeln!(
@@ -661,9 +659,7 @@ impl<'a> GendrillWriterBase<'a> {
                 out.push_str(SEPARATOR);
                 let total = self.print_tool_summary(&mut out, ToolSummary::Plated);
                 let _ = writeln!(out, "    Total plated holes count {total}");
-                total
-            };
-            let _ = total;
+            }
             out.push_str("\n\n");
         }
         let build_npth_list = !merge;

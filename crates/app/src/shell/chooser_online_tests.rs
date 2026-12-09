@@ -2,9 +2,7 @@ use std::path::Path;
 
 use super::{State, View, chooser, chooser_online, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn typed(s: &mut State, filter: &str) {
     s.chooser.as_mut().unwrap().filter = rune::TextEdit::new(filter);

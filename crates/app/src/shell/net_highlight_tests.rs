@@ -4,9 +4,7 @@ use std::path::Path;
 use super::keymap::Action;
 use super::{State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn wait_for_connectivity(s: &mut State) {
     let started = std::time::Instant::now();

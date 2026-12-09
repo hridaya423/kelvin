@@ -370,9 +370,7 @@ pub fn overlay(s: &State, draw: &Draw) -> Vec<El> {
 mod tests {
     use super::*;
 
-    fn pic_path() -> &'static str {
-        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-    }
+    use crate::test_ref::pic_project as pic_path;
 
     #[test]
     fn the_symbol_tools_snap_to_the_grid_of_their_item_kind_while_the_overrides_are_on() {

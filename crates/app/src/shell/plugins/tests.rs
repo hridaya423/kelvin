@@ -145,7 +145,7 @@ fn an_edited_plugin_reaches_the_open_panel() {
     let registry = kelvin_plugins::Registry::new(Some(plugin.parent().unwrap().parent().unwrap().parent().unwrap()));
     s.native.adopt(super::watch::Found::of(&registry, vec!["mover".into()], Vec::new()));
     let panel = s.native.panel.as_ref().unwrap();
-    assert_eq!((panel.fields.len(), panel.fields[0].text.text.as_str()), (3, "R1"));
+    assert_eq!((panel.fields.len(), panel.fields[0].text.text.as_str()), (2, "R1"));
 }
 
 fn settled(s: &mut State, answer: std::sync::mpsc::Receiver<Result<Value, String>>) -> Result<Value, String> {

@@ -5,9 +5,7 @@ use super::super::palette::form;
 use super::super::{State, View};
 use super::{Active, edit};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn footprints(s: &State) -> Vec<Footprint> {
     s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| kelvin_engine::pcb::footprint::Footprint::clone(footprint)).collect()

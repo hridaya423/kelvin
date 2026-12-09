@@ -10,9 +10,7 @@ use serde_json::json;
 use super::keymap::{Action, Keymap, Preset, Scope};
 use super::{State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn board(deferring: bool) -> State {
     let mut s = State::blank();

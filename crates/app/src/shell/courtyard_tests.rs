@@ -6,9 +6,7 @@ use kelvin_engine::kiid::Kiid;
 use super::keymap::Action;
 use super::{State, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 struct Pair {
     moving: Kiid,

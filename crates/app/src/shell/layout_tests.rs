@@ -6,9 +6,7 @@ use super::open::Opening;
 use super::{State, inspector, open, space};
 use crate::theme;
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 const WIDTH: f32 = 1440.0;
 
 fn right_width(rt: &rune::Runtime<State>) -> Option<f32> {

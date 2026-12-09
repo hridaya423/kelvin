@@ -6,9 +6,7 @@ use kelvin_engine::pcb::track::BoardTrack;
 use super::keymap::Action;
 use super::{LayerId, State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn track_layer(s: &State, id: Kiid) -> i32 {
     s.engine.as_ref().unwrap().design().pcb().tracks.iter().find_map(|t| match t {

@@ -73,6 +73,7 @@ impl Replay {
 }
 
 #[test]
+#[ignore = "release: End-to-end place, route, fill and fix on a corpus board; real DRC cost, engine commands covered elsewhere"]
 fn a_part_is_placed_routed_filled_and_its_silk_text_moved() {
     let mut replay = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "t01");
     let script = r#"
@@ -101,6 +102,7 @@ return kelvin.drc.local({parts: ["C50"]});
 }
 
 #[test]
+#[ignore = "release: Stitch vias through one edit call on a corpus board with exact count; costly board load"]
 fn stitching_vias_are_one_edit_call() {
     let mut replay = Replay::on("multichannel", "multichannel_mixer.kicad_pro", "t04");
     let answer = replay.call("edit", json!({ "calls": [{ "command": "board.stitch_vias", "args": { "net": "GND", "spacing": "5mm", "offset": "2.5mm" } }] }));
@@ -112,6 +114,7 @@ fn stitching_vias_are_one_edit_call() {
 }
 
 #[test]
+#[ignore = "release: Footprint swap plus fill and DRC in one script on a corpus board; saved board checked"]
 fn a_footprint_is_swapped_and_checked_in_one_script() {
     let mut replay = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "t03");
     let script = r#"
@@ -130,6 +133,7 @@ return kelvin.drc.local({parts: ["C6"]});
 }
 
 #[test]
+#[ignore = "release: Fab package export through script API on a corpus board; fab presets covered by fab tests"]
 fn a_fabrication_package_is_one_script() {
     let mut replay = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "t07");
     let answer = replay.call("execute", json!({ "code": "return kelvin.export.fab({house: 'jlcpcb', folder: 'fab'});" }));
@@ -153,6 +157,7 @@ fn a_pair_that_does_not_fit_says_how_to_go_on() {
 }
 
 #[test]
+#[ignore = "release: Zone fill on corpus board changes exactly the zones; board load and fill cost"]
 fn a_fill_changes_only_the_zones() {
     let mut replay = Replay::on("multichannel", "multichannel_mixer.kicad_pro", "fill");
     let answer = replay.call("edit", json!({ "calls": [{ "command": "zone.fill", "args": {} }] }));
@@ -162,7 +167,7 @@ fn a_fill_changes_only_the_zones() {
 }
 
 #[test]
-#[ignore = "needs KELVIN_BENCH_RUN"]
+#[ignore = "release: needs KELVIN_BENCH_RUN"]
 fn replay_t02() {
     std::env::var("KELVIN_BENCH_RUN").expect("KELVIN_BENCH_RUN is set by docs/ax/bench-replay.sh");
     let mut replay = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "t02");
@@ -259,7 +264,7 @@ fn replay_t11() {
 }
 
 #[test]
-#[ignore = "needs KELVIN_BENCH_RUN"]
+#[ignore = "release: needs KELVIN_BENCH_RUN"]
 fn replay_t12() {
     std::env::var("KELVIN_BENCH_RUN").expect("KELVIN_BENCH_RUN is set by docs/ax/bench-replay.sh");
     let mut replay = Replay::on("stickhub", "StickHub.kicad_pro", "t12");

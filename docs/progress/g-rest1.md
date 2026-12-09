@@ -81,3 +81,14 @@ O4: no commit (no code change; see O4 section).
 ## Items
 
 Done. Report to orchestrator.
+
+## Review round 2 (2026-12-09, after Sonnet review)
+
+1. O8 reverted (`98040aebd`, `46f4fb498`): KiCad writes the `.kicad_prl` itself, so Kelvin keeps KiCad's behaviour; the test keeps its cleanup line and its original name.
+2. O9 (`cfd91d319`): deterministic engine test `a_preview_that_takes_the_revision_back_replaces_the_newer_built_scene` beside the State test (`state.store` 8 then 7, `built_revision() == Some(7)`); plugin warm test deleted. Mutation: the 649f88d57 guard restored in `State::store` → new test FAILED at the revision assert, restored.
+3. Warnings (`68fac5064`): ray.rs `dot`/`sub` imports, sandbox `Ran.took` field (+ its `started`), `IntersectionResult` enum deleted. Workspace check exit 0; none of the three warnings in the log.
+4. Parity (`51f044145`): 11-dialogs.md 3D-opengl row now says the counts test was removed 2026-12-09 and rests on the judged `3d-aa-2x`/`3d-aa-8x` snapshots.
+5. O7 render (`9d34a5004`): patch.rs `pic_programmer` and dangling.rs `corpus` expect KELVIN_REF (assert on the demo path too); both tests FAILED naming KELVIN_REF in direct-binary runs without the env, pass in the suite.
+6. Api (`307919d28`): `manager()` returns `PluginManager`; five dead `else { return }` sites removed.
+7. O5 assert (`fac455968`): `a_trust_list_with_one_bad_entry_is_unreadable_and_kept_aside`. Mutation: entry-error arm no longer sets `damaged` → FAILED at the aside assert, restored.
+Verify (PC; builds started only at ≥25 GB free on C:, 37–49 GB during the runs): workspace check exit 0; `cargo test -p kelvin-engine --lib ax::` 118 passed; plugins 109, render 149+1, api 20+5, cli 47+4 passed; `cargo xtask comments` 0 forbidden; `cli-jobs-compare jobset` (kelvin rebuilt beside xtask first) back to base: 71 equal, 2 order-only, 7 different, no prl diffs. Build dir `C:/kelvin-build/target-v02-g-rest1` (13 GB) deleted at the end; 62 GB free on C: after.

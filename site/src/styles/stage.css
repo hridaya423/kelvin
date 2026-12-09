@@ -1,0 +1,161 @@
+.sec {
+  display: block;
+}
+
+.stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 56px 20px 64px;
+}
+
+.stage--hero {
+  padding-top: 104px;
+}
+
+.stage > * {
+  order: 2;
+}
+
+.stage > .m0 {
+  order: 0;
+}
+
+.stage > .slab {
+  order: 1;
+  display: block;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  mask-image: linear-gradient(to right, transparent, #000 5%, #000 95%, transparent), linear-gradient(transparent, #000 8%, #000 92%, transparent);
+  mask-composite: intersect;
+}
+
+.stage > .m0 + .m0 {
+  margin-top: -12px;
+}
+
+#intro {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--ceramic);
+}
+
+#intro .slab {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#intro.is-done {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity 380ms var(--ease) 200ms,
+    visibility 0s linear 580ms;
+}
+
+#intro.is-done .slab {
+  opacity: 0;
+  transition: opacity 240ms var(--ease);
+}
+
+.intro-twin {
+  position: fixed;
+  z-index: 101;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+html.is-instant #intro.is-done,
+html.is-instant #intro.is-done .slab {
+  transition: none;
+}
+
+.reveal {
+  translate: 0 14px;
+  transition: translate 700ms var(--ease);
+  transition-delay: calc(260ms + var(--d, 0ms));
+}
+
+html.is-live .reveal {
+  translate: 0 0;
+}
+
+html.is-instant .reveal {
+  transition: none;
+}
+
+.will-arrive .h2,
+.will-arrive .sub {
+  transition:
+    opacity 520ms var(--ease),
+    translate 640ms var(--ease);
+}
+
+.will-arrive .sub {
+  transition-delay: 70ms;
+}
+
+.will-arrive:not(.is-in) .h2,
+.will-arrive:not(.is-in) .sub {
+  opacity: 0;
+  translate: 0 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    translate: 0 0;
+  }
+}
+
+@media (min-width: 900px) and (orientation: landscape) {
+  .stage,
+  .stage--hero {
+    display: block;
+    padding: 0;
+    gap: 0;
+    aspect-ratio: 1600 / var(--h, 900);
+    container-type: inline-size;
+    overflow: hidden;
+    --u: calc(100cqw / 1600);
+  }
+
+  .stage > .slab {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+    mask-image: none;
+  }
+
+  .stage > .m0 + .m0 {
+    margin-top: 0;
+  }
+
+  .stage .sub,
+  .stage .files-app,
+  .stage .imp-target {
+    --floor: var(--t-m);
+  }
+
+  .stage :is(.points, .task, .mem-table, .tabs, .caption, .sponsor, .open-actions, .point-name, .feat, .dl-row) {
+    --floor: var(--t-s);
+  }
+
+  .stage .abs {
+    font-size: max(calc(var(--fs) * var(--u)), var(--floor, var(--t-xs)));
+    position: absolute;
+    left: var(--l, auto);
+    right: var(--r, auto);
+    top: var(--t);
+    width: var(--w, max-content);
+    transform: translate(var(--tx, 0), var(--ty, 0));
+  }
+}

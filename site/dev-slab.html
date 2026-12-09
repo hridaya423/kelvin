@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>slab test</title>
+<style>html,body{margin:0;background:#ededee}canvas{display:block;width:100vw;height:56.25vw}</style>
+<canvas id="c"></canvas>
+<script type="module">
+import { Slab } from '/src/slab/engine.ts';
+const q = new URLSearchParams(location.search);
+const slab = new Slab(document.getElementById('c'), q.get('name') ?? 'intro');
+await slab.load();
+slab.time = Number(q.get('t') ?? 30);
+for (const kv of (q.get('hold') ?? '').split(',').filter(Boolean)) { const [g, v] = kv.split(':'); slab.hold[+g] = +v; }
+for (const kv of (q.get('done') ?? '').split(',').filter(Boolean)) { const [g, v] = kv.split(':'); slab.done[+g] = +v; }
+for (const kv of (q.get('pulse') ?? '').split(',').filter(Boolean)) { const [g, v] = kv.split(':'); slab.pulse[+g] = +v; }
+let n = 0;
+const tick = (t) => { slab.draw(t / 1000); if (++n < 30) requestAnimationFrame(tick); };
+requestAnimationFrame(tick);
+</script>

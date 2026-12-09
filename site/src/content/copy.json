@@ -1,0 +1,351 @@
+{
+  "meta": {
+    "title": "Kelvin: PCB design in Rust, compatible with KiCad 10",
+    "description": "Free, open-source PCB design tool in Rust. Opens and saves KiCad 10 projects, with an MCP server for AI agents. Windows, macOS and Linux.",
+    "og_description": "Free and open source. Opens and saves KiCad 10 projects, and an AI agent can edit the board with you."
+  },
+  "nav": {
+    "links": [
+      "Speed",
+      "Agents",
+      "Features"
+    ],
+    "cta": "Download",
+    "targets": [
+      "speed",
+      "agents",
+      "views"
+    ],
+    "github": "Star",
+    "sponsor": "Sponsor"
+  },
+  "hero": {
+    "h1": "PCB design, reimagined.",
+    "sub": "Kelvin is a Rust PCB design tool that opens and saves KiCad 10 projects.",
+    "cta_primary": "Download",
+    "cta_os": "Download for {os}"
+  },
+  "speed": {
+    "h2": "Faster than KiCad at all 138 jobs.",
+    "rows": [
+      {
+        "job": "Design rule check",
+        "kicad": 48.8,
+        "kelvin": 1.83,
+        "times": 27
+      },
+      {
+        "job": "Load the board",
+        "kicad": 7.14,
+        "kelvin": 0.38,
+        "times": 19
+      },
+      {
+        "job": "Gerber export",
+        "kicad": 14.3,
+        "kelvin": 1.2,
+        "times": 12
+      },
+      {
+        "job": "Design rule check with zone refill",
+        "kicad": 90.8,
+        "kelvin": 8.07,
+        "times": 11
+      },
+      {
+        "job": "Electrical rule check",
+        "kicad": 3.38,
+        "kelvin": 0.52,
+        "times": 6
+      },
+      {
+        "job": "Zone fill",
+        "kicad": 15.7,
+        "kelvin": 4.15,
+        "times": 4
+      }
+    ],
+    "footnote": "Kelvin’s perf build against kicad-cli 10.0.8 on an Intel Core i9-13900K with Windows, one timed run per job after a warm-up, on 30 November 2026. Load the board and Zone fill are timers inside each program; the other four are whole processes.",
+    "link": "See the full scoreboard",
+    "race_caption": "Measured seconds on the Jetson AGX Thor baseboard.",
+    "chart_caption": "The best measured speedup for each kind of job."
+  },
+  "memory": {
+    "h2": "2.5× less memory.",
+    "sub": "The Jetson AGX Thor board open with nothing drawn, median of 3 runs. The table shows peak memory per job from the speed run.",
+    "pair": {
+      "job": "Board open: kelvin mcp and KiCad’s pcbnew",
+      "kicad_mb": 594,
+      "kelvin_mb": 240
+    },
+    "rows": [
+      {
+        "job": "Electrical rule check",
+        "kicad_mb": 680,
+        "kelvin_mb": 100
+      },
+      {
+        "job": "Netlist export",
+        "kicad_mb": 715,
+        "kelvin_mb": 110
+      },
+      {
+        "job": "Design rule check",
+        "kicad_mb": 1001,
+        "kelvin_mb": 655
+      }
+    ]
+  },
+  "agents": {
+    "h2": "Your agent edits the open board.",
+    "sub": "Run kelvin mcp --attach so your agent works on the board you have open: it applies batched edits, runs checks, and renders the result.",
+    "scene": {
+      "prompt": "Route the DDR bus and match the lengths.",
+      "steps": [
+        "Routing DDR traces",
+        "Matching trace lengths",
+        "Checks pass"
+      ]
+    },
+    "stats": [
+      {
+        "value": "670",
+        "unit": "",
+        "label": "MCP tools"
+      },
+      {
+        "value": "12",
+        "unit": "×",
+        "label": "faster than kicad-cli"
+      }
+    ],
+    "clients": "Works with Claude Code, Codex, Cursor or any MCP client.",
+    "lines": [
+      {
+        "side": "kicad",
+        "cmd": "kicad-cli pcb export gerbers baseboard.kicad_pcb",
+        "s": 14.3
+      },
+      {
+        "side": "kelvin",
+        "cmd": "kelvin pcb export gerbers baseboard.kicad_pcb",
+        "s": 1.2
+      }
+    ],
+    "cli": "Same subcommands and arguments as kicad-cli, so existing scripts keep working."
+  },
+  "views": {
+    "h2": "Six views, one window.",
+    "sub": "KiCad gives each of these six its own window. In Kelvin they are views of one.",
+    "tabs": [
+      {
+        "name": "Board",
+        "caption": "Route traces and fill zones."
+      },
+      {
+        "name": "Schematic",
+        "caption": "Draw the circuit and run ERC."
+      },
+      {
+        "name": "Gerber",
+        "caption": "Inspect what the fab will receive."
+      },
+      {
+        "name": "3D",
+        "caption": "See the assembled board."
+      },
+      {
+        "name": "Footprint",
+        "caption": "Edit a part’s pads."
+      },
+      {
+        "name": "Symbol",
+        "caption": "Edit a part’s schematic symbol."
+      }
+    ],
+    "stat": "Pan and zoom run on the GPU, taking 2.8 ms of CPU for the median frame."
+  },
+  "everything": {
+    "h2": "A full replacement for KiCad.",
+    "sub": "Kelvin is a file-by-file port of KiCad 10.0.8 that saves in KiCad’s format, so you can switch back anytime. It also has importers for 11 other tools.",
+    "importers": [
+      "Altium",
+      "Allegro",
+      "CADSTAR",
+      "Eagle",
+      "EasyEDA",
+      "EasyEDA Pro",
+      "Fabmaster",
+      "gEDA",
+      "LTspice",
+      "PADS",
+      "P-CAD"
+    ],
+    "native": "KiCad 10"
+  },
+  "download": {
+    "h2": "Download Kelvin.",
+    "platforms": [
+      {
+        "os": "Windows",
+        "detail": "x64",
+        "file": "Kelvin-windows-x64.exe"
+      },
+      {
+        "os": "macOS",
+        "detail": "Apple silicon",
+        "file": "Kelvin-macos-arm64.dmg"
+      },
+      {
+        "os": "Linux",
+        "detail": "x86_64, glibc 2.35+",
+        "file": "Kelvin-linux-x86_64.tar.xz"
+      }
+    ],
+    "notes": {
+      "windows": "Not code signed: if SmartScreen stops it, pick More info, then Run anyway.",
+      "linux": "The package omits ngspice; install libngspice from your system for simulation."
+    },
+    "more": [
+      "Star on GitHub",
+      "Release notes",
+      "Sponsor"
+    ]
+  },
+  "alts": {
+    "hero.sub": [
+      "Kelvin ports KiCad 10.0.8 to Rust for people and AI agents. It beat KiCad on all 138 measured jobs, 7× faster on median.",
+      "A PCB design tool in Rust that opens and saves KiCad 10 projects. Runs 7× faster on median with 670 agent tools."
+    ],
+    "speed.h2": [
+      "138 jobs tested. Kelvin won every one.",
+      "7× faster on KiCad’s own demo boards."
+    ],
+    "memory.h2": [
+      "78% less peak memory on median.",
+      "101 MB where KiCad peaks at 1019 MB."
+    ],
+    "agents.h2": [
+      "Hand the board to your agent.",
+      "670 tools for your AI agent."
+    ],
+    "views.h2": [
+      "Six views in one GPU window.",
+      "One window. Six views of your board."
+    ],
+    "everything.h2": [
+      "A file-by-file port of KiCad 10.0.8.",
+      "Every KiCad 10 tool, ported to Rust."
+    ],
+    "download.h2": [
+      "Download the Kelvin beta.",
+      "Try Kelvin on your own boards."
+    ],
+    "palette.h2": [
+      "Commands and parts on one shortcut.",
+      "Search every command and part."
+    ],
+    "open.h2": [
+      "About 858,000 lines of Rust. GPL-3.0-or-later.",
+      "Free software, under KiCad’s licence."
+    ]
+  },
+  "every": {
+    "failed": [
+      "IPC-2581 export of the Jetson AGX Thor baseboard hit the 300 s timeout in KiCad; Kelvin finished in 3.62 s.",
+      "STEP export of the video board exited with an error in KiCad; Kelvin finished in 1.05 s."
+    ],
+    "tip": {
+      "runs": "runs",
+      "range": "Gains from {min} to {max}.",
+      "kicad": "KiCad 10",
+      "kelvin": "Kelvin"
+    },
+    "boards": {
+      "jetson-agx-thor-baseboard": "Jetson AGX Thor baseboard",
+      "vme-wren": "VME Wren",
+      "video": "Video",
+      "kit-dev-coldfire-xilinx_5213": "ColdFire and Xilinx kit",
+      "pic_programmer": "PIC programmer",
+      "complex_hierarchy": "Complex hierarchy",
+      "-": "No project"
+    },
+    "base": "KiCad 10",
+    "ops": {
+      "ipc2581": "IPC-2581 export",
+      "pos": "Pick-and-place file",
+      "drill": "Drill files",
+      "drc": "Design rule check",
+      "drc-refill": "Design rule check with zone refill",
+      "erc": "Electrical rule check",
+      "sch-open": "Open a schematic",
+      "pcb-open": "Open a board",
+      "sch-save": "Save a schematic",
+      "pcb-save": "Save a board",
+      "step": "STEP export",
+      "odb": "ODB++ export",
+      "connectivity": "Rebuild connectivity",
+      "gerbers": "Gerber export",
+      "pcb-plots": "Board plots: PDF, SVG, DXF",
+      "sch-plots": "Schematic plots: PDF, SVG",
+      "data": "BOM and netlist",
+      "render": "3D render",
+      "fill": "Zone fill",
+      "start": "Start the program"
+    }
+  },
+  "palette": {
+    "h2": "Find any command or part.",
+    "sub": "One search for every command and every part on the board.",
+    "placeholder": "Search commands and parts"
+  },
+  "open": {
+    "h2": "Free software, written in Rust.",
+    "sub": "Kelvin is an independent port of KiCad, not endorsed by the KiCad project. It is free software under GPL-3.0-or-later.",
+    "sponsor": "One person maintains it, and you can sponsor the work on GitHub.",
+    "links": [
+      "Source",
+      "Architecture",
+      "Deviations from KiCad",
+      "Sponsor"
+    ]
+  },
+  "faq": {
+    "h2": "Common questions.",
+    "items": [
+      {
+        "q": "Is Kelvin a fork of KiCad?",
+        "a": "No. Kelvin is about 858,000 lines of Rust porting KiCad 10.0.8 file by file, with a new GPU canvas and single-window UI. It is an independent project; the KiCad project does not endorse it."
+      },
+      {
+        "q": "Can I move a project back to KiCad?",
+        "a": "Yes. Kelvin opens KiCad 10 projects and saves in KiCad’s own format, keeping KiCad’s rounding and order. Every difference from KiCad is listed in docs/deviations.md, and Kelvin leaves your KiCad settings folder untouched."
+      },
+      {
+        "q": "Is it stable enough for real work?",
+        "a": "Yes. Every KiCad 10 tool is ported and checked against KiCad’s own files and outputs. It is called a beta because it is early and there is much more to improve. Keep a copy of any design that matters, as with any new tool."
+      },
+      {
+        "q": "Does Kelvin need KiCad installed?",
+        "a": "The Windows package holds KiCad 10’s symbol and footprint libraries, without 3D models. A build from source reads them from a KiCad 10 installation. On Linux the simulator needs libngspice from your system."
+      },
+      {
+        "q": "Which AI agents work with Kelvin?",
+        "a": "Claude Code, Codex, Cursor, or any client that speaks MCP. Add kelvin mcp to your client config so the agent works on project files, or kelvin mcp --attach so it works in a running Kelvin window."
+      },
+      {
+        "q": "What does Kelvin cost, and what is the licence?",
+        "a": "Kelvin is free software under GPL-3.0-or-later, the same licence as KiCad. The full source is on GitHub, maintained by one person, with optional sponsorship through GitHub Sponsors."
+      },
+      {
+        "q": "Which platforms are supported?",
+        "a": "Prebuilt releases target Windows x64, macOS on Apple silicon (arm64), and Linux x86_64 with glibc 2.35 or later. You can also build from source with Rust edition 2024."
+      },
+      {
+        "q": "Why is it called Kelvin?",
+        "a": "After Lord Kelvin. He said you don’t know a thing until you can measure it in numbers, so every speed and memory figure on this page is a measured time or size. Board designers already use his name: a Kelvin connection is the four-wire way to measure across a sense resistor. His temperature scale runs this page, from copper’s melting point at 1357.77 K down to room temperature."
+      }
+    ]
+  },
+  "legal": "KiCad® is a registered trademark of LF Projects, LLC. Kelvin is an independent project and is not affiliated with or endorsed by the KiCad project or LF Projects."
+}

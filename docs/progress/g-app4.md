@@ -48,3 +48,25 @@ For every test the packages name, the oldest commit adding it was read
   this package does not touch: `frames_run_under_16_ms...` (also failed on base) and
   `route_autoroute_tests::the_press_of_autoroute_and_the_frames_beside_the_route_stay_under_a_frame_of_work`
   (19.66 ms frame under full-suite load). Both pass isolated (4.57 s and 1.67 s reruns).
+
+### Papp-11: shell tests part 2
+
+- Deleted 41 tests, helpers (`names`, `MODEL`, `KICAD_TOOLBAR`, `NOT_IN_KELVIN`, `orientations`
+  in footprint_toolbar_tests; `shown` in hierarchy.rs, found dead by the compiler), and the
+  `println!` lines in focus_tests (2 tests). Shared pic helpers in 13 files.
+- Strengthened `engine_away_tests` (both): count corpus projects that ran, assert > 0.
+  Mutation: removed both `ran += 1;` lines; each test failed at its new assert
+  (engine_away_tests.rs:375 and :426). Restored.
+- Strengthened `import.rs` whole-path test: dropped the `read_dir().count() > 2` branch.
+  The import writes no board file; it writes `Scanning T-easyedapro.kicad_sym` and
+  `sym-lib-table` and overwrites `p.kicad_sch` (probe run listed the directory).
+  Assert now names the `.kicad_sym` file. Mutation: inverted the `sch_id` filter
+  (`!id.is_empty()` → `id.is_empty()`, import.rs:101); test failed at the assert. Restored.
+- Engine note: the delete script's const handling stopped at the `;` inside `[&str; 51]`;
+  fixed to track bracket depth, restored footprint_toolbar_tests.rs and re-applied.
+- Verify (PC): list 1965 (2006 − 41); check exit 0; comments 0; action-audit 0
+  (703 / 191 / 14). Full tests: 1885 passed, 2 failed, 51 ignored.
+  Failures: the import test above (before the exact-file correction) and the known
+  `frames_run_under_16_ms` flake.
+- New warning left by design: `place_board_block` in shell/tools/mod.rs is now unused;
+  Papp-03 owns its deletion (its text runs after Papp-10/Papp-11).

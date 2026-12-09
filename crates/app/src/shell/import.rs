@@ -209,7 +209,7 @@ Choose which one should be imported to KiCad.");
         assert!(shown.message.starts_with("This project file contains multiple PCB+Schematic combinations."), "{}", shown.message);
         crate::shell::confirm::pick_list_row(&mut s, 0);
         crate::shell::confirm::answer(&mut s, crate::shell::confirm::Reply::Ok);
-        assert!(dir.join("p.kicad_pcb").is_file() || std::fs::read_dir(&dir).unwrap().count() > 2, "the second run imported the chosen combination");
+        assert!(dir.join("Scanning T-easyedapro.kicad_sym").is_file(), "the second run imported the chosen combination");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

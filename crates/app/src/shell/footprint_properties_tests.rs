@@ -6,13 +6,8 @@ use serde_json::{Value, json};
 use super::keymap::Action;
 use super::palette::form;
 use super::{State, open};
-use crate::shell::viewer3d::models_panel::Browse;
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
-const MODEL: &str = "${KICAD10_3DMODEL_DIR}/Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.wrl";
-
+use crate::test_ref::pic_project as pic_path;
 fn editor() -> State {
     let path = Path::new(pic_path());
     let mut s = State::blank();
@@ -77,42 +72,6 @@ fn the_dialog_sets_the_name_the_custom_stackup_and_the_private_layers_from_check
     assert_eq!(again["private_layers"], json!(["Dwgs.User", "User.2"]));
     s.run(Action::Undo);
     assert_eq!(footprint(&s).fpid.item, "SOIC-8_3.9x4.9mm_P1.27mm", "one undo step gives the name back");
-}
-
-#[test]
-fn the_3d_models_button_edits_the_models_of_the_open_footprint_in_one_undo_step() {
-    let mut s = editor();
-    let before = footprint(&s).models.len();
-    s.open_document_models();
-    assert!(s.palette.form.is_none() && s.viewer3d.models_panel.is_some(), "the panel takes the place of the dialog");
-    s.footprint_models_chosen(Browse::Add, MODEL);
-    s.footprint_models_ok();
-    assert!(s.viewer3d.models_panel.is_none());
-    assert_eq!(footprint(&s).models.len(), before + 1);
-    assert_eq!(footprint(&s).models.last().unwrap().filename, MODEL);
-    s.run(Action::Undo);
-    assert_eq!(footprint(&s).models.len(), before);
-}
-
-#[test]
-fn the_embedded_files_button_manages_the_files_and_the_fonts_of_the_open_footprint_and_the_dialog_comes_back() {
-    let mut s = editor();
-    fill(&mut s, "description", "typed before the page");
-    let dir = std::env::temp_dir().join(format!("kelvin-fp-embedded-page-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("sheet.pdf"), b"datasheet bytes").unwrap();
-    s.open_document_embedded_files();
-    assert!(s.palette.form.is_none() && s.embedded_files.is_some(), "the page takes the place of the dialog");
-    assert_eq!(s.embedded_fonts(), Some(false));
-    s.embedded_files_add(&dir.join("sheet.pdf"));
-    assert_eq!(s.embedded_file_list(), vec![("sheet.pdf".to_owned(), "Datasheet")]);
-    s.embedded_files_set_fonts(true);
-    assert_eq!(s.embedded_fonts(), Some(true));
-    assert!(!footprint(&s).embedded_fonts && footprint(&s).embedded_files.is_empty(), "nothing reaches the footprint before OK");
-    s.close_embedded_files_ok();
-    assert!(footprint(&s).embedded_fonts && footprint(&s).embedded_files.contains_key("sheet.pdf"), "OK applies the staged changes");
-    assert_eq!(args(&s)["description"], json!("typed before the page"), "the dialog comes back with its values");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

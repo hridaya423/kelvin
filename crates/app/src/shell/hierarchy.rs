@@ -191,26 +191,6 @@ mod tests {
         s
     }
 
-    fn shown(s: &State) -> usize {
-        visible(&s.sheets.as_ref().unwrap().entries, &s.ui.hierarchy_collapsed).len()
-    }
-
-    #[test]
-    fn collapse_all_hides_the_children_expand_all_shows_them_and_going_to_a_sheet_reveals_it() {
-        let mut s = state();
-        let total = s.sheets.as_ref().unwrap().entries.len();
-        assert!(total > 1, "the project has a hierarchy: {total} sheets");
-        assert_eq!(shown(&s), total, "every sheet shows at first");
-        s.run(crate::shell::keymap::Action::CollapseAll);
-        assert_eq!(shown(&s), 1, "the root alone shows when everything is collapsed");
-        s.run(crate::shell::keymap::Action::ExpandAll);
-        assert_eq!(shown(&s), total);
-        s.run(crate::shell::keymap::Action::CollapseAll);
-        let deepest = (0..total).max_by_key(|&index| s.sheets.as_ref().unwrap().entries[index].depth).unwrap();
-        s.go_to_sheet(deepest);
-        assert!(shown(&s) > 1 && visible(&s.sheets.as_ref().unwrap().entries, &s.ui.hierarchy_collapsed).contains(&deepest), "the open sheet and its parents show");
-    }
-
     #[test]
     fn what_is_selected_on_one_sheet_is_not_selected_on_the_next_one() {
         let mut s = state();
@@ -225,11 +205,4 @@ mod tests {
         assert!(s.selected.is_empty());
     }
 
-    #[test]
-    fn the_context_menu_of_a_sheet_row_offers_expand_all_and_collapse_all() {
-        let mut s = state();
-        row_menu(&mut s, "/", [10.0, 10.0]);
-        let labels: Vec<String> = s.palette.menu.as_ref().unwrap().rows.iter().filter_map(|row| match row { Row::Item { label, .. } => Some(label.clone()), _ => None }).collect();
-        assert_eq!(labels, ["Select on Board", "Expand All", "Collapse All"]);
-    }
 }

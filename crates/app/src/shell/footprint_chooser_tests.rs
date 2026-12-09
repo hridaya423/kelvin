@@ -2,9 +2,7 @@ use std::path::Path;
 
 use super::{State, View, chooser, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 #[test]
 fn the_footprint_chooser_lists_the_libraries_and_a_click_opens_one_to_show_its_footprints() {
@@ -68,43 +66,6 @@ fn the_3d_tab_builds_the_footprint_with_its_model_on_a_board_of_its_own_and_foll
 
     chooser::show_3d(&mut s, false);
     assert!(!s.chooser.as_ref().unwrap().tab3d && !s.viewer3d.preview.building(), "the footprint tab starts no build");
-}
-
-#[test]
-fn expand_all_and_collapse_all_open_and_close_every_library_of_the_footprint_chooser() {
-    let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
-    s.ui.view = View::Board;
-    chooser::open_footprints(&mut s);
-    let libraries = s.chooser.as_ref().unwrap().hits.len();
-    s.run(super::keymap::Action::ExpandAll);
-    assert_eq!(s.chooser.as_ref().unwrap().hits.len(), libraries, "the libraries load beside the interface and the list waits");
-    let jobs = s.background_jobs.jobs();
-    assert_eq!(jobs.len(), 1);
-    assert_eq!(jobs[0].name, "Loading footprint libraries");
-    s.finish_library_load();
-    assert!(s.background_jobs.jobs().is_empty(), "the job ends with the load");
-    let open_all = s.chooser.as_ref().unwrap();
-    assert!(open_all.hits.len() > libraries, "the footprints follow their libraries");
-    let loaded = open_all.hits.iter().filter(|hit| hit.lib_id.is_empty()).count();
-    assert_eq!(open_all.expanded.len(), loaded, "every library that loads is open");
-    s.run(super::keymap::Action::CollapseAll);
-    let closed = s.chooser.as_ref().unwrap();
-    assert_eq!(closed.hits.len(), libraries, "Collapse All lists the libraries only");
-    assert!(closed.expanded.is_empty());
-}
-
-#[test]
-fn a_right_click_on_a_row_of_the_footprint_chooser_offers_expand_all_and_collapse_all() {
-    let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
-    s.ui.view = View::Board;
-    chooser::open_footprints(&mut s);
-    super::palette::menu::open_tree_menu(&mut s, [100.0, 100.0], None, None);
-    let labels: Vec<String> = s.palette.menu.as_ref().unwrap().rows.iter().filter_map(|row| if let super::palette::menu::Row::Item { label, .. } = row { Some(label.clone()) } else { None }).collect();
-    assert_eq!(labels, ["Expand All", "Collapse All"]);
 }
 
 #[test]

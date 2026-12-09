@@ -1,39 +1,16 @@
-use std::path::Path;
-
 use kelvin_engine::core::find_command;
 use kelvin_engine::geom::V2;
 use rune::Mods;
 
 use super::palette::form::Form;
 use super::tools::{Modifiers, editor};
-use super::{State, open};
+use super::State;
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
-
-fn board() -> State {
-    let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
-    s
-}
+use crate::test_ref::installed_pic as board;
 
 fn anchor_count(s: &State) -> usize {
     let big = V2::new(1_000_000_000, 1_000_000_000);
     editor(s).anchors(s, V2::new(-big.x, -big.y), big, &|_| true).len()
-}
-
-#[test]
-fn the_rotate_and_flip_forms_start_from_the_editing_options() {
-    let mut s = board();
-    let args = |s: &State, name: &str| Form::new(s, find_command(name).unwrap()).call().args;
-    assert_eq!(args(&s, "board_item.rotate")["angle"].as_f64(), Some(90.0), "the stock angle is 90 degrees");
-    assert_eq!(args(&s, "board_item.flip")["direction"], "top_bottom");
-    s.ui.pcbnew.editing_rotation_angle = 450;
-    s.ui.pcbnew.editing_flip_left_right = true;
-    assert_eq!(args(&s, "board_item.rotate")["angle"].as_f64(), Some(45.0), "the editing option sets the angle");
-    assert_eq!(args(&s, "board_item.flip")["direction"], "left_right", "the editing option sets the flip axis");
 }
 
 #[test]
@@ -47,18 +24,6 @@ fn the_repeat_form_starts_from_the_offsets_and_the_label_step_of_the_schematic_e
     s.ui.eeschema.drawing_repeat_label_increment = -2;
     let set = args(&s);
     assert_eq!((set["dx"].as_i64(), set["dy"].as_i64(), set["increment"].as_i64()), (Some(1_270_000), Some(5_080_000), Some(-2)), "the options give the offset in mils and the step");
-}
-
-#[test]
-fn the_autoplace_form_starts_from_the_autoplace_options_of_the_schematic_editor() {
-    let mut s = State::blank();
-    let args = |s: &State| Form::new(s, find_command("item.autoplace_fields").unwrap()).call().args;
-    let stock = args(&s);
-    assert_eq!((stock["allow_rejustify"].as_bool(), stock["align_to_grid"].as_bool()), (Some(true), Some(true)));
-    s.ui.eeschema.autoplace_fields_allow_rejustify = false;
-    s.ui.eeschema.autoplace_fields_align_to_grid = false;
-    let off = args(&s);
-    assert_eq!((off["allow_rejustify"].as_bool(), off["align_to_grid"].as_bool()), (Some(false), Some(false)));
 }
 
 #[test]

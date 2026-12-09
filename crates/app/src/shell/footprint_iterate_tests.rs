@@ -3,9 +3,7 @@ use std::path::Path;
 use super::keymap::Action;
 use super::{FOOTPRINT, State, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 const FIRST: &str = "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm";
 
 fn editor() -> State {
@@ -41,42 +39,3 @@ fn next_and_previous_footprint_walk_the_list_of_the_library_and_stop_at_its_ends
     assert_eq!(s.footprint_editor.open.as_deref(), Some(listed[listed.len() - 1].as_str()), "the last footprint has no next one");
 }
 
-#[test]
-fn automatic_zoom_decides_whether_the_next_footprint_is_fitted_or_keeps_the_zoom() {
-    let mut s = editor();
-    assert_eq!(super::palette::menubar::checked(&s, Action::FootprintAutoZoom), Some(true), "on by default");
-    let center = s.canvases[FOOTPRINT].center;
-    s.canvases[FOOTPRINT].jump_to((center, 0.0002));
-    s.run(Action::NextFootprint);
-    assert_ne!(s.canvases[FOOTPRINT].destination().1, 0.0002, "the new footprint is fitted to the view");
-    s.run(Action::FootprintAutoZoom);
-    assert_eq!(super::palette::menubar::checked(&s, Action::FootprintAutoZoom), Some(false));
-    let center = s.canvases[FOOTPRINT].center;
-    s.canvases[FOOTPRINT].jump_to((center, 0.0002));
-    s.run(Action::NextFootprint);
-    assert_eq!(s.canvases[FOOTPRINT].destination().1, 0.0002, "the zoom stays");
-    s.run(Action::FootprintAutoZoom);
-}
-
-#[test]
-fn the_actions_outside_the_footprint_editor_say_what_to_open() {
-    let mut s = State::blank();
-    s.run(Action::NextFootprint);
-    assert!(s.ui.toasts.last().is_some_and(|toast| toast.detail.contains("footprint editor")));
-}
-
-#[test]
-fn view_as_png_of_the_footprint_editor_asks_for_a_file_and_writes_the_view_of_the_canvas() {
-    let mut s = editor();
-    let hits = super::palette::menubar::groups(&s, "View as PNG");
-    let target = hits.iter().flat_map(|group| &group.hits).map(|hit| &hit.target).next().expect("the Export menu lists View as PNG");
-    assert!(matches!(target, super::palette::Target::Command(Action::FootprintExportView)), "the entry runs a command");
-    s.run(Action::FootprintExportView);
-    assert!(s.take_footprint_view_png(&mut rune::Tx::default()), "the file dialog is requested");
-    assert!(!s.take_footprint_view_png(&mut rune::Tx::default()), "once");
-    let file = std::env::temp_dir().join(format!("kelvin-fp-view-{}.png", std::process::id()));
-    s.export_footprint_view_to(&file);
-    let bytes = std::fs::read(&file).expect("the view is written");
-    let _ = std::fs::remove_file(&file);
-    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
-}

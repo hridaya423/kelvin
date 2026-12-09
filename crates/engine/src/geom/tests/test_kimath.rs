@@ -4,17 +4,17 @@ use crate::geom::mmh3_hash::{Hash128, Mmh3Hash};
 use crate::geom::trigo::{intercepts_negative_x, intercepts_positive_x};
 
 #[test]
-fn test_intercepts_positive_x() {
+fn kimath_intercepts_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("test_intercepts_positive_x", || {
     assert!(!intercepts_positive_x(10.0, 20.0));
     assert!(!intercepts_positive_x(10.0, 120.0));
     assert!(!intercepts_positive_x(10.0, 220.0));
     assert!(!intercepts_positive_x(10.0, 320.0));
     assert!(intercepts_positive_x(20.0, 10.0));
     assert!(intercepts_positive_x(345.0, 15.0));
-}
-
-#[test]
-fn test_intercepts_negative_x() {
+}),
+        ("test_intercepts_negative_x", || {
     assert!(!intercepts_negative_x(10.0, 20.0));
     assert!(!intercepts_negative_x(10.0, 120.0));
     assert!(intercepts_negative_x(10.0, 220.0));
@@ -22,6 +22,14 @@ fn test_intercepts_negative_x() {
     assert!(intercepts_negative_x(20.0, 10.0));
     assert!(!intercepts_negative_x(345.0, 15.0));
     assert!(intercepts_negative_x(145.0, 225.0));
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]

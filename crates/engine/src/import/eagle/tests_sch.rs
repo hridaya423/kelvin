@@ -22,7 +22,7 @@ fn test_schematic(name: &str) -> PathBuf {
 }
 
 fn load(name: &str, project_stem: &str) -> EagleSchematic {
-    let project_dir = std::env::temp_dir().join(format!("{project_stem}-eagle-qa"));
+    let project_dir = crate::test_ref::scratch(&format!("{project_stem}-eagle-qa"));
     load_schematic_file(&test_schematic(name), &project_dir, project_stem, &mut WxLog::default())
         .unwrap_or_else(|error| panic!("loading {name}: {error}"))
 }

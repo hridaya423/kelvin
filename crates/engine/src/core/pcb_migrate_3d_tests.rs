@@ -11,8 +11,7 @@ const WANTED: &str = "Kelvin_Test.3dshapes/Unit_0603.wrl";
 const LONE: &str = "Kelvin_Test.3dshapes/Unit_Lone.wrl";
 
 fn shapes(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-migrate-3d-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::test_ref::scratch(&format!("migrate-3d-{name}"));
     for relative in ["Kelvin_Test.3dshapes/Unit-0603.step", "Other.3dshapes/unit_0603.stp", "Kelvin_Test.3dshapes/Unit_0604.step", "Kelvin_Test.3dshapes/Zzzzzzzz.step", "Kelvin_Test.3dshapes/Unit_0603.txt"] {
         let path = dir.join(relative);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -89,7 +88,7 @@ fn a_shortened_path_names_the_variable_of_the_search_path_that_holds_the_file() 
     let resolver = FilenameResolver::new(environment, None);
     let full = dir.join("Kelvin_Test.3dshapes").join("Unit-0603.step");
     assert_eq!(resolver.shorten_path(&full.to_string_lossy()), format!("${{{name}}}/Kelvin_Test.3dshapes/Unit-0603.step"));
-    let outside = std::env::temp_dir().join("kelvin-elsewhere").join("a.step");
+    let outside = crate::test_ref::scratch("elsewhere-a").join("a.step");
     assert_eq!(resolver.shorten_path(&outside.to_string_lossy()), outside.to_string_lossy().replace('\\', "/"));
     std::fs::remove_dir_all(&dir).unwrap();
 }

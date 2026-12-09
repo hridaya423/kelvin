@@ -504,8 +504,7 @@ fn rectangular_driver_two_waveform_pairs_no_spurious_warning() {
     assert_eq!(model.waveform_pairs().len(), 2);
     let waveform = KibisWaveform::new(KibisWaveformKind::Rectangular { ton: 20e-9, toff: 50e-9, delay: 10e-9, cycles: 1 });
     let param = KibisParameter { waveform: Some(waveform), ..KibisParameter::default() };
-    let cache_dir = std::env::temp_dir().join(format!("kelvin-kibis-{}", std::process::id()));
-    std::fs::create_dir_all(&cache_dir).expect("a temporary directory");
+    let cache_dir = crate::test_ref::scratch("kibis");
     let cache_dir_text = format!("{}/", cache_dir.to_string_lossy().replace('\\', "/"));
     let mut result = String::new();
     let mut wave_reporter = Reporter::default();

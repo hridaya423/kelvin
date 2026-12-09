@@ -6,11 +6,8 @@ use super::{Engine, board_item_map};
 use crate::kiid::Kiid;
 
 fn demo(name: &str) -> Engine {
-    static COPIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let from = crate::test_ref::reference(&format!("kicad/demos/{name}"));
-    let dir = std::env::temp_dir().join(format!("kelvin-carry-attack-{}-{}", std::process::id(), COPIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("carry-attack");
     for entry in std::fs::read_dir(&from).unwrap().flatten() {
         if entry.path().is_file() {
             let to = dir.join(entry.file_name());
@@ -84,9 +81,7 @@ fn delete_and_add_back(engine: &mut Engine, id: Kiid) -> Result<(), String> {
 }
 
 fn repair_board_engine() -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-carry-attack-repair-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("carry-attack-repair");
     let file = dir.join("b.kicad_pcb");
     let empty = crate::pcb::write_board(&crate::pcb::board::Board::default());
     let end = empty.trim_end().rfind(')').unwrap();
@@ -105,8 +100,7 @@ fn repair_board_on_shared_uuids_then_a_snap() {
 }
 
 fn reordered_library() -> (Engine, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("kelvin-carry-attack-exchange-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::test_ref::scratch("carry-attack-exchange");
     std::fs::create_dir_all(dir.join("test.pretty")).unwrap();
     std::fs::write(dir.join("p.kicad_pro"), "{}").unwrap();
     std::fs::write(dir.join("fp-lib-table"), "(fp_lib_table (version 7) (lib (name \"Test\") (type \"KiCad\") (uri \"${KIPRJMOD}/test.pretty\") (options \"\") (descr \"\")))").unwrap();
@@ -239,9 +233,7 @@ fn a_variant_value_that_names_another_footprint_is_read_through_a_value_text() {
 }
 
 fn brute_board(tag: &str, items: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-carry-attack-brute-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("carry-attack-brute-{tag}"));
     let file = dir.join("b.kicad_pcb");
     let empty = crate::pcb::write_board(&crate::pcb::board::Board::default());
     let end = empty.trim_end().rfind(')').unwrap();

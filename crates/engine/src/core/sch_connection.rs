@@ -412,8 +412,7 @@ mod tests {
     }
 
     fn engine(name: &str) -> Engine {
-        let dir = std::env::temp_dir().join(format!("kelvin-sch-connection-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch(&format!("sch-connection-{name}"));
         let file = dir.join("t.kicad_sch");
         let items = [
             line("wire", W1, (0.0, 0.0), (12.7, 0.0)),

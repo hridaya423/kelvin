@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn the_entrywise_removal_takes_a_tree_with_a_read_only_file_and_names_a_failing_entry() {
-        let root = std::env::temp_dir().join(format!("kelvin-fs-retry-{}", std::process::id()));
+        let root = crate::test_ref::scratch("fs-retry");
         let inner = root.join("a").join("b");
         std::fs::create_dir_all(&inner).unwrap();
         let locked = inner.join("locked.txt");

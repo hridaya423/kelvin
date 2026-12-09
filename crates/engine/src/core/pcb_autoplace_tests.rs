@@ -149,9 +149,7 @@ fn a_commit_that_appends_joins_the_previous_undo_step_and_redo_brings_both_back(
 
 fn corpus_board(name: &str) -> Engine {
     let source = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/pic_programmer");
-    let dir = std::env::temp_dir().join(format!("kelvin-autoplace-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("autoplace-{name}"));
     for file in ["pic_programmer.kicad_pro", "pic_programmer.kicad_pcb"] {
         std::fs::copy(source.join(file), dir.join(file)).unwrap();
     }

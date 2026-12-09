@@ -36,9 +36,7 @@ fn project(name: &str) -> Engine {
 }
 
 fn project_with(name: &str, extra: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-export-symbols-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("export-symbols-{name}"));
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
     let row = |name: &str| format!("(lib (name \"{name}\") (type \"KiCad\") (uri \"${{KIPRJMOD}}/{name}.kicad_sym\") (options \"\") (descr \"\"))");
     std::fs::write(dir.join("sym-lib-table"), format!("(sym_lib_table (version 7) {} {})", row("Lib"), row("Out"))).unwrap();

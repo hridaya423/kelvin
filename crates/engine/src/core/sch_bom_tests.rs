@@ -9,9 +9,7 @@ fn open(name: &str, second: &str) -> Engine {
 }
 
 fn open_with(name: &str, second: &str, sheets: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-core-bom-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("core-bom-{name}"));
     if !sheets.is_empty() {
         std::fs::write(
             dir.join("s.kicad_sch"),

@@ -13,8 +13,7 @@ const WIRE_B: &str = "aaaaaaaa-0000-4000-8000-000000000002";
 const LABEL: &str = "aaaaaaaa-0000-4000-8000-000000000003";
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-core-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("core-{name}"));
     let file = dir.join("t.kicad_sch");
     std::fs::write(
         &file,
@@ -199,8 +198,7 @@ const PAD: &str = "bbbbbbbb-0000-4000-8000-000000000002";
 const TRACK: &str = "bbbbbbbb-0000-4000-8000-000000000003";
 
 fn board(name: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-core-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("core-{name}"));
     let file = dir.join("b.kicad_pcb");
     std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
     let mut engine = Engine::open(&file).unwrap();
@@ -337,8 +335,7 @@ fn item_set_reaches_a_pad_and_a_field_inside_a_footprint() {
 
 #[test]
 fn a_footprint_component_class_adds_the_classes_of_the_project_rules_to_its_own() {
-    let dir = std::env::temp_dir().join(format!("kelvin-core-component-class-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("core-component-class");
     let rule = r#"{"component_class": "Alpha", "conditions": {"REFERENCE": {"primary": "R1"}}, "conditions_operator": "ALL"}"#;
     std::fs::write(dir.join("c.kicad_pro"), format!(r#"{{"component_class_settings": {{"assignments": [{rule}]}}}}"#)).unwrap();
     let footprint = format!(
@@ -394,8 +391,7 @@ fn the_font_property_offers_the_stroke_font_first_and_stores_the_face_that_the_f
 
 #[test]
 fn a_save_after_an_edit_keeps_the_page_numbers_of_a_legacy_root() {
-    let dir = std::env::temp_dir().join(format!("kelvin-core-legacy-root-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("core-legacy-root");
     let sheet = "aaaaaaaa-0000-4000-8000-000000000010";
     std::fs::write(
         dir.join("t.kicad_sch"),
@@ -427,8 +423,7 @@ fn a_save_after_an_edit_keeps_the_page_numbers_of_a_legacy_root() {
 
 #[test]
 fn field_columns_add_rename_and_remove_the_fields_of_every_symbol() {
-    let dir = std::env::temp_dir().join(format!("kelvin-core-field-columns-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("core-field-columns");
     let font = "(effects (font (size 1.27 1.27)))";
     std::fs::write(
         dir.join("t.kicad_sch"),

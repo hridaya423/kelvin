@@ -12,8 +12,7 @@ const JETSON: &str = "jetson-agx-thor-baseboard";
 
 fn copied(demo: &str, project: &str, tag: &str) -> (Engine, PathBuf) {
     let from = crate::test_ref::reference(&format!("kicad/demos/{demo}"));
-    let dir = std::env::temp_dir().join(format!("kelvin-edit-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::test_ref::scratch(&format!("edit-{tag}"));
     crate::test_ref::copy_dir(&from, &dir);
     let mut engine = Engine::open(&dir.join(project)).unwrap();
     engine.set_ratsnest_later(true);

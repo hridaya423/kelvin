@@ -268,8 +268,7 @@ fn real_boards_keep_other_copper_and_add_nothing() {
     for relative in ["demos/pic_programmer/pic_programmer", "demos/ecc83/ecc83-pp", "demos/stickhub/StickHub"] {
         let source = crate::test_ref::reference("kicad").join(format!("{relative}.kicad_pcb"));
         let name = source.file_stem().unwrap().to_str().unwrap().to_string();
-        let dir = std::env::temp_dir().join(format!("kelvin-tune-real-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch(&format!("tune-real-{name}"));
         let file = dir.join(format!("{name}.kicad_pcb"));
         for extension in ["kicad_pcb", "kicad_pro"] {
             std::fs::copy(source.with_extension(extension), file.with_extension(extension)).unwrap();

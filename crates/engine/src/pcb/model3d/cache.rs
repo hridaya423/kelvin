@@ -369,18 +369,12 @@ impl CacheReader<'_> {
 mod tests {
     use super::*;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("kelvin-model-cache-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("the scratch folder is made");
-        dir
-    }
 
     const CUBE: &str = include_str!("step/cube.step");
 
     #[test]
     fn a_cached_model_equals_the_loaded_model() {
-        let dir = scratch("same");
+        let dir = crate::test_ref::scratch("same");
         let model_file = dir.join("cube.step");
         fs::write(&model_file, CUBE).expect("the model is written");
         let cache_dir = dir.join("3d");
@@ -394,7 +388,7 @@ mod tests {
 
     #[test]
     fn a_changed_model_file_is_read_again() {
-        let dir = scratch("changed");
+        let dir = crate::test_ref::scratch("changed");
         let model_file = dir.join("model.step");
         let cache_dir = dir.join("3d");
         fs::write(&model_file, CUBE).expect("the model is written");
@@ -411,7 +405,7 @@ mod tests {
 
     #[test]
     fn a_damaged_cache_entry_is_replaced() {
-        let dir = scratch("damaged");
+        let dir = crate::test_ref::scratch("damaged");
         let model_file = dir.join("cube.step");
         let cache_dir = dir.join("3d");
         fs::write(&model_file, CUBE).expect("the model is written");

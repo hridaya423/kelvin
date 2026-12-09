@@ -7,9 +7,7 @@ use super::super::Engine;
 const WIRE: &str = "cccccccc-0000-4000-8000-000000000001";
 
 fn engine(name: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-grid-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("sch-grid-{name}"));
     let file: PathBuf = dir.join("t.kicad_sch");
     std::fs::write(
         &file,

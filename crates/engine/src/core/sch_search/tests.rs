@@ -1,4 +1,3 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 
@@ -69,9 +68,7 @@ fn the_tabs_list_the_symbols_power_symbols_texts_and_labels_that_the_text_matche
 
 #[test]
 fn a_sheet_used_twice_lists_each_item_once_for_each_sheet_path_with_its_page_and_the_group_has_its_centre() {
-    static COUNT: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!("kelvin-search-groups-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst)));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("search-groups");
     let head = |uuid: &str| format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{uuid}\") (paper \"A4\") (lib_symbols)");
     let sheet = |name: &str, at: f64, id: u32| {
         format!(
@@ -107,9 +104,7 @@ fn a_sheet_used_twice_lists_each_item_once_for_each_sheet_path_with_its_page_and
 
 #[test]
 fn a_symbol_whose_library_symbol_is_missing_is_on_the_symbols_tab_even_when_its_link_names_a_power_symbol() {
-    static COUNT: AtomicUsize = AtomicUsize::new(100);
-    let dir = std::env::temp_dir().join(format!("kelvin-search-missing-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst)));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("search-missing");
     let symbol = "(symbol (lib_id \"power:+5V\") (at 50.8 50.8 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid \"dddddddd-0000-4000-8000-000000000021\") \
                   (property \"Reference\" \"#PWR01\" (at 50.8 45.72 0) (effects (font (size 1.27 1.27)))) (property \"Value\" \"+5V\" (at 50.8 55.88 0) (effects (font (size 1.27 1.27)))) \
                   (instances (project \"t\" (path \"/dddddddd-0000-4000-8000-0000000000ff\" (reference \"#PWR01\") (unit 1)))))";

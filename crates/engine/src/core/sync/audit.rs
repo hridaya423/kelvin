@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn a_model_path_that_leaves_the_project_is_not_followed() {
-        let root = std::env::temp_dir().join(format!("kelvin-audit-held-{}", std::process::id()));
+        let root = crate::test_ref::scratch("audit-held");
         let project = root.join("project");
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(project.join("models")).unwrap();

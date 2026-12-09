@@ -58,9 +58,7 @@ fn project(classes: &[(&str, f64, f64)]) -> String {
 }
 
 pub(super) fn on_disk(name: &str, items: &str, rules: &str, project: &str) -> (Engine, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("kelvin-critic2-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("critic2-{name}"));
     let file = dir.join("b.kicad_pcb");
     std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
     std::fs::write(dir.join("b.kicad_pro"), "{}").unwrap();

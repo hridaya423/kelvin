@@ -14,11 +14,8 @@ fn pic() -> Engine {
 }
 
 fn demo(name: &str) -> Engine {
-    static COPIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let from = crate::test_ref::reference(&format!("kicad/demos/{name}"));
-    let dir = std::env::temp_dir().join(format!("kelvin-lookup-carry-{}-{}", std::process::id(), COPIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("lookup-carry");
     for entry in std::fs::read_dir(&from).unwrap().flatten() {
         if entry.path().is_file() {
             std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();

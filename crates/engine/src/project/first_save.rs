@@ -164,9 +164,7 @@ mod tests {
     }
 
     fn project(name: &str) -> (PathBuf, PathBuf) {
-        let directory = std::env::temp_dir().join(format!("kelvin-first-save-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).unwrap();
+        let directory = crate::test_ref::scratch(&format!("first-save-{name}"));
         let project = directory.join("amp.kicad_pro");
         std::fs::write(&project, "{}").unwrap();
         std::fs::write(directory.join("amp.kicad_pcb"), "(kicad_pcb as the user left it)").unwrap();

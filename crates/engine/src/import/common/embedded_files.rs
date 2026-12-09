@@ -80,8 +80,7 @@ mod tests {
 
     #[test]
     fn a_font_file_is_written_to_the_embed_folder_under_its_hash() {
-        let directory = std::env::temp_dir().join(format!("kelvin-embedded-fonts-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&directory);
+        let directory = crate::test_ref::scratch("embedded-fonts");
         let data: Vec<u8> = (0..5000u32).map(|index| (index * 7 % 251) as u8).collect();
         let (encoded, hash) = compress_and_encode(&data);
         assert_eq!(decompress_and_decode(&encoded, &hash, false), Some((data.clone(), hash.clone())));

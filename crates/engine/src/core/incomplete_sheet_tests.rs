@@ -30,9 +30,7 @@ struct Project {
 
 impl Project {
     fn new(tag: &str, bad: &[u8]) -> Project {
-        let dir = std::env::temp_dir().join(format!("kelvin-incomplete-{tag}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch(&format!("incomplete-{tag}"));
         fs::write(dir.join("t.kicad_sch"), format!("{HEAD}{}{}{})\n", text("ROOT", '4'), sheet("SUB", "sub.kicad_sch", '5', 127), sheet("GOOD", "good.kicad_sch", '6', 152))).unwrap();
         fs::write(dir.join("sub.kicad_sch"), bad).unwrap();
         fs::write(dir.join("good.kicad_sch"), format!("{HEAD}{})\n", text("FINE", '9'))).unwrap();
@@ -229,9 +227,7 @@ fn the_schematic_upgrade_job_does_not_write_a_sheet_with_an_error() {
 
 #[test]
 fn an_embedded_files_block_that_does_not_read_is_reported_and_its_sheet_is_never_written_over() {
-    let dir = std::env::temp_dir().join(format!("kelvin-incomplete-embedded-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("incomplete-embedded");
     let project = Project { dir };
     let file = project.dir.join("t.kicad_sch");
     let embedded = "(embedded_files (file (name \"a.txt\") (type other) (data |YWJj|) (checksum \"x\")) (file (name \"plan.dxf\") (type drawing) (data |YWJj|) (checksum \"y\")))";

@@ -12,8 +12,7 @@ use super::script::run_script;
 use super::PlotParams;
 
 fn run(format: PlotFormat, ops: &[Value]) -> (Result<Vec<Value>, String>, String) {
-    let dir = std::env::temp_dir().join(format!("kelvin-plot-script-{}-{}", std::process::id(), ops.len()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("plot-script");
     let board = dir.join("made.kicad_pcb");
     std::fs::write(&board, write_board(&Board::default())).unwrap();
     let out = dir.join("made.out");

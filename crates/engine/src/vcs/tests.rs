@@ -1,20 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
 use crate::import::common::wx_log::WxLog;
 
-static COUNTER: AtomicU32 = AtomicU32::new(0);
 
 pub(super) struct Temp(PathBuf);
 
 impl Temp {
     pub(super) fn new() -> Temp {
-        let dir = std::env::temp_dir().join("vcs").join(format!("{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed)));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("vcs");
         Temp(dir)
     }
 
@@ -490,7 +486,7 @@ fn the_project_prefix_is_the_pathspec_of_the_project_status() {
     let repo = Repo::discover(&temp.path().join("proj/sub")).unwrap();
     assert_eq!(repo.prefix(), "proj/sub/");
     assert_eq!(repo.workdir().canonicalize().unwrap(), temp.path().canonicalize().unwrap());
-    assert!(matches!(Repo::discover(&std::env::temp_dir().join("vcs-not-a-repository-dir")), Err(VcsError::NotRepository(_))));
+    assert!(matches!(Repo::discover(&crate::test_ref::scratch("vcs-not-a-repository-dir")), Err(VcsError::NotRepository(_))));
 }
 
 #[test]

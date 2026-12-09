@@ -22,8 +22,7 @@ fn call(command: &str, args: serde_json::Value) -> Call {
 }
 
 fn project(name: &str) -> (Engine, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("kelvin-fp-export-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::test_ref::scratch(&format!("fp-export-{name}"));
     std::fs::create_dir_all(dir.join("test.pretty")).unwrap();
     std::fs::create_dir_all(dir.join("other.pretty")).unwrap();
     std::fs::write(dir.join("p.kicad_pro"), "{}").unwrap();

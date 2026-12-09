@@ -255,7 +255,7 @@ mod tests {
 
     #[test]
     fn on_other_systems_the_build_root_is_the_nearest_folder_above_the_program_with_json_schemas() {
-        let root = std::env::temp_dir().join(format!("kelvin-paths-build-{}", std::process::id()));
+        let root = crate::test_ref::scratch("paths-build");
         let program = root.join("eeschema").join("deep");
         std::fs::create_dir_all(&program).unwrap();
         std::fs::create_dir_all(root.join("schemas")).unwrap();

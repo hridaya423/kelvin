@@ -16,8 +16,7 @@ const V1: &str = "bbbbbbbb-0000-4000-8000-000000000002";
 const V2_ID: &str = "bbbbbbbb-0000-4000-8000-000000000003";
 
 fn scratch(name: &str, items: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-wire-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("sch-wire-{name}"));
     let file = dir.join("t.kicad_sch");
     std::fs::write(
         &file,

@@ -42,9 +42,7 @@ fn a_differential_pair_that_ends_off_its_nets_is_refused_and_changes_nothing() {
 
 fn stickhub_without_its_usb_pair(tag: &str) -> (Engine, [i32; 2], std::path::PathBuf) {
     let from = crate::test_ref::reference("kicad/demos/stickhub");
-    let dir = std::env::temp_dir().join(format!("kelvin-route-pair-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("route-pair-{tag}"));
     for entry in std::fs::read_dir(&from).unwrap().flatten() {
         if entry.path().is_file() {
             std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
@@ -296,8 +294,7 @@ fn the_autorouter_takes_an_inner_layer_when_both_outer_layers_are_walled_off() {
     let wall = "(zone (net 0) (net_name \"\") (layers \"F.Cu\" \"B.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000004\") (name \"W\") (hatch edge 0.5) (connect_pads (clearance 0)) (min_thickness 0.25) (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour allowed) (footprints allowed)) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 19 -300) (xy 21 -300) (xy 21 300) (xy 19 300))))";
     let mut empty = crate::pcb::board::Board::default();
     empty.set_copper_layer_count(4);
-    let dir = std::env::temp_dir().join(format!("kelvin-route-inner-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("route-inner");
     let file = dir.join("b.kicad_pcb");
     std::fs::write(&file, crate::pcb::write_board(&empty)).unwrap();
     let mut engine = Engine::open(&file).unwrap();

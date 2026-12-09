@@ -96,9 +96,7 @@ fn demo(name: &str, project: &str) -> Engine {
     let from = crate::test_ref::reference(&format!("kicad/demos/{name}"));
     static COPIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let copy = COPIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("kelvin-impedance-{name}-{}-{copy}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("impedance-{name}-{copy}"));
     for entry in std::fs::read_dir(&from).unwrap().flatten() {
         if entry.path().is_file() {
             std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
@@ -374,9 +372,7 @@ fn the_stackup_table_gives_the_off_centre_pair_widths_of_the_targets_on_vme_wren
 }
 
 fn qa(stem: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-impedance-qa-{stem}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("impedance-qa-{stem}"));
     for extension in ["kicad_pcb", "kicad_pro"] {
         std::fs::copy(crate::test_ref::reference(&format!("kicad/qa/data/pcbnew/{stem}.{extension}")), dir.join(format!("{stem}.{extension}"))).unwrap();
     }

@@ -11,9 +11,7 @@ use super::project::project_op;
 fn the_net_classes_and_design_rules_of_an_eagle_board_reach_the_project_file() {
     let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml");
     let source = PathBuf::from(reference).join("kicad/qa/data/pcbnew/plugins/eagle/Adafruit-AHT20-PCB/Adafruit AHT20 Temperature & Humidity.brd");
-    let directory = std::env::temp_dir().join(format!("kelvin-project-settings-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).expect("the private folder is created");
+    let directory = crate::test_ref::scratch("project-settings");
     let project = directory.join("imported.kicad_pro");
     let args = json!({ "format": "eagle", "input": source, "path": project, "create_folder": false });
     project_op("project.import", &args).expect("the project import works");
@@ -32,9 +30,7 @@ fn the_net_classes_and_design_rules_of_an_eagle_board_reach_the_project_file() {
 }
 
 fn private_directory(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("kelvin-project-boards-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).expect("the private folder is created");
+    let directory = crate::test_ref::scratch(&format!("project-boards-{name}"));
     directory
 }
 

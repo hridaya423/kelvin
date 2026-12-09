@@ -14,8 +14,7 @@ const BLK_ASC: &str = "Version 4\nSHEET 1 880 680\nSYMBOL res 0 0 R0\nSYMATTR In
 const AMP_ASC: &str = "Version 4\nSHEET 1 880 680\nSYMBOL voltage 96 96 R0\nSYMATTR InstName V1\nSYMATTR Value 5\nSYMBOL res 192 80 R90\nSYMATTR InstName R1\nSYMATTR Value 10k\nSYMBOL blk 400 100 R0\nSYMATTR InstName X1\nWIRE 96 80 176 80\nFLAG 96 112 0\nFLAG 288 80 Out\nTEXT 16 200 Left 2 !.tran 1m\n";
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-ltspice-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    let dir = crate::test_ref::scratch(&format!("ltspice-{name}"));
     fs::create_dir_all(dir.join("lib").join("sym")).expect("create the scratch folder");
     dir
 }
@@ -238,8 +237,7 @@ fn only_an_asc_extension_is_readable() {
 
 #[test]
 fn the_library_folder_is_found_in_the_order_of_kicad() {
-    let root = std::env::temp_dir().join(format!("kelvin-ltspice-order-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
+    let root = crate::test_ref::scratch("ltspice-order");
     let (local, roaming, documents) = (root.join("local"), root.join("roaming"), root.join("documents"));
     let schematic = root.join("project").join("a.asc");
     for folder in [&local, &roaming, &documents, &schematic.parent().expect("a folder").to_path_buf()] {

@@ -56,9 +56,7 @@ fn default_footprints() -> Vec<String> {
 }
 
 fn open_with(name: &str, footprints: &[String]) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-back-annotate-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("back-annotate-{name}"));
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
     std::fs::write(
         dir.join("t.kicad_sch"),
@@ -163,9 +161,7 @@ fn a_dry_run_reports_and_changes_nothing_and_each_option_limits_the_update() {
 }
 
 fn open_with_nets(name: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-back-annotate-nets-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("back-annotate-nets-{name}"));
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
     let lib = format!(
         "(symbol \"Device:R\" (exclude_from_sim no) (in_bom yes) (on_board yes) (property \"Reference\" \"R\" (at 0 0 0) {FONT}) \

@@ -85,8 +85,7 @@ fn the_autorouter_keeps_clearance_when_its_shove_pass_pushes_its_own_via() {
 
 #[test]
 fn a_kept_world_flashes_a_pad_by_the_tracks_it_committed_itself() {
-    let dir = std::env::temp_dir().join(format!("kelvin-route-flash-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("route-flash");
     let file = dir.join("b.kicad_pcb");
     let mut empty = crate::pcb::board::Board::default();
     empty.set_copper_layer_count(4);

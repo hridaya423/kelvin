@@ -25,9 +25,7 @@ fn schematic(subtype: &str) -> String {
 }
 
 fn pins_after_loading(name: &str, subtype: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("kelvin-sim-migration-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("create the scratch folder");
+    let dir = crate::test_ref::scratch(&format!("sim-migration-{name}"));
     let path = dir.join("migration.kicad_sch");
     fs::write(&path, schematic(subtype)).expect("write the schematic");
     let loaded = load_schematic(&path).expect("the schematic loads");

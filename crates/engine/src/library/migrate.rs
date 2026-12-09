@@ -77,8 +77,7 @@ mod tests {
 
     #[test]
     fn a_design_block_library_folder_is_copied_block_by_block_and_another_folder_is_refused() {
-        let root = std::env::temp_dir().join(format!("kelvin-design-block-migrate-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::test_ref::scratch("design-block-migrate");
         let old = root.join("old.kicad_blocks");
         std::fs::create_dir_all(old.join("a.kicad_block")).unwrap();
         std::fs::write(old.join("a.kicad_block").join("a.kicad_pcb"), "(kicad_pcb)").unwrap();

@@ -30,8 +30,7 @@ pub(super) fn corpus_board_with(relative: &str, companions: &[(&str, &str)]) -> 
     let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
     let source = Path::new(&reference).join("kicad").join(relative);
     let copy = COPIES.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("kelvin-connectivity-{}-{copy}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("connectivity-{copy}"));
     let file = dir.join(source.file_name().unwrap());
     std::fs::copy(&source, &file).unwrap();
     for (extension, text) in companions {

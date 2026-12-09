@@ -531,7 +531,7 @@ mod tests {
     fn written_file_for_actions_reads_back_equal() {
         let mut actions: Vec<BoundAction> = ACTIONS.iter().map(BoundAction::new).collect();
         actions[3].set_hot_key(MD_ALT + 'K' as i32, WXK_F9);
-        let path = std::env::temp_dir().join(format!("kelvin-hotkeys-{}.hotkeys", std::process::id()));
+        let path = crate::test_ref::scratch("hotkeys").join("hotkeys.hotkeys");
         let _ = fs::remove_file(&path);
         write_hot_key_config(&path, &actions).unwrap();
 

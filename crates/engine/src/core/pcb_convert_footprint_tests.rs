@@ -22,8 +22,7 @@ fn call(command: &str, args: serde_json::Value) -> Call {
 }
 
 fn library_footprint(name: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-convert-fp-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::test_ref::scratch(&format!("convert-fp-{name}"));
     std::fs::create_dir_all(dir.join("test.pretty")).unwrap();
     std::fs::write(dir.join("p.kicad_pro"), "{}").unwrap();
     std::fs::write(

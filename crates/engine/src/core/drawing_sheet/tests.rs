@@ -10,8 +10,7 @@ fn call(command: &str, args: serde_json::Value) -> Call {
 }
 
 fn scratch(name: &str, text: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-ds-core-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("ds-core-{name}"));
     let path = dir.join("sheet.kicad_wks");
     std::fs::write(&path, text).unwrap();
     path
@@ -239,8 +238,7 @@ fn a_drawing_sheet_without_a_file_starts_empty_and_save_as_names_and_writes_it()
     let empty = DrawingSheet::empty_sheet().items.len();
     assert_eq!(engine.design().drawing_sheet_doc().state.sheet.items.len(), empty, "the unnamed sheet is the empty sheet of KiCad");
     assert!(engine.save().unwrap().is_empty(), "an unnamed sheet writes nothing");
-    let dir = std::env::temp_dir().join(format!("kelvin-ds-unnamed-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("ds-unnamed");
     let path = dir.join("new.kicad_wks");
     assert_eq!(engine.save_drawing_sheet_as(&path).unwrap(), vec![path.clone()]);
     assert_eq!(engine.design().drawing_sheet_doc().path, path);

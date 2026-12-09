@@ -33,9 +33,7 @@ fn rejects_non_pcb_extension() {
 const SO8_FP: &str = "Element[\"\" \"SO8\" \"U1\" \"\" 0 0 0 0 0 100 \"\"]\n(\n\tPad[0 0 0 0 5000 2000 5500 \"1\" \"1\" \"square\"]\n\tPad[1000 0 1000 0 5000 2000 5500 \"2\" \"2\" \"\"]\n\tPin[2000 0 6000 2000 6500 3000 \"3\" \"3\" \"\"]\n\tElementLine[0 0 100 0 10]\n)\n";
 
 fn library(name: &str, files: &[(&str, &str)]) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-geda-pcb-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("create the library folder");
+    let dir = crate::test_ref::scratch(&format!("geda-pcb-{name}"));
     for (file, text) in files {
         std::fs::write(dir.join(file), text).expect("write a footprint file");
     }
@@ -116,7 +114,7 @@ fn footprint_delete_fails_when_a_file_of_the_library_does_not_parse() {
 
 #[test]
 fn delete_library_removes_a_folder_of_kicad_mod_files_and_refuses_the_others() {
-    let missing = std::env::temp_dir().join(format!("kelvin-geda-pcb-no-library-{}", std::process::id()));
+    let missing = crate::test_ref::scratch("geda-pcb-no-library").join("missing");
     assert_eq!(delete_library(&missing), Ok(false));
 
     let only_mod = library("delete-library", &[("a.kicad_mod", "x"), ("b.kicad_mod", "x")]);

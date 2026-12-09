@@ -60,9 +60,7 @@ fn sheet(pins: &str) -> String {
 }
 
 fn driver_of(name: &str, text: &str) -> String {
-    let dir: PathBuf = std::env::temp_dir().join(format!("kelvin-resolve-drivers-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("create the scratch folder");
+    let dir: PathBuf = crate::test_ref::scratch(&format!("resolve-drivers-{name}"));
     fs::write(dir.join("child.kicad_sch"), header("", "").replace(ROOT, "00000000-0000-4000-8000-000000000500")).expect("write the child sheet");
     let path = dir.join("drivers.kicad_sch");
     fs::write(&path, text).expect("write the schematic");

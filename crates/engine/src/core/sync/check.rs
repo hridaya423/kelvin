@@ -143,8 +143,7 @@ mod tests {
 
     fn copy(name: &str, tag: &str) -> PathBuf {
         let source = crate::test_ref::reference("kicad/demos").join(name);
-        let dir = std::env::temp_dir().join(format!("kelvin-update-check-{tag}-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_ref::scratch(&format!("update-check-{tag}-{name}"));
         crate::test_ref::copy_dir(&source, &dir);
         let mut projects: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|ext| ext == "kicad_pro")).collect();
         projects.sort();

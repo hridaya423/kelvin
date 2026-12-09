@@ -213,8 +213,7 @@ mod tests {
 
     #[test]
     fn the_settings_file_holds_the_toolbars_array_and_reads_it_back() {
-        let directory = std::env::temp_dir().join(format!("kelvin-toolbars-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
+        let directory = crate::test_ref::scratch("toolbars");
         let mut settings = ToolbarSettings::new("pcbnew-toolbars");
         let mut config = ToolbarConfiguration::default();
         config.append_action("common.Control.save").append_spacer(4);

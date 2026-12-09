@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{Value, json};
 
@@ -12,12 +12,6 @@ use crate::sch::items::base64_encode;
 use crate::sch::field::FieldId;
 use crate::sch::parse_symbol_lib;
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-rpc-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("the scratch folder is writable");
-    dir
-}
 
 fn symbol_payload(name: &str) -> String {
     format!(
@@ -84,7 +78,7 @@ fn a_new_session_starts_a_numbered_conversation_and_the_page_receives_it_as_a_sc
 
 #[test]
 fn a_message_is_checked_for_version_and_session_before_any_command_runs() {
-    let directory = scratch("checks");
+    let directory = crate::test_ref::scratch("checks");
     let mut session = Session::default();
     session.begin();
     let mut job = job(&directory);
@@ -107,7 +101,7 @@ fn a_message_is_checked_for_version_and_session_before_any_command_runs() {
 
 #[test]
 fn the_information_commands_answer_from_the_selected_provider() {
-    let directory = scratch("info");
+    let directory = crate::test_ref::scratch("info");
     let mut session = Session::default();
     session.begin();
     let mut job = job(&directory);
@@ -140,7 +134,7 @@ fn the_information_commands_answer_from_the_selected_provider() {
 
 #[test]
 fn a_login_request_is_answered_from_the_stored_tokens_or_handed_to_the_panel() {
-    let directory = scratch("login");
+    let directory = crate::test_ref::scratch("login");
     let mut session = Session::default();
     session.begin();
     let mut job = job(&directory);
@@ -174,7 +168,7 @@ fn a_login_request_is_answered_from_the_stored_tokens_or_handed_to_the_panel() {
 
 #[test]
 fn a_symbol_payload_is_decoded_unpacked_and_saved_into_the_library_of_the_provider() {
-    let directory = scratch("symbol");
+    let directory = crate::test_ref::scratch("symbol");
     let mut session = Session::default();
     session.begin();
     let mut job = job(&directory);
@@ -206,7 +200,7 @@ fn a_symbol_payload_is_decoded_unpacked_and_saved_into_the_library_of_the_provid
 
 #[test]
 fn a_payload_that_cannot_be_decoded_is_refused_before_anything_is_written() {
-    let directory = scratch("payload");
+    let directory = crate::test_ref::scratch("payload");
     let mut session = Session::default();
     session.begin();
     let mut job = job(&directory);
@@ -232,7 +226,7 @@ fn a_payload_that_cannot_be_decoded_is_refused_before_anything_is_written() {
 
 #[test]
 fn a_component_list_saves_footprints_first_and_links_them_to_the_symbol() {
-    let directory = scratch("component");
+    let directory = crate::test_ref::scratch("component");
     let mut session = Session::default();
     session.begin();
     let mut job = job(&directory);
@@ -272,7 +266,7 @@ fn a_component_list_saves_footprints_first_and_links_them_to_the_symbol() {
 
 #[test]
 fn a_manifest_needs_the_provider_and_complete_assets_before_it_downloads_anything() {
-    let directory = scratch("manifest");
+    let directory = crate::test_ref::scratch("manifest");
     let mut session = Session::default();
     session.begin();
     let mut job = job(&directory);

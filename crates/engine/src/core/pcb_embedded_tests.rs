@@ -5,9 +5,7 @@ use super::{Call, DocId, Engine};
 use crate::pcb::embedded::EmbeddedFileType;
 
 fn engine(name: &str) -> (std::path::PathBuf, Engine) {
-    let dir = std::env::temp_dir().join(format!("kelvin-board-embed-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("board-embed-{name}"));
     std::fs::write(
         dir.join("b.kicad_pcb"),
         "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6) (legacy_teardrops no)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0)))\n",

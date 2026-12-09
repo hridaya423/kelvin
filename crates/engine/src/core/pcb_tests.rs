@@ -38,9 +38,7 @@ pub(super) fn board_with_project(name: &str, text: &str) -> Engine {
 fn open_board(name: &str, text: &str, with_project: bool) -> Engine {
     static OPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let index = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("kelvin-pcb-{name}-{}-{index}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("pcb-{name}-{index}"));
     let file = dir.join("b.kicad_pcb");
     std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
     if with_project {
@@ -433,8 +431,7 @@ fn project_with_library() -> Engine {
 }
 
 pub(super) fn project_with_library_and(extra: &str) -> Engine {
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!("kelvin-pcb-place-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let dir = crate::test_ref::scratch("pcb-place");
     std::fs::create_dir_all(dir.join("test.pretty")).unwrap();
     std::fs::write(dir.join("p.kicad_pro"), "{}").unwrap();
     std::fs::write(
@@ -589,7 +586,7 @@ fn last_shape(engine: &Engine) -> crate::pcb::shape::Shape {
 
 #[test]
 fn drawing_commands_follow_the_drawing_tool() {
-    let file = std::env::temp_dir().join(format!("kelvin-pcb-draw-{}", std::process::id())).join("b.kicad_pcb");
+    let file = crate::test_ref::scratch("pcb-draw").join("b.kicad_pcb");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
     let mut engine = Engine::open(&file).unwrap();

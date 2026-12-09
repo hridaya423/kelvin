@@ -27,9 +27,7 @@ fn block_the_replacement(directory: &Path, _: &Path) -> Box<dyn std::any::Any> {
 
 #[test]
 fn an_ipc2581_export_that_cannot_replace_its_file_keeps_the_old_file_and_says_why() {
-    let scratch = std::env::temp_dir().join(format!("kelvin-ipc2581-replace-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&scratch);
-    fs::create_dir_all(&scratch).unwrap();
+    let scratch = crate::test_ref::scratch("ipc2581-replace");
     let board = scratch.join("board.kicad_pcb");
     fs::copy(reference("kicad/demos/pic_programmer/pic_programmer.kicad_pcb"), &board).unwrap();
     for compress in [false, true] {

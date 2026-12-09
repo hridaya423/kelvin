@@ -16,8 +16,7 @@ fn run(engine: &mut Engine, command: &str, args: serde_json::Value) -> Result<()
 
 #[test]
 fn a_file_is_embedded_in_a_library_footprint_extracted_and_removed_and_undo_brings_it_back() {
-    let dir = std::env::temp_dir().join(format!("kelvin-fp-embed-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::test_ref::scratch("fp-embed");
     std::fs::create_dir_all(dir.join("test.pretty")).unwrap();
     std::fs::write(dir.join("p.kicad_pro"), "{}").unwrap();
     std::fs::write(dir.join("fp-lib-table"), "(fp_lib_table (version 7) (lib (name \"Test\") (type \"KiCad\") (uri \"${KIPRJMOD}/test.pretty\") (options \"\") (descr \"\")))").unwrap();

@@ -1,15 +1,9 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::env_vars::Environment;
 use super::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use super::pcm_libraries::{is_pcm_managed_row, update_global_tables};
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-pcm-libraries-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn row(uri: &str) -> LibraryTableRow {
     LibraryTableRow { uri: uri.to_string(), ..LibraryTableRow::default() }
@@ -66,7 +60,7 @@ fn the_uri_template_of_a_pcm_row_is_matched_in_all_20_cases_of_the_kicad_test() 
 
 #[test]
 fn an_installed_package_adds_its_libraries_to_the_global_tables_once_and_a_design_block_table_may_be_missing() {
-    let dir = scratch("add");
+    let dir = crate::test_ref::scratch("add");
     let (settings, packages) = (dir.join("settings"), dir.join("3rdparty"));
     std::fs::create_dir_all(&settings).unwrap();
     touch(&packages.join("symbols/pkg_a/foo.kicad_sym"));
@@ -104,7 +98,7 @@ fn an_installed_package_adds_its_libraries_to_the_global_tables_once_and_a_desig
 
 #[test]
 fn an_uninstalled_package_loses_its_rows_and_a_row_of_the_user_stays_and_the_settings_switch_each_scan_off() {
-    let dir = scratch("remove");
+    let dir = crate::test_ref::scratch("remove");
     let (settings, packages) = (dir.join("settings"), dir.join("3rdparty"));
     std::fs::create_dir_all(&settings).unwrap();
     touch(&packages.join("symbols/pkg_a/foo.kicad_sym"));

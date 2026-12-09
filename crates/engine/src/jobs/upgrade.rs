@@ -238,9 +238,7 @@ mod tests {
 
     #[test]
     fn upgrading_a_board_that_does_not_load_reports_the_failure_and_ends_with_the_invalid_input_code() {
-        let folder = std::env::temp_dir().join(format!("kelvin-upgrade-unreadable-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).unwrap();
+        let folder = crate::test_ref::scratch("upgrade-unreadable");
         let broken = folder.join("broken.kicad_pcb");
         fs::write(&broken, "(kicad_pcb (version 20241229) (general").unwrap();
         let job = Job::PcbUpgrade(PcbUpgrade { filename: broken.to_string_lossy().into_owned(), ..PcbUpgrade::default() });
@@ -253,9 +251,7 @@ mod tests {
 
     #[test]
     fn a_board_byte_that_is_not_utf8_is_read_as_latin1_and_saved_as_utf8() {
-        let folder = std::env::temp_dir().join(format!("kelvin-upgrade-latin1-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).unwrap();
+        let folder = crate::test_ref::scratch("upgrade-latin1");
         let board = folder.join("latin1.kicad_pcb");
         fs::write(&board, b"(kicad_pcb (version 20241229) (generator \"pcbnew\") (gr_text \"h\xe9llo \xc3\xa9\" (at 1 1) (layer \"F.SilkS\")))").unwrap();
         let job = Job::PcbUpgrade(PcbUpgrade { filename: board.to_string_lossy().into_owned(), force: true, ..PcbUpgrade::default() });
@@ -267,9 +263,7 @@ mod tests {
 
     #[test]
     fn upgrading_a_board_takes_the_mask_margins_of_an_old_project_into_the_board() {
-        let folder = std::env::temp_dir().join(format!("kelvin-upgrade-margins-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).unwrap();
+        let folder = crate::test_ref::scratch("upgrade-margins");
         let board = folder.join("old.kicad_pcb");
         fs::write(&board, "(kicad_pcb (version 20210126) (generator pcbnew))").unwrap();
         fs::write(folder.join("old.kicad_pro"), r#"{"board":{"design_settings":{"meta":{"version":1},"rules":{"solder_mask_clearance":0.0508}}}}"#).unwrap();
@@ -282,9 +276,7 @@ mod tests {
 
     #[test]
     fn upgrading_a_board_keeps_its_own_properties_over_the_project_text_variables() {
-        let folder = std::env::temp_dir().join(format!("kelvin-upgrade-properties-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).unwrap();
+        let folder = crate::test_ref::scratch("upgrade-properties");
         let board = folder.join("vars.kicad_pcb");
         fs::write(&board, "(kicad_pcb (version 20241229) (generator \"pcbnew\") (property \"date\" \"2000-01-01\"))").unwrap();
         fs::write(folder.join("vars.kicad_pro"), r#"{"text_variables":{"date":"2024-01-28"}}"#).unwrap();
@@ -299,9 +291,7 @@ mod tests {
     #[test]
     fn a_forced_upgrade_of_a_read_only_file_is_refused_and_leaves_the_file() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        let folder = std::env::temp_dir().join(format!("kelvin-upgrade-readonly-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).unwrap();
+        let folder = crate::test_ref::scratch("upgrade-readonly");
         let board = folder.join("b.kicad_pcb");
         let schematic = folder.join("s.kicad_sch");
         let library = folder.join("l.kicad_sym");

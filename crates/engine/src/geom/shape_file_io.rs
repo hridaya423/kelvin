@@ -110,8 +110,7 @@ mod tests {
     use crate::geom::V2;
 
     fn scratch(name: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("kelvin-shape-io-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch(&format!("shape-io-{name}"));
         dir.join("shapes.txt").to_string_lossy().into_owned()
     }
 

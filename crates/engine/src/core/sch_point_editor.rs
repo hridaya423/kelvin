@@ -319,8 +319,7 @@ mod tests {
     }
 
     fn engine(name: &str, poly: &[(i32, i32)], area: &[(i32, i32)]) -> Engine {
-        let dir = std::env::temp_dir().join(format!("kelvin-sch-corner-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch(&format!("sch-corner-{name}"));
         let file = dir.join("t.kicad_sch");
         let shape = |points: &[(i32, i32)], id: &str| {
             format!("(polyline (pts {}) (stroke (width 0) (type default)) (fill (type none)) (uuid \"{id}\"))", pts(points))
@@ -472,8 +471,7 @@ three", "start": [nm(20), nm(20)], "end": [nm(60), nm(40)], "size": 1_270_000 })
     const PNG_200_BY_100: &str = "iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAAAAADm7SDXAAAAKUlEQVR42u3BAQEAAACCIP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAPBiToQAAUDCSS0AAAAASUVORK5CYII=";
 
     fn engine_with(name: &str, items: &str) -> Engine {
-        let dir = std::env::temp_dir().join(format!("kelvin-sch-points-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch(&format!("sch-points-{name}"));
         let file = dir.join("t.kicad_sch");
         std::fs::write(
             &file,

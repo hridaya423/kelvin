@@ -11,12 +11,6 @@ use super::template::{Category, ProjectTemplate, TemplateFolders, ensure_default
 use super::tree::{FileKind, list_dir};
 use super::zip;
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-project-manager-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("the scratch folder is writable");
-    dir
-}
 
 fn files_under(dir: &Path) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
@@ -54,7 +48,7 @@ fn every_stock_template_creates_a_project_by_kicads_rules() {
     let folders = std::fs::read_dir(&stock).unwrap().flatten().filter(|e| e.path().join("meta").join("info.html").is_file()).count();
     assert_eq!(templates.len(), folders);
     let environment = Environment::from_process();
-    let root = scratch("templates");
+    let root = crate::test_ref::scratch("templates");
     let folder = |title: &str| root.join(format!("p{}", templates.iter().position(|t| t.title == title).expect("a stock template")));
     for template in &templates {
         assert_eq!(template.error, None, "{}", template.title);
@@ -104,7 +98,7 @@ fn every_stock_template_creates_a_project_by_kicads_rules() {
 
 #[test]
 fn the_default_template_and_a_plain_project() {
-    let root = scratch("seeded");
+    let root = crate::test_ref::scratch("seeded");
     let template_dir = ensure_default_project_template(&root.join("templates")).unwrap();
     let default = ProjectTemplate::new(&template_dir, Category::System);
     assert_eq!(default.title, "default");
@@ -130,7 +124,7 @@ fn the_default_template_and_a_plain_project() {
 
 #[test]
 fn lock_files_hold_user_and_host_and_go_away() {
-    let root = scratch("lock");
+    let root = crate::test_ref::scratch("lock");
     let file = root.join("board.kicad_pro");
     std::fs::write(&file, "{}").unwrap();
     let path = lock_path(&file);
@@ -183,7 +177,7 @@ fn fixture(root: &Path) -> PathBuf {
 
 #[test]
 fn archives_hold_kicads_file_list() {
-    let root = scratch("archive");
+    let root = crate::test_ref::scratch("archive");
     let project = fixture(&root.join("demo"));
     let dir = project.parent().unwrap();
     let names = |extra| files_to_archive(dir, extra).into_iter().map(|(n, _)| n).collect::<Vec<_>>();
@@ -218,7 +212,7 @@ fn archives_hold_kicads_file_list() {
 
 #[test]
 fn unarchive_refuses_entries_outside_the_folder() {
-    let root = scratch("escape");
+    let root = crate::test_ref::scratch("escape");
     let mut writer = zip::ZipWriter::new();
     writer.add("../evil.kicad_sch", LocalTime::now(), b"x");
     let file = root.join("evil.zip");
@@ -229,7 +223,7 @@ fn unarchive_refuses_entries_outside_the_folder() {
 
 #[test]
 fn backups_are_written_once_per_change() {
-    let root = scratch("backup");
+    let root = crate::test_ref::scratch("backup");
     let project = fixture(&root.join("demo"));
     let settings = AutoBackup {
         enabled: true,
@@ -259,7 +253,7 @@ fn backups_are_written_once_per_change() {
 
 #[test]
 fn the_tree_lists_kicads_kinds_in_kicads_order() {
-    let root = scratch("tree");
+    let root = crate::test_ref::scratch("tree");
     let project = fixture(&root.join("demo"));
     let dir = project.parent().unwrap();
     let items = list_dir(dir, &project, false);
@@ -285,7 +279,7 @@ fn the_tree_lists_kicads_kinds_in_kicads_order() {
 
 #[test]
 fn an_empty_or_corrupt_lock_file_is_reclaimable() {
-    let root = scratch("stale-lock");
+    let root = crate::test_ref::scratch("stale-lock");
     for (name, content) in [("empty", ""), ("corrupt", "{\"username\":\"partia")] {
         let file = root.join(format!("{name}.kicad_pro"));
         let path = lock_path(&file);
@@ -314,7 +308,7 @@ fn sibling_temporaries(target: &Path) -> usize {
 #[test]
 fn an_atomic_write_replaces_the_file_and_leaves_no_temporary() {
     use crate::atomic_file::write as atomic_write;
-    let root = scratch("atomic-happy");
+    let root = crate::test_ref::scratch("atomic-happy");
     let target = root.join("target");
     atomic_write(&target, b"{\"setting\":42}\n").unwrap();
     assert_eq!(std::fs::read(&target).unwrap(), b"{\"setting\":42}\n");
@@ -326,7 +320,7 @@ fn an_atomic_write_replaces_the_file_and_leaves_no_temporary() {
 #[test]
 fn a_failed_atomic_write_keeps_the_original_and_leaves_no_temporary() {
     use crate::atomic_file::write as atomic_write;
-    let root = scratch("atomic-fail");
+    let root = crate::test_ref::scratch("atomic-fail");
     let target = root.join("target");
     std::fs::write(&target, "unchanged\n").unwrap();
     assert!(atomic_write(&target.join("subdir").join("cannot-create"), b"x").is_err());
@@ -354,7 +348,7 @@ fn make_unreadable(path: &Path) -> Option<()> {
 
 #[test]
 fn archiving_keeps_the_partial_archive_when_a_file_cannot_be_read() {
-    let root = scratch("archive-partial");
+    let root = crate::test_ref::scratch("archive-partial");
     let project = root.join("project");
     std::fs::create_dir(&project).unwrap();
     std::fs::write(project.join("board.kicad_pcb"), "(kicad_pcb)\n").unwrap();
@@ -376,9 +370,7 @@ fn archiving_keeps_the_partial_archive_when_a_file_cannot_be_read() {
 
 #[test]
 fn a_backup_that_leaves_a_file_out_names_it() {
-    let dir = std::env::temp_dir().join(format!("kelvin-backup-unread-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("backup-unread");
     let project = dir.join("demo.kicad_pro");
     std::fs::write(&project, "{}").unwrap();
     let board = dir.join("demo.kicad_pcb");

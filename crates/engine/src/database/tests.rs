@@ -176,9 +176,7 @@ fn the_library_manager_reads_a_database_row_and_resolves_the_source_symbols() {
     use crate::library::{LibraryKind, LibraryManager};
     use crate::project::env_vars::Environment;
 
-    let directory = std::env::temp_dir().join(format!("database_library_manager-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("the scratch directory is created");
+    let directory = crate::test_ref::scratch("database-library-manager");
     for name in ["database.sqlite", "qa_dblib.kicad_dbl"] {
         std::fs::copy(dblib_directory().join(name), directory.join(name)).expect("the fixture is copied");
     }

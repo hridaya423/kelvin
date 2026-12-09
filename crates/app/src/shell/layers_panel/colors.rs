@@ -116,19 +116,21 @@ pub(crate) fn read_override_item_colors(manager: &mut SettingsManager) -> bool {
     manager.color_settings_path().join(format!("{USER}.json")).exists() && manager.get_color_settings(USER).values.override_sch_item_colors
 }
 
-fn store_override_item_colors(on: bool) {
+fn store_override_item_colors(on: bool) -> std::io::Result<()> {
     if user_theme_file_is_read()
         && let Some(mut manager) = manager()
     {
-        write_override_item_colors(&mut manager, on);
+        return write_override_item_colors(&mut manager, on);
     }
+    Ok(())
 }
 
-pub(crate) fn write_override_item_colors(manager: &mut SettingsManager, on: bool) {
+pub(crate) fn write_override_item_colors(manager: &mut SettingsManager, on: bool) -> std::io::Result<()> {
     if manager.color_settings_path().join(format!("{USER}.json")).exists() {
         manager.get_color_settings(USER).values.override_sch_item_colors = on;
-        let _ = manager.save_color_settings(USER, "schematic");
+        manager.save_color_settings(USER, "schematic")?;
     }
+    Ok(())
 }
 
 pub(crate) fn valid_layers() -> impl Iterator<Item = i32> {
@@ -204,22 +206,27 @@ fn create_user_theme(current: &HashMap<i32, Color4d>) -> Option<Theme> {
     Some(Arc::new(settings.values.colors.clone()))
 }
 
-pub fn restore_user_theme(file: &str, before: Option<&Theme>) {
-    let Some(mut manager) = manager() else { return };
-    restore_user_theme_in(&mut manager, file, before);
+pub fn restore_user_theme(file: &str, before: Option<&Theme>) -> std::io::Result<()> {
+    let Some(mut manager) = manager() else { return Ok(()) };
+    restore_user_theme_in(&mut manager, file, before)
 }
 
-pub(crate) fn restore_user_theme_in(manager: &mut SettingsManager, file: &str, before: Option<&Theme>) {
+pub(crate) fn restore_user_theme_in(manager: &mut SettingsManager, file: &str, before: Option<&Theme>) -> std::io::Result<()> {
     match before {
         Some(theme) => {
             manager.get_color_settings(file).values.colors = (**theme).clone();
-            let _ = manager.save_color_settings(file, "board");
-            let _ = manager.save_color_settings(file, "schematic");
-            let _ = manager.save_color_settings(file, "gerbview");
+            let mut first_error: Option<std::io::Error> = None;
+            for namespace in ["board", "schematic", "gerbview"] {
+                if let Err(error) = manager.save_color_settings(file, namespace) {
+                    first_error.get_or_insert(error);
+                }
+            }
+            match first_error {
+                Some(error) => Err(error),
+                None => Ok(()),
+            }
         }
-        None => {
-            let _ = std::fs::remove_file(manager.color_settings_path().join(format!("{file}.json")));
-        }
+        None => std::fs::remove_file(manager.color_settings_path().join(format!("{file}.json"))).or_else(|error| if error.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(error) }),
     }
 }
 
@@ -335,12 +342,15 @@ impl State {
         let Some(sheets) = self.sheets.as_mut() else { return };
         sheets.override_item_colors = !sheets.override_item_colors;
         let on = sheets.override_item_colors;
-        store_override_item_colors(on);
+        let stored = store_override_item_colors(on);
         self.rebuild_sheet();
         if self.preferences.is_some() {
             self.refresh_preference_colors();
         }
-        self.toast("Override individual item colors", if on { "On. The colors of the theme replace the colors of single items." } else { "Off. Items keep their own colors." }, false);
+        match stored {
+            Ok(()) => self.toast("Override individual item colors", if on { "On. The colors of the theme replace the colors of single items." } else { "Off. Items keep their own colors." }, false),
+            Err(error) => self.toast("Override individual item colors", format!("The setting could not be saved: {error}"), false),
+        }
     }
 
     pub fn new_footprint_theme(&mut self) {

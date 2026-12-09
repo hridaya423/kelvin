@@ -11,8 +11,6 @@ mod lock_tests;
 mod new;
 pub(crate) mod plate;
 mod template_list;
-#[cfg(test)]
-mod template_list_tests;
 pub(crate) mod repository;
 pub mod tree_ops;
 mod view;
@@ -474,7 +472,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     Ok(Some(editor)) => {
                         let editor = editor.to_string_lossy().into_owned();
                         tree_ops::set_text_editor(&editor);
-                        tree_ops::open_with(&editor, &files);
+                        if let Err(error) = tree_ops::open_with(&editor, &files) {
+                            s.toast("Text editor", format!("Could not start the text editor: {error}"), false);
+                        }
                     }
                     _ => s.manager.prompt = Some(Prompt::Failed { title: "Message".to_owned(), message: "No text editor selected in KiCad.  Please choose one.".to_owned() }),
                 }

@@ -11,7 +11,7 @@ use rune::TextEdit;
 use serde_json::{Value, json};
 
 use super::presets::Preset;
-use super::{FieldsTable, table};
+use super::{FieldsTable, TITLE, table};
 use crate::shell::State;
 use crate::shell::palette::form_export;
 
@@ -252,13 +252,18 @@ impl State {
     }
 
     pub(super) fn fields_table_persist_export(&mut self) {
+        if self.engine.as_ref().is_some_and(|engine| engine.project.is_none()) {
+            return;
+        }
         let Some(t) = self.fields_table.as_ref() else { return };
         let view = t.export_view();
         if t.export.opened_with.as_ref().is_none_or(|opened| *opened == view) {
             return;
         }
         let args = json!({ "bom_fmt_settings": view.0, "bom_export_filename": view.1 });
-        let _ = self.engine_apply(Call { command: "bom_presets.set".into(), args });
+        if let Err(error) = self.engine_apply(Call { command: "bom_presets.set".into(), args }) {
+            self.toast(TITLE, error, false);
+        }
     }
 }
 

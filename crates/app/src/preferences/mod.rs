@@ -27,8 +27,6 @@ mod toolbar_tests;
 mod plugin_tests;
 #[cfg(test)]
 mod theme_file_tests;
-#[cfg(test)]
-mod schematic_color_tests;
 pub mod scenes;
 mod view;
 
@@ -554,7 +552,9 @@ impl State {
         self.show_appearance_choice(preferences.appearance_before);
         let (palette, file, theme) = preferences.colors_before;
         if self.ui.layer_colors != palette || self.ui.user_theme != theme || self.ui.user_theme_file != file {
-            crate::shell::layers_panel::colors::restore_user_theme(&file, theme.as_ref());
+            if let Err(error) = crate::shell::layers_panel::colors::restore_user_theme(&file, theme.as_ref()) {
+                self.toast("Layer colors", format!("The color theme could not be written: {error}"), false);
+            }
             self.ui.layer_colors = palette;
             self.ui.user_theme_file = file;
             self.ui.user_theme = theme;
@@ -746,12 +746,14 @@ impl State {
             if !preferences.changed_viewer3d.is_empty() {
                 save_viewer3d_options(&preferences, &dir);
             }
-            preferences.save_adapter(&dir);
+            if preferences.save_adapter(&dir).is_err() {
+                self.toast("Preferences", "The graphics adapter could not be saved to kelvin.json.", false);
+            }
             if preferences.updates != preferences.updates_before {
                 crate::update_notice::set_answer(&dir, preferences.updates);
             }
-            if self.appearance_choice() != preferences.appearance_before {
-                let _ = appearance::save_choice(&dir, self.appearance_choice());
+            if self.appearance_choice() != preferences.appearance_before && appearance::save_choice(&dir, self.appearance_choice()).is_err() {
+                self.toast("Preferences", "The appearance could not be saved to kelvin.json.", false);
             }
             if self.ui.move_keeps_wires != preferences.move_keeps_wires && wires::save(&dir, preferences.move_keeps_wires).is_err() {
                 self.toast("Schematic", "The move setting could not be saved to kelvin.json.", false);

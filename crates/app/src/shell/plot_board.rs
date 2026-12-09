@@ -263,8 +263,10 @@ pub(super) fn drc_summary(s: &State) -> Option<String> {
 }
 
 pub(super) fn generate_drill_files(s: &mut State) {
-    if let Some(call) = super::palette::form_export::remembered(s) {
-        let _ = s.engine_apply(call);
+    if let Some(call) = super::palette::form_export::remembered(s)
+        && let Err(error) = s.engine_apply(call)
+    {
+        s.toast("Generate Drill Files", error, false);
     }
     s.fab_board(super::Action::GenerateDrill);
 }

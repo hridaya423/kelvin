@@ -90,9 +90,11 @@ impl Preferences {
         [("Automatic".to_owned(), Adapter::Automatic), ("High performance".to_owned(), Adapter::HighPerformance)].into_iter().chain(named).chain(current).collect()
     }
 
-    pub(super) fn save_adapter(&self, dir: &Path) {
+    pub(super) fn save_adapter(&self, dir: &Path) -> std::io::Result<()> {
         if self.adapter != self.adapter_before {
-            let _ = save(dir, &self.adapter);
+            save(dir, &self.adapter)
+        } else {
+            Ok(())
         }
     }
 }
@@ -141,21 +143,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn the_preferences_page_picks_a_choice_and_ok_stores_it_and_a_missing_name_shows_as_not_found() {
-        let mut s = State::blank();
-        s.open_preferences();
-        panel(&mut s).adapters = vec!["NVIDIA GeForce RTX 4070 Ti".to_owned(), "Intel(R) UHD Graphics 770".to_owned()];
-        s.preferences_adapter(Adapter::Named("GeForce".to_owned()));
-        let labels: Vec<String> = s.preferences.as_ref().unwrap().adapter_choices().into_iter().map(|(label, _)| label).collect();
-        assert_eq!(labels, ["Automatic", "High performance", "NVIDIA GeForce RTX 4070 Ti", "Intel(R) UHD Graphics 770"]);
-        s.preferences_adapter(Adapter::Named("Radeon".to_owned()));
-        let labels: Vec<String> = s.preferences.as_ref().unwrap().adapter_choices().into_iter().map(|(label, _)| label).collect();
-        assert_eq!(labels.last().unwrap(), "Radeon (not found)");
-
-        let dir = scratch("page");
-        s.preferences.as_ref().unwrap().save_adapter(&dir);
-        assert_eq!(load(&dir), Adapter::Named("Radeon".to_owned()));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }

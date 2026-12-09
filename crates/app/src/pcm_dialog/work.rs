@@ -145,7 +145,10 @@ fn apply(setup: &Setup, queue: &[Pending], tx: &Sender<Message>) {
             Ok(reports) => (if reports.iter().any(|r| matches!(r, Report::Error(_))) { Step::Failed } else { Step::Done }, reports),
             Err(message) => (Step::Failed, vec![Report::Error(message)]),
         };
-        let _ = manager.save_installed_packages();
+        let mut reports = reports;
+        if let Err(error) = manager.save_installed_packages() {
+            reports.push(Report::Error(format!("Could not save the list of installed packages: {error}")));
+        }
         let _ = tx.send(Message::Step { index, step, reports });
     }
     setup.update_library_tables();
@@ -160,7 +163,10 @@ fn install_file(setup: &Setup, path: &Path, tx: &Sender<Message>) {
         Ok((_, _, reports)) => (if reports.iter().any(|r| matches!(r, Report::Error(_))) { Step::Failed } else { Step::Done }, reports),
         Err(message) => (Step::Failed, vec![Report::Error(message)]),
     };
-    let _ = manager.save_installed_packages();
+    let mut reports = reports;
+    if let Err(error) = manager.save_installed_packages() {
+        reports.push(Report::Error(format!("Could not save the list of installed packages: {error}")));
+    }
     let _ = tx.send(Message::Step { index: 0, step, reports });
     setup.update_library_tables();
     let _ = tx.send(Message::Applied { installed: installed_rows(setup), icons: installed_icons(setup) });

@@ -428,11 +428,14 @@ impl State {
         let pinned = !row.pinned;
         let (mut manager, _) = pcm.setup.manager();
         manager.set_pinned(&row.package.identifier, pinned);
-        let _ = manager.save_installed_packages();
+        let saved = manager.save_installed_packages();
         for rows in [&mut pcm.repository_rows, &mut pcm.installed_rows] {
             for entry in rows.iter_mut().filter(|entry| entry.package.identifier == row.package.identifier) {
                 entry.pinned = pinned;
             }
+        }
+        if let Err(error) = saved {
+            self.toast(TITLE, format!("Could not save the list of installed packages: {error}"), false);
         }
     }
 

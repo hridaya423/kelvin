@@ -65,3 +65,5 @@ Test code kept as-is:
 - `cargo xtask comments`: 0 forbidden.
 - Engine lib tests twice more (scaffold.md verify): run 1 `3304 passed; 0 failed; 30 ignored` (1200 s), run 2 `3304 passed; 0 failed; 30 ignored` (1177 s). `parts::stock::tests::stacked_and_derived_stock_pins_are_found_by_number` passed in both runs; no temp-folder test failed in either run.
 - No mutation step (package: no test changes what it checks).
+
+- Review fix (orchestrator): `shell/tools/board_pick_tests.rs` keeps `temp_dir()/board_pick_record.txt`, the fixed path a developer copies over the committed record to re-record (exception, like gerbview and simulator). Unused `static COPIES` in `focus_tests.rs` deleted.

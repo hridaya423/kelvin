@@ -208,7 +208,6 @@ fn destructive(label: &str) -> bool {
 
 fn project_copy() -> std::path::PathBuf {
     let source = std::path::Path::new(crate::test_ref::demo("pic_programmer"));
-    static COPIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let directory = crate::test_ref::scratch("focus-test");
     for entry in std::fs::read_dir(source).unwrap().flatten().filter(|e| e.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();

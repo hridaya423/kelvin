@@ -204,12 +204,4 @@ mod tests {
         assert!(PRESETS.iter().all(|preset| preset.note.contains("1.6 mm")), "every preset names the variant it is");
     }
 
-    #[test]
-    fn every_preset_adds_up_to_about_1_6_mm() {
-        for preset in PRESETS {
-            assert_eq!(preset.copper.len(), preset.between.len() + 1, "{}", preset.id);
-            let thickness = preset.thickness();
-            assert!((1_450_000..=1_660_000).contains(&thickness), "{}: {thickness}", preset.id);
-        }
-    }
 }

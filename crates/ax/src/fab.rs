@@ -79,8 +79,7 @@ mod tests {
 
     #[test]
     fn each_preset_is_a_set_of_kicad_cli_options() {
-        let directory = std::env::temp_dir().join(format!("kelvin-fab-preset-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
+        let directory = crate::ax::tests::scratch("fab-preset");
         let board = directory.join("preset.kicad_pcb");
         std::fs::write(&board, "(kicad_pcb)").unwrap();
         let output = directory.join("out");

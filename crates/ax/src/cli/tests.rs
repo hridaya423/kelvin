@@ -251,9 +251,7 @@ fn json_arguments_are_checked() {
 }
 
 fn jobset_project(name: &str, jobs: Value) -> (std::path::PathBuf, Vec<String>) {
-    let directory = std::env::temp_dir().join(format!("kelvin-jobset-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("the test directory is created");
+    let directory = crate::ax::tests::scratch(&format!("jobset-{name}"));
     std::fs::write(directory.join("demo.kicad_pro"), "{}").expect("the project is written");
     let jobset = json!({
         "jobs": jobs,

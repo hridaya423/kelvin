@@ -460,16 +460,9 @@ fn value_end(text: &str, start: usize, shape: Shape) -> Option<usize> {
 mod tests {
     use super::*;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("kelvin-install-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     #[test]
     fn cursor_keeps_the_users_keys_their_order_and_the_entrys_env() {
-        let path = scratch("cursor").join("mcp.json");
+        let path = crate::ax::tests::scratch("cursor").join("mcp.json");
         let before = "{\n  \"zzTop\": 1,\n  \"mcpServers\": {\n    \"zeta\": { \"env\": { \"B\": \"1\", \"A\": \"2\" } },\n    \"kelvin\": { \"command\": \"/old/kelvin\", \"args\": [\"serve\"], \"env\": { \"KICAD_CLI\": \"/x/kicad-cli\" } }\n  },\n  \"big\": 12345678901234567890,\n  \"aFirst\": true\n}\n";
         std::fs::write(&path, before).unwrap();
         assert_eq!(mcp_json(&path, "/new/kelvin").unwrap(), format!("updated {}, the old one is {}", path.display(), path.with_extension("json.bak").display()));
@@ -496,7 +489,7 @@ mod tests {
 
     #[test]
     fn a_users_skill_is_kept_unless_forced_and_then_backed_up() {
-        let dir = scratch("skill");
+        let dir = crate::ax::tests::scratch("skill");
         let path = dir.join("kelvin/SKILL.md");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "my own notes").unwrap();
@@ -520,7 +513,7 @@ mod tests {
 
     #[test]
     fn an_earlier_kelvin_skill_is_replaced_without_force_and_the_api_lands_beside_it() {
-        let dir = scratch("skill-earlier");
+        let dir = crate::ax::tests::scratch("skill-earlier");
         let path = dir.join("kelvin/SKILL.md");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let earlier = format!("{}\n---\n\n# Kelvin\nold tools: summary, check, edit\n", super::super::shell::EARLIER_SKILL_OPENINGS[0]);
@@ -543,7 +536,7 @@ mod tests {
     #[test]
     fn a_linked_private_config_keeps_its_link_its_mode_and_a_backup() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = scratch("linked");
+        let dir = crate::ax::tests::scratch("linked");
         let dotfiles = dir.join("dotfiles/mcp.json");
         let link = dir.join(".cursor/mcp.json");
         std::fs::create_dir_all(dotfiles.parent().unwrap()).unwrap();
@@ -582,7 +575,7 @@ mod tests {
 
     #[test]
     fn droid_gets_its_config_file_and_its_skill_and_a_path_with_spaces_stays_one_command() {
-        let home = scratch("droid");
+        let home = crate::ax::tests::scratch("droid");
         let exe = "C:\\Program Files\\Kelvin\\kelvin.exe";
         let machine = Machine::at(&home);
         let done = install_in(&machine, "droid", exe, "generated", false).unwrap();

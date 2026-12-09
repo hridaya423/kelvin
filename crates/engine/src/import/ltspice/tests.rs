@@ -133,7 +133,9 @@ TEXT 16 520 Left 2 !.param x=1
 }
 
 #[test]
-fn a_schematic_with_a_block_symbol_loads_as_two_pages() {
+fn ltspice_amp_fixture() {
+    let cases: &[(&str, fn())] = &[
+        ("a_schematic_with_a_block_symbol_loads_as_two_pages", || {
     let (_dir, loaded) = fixture("two-pages", AMP_ASC);
     assert!(loaded.reports.is_empty(), "{:?}", loaded.reports);
     let schematic = &loaded.schematic;
@@ -148,10 +150,8 @@ fn a_schematic_with_a_block_symbol_loads_as_two_pages() {
     assert_eq!(sheet.pins.len(), 2);
     assert_eq!(sheet.instances.len(), 1);
     assert_eq!(sheet.instances[0].page_number, "2");
-}
-
-#[test]
-fn symbols_get_their_references_values_and_simulation_fields() {
+}),
+        ("symbols_get_their_references_values_and_simulation_fields", || {
     let (_dir, loaded) = fixture("fields", AMP_ASC);
     let root = &loaded.schematic.screens[0].screen;
     let all = symbols(root);
@@ -162,10 +162,8 @@ fn symbols_get_their_references_values_and_simulation_fields() {
     let source = all.iter().find(|symbol| id_text(symbol, FieldId::Reference).as_deref() == Some("V1")).expect("V1");
     assert_eq!(field_text(source, "Sim.Device").as_deref(), Some("SPICE"));
     assert_eq!(field_text(source, "Sim.Params").as_deref(), Some("type=\"V\" model=\"${VALUE}\" "));
-}
-
-#[test]
-fn a_zero_flag_is_a_ground_symbol_and_another_flag_is_a_global_label() {
+}),
+        ("a_zero_flag_is_a_ground_symbol_and_another_flag_is_a_global_label", || {
     let (_dir, loaded) = fixture("flags", AMP_ASC);
     let root = &loaded.schematic.screens[0].screen;
     let ground: Vec<&Symbol> = symbols(root).into_iter().filter(|symbol| symbol.lib_id.item_name == "GND").collect();
@@ -174,19 +172,15 @@ fn a_zero_flag_is_a_ground_symbol_and_another_flag_is_a_global_label() {
     let labels: Vec<_> = root.items.iter().filter_map(|item| if let SchItem::Label(label) = item { Some(label) } else { None }).collect();
     assert_eq!(labels.len(), 1);
     assert_eq!(labels[0].kind, crate::sch::label::LabelKind::Global);
-}
-
-#[test]
-fn the_tran_directive_gets_a_time_step() {
+}),
+        ("the_tran_directive_gets_a_time_step", || {
     let (_dir, loaded) = fixture("tran", AMP_ASC);
     let root = &loaded.schematic.screens[0].screen;
     let texts: Vec<String> = root.items.iter().filter_map(|item| if let SchItem::Text(text) = item { Some(text.text.text.clone()) } else { None }).collect();
     assert!(texts.iter().any(|text| text == ".tran 100n 1m"), "{texts:?}");
     assert!(texts.iter().any(|text| text.contains(".subckt pwl_file")));
-}
-
-#[test]
-fn a_symbol_in_a_sub_sheet_has_the_instance_path_suffix_in_its_reference() {
+}),
+        ("a_symbol_in_a_sub_sheet_has_the_instance_path_suffix_in_its_reference", || {
     let (_dir, loaded) = fixture("suffix", AMP_ASC);
     let schematic = &loaded.schematic;
     let child = &schematic.screens[1].screen;
@@ -195,10 +189,8 @@ fn a_symbol_in_a_sub_sheet_has_the_instance_path_suffix_in_its_reference() {
     assert_eq!(resistor.instances.len(), 1);
     assert_eq!(resistor.instances[0].reference, "R2_X1");
     assert_eq!(schematic.hierarchy.len(), 2);
-}
-
-#[test]
-fn the_sub_sheet_has_hierarchical_labels_with_the_names_of_its_flags() {
+}),
+        ("the_sub_sheet_has_hierarchical_labels_with_the_names_of_its_flags", || {
     let (_dir, loaded) = fixture("iopins", AMP_ASC);
     let child = &loaded.schematic.screens[1].screen;
     let names: Vec<String> = child
@@ -208,6 +200,14 @@ fn the_sub_sheet_has_hierarchical_labels_with_the_names_of_its_flags() {
         .collect();
     assert_eq!(names.len(), 2, "{names:?}");
     assert!(names.contains(&"in".to_string()) && names.contains(&"out".to_string()));
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]

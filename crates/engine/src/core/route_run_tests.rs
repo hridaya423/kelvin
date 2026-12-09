@@ -638,3 +638,18 @@ fn a_class_drill_under_the_board_minimum_gives_a_via_with_the_minimum_drill() {
     let drills: Vec<i32> = engine.design().pcb().tracks.iter().filter_map(|track| match track { BoardTrack::Via(via) => Some(via.padstack.drill.size.x), BoardTrack::Track(_) => None }).collect();
     assert_eq!(drills, [508_000], "{output}");
 }
+
+#[test]
+fn seed_28_puts_no_via_on_a_solder_pad() {
+    let mut by_default = Vec::new();
+    for (name, args) in [("run-s28a", json!({})), ("run-s28b", json!({ "variants": false })), ("run-s28c", json!({ "field": false }))] {
+        let (mut engine, _) = on_disk(name, &fuzz_board(28), "", "{}");
+        let output = run(&mut engine, args.clone());
+        let found = vias_on_solder_pads(engine.design().pcb(), &|_| true);
+        println!("{args}: routed {} of {}, {found:?}", output["routed"], output["connections"]);
+        if name == "run-s28a" {
+            by_default = found;
+        }
+    }
+    assert!(by_default.is_empty(), "{by_default:?}");
+}

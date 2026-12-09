@@ -26,6 +26,7 @@ mod package;
 mod comments;
 mod test_bar;
 mod file_size;
+mod swallow;
 mod kicad_cli;
 mod fp_svg;
 mod cli;
@@ -254,6 +255,7 @@ fn run() -> ExitCode {
         ["comments", rest @ ..] => comments::run(rest),
 ["test-bar"] => test_bar::run(&[]),
 ["file-size"] => file_size::run(&[]),
+["swallow"] => swallow::run(&[]),
         ["package", rest @ ..] => package::run(rest),
         ["package-check", folder] => package::check(folder),
         ["kicad-cli-check"] => kicad_cli::check(),

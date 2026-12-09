@@ -16,8 +16,7 @@ const OLD_WIRE: &str = "dddddddd-0000-4000-8000-000000000005";
 const MM: i64 = 1_000_000;
 
 fn project(name: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-move-to-sheet-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("move-to-sheet-{name}"));
     std::fs::write(
         dir.join("s.kicad_sch"),
         format!(

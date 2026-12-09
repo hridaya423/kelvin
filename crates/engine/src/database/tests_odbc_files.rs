@@ -222,9 +222,7 @@ fn make(driver: &FileDriver, tag: &str) -> Option<PathBuf> {
         println!("skipped: {} holds no path of a SQLite ODBC driver", driver.driver);
         return None;
     }
-    let directory = std::env::temp_dir().join(format!("database-{}-{tag}-{}", driver.name, std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("the scratch directory is created");
+    let directory = crate::test_ref::scratch(&format!("database-{}-{tag}", driver.name));
     #[cfg(windows)]
     if driver.name == "access" && !create_database_file(driver.driver, &format!("CREATE_DBV12={} General", directory.join(driver.file).to_string_lossy())) {
         println!("skipped: the driver {:?} does not create a database file here", driver.driver);
@@ -439,9 +437,7 @@ fn sqlserver_column_types_print_as_kicad_prints_them() {
 #[cfg(windows)]
 #[test]
 fn dbase_a_folder_of_dbf_tables_connects_and_selects_one() {
-    let directory = std::env::temp_dir().join(format!("database-dbase-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("the scratch directory is created");
+    let directory = crate::test_ref::scratch("database-dbase");
     let driver = "Microsoft Access dBASE Driver (*.dbf, *.ndx, *.mdx)";
     let connection_string = format!("Driver={{{driver}}};Dbq={};DriverId=277;", forward(&directory));
     let backend = match OdbcBackend::connect(&connection_string, "", "", "", 5) {

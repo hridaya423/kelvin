@@ -154,8 +154,7 @@ fn the_defaults_match_kicad() {
 
 #[test]
 fn a_schematic_prints_one_fitted_page_per_sheet() {
-    let directory = std::env::temp_dir().join(format!("kelvin-print-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("print");
     let file = directory.join("one.kicad_sch");
     std::fs::write(&file, "(kicad_sch (version 20250114) (generator \"eeschema\") (generator_version \"9.0\") (uuid \"11111111-1111-4111-8111-111111111111\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))").unwrap();
     let schematic = crate::sch::hierarchy::load_schematic(&file, "one").unwrap();

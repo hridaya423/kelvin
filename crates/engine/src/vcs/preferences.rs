@@ -155,16 +155,10 @@ pub fn set_repository_login_in(dir: &Path, address: &str, auth_type: &str, usern
 mod tests {
     use super::*;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("kelvin-git-preferences-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
 
     #[test]
     fn preferences_default_as_kicad_and_survive_a_write() {
-        let dir = scratch("roundtrip");
+        let dir = crate::test_ref::scratch("roundtrip");
         let defaults = git_preferences_in(Some(&dir));
         assert_eq!(defaults, GitPreferences { enable_git: true, update_interval: 5, use_default_author: true, author_name: String::new(), author_email: String::new() });
         let changed = GitPreferences { enable_git: false, update_interval: 90, use_default_author: false, author_name: "Ada".into(), author_email: "ada@example.com".into() };
@@ -178,7 +172,7 @@ mod tests {
 
     #[test]
     fn a_repository_keeps_one_entry_with_its_key() {
-        let dir = scratch("repositories");
+        let dir = crate::test_ref::scratch("repositories");
         let address = "git@example.com:team/board.git";
         assert_eq!(repository_ssh_key_in(Some(&dir), address), None);
         set_repository_login_in(&dir, address, "ssh", "git", "C:/Users/ada/.ssh/id_rsa").unwrap();
@@ -196,7 +190,7 @@ mod tests {
 
     #[test]
     fn the_list_of_repositories_takes_an_added_an_edited_and_a_deleted_entry() {
-        let dir = scratch("repository-list");
+        let dir = crate::test_ref::scratch("repository-list");
         let entry = |path: &str, auth_type: &str, username: &str| Repository { name: path.into(), path: path.into(), auth_type: auth_type.into(), username: username.into(), ssh_path: String::new(), active: true };
         let mut list = repositories_in(Some(&dir));
         assert!(list.is_empty());

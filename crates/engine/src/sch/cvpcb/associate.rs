@@ -248,7 +248,7 @@ mod library_tests {
 
     #[test]
     fn a_footprint_filter_chooses_among_equivalent_footprints() {
-        let dir = std::env::temp_dir().join(format!("kelvin-cvpcb-test-{}", std::process::id())).join("L.pretty");
+        let dir = crate::test_ref::scratch("cvpcb-test").join("L.pretty");
         std::fs::create_dir_all(&dir).unwrap();
         for name in ["C_0603", "CP_Radial"] {
             let text = format!("(footprint \"{name}\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\"))\n");

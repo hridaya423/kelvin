@@ -87,8 +87,7 @@ mod tests {
 
     #[test]
     fn a_job_that_changes_its_board_does_not_change_the_next_jobs_board() {
-        let dir = std::env::temp_dir().join(format!("kelvin-board-cache-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("board-cache");
         let path = dir.join("cached.kicad_pcb");
         std::fs::write(&path, write_board(&Board::default())).unwrap();
         let calls = Cell::new(0);

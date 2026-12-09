@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::cell::RefCell;
 
@@ -50,12 +50,6 @@ fn symbol_payload(name: &str) -> String {
     )
 }
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-remote-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("the scratch folder is writable");
-    dir
-}
 
 fn provider() -> RemoteProviderMetadata {
     RemoteProviderMetadata { provider_name: "Acme".into(), provider_version: "1.0.0".into(), api_base_url: "https://provider.example.test/api".into(), max_download_bytes: 4096, parts_v1: true, direct_downloads_v1: true, ..RemoteProviderMetadata::default() }
@@ -123,7 +117,7 @@ fn footprint_field(path: &Path, name: &str) -> (String, Vec<String>) {
 
 #[test]
 fn an_import_writes_the_symbol_library_and_the_footprint_and_links_the_footprint_to_the_symbol() {
-    let directory = scratch("import");
+    let directory = crate::test_ref::scratch("import");
     let symbol = symbol_payload("R");
     let mut job = job(&directory, symbol.clone());
     let imported = job.import(&provider(), &context(), &manifest(&symbol), false).expect("the import runs").expect("a symbol was imported");
@@ -137,7 +131,7 @@ fn an_import_writes_the_symbol_library_and_the_footprint_and_links_the_footprint
 
 #[test]
 fn a_symbol_payload_without_the_expected_name_is_refused() {
-    let directory = scratch("wrong-name");
+    let directory = crate::test_ref::scratch("wrong-name");
     let mut job = job(&directory, symbol_payload("WrongName"));
     let error = job.import(&provider(), &context(), &manifest(&symbol_payload("R")), false).unwrap_err();
     assert!(error.contains("did not match") || error.contains("expected symbol"), "{error}");
@@ -152,7 +146,7 @@ fn a_symbol_payload_without_the_expected_name_is_refused() {
 
 #[test]
 fn the_first_footprint_is_the_link_and_the_others_are_filters_whatever_the_manifest_order() {
-    let directory = scratch("filters");
+    let directory = crate::test_ref::scratch("filters");
     let symbol = symbol_payload("R");
     let mut multi = manifest(&symbol);
     multi.assets.push(asset("footprint", "R_0805.pretty", "application/x-kicad-footprint", FOOTPRINT_0805.as_bytes(), "R_0805.kicad_mod", "Resistor_SMD", "R_0805_2012Metric"));
@@ -167,7 +161,7 @@ fn the_first_footprint_is_the_link_and_the_others_are_filters_whatever_the_manif
 
 #[test]
 fn a_symbol_without_a_footprint_keeps_the_downloaded_file_byte_for_byte() {
-    let directory = scratch("raw");
+    let directory = crate::test_ref::scratch("raw");
     let symbol = symbol_payload("R");
     let mut only_symbol = manifest(&symbol);
     only_symbol.assets.truncate(1);
@@ -186,7 +180,7 @@ fn job_error(directory: &Path, manifest: &PartManifest, place: bool) -> String {
 
 #[test]
 fn three_d_models_and_spice_files_go_to_their_own_folders_with_clean_names() {
-    let directory = scratch("others");
+    let directory = crate::test_ref::scratch("others");
     let symbol = symbol_payload("R");
     let mut multi = manifest(&symbol);
     multi.assets.truncate(1);
@@ -211,7 +205,7 @@ fn three_d_models_and_spice_files_go_to_their_own_folders_with_clean_names() {
 
 #[test]
 fn an_import_with_library_tables_registers_each_library_and_saves_into_a_missing_library() {
-    let directory = scratch("tables");
+    let directory = crate::test_ref::scratch("tables");
     let symbol = symbol_payload("R");
     let tables = directory.join("tables");
     std::fs::create_dir_all(&tables).unwrap();
@@ -246,7 +240,7 @@ fn an_import_with_library_tables_registers_each_library_and_saves_into_a_missing
 
 #[test]
 fn saving_into_a_library_replaces_the_symbol_of_the_same_name_and_keeps_the_others() {
-    let directory = scratch("save");
+    let directory = crate::test_ref::scratch("save");
     let library = directory.join("lib.kicad_sym");
     let symbol_r = load_remote_symbol_from_payload(symbol_payload("R").as_bytes(), "R").unwrap();
     let symbol_c = load_remote_symbol_from_payload(symbol_payload("C").as_bytes(), "C").unwrap();
@@ -274,7 +268,7 @@ fn names_are_cleaned_for_files_and_libraries_and_the_destination_expands_its_var
     assert_eq!((prefix("Vendor Parts").as_str(), prefix("").as_str()), ("vendor_parts", "remote"));
     let id = build_remote_lib_id("remote", "Resistor SMD", "R 0603");
     assert_eq!((id.lib_nickname.as_str(), id.item_name.as_str(), id.format().as_str()), ("remote_resistor_smd", "R_0603", "remote_resistor_smd:R_0603"));
-    let directory = scratch("root");
+    let directory = crate::test_ref::scratch("root");
     let variables = BTreeMap::from([("KIPRJMOD".to_owned(), directory.to_string_lossy().into_owned())]);
     let root = ensure_remote_destination_root(&RemoteProviderSettings::default(), &variables).unwrap();
     assert!(root.is_dir() && root.ends_with("RemoteLibrary"), "{}", root.display());

@@ -1,4 +1,3 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::jobs::ExportPcbPdf;
 use crate::pcb::board::Board;
@@ -18,9 +17,7 @@ const PARTS: &str = r#"
 "#;
 
 fn plotted(hidden: &[i32]) -> String {
-    static COPIES: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!("kelvin-hidden-items-{}-{}", std::process::id(), COPIES.fetch_add(1, Ordering::Relaxed)));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("hidden-items");
     let text = write_board(&Board::default());
     let end = text.rfind(')').unwrap();
     let board = dir.join("made.kicad_pcb");

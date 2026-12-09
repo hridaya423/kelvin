@@ -131,8 +131,7 @@ mod tests {
 
     #[test]
     fn stacked_and_derived_stock_pins_are_found_by_number() {
-        let dir = std::env::temp_dir().join(format!("kelvin-stock-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("stock");
         let text = "(kicad_symbol_lib (version 20251024) (generator \"t\")\n\t(symbol \"BASE100\"\n\t\t(symbol \"BASE100_1_1\"\n\t\t\t(pin power_in line (at 0 0 0) (length 2.54) (name \"VDD\") (number \"[1,2]\"))\n\t\t\t(pin passive line (at 0 0 0) (length 2.54) (name \"VDD\") (number \"3\"))\n\t\t)\n\t)\n\t(symbol \"MORE200\"\n\t\t(extends \"BASE100\")\n\t)\n)\n";
         std::fs::write(dir.join("Test.kicad_sym"), text).unwrap();
         let found = symbol_in(&dir, "MORE200TR").unwrap();

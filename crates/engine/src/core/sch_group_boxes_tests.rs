@@ -1,4 +1,3 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::sch_edit::group_boxes;
 use super::Engine;
@@ -16,9 +15,7 @@ fn sheet(name: &str, at: f64, id: u32) -> String {
 }
 
 fn engine() -> Engine {
-    static COUNT: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!("kelvin-group-boxes-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst)));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("group-boxes");
     let head = |uuid: &str| format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{uuid}\") (paper \"A4\") (lib_symbols)");
     std::fs::write(
         dir.join("child.kicad_sch"),

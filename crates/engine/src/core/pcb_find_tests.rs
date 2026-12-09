@@ -54,7 +54,7 @@ const NETLIST: &str = r#"(export (version "E")
 #[test]
 fn import_netlist_reports_the_file_and_the_match_mode_and_a_dry_run_changes_nothing() {
     let mut engine = board("import-netlist", &footprint(""));
-    let file = std::env::temp_dir().join(format!("kelvin-import-netlist-{}.net", std::process::id()));
+    let file = crate::test_ref::scratch("import-netlist").join("import-netlist.net");
     std::fs::write(&file, NETLIST).unwrap();
     let path = file.to_string_lossy().to_string();
     let undoable = engine.can_undo();

@@ -255,9 +255,7 @@ fn a_multi_run_runs_each_step_and_combines_the_runs() {
     assert_eq!(calculate_multi_run_steps(&[tuner("A", 1.0, 2.0, 1)]), [[("A".to_string(), 1.0)], [("A".to_string(), 2.0)]]);
 
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/eeschema/spice_netlists/legacy_sallen_key");
-    let dir = std::env::temp_dir().join(format!("kelvin-multi-run-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("multi-run");
     for entry in std::fs::read_dir(&source).unwrap().flatten() {
         std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }
@@ -415,9 +413,7 @@ fn sim_run_with_a_multi_run_tuner_gives_one_sweep_for_each_step_with_its_label()
         return;
     }
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/eeschema/spice_netlists/legacy_sallen_key");
-    let dir = std::env::temp_dir().join(format!("kelvin-sim-run-multi-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("sim-run-multi");
     for entry in std::fs::read_dir(&source).unwrap().flatten() {
         std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }
@@ -465,9 +461,7 @@ R3 mid 0 1k
 #[test]
 fn a_probe_on_a_sheet_below_the_root_names_the_net_of_that_sheet() {
     let source = crate::test_ref::reference("kicad/demos/simulation/subsheets");
-    let dir = std::env::temp_dir().join(format!("kelvin-probe-subsheet-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("probe-subsheet");
     for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
         std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }

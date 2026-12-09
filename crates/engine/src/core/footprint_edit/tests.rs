@@ -28,8 +28,7 @@ fn project(name: &str) -> (Engine, PathBuf) {
 }
 
 fn project_with(name: &str, footprint_text: &str) -> (Engine, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("kelvin-fp-edit-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::test_ref::scratch(&format!("fp-edit-{name}"));
     std::fs::create_dir_all(dir.join("test.pretty")).unwrap();
     std::fs::write(dir.join("p.kicad_pro"), "{}").unwrap();
     std::fs::write(

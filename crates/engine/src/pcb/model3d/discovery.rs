@@ -101,7 +101,7 @@ mod tests {
 
     #[test]
     fn a_missing_wrl_finds_the_step_model_of_an_installed_library() {
-        let dir = std::env::temp_dir().join(format!("kelvin-discovery-{}", std::process::id()));
+        let dir = crate::test_ref::scratch("discovery");
         let library = dir.join("A.3dshapes");
         std::fs::create_dir_all(&library).expect("the folder is made");
         std::fs::write(library.join("B.step"), "x").expect("the file is written");

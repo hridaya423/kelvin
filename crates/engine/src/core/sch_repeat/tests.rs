@@ -20,8 +20,7 @@ fn symbol_engine(name: &str) -> super::super::Engine {
 }
 
 fn symbol_engine_with(name: &str, extra: &str) -> super::super::Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-repeat-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("sch-repeat-{name}"));
     let file = dir.join("t.kicad_sch");
     let font = "(effects (font (size 1.27 1.27)))";
     let lib = format!(

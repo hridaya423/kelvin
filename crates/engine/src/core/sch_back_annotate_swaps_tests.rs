@@ -93,9 +93,7 @@ fn label(text: &str, x: f64, y: f64, uuid: u32) -> String {
 }
 
 fn open(name: &str, lib: &str, items: &str, footprints: &[String]) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-back-annotate-swaps-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("back-annotate-swaps-{name}"));
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
     let lib = lib.replace("{FONT}", FONT);
     std::fs::write(

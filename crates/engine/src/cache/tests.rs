@@ -11,7 +11,6 @@ use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::V2;
 use crate::pcb::connectivity::algo::cache_zone_triangulations_with;
 
-static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static THE_PROCESS_WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn alone_on_the_process_writer() -> std::sync::MutexGuard<'static, ()> {
@@ -27,9 +26,7 @@ impl Drop for Scratch {
 }
 
 fn scratch(name: &str) -> (Cache, Scratch) {
-    let dir = std::env::temp_dir().join(format!("kelvin-cache-tests-{}-{name}-{}", std::process::id(), COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("the scratch folder is made");
+    let dir = crate::test_ref::scratch(&format!("cache-tests-{name}"));
     (Cache::at(&dir), Scratch(dir))
 }
 

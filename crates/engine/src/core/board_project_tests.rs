@@ -9,9 +9,7 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 fn work_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-board-project-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("board-project-{name}"));
     dir
 }
 

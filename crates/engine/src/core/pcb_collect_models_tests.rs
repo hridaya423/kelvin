@@ -12,9 +12,7 @@ fn model(path: &std::path::Path) -> String {
 
 #[test]
 fn collect_and_embed_copies_each_model_file_and_the_step_file_next_to_a_vrml_model() {
-    let dir = std::env::temp_dir().join(format!("kelvin-collect-models-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("collect-models");
     std::fs::write(dir.join("box.wrl"), b"#VRML V2.0 utf8\n").unwrap();
     std::fs::write(dir.join("box.step"), b"ISO-10303-21;\n").unwrap();
     let text = format!("{} {}", model(&dir.join("box.wrl")), model(&dir.join("missing.step")));

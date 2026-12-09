@@ -39,9 +39,7 @@ const PIC_FAR: [&str; 5] = ["U1.8, C6", "U2.14, C1", "U4.5, C1", "U5.14, C6", "U
 
 fn copied(project: &str, test: &str) -> PathBuf {
     let source = crate::test_ref::reference(&format!("kicad/demos/{project}"));
-    let dir = std::env::temp_dir().join(format!("kelvin-review-{test}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("review-{test}"));
     for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
         std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }

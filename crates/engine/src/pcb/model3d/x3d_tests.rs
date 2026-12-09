@@ -5,8 +5,7 @@ use super::sg::Scene;
 use super::x3d::load_x3d;
 
 fn scratch(name: &str, text: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("kelvin-x3d-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("x3d");
     let path = directory.join(name);
     std::fs::write(&path, text).unwrap();
     path
@@ -62,8 +61,7 @@ fn the_plugin_manager_loads_the_x3d_extension_in_both_cases() {
 
 #[test]
 fn a_file_without_a_usable_scene_gives_no_model() {
-    let directory = std::env::temp_dir().join(format!("kelvin-x3d-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("x3d");
     let not_x3d = directory.join("not-x3d.x3d");
     std::fs::write(&not_x3d, "<?xml version=\"1.0\"?><X3Dx><Scene/></X3Dx>").unwrap();
     let no_scene = directory.join("no-scene.x3d");

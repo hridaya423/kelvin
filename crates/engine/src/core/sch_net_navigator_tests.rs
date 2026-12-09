@@ -1,4 +1,3 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 
@@ -15,9 +14,7 @@ fn label(text: &str, at: (f64, f64), id: u32) -> String {
 }
 
 fn engine() -> Engine {
-    static COUNT: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!("kelvin-net-navigator-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst)));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("net-navigator");
     let file = dir.join("t.kicad_sch");
     let items = [
         wire((25.4, 25.4), (50.8, 25.4), 1),

@@ -6,12 +6,6 @@ use super::{
 
 const SAMPLE: &str = "EESchema-LIBRARY Version 2.4\n#encoding utf-8\n#\n# 74LS00\n#\nDEF 74LS00 U 0 30 Y Y 4 F N\nF0 \"U\" 0 50 50 H V C CNN\nF1 \"74LS00\" 0 -50 50 H V C CNN\nF2 \"\" 0 0 50 H I C CNN\nF3 \"\" 0 0 50 H I C CNN\nALIAS 74HC00\n$FPLIST\n DIP*\n$ENDFPLIST\nDRAW\nP 3 1 1 10 -100 100 -100 -100 100 0 N\nX ~ 1 -300 50 200 R 50 50 1 1 I\nENDDRAW\nENDDEF\n#\n#End Library\n";
 
-fn scratch(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("kelvin-legacy-lib-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
-    directory
-}
 
 fn libraries(root: &Path, found: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(root) else { return };
@@ -31,7 +25,7 @@ fn every_corpus_library_reads_again_as_it_was_written() {
     let mut found = Vec::new();
     libraries(&reference, &mut found);
     found.sort();
-    let directory = scratch("corpus");
+    let directory = crate::test_ref::scratch("corpus");
     let (mut equal, mut different) = (0, Vec::new());
     for (index, path) in found.iter().enumerate() {
         let Ok(cache) = LegacyLibCache::load(path) else { continue };
@@ -53,7 +47,7 @@ fn every_corpus_library_reads_again_as_it_was_written() {
 
 #[test]
 fn a_symbol_goes_into_a_new_library_and_comes_out_again() {
-    let directory = scratch("save");
+    let directory = crate::test_ref::scratch("save");
     let source = directory.join("source.lib");
     std::fs::write(&source, SAMPLE).unwrap();
     std::fs::write(source.with_extension("dcm"), "EESchema-DOCLIB  Version 2.0\n#\n$CMP 74LS00\nD Quad NAND\n$ENDCMP\n#\n#End Doc Library\n").unwrap();
@@ -79,7 +73,7 @@ fn a_symbol_goes_into_a_new_library_and_comes_out_again() {
 
 #[test]
 fn deleting_a_root_symbol_removes_its_aliases_and_deleting_an_alias_keeps_the_root() {
-    let directory = scratch("delete");
+    let directory = crate::test_ref::scratch("delete");
     let path = directory.join("lib.lib");
     std::fs::write(&path, SAMPLE).unwrap();
     delete_symbol_from_library(&path, "74HC00", false).unwrap();
@@ -93,7 +87,7 @@ fn deleting_a_root_symbol_removes_its_aliases_and_deleting_an_alias_keeps_the_ro
 
 #[test]
 fn replacing_a_root_symbol_promotes_its_first_alias() {
-    let directory = scratch("replace");
+    let directory = crate::test_ref::scratch("replace");
     let path = directory.join("lib.lib");
     std::fs::write(&path, SAMPLE).unwrap();
     let mut cache = LegacyLibCache::load(&path).unwrap();
@@ -109,7 +103,7 @@ fn replacing_a_root_symbol_promotes_its_first_alias() {
 
 #[test]
 fn save_library_writes_the_cache_to_another_file_and_delete_library_removes_a_file() {
-    let directory = scratch("copy");
+    let directory = crate::test_ref::scratch("copy");
     let path = directory.join("lib.lib");
     std::fs::write(&path, SAMPLE).unwrap();
     let cache = LegacyLibCache::load(&path).unwrap();

@@ -14,8 +14,7 @@ fn id(n: u32) -> String {
 }
 
 fn engine(name: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-global-edit-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("sch-global-edit-{name}"));
     let file = dir.join("t.kicad_sch");
     let stroke = "(stroke (width 0) (type default))";
     let effects = "(effects (font (size 1.27 1.27)) (justify left bottom))";

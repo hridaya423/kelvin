@@ -249,8 +249,7 @@ fn unit_labels_swap_between_the_units_of_one_symbol() {
 
 #[test]
 fn autoplaced_sheet_pins_stack_below_the_pins_on_each_edge() {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-text-sheet-pins-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("sch-text-sheet-pins");
     let hier = |text: &str, shape: &str, y: f64, id: &str| {
         format!("(hierarchical_label \"{text}\" (shape {shape}) (at 25.4 {y} 180) (effects (font (size 1.27 1.27)) (justify right)) (uuid \"{id}\"))")
     };

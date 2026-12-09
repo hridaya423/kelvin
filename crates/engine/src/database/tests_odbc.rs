@@ -12,9 +12,7 @@ const DRIVER: &str = "Microsoft Access Text Driver (*.txt, *.csv)";
 const PARTS: &str = "Part ID,Value,Cost,Symbols,Footprints\r\nR-1,10k,0.5,Device:R,Resistor_SMD:R_0603_1608Metric\r\nR-2,4k7,1.25,Device:R,Resistor_SMD:R_0402_1005Metric\r\nR-3,1M,,Device:R,\r\n";
 
 fn scratch(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("database-odbc-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("the scratch directory is created");
+    let directory = crate::test_ref::scratch(&format!("database-odbc-{name}"));
     std::fs::write(directory.join("Parts.csv"), PARTS).expect("the table is written");
     directory
 }

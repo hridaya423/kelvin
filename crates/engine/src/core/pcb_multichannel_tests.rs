@@ -297,8 +297,7 @@ fn channels_with_a_tuning_pattern() -> Engine {
 ",
         PATTERN_TRACKS[0], PATTERN_TRACKS[1]
     );
-    let dir = std::env::temp_dir().join(format!("kelvin-multichannel-pattern-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("multichannel-pattern");
     let file = dir.join("issue21184.kicad_pcb");
     std::fs::write(&file, format!("{}{pattern})
 ", &text[..end])).unwrap();

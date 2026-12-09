@@ -10,8 +10,7 @@ use crate::pcb::track::BoardTrack;
 
 fn open(name: &str) -> (Engine, PathBuf) {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/pic_programmer");
-    let dir = std::env::temp_dir().join(format!("kelvin-inspect-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    let dir = crate::test_ref::scratch(&format!("inspect-{name}"));
     crate::test_ref::copy_dir(&source, &dir);
     (Engine::open(&dir.join("pic_programmer.kicad_pro")).unwrap(), dir)
 }

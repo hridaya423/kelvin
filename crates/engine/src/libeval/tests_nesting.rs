@@ -106,7 +106,7 @@ fn a_file_of_nested_lists_is_refused_without_a_stack_overflow() {
 
 #[test]
 fn a_vrml_model_of_nested_groups_is_refused_without_a_stack_overflow() {
-    let file = std::env::temp_dir().join(format!("kelvin-nesting-{}.wrl", std::process::id()));
+    let file = crate::test_ref::scratch("nesting").join("nesting.wrl");
     std::fs::write(&file, format!("#VRML V2.0 utf8\n{}{}\n", "Group { children [ ".repeat(100_000), "] }".repeat(100_000))).expect("the model is written");
     let path = file.clone();
     on_a_small_stack(move || assert!(crate::pcb::model3d::vrml::load_vrml(&path).is_none()));
@@ -115,7 +115,7 @@ fn a_vrml_model_of_nested_groups_is_refused_without_a_stack_overflow() {
 
 #[test]
 fn a_spice_library_that_includes_itself_reports_it_and_keeps_its_models() {
-    let file = std::env::temp_dir().join(format!("kelvin-nesting-{}.lib", std::process::id()));
+    let file = crate::test_ref::scratch("nesting").join("nesting.lib");
     std::fs::write(&file, format!(".model first D\n.include {}\n.model second D\n", file.display())).expect("the library is written");
     let path = file.to_string_lossy().into_owned();
     on_a_small_stack(move || {

@@ -11,8 +11,7 @@ use super::super::{Call, Engine};
 const G: i32 = 12_700;
 
 fn dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-place-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("sch-place-{name}"));
     dir
 }
 

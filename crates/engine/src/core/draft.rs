@@ -242,8 +242,7 @@ mod tests {
     const TRACKS: [&str; 3] = ["cccccccc-0000-4000-8000-000000000001", "cccccccc-0000-4000-8000-000000000002", "cccccccc-0000-4000-8000-000000000003"];
 
     fn engine(name: &str) -> Engine {
-        let dir = std::env::temp_dir().join(format!("kelvin-draft-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch(&format!("draft-{name}"));
         let file = dir.join("t.kicad_pcb");
         let tracks: String = TRACKS.iter().zip([10, 20, 30]).map(|(id, y)| format!("(segment (start 10 {y}) (end 20 {y}) (width 0.25) (layer \"F.Cu\") (uuid \"{id}\")) ")).collect();
         let board = format!("(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) {tracks})");

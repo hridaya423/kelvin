@@ -7,9 +7,7 @@ use super::{Call, Engine};
 const ROOT: &str = "eeeeeeee-0000-4000-8000-0000000000ff";
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-embedded-sheet-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("embedded-sheet-{name}"));
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
     std::fs::write(dir.join("own.kicad_wks"), crate::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
     dir

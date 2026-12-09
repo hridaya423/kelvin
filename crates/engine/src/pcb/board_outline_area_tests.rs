@@ -2,9 +2,7 @@ use super::board_outline::update_board_outline;
 use crate::core::Engine;
 
 fn board(edge: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-outline-area-{}-{}", edge.len(), std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("outline-area");
     std::fs::write(
         dir.join("b.kicad_pcb"),
         format!(

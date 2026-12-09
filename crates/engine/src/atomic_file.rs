@@ -129,12 +129,6 @@ fn refuse_read_only(path: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    fn scratch(name: &str) -> PathBuf {
-        let directory = std::env::temp_dir().join(format!("kelvin-atomic-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(&directory).unwrap();
-        directory
-    }
 
     fn names(directory: &Path) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(directory).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
@@ -146,7 +140,7 @@ mod tests {
     #[test]
     fn a_write_through_a_symlink_reaches_the_referent_keeps_its_mode_and_leaves_no_temp_file() {
         use std::os::unix::fs::PermissionsExt;
-        let directory = scratch("link");
+        let directory = crate::test_ref::scratch("link");
         let shared = directory.join("shared.kicad_pcb");
         fs::write(&shared, "old").unwrap();
         fs::set_permissions(&shared, fs::Permissions::from_mode(0o640)).unwrap();
@@ -164,7 +158,7 @@ mod tests {
 
     #[test]
     fn a_write_that_fails_leaves_the_old_file_and_no_temp_file() {
-        let directory = scratch("fail");
+        let directory = crate::test_ref::scratch("fail");
         let target = directory.join("is-a-directory");
         fs::create_dir_all(target.join("child")).unwrap();
         assert!(write(&target, b"new").is_err());
@@ -176,7 +170,7 @@ mod tests {
     #[test]
     fn a_read_only_file_is_refused_with_the_error_of_the_system_also_behind_a_link() {
         use std::os::unix::fs::PermissionsExt;
-        let directory = scratch("readonly");
+        let directory = crate::test_ref::scratch("readonly");
         let (file, link) = (directory.join("a.kicad_sch"), directory.join("link.kicad_sch"));
         fs::write(&file, "x").unwrap();
         std::os::unix::fs::symlink(&file, &link).unwrap();

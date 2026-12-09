@@ -6,9 +6,7 @@ use super::super::{Call, Engine};
 use crate::sch::lib_symbol::{LibItem, PinOrientation};
 
 fn project(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-symbol-edit-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("symbol-edit-{name}"));
     std::fs::write(dir.join("t.kicad_pro"), "{\n  \"meta\": {\n    \"filename\": \"t.kicad_pro\",\n    \"version\": 3\n  }\n}\n").unwrap();
     std::fs::write(
         dir.join("sym-lib-table"),

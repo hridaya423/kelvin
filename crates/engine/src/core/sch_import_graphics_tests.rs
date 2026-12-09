@@ -12,9 +12,7 @@ const TWO_SQUARES: &str = r##"<svg width="20mm" height="10mm" viewBox="0 0 20 10
 const LINE: &str = "0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n1.0\n20\n2.0\n11\n4.0\n21\n6.0\n0\nENDSEC\n0\nEOF\n";
 
 fn sheet(name: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-import-graphics-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("sch-import-graphics-{name}"));
     std::fs::write(dir.join("two.svg"), TWO_SQUARES).unwrap();
     std::fs::write(dir.join("line.dxf"), LINE).unwrap();
     let file = dir.join("t.kicad_sch");

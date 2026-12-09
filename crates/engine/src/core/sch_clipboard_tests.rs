@@ -36,8 +36,7 @@ fn resistor_schematic(name: &str) -> Engine {
          (property \"Value\" \"10k\" (at 50.8 50.8 0) {FONT}) (pin \"1\" (uuid \"{PIN_1}\")) (pin \"2\" (uuid \"{PIN_2}\")) \
          (instances (project \"t\" (path \"/{ROOT}\" (reference \"R1\") (unit 1)))))"
     );
-    let dir = std::env::temp_dir().join(format!("kelvin-clipboard-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("clipboard-{name}"));
     let file = dir.join("t.kicad_sch");
     std::fs::write(
         &file,
@@ -52,9 +51,7 @@ fn resistor_schematic(name: &str) -> Engine {
 
 fn corpus_project(name: &str, project: &str) -> Engine {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/eeschema").join(project);
-    let dir = std::env::temp_dir().join(format!("kelvin-clipboard-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("clipboard-{name}"));
     for entry in std::fs::read_dir(&source).unwrap().flatten() {
         std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }

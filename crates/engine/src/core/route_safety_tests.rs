@@ -46,9 +46,7 @@ fn segment(index: u32, a: (f64, f64), b: (f64, f64), extra: &str) -> String {
 }
 
 fn on_disk(name: &str, items: &str, rules: &str, project: &str) -> (Engine, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("kelvin-route-safety-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("route-safety-{name}"));
     let file = dir.join("b.kicad_pcb");
     std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
     std::fs::write(dir.join("b.kicad_pro"), "{}").unwrap();
@@ -174,9 +172,7 @@ fn vias_on_solder_pads(engine: &Engine, old: &BTreeMap<String, BoardTrack>) -> V
 fn stripped(relative: &str, tag: &str, every: usize, max_nets: usize) -> (Engine, PathBuf, Vec<String>) {
     let source = crate::test_ref::reference("kicad/demos").join(relative);
     let stem = source.file_stem().unwrap().to_string_lossy().into_owned();
-    let dir = std::env::temp_dir().join(format!("kelvin-route-safety-{tag}-{stem}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("route-safety-{tag}-{stem}"));
     for ext in ["kicad_pcb", "kicad_pro", "kicad_prl", "kicad_dru"] {
         let file = source.with_extension(ext);
         if file.exists() {

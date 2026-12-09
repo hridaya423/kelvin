@@ -150,8 +150,7 @@ mod tests {
     }
 
     fn engine() -> Engine {
-        let dir = std::env::temp_dir().join(format!("kelvin-sim-tuner-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("sim-tuner");
         let file = dir.join("t.kicad_sch");
         let items = [
             symbol("R", R1, "R1", "1k", 25.4, &[]),

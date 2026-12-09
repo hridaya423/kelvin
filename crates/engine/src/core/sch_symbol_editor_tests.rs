@@ -27,9 +27,7 @@ fn symbol(id: &str, reference: &str, y: f64) -> String {
 }
 
 fn project(test: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-editor-{test}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("sch-editor-{test}"));
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
     std::fs::write(
         dir.join("t.kicad_sch"),

@@ -17,9 +17,7 @@ fn test_data(relative: &str) -> PathBuf {
 
 fn load_copy(relative: &str, work: &str) -> (Board, PathBuf) {
     let source = test_data(relative);
-    let dir = std::env::temp_dir().join(format!("kelvin-eagle-{work}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("eagle-{work}"));
     let copy = dir.join(source.file_name().unwrap());
     fs::copy(&source, &copy).unwrap();
     let board = load_board(&copy, &mut WxLog::default()).unwrap_or_else(|error| panic!("loading {}: {error}", source.display()));

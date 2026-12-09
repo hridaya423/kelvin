@@ -6,8 +6,7 @@ use super::pcb_tests::{board, call, footprint};
 fn a_file_is_embedded_in_a_footprint_of_the_board_extracted_and_removed_and_undo_brings_it_back() {
     let mut engine = board("fp-embed", &footprint(""));
     let id = engine.design().pcb().footprints[0].uuid;
-    let dir = std::env::temp_dir().join(format!("kelvin-fp-embed-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("fp-embed");
     std::fs::write(dir.join("fp-note.PDF"), b"footprint datasheet").unwrap();
     engine.apply_batch(&[call("board.add_footprint_embedded_file", json!({ "selection": [id.to_string()], "file": dir.join("fp-note.PDF").to_string_lossy() }))]).unwrap();
     assert!(engine.design().pcb().footprints[0].embedded_files.contains_key("fp-note.PDF"));

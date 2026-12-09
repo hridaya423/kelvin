@@ -18,9 +18,7 @@ pub(super) fn call(command: &str, args: Value) -> Call {
 pub(super) fn project(name: &str) -> (PathBuf, Engine) {
     static OPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let index = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("kelvin-blocks-{name}-{}-{index}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("blocks-{name}-{index}"));
     std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
     std::fs::write(
         dir.join("p.kicad_sch"),

@@ -25,8 +25,7 @@ fn symbol(id: &str, reference: &str, y: f64) -> String {
 }
 
 fn project(name: &str) -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-change-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("sch-change-{name}"));
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
     std::fs::write(
         dir.join("sym-lib-table"),

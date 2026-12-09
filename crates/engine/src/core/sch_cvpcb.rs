@@ -606,9 +606,7 @@ mod timestamp_tests {
 
     #[test]
     fn a_library_timestamp_changes_with_the_footprint_files_and_not_with_other_files() {
-        let dir = std::env::temp_dir().join(format!("kelvin-fp-timestamp-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("fp-timestamp");
         assert_eq!(footprint_library_timestamp(&dir), 0);
         std::fs::write(dir.join("A.kicad_mod"), "(footprint \"A\")").unwrap();
         let one = footprint_library_timestamp(&dir);

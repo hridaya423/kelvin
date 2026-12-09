@@ -11,13 +11,6 @@ use super::ray::intersect_segment;
 
 type Vec2 = [f32; 2];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IntersectionResult {
-    Misses,
-    Intersects,
-    FullInside,
-}
-
 fn sub(a: Vec2, b: Vec2) -> Vec2 {
     [a[0] - b[0], a[1] - b[1]]
 }

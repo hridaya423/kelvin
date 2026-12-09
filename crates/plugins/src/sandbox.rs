@@ -520,14 +520,12 @@ mod tests {
         worker: u64,
         heap: Arc<Heap>,
         logs: Vec<String>,
-        took: Duration,
     }
 
     fn run_with(pool: &Arc<Pool>, source: &str, limits: Limits) -> Ran {
         let heap = Heap::new(limits.memory);
         let logs = LogSink::new(limits.log_bytes);
         let request = JsRequest { source: source.to_string(), file: "script.js".to_string(), params: serde_json::json!({}), heap: heap.clone() };
-        let started = Instant::now();
         let mut guest = spawn_in(pool, request, Arc::new(Clock::start(limits)), logs.clone()).unwrap();
         let result = loop {
             match guest.wait(Duration::from_secs(60)) {
@@ -537,7 +535,7 @@ mod tests {
                 Event::Lost(cause) => panic!("{cause}"),
             }
         };
-        Ran { result, worker: guest.worker, heap, logs: logs.take().lines, took: started.elapsed() }
+        Ran { result, worker: guest.worker, heap, logs: logs.take().lines }
     }
 
     fn run(pool: &Arc<Pool>, source: &str) -> Ran {

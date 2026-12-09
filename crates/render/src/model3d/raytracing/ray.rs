@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_rendering/raytracing/ray.cpp (RAY, RAY2D and the free IntersectSegment).
 
-use crate::model3d::glm::{dot, sub, Vec3};
+use crate::model3d::glm::Vec3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RayClassification {

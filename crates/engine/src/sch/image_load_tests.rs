@@ -56,8 +56,7 @@ fn a_picture_that_kicad_reads_and_kelvin_cannot_decode_still_loads() {
 
 #[test]
 fn a_sub_sheet_with_a_bad_picture_keeps_what_stands_before_it_and_reports_the_error() {
-    let directory = std::env::temp_dir().join(format!("kelvin-bad-picture-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("bad-picture");
     let sheet = "(sheet (at 127 76.2) (size 12.7 12.7) (uuid \"55555555-5555-4555-8555-555555555555\") (property \"Sheetname\" \"SUB\" (at 127 75 0)) (property \"Sheetfile\" \"sub.kicad_sch\" (at 127 90 0)))\n";
     let root = directory.join("t.kicad_sch");
     std::fs::write(&root, format!("{HEAD}{}{sheet})", text("ROOT", '4'))).unwrap();

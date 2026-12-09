@@ -143,12 +143,6 @@ fn lines(bytes: &[u8]) -> Vec<String> {
 mod tests {
     use super::*;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("kelvin-bom-plugins-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
 
     #[test]
     fn the_python_runtime_folder_comes_first_on_the_search_path() {
@@ -162,7 +156,7 @@ mod tests {
 
     #[test]
     fn a_python_generator_gets_its_command_and_its_header_from_the_script() {
-        let dir = scratch("python");
+        let dir = crate::test_ref::scratch("python");
         let script = dir.join("grouped.py");
         std::fs::write(&script, "\"\"\"\n    @package\n    Generates a list.\n    Command line:\n    python \"pathToFile/grouped.py\" \"%I\" \"%O.csv\"\n\"\"\"\nprint(1)\n").unwrap();
         let generator = BomGenerator::new(&script.to_string_lossy());
@@ -176,7 +170,7 @@ mod tests {
 
     #[test]
     fn an_xsl_generator_runs_xsltproc_and_a_missing_script_says_so() {
-        let dir = scratch("xsl");
+        let dir = crate::test_ref::scratch("xsl");
         let script = dir.join("list.xsl");
         std::fs::write(&script, "<!--\n@package\nText.\nCommand line:\nxsltproc -o \"%O.html\" \"x\" \"%I\"\n-->\n").unwrap();
         let generator = BomGenerator::new(&script.to_string_lossy());
@@ -199,7 +193,7 @@ mod tests {
 
     #[test]
     fn a_plugin_gets_a_project_path_with_shell_syntax_as_plain_arguments() {
-        let dir = scratch("no-shell");
+        let dir = crate::test_ref::scratch("no-shell");
         let script = dir.join("record.py");
         std::fs::write(&script, "import sys\nopen(sys.argv[0] + '.args', 'w', encoding='utf-8').write('\\n'.join(sys.argv[1:]))\n").unwrap();
         let marker = format!("kelvin-bom-ran-{}", std::process::id());

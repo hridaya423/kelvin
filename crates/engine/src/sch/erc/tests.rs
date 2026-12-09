@@ -363,9 +363,7 @@ fn simulation_issue_markers(rule_area: Option<(&str, bool)>) -> usize {
          (instances (project \"sim\" (path \"/11111111-1111-4111-8111-111111111111\" (reference \"R1\") (unit 1))))) \
          {rule_area} (sheet_instances (path \"/\" (page \"1\"))))"
     );
-    let folder = std::env::temp_dir().join(format!("kelvin-erc-sim-rule-area-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("the test folder is made");
+    let folder = crate::test_ref::scratch("erc-sim-rule-area");
     let file = folder.join("sim.kicad_sch");
     std::fs::write(&file, text).expect("the schematic is written");
     let count = with_netlist(&file, |netlist| {
@@ -408,9 +406,7 @@ fn unresolved_variable_markers(library_text: &str) -> usize {
          (instances (project \"sim\" (path \"/11111111-1111-4111-8111-111111111111\" (reference \"R1\") (unit 1))))) \
          (sheet_instances (path \"/\" (page \"1\"))))"
     );
-    let folder = std::env::temp_dir().join(format!("kelvin-erc-library-text-vars-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("the test folder is made");
+    let folder = crate::test_ref::scratch("erc-library-text-vars");
     let file = folder.join("vars.kicad_sch");
     std::fs::write(&file, text).expect("the schematic is written");
     let count = with_netlist(&file, |netlist| {
@@ -457,8 +453,7 @@ fn erc_and_drc_take_libraries_from_a_chained_global_table() {
     use super::library::{Libraries, SymbolLookup};
     use crate::pcb::drc::library_parity::{FootprintLibraries, Lookup};
 
-    let folder = std::env::temp_dir().join(format!("kelvin-chained-global-table-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
+    let folder = crate::test_ref::scratch("chained-global-table");
     let (settings, stock, project) = (folder.join("settings"), folder.join("stock"), folder.join("project"));
     for made in [&settings, &stock.join("S.pretty"), &project] {
         std::fs::create_dir_all(made).unwrap();

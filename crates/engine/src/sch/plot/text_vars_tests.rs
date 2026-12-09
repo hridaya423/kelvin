@@ -110,8 +110,7 @@ fn label_with_info(kind: &str, text: &str, x: f64, uuid: &str) -> String {
 }
 
 fn label_infos(name: &str) -> Vec<(String, String)> {
-    let dir = std::env::temp_dir().join(format!("kelvin-label-tokens-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("label-tokens-{name}"));
     let file = dir.join("t.kicad_sch");
     let labels = [
         label_with_info("label", "SIG", 50.8, "eeeeeeee-0000-4000-8000-000000000001"),
@@ -169,8 +168,7 @@ fn resistor(reference: &str, value: &str, uuid: &str, variant: &str) -> String {
 }
 
 fn variant_field_texts(variant: &str) -> Vec<(String, String, String)> {
-    let dir = std::env::temp_dir().join(format!("kelvin-variant-text-vars-{}-{}", variant.len(), std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("variant-text-vars");
     let file = dir.join("t.kicad_sch");
     let overrides = "(variant (name \"TextVars\") (field (name \"Value\") (value \"${MPN}-ALT\")) \
                      (field (name \"Description\") (value \"${MPN}-DESC\")))";

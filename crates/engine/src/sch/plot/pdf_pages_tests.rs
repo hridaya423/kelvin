@@ -36,8 +36,7 @@ fn without_date(pdf: Vec<u8>) -> Vec<u8> {
 
 #[test]
 fn a_page_refused_at_its_bitmaps_is_plotted_again_with_the_bytes_of_the_serial_path() {
-    let directory = std::env::temp_dir().join(format!("kelvin-pdf-redo-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("pdf-redo");
     let file = directory.join("redo.kicad_sch");
     std::fs::write(&file, SCHEMATIC).unwrap();
     let mut job = ExportSchPlot::new(SchPlotFormat::Pdf);
@@ -62,8 +61,7 @@ fn a_page_refused_at_its_bitmaps_is_plotted_again_with_the_bytes_of_the_serial_p
 
 #[test]
 fn a_jpeg_picture_is_an_image_of_the_pdf() {
-    let directory = std::env::temp_dir().join(format!("kelvin-pdf-jpeg-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("pdf-jpeg");
     let file = directory.join("jpeg.kicad_sch");
     let jpeg = crate::sch::items::base64_encode(include_bytes!("../../../tests/data/wximage/j420.jpg"));
     std::fs::write(&file, SCHEMATIC.replace("SUkqACBub3QgYW4gaW1hZ2U=", &jpeg)).unwrap();
@@ -76,8 +74,7 @@ fn a_jpeg_picture_is_an_image_of_the_pdf() {
 }
 
 fn image_objects(name: &str, pictures: [&[u8]; 2]) -> usize {
-    let directory = std::env::temp_dir().join(format!("kelvin-pdf-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch(&format!("pdf-{name}"));
     let file = directory.join("two.kicad_sch");
     let [first, second] = pictures.map(crate::sch::items::base64_encode);
     let two = format!("\"{first}\")\n\t)\n\t(image\n\t\t(at 101.6 50.8)\n\t\t(uuid \"44444444-4444-4444-8444-444444444444\")\n\t\t(data \"{second}\")");

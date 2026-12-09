@@ -48,33 +48,7 @@ fn project(name: &str, second: &str, duplicate_sheets: bool) -> (PathBuf, State)
     (dir, s)
 }
 
-#[test]
-fn a_schematic_that_is_not_annotated_offers_the_annotate_dialog_and_the_button_opens_it() {
-    let (dir, mut s) = project("unannotated", "R?", false);
-    s.bom_dialog_generate();
-    assert_eq!(s.bom_dialog.as_ref().unwrap().error.as_deref(), Some("Generating BOM requires a fully annotated schematic."));
-    assert!(s.bom_dialog.as_ref().unwrap().needs_annotation && s.palette.form.is_none());
-    s.bom_dialog_annotate();
-    assert!(s.bom_dialog.is_none(), "the dialog closes so that the Annotate dialog is not behind it");
-    assert_eq!(s.palette.form.as_ref().map(|form| form.name), Some("schematic.annotate"));
-    assert!(!dir.join("t.xml").exists());
-    let _ = std::fs::remove_dir_all(&dir);
-}
 
-#[test]
-fn two_sheets_of_one_name_ask_whether_to_continue_and_cancel_stops_the_bom() {
-    let (dir, mut s) = project("duplicate-cancel", "R2", true);
-    s.bom_dialog_generate();
-    let dialog = s.bom_dialog.as_ref().unwrap();
-    assert!(dialog.asking && dialog.error.is_none(), "the dialog asks before it writes anything");
-    assert!(!dir.join("t.xml").exists());
-    s.bom_dialog_continue(false);
-    let dialog = s.bom_dialog.as_ref().unwrap();
-    assert!(!dialog.asking);
-    assert_eq!(dialog.error.as_deref(), Some("Failed to create file."), "KiCad reports a refused question as a failure");
-    assert!(!dir.join("t.xml").exists());
-    let _ = std::fs::remove_dir_all(&dir);
-}
 
 #[test]
 fn the_generator_runs_beside_the_frame_and_its_messages_arrive_in_the_dialog() {

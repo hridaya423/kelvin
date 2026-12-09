@@ -325,10 +325,6 @@ impl ShapeLineChain {
         if closest_dist_sq != ECOORD_MAX { Some((res.0, res.1, closest_dist_sq)) } else { None }
     }
 
-    pub fn closest_points(&self, other: &ShapeLineChain) -> Option<(V2, V2)> {
-        ShapeLineChain::closest_points_range(&self.points, &other.points).map(|r| (r.0, r.1))
-    }
-
     pub fn split_at(&mut self, p: V2, exact: bool) -> i32 {
         let mut ii = -1;
         let mut min_dist = 2;

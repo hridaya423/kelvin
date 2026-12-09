@@ -1,8 +1,7 @@
 // Port of KiCad 10.0.8 libs/kimath/src/transform.cpp and include/transform.h.
 
 use super::box2::Box2I;
-use super::eda_angle::{ANGLE_0, ANGLE_360, EdaAngle};
-use super::vector2d::{V2, V2D};
+use super::vector2d::V2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Transform {
@@ -42,29 +41,4 @@ impl Transform {
         Transform::new(self.y2 / det, -self.y1 / det, -self.x2 / det, self.x1 / det)
     }
 
-    pub fn map_angles(&self, angle1: &mut EdaAngle, angle2: &mut EdaAngle) -> bool {
-        let epsilon = EdaAngle::degrees(0.1);
-        let mut swap = false;
-        let delta = *angle2 - *angle1;
-        let map = |angle: EdaAngle| {
-            let (x, y) = (angle.cos(), angle.sin());
-            EdaAngle::from_vector_d(V2D::new(x * self.x1 as f64 + y * self.y1 as f64, x * self.x2 as f64 + y * self.y2 as f64))
-        };
-        *angle1 = map(*angle1);
-        *angle2 = map(*angle2);
-        let delta_transformed = *angle2 - *angle1;
-        let residual_error = (delta_transformed - delta).normalized();
-        if residual_error > epsilon || residual_error < epsilon.invert().normalized() {
-            std::mem::swap(angle1, angle2);
-            swap = true;
-        }
-        if *angle2 < *angle1 {
-            if *angle2 < ANGLE_0 {
-                angle2.normalize();
-            } else {
-                *angle1 = angle1.normalize() - ANGLE_360;
-            }
-        }
-        swap
-    }
 }

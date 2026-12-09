@@ -73,10 +73,6 @@ impl ShapeCompound {
         }
     }
 
-    pub fn unique_subshape(&self) -> Option<&Shape> {
-        if self.shapes.len() != 1 { None } else { self.shapes.first() }
-    }
-
     pub fn collide_seg(&self, seg: &Seg, clearance: i32, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
         let mut closest_dist = i32::MAX;
         let mut nearest = V2::ZERO;

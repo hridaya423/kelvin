@@ -106,13 +106,6 @@ fn cpa(center: (i32, i32), start: (i32, i32), angle: f64, width: i32) -> ShapeAr
 }
 
 #[test]
-fn null_ctor() {
-    let arc = ShapeArc::default();
-    assert_eq!(arc.width(), 0);
-    check_arc(&arc, &props((0, 0), (0, 0), (0, 0), (0.0, 0.0, 0.0), 0, ((0, 0), (0, 0))), 1);
-}
-
-#[test]
 fn basic_sme_geom() {
     let cases = [
         (

@@ -26,10 +26,6 @@ impl HalfLine {
         self.seg.a
     }
 
-    pub fn get_contained_point(&self) -> V2 {
-        self.seg.b
-    }
-
     pub fn get_contained_seg(&self) -> &Seg {
         &self.seg
     }

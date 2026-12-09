@@ -162,15 +162,6 @@ fn seg_perpendicular_correct(a: &Seg, b: &Seg, exp: bool) -> bool {
 }
 
 #[test]
-fn endpoint_ctor_mod() {
-    let mut s = Seg::new(V2::new(10, 20), V2::new(100, 200));
-    s.a += V2::new(10, 10);
-    s.b += V2::new(100, 100);
-    assert_eq!(s.a, V2::new(20, 30));
-    assert_eq!(s.b, V2::new(200, 300));
-}
-
-#[test]
 fn seg_seg_distance() {
     for (name, a, b, d) in SEG_SEG_DIST_CASES {
         assert!(seg_distance_correct(a, b, *d), "{name}");

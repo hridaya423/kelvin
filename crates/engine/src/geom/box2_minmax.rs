@@ -1,9 +1,9 @@
 // Port of KiCad 10.0.8 libs/kimath/include/math/box2_minmax.h.
 
-use super::box2::{Box2I, box2i_safe_pos_size};
+use super::box2::Box2I;
 use super::seg::Seg;
 use super::shape_arc::ShapeArc;
-use super::vector2d::{V2, V2L};
+use super::vector2d::V2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Box2IMinMax {
@@ -36,13 +36,6 @@ impl Box2IMinMax {
 
     pub fn from_seg(s: &Seg) -> Box2IMinMax {
         Box2IMinMax::from_points(s.a, s.b)
-    }
-
-    pub fn to_box2i(&self) -> Box2I {
-        box2i_safe_pos_size(
-            V2::new(self.left, self.top),
-            V2L::new(self.right as i64 - self.left as i64, self.bottom as i64 - self.top as i64),
-        )
     }
 
     pub fn intersects(&self, o: &Box2IMinMax) -> bool {

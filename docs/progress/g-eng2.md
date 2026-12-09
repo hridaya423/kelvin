@@ -37,5 +37,15 @@ Branch t3/g-eng2 from 4604e330b (no base merge named in task). Builds on PC via 
   bitmap_size, close (close served only deleted tests). 36 tests, 511 lines. Verify:
   workspace check 0 errors, warnings 174 (same as Pengine-05, none new); list 3606;
   cargo te 3428 passed 0 failed 38 ignored; comments exit 0.
-- Pengine-07/08/09: recon done, not edited. 08 needs import-compare runs first.
+- Pengine-07 done: 23 tests deleted (inline C2 x6, geom/tests C2 x7, rect-corner dup
+  file+mod, queries twin, triangulation C3 x4, intercepts x2, map_angles x2); 36 items
+  deleted (33 packaged unique + intercepts_positive_x/intercepts_negative_x + map_angles;
+  is_last_polygon x2 counted once in 33). Twin diff: closed_triangle vs square, same
+  property/assert. Orphaned imports fixed (box2 angles+rotate_point, box2_minmax
+  box2i_safe_pos_size+V2L, geometry_utils V2D). `arctan` string in app simulator
+  catalog is not a caller. Verify: workspace check 174 warnings (baseline), list 3583
+  (3606-23), cargo te 3405 passed 0 failed, comments exit 0, kernel-diff 159 boards
+  0 different, zones-compare 159 boards/6769 zones equal, drc-compare 301 equal
+  0 different, roundtrip 767 identical / 351 legacy / 1 known (fakeboard).
+- Pengine-08/09: recon done, not edited. 08 needs import-compare runs first.
 - Disk rule (orchestrator, mid-lane): start builds/gates only at >=25 GB free on PC C.

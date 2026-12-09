@@ -122,16 +122,6 @@ fn zero_area_polygon() {
     assert!(tesselate(&chain(&[(0, 0), (100, 0), (50, 0), (25, 0)]), None).0);
 }
 
-#[test]
-fn memory_management() {
-    for i in 0..100 {
-        let poly = create_square(100 + i, V2::new(i, i));
-        let (success, result) = tesselate(&poly, None);
-        assert!(success);
-        assert!(validate_triangulation(&result, &poly, false));
-    }
-}
-
 fn circle_poly(num_vertices: i32, radius: f64) -> ShapeLineChain {
     let mut poly = ShapeLineChain::new();
     for i in 0..num_vertices {
@@ -152,26 +142,6 @@ fn large_polygon_stress_test() {
     assert!(validate_triangulation(&result, &large_poly, false));
     assert!(result.get_triangle_count() > 0);
     assert!(duration.as_millis() < 10000);
-}
-
-#[test]
-fn concurrent_triangulation() {
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..4)
-            .map(|t| {
-                scope.spawn(move || {
-                    (0..10).all(|i| {
-                        let poly = create_square(100 + t * 10 + i, V2::new(t * 100, i * 100));
-                        let (success, result) = tesselate(&poly, None);
-                        success && validate_triangulation(&result, &poly, false)
-                    })
-                })
-            })
-            .collect();
-        for handle in handles {
-            assert!(handle.join().unwrap());
-        }
-    });
 }
 
 #[test]
@@ -231,16 +201,6 @@ fn extreme_coordinates() {
 }
 
 #[test]
-fn error_recovery_and_cleanup() {
-    let mut result = TriangulatedPolygon::new(0);
-    for poly in [create_square(100, V2::ZERO), chain(&[(0, 0)]), create_triangle(100, V2::ZERO)] {
-        let mut success = PolygonTriangulation::new(&mut result).tesselate_polygon(&poly, None);
-        success |= result.get_triangle_count() > 0;
-        assert!(success);
-    }
-}
-
-#[test]
 fn triangulated_polygon_interface() {
     let (success, result) = tesselate(&create_square(100, V2::ZERO), None);
     assert!(success);
@@ -266,29 +226,6 @@ fn source_outline_index_tracking() {
     let success = PolygonTriangulation::new(&mut result).tesselate_polygon(&create_triangle(100, V2::ZERO), None);
     assert!(success);
     assert_eq!(result.get_source_outline_index(), expected_outline_index);
-}
-
-#[test]
-fn performance_regression() {
-    let test_sizes = [10, 50, 100, 500, 1000];
-    let mut durations = Vec::new();
-    for &size in &test_sizes {
-        let poly = circle_poly(size, 1000.0);
-        let duration = (0..5)
-            .map(|_| {
-                let start = Instant::now();
-                assert!(tesselate(&poly, None).0);
-                start.elapsed()
-            })
-            .min()
-            .expect("five runs");
-        durations.push(duration.as_nanos() as f64);
-    }
-    for i in 1..durations.len() {
-        let scale_factor = durations[i] / durations[i - 1];
-        let size_factor = test_sizes[i] as f64 / test_sizes[i - 1] as f64;
-        assert!(scale_factor < size_factor * size_factor * 2.0, "size {} scale {scale_factor}", test_sizes[i]);
-    }
 }
 
 #[test]

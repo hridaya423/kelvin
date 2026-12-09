@@ -121,14 +121,6 @@ impl Circle {
         vec.resize(self.radius) + self.center
     }
 
-    pub fn furthest_point_d(&self, p: V2D) -> V2D {
-        let mut vec = self.center.to_v2d() - p;
-        if vec.x == 0.0 && vec.y == 0.0 {
-            vec.x = 1.0;
-        }
-        vec.resize(self.radius as f64) + self.center.to_v2d()
-    }
-
     pub fn intersect(&self, circle: &Circle) -> Vec<V2> {
         let mut retval = Vec::new();
         let vec_c_to_c = circle.center.to_v2l() - self.center.to_v2l();

@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 libs/kimath/include/math/box2.h.
 
-use super::eda_angle::{ANGLE_0, ANGLE_90, ANGLE_180, ANGLE_270, ANGLE_360, EdaAngle};
-use super::trigo::{rotate_point, rotate_point_around, segment_intersects_segment};
+use super::eda_angle::EdaAngle;
+use super::trigo::{rotate_point_around, segment_intersects_segment};
 use super::util::ki_checked_cast;
 use super::vector2d::{V2, V2D, V2L};
 
@@ -240,56 +240,6 @@ impl Box2I {
         segment_intersects_segment(point1, point2, self.origin(), point2_, None)
             || segment_intersects_segment(point1, point2, point2_, self.end(), None)
             || segment_intersects_segment(point1, point2, self.end(), point4, None)
-    }
-
-    pub fn intersects_rotated(&self, rect: &Box2I, rotation: EdaAngle) -> bool {
-        if !self.init {
-            return false;
-        }
-        let rotation = rotation.normalized();
-        let rot_epsilon = EdaAngle::degrees(0.000000001);
-        for ii in [ANGLE_0, ANGLE_180, ANGLE_360] {
-            if (rotation - ii).abs() < rot_epsilon {
-                return self.intersects(rect);
-            }
-        }
-        for jj in [ANGLE_0, ANGLE_90, ANGLE_270] {
-            if (rotation - jj).abs() < rot_epsilon {
-                let mut rot_rect = Box2I::default();
-                rot_rect.set_origin(rect.centre());
-                rot_rect.inflate(rect.height() as i32, rect.width() as i32);
-                return self.intersects(&rot_rect);
-            }
-        }
-        let mut corners = [
-            V2::new(self.left(), self.top()),
-            V2::new(self.right(), self.top()),
-            V2::new(self.right(), self.bottom()),
-            V2::new(self.left(), self.bottom()),
-        ];
-        let r_centre = rect.centre();
-        for c in corners {
-            let mut delta = c - r_centre;
-            rotate_point(&mut delta, -rotation);
-            delta += r_centre;
-            if rect.contains(delta) {
-                return true;
-            }
-        }
-        let w = ki_checked_cast(rect.width() / 2);
-        let h = ki_checked_cast(rect.height() / 2);
-        corners = [V2::new(-w, -h), V2::new(w, -h), V2::new(w, h), V2::new(-w, h)];
-        for c in corners.iter_mut() {
-            rotate_point(c, rotation);
-            *c += r_centre;
-            if self.contains(*c) {
-                return true;
-            }
-        }
-        self.intersects_segment(corners[0], corners[1])
-            || self.intersects_segment(corners[1], corners[2])
-            || self.intersects_segment(corners[2], corners[3])
-            || self.intersects_segment(corners[3], corners[0])
     }
 
     pub fn intersects_circle(&self, center: V2, radius: i32) -> bool {
@@ -722,47 +672,6 @@ pub fn box2i_safe_pos_size(pos: V2, size: V2L) -> Box2I {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn default_constructor() {
-        let b = Box2I::default();
-        assert_eq!(b.position(), V2::ZERO);
-        assert_eq!(b.size(), V2L::new(0, 0));
-    }
-
-    #[test]
-    fn basic_int() {
-        let b = Box2I::from_size(V2::new(1, 2), V2::new(3, 4));
-        assert_eq!(b.position(), V2::new(1, 2));
-        assert_eq!(b.size(), V2L::new(3, 4));
-        assert_eq!(b, Box2I::from_size(V2::new(1, 2), V2::new(3, 4)));
-        let mut inflated = b;
-        inflated.inflate_by(1);
-        assert_eq!(inflated.position(), V2::new(0, 1));
-        assert_eq!(inflated.size(), V2L::new(5, 6));
-        assert_eq!(b.inflated_by(1), inflated);
-    }
-
-    #[test]
-    fn constexpr() {
-        let b = Box2I::from_size(V2::new(1, 2), V2::new(3, 4));
-        let b0 = b.inflated_by(1);
-        assert_eq!(b0.position(), V2::new(0, 1));
-        assert_eq!(b0.size(), V2L::new(5, 6));
-        assert!(b.squared_diagonal() < b0.squared_diagonal());
-        let mut b1 = b.with_offset(V2::new(100, 0));
-        b1.merge(&b);
-        assert_eq!(b1.position(), V2::new(1, 2));
-        assert_eq!(b1.size(), V2L::new(103, 4));
-    }
-
-    #[test]
-    fn basic_double() {
-        let mut b = Box2D::new(V2D::new(1.0, 2.0), V2D::new(3.0, 4.0));
-        b.inflate(1.5);
-        assert!((b.position().x + 0.5).abs() < 1e-6 && (b.position().y - 0.5).abs() < 1e-6);
-        assert!((b.size().x - 6.0).abs() < 1e-6 && (b.size().y - 7.0).abs() < 1e-6);
-    }
 
     #[test]
     fn by_corners() {

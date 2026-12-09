@@ -1,28 +1,6 @@
 // Port of KiCad 10.0.8 qa/tests/libs/kimath/test_kimath.cpp.
 
 use crate::geom::mmh3_hash::{Hash128, Mmh3Hash};
-use crate::geom::trigo::{intercepts_negative_x, intercepts_positive_x};
-
-#[test]
-fn test_intercepts_positive_x() {
-    assert!(!intercepts_positive_x(10.0, 20.0));
-    assert!(!intercepts_positive_x(10.0, 120.0));
-    assert!(!intercepts_positive_x(10.0, 220.0));
-    assert!(!intercepts_positive_x(10.0, 320.0));
-    assert!(intercepts_positive_x(20.0, 10.0));
-    assert!(intercepts_positive_x(345.0, 15.0));
-}
-
-#[test]
-fn test_intercepts_negative_x() {
-    assert!(!intercepts_negative_x(10.0, 20.0));
-    assert!(!intercepts_negative_x(10.0, 120.0));
-    assert!(intercepts_negative_x(10.0, 220.0));
-    assert!(intercepts_negative_x(10.0, 320.0));
-    assert!(intercepts_negative_x(20.0, 10.0));
-    assert!(!intercepts_negative_x(345.0, 15.0));
-    assert!(intercepts_negative_x(145.0, 225.0));
-}
 
 #[test]
 fn test_hash128() {

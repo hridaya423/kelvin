@@ -500,13 +500,6 @@ fn self_intersecting_closed_triangle() {
 }
 
 #[test]
-fn self_intersecting_closed_last_first_not_false_positive() {
-    let mut chain = open_chain(&[(0, 0), (10000, 0), (10000, 10000), (0, 10000)]);
-    chain.set_closed(true);
-    assert!(chain.self_intersecting().is_none());
-}
-
-#[test]
 fn self_intersecting_spatially_distant() {
     let chain = open_chain(&[(0, 0), (1000, 0), (1000, 1000000), (2000, 1000000), (2000, 2000000), (3000, 2000000)]);
     assert!(chain.self_intersecting().is_none());

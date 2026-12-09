@@ -32,17 +32,6 @@ fn pts(p: &[(i32, i32)]) -> Vec<V2> {
 }
 
 #[test]
-fn parameter_ctor_mod() {
-    let mut circle = Circle::new(V2::new(10, 20), 10);
-    assert_eq!(circle.center, V2::new(10, 20));
-    assert_eq!(circle.radius, 10);
-    circle.center += V2::new(10, 10);
-    circle.radius += 20;
-    assert_eq!(circle.center, V2::new(20, 30));
-    assert_eq!(circle.radius, 30);
-}
-
-#[test]
 fn contains() {
     let p = MIN_PRECISION_IU;
     let d = min_precision_45deg();

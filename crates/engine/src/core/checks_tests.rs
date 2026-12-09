@@ -1,28 +1,16 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
 use super::*;
 use crate::jobs::{Job, PcbDrc, RcFormat};
 
-fn copy_dir(source: &Path, target: &Path) {
-    fs::create_dir_all(target).unwrap();
-    for entry in fs::read_dir(source).unwrap().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            copy_dir(&path, &target.join(entry.file_name()));
-        } else {
-            fs::copy(&path, target.join(entry.file_name())).unwrap();
-        }
-    }
-}
-
 fn open(name: &str) -> (Engine, PathBuf) {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/pic_programmer");
     let dir = std::env::temp_dir().join(format!("kelvin-checks-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    copy_dir(&source, &dir);
+    crate::test_ref::copy_dir(&source, &dir);
     (Engine::open(&dir.join("pic_programmer.kicad_pro")).unwrap(), dir)
 }
 

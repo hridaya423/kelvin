@@ -23,18 +23,6 @@ fn private_dir(name: &str) -> PathBuf {
     directory
 }
 
-fn copy_dir(source: &Path, target: &Path) {
-    fs::create_dir_all(target).expect("the target folder is created");
-    for entry in fs::read_dir(source).expect("the source folder is read").flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            copy_dir(&path, &target.join(entry.file_name()));
-        } else {
-            fs::copy(&path, target.join(entry.file_name())).expect("the file is copied");
-        }
-    }
-}
-
 fn import(input: &Path, project: &Path) -> Value {
     let args = json!({ "format": "altium", "input": input, "path": project, "create_folder": false });
     project_op("project.import", &args).expect("the project import works")
@@ -52,7 +40,7 @@ fn board_footprint_names(board: &str) -> BTreeSet<String> {
 #[test]
 fn an_altium_project_imports_its_board_and_caches_the_footprints_of_the_board() {
     let source = private_dir("source").join("eDP");
-    copy_dir(&corpus("eDP_adapter_dvt1_source"), &source);
+    crate::test_ref::copy_dir(&corpus("eDP_adapter_dvt1_source"), &source);
     let target = private_dir("target");
     let project = target.join("imported.kicad_pro");
     let result = import(&source.join("eDP_adapter_dvt1.PrjPcb"), &project);
@@ -75,7 +63,7 @@ fn an_altium_project_imports_its_board_and_caches_the_footprints_of_the_board() 
 #[test]
 fn the_schematic_footprint_fields_of_an_altium_project_point_to_the_cache() {
     let source = private_dir("fields-source").join("eDP");
-    copy_dir(&corpus("eDP_adapter_dvt1_source"), &source);
+    crate::test_ref::copy_dir(&corpus("eDP_adapter_dvt1_source"), &source);
     let target = private_dir("fields-target");
     let result = import(&source.join("eDP_adapter_dvt1.PrjPcb"), &target.join("imported.kicad_pro"));
     let relinked = result["footprint_assignments_relinked"].as_u64().expect("a count");

@@ -60,6 +60,7 @@ fn item_replace_that_gives_pads_new_uuids_then_a_snap() {
     let text = with_new_pad_uuids(&engine, id);
     replace_footprint(&mut engine, id, text);
     let _ = snap_index(&engine);
+    check(&engine, "after the snap");
 }
 
 #[test]
@@ -70,6 +71,7 @@ fn item_replace_that_swaps_two_pad_uuids_then_a_snap() {
     let text = with_two_pad_uuids_swapped(&engine, id);
     replace_footprint(&mut engine, id, text);
     let _ = snap_index(&engine);
+    check(&engine, "after the snap");
 }
 
 fn delete_and_add_back(engine: &mut Engine, id: Kiid) -> Result<(), String> {

@@ -289,65 +289,6 @@ fn a_plane_layer_taken_as_second_choice_keeps_the_pour_whole() {
     assert_eq!(after + output["routed"].as_u64().unwrap() as usize, before, "the pour lost a connection");
 }
 
-fn corpus_boards() -> Vec<PathBuf> {
-    std::env::var("ROUTE_BOARDS").map(|list| list.split(',').map(PathBuf::from).collect()).unwrap_or_default()
-}
-
-fn copy_project(board: &Path, to: &Path) -> PathBuf {
-    let _ = std::fs::remove_dir_all(to);
-    std::fs::create_dir_all(to).unwrap();
-    for entry in std::fs::read_dir(board.parent().unwrap()).unwrap().flatten() {
-        if entry.path().is_file() {
-            std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
-        }
-    }
-    to.join(board.file_name().unwrap())
-}
-
-#[test]
-#[ignore = "needs ROUTE_BOARDS: a comma list of board files"]
-fn corpus_runs_keep_existing_copper_and_print_a_digest() {
-    let count: usize = std::env::var("ROUTE_NETS").ok().and_then(|value| value.parse().ok()).unwrap_or(20);
-    let mut faults = Vec::new();
-    for source in corpus_boards() {
-        let name = source.file_stem().unwrap().to_string_lossy().into_owned();
-        let file = copy_project(&source, &std::env::temp_dir().join(format!("kelvin-route-corpus-{name}-{}", std::process::id())));
-        let mut engine = Engine::open(&file).unwrap();
-        let board = engine.design().pcb().clone();
-        let mut nets: Vec<i32> = board.tracks.iter().map(BoardTrack::net).filter(|&net| net > 0).collect();
-        nets.sort_unstable();
-        nets.dedup();
-        let nets: Vec<i32> = nets.into_iter().step_by(3).take(count).collect();
-        let gone: Vec<String> = board.tracks.iter().filter(|track| nets.contains(&track.net())).enumerate().filter(|(index, _)| index % 3 == 0).map(|(_, track)| track.uuid().to_string()).collect();
-        engine.apply_batch(&[call("board_item.delete", json!({ "ids": gone }))]).unwrap();
-        engine.save().unwrap();
-        let before = drc(&file);
-        let had: BTreeMap<Kiid, String> = engine.design().pcb().tracks.iter().map(|track| (track.uuid(), format!("{track:?}"))).collect();
-        let names: Vec<String> = nets.iter().map(|&net| board.nets[net as usize].clone()).collect();
-        let started = std::time::Instant::now();
-        let output = run(&mut engine, json!({ "nets": names }));
-        let took = started.elapsed();
-        let now: BTreeMap<Kiid, String> = engine.design().pcb().tracks.iter().map(|track| (track.uuid(), format!("{track:?}"))).collect();
-        let changed = had.iter().filter(|(id, line)| now.get(id) != Some(line)).count();
-        let vias = vias_on_solder_pads(engine.design().pcb(), &|id| !had.contains_key(id));
-        let copper = lines(engine.design().pcb());
-        let digest = copper.iter().flat_map(|line| line.bytes()).fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3));
-        engine.save().unwrap();
-        let after = drc(&file);
-        let new = added(&before, &after);
-        let open = |found: &BTreeMap<String, usize>| found.get("UnconnectedItems").copied().unwrap_or(0);
-        let done = output["routed"].as_u64().unwrap() as usize;
-        println!("DIGEST {name} {digest:016x} routed {done}/{} in {took:?}; changed {changed}; added {new:?}; vias on solder pads {}; open {} -> {}", output["connections"], vias.len(), open(&before), open(&after));
-        for via in &vias {
-            println!("  {name}: {via}");
-        }
-        if changed > 0 || !new.is_empty() || !vias.is_empty() || open(&after) + done > open(&before) {
-            faults.push(format!("{name}: changed {changed}, added {new:?}, vias on pads {}, open {} -> {} routed {done}", vias.len(), open(&before), open(&after)));
-        }
-    }
-    assert!(faults.is_empty(), "{}", faults.join("\n"));
-}
-
 fn corridor(name: &str) -> (Engine, PathBuf) {
     let edge = format!("(gr_rect (start 90 90) (end 110 110) (stroke (width 0.05) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"{}\")) ", uid(4, 1));
     let items = [

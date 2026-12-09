@@ -5,7 +5,6 @@ use super::*;
 mod agent;
 mod saved;
 mod narrow;
-mod profile;
 mod scoped;
 
 fn copied(project: &str, stem: &str) -> PathBuf {

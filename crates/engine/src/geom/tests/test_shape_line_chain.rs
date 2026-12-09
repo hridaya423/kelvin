@@ -333,7 +333,9 @@ fn chain_of(points: &[(i32, i32)]) -> ShapeLineChain {
 }
 
 #[test]
-fn simplify_duplicate_point() {
+fn linechain_simplify_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("simplify_duplicate_point", || {
     let mut chain = ShapeLineChain::new();
     chain.append(V2::new(100, 100), false);
     chain.append(V2::new(100, 100), true);
@@ -344,10 +346,8 @@ fn simplify_duplicate_point() {
     assert_eq!(chain.cpoints().len(), chain.cshapes().len());
     assert_eq!(chain.point_count(), 2);
     assert!(is_outline_valid(&chain));
-}
-
-#[test]
-fn simplify_keep_end_point() {
+}),
+        ("simplify_keep_end_point", || {
     let mut chain = chain_of(&[(114772424, 90949410), (114767360, 90947240), (114772429, 90947228)]);
     chain.set_closed(true);
     assert!(is_outline_valid(&chain));
@@ -356,10 +356,8 @@ fn simplify_keep_end_point() {
     assert_eq!(chain.cpoints().len(), chain.cshapes().len());
     assert_eq!(chain.point_count(), 3);
     assert!(is_outline_valid(&chain));
-}
-
-#[test]
-fn simplify_pns_chain() {
+}),
+        ("simplify_pns_chain", || {
     let mut chain = chain_of(&[
         (157527820, 223074385),
         (186541122, 159990156),
@@ -378,10 +376,8 @@ fn simplify_pns_chain() {
     assert_eq!(chain.point_count(), 12);
     chain.simplify(10);
     assert_eq!(chain.point_count(), 11);
-}
-
-#[test]
-fn simplify_complex_chain() {
+}),
+        ("simplify_complex_chain", || {
     let mut chain = chain_of(&[
         (130000, 147320),
         (125730, 147320),
@@ -400,6 +396,14 @@ fn simplify_complex_chain() {
     chain.set_closed(true);
     chain.simplify(0);
     assert_eq!(chain.point_count(), 8);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]

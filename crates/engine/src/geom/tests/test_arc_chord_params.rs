@@ -25,7 +25,9 @@ fn degenerate_cases() {
 }
 
 #[test]
-fn quarter_circle() {
+fn arc_chord_params() {
+    let cases: &[(&str, fn())] = &[
+        ("quarter_circle", || {
     let radius = 1000000;
     let mid_coord = ki_round(radius as f64 * 2.0_f64.sqrt() / 2.0);
     let params = computed(V2::new(radius, 0), V2::new(mid_coord, mid_coord), V2::new(0, radius));
@@ -38,10 +40,8 @@ fn quarter_circle() {
     assert!(is_close(params.chord_length(), radius as f64 * 2.0_f64.sqrt(), 0.1));
     let expected_sagitta = radius as f64 * (1.0 - 2.0_f64.sqrt() / 2.0);
     assert!(is_close(params.sagitta(), expected_sagitta, 0.1));
-}
-
-#[test]
-fn semicircle() {
+}),
+        ("semicircle", || {
     let radius = 500000;
     let params = computed(V2::new(-radius, 0), V2::new(0, radius), V2::new(radius, 0));
     assert!(params.is_valid());
@@ -53,10 +53,8 @@ fn semicircle() {
     assert!(is_close(params.chord_length(), 2.0 * radius as f64, 0.1));
     assert!(is_close(params.sagitta(), radius as f64, 0.1));
     assert!(params.center_offset().abs() <= 1.0);
-}
-
-#[test]
-fn shallow_arc() {
+}),
+        ("shallow_arc", || {
     let radius = 10000000;
     let arc_angle_rad = 10.0 * PI / 180.0;
     let half_angle = arc_angle_rad / 2.0;
@@ -70,18 +68,8 @@ fn shallow_arc() {
     let center = params.center_point();
     assert!(center.x.abs() <= 100.0);
     assert!(center.y.abs() <= 100.0);
-}
-
-#[test]
-fn start_end_angles() {
-    let radius = 1000000;
-    let params = computed(V2::new(radius, 0), V2::new(0, radius), V2::new(-radius, 0));
-    assert!(is_close(params.start_angle().as_degrees(), 0.0, 1.0));
-    assert!(is_close(params.end_angle().as_degrees().abs(), 180.0, 1.0));
-}
-
-#[test]
-fn offset_center() {
+}),
+        ("offset_center", || {
     let (cx, cy, radius) = (1000000, 1000000, 500000);
     let mid_coord = ki_round(radius as f64 * 2.0_f64.sqrt() / 2.0);
     let params = computed(V2::new(cx + radius, cy), V2::new(cx + mid_coord, cy + mid_coord), V2::new(cx, cy + radius));
@@ -90,10 +78,8 @@ fn offset_center() {
     let center = params.center_point();
     assert!(is_close(center.x, cx as f64, 0.1));
     assert!(is_close(center.y, cy as f64, 0.1));
-}
-
-#[test]
-fn arc_direction() {
+}),
+        ("arc_direction", || {
     let radius = 1000000;
     let start = V2::new(radius, 0);
     let end = V2::new(-radius, 0);
@@ -104,6 +90,30 @@ fn arc_direction() {
     assert!(is_close(ccw.arc_angle(), PI, 0.1));
     assert!(is_close(cw.arc_angle(), PI, 0.1));
     assert!(is_close(ccw.normal_unit_vec().y, -cw.normal_unit_vec().y, 0.1));
+}),
+        ("major_arc", || {
+    let radius = 1000000;
+    let mid_coord = ki_round(radius as f64 * 2.0_f64.sqrt() / 2.0);
+    let params = computed(V2::new(radius, 0), V2::new(-mid_coord, -mid_coord), V2::new(0, radius));
+    assert!(params.is_valid());
+    assert!(is_close(params.radius(), radius as f64, 0.5));
+    assert!(is_close(params.arc_angle(), 3.0 * PI / 2.0, 1.0));
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
+}
+
+#[test]
+fn start_end_angles() {
+    let radius = 1000000;
+    let params = computed(V2::new(radius, 0), V2::new(0, radius), V2::new(-radius, 0));
+    assert!(is_close(params.start_angle().as_degrees(), 0.0, 1.0));
+    assert!(is_close(params.end_angle().as_degrees().abs(), 180.0, 1.0));
 }
 
 #[test]
@@ -124,12 +134,3 @@ fn unit_vectors_normalized() {
     assert!((u.x * n.x + u.y * n.y).abs() <= 0.0001);
 }
 
-#[test]
-fn major_arc() {
-    let radius = 1000000;
-    let mid_coord = ki_round(radius as f64 * 2.0_f64.sqrt() / 2.0);
-    let params = computed(V2::new(radius, 0), V2::new(-mid_coord, -mid_coord), V2::new(0, radius));
-    assert!(params.is_valid());
-    assert!(is_close(params.radius(), radius as f64, 0.5));
-    assert!(is_close(params.arc_angle(), 3.0 * PI / 2.0, 1.0));
-}

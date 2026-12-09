@@ -2,11 +2,10 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const SOURCES_THAT_NAME_THE_PROGRAM: [&str; 5] = [
+const SOURCES_THAT_NAME_THE_PROGRAM: [&str; 4] = [
     "xtask/src/kicad_cli.rs",
     "crates/engine/src/project/env_vars.rs",
     "crates/engine/src/sch/bom_plugins.rs",
-    "crates/engine/tests/font_oracle.rs",
     "tools/release/macos.sh",
 ];
 

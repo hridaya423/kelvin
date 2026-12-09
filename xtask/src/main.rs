@@ -83,6 +83,7 @@ mod triangulation;
 mod drc;
 mod drc_rules;
 mod font;
+mod font_oracle;
 mod frame_times;
 mod bench_app;
 mod pcb_edit;
@@ -269,6 +270,7 @@ fn run() -> ExitCode {
         ["pns-regressions", "kicad7"] => pns::regressions(true),
         ["model3d-compare", rest @ ..] if rest.len() <= 2 => model3d::compare(rest),
         ["render-cache-compare", rest @ ..] if rest.len() <= 1 => font::render_cache_compare(rest.first().copied()),
+["font-oracle", rest @ ..] if rest.len() <= 1 => font_oracle::run(rest),
         ["hyperlynx-check"] => hyperlynx::check(None),
         ["hyperlynx-check", filter] => hyperlynx::check(Some(filter)),
         ["specctra-compare", rest @ ..] if rest.len() <= 1 => specctra::compare(rest),

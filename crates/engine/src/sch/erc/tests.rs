@@ -80,11 +80,6 @@ fn erc_four_way_junctions() {
 }
 
 #[test]
-fn erc_global_labels() {
-    assert_counts(&[("issue9367", 13)], |s| s.set_severity(ErcCode::UnconnectedWireEndpoint, RPT_SEVERITY_IGNORE), standard);
-}
-
-#[test]
 fn erc_single_global_labels() {
     let configure = |s: &mut ErcSettings| {
         s.set_severity(ErcCode::LabelSinglePin, RPT_SEVERITY_IGNORE);
@@ -133,61 +128,10 @@ fn erc_same_local_global_power() {
 }
 
 #[test]
-fn erc_hierarchical_schematics() {
-    let cases = [("issue10926_1", 3), ("issue12814", 0), ("ERC_dynamic_power_symbol_test", 2)];
-    assert_counts(&cases, |_| {}, standard_with_text_vars);
-}
-
-#[test]
-fn erc_bus_member_label_local_pins() {
-    let found = codes("issue19646/issue19646", |_| {}, standard_with_text_vars);
-    assert_eq!(count_of(&found, ErcCode::LabelNotConnected), 5, "{found:?}");
-}
-
-#[test]
-fn erc_label_not_connected() {
-    let cases = [
-        ("erc_pin_not_connected_basic", 2),
-        ("issue7203", 4),
-        ("issue11926", 2),
-        ("issue10430", 8),
-        ("erc_directive_label_not_connected", 1),
-        ("issue23346/issue23346", 1),
-    ];
-    assert_counts(&cases, |_| {}, standard_with_text_vars);
-}
-
-#[test]
-fn erc_multiple_pin_to_pin() {
-    assert_counts(&[("erc_multiple_pin_to_pin", 2)], |_| {}, standard);
-}
-
-#[test]
-fn erc_no_connect() {
-    let cases = [
-        ("NoConnectOnPin", 0),
-        ("NoConnectOnLine", 0),
-        ("NoConnectOnLineWithLabel", 1),
-        ("NoConnectOnLineWithGlobalLabel", 1),
-        ("NoConnectOnLineWithHierarchicalLabel", 3),
-        ("NoConnectPinsConnectedByLine", 1),
-        ("NoConnectPinsConnectedByLabel", 1),
-        ("issue24201/issue24201", 0),
-        ("issue24201_label/issue24201", 1),
-    ];
-    assert_counts(&cases, |_| {}, standard);
-}
-
-#[test]
 fn erc_label_multiple_wires() {
     assert_counts(&[("issue18346", 1)], |s| s.set_severity(ErcCode::LabelMultipleWires, RPT_SEVERITY_ERROR), |t| {
         t.test_label_multiple_wires()
     });
-}
-
-#[test]
-fn erc_stacking_pins() {
-    assert_counts(&[("issue6588", 3)], |_| {}, standard);
 }
 
 #[test]
@@ -284,58 +228,6 @@ fn erc_ground_pins() {
 fn erc_ground_pin_toggle() {
     assert_eq!(ground_pin_errors("ground_pin_test_error", RPT_SEVERITY_IGNORE, ground_pins_only), 0);
     assert!(ground_pin_errors("ground_pin_test_error", RPT_SEVERITY_ERROR, ground_pins_only) >= 1);
-}
-
-#[test]
-fn erc_ground_pin_error_message() {
-    let configure = |s: &mut ErcSettings| s.set_severity(ErcCode::GroundPinNotGround, RPT_SEVERITY_ERROR);
-    erc("ground_pin_test_error", configure, ground_pins_only, |_, _, markers| {
-        let marker = markers.iter().find(|m| m.item.code == ErcCode::GroundPinNotGround).expect("a ground pin error");
-        let message = marker.item.message.as_deref().unwrap_or_default();
-        assert!(message.contains("Pin"), "{message}");
-        assert!(message.contains("GND"), "{message}");
-        assert!(message.contains("not connected to ground net"), "{message}");
-        assert!(marker.item.main.is_some());
-    });
-}
-
-#[test]
-fn erc_ground_pin_comprehensive() {
-    for (file, expected) in GROUND_PIN_CASES {
-        let found = ground_pin_errors(file, RPT_SEVERITY_ERROR, |t| {
-            t.run_graph_erc();
-            t.test_mult_unit_pin_conflicts();
-            t.test_multiunit_footprints();
-            t.test_missing_units();
-            t.test_no_connect_pins();
-            t.test_pin_to_pin();
-            t.test_ground_pins();
-            t.test_similar_labels();
-        });
-        assert_eq!(found, expected, "{file}");
-    }
-}
-
-#[test]
-fn issue1768_shared_pin_different_nets() {
-    let found = codes("issue1768/issue1768", |_| {}, |t| {
-        t.run_graph_erc();
-        t.test_mult_unit_pin_conflicts();
-    });
-    assert!(found.contains(&ErcCode::DifferentUnitNet), "{found:?}");
-}
-
-#[test]
-fn erc_marker_deduplication_multinetclasses() {
-    let mm = |value: f64| (value * 10_000.0).round() as i32;
-    erc("netlists/multinetclasses/multinetclasses", |_| {}, standard, |netlist, settings, markers| {
-        let listed: Vec<&Marker> = report::provider(netlist, settings, markers, SHOWN).0.into_iter().map(|m| &markers[m]).collect();
-        let of = |code| listed.iter().filter(move |m| m.item.code == code);
-        assert_eq!(of(ErcCode::PinNotConnected).count(), 12);
-        assert!(of(ErcCode::LabelSinglePin).count() >= 1);
-        assert!(of(ErcCode::PinNotConnected).any(|m| m.position == V2::new(mm(77.47), mm(121.92))));
-        assert!(of(ErcCode::LabelSinglePin).any(|m| m.position == V2::new(mm(121.92), mm(77.47))));
-    });
 }
 
 #[test]

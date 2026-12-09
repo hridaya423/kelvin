@@ -166,13 +166,6 @@ fn reference_reduces_edge_clearance_issue23469() {
 }
 
 #[test]
-fn hole_clearance_issue24355() {
-    let mut drc = qa_board("issue24355/issue24355");
-    assert_eq!(drc.board.footprints.len(), 1);
-    assert_eq!(only(&mut drc, DrcCode::HoleClearance).len(), 2);
-}
-
-#[test]
 fn a_hole_clearance_marker_carries_the_two_points_of_the_shortest_path() {
     let mut drc = qa_board("issue24355/issue24355");
     let violations = only(&mut drc, DrcCode::HoleClearance);
@@ -326,7 +319,7 @@ fn solder_mask_bridge_single_error() {
     ignore(&mut drc, &MASK_BRIDGE_IGNORES);
     let single = mask_bridges(&mut drc, false).len();
     let all = mask_bridges(&mut drc, true).len();
-    assert!(all >= single, "single {single}, all {all}");
+    assert_eq!((single, all), (10, 25));
 }
 
 #[test]
@@ -371,7 +364,6 @@ fn solder_mask_track_to_pad() {
     let is_track = |uuid: Kiid| items.get(&uuid).is_some_and(|item| item.kicad_type(&drc.board) == PCB_TRACE_T);
     assert!(violations.iter().any(|v| is_track(v.main_item()) || is_track(v.aux_item())));
 }
-
 
 fn courtyard_footprint(position: Option<(f64, f64)>, size: (f64, f64)) -> crate::pcb::footprint::Footprint {
     use crate::geom::V2;

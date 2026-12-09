@@ -22,7 +22,25 @@ Decisions:
 
 ## Pengine-11 (ERC and DRC tests that repeat the corpus gates)
 
-- Pending.
+Gate runs first, per fixture, on the PC (base tree has Pengine-10 only):
+
+- `cargo xtask erc-compare <fixture>` (corpus `qa/data/eeschema` + demos `.kicad_sch`, oracle = stored kicad-cli JSON): equal, exit 0, for issue9367; issue10926_1, issue12814, ERC_dynamic_power_symbol_test; issue19646 (1 pointer-order of 4 matched); erc_pin_not_connected_basic, issue7203, issue11926 (pointer-order-equal), issue10430, erc_directive_label_not_connected, issue23346; erc_multiple_pin_to_pin; all 9 NoConnect fixtures; issue6588; issue1768; netlists/multinetclasses; ground_pin_test_error/ok/mixed/no_ground_net/earth.
+- `cargo xtask drc-compare <fixture>` (corpus `qa/data/pcbnew`, oracle = stored kicad-cli JSON): `boards: equal 1, different 0`, exit 0, for via_dangling, keepout_disallow, issue24924/keepout_self_exclude, keepout_no_clearance, incorrect_text_mirroring_drc, issue24340, issue24525, issue24355. None of these oracles contains a loosely compared type (connection_width, creepage, solder_mask_bridge, diff_pair_uncoupled, length_out_of_range, skew_out_of_range, too_many_vias).
+
+Deleted (19 tests; gate assertion is exact equality with KiCad's markers, stronger than the tests' counts):
+
+- ERC: erc_global_labels, erc_hierarchical_schematics, erc_bus_member_label_local_pins, erc_label_not_connected, erc_multiple_pin_to_pin, erc_no_connect, erc_stacking_pins, issue1768_shared_pin_different_nets, erc_marker_deduplication_multinetclasses, erc_ground_pin_comprehensive, erc_ground_pin_error_message.
+- DRC: via_dangling_rule, keepout_disallow_vias_and_tracks, keepout_footprint_excludes_itself, keepout_no_clearance_inflation, incorrect_text_mirror, annular_overlap_issue24340, table_and_barcode_on_edge_cuts_issue24525, hole_clearance_issue24355.
+- Helpers only those tests used: `main_type`, `keepout_board` in `pcb/drc/tests.rs`; trimmed its PCB_* imports to PCB_FIELD_T and dropped the mm_to_iu import.
+
+Kept, against the package list, with reasons:
+
+- `erc_ground_pin_toggle`: its IGNORE-to-0 assert checks severity configurability itself; neither the gate (`--severity-all` fixed) nor the kept `erc_ground_pins` covers it.
+- `false_negative_regressions`: boards issue5750 and issue18878 carry `solder_mask_bridge`, which drc-compare compares loosely (items masked to a count); package rule keeps the test.
+
+Strengthened: `solder_mask_bridge_single_error` now asserts exact counts `assert_eq!((single, all), (10, 25))` (was `all >= single`). Mutation: `reported_any_track |= first_is_track;` to `reported_any_track = false;` in `crates/engine/src/pcb/drc/solder_mask.rs` made single 25 and the test failed; restored, passes. (An earlier try at mutating `take_error_slot` had no effect and was reverted.)
+
+Verify on PC: `cargo check --workspace --all-targets` exit 0, 170 warning lines (same total as after Pengine-10; none new in touched files); `cargo te` 3464 passed, 0 failed, 29 ignored (listed 3493, exactly 19 under 3512); `cargo xtask erc-compare` exit 0 (equal 360, pointer-order 61, known different 1, different 0); `cargo xtask drc-compare` exit 0 (301 equal, 0 different, 6 no oracle); `cargo xtask comments` 0 forbidden.
 
 ## Pengine-12 (router tests and dead router items)
 

@@ -1,7 +1,8 @@
 use kelvin_engine::geom::V2;
 use rune::Mods;
 
-use super::tools::{editor};use super::State;
+use super::tools::editor;
+use super::State;
 
 use crate::test_ref::installed_pic as board;
 

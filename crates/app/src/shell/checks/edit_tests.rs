@@ -2,12 +2,14 @@ use std::fs;
 use std::path::PathBuf;
 
 use kelvin_engine::jobs::RPT_SEVERITY_EXCLUSION;
+use serde_json::json;
 
 use super::super::super::keymap::Action;
 use super::super::super::open;
 use super::super::super::{State, View};
 use super::super::edit::{CheckPick, exclude, marker_menu, pick_now, press_row};
-use super::{Checker, Severity};use crate::test_ref::reference;
+use super::{Checker, Section, Severity};
+use crate::test_ref::reference;
 
 fn opened(name: &str) -> (State, PathBuf) {
     let dir = crate::test_ref::scratch(&format!("checks-panel-{name}"));
@@ -266,4 +268,58 @@ fn a_check_rebuilds_the_sheet_only_when_the_sheet_markers_change() {
     s.delete_board_markers();
     assert_eq!(count(&s), probed, "deleting the board markers leaves the sheet");
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_saved_drc_report_lists_the_markers_of_the_dialog_without_running_the_check_again() {
+    let (mut s, dir) = opened("drc-report");
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    s.show_checker(Checker::Design);
+    let mask = |text: &str| text.lines().filter(|l| !l.contains("\"date\"") && !l.contains("Created on") && !l.contains("report (20")).collect::<Vec<_>>().join("\n");
+    let save = |s: &mut State, name: &str| {
+        let path = dir.join(name);
+        s.save_report(Checker::Design, path.clone());
+        s.wait_for_check();
+        fs::read_to_string(path).expect("the report is written")
+    };
+    let query = |s: &State, format: &str, severities: &[&str]| s.engine.as_ref().unwrap().query("drc.report", &json!({ "format": format, "severities": severities })).unwrap()["text"].as_str().unwrap().to_owned();
+    for (name, format) in [("DRC.rpt", "report"), ("DRC.json", "json")] {
+        assert_eq!(mask(&save(&mut s, name)), mask(&query(&s, format, &["error", "warning"])), "{format}");
+    }
+
+    let id = first(&s);
+    exclude(&mut s, id, "checked by hand");
+    s.toggle_severity(RPT_SEVERITY_EXCLUSION);
+    let excluded = save(&mut s, "excluded.rpt");
+    assert!(excluded.contains("checked by hand"), "{excluded}");
+    assert_eq!(mask(&excluded), mask(&query(&s, "report", &["error", "warning", "exclusion"])));
+
+    pick_now(&mut s, CheckPick::DeleteAll(true));
+    let emptied = save(&mut s, "deleted.rpt");
+    assert!(emptied.contains("** Found 0 DRC violations **") && emptied.contains("** Found 0 unconnected pads **"), "{emptied}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_saved_report_is_the_report_of_the_checker_in_the_format_of_the_file() {
+    let (mut s, dir) = opened("report");
+    s.run(Action::RunErc);
+    finish(&mut s);
+    s.show_checker(Checker::Electrical);
+    let text = dir.join("ERC.rpt");
+    let json = dir.join("ERC.json");
+    s.save_report(Checker::Electrical, text.clone());
+    s.save_report(Checker::Electrical, json.clone());
+    s.wait_for_check();
+    let engine = s.engine.as_ref().unwrap();
+    let query = |format: &str| engine.query("erc.report", &json!({ "format": format, "severities": ["error", "warning"] })).unwrap()["text"].as_str().unwrap().to_owned();
+    let mask = |text: &str| text.lines().filter(|l| !l.contains("\"date\"") && !l.contains("Created on") && !l.contains("report (20")).collect::<Vec<_>>().join("\n");
+    assert_eq!(mask(&fs::read_to_string(&text).unwrap()), mask(&query("report")));
+    assert_eq!(mask(&fs::read_to_string(&json).unwrap()), mask(&query("json")));
+    s.save_report(Checker::Electrical, dir.join("ERC"));
+    s.wait_for_check();
+    assert!(dir.join("ERC.rpt").exists());
+    assert_eq!(s.checks.page(), Section::Violations);
+    let _ = fs::remove_dir_all(dir);
 }

@@ -1,7 +1,11 @@
 use std::path::Path;
 
-use super::keymap::{Action};use super::{State};use super::palette::menu::{Row};use crate::project_manager::Files;
-use crate::project_manager::files::{TreePick, context_menu, pick};use crate::vcs::{Info};
+use super::keymap::Action;
+use super::State;
+use super::palette::menu::Row;
+use crate::project_manager::Files;
+use crate::project_manager::files::{TreePick, context_menu, pick};
+use crate::vcs::Info;
 use crate::test_ref::pic_project as pic_path;
 
 

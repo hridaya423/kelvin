@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::palette::form::{self, Input, Outcome};
 use super::keymap::Action;
 use super::{State, View, open, select_footprints};
-use crate::dialogs::pcb::{IMPORT_GRAPHICS};
+use crate::dialogs::pcb::IMPORT_GRAPHICS;
 use crate::test_ref::installed_pic as board;
 use crate::test_ref::pic_project as pic_path;
 

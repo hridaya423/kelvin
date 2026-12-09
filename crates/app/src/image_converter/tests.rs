@@ -2,7 +2,8 @@ use std::path::Path;
 
 use kelvin_engine::bitmap2component::image::SizeUnit;
 
-use super::{Format, Settings, Tab, scenes};use crate::shell::State;
+use super::{Format, Settings, Tab, scenes};
+use crate::shell::State;
 
 fn opened() -> State {
     let mut s = State::blank();

@@ -3,7 +3,7 @@ use rune::TextEdit;
 use serde_json::Value;
 
 use super::pages::{File, PAGES, Row};
-use crate::shell::{State};
+use crate::shell::State;
 const COMMON: usize = 0;
 
 fn label_of(row: &Row) -> Option<&'static str> {

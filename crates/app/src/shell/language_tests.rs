@@ -1,5 +1,6 @@
 
-use super::palette::{menubar};use super::{State};
+use super::palette::menubar;
+use super::State;
 
 
 

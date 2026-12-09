@@ -11,7 +11,8 @@ use serde_json::{Value, json};
 
 use super::{Command, Phase, RemotePanel};
 use crate::remote_symbols::scenes::entry;
-use crate::remote_symbols::tests::{PROVIDER, approving_browser, missing_browser, signed_in_provider};use crate::shell::{State, View};
+use crate::remote_symbols::tests::{PROVIDER, approving_browser, missing_browser, signed_in_provider};
+use crate::shell::{State, View};
 
 fn panel(s: &State) -> &RemotePanel {
     s.remote_panel.as_ref().expect("open")

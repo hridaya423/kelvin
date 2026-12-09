@@ -1,4 +1,5 @@
-use super::right_drag_tests::{board};use super::{BOARD, State};
+use super::right_drag_tests::board;
+use super::{BOARD, State};
 
 
 fn scale(rt: &mut rune::Runtime<State>) -> f64 {

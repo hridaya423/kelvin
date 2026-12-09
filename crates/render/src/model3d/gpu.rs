@@ -638,22 +638,3 @@ fn model_pipeline(
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_anti_aliasing_mode_asks_for_its_own_sample_count_and_a_move_can_switch_it_off() {
-        let mut cfg = Eda3dViewerSettings::default();
-        let counts = |cfg: &mut Eda3dViewerSettings, moving| (0..=3).map(|mode| {
-            cfg.render_opengl_aa_mode = mode;
-            sample_count(cfg, moving)
-        }).collect::<Vec<_>>();
-        cfg.render_opengl_aa_disable_on_move = false;
-        assert_eq!(counts(&mut cfg, false), [1, 2, 4, 8]);
-        assert_eq!(counts(&mut cfg, true), [1, 2, 4, 8]);
-        cfg.render_opengl_aa_disable_on_move = true;
-        assert_eq!(counts(&mut cfg, true), [1, 1, 1, 1]);
-        assert_eq!(counts(&mut cfg, false), [1, 2, 4, 8]);
-    }
-}

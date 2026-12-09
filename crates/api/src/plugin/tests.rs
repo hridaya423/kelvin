@@ -2,10 +2,10 @@ use std::sync::Mutex;
 
 use super::*;
 
-fn schema_file() -> Option<PathBuf> {
-    let root = PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
-    let path = root.join("api/schemas/api.v1.schema.json");
-    path.is_file().then_some(path)
+fn schema_file() -> PathBuf {
+    let path = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set (see .cargo/config.toml)")).join("kicad/api/schemas/api.v1.schema.json");
+    assert!(path.is_file(), "the KiCad schema is at {path:?} under KELVIN_REF");
+    path
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -28,7 +28,7 @@ fn manifest(identifier: &str, runtime: &str, actions: &str) -> String {
 
 #[test]
 fn a_scan_loads_what_kicad_loads() {
-    let Some(schema) = schema_file() else { return };
+    let schema = schema_file();
     let root = scratch("scan");
     let exec_actions = r#"[
         { "identifier": "run", "name": "Run", "description": "Runs", "entrypoint": "run.cmd", "scopes": ["PCB", "schematic", "nowhere"], "args": ["a", 1, "b"], "show-button": true },
@@ -77,7 +77,7 @@ fn a_scan_loads_what_kicad_loads() {
 
 #[test]
 fn a_schema_violation_is_recorded_and_the_plugin_still_loads() {
-    let Some(schema) = schema_file() else { return };
+    let schema = schema_file();
     let root = scratch("schema");
     write_plugin(&root, "a", &manifest("org.example.loose", "java", "[]"));
     let mut manager = PluginManager::new(&schema, Path::new("python"), &root.join("environments")).expect("the schema loads");
@@ -91,7 +91,7 @@ fn a_schema_violation_is_recorded_and_the_plugin_still_loads() {
 
 #[test]
 fn an_exec_action_runs_with_the_socket_and_token() {
-    let Some(schema) = schema_file() else { return };
+    let schema = schema_file();
     let root = scratch("invoke");
     let (name, script) = if cfg!(windows) {
         ("run.cmd", "@echo off\r\necho %KICAD_API_SOCKET% %KICAD_API_TOKEN% %1 %2 > out.txt\r\necho oops 1>&2\r\nexit /b 3\r\n")

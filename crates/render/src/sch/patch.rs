@@ -116,11 +116,9 @@ mod tests {
 
     const GRID_NM: i64 = 1_270_000;
 
-    fn pic_programmer(name: &str) -> Option<Engine> {
-        let source = PathBuf::from(std::env::var_os("KELVIN_REF")?).join("kicad/demos/pic_programmer");
-        if !source.is_dir() {
-            return None;
-        }
+    fn pic_programmer(name: &str) -> Engine {
+        let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set (see .cargo/config.toml)")).join("kicad/demos/pic_programmer");
+        assert!(source.is_dir(), "the pic_programmer demo is under KELVIN_REF at {source:?}");
         let copy = std::env::temp_dir().join(format!("kelvin-patch-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&copy).unwrap();
         for entry in std::fs::read_dir(&source).unwrap() {
@@ -129,7 +127,7 @@ mod tests {
                 std::fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
             }
         }
-        Some(Engine::open(&copy.join("pic_programmer.kicad_sch")).unwrap())
+        Engine::open(&copy.join("pic_programmer.kicad_sch")).unwrap()
     }
 
     fn painted(schematic: &Schematic, settings: &SchematicSettings, dangling: &Dangling) -> HashMap<Kiid, Vec<String>> {
@@ -146,7 +144,7 @@ mod tests {
 
     #[test]
     fn every_item_that_a_drag_does_not_repaint_paints_as_it_did_before() {
-        let Some(mut engine) = pic_programmer("drag") else { return };
+        let mut engine = pic_programmer("drag");
         let schematic = engine.design().schematic.as_ref().unwrap();
         let symbols: Vec<Kiid> = SheetContext::new(schematic, 0, &[]).items().iter().filter(|item| matches!(item, SchItem::Symbol(_))).map(SchItem::uuid).step_by(3).take(8).collect();
         assert!(symbols.len() == 8);

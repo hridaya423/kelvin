@@ -15,12 +15,6 @@ pub struct XyPlane {
 }
 
 impl XyPlane {
-    pub fn from_bbox(bbox: &BoundingBox3d) -> Object3d {
-        let center_point = bbox.center();
-        let extent = bbox.extent();
-        Object3d::new(Shape3d::XyPlane(XyPlane { center_point, xsize: extent[0], ysize: extent[1], diffuse_color: [0.0; 3] }), *bbox, center_point)
-    }
-
     pub fn from_center(center_point: Vec3, xsize: f32, ysize: f32) -> Object3d {
         let bbox = BoundingBox3d::new(
             [center_point[0] - xsize / 2.0, center_point[1] - ysize / 2.0, center_point[2]],

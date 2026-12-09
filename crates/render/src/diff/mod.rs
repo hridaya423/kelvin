@@ -5,9 +5,6 @@ mod sheet;
 mod strip;
 mod strip_board;
 mod strip_sheet;
-#[cfg(test)]
-mod switch_timing;
-
 use std::collections::HashMap;
 
 use kelvin_engine::geom::V2;

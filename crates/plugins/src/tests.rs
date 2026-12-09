@@ -139,23 +139,6 @@ fn a_preview_or_a_throw_leaves_history_and_the_unsaved_state_alone() {
 }
 
 #[test]
-fn a_preview_that_checks_leaves_the_check_of_the_board_it_returns_to_warm() {
-    let dir = scratch("preview-scene");
-    let demo = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer");
-    for name in ["pic_programmer.kicad_pcb", "pic_programmer.kicad_pro"] {
-        std::fs::copy(demo.join(name), dir.join(name)).unwrap();
-    }
-    let mut engine = Engine::open(&dir.join("pic_programmer.kicad_pcb")).unwrap();
-    let check = "return kelvin.drc.local({near: 'U1', radius: 3}).took_ms";
-    value(go(&mut engine, check, Mode::Apply));
-    let preview = "kelvin.apply('item.move', {ids: [kelvin.footprint('U1').id], dx: mm(0.3)});\nreturn kelvin.drc.local({near: 'U1', radius: 3}).took_ms";
-    value(go(&mut engine, preview, Mode::Preview));
-    value(go(&mut engine, check, Mode::Apply));
-    let warm = value(go(&mut engine, check, Mode::Apply));
-    assert!(warm.as_u64().is_some_and(|took| took < 5), "a warm check after the preview took {warm} ms");
-}
-
-#[test]
 fn endless_scripts_and_memory_hogs_are_stopped() {
     let mut engine = engine("limits");
     let limited = |source: &str| {

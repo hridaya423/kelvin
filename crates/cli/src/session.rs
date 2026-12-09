@@ -389,6 +389,8 @@ mod tests {
         let listed: Vec<Value> = tools.iter().map(|tool| json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema })).collect();
         let bytes = serde_json::to_vec(&json!({ "tools": listed })).unwrap().len();
         assert!(bytes <= 6_000, "tools/list is {bytes} B");
+        let instructions = kelvin_ax::codemode::INSTRUCTIONS.len();
+        assert!(bytes + instructions <= 6_900, "tools/list {bytes} B + instructions {instructions} B");
     }
 
     #[test]
@@ -432,6 +434,8 @@ mod tests {
             let bytes = serde_json::to_vec(&json!({ "tools": tools.iter().map(|tool| &tool.1).collect::<Vec<_>>() })).unwrap().len();
             println!("surface tools/list {bytes} B");
             assert!(bytes <= 4_600, "tools/list is {bytes} B");
+            let instructions = crate::surface::INSTRUCTIONS.len();
+            assert!(bytes + instructions <= 8_700, "surface tools/list {bytes} B + instructions {instructions} B");
         }
     }
 }

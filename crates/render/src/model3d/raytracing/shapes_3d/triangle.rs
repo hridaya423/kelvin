@@ -37,10 +37,6 @@ impl Triangle {
         Triangle::build(v1, v2, v3, None)
     }
 
-    pub fn object_with_face_normal(v1: Vec3, v2: Vec3, v3: Vec3, face_normal: Vec3) -> Object3d {
-        Triangle::build(v1, v2, v3, Some([face_normal; 3]))
-    }
-
     pub fn object_with_vertex_normals(v1: Vec3, v2: Vec3, v3: Vec3, n1: Vec3, n2: Vec3, n3: Vec3) -> Object3d {
         Triangle::build(v1, v2, v3, Some([n1, n2, n3]))
     }
@@ -100,14 +96,6 @@ impl Triangle {
 
     pub fn set_vertex_colors(&mut self, vc0: Vec3, vc1: Vec3, vc2: Vec3) {
         self.vertex_color_rgba = [pack_color(vc0), pack_color(vc1), pack_color(vc2)];
-    }
-
-    pub fn set_color_rgba(&mut self, face_color_rgba: u32) {
-        self.vertex_color_rgba = [face_color_rgba; 3];
-    }
-
-    pub fn set_vertex_colors_rgba(&mut self, vertex1: u32, vertex2: u32, vertex3: u32) {
-        self.vertex_color_rgba = [vertex1, vertex2, vertex3];
     }
 
     fn barycentric(&self, ray: &Ray, limit: f32) -> Option<(f32, f32, f32)> {
@@ -192,7 +180,7 @@ mod tests {
     fn the_colour_of_a_hit_blends_the_vertex_colours_by_the_uv_weights() {
         let mut object = floor_triangle();
         if let Shape3d::Triangle(triangle) = &mut object.shape {
-            triangle.set_vertex_colors_rgba(0xFF00_00FF, 0x00FF_00FF, 0x0000_FFFF);
+            triangle.set_vertex_colors([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
         }
         let hit = HitInfo { uv: [0.25, 0.5], ..HitInfo::default() };
         assert_eq!(object.diffuse_color(&hit), [0.25, 0.25, 0.5]);

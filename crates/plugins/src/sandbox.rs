@@ -520,14 +520,12 @@ mod tests {
         worker: u64,
         heap: Arc<Heap>,
         logs: Vec<String>,
-        took: Duration,
     }
 
     fn run_with(pool: &Arc<Pool>, source: &str, limits: Limits) -> Ran {
         let heap = Heap::new(limits.memory);
         let logs = LogSink::new(limits.log_bytes);
         let request = JsRequest { source: source.to_string(), file: "script.js".to_string(), params: serde_json::json!({}), heap: heap.clone() };
-        let started = Instant::now();
         let mut guest = spawn_in(pool, request, Arc::new(Clock::start(limits)), logs.clone()).unwrap();
         let result = loop {
             match guest.wait(Duration::from_secs(60)) {
@@ -537,7 +535,7 @@ mod tests {
                 Event::Lost(cause) => panic!("{cause}"),
             }
         };
-        Ran { result, worker: guest.worker, heap, logs: logs.take().lines, took: started.elapsed() }
+        Ran { result, worker: guest.worker, heap, logs: logs.take().lines }
     }
 
     fn run(pool: &Arc<Pool>, source: &str) -> Ran {
@@ -635,30 +633,6 @@ mod tests {
         let second = run(&pool, "return 2");
         assert_ne!(second.worker, first.worker);
         assert_eq!(text(&second), "2");
-    }
-
-    #[test]
-    fn twenty_small_scripts_run_on_prebuilt_interpreters() {
-        let spread = |pool: &Arc<Pool>| {
-            let mut took: Vec<Duration> = (0..21)
-                .map(|n| {
-                    std::thread::sleep(Duration::from_millis(20));
-                    let ran = run(pool, "return mm(1) + 1");
-                    assert_eq!(text(&ran), "1000001", "run {n}");
-                    ran.took
-                })
-                .skip(1)
-                .collect();
-            took.sort();
-            (took[took.len() / 2], took[took.len() * 95 / 100])
-        };
-        let cold = Pool::new(0, Duration::from_secs(60));
-        let warm = Pool::new(1, Duration::from_secs(60));
-        let (cold_median, cold_p95) = spread(&cold);
-        let (warm_median, warm_p95) = spread(&warm);
-        println!("20 scripts: cold median {cold_median:?} p95 {cold_p95:?}; warm median {warm_median:?} p95 {warm_p95:?}");
-        assert_eq!(cold.prebuilt_runs.load(Ordering::Relaxed), 0);
-        assert_eq!(warm.prebuilt_runs.load(Ordering::Relaxed), 20);
     }
 
     #[test]

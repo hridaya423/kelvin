@@ -490,6 +490,18 @@ fn a_scene_built_in_the_background_does_not_replace_one_that_a_check_stored_mean
 }
 
 #[test]
+fn a_preview_that_takes_the_revision_back_replaces_the_newer_built_scene() {
+    use super::scene::{Scene, State};
+    let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let scene = std::sync::Arc::new(Scene::of(engine.ax().scene_input().unwrap(), None));
+    let slots = std::sync::Arc::default();
+    let mut state = State::default();
+    state.store(&slots, 8, scene.clone());
+    state.store(&slots, 7, scene);
+    assert_eq!(state.built_revision(), Some(7));
+}
+
+#[test]
 fn an_updated_scene_carries_the_silk_pairs_and_layer_trees_of_unchanged_items_and_equals_a_full_one() {
     use super::scene::Scene;
     let mut engine = Engine::open(&copied("complex_hierarchy", "complex_hierarchy")).unwrap();

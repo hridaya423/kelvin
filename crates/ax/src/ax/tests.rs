@@ -504,24 +504,15 @@ fn the_queries_of_the_recorded_runs_find_the_one_call_job_in_the_first_hits() {
         ("refill zones", &["zone.fill"]),
         ("copy channel layout to another sheet", &["board.repeat_layout"]),
     ];
-    let mut before_total = 0;
-    let mut after_total = 0;
     for (query, wanted) in cases {
         let reply = call(None, &mut views, &docs, "search", json!({ "query": query, "limit": 12, "format": "json" }), Syntax::Mcp).unwrap();
         let found: Value = serde_json::from_str(&reply.text).unwrap();
         let lines: Vec<String> = found["results"].as_array().unwrap().iter().map(|line| line.as_str().unwrap().to_owned()).collect();
-        let (_, plain) = kelvin_engine::ax::search(&docs, query, 12);
-        let before: Vec<&str> = plain.iter().map(|doc| doc.name.as_str()).collect();
         for name in wanted {
             let after_rank = lines.iter().position(|line| line.starts_with(&format!("{name}(")) || line.starts_with(&format!("{name} ")));
-            let before_rank = before.iter().position(|own| own == name);
-            println!("search {query:?}: {name} rank before {before_rank:?} after {after_rank:?}");
             assert!(after_rank.is_some_and(|rank| rank < 10), "{query}: {name} is not in the first 10: {lines:?}");
-            before_total += before_rank.unwrap_or(12);
-            after_total += after_rank.unwrap_or(12);
         }
     }
-    println!("search ranks summed: before {before_total}, after {after_total}");
 }
 
 fn half_loaded_project(test: &str) -> PathBuf {

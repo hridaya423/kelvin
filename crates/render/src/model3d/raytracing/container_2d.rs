@@ -6,7 +6,7 @@ use std::sync::Arc;
 use kelvin_engine::pcb::model3d::viewer::object_2d::RaySeg2d;
 
 use super::bbox_2d::BoundingBox2d;
-use super::shapes_2d::{IntersectionResult, Object2dTraced};
+use super::shapes_2d::Object2dTraced;
 use super::shapes_3d::layer_item::Item2d;
 
 const BVH_CONTAINER2D_MAX_OBJ_PER_LEAF: usize = 4;
@@ -215,10 +215,6 @@ impl LayerItem2d {
         let dy = current_ray_pos[1] - seg_ray.start[1];
         let out_t = ((dx * dx + dy * dy).sqrt() / seg_ray.length).max(0.0).min(1.0);
         Some((out_t, current_normal))
-    }
-
-    pub fn is_bbox_inside(&self, _bbox: &BoundingBox2d) -> IntersectionResult {
-        IntersectionResult::Misses
     }
 
     pub fn is_point_inside(&self, point: [f32; 2]) -> bool {

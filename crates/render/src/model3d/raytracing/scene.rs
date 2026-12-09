@@ -27,6 +27,8 @@ use kelvin_engine::pcb::units::mm_to_iu;
 use kelvin_engine::settings::layer_id::map_pcb_layer_to_3d_layer;
 use kelvin_engine::settings::layer_ids::{LAYER_3D_BOARD, LAYER_3D_SOLDERMASK_BOTTOM, LAYER_3D_SOLDERMASK_TOP, LAYER_3D_USER_1, LAYER_3D_USER_45};
 
+use crate::model3d::render_3d_opengl::spherical_to_cartesian;
+
 use super::bbox_2d::BoundingBox2d;
 use super::bbox_3d::BoundingBox3d;
 use super::bvh_pbrt::BvhPbrt;
@@ -823,11 +825,6 @@ fn add_floor(builder: &mut Builder) {
         triangle.set_color(floor_color);
         builder.objects.add(triangle);
     }
-}
-
-fn spherical_to_cartesian(inclination: f32, azimuth: f32) -> Vec3 {
-    let sin_inc = inclination.sin();
-    [sin_inc * azimuth.cos(), sin_inc * azimuth.sin(), inclination.cos()]
 }
 
 fn create_lights(adapter: &BoardAdapter) -> (Vec<Light>, Option<usize>) {

@@ -12,6 +12,7 @@ use kelvin_engine::geom::{V2, V2D};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::erc::describe::pin_type_text;
 use kelvin_engine::sch::format::{IU_PER_MM, mils_to_iu};
+use kelvin_engine::sch::bounding_box::pin_draw_orient;
 use kelvin_engine::sch::lib_symbol::{Pin, PinOrientation, PinShape, PinType};
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::*;
@@ -42,23 +43,6 @@ pub struct PinParent {
     pub pin_name_offset: i32,
     pub local_power: bool,
     pub max_name_half_height: i32,
-}
-
-pub fn pin_draw_orient(orientation: PinOrientation, transform: &Transform) -> PinOrientation {
-    let end = match orientation {
-        PinOrientation::Right => V2::new(1, 0),
-        PinOrientation::Up => V2::new(0, -1),
-        PinOrientation::Down => V2::new(0, 1),
-        PinOrientation::Left => V2::new(-1, 0),
-    };
-    let end = transform_coordinate(transform, end);
-    if end.x == 0 {
-        if end.y > 0 { PinOrientation::Down } else { PinOrientation::Up }
-    } else if end.x < 0 {
-        PinOrientation::Left
-    } else {
-        PinOrientation::Right
-    }
 }
 
 pub fn stacked_text_side_flipped(orientation: PinOrientation, transform: &Transform) -> bool {

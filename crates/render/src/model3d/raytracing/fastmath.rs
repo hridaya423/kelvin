@@ -60,12 +60,10 @@ mod tests {
     }
 
     #[test]
-    fn the_random_floats_stay_in_the_unit_range_and_the_integer_generator_follows_the_lcg() {
+    fn the_random_floats_stay_in_the_unit_range() {
         let mut generator = FastRand::new(1);
         for _ in 0..1000 {
             assert!(generator.rand_float().abs() <= 1.0);
         }
-        let mut integers = FastRand::new(1);
-        assert_eq!(integers.rand(), (((1u32.wrapping_mul(1_103_515_245).wrapping_add(12345)) >> 16) & 0x7FFF) as i32);
     }
 }

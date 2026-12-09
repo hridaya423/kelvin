@@ -2,7 +2,7 @@
 // bbox_3d_ray.cpp writes one branch per ray classification; each branch is the same test with the bounds that the signs of
 // the direction choose, so `intersect` derives the branch from the signs.
 
-use crate::model3d::glm::{add, scale, sub, Mat4, Vec3};
+use crate::model3d::glm::{add, scale, sub, Vec3};
 
 use super::fastmath::{next_float_down, next_float_up};
 use super::ray::Ray;
@@ -129,11 +129,6 @@ impl BoundingBox3d {
         extent[0].max(extent[1]).max(extent[2])
     }
 
-    pub fn surface_area(&self) -> f32 {
-        let extent = self.extent();
-        2.0 * (extent[0] * extent[2] + extent[0] * extent[1] + extent[1] * extent[2])
-    }
-
     pub fn scale(&mut self, factor: f32) {
         let center = self.center();
         self.min = add(scale(sub(self.min, center), factor), center);
@@ -143,11 +138,6 @@ impl BoundingBox3d {
     pub fn scale_next_up(&mut self) {
         self.min = self.min.map(next_float_down);
         self.max = self.max.map(next_float_up);
-    }
-
-    pub fn scale_next_down(&mut self) {
-        self.min = self.min.map(next_float_up);
-        self.max = self.max.map(next_float_down);
     }
 
     pub fn intersects(&self, other: &BoundingBox3d) -> bool {
@@ -160,11 +150,6 @@ impl BoundingBox3d {
 
     pub fn inside(&self, other: &BoundingBox3d) -> bool {
         self.inside_point(other.min) && self.inside_point(other.max)
-    }
-
-    pub fn volume(&self) -> f32 {
-        let extent = self.extent();
-        extent[0] * extent[1] * extent[2]
     }
 
     pub fn offset(&self, p: Vec3) -> Vec3 {
@@ -248,16 +233,6 @@ impl BoundingBox3d {
         self.intersect(ray).is_some()
     }
 
-    pub fn apply_transformation(&mut self, matrix: &Mat4) {
-        let transform = |point: Vec3| -> Vec3 {
-            let column = |row: usize| matrix[0][row] * point[0] + matrix[1][row] * point[1] + matrix[2][row] * point[2] + matrix[3][row];
-            [column(0), column(1), column(2)]
-        };
-        let (v1, v2) = (transform(self.min), transform(self.max));
-        *self = BoundingBox3d::reset();
-        self.union_point(v1);
-        self.union_point(v2);
-    }
 }
 
 #[cfg(test)]
@@ -319,7 +294,6 @@ mod tests {
         bounds.union(&BoundingBox3d::new([4.0, 1.0, 2.0], [0.0, 0.0, 0.0]));
         assert_eq!(bounds.extent(), [4.0, 1.0, 2.0]);
         assert_eq!(bounds.max_dimension(), 2);
-        assert_eq!(bounds.surface_area(), 2.0 * (8.0 + 4.0 + 2.0));
         bounds.scale(0.5);
         assert_eq!(bounds.extent(), [2.0, 0.5, 1.0]);
         assert_eq!(bounds.center(), [2.0, 0.5, 1.0]);

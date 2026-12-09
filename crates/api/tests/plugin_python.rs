@@ -4,10 +4,10 @@ use std::sync::{Arc, Mutex};
 
 use kelvin_api::plugin::{PluginActionScope, PluginManager};
 
-fn schema_file() -> Option<PathBuf> {
-    let root = PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
-    let path = root.join("api/schemas/api.v1.schema.json");
-    path.is_file().then_some(path)
+fn schema_file() -> PathBuf {
+    let path = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set (see .cargo/config.toml)")).join("kicad/api/schemas/api.v1.schema.json");
+    assert!(path.is_file(), "the KiCad schema is at {path:?} under KELVIN_REF");
+    path
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -39,17 +39,17 @@ fn log(path: &Path) -> Vec<String> {
     fs::read_to_string(path.with_extension("log")).unwrap_or_default().lines().map(str::to_string).collect()
 }
 
-fn manager(root: &Path, python: &Path) -> Option<PluginManager> {
-    let mut manager = PluginManager::new(&schema_file()?, python, &root.join("environments")).expect("the schema loads");
+fn manager(root: &Path, python: &Path) -> PluginManager {
+    let mut manager = PluginManager::new(&schema_file(), python, &root.join("environments")).expect("the schema loads");
     manager.set_offline(false);
-    Some(manager)
+    manager
 }
 
 #[test]
 fn a_python_plugin_becomes_ready_after_its_environment_jobs() {
     let root = scratch("ready");
     let python = interpreter(&root, "python");
-    let Some(mut manager) = manager(&root, &python) else { return };
+    let mut manager = manager(&root, &python);
     let directory = plugin(&root, "good", "org.example.python", Some("requests\n"));
     plugin(&root, "bad", "org.example.broken", Some("fail\n"));
     plugin(&root, "none", "org.example.norequirements", None);
@@ -101,7 +101,7 @@ fn a_changed_interpreter_makes_the_environment_again() {
     let root = scratch("stale");
     let first = interpreter(&root, "python-one");
     let second = interpreter(&root, "python-two");
-    let Some(mut manager) = manager(&root, &first) else { return };
+    let mut manager = manager(&root, &first);
     plugin(&root, "good", "org.example.python", Some("requests\n"));
     manager.reload_plugins(&[root.join("plugins")]);
     assert!(manager.run_jobs().is_empty());
@@ -123,7 +123,7 @@ fn a_changed_interpreter_stops_the_running_job_and_makes_the_environment_again()
     let root = scratch("cancel");
     let first = interpreter(&root, "python-one");
     let second = interpreter(&root, "python-two");
-    let Some(mut manager) = manager(&root, &first) else { return };
+    let mut manager = manager(&root, &first);
     let directory = plugin(&root, "good", "org.example.python", Some("requests
 "));
     fs::write(directory.join("slow.once"), "").expect("the marker is written");
@@ -154,7 +154,7 @@ fn a_changed_interpreter_stops_the_running_job_and_makes_the_environment_again()
 fn a_real_python_makes_the_environment_and_runs_the_entrypoint() {
     let root = scratch("real");
     let Some(python) = std::env::var_os("PATH").and_then(|paths| std::env::split_paths(&paths).map(|directory| directory.join(if cfg!(windows) { "python.exe" } else { "python3" })).find(|candidate| candidate.is_file())) else { return };
-    let Some(mut manager) = manager(&root, &python) else { return };
+    let mut manager = manager(&root, &python);
     let directory = plugin(&root, "good", "org.example.python", Some(""));
     fs::write(directory.join("main.py"), "import sys
 print('out')
@@ -178,7 +178,7 @@ sys.exit(3)
 fn an_action_of_a_plugin_that_is_not_ready_does_not_start() {
     let root = scratch("missing");
     let python = interpreter(&root, "python");
-    let Some(mut manager) = manager(&root, &python) else { return };
+    let mut manager = manager(&root, &python);
     plugin(&root, "good", "org.example.python", Some("requests\n"));
     manager.reload_plugins(&[root.join("plugins")]);
     assert!(manager.invoke_action("org.example.python.run", "", "", Arc::new(|_| {})).is_none());
@@ -190,7 +190,7 @@ fn no_environment_job_starts_while_the_network_is_forbidden() {
     kelvin_engine::offline::forbid_network();
     let root = scratch("offline");
     let python = interpreter(&root, "python");
-    let Some(schema) = schema_file() else { return };
+    let schema = schema_file();
     let mut manager = PluginManager::new(&schema, &python, &root.join("environments")).expect("the schema loads");
     let identifier = format!("org.{}.p{}", kelvin_engine::offline::SELF_TEST_HOST, std::process::id());
     plugin(&root, "net", &identifier, Some("requests\n"));

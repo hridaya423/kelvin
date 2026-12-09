@@ -119,8 +119,7 @@ mod tests {
     fn pic_programmer(name: &str) -> Engine {
         let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set (see .cargo/config.toml)")).join("kicad/demos/pic_programmer");
         assert!(source.is_dir(), "the pic_programmer demo is under KELVIN_REF at {source:?}");
-        let copy = std::env::temp_dir().join(format!("kelvin-patch-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&copy).unwrap();
+        let copy = crate::model3d::synth::tests::scratch(&format!("patch-{name}"));
         for entry in std::fs::read_dir(&source).unwrap() {
             let entry = entry.unwrap();
             if entry.path().is_file() {

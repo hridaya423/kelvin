@@ -9,9 +9,7 @@ use crate::shell::open;
 fn demo_copy(name: &str, tag: &str) -> PathBuf {
     let source = crate::test_ref::reference("kicad/demos").join(name);
     assert!(source.is_dir(), "{} is missing: KELVIN_REF must hold the KiCad demos", source.display());
-    let copy = std::env::temp_dir().join(format!("kelvin-workspace-{tag}-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&copy);
-    std::fs::create_dir_all(&copy).unwrap();
+    let copy = crate::test_ref::scratch(&format!("workspace-{tag}-{name}"));
     for entry in std::fs::read_dir(&source).unwrap() {
         let entry = entry.unwrap();
         if entry.path().is_file() {
@@ -185,7 +183,7 @@ fn a_schematic_change_offers_the_board_update_and_applies_it_as_one_undo_step() 
 fn the_bom_groups_parts_and_reads_stock_and_price_only_from_the_cache() {
     let mut s = State::blank();
     open_here(&mut s, &demo_copy("pic_programmer", "bom"));
-    let cache = std::env::temp_dir().join(format!("kelvin-workspace-parts-{}", std::process::id()));
+    let cache = crate::test_ref::scratch("workspace-parts");
     std::fs::create_dir_all(cache.join("data")).unwrap();
     let reply = json!({ "code": 200, "data": { "componentPageInfo": { "list": [{ "componentCode": "C25804", "stockCount": 120, "componentPrices": [{ "startNumber": 1, "productPrice": 0.0021 }, { "startNumber": 100, "productPrice": 0.0011 }] }] } } });
     std::fs::write(cache.join("data/C25804.json"), reply.to_string()).unwrap();
@@ -417,7 +415,7 @@ fn a_press_before_any_check_waits_for_a_check_with_the_saved_options() {
 }
 
 fn shared_sheet(tag: &str) -> (State, PathBuf, PathBuf) {
-    let root = std::env::temp_dir().join(format!("kelvin-workspace-shared-{tag}-{}", std::process::id()));
+    let root = crate::test_ref::scratch(&format!("workspace-shared-{tag}"));
     let (a, b) = (root.join("A"), root.join("B"));
     for dir in [&a, &b] {
         let _ = std::fs::remove_dir_all(dir);

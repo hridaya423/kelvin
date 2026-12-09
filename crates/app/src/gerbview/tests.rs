@@ -11,13 +11,6 @@ fn corpus(name: &str) -> PathBuf {
     PathBuf::from(crate::test_ref::corpus(&format!("kicad/qa/data/gerbview/{name}")))
 }
 
-fn scratch(tag: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("kelvin-gerbview-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
-    directory
-}
-
 fn viewer() -> State {
     let mut s = State::blank();
     s.set_view(View::Gerber);
@@ -86,7 +79,7 @@ fn stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
 #[test]
 fn a_gerber_file_a_drill_file_and_a_file_of_an_unknown_name_each_open_on_a_new_layer_and_a_file_that_is_neither_is_refused() {
     let (plot, drill) = (corpus("clear_polarity_plane.gbr"), corpus("excellon/repeat_holes.drl"));
-    let directory = scratch("open-list");
+    let directory = crate::test_ref::scratch("open-list");
     let unknown = directory.join("plot.dat");
     std::fs::copy(&plot, &unknown).unwrap();
     let text = directory.join("notes.dat");
@@ -121,7 +114,7 @@ fn a_gerber_file_a_drill_file_and_a_file_of_an_unknown_name_each_open_on_a_new_l
 #[test]
 fn a_job_file_opens_the_plot_files_that_it_lists_and_an_outdated_job_file_is_refused_with_the_message_of_kicad() {
     let plot = corpus("clear_polarity_plane.gbr");
-    let directory = scratch("job");
+    let directory = crate::test_ref::scratch("job");
     std::fs::copy(&plot, directory.join("top.gbr")).unwrap();
     let job = directory.join("board.gbrjob");
     std::fs::write(&job, r#"{"FilesAttributes":[{"Path":"top.gbr"},{"Path":"gone.gbr"}]}"#).unwrap();
@@ -145,7 +138,7 @@ fn a_job_file_opens_the_plot_files_that_it_lists_and_an_outdated_job_file_is_ref
 #[test]
 fn a_zip_archive_opens_its_gerber_and_drill_entries_and_skips_the_job_file_in_it() {
     let (plot, drill) = (corpus("clear_polarity_plane.gbr"), corpus("excellon/repeat_holes.drl"));
-    let directory = scratch("zip");
+    let directory = crate::test_ref::scratch("zip");
     let (plot, drill) = (std::fs::read(plot).unwrap(), std::fs::read(drill).unwrap());
     let archive = directory.join("fab.zip");
     std::fs::write(&archive, stored_zip(&[("board-F_Cu.gbr", &plot), ("board-PTH.drl", &drill), ("board.gbrjob", b"{}")])).unwrap();
@@ -170,7 +163,7 @@ fn a_zip_archive_opens_its_gerber_and_drill_entries_and_skips_the_job_file_in_it
 #[test]
 fn export_to_pcb_editor_refuses_an_empty_view_and_writes_a_board_from_the_layers_that_are_mapped_and_refuses_an_inner_layer_without_the_copper() {
     let plot = corpus("clear_polarity_plane.gbr");
-    let directory = scratch("export");
+    let directory = crate::test_ref::scratch("export");
     let mut s = viewer();
     s.run(Action::GerbExportToPcbnew);
     assert!(s.gerbview.export.is_none());
@@ -232,7 +225,7 @@ fn the_plot_of_a_board_that_the_viewer_shows_leaves_no_folder_in_the_temporary_f
 #[test]
 fn print_in_the_gerber_view_opens_the_print_card_with_every_layer_checked_and_writes_one_pdf_page_for_each_checked_layer() {
     let (first, second) = (corpus("clear_polarity_plane.gbr"), corpus("step_and_repeat_block.gbr"));
-    let directory = scratch("print");
+    let directory = crate::test_ref::scratch("print");
     let (a, b) = (directory.join("a.gbr"), directory.join("b.gbr"));
     std::fs::copy(&first, &a).unwrap();
     std::fs::copy(&second, &b).unwrap();
@@ -269,7 +262,7 @@ fn the_editor_of_the_preferences_is_started_with_its_own_arguments_and_the_file_
 }
 
 fn plotted_set(tag: &str) -> (State, PathBuf) {
-    let directory = scratch(tag);
+    let directory = crate::test_ref::scratch(tag);
     let files = [
         ("b-B_Cu.gbr", "Copper,L2,Bot"),
         ("b-B_SilkS.gbr", "Legend,Bot"),

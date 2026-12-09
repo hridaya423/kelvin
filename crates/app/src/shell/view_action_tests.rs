@@ -293,8 +293,7 @@ fn the_footprint_and_symbol_editors_keep_their_grid_and_crosshair_settings_in_th
     use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
     use kelvin_engine::settings::symbol_editor_settings::new_symbol_editor_settings;
 
-    let dir = std::env::temp_dir().join(format!("kelvin-editor-windows-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("editor-windows");
     let mut s = State::blank();
     s.set_view(View::Footprint);
     s.run(Action::ToggleGrid);

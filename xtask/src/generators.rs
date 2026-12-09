@@ -559,8 +559,7 @@ mod tests {
 
     #[test]
     fn a_pcbnew_script_that_ends_early_is_an_error_of_the_board() {
-        let folder = std::env::temp_dir().join(format!("kelvin-gate-test-generators-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
+        let folder = crate::oracle_run::fakes::scratch("gate-test-generators");
         let board = folder.join("board.kicad_pcb");
         let limit = Duration::from_secs(60);
         let short = Duration::from_millis(700);

@@ -11,8 +11,7 @@ use crate::shell::sheets::SCENES_OF_HERE;
 
 fn project(name: &str) -> PathBuf {
     let source = crate::test_ref::reference("kicad/demos/pic_programmer");
-    let copy = std::env::temp_dir().join(format!("kelvin-sheet-ghost-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&copy).unwrap();
+    let copy = crate::test_ref::scratch(&format!("sheet-ghost-{name}"));
     for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
         std::fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
     }
@@ -283,8 +282,7 @@ fn kux_whenever_the_sheet_is_shown_its_highlight_is_the_current_one() {
 #[test]
 fn kux_select_every_footprint_then_nothing_leaves_no_board_slot_highlighted() {
     let source = crate::test_ref::reference("kicad/demos/video");
-    let copy = std::env::temp_dir().join(format!("kelvin-kux-video-{}", std::process::id()));
-    std::fs::create_dir_all(&copy).unwrap();
+    let copy = crate::test_ref::scratch("kux-video");
     for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
         std::fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
     }

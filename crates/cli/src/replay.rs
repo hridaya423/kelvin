@@ -13,6 +13,14 @@ struct Replay {
     dir: PathBuf,
 }
 
+pub(crate) fn scratch(name: &str) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let folder = std::env::temp_dir().join(format!("kelvin-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
 fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap().flatten() {
@@ -32,8 +40,7 @@ impl Replay {
             Some(dir) => dir,
             None => {
                 let reference = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set (see .cargo/config.toml)")).join("kicad/demos").join(project);
-                let dir = std::env::temp_dir().join(format!("kelvin-replay-{test}-{}", std::process::id()));
-                let _ = std::fs::remove_dir_all(&dir);
+                let dir = scratch(&format!("replay-{test}"));
                 copy_tree(&reference, &dir);
                 dir
             }

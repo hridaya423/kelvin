@@ -31,8 +31,7 @@ mod tests {
 
     #[test]
     fn moves_keep_their_wires_until_the_user_asks_for_kicads_plain_move() {
-        let dir = std::env::temp_dir().join(format!("kelvin-wires-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_ref::scratch("wires");
         assert!(load(&dir));
         crate::preferences::appearance::save(&dir, crate::theme::Appearance::Cold).unwrap();
         save(&dir, false).unwrap();

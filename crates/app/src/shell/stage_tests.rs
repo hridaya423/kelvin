@@ -6,9 +6,7 @@ use super::super::{BOARD, State, View, open};
 
 #[test]
 fn fitting_a_board_with_no_outline_frames_its_page_as_kicad_does() {
-    let dir = std::env::temp_dir().join(format!("kelvin-empty-board-fit-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("empty-board-fit");
     fs::write(dir.join("empty.kicad_pro"), "{}\n").unwrap();
     fs::write(dir.join("empty.kicad_pcb"), "(kicad_pcb\n\t(version 20241229)\n\t(generator \"pcbnew\")\n\t(generator_version \"9.0\")\n\t(paper \"A4\")\n)\n").unwrap();
     let mut s = State::blank();

@@ -26,6 +26,14 @@ fn status_of(response: &ApiResponse) -> i32 {
     response.status.as_ref().expect("the response has a status").status
 }
 
+pub(crate) fn scratch(name: &str) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let folder = std::env::temp_dir().join(format!("kelvin-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
 fn copy_dir(source: &Path, target: &Path) {
     fs::create_dir_all(target).expect("the target folder is created");
     for entry in fs::read_dir(source).expect("the source folder is read").flatten() {
@@ -40,8 +48,7 @@ fn copy_dir(source: &Path, target: &Path) {
 
 fn pic_programmer_copy(name: &str) -> PathBuf {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/pic_programmer");
-    let directory = std::env::temp_dir().join(format!("kelvin-api-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&directory);
+    let directory = scratch(name);
     copy_dir(&source, &directory);
     directory
 }
@@ -320,9 +327,7 @@ fn flip_items_flips_a_pad_about_its_own_position_and_a_second_flip_restores_it()
 #[test]
 fn flip_items_flips_the_members_of_a_group_about_the_centre_of_the_group() {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew");
-    let directory = std::env::temp_dir().join(format!("kelvin-api-flip-group-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).expect("the folder is made");
+    let directory = scratch("flip-group");
     for name in ["groups_load_save.kicad_pcb", "groups_load_save.kicad_pro"] {
         fs::copy(source.join(name), directory.join(name)).expect("the file is copied");
     }
@@ -349,9 +354,7 @@ fn hit_test_answers_a_table_cell_and_a_reference_image_by_their_boxes_and_the_to
     use kelvin_engine::pcb::footprint_bbox::reference_image_bbox;
     use kelvin_engine::pcb::item::Drawing;
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew");
-    let directory = std::env::temp_dir().join(format!("kelvin-api-hit-test-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).expect("the folder is made");
+    let directory = scratch("hit-test");
     for name in ["api_kitchen_sink.kicad_pcb", "api_kitchen_sink.kicad_pro"] {
         fs::copy(source.join(name), directory.join(name)).expect("the file is copied");
     }
@@ -383,9 +386,7 @@ fn hit_test_answers_a_table_cell_and_a_reference_image_by_their_boxes_and_the_to
 fn hit_test_answers_a_tuning_pattern_by_its_outline_and_then_by_the_copper_of_its_members() {
     use kelvin_engine::pcb::track::BoardTrack;
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew");
-    let directory = std::env::temp_dir().join(format!("kelvin-api-hit-test-generator-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).expect("the folder is made");
+    let directory = scratch("hit-test-generator");
     for name in ["tuning_generators_load_save.kicad_pcb", "tuning_generators_load_save.kicad_pro"] {
         if source.join(name).is_file() {
             fs::copy(source.join(name), directory.join(name)).expect("the file is copied");
@@ -418,9 +419,7 @@ fn hit_test_answers_a_tuning_pattern_by_its_outline_and_then_by_the_copper_of_it
 fn save_selection_to_string_of_a_table_cell_id_writes_the_whole_table_as_kicad_selects_the_table() {
     use kelvin_engine::pcb::item::Drawing;
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew");
-    let directory = std::env::temp_dir().join(format!("kelvin-api-selection-table-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).expect("the folder is made");
+    let directory = scratch("selection-table");
     for name in ["api_kitchen_sink.kicad_pcb", "api_kitchen_sink.kicad_pro"] {
         fs::copy(source.join(name), directory.join(name)).expect("the file is copied");
     }

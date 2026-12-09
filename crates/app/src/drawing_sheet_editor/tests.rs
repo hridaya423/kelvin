@@ -10,8 +10,7 @@ fn the_editor_without_a_file_starts_with_the_empty_sheet_and_save_asks_for_the_f
     assert!(run(&mut s, Action::Save));
     assert!(take_save_as(&mut s, &mut rune::Tx::default()), "Save asks for the file name");
     assert!(!take_save_as(&mut s, &mut rune::Tx::default()), "once");
-    let dir = std::env::temp_dir().join(format!("kelvin-ds-new-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("ds-new");
     save_as(&mut s, &dir.join("mine"));
     let file = dir.join("mine.kicad_wks");
     assert!(file.is_file(), "the sheet is written with the extension");

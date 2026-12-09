@@ -56,12 +56,6 @@ mod tests {
 
     use super::*;
 
-    fn scratch(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("kelvin-plugin-directory-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        folder
-    }
-
     fn press(s: &mut State, key: Key) {
         super::super::confirm::on_key(s, &KeyEvent { key, mods: Mods::default() }, &mut Tx::default());
     }
@@ -77,8 +71,7 @@ mod tests {
 
     #[test]
     fn an_existing_directory_is_launched_without_a_question() {
-        let folder = scratch("existing");
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = crate::test_ref::scratch("existing");
         let (seen, launch) = launches();
         let mut s = State::blank();
         s.show_plugin_folder(folder.clone(), launch);
@@ -89,7 +82,7 @@ mod tests {
 
     #[test]
     fn a_missing_directory_asks_and_yes_creates_it_and_launches_it() {
-        let folder = scratch("yes").join("scripting").join("plugins");
+        let folder = crate::test_ref::scratch("yes").join("scripting").join("plugins");
         let (seen, launch) = launches();
         let mut s = State::blank();
         s.show_plugin_folder(folder.clone(), launch);
@@ -105,7 +98,7 @@ mod tests {
     #[test]
     fn a_missing_directory_asks_and_no_or_escape_changes_nothing() {
         for key in [Key::Escape] {
-            let folder = scratch("no").join("scripting").join("plugins");
+            let folder = crate::test_ref::scratch("no").join("scripting").join("plugins");
             let (seen, launch) = launches();
             let mut s = State::blank();
             s.show_plugin_folder(folder.clone(), launch);
@@ -118,15 +111,14 @@ mod tests {
 
     #[test]
     fn a_failed_launch_gives_the_message_of_kicad() {
-        let folder = scratch("refused");
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = crate::test_ref::scratch("refused");
         assert_eq!(launch_directory(&folder, |_| false), Some(format!("Unable to open plugin directory '{}'.", folder.display())));
         std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
     fn a_directory_that_cannot_be_made_gives_the_message_of_kicad() {
-        let file = scratch("blocked");
+        let file = crate::test_ref::scratch("blocked").join("blocked");
         std::fs::write(&file, "x").unwrap();
         let folder = file.join("plugins");
         assert_eq!(make_and_launch(&folder, |_| true), Some(format!("Unable to create plugin directory '{}'.", folder.display())));
@@ -136,7 +128,7 @@ mod tests {
     #[test]
     #[ignore = "opens the file manager on the desktop of the user; run it from run-interactive-tests.cmd; the test closes the window again"]
     fn the_file_manager_opens_the_plugin_directory() {
-        let directory = scratch("shown").join(format!("plugins-{}", std::process::id()));
+        let directory = crate::test_ref::scratch("shown").join(format!("plugins-{}", std::process::id()));
         assert_eq!(make_and_launch(&directory, |path| crate::project_manager::files::open_in_system(path.as_os_str())), None);
         #[cfg(windows)]
         {

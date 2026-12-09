@@ -65,8 +65,7 @@ mod tests {
 
     #[test]
     fn the_file_explorer_setting_gets_the_quoted_file_or_falls_back_to_the_directory() {
-        let folder = std::env::temp_dir().join(format!("kelvin-explorer-setting-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = crate::test_ref::scratch("explorer-setting");
         let file = folder.join("lib.kicad_sym");
         assert_eq!(explorer("explorer.exe /n,/select,%F", &file), Some(Explorer::Command(format!("explorer.exe /n,/select,\"{}\"", file.display()))));
         assert_eq!(explorer("files --open", &file), Some(Explorer::Malformed));
@@ -91,8 +90,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_file_explorer_command_is_started_as_a_process_with_the_quoted_library_file() {
-        let folder = std::env::temp_dir().join(format!("kelvin-explorer-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = crate::test_ref::scratch("explorer");
         let marker = folder.join("marker.txt");
         let file = folder.join("lib with space.kicad_sym");
         std::fs::write(&file, "").unwrap();
@@ -108,8 +106,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_text_editor_is_started_as_a_process_that_gets_the_library_file_as_its_argument() {
-        let folder = std::env::temp_dir().join(format!("kelvin-editor-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = crate::test_ref::scratch("editor");
         let marker = folder.join("marker.txt");
         let editor = folder.join("editor.cmd");
         std::fs::write(&editor, format!("@echo %~1> \"{}\"

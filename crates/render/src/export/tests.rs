@@ -149,8 +149,7 @@ fn entry<'a>(entries: &'a [(String, Vec<u8>)], name: &str) -> &'a str {
 
 #[test]
 fn the_plotted_layers_follow_the_board_in_memory_and_not_the_saved_file() {
-    let dir = std::env::temp_dir().join(format!("kelvin-pcb3d-live-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("a scratch folder");
+    let dir = crate::model3d::synth::tests::scratch("pcb3d-live");
     let file = dir.join("test.kicad_pcb");
     let saved = board(&resistor("R1", "F", 110.0, 0.0));
     std::fs::write(&file, kelvin_engine::pcb::write_board(&saved)).expect("the board is saved");

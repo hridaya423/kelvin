@@ -238,8 +238,7 @@ mod tests {
 
     #[test]
     fn an_oracle_run_that_ends_early_is_a_named_failure() {
-        let dir = env::temp_dir().join(format!("kelvin-design-blocks-{}", std::process::id()));
-        fs::create_dir_all(&dir).expect("the test folder is made");
+        let dir = crate::oracle_run::fakes::scratch("design-blocks");
         let file = dir.join("block.kicad_pcb");
         let limit = Duration::from_secs(60);
         let short = Duration::from_millis(300);

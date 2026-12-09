@@ -63,7 +63,7 @@ fn board_with_sheet(directory: &Path, sheet: &str) -> State {
 #[test]
 fn the_board_draws_the_drawing_sheet_that_the_project_names_with_the_file_name_variable() {
     let default = board();
-    let root = std::env::temp_dir().join("board-own-sheet");
+    let root = crate::test_ref::scratch("board-own-sheet");
     let sheet = |text: &str| format!("(kicad_wks (version 20240618) (generator \"pl_editor\")\n(tbtext \"{text}\" (name \"\") (pos 20 20 rbcorner)))\n");
     let variable = primitives(&board_with_sheet(&root.join("variable"), &sheet("${FILENAME}")));
     let literal = primitives(&board_with_sheet(&root.join("literal"), &sheet("pic_programmer.kicad_pcb")));

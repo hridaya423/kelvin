@@ -387,9 +387,7 @@ fn an_export_form_writes_the_files_of_its_query_to_the_chosen_path_and_names_a_f
     };
     set(&mut s, std::path::Path::new(""));
     assert_eq!(footer(&s), "missing Output file");
-    let directory = std::env::temp_dir().join(format!("kelvin-export-form-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("export-form-test");
     set(&mut s, &directory.join("missing").join("board.emn"));
     form::apply(&mut s);
     assert!(footer(&s).starts_with("Failed to create file"), "a write that fails names the file: {}", footer(&s));
@@ -410,9 +408,7 @@ fn the_vrml_export_form_opens_with_the_values_of_kicads_dialog_and_writes_a_wrl_
     let path = form.export.as_ref().expect("the form is an export form").path.text.clone();
     assert!(path.ends_with(".wrl"), "the file goes beside the board with the extension of VRML: {path}");
     assert!(matches!(form.outcome, Outcome::Ready(_)), "the first values of KiCad's dialog are ready to write: {}", footer(&s));
-    let directory = std::env::temp_dir().join(format!("kelvin-export-vrml-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("export-vrml-test");
     let mut written = Vec::new();
     for (units, name) in [("m", "meter.wrl"), ("mm", "millimeter.wrl")] {
         s.export_board(Action::ExportVrml);
@@ -434,9 +430,7 @@ fn the_3d_export_form_follows_the_format_in_the_file_name_writes_the_file_and_ke
     let mut s = board();
     s.export_3d_model();
     assert_eq!(s.palette.form.as_ref().expect("File > Export opens the 3D export form").name, "pcb.export_3d");
-    let directory = std::env::temp_dir().join(format!("kelvin-export-3d-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("export-3d-test");
     let set = |s: &mut State, path: &std::path::Path| {
         s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(path.to_string_lossy().as_ref());
         form::check(s);
@@ -469,8 +463,7 @@ fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_
     let form = s.palette.form.as_ref().expect("File > Plot opens its form on the schematic view");
     assert_eq!(form.name, "sch.plot");
     assert!(matches!(form.outcome, Outcome::Ready(_)));
-    let directory = std::env::temp_dir().join(format!("kelvin-plot-form-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
+    let directory = crate::test_ref::scratch("plot-form-test");
     let set = |s: &mut State, path: &std::path::Path| {
         s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(path.to_string_lossy().as_ref());
         form::check(s);
@@ -510,9 +503,7 @@ fn the_plot_form_runs_the_plot_job_into_the_chosen_directory_for_every_sheet_or_
 
 pub(super) fn project_copy(tag: &str) -> (PathBuf, State) {
     let source = Path::new(pic_path()).parent().unwrap();
-    let directory = std::env::temp_dir().join(format!("kelvin-import-form-test-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch(&format!("import-form-test-{tag}"));
     for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }
@@ -618,9 +609,7 @@ fn the_bom_form_writes_the_bill_of_materials_with_the_chosen_presets() {
     assert_eq!(s.palette.form.as_ref().unwrap().values()["bom_preset_name"], "Attributes only", "the project's own preset is a choice");
     choose(&mut s, "bom_preset_name", "Grouped By Value");
     choose(&mut s, "bom_format_preset_name", "Semicolons");
-    let directory = std::env::temp_dir().join(format!("kelvin-bom-form-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("bom-form-test");
     let file = directory.join("bom.csv");
     s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(file.to_string_lossy().as_ref());
     form::check(&mut s);
@@ -1581,8 +1570,7 @@ fn the_footprint_and_zone_dialogs_send_back_the_loaded_values_without_an_undo_st
 #[test]
 fn import_graphics_keeps_scale_width_and_height_together_and_names_what_it_cannot_read() {
     let mut s = board();
-    let dir = std::env::temp_dir().join(format!("kelvin-import-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("import");
     let svg = dir.join("box.svg");
     std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="black" stroke-width="0.1"/></svg>"#).unwrap();
     crate::dialogs::open(&mut s, &IMPORT_GRAPHICS);
@@ -1856,9 +1844,7 @@ fn the_fab_forms_write_gerber_layers_drill_files_and_placement_files_and_name_er
 fn the_jobset_panel_adds_orders_removes_and_saves_the_jobs_of_a_jobset_file() {
     use crate::project_manager::{Pane, jobset};
     use kelvin_engine::jobs::jobset::Jobset;
-    let directory = std::env::temp_dir().join(format!("kelvin-jobset-panel-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("jobset-panel");
     let path = directory.join("release.kicad_jobset");
     std::fs::write(&path, Jobset::new(Vec::new(), Vec::new()).to_text()).unwrap();
     let mut s = State::blank();
@@ -2151,8 +2137,7 @@ fn the_schematic_find_bar_keeps_the_last_ten_search_and_replace_texts_and_steps_
 #[test]
 fn the_image_dialog_sets_the_scale_and_the_greyscale_button_turns_the_pixels_grey_on_ok_and_a_scale_that_is_too_small_is_refused() {
     let mut s = board();
-    let directory = std::env::temp_dir().join(format!("kelvin-image-dialog-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("image-dialog");
     let file = directory.join("ref.png");
     image::RgbImage::from_pixel(40, 20, image::Rgb([200, 100, 50])).save(&file).unwrap();
     s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: json!({ "layer": "F.SilkS", "file": file.to_string_lossy() }) });

@@ -150,7 +150,7 @@ fn the_hotkeys_page_shows_the_key_of_each_action_and_a_changed_key_moves_the_act
     editor.edit_item(flip, key_code_from_key_name("Shift+Q"), false);
     editor.accept_conflict();
     assert_eq!(editor.columns(flip)[1], "Shift+Q");
-    let file = std::env::temp_dir().join(format!("kelvin-flip-hotkey-{}.hotkeys", std::process::id()));
+    let file = crate::test_ref::scratch("flip-hotkey").join("flip-hotkey.hotkeys");
     editor.write(&file).unwrap();
     let mut bound = default_bindings();
     read_hot_key_config_into_actions(&file, &mut bound);

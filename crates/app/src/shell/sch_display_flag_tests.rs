@@ -124,8 +124,7 @@ fn a_symbol_excluded_from_the_simulation_draws_its_mark_only_with_the_display_op
 #[test]
 fn the_override_item_colors_setting_is_written_into_the_user_theme_file_and_read_back() {
     use kelvin_engine::settings::settings_manager::SettingsManager;
-    let directory = std::env::temp_dir().join(format!("kelvin-override-colors-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
+    let directory = crate::test_ref::scratch("override-colors");
     let mut manager = SettingsManager::new(directory.clone());
     std::fs::create_dir_all(manager.color_settings_path()).unwrap();
     let file = manager.color_settings_path().join("user.json");

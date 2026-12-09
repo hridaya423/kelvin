@@ -223,8 +223,7 @@ mod tests {
 
     #[test]
     fn a_kicad_resave_that_ends_early_or_leaves_the_file_alone_is_a_named_failure() {
-        let folder = std::env::temp_dir().join(format!("import-eagle-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
+        let folder = crate::oracle_run::fakes::scratch("import-eagle");
         let (copy, log) = (folder.join("page.kicad_sch"), folder.join("page.log"));
         fs::write(&copy, "(kicad_sch)\n").unwrap();
         let written = fs::metadata(&copy).and_then(|meta| meta.modified()).ok();

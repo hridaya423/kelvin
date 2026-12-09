@@ -405,13 +405,6 @@ pub(crate) mod tests {
         script("hang", None)
     }
 
-    pub(crate) fn scratch(name: &str) -> PathBuf {
-        let folder = env::temp_dir().join(format!("kelvin-gate-test-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).unwrap();
-        folder
-    }
-
     pub(crate) fn ends(command: fn() -> Command) -> Oracle {
         Oracle { command, limit: Duration::from_secs(60) }
     }
@@ -441,7 +434,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_oracle_that_does_not_reach_its_end_is_an_error_and_only_the_load_crash_of_kicad_is_a_rejection() {
-        let folder = scratch("roundtrip");
+        let folder = crate::oracle_run::fakes::scratch("roundtrip");
         let (readable, unreadable) = (old_board(&folder), unreadable_board(&folder));
         let Outcome::Error(reason) = verdict(&unreadable, &folder, early(never_ends)) else { panic!("a stopped oracle is no verdict") };
         assert!(reason.contains("time limit"), "{reason}");

@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn a_window_that_closes_without_asking_waits_for_the_files_of_a_running_export() {
         let mut s = State::blank();
-        let file = std::env::temp_dir().join(format!("kelvin-leaving-export-{}", std::process::id()));
+        let file = crate::test_ref::scratch("leaving-export").join("export");
         let _ = std::fs::remove_file(&file);
         let target = file.clone();
         let task = Box::new(move || {

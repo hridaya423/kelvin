@@ -395,8 +395,7 @@ fn export_symbol_as_svg_asks_for_a_file_and_writes_the_shown_unit_to_it() {
     s.open_library_symbol("Device:R".into(), true);
     s.run(Action::SymbolExportSvg);
     assert!(s.take_symbol_svg(&mut rune::Tx::default()), "the file dialog is requested");
-    let directory = std::env::temp_dir().join(format!("kelvin-symbol-svg-test-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("symbol-svg-test");
     s.export_symbol_svg_to("Device", "R", &directory.join("resistor"));
     let svg = std::fs::read_to_string(directory.join("resistor.svg")).expect("the chosen file gets the extension");
     assert!(svg.contains("<svg"), "{svg}");
@@ -577,8 +576,7 @@ fn the_pin_table_imports_a_table_to_replace_or_to_append_and_asks_about_the_mess
     s.pin_table_read(Source::Text(bad));
     s.pin_table_import_answer(true);
     assert_eq!(s.pin_table.as_ref().unwrap().rows.len(), 1, "the answer OK reads the table in spite of the messages");
-    let directory = std::env::temp_dir().join(format!("kelvin-pin-table-import-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("pin-table-import");
     std::fs::write(directory.join("pins.csv"), &csv).unwrap();
     s.pin_table_read(Source::File(&directory.join("pins.csv")));
     assert_eq!(s.pin_table.as_ref().unwrap().rows.len(), 8, "a file is read like the clipboard");
@@ -860,8 +858,7 @@ EnableLibDir=1");
 #[test]
 fn save_all_writes_every_changed_library_and_says_so_when_none_changed() {
     let source = std::path::Path::new(pic_path()).parent().unwrap();
-    let directory = std::env::temp_dir().join(format!("kelvin-save-all-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("save-all");
     for entry in std::fs::read_dir(source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }
@@ -942,8 +939,7 @@ fn a_new_symbol_library_asks_for_the_table_when_the_user_table_exists() {
     without_table.library_file_chosen(true, dir.join("AskedProject"), &mut rune::Tx::default());
     assert!(!without_table.confirm.is_open(), "without a user table no question opens");
     assert!(without_table.engine.as_ref().unwrap().design().library("AskedProject").is_some(), "the library goes into the project table at once");
-    let config = std::env::temp_dir().join(format!("kelvin-new-symbol-library-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&config);
+    let config = crate::test_ref::scratch("new-symbol-library");
     let settings = config.join("10.0");
     std::fs::create_dir_all(&settings).unwrap();
     std::fs::write(settings.join("sym-lib-table"), "(sym_lib_table\n)\n").unwrap();
@@ -1266,9 +1262,7 @@ fn import_symbol_with_no_library_selected_asks_for_a_library_and_goes_on_with_th
 #[test]
 fn a_symbol_save_to_the_schematic_that_fails_says_so_and_not_saved() {
     let source = Path::new(pic_path()).parent().unwrap();
-    let directory = std::env::temp_dir().join(format!("kelvin-symbol-not-saved-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("symbol-not-saved");
     for entry in std::fs::read_dir(source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }

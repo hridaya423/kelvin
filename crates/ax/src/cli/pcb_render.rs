@@ -366,7 +366,7 @@ mod tests {
     #[test]
     fn a_picture_of_36_pixels_or_less_is_refused_where_kicad_never_ends_and_one_of_37_pixels_gets_past_the_size_check() {
         let mut job = PcbRender::default();
-        job.filename = std::env::temp_dir().join("kelvin-no-such-board.kicad_pcb").to_string_lossy().into_owned();
+        job.filename = crate::ax::tests::scratch("no-such-board").join("kelvin-no-such-board.kicad_pcb").to_string_lossy().into_owned();
         for size in [1, 32, 36] {
             (job.width, job.height) = (size, 900);
             let mut reporter = Reporter::default();
@@ -387,8 +387,7 @@ mod tests {
         job.use_board_stackup_colors = false;
         job.appearance_preset = FOLLOW_PLOT_SETTINGS.to_string();
         let mut reporter = Reporter::default();
-        let scratch = std::env::temp_dir().join(format!("kelvin-rt-{}", std::process::id()));
-        fs::create_dir_all(&scratch).unwrap();
+        let scratch = crate::ax::tests::scratch("rt");
         for name in ["pic_programmer.kicad_pcb", "pic_programmer.kicad_pro"] {
             fs::copy(Path::new(&std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer").join(name), scratch.join(name)).unwrap();
         }

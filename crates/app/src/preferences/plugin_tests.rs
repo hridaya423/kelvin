@@ -25,8 +25,7 @@ fn the_status_line_says_why_external_plugins_are_not_available_and_which_python_
     assert_eq!(status(true, "C:/missing/python.exe"), "No valid Python interpreter chosen; external Python plugins will not be available");
     #[cfg(windows)]
     {
-        let folder = std::env::temp_dir().join(format!("kelvin-python-status-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = crate::test_ref::scratch("python-status");
         let fake = |name: &str, answer: &str| {
             let path = folder.join(name);
             std::fs::write(&path, format!("@echo {answer}\r\n")).unwrap();
@@ -51,8 +50,7 @@ fn ok_saves_the_interpreter_only_when_it_is_valid_or_empty() {
     assert_eq!(s.ui.common.api_interpreter_path, "", "an invalid path is not saved: the opening value stays");
     #[cfg(windows)]
     {
-        let folder = std::env::temp_dir().join(format!("kelvin-python-ok-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = crate::test_ref::scratch("python-ok");
         let fake = folder.join("python3.bat");
         std::fs::write(&fake, "@echo Python 3.11.4\r\n").unwrap();
         let name = fake.to_string_lossy().into_owned();
@@ -73,8 +71,7 @@ fn ok_saves_the_interpreter_only_when_it_is_valid_or_empty() {
 #[test]
 fn ok_with_a_new_interpreter_makes_the_stale_environment_of_a_python_plugin_again() {
     let schema = std::path::PathBuf::from(crate::test_ref::corpus("kicad/api/schemas/api.v1.schema.json"));
-    let folder = std::env::temp_dir().join(format!("kelvin-python-stale-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
+    let folder = crate::test_ref::scratch("python-stale");
     let plugin = folder.join("plugins").join("good");
     std::fs::create_dir_all(&plugin).unwrap();
     std::fs::write(
@@ -158,8 +155,7 @@ fn the_api_server_starts_with_the_box_names_its_socket_on_the_page_and_answers_a
 #[cfg(windows)]
 #[test]
 fn the_status_line_checks_the_interpreter_off_the_interface_thread_and_shows_the_answer_when_it_arrives() {
-    let folder = std::env::temp_dir().join(format!("kelvin-python-async-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = crate::test_ref::scratch("python-async");
     let fake = folder.join("python3.bat");
     std::fs::write(&fake, "@echo Python 3.11.4
 ").unwrap();

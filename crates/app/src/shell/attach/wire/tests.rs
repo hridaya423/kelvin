@@ -156,8 +156,7 @@ fn a_seventeenth_connection_waits_for_a_free_place() {
 
 #[test]
 fn the_token_file_is_private_new_at_each_launch_and_gone_with_the_app() {
-    let folder = std::env::temp_dir().join(format!("kelvin-attach-token-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
+    let folder = crate::test_ref::scratch("attach-token");
     let app = listening(Some(&folder));
     let file = token_file(&folder, app.port);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), app.token.text());

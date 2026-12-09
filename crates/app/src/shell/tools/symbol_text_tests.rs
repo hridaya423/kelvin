@@ -77,8 +77,7 @@ fn a_symbol_text_box_takes_its_corners_from_two_clicks_and_its_text_from_the_for
 fn imported_graphics_of_the_symbol_editor_follow_the_pointer_and_the_click_places_them_in_one_step() {
     let mut s = editor();
     s.open_library_symbol("Device:R".into(), true);
-    let dir = std::env::temp_dir().join(format!("kelvin-import-symbol-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("import-symbol");
     let svg = dir.join("box.svg");
     std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="black" stroke-width="0.1"/><circle cx="10" cy="5" r="3" fill="none" stroke="black" stroke-width="0.1"/></svg>"#).unwrap();
     let count = |s: &State| s.engine.as_ref().unwrap().query("lib_symbol.items", &json!({ "library": "Device", "symbol": "R" })).unwrap()["items"].as_array().unwrap().len();

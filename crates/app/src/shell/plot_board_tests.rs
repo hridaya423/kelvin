@@ -9,9 +9,7 @@ const ALL_LAYERS: &str = "layers_to_include_on_all_layers";
 
 pub(crate) fn board_copy(tag: &str) -> (PathBuf, State) {
     let source = Path::new(pic_path()).parent().unwrap();
-    let directory = std::env::temp_dir().join(format!("kelvin-plot-board-test-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch(&format!("plot-board-test-{tag}"));
     for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }

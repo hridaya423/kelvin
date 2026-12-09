@@ -10,9 +10,7 @@ use super::keymap::Action;
 
 fn schematic_without_project(name: &str) -> PathBuf {
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/data/bus-alias-v9");
-    let dir = std::env::temp_dir().join(format!("kelvin-app-no-project-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("app-no-project-{name}"));
     for file in ["alias.kicad_sch", "sub.kicad_sch"] {
         fs::copy(fixture.join(file), dir.join(file)).unwrap();
     }

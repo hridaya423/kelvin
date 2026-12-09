@@ -269,8 +269,7 @@ mod tests {
 
     #[test]
     fn the_settings_file_keeps_the_page_the_values_and_the_transline_type_and_rewrites_byte_identical() {
-        let dir = std::env::temp_dir().join(format!("kelvin-calculator-settings-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("calculator-settings");
         let file = dir.join("pcb_calculator.json");
         let wavelength = panels::all().position(|p| p.slug == "wavelength").unwrap();
         let coplanar = panels::all().position(|p| p.slug == "transline_coplanar").unwrap();

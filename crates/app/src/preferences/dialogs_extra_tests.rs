@@ -45,8 +45,7 @@ fn the_hotkeys_page_sits_under_common_and_holds_the_editor_that_ok_writes_as_use
     editor.edit_item(row, key_code_from_key_name(alt_f7), false);
     editor.accept_conflict();
 
-    let dir = std::env::temp_dir().join(format!("kelvin-dialogs-extra-hotkeys-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::test_ref::scratch("dialogs-extra-hotkeys");
     assert!(super::save_hotkeys(s.preferences.as_mut().unwrap(), &dir));
     let file = std::fs::read_to_string(dir.join("user.hotkeys")).unwrap();
     assert!(file.contains(&format!("{rotate}\t{alt_f7}\t\n")), "{file}");
@@ -64,9 +63,7 @@ fn the_hotkeys_page_sits_under_common_and_holds_the_editor_that_ok_writes_as_use
 #[test]
 fn the_advanced_configuration_dialog_lists_the_89_keys_filters_edits_toggles_resets_and_writes_the_file() {
     use kelvin_engine::project::advanced_entries::ENTRIES;
-    let dir = std::env::temp_dir().join(format!("kelvin-advanced-dialog-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("advanced-dialog");
     std::fs::write(dir.join("kicad_advanced"), "# my notes\nDrawBoundingBoxes=0\n").unwrap();
     let mut s = State::blank();
     s.open_edit_advanced_config();

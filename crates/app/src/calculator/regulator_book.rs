@@ -239,8 +239,7 @@ mod tests {
 
     #[test]
     fn a_list_written_to_the_data_file_reads_back_and_rewrites_byte_identical() {
-        let dir = std::env::temp_dir().join(format!("kelvin-regulator-book-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("regulator-book");
         let mut book = Book::default();
         book.set_data_filename(&dir.join("regs.txt").to_string_lossy());
         assert!(book.data_filename().ends_with("regs.pcbcalc"));

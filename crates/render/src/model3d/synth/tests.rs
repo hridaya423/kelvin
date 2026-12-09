@@ -11,6 +11,14 @@ use super::{is_missing, stand_in, synthesize, Package, Synthesized};
 
 type Pads<'a> = &'a [(&'a str, f32, f32, f32, f32, f32)];
 
+pub(crate) fn scratch(name: &str) -> std::path::PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let folder = std::env::temp_dir().join(format!("kelvin-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
 fn footprint(name: &str, reference: &str, value: &str, flipped: bool, angle: f32, pads: Pads, body: (f32, f32), extra: &str) -> String {
     let side = if flipped { "B" } else { "F" };
     let mirror = if flipped { -1.0 } else { 1.0 };
@@ -196,7 +204,7 @@ fn holes_test_points_and_hidden_models_stay_empty() {
 #[test]
 fn a_written_stand_in_loads_as_the_same_solid() {
     let board = board(&[footprint("SOT-23", "Q1", "BSS138", false, 0.0, SOT23, (1.3, 2.9), "")]);
-    let dir = std::env::temp_dir().join(format!("kelvin-synth-{}", std::process::id()));
+    let dir = scratch("synth");
     let mut cache = ModelCache::new(None, &dir);
     let (display, made) = stand_in::stand_ins_in(&dir, &board, &mut cache).expect("the stand-in is written");
     assert_eq!(made.len(), 1);
@@ -316,8 +324,7 @@ fn a_height_nothing_states_is_marked_as_an_estimate() {
 
 #[test]
 fn the_oldest_stand_ins_leave_a_full_cache_and_the_current_ones_stay() {
-    let dir = std::env::temp_dir().join(format!("kelvin-synth-prune-{}", std::process::id()));
-    fs::create_dir_all(&dir).expect("a scratch folder");
+    let dir = scratch("synth-prune");
     let files: Vec<std::path::PathBuf> = ["synth_a.wrl", "synth_b.wrl", "synth_c.wrl", "notes.txt"].iter().map(|name| dir.join(name)).collect();
     for (age, file) in files.iter().enumerate() {
         fs::write(file, [0u8; 10]).expect("a file");

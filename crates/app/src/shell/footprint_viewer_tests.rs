@@ -6,8 +6,7 @@ fn footprint(name: &str, pads: usize, tags: &str) -> String {
 }
 
 fn viewer_state(name: &str) -> (State, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("kelvin-footprint-viewer-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::test_ref::scratch(&format!("footprint-viewer-{name}"));
     for (library, parts) in [("Mini", vec![("R_Mini", 2, "resistor"), ("Q_Mini", 3, "transistor")]), ("Other", vec![("X_Other", 4, "socket")])] {
         let pretty = dir.join(format!("{library}.pretty"));
         std::fs::create_dir_all(&pretty).unwrap();

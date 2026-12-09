@@ -70,7 +70,7 @@ fn open_window(app: &str, project: Option<&PathBuf>, adapter: &str) -> Opened {
 fn interactive_bench_first_presented_frame_on_both_adapters() {
     let app = std::env::var("KELVIN_BENCH_APP").unwrap_or_else(|_| DEFAULT_APP.to_owned());
     let board = std::env::var_os("KELVIN_BENCH_BOARD").map_or_else(|| PathBuf::from(crate::test_ref::demo("jetson-agx-thor-baseboard")), PathBuf::from);
-    let scratch = std::env::temp_dir().join(format!("kelvin-interactive-bench-{}", std::process::id()));
+    let scratch = crate::test_ref::scratch("interactive-bench");
     let project = copy_board(&board, &scratch.join("board"));
     let present = std::env::var("RUNE_PRESENT_MODE").unwrap_or_else(|_| "unset (AutoVsync)".to_owned());
     println!("interactive_bench: app {app}, board {}, RUNE_PRESENT_MODE {present}", project.display());

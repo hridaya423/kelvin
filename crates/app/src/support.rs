@@ -130,13 +130,6 @@ pub fn scene(s: &mut State) {
 mod tests {
     use super::*;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("kelvin-support-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     fn start(dir: &Path) -> State {
         let mut s = State::blank();
         s.support = count_start(dir);
@@ -151,7 +144,7 @@ mod tests {
 
     #[test]
     fn the_fifth_start_asks_remind_later_waits_ten_more_and_never_is_for_good() {
-        let dir = scratch("count");
+        let dir = crate::test_ref::scratch("count");
         crate::preferences::appearance::save(&dir, crate::theme::Appearance::Cold).unwrap();
         quiet_starts(&dir, 1, 4);
         let mut s = start(&dir);
@@ -168,7 +161,7 @@ mod tests {
 
     #[test]
     fn an_unanswered_card_comes_back_at_the_next_start() {
-        let dir = scratch("unanswered");
+        let dir = crate::test_ref::scratch("unanswered");
         quiet_starts(&dir, 1, 4);
         assert!(start(&dir).support.due.is_some());
         assert!(start(&dir).support.due.is_some());
@@ -176,7 +169,7 @@ mod tests {
 
     #[test]
     fn a_broken_settings_file_does_not_stop_the_start() {
-        let dir = scratch("broken");
+        let dir = crate::test_ref::scratch("broken");
         for text in ["", "not json", "[]", r#"{"support":5}"#, r#"{"support":{"opens":"many","next":null}}"#] {
             std::fs::write(dir.join("kelvin.json"), text).unwrap();
             assert!(start(&dir).support.due.is_none(), "{text}");

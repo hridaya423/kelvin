@@ -150,8 +150,7 @@ fn the_card_keeps_clear_of_the_pads_of_the_board_model_and_reads_them_once_per_n
 }
 
 fn crowded() -> kelvin_engine::core::Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-hud-index-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("hud-index");
     let footprints: String = (0..500)
         .map(|f| {
             let pads: String = (0..20).map(|p| format!("(pad \"{}\" smd rect (at {} {}) (size 0.6 0.9) (layers \"F.Cu\") (uuid \"{f:08x}-0000-4000-8000-{:012x}\"))", p + 1, f64::from(p % 10) * 0.8, f64::from(p / 10) * 2.0, p + 1)).collect();

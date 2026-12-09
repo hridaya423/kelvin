@@ -304,8 +304,7 @@ mod tests {
 
     #[test]
     fn workers_of_gone_plugins_stop() {
-        let dir = std::env::temp_dir().join("kelvin-plugins-tests").join("pool");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::testing::scratch("pool");
         let mut python = Python::default();
         let mut worker = Worker::spawn(&dir).unwrap();
         assert!(worker.alive());
@@ -332,16 +331,9 @@ mod tests {
         }
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join("kelvin-plugins-tests").join(format!("{name}-{}", std::process::id()));
-        std::fs::remove_dir_all(&dir).ok();
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     #[test]
     fn a_planted_cache_file_does_not_replace_the_source() {
-        let dir = scratch("planted-cache");
+        let dir = crate::testing::scratch("planted-cache");
         std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
         std::fs::write(dir.join("helper.py"), "WHO = 'source'\n").unwrap();
         std::fs::write(dir.join("json_extra.py"), "WHO = 'source'\n").unwrap();
@@ -363,7 +355,7 @@ mod tests {
 
     #[test]
     fn a_warm_worker_does_not_outlive_the_content_it_was_trusted_for() {
-        let dir = scratch("stale-worker");
+        let dir = crate::testing::scratch("stale-worker");
         let list = dir.with_extension("trust.json");
         std::fs::remove_file(&list).ok();
         std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
@@ -404,7 +396,7 @@ mod tests {
 
     #[test]
     fn a_planted_cache_file_does_not_run_in_a_child_python() {
-        let dir = scratch("child-cache");
+        let dir = crate::testing::scratch("child-cache");
         std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
         std::fs::write(dir.join("helper.py"), "WHO = 'source'\n").unwrap();
         std::fs::write(dir.join("tool.py"), "import helper\nprint(helper.WHO)\n").unwrap();
@@ -453,7 +445,7 @@ def run(kelvin, params):
     }
 
     fn with_a_child(name: &str) -> PathBuf {
-        let dir = scratch(name);
+        let dir = crate::testing::scratch(name);
         std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
         std::fs::write(dir.join("helper.py"), "WHO = 'one'\n").unwrap();
         std::fs::write(dir.join("tool.py"), "import helper, sys\nprint(helper.WHO + '|' + helper.__cached__)\n").unwrap();
@@ -511,7 +503,7 @@ def run(kelvin, params):
 
     #[test]
     fn a_planted_cache_file_does_not_run_in_a_python_that_ignores_the_prefix() {
-        let dir = scratch("ignoring-child");
+        let dir = crate::testing::scratch("ignoring-child");
         let list = dir.with_extension("trust.json");
         std::fs::remove_file(&list).ok();
         std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
@@ -544,7 +536,7 @@ def run(kelvin, params):
 
     #[test]
     fn a_changed_cache_prefix_does_not_make_the_worker_delete_the_plugin() {
-        let dir = scratch("moved-prefix");
+        let dir = crate::testing::scratch("moved-prefix");
         std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
         std::fs::write(dir.join("precious.txt"), "keep me").unwrap();
         std::fs::write(dir.join("p.py"), "import os, sys\ndef run(kelvin, params):\n    sys.pycache_prefix = os.path.abspath(os.sep)\n    return 1\n").unwrap();
@@ -558,7 +550,7 @@ def run(kelvin, params):
 
     #[test]
     fn a_python_without_a_cache_prefix_setting_runs_the_worker() {
-        let dir = scratch("old-python");
+        let dir = crate::testing::scratch("old-python");
         std::fs::write(dir.join("p.py"), "def run(kelvin, params):\n    return 7\n").unwrap();
         let older = r#"import sys
 
@@ -595,8 +587,8 @@ sys.modules["sys"] = Older(sys)
 
     #[test]
     fn each_plugin_folder_has_its_own_cache() {
-        let base = scratch("cache-base");
-        let (one, two) = (scratch("cache-one"), scratch("cache-two"));
+        let base = crate::testing::scratch("cache-base");
+        let (one, two) = (crate::testing::scratch("cache-one"), crate::testing::scratch("cache-two"));
         let prefix = |dir: &Path| Bytecode::for_plugin(Some(base.clone()), dir).unwrap().prefix.clone();
         assert_ne!(prefix(&one), prefix(&two));
         assert_eq!(prefix(&one), prefix(&one.join(".")));
@@ -605,10 +597,10 @@ sys.modules["sys"] = Older(sys)
 
     #[test]
     fn a_worker_without_a_usable_cache_base_uses_a_folder_it_removes() {
-        let dir = scratch("no-base");
+        let dir = crate::testing::scratch("no-base");
         std::fs::write(dir.join("p.py"), "import helper\ndef run(kelvin, params):\n    return helper.WHO\n").unwrap();
         std::fs::write(dir.join("helper.py"), "WHO = 'ran'\n").unwrap();
-        let file = scratch("no-base-file").join("a-file");
+        let file = crate::testing::scratch("no-base-file").join("a-file");
         std::fs::write(&file, "").unwrap();
         for base in [None, Some(file)] {
             let mut worker = Worker::spawn_in(base, &dir).unwrap();

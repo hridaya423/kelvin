@@ -8,13 +8,6 @@ fn schema_file() -> PathBuf {
     path
 }
 
-fn scratch(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("kelvin-plugin-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).expect("the scratch folder is created");
-    directory
-}
-
 fn write_plugin(root: &Path, folder: &str, manifest: &str) -> PathBuf {
     let directory = root.join(folder);
     fs::create_dir_all(&directory).expect("the plugin folder is created");
@@ -29,7 +22,7 @@ fn manifest(identifier: &str, runtime: &str, actions: &str) -> String {
 #[test]
 fn a_scan_loads_what_kicad_loads() {
     let schema = schema_file();
-    let root = scratch("scan");
+    let root = crate::tests::scratch("scan");
     let exec_actions = r#"[
         { "identifier": "run", "name": "Run", "description": "Runs", "entrypoint": "run.cmd", "scopes": ["PCB", "schematic", "nowhere"], "args": ["a", 1, "b"], "show-button": true },
         { "identifier": "absolute", "name": "Abs", "description": "Absolute", "entrypoint": "C:/tools/run.exe" },
@@ -78,7 +71,7 @@ fn a_scan_loads_what_kicad_loads() {
 #[test]
 fn a_schema_violation_is_recorded_and_the_plugin_still_loads() {
     let schema = schema_file();
-    let root = scratch("schema");
+    let root = crate::tests::scratch("schema");
     write_plugin(&root, "a", &manifest("org.example.loose", "java", "[]"));
     let mut manager = PluginManager::new(&schema, Path::new("python"), &root.join("environments")).expect("the schema loads");
     assert!(manager.reload_plugins(&[root.clone()]).is_empty());
@@ -92,7 +85,7 @@ fn a_schema_violation_is_recorded_and_the_plugin_still_loads() {
 #[test]
 fn an_exec_action_runs_with_the_socket_and_token() {
     let schema = schema_file();
-    let root = scratch("invoke");
+    let root = crate::tests::scratch("invoke");
     let (name, script) = if cfg!(windows) {
         ("run.cmd", "@echo off\r\necho %KICAD_API_SOCKET% %KICAD_API_TOKEN% %1 %2 > out.txt\r\necho oops 1>&2\r\nexit /b 3\r\n")
     } else {

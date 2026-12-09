@@ -56,8 +56,7 @@ fn a_model_file_that_the_chooser_returns_is_shortened_with_the_path_variables_as
 fn the_select_3d_model_dialog_lists_the_model_files_of_a_folder_tree_filters_them_and_returns_the_shortened_name() {
     use crate::shell::viewer3d::models_panel::Browse;
     let mut s = board();
-    let dir = std::env::temp_dir().join(format!("kelvin-select-model-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::test_ref::scratch("select-model");
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     std::fs::create_dir_all(dir.join(".hidden")).unwrap();
     for name in ["b.wrl", "A.STEP", "notes.txt", "sub/d.igs", ".hidden/e.wrl"] {
@@ -96,9 +95,7 @@ fn the_select_3d_model_dialog_lists_the_model_files_of_a_folder_tree_filters_the
 fn the_select_3d_model_dialog_embeds_the_model_in_the_footprint_when_embed_model_is_checked_and_ok_writes_it() {
     use crate::shell::viewer3d::models_panel::Browse;
     let mut s = board();
-    let dir = std::env::temp_dir().join(format!("kelvin-embed-model-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("embed-model");
     std::fs::write(dir.join("part.wrl"), "#VRML V2.0 utf8\n").unwrap();
     super::inspector::scene(&mut s, "footprint", false);
     s.item_action(super::model::ItemAction::FootprintProperties);

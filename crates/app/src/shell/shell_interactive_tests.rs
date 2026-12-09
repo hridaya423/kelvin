@@ -19,7 +19,7 @@ fn interactive_browse_for_a_drawing_sheet_file_takes_the_path_that_is_typed_into
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.set_view(View::Board);
-    let file = std::env::temp_dir().join(format!("kelvin-interactive-sheet-{}.kicad_wks", std::process::id()));
+    let file = crate::test_ref::scratch("interactive-sheet").join("interactive-sheet.kicad_wks");
     std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
 
     let options = file_options(&s);
@@ -53,7 +53,7 @@ fn interactive_browse_for_a_drawing_sheet_file_takes_the_path_that_is_typed_into
 #[test]
 #[ignore = "opens a window of the file explorer on the desktop of the user: run C:/kelvin-build/run-interactive-tests.cmd one interactive_open_theme_folder; the test closes the window again"]
 fn interactive_open_theme_folder_opens_the_colors_folder_of_the_settings_in_the_file_explorer() {
-    let base = std::env::temp_dir().join(format!("kelvin-theme-folder-{}", std::process::id())).join("10.0");
+    let base = crate::test_ref::scratch("theme-folder").join("10.0");
     let folder = super::layers_panel::colors::theme_folder(Some(base.clone())).expect("the folder is known");
     std::fs::create_dir_all(&folder).unwrap();
     let title = folder.file_name().unwrap().to_string_lossy().into_owned();
@@ -76,7 +76,7 @@ fn kelvin_app() -> PathBuf {
 #[ignore = "starts a second kelvin-app on the desktop of the user for up to 60 seconds and ends it by its process id: run C:/kelvin-build/run-interactive-tests.cmd one interactive_edit_drawing_sheet; KELVIN_APP names a kelvin-app.exe built from this branch (default: beside the test program, then the folder of KELVIN_PACKAGE)"]
 fn interactive_edit_drawing_sheet_starts_a_second_kelvin_with_the_title_of_the_sheet_file() {
     let name = format!("kelvin-ds-{}", std::process::id());
-    let scratch = std::env::temp_dir().join(&name);
+    let scratch = crate::test_ref::scratch(&name);
     let home = scratch.join("home");
     std::fs::create_dir_all(&home).unwrap();
     let file = scratch.join(format!("{name}.kicad_wks"));

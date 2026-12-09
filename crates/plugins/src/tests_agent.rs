@@ -25,9 +25,7 @@ const BOARD: &str = r#"(kicad_pcb
 "#;
 
 fn engine(name: &str) -> Engine {
-    let dir = std::env::temp_dir().join("kelvin-plugins-tests").join(name);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::testing::scratch(name);
     let file: PathBuf = dir.join("t.kicad_pcb");
     std::fs::write(&file, BOARD).unwrap();
     Engine::open(&file).unwrap()

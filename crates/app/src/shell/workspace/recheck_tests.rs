@@ -9,9 +9,7 @@ use crate::shell::open;
 
 fn copy_demo(name: &str, tag: &str) -> PathBuf {
     let source = crate::test_ref::reference("kicad/demos").join(name);
-    let copy = std::env::temp_dir().join(format!("kelvin-critic-recheck-{tag}-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&copy);
-    std::fs::create_dir_all(&copy).unwrap();
+    let copy = crate::test_ref::scratch(&format!("critic-recheck-{tag}-{name}"));
     for entry in std::fs::read_dir(&source).unwrap().flatten() {
         if entry.path().is_file() {
             std::fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
@@ -37,7 +35,7 @@ fn fp_dnp(s: &State, reference: &str) -> bool {
 }
 
 fn shared_pair(tag: &str) -> (State, PathBuf, PathBuf) {
-    let root = std::env::temp_dir().join(format!("kelvin-critic-recheck-shared-{tag}-{}", std::process::id()));
+    let root = crate::test_ref::scratch(&format!("critic-recheck-shared-{tag}"));
     let (a, b) = (root.join("A"), root.join("B"));
     for dir in [&a, &b] {
         let _ = std::fs::remove_dir_all(dir);
@@ -104,7 +102,7 @@ fn recheck_b2_cancel_with_only_board_work_then_edit_the_sheet_and_save() {
 }
 
 fn shared_two(tag: &str) -> (State, PathBuf, PathBuf) {
-    let root = std::env::temp_dir().join(format!("kelvin-critic-recheck-two-{tag}-{}", std::process::id()));
+    let root = crate::test_ref::scratch(&format!("critic-recheck-two-{tag}"));
     let (a, b) = (root.join("A"), root.join("B"));
     let source = crate::test_ref::reference("kicad/demos/kit-dev-coldfire-xilinx_5213");
     for dir in [&a, &b] {

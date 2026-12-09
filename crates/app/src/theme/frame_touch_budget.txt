@@ -92,7 +92,7 @@ project_manager/tree_ops.rs	process	4
 project_manager/tree_ops.rs	settings	2
 project_manager/welcome.rs	file	2
 remote_panel/host.rs	file	1
-remote_panel/interactive.rs	file	6
+remote_panel/interactive.rs	file	5
 remote_panel/interactive.rs	wait	2
 remote_panel/mod.rs	wait	2
 setup/import.rs	file	2
@@ -257,7 +257,7 @@ vcs/compare/load.rs	wait	1
 vcs/compare/mod.rs	file	2
 vcs/mod.rs	file	1
 vcs/scenes.rs	file	5
-vcs/tests_dialogs.rs	file	12
+vcs/tests_dialogs.rs	file	10
 viewer3d/appearance.rs	settings	2
 viewer3d/export.rs	file	1
 viewer3d/mod.rs	wait	4

@@ -60,9 +60,7 @@ mod tests {
     fn a_probe_click_on_a_sheet_below_the_root_adds_the_net_of_that_sheet() {
         let source = std::path::Path::new(crate::test_ref::demo("simulation/subsheets"));
         kelvin_engine::sim::simulator::ngspice::Ngspice::locate().expect("the probe tests need libngspice: KELVIN_NGSPICE names it");
-        let directory = std::env::temp_dir().join(format!("kelvin-probe-sheet-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).unwrap();
+        let directory = crate::test_ref::scratch("probe-sheet");
         for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
             std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
         }
@@ -104,9 +102,7 @@ mod tests {
     fn shift_p_starts_the_probe_and_shift_t_the_tuner_pick_in_the_schematic() {
         use rune::{Key, KeyEvent, Mods, Tx};
         let source = std::path::Path::new(crate::test_ref::demo("simulation/subsheets"));
-        let directory = std::env::temp_dir().join(format!("kelvin-probe-keys-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).unwrap();
+        let directory = crate::test_ref::scratch("probe-keys");
         for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
             std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
         }

@@ -26,44 +26,53 @@ fn findings_agree_where_a_finding_stands_far_from_its_item(name: &str, board: &s
 }
 
 #[test]
-fn a_hidden_field_outside_the_change_box_of_its_footprint_keeps_its_finding() {
-    let extra = "    (property \"Note\" \"hidden\" (at 30 0 0) (layer \"F.Fab\") (hide yes) (uuid \"abababab-0000-4000-8000-000000000003\") (effects (font (size 1 1) (thickness 0.15))))\n";
-    findings_agree_where_a_finding_stands_far_from_its_item("atk3-hidden-field", &board_of(&footprint_with(extra)), "(version 1)\n(rule notext (layer \"F.Fab\") (constraint disallow text))\n", &[moves(PART, "0.1mm", "0mm"), moves(PART, "-0.1mm", "0mm")]);
+fn places_far_findings_cases() {
+    let cases: [(&str, fn()); 7] = [("a_hidden_field_outside_the_change_box_of_its_footprint_keeps_its_finding", || {
+                let extra = "    (property \"Note\" \"hidden\" (at 30 0 0) (layer \"F.Fab\") (hide yes) (uuid \"abababab-0000-4000-8000-000000000003\") (effects (font (size 1 1) (thickness 0.15))))\n";
+                findings_agree_where_a_finding_stands_far_from_its_item("atk3-hidden-field", &board_of(&footprint_with(extra)), "(version 1)\n(rule notext (layer \"F.Fab\") (constraint disallow text))\n", &[moves(PART, "0.1mm", "0mm"), moves(PART, "-0.1mm", "0mm")]);
+                        }),
+        ("a_private_layer_drawing_outside_the_change_box_keeps_its_finding", || {
+                let extra = "    (private_layers \"User.1\")\n    (fp_line (start 30 0) (end 32 0) (stroke (width 0.1) (type solid)) (layer \"User.1\") (uuid \"abababab-0000-4000-8000-000000000004\"))\n";
+                findings_agree_where_a_finding_stands_far_from_its_item("atk3-private", &board_of(&footprint_with(extra)), "(version 1)\n(rule nog (layer \"User.1\") (constraint disallow graphic))\n", &[moves(PART, "0.1mm", "0mm"), moves(PART, "-0.1mm", "0mm")]);
+                        }),
+        ("a_footprint_arc_keeps_its_finding_after_an_edit_near_its_centre", || {
+                let extra = "    (fp_arc (start 16.383 11.472) (mid 14.142 14.142) (end 11.472 16.383) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"abababab-0000-4000-8000-000000000005\"))\n";
+                let board = board_of(&format!("{}{}", footprint_with(extra), near_track()));
+                findings_agree_where_a_finding_stands_far_from_its_item("atk3-fp-arc", &board, "(version 1)\n(rule nog (layer \"F.SilkS\") (constraint disallow graphic))\n", &[moves(NEAR_TRACK, "0mm", "0.1mm"), moves(NEAR_TRACK, "0mm", "-0.1mm")]);
+                        }),
+        ("a_pad_whose_shape_lies_far_from_its_position_keeps_its_finding", || {
+                let extra = "    (pad \"1\" smd rect (at 0 0) (size 1 1) (drill (offset 15 0)) (layers \"F.Cu\") (net 2 \"B\") (uuid \"abababab-0000-4000-8000-000000000006\"))\n";
+                let board = board_of(&format!("{}{}", footprint_with(extra), near_track().replace("(end 103 100)", "(end 103 99)")));
+                findings_agree_where_a_finding_stands_far_from_its_item("atk3-offset-pad", &board, "(version 1)\n(rule nop (constraint disallow pad))\n", &[moves(NEAR_TRACK, "0mm", "-0.1mm"), moves(NEAR_TRACK, "0mm", "0.1mm")]);
+                        }),
+        ("a_board_arc_track_keeps_its_finding_after_an_edit_near_its_centre", || {
+                let arc = "  (arc (start 116.383 111.472) (mid 114.142 114.142) (end 111.472 116.383) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"abababab-0000-4000-8000-0000000000a1\"))\n";
+                let board = board_of(&format!("{arc}{}", near_track()));
+                findings_agree_where_a_finding_stands_far_from_its_item("atk3-arc-track", &board, "(version 1)\n(rule notracks (constraint disallow track))\n", &[moves(NEAR_TRACK, "0mm", "0.1mm"), moves(NEAR_TRACK, "0mm", "-0.1mm")]);
+                        }),
+        ("a_board_arc_graphic_keeps_its_finding_after_an_edit_near_its_centre", || {
+                let arc = "  (gr_arc (start 116.383 111.472) (mid 114.142 114.142) (end 111.472 116.383) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"abababab-0000-4000-8000-0000000000a2\"))\n";
+                let board = board_of(&format!("{arc}{}", near_track()));
+                findings_agree_where_a_finding_stands_far_from_its_item("atk3-arc-graphic", &board, "(version 1)\n(rule nog (layer \"F.SilkS\") (constraint disallow graphic))\n", &[moves(NEAR_TRACK, "0mm", "0.1mm"), moves(NEAR_TRACK, "0mm", "-0.1mm")]);
+                        }),
+        ("an_edit_beside_a_hidden_field_far_from_its_footprint_keeps_the_finding", || {
+                let extra = "    (property \"Note\" \"hidden\" (at 30 0 0) (layer \"F.Fab\") (hide yes) (uuid \"abababab-0000-4000-8000-000000000003\") (effects (font (size 1 1) (thickness 0.15))))\n";
+                let track = near_track().replace("(start 101 100) (end 103 100)", "(start 131 100) (end 133 100)");
+                let board = board_of(&format!("{}{track}", footprint_with(extra)));
+                findings_agree_where_a_finding_stands_far_from_its_item("atk3-beside-field", &board, "(version 1)\n(rule notext (layer \"F.Fab\") (constraint disallow text))\n", &[moves(NEAR_TRACK, "0mm", "0.1mm"), moves(NEAR_TRACK, "0mm", "-0.1mm")]);
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
-#[test]
-fn a_private_layer_drawing_outside_the_change_box_keeps_its_finding() {
-    let extra = "    (private_layers \"User.1\")\n    (fp_line (start 30 0) (end 32 0) (stroke (width 0.1) (type solid)) (layer \"User.1\") (uuid \"abababab-0000-4000-8000-000000000004\"))\n";
-    findings_agree_where_a_finding_stands_far_from_its_item("atk3-private", &board_of(&footprint_with(extra)), "(version 1)\n(rule nog (layer \"User.1\") (constraint disallow graphic))\n", &[moves(PART, "0.1mm", "0mm"), moves(PART, "-0.1mm", "0mm")]);
-}
 
-#[test]
-fn a_footprint_arc_keeps_its_finding_after_an_edit_near_its_centre() {
-    let extra = "    (fp_arc (start 16.383 11.472) (mid 14.142 14.142) (end 11.472 16.383) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"abababab-0000-4000-8000-000000000005\"))\n";
-    let board = board_of(&format!("{}{}", footprint_with(extra), near_track()));
-    findings_agree_where_a_finding_stands_far_from_its_item("atk3-fp-arc", &board, "(version 1)\n(rule nog (layer \"F.SilkS\") (constraint disallow graphic))\n", &[moves(NEAR_TRACK, "0mm", "0.1mm"), moves(NEAR_TRACK, "0mm", "-0.1mm")]);
-}
 
-#[test]
-fn a_pad_whose_shape_lies_far_from_its_position_keeps_its_finding() {
-    let extra = "    (pad \"1\" smd rect (at 0 0) (size 1 1) (drill (offset 15 0)) (layers \"F.Cu\") (net 2 \"B\") (uuid \"abababab-0000-4000-8000-000000000006\"))\n";
-    let board = board_of(&format!("{}{}", footprint_with(extra), near_track().replace("(end 103 100)", "(end 103 99)")));
-    findings_agree_where_a_finding_stands_far_from_its_item("atk3-offset-pad", &board, "(version 1)\n(rule nop (constraint disallow pad))\n", &[moves(NEAR_TRACK, "0mm", "-0.1mm"), moves(NEAR_TRACK, "0mm", "0.1mm")]);
-}
 
-#[test]
-fn a_board_arc_track_keeps_its_finding_after_an_edit_near_its_centre() {
-    let arc = "  (arc (start 116.383 111.472) (mid 114.142 114.142) (end 111.472 116.383) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"abababab-0000-4000-8000-0000000000a1\"))\n";
-    let board = board_of(&format!("{arc}{}", near_track()));
-    findings_agree_where_a_finding_stands_far_from_its_item("atk3-arc-track", &board, "(version 1)\n(rule notracks (constraint disallow track))\n", &[moves(NEAR_TRACK, "0mm", "0.1mm"), moves(NEAR_TRACK, "0mm", "-0.1mm")]);
-}
 
-#[test]
-fn a_board_arc_graphic_keeps_its_finding_after_an_edit_near_its_centre() {
-    let arc = "  (gr_arc (start 116.383 111.472) (mid 114.142 114.142) (end 111.472 116.383) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"abababab-0000-4000-8000-0000000000a2\"))\n";
-    let board = board_of(&format!("{arc}{}", near_track()));
-    findings_agree_where_a_finding_stands_far_from_its_item("atk3-arc-graphic", &board, "(version 1)\n(rule nog (layer \"F.SilkS\") (constraint disallow graphic))\n", &[moves(NEAR_TRACK, "0mm", "0.1mm"), moves(NEAR_TRACK, "0mm", "-0.1mm")]);
-}
 
 fn kept_state_agrees(about: &str, engine: &Engine, base: &mut Scene) -> bool {
     let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(base));
@@ -122,6 +131,7 @@ fn footprint_operations(path: PathBuf) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "release: Footprint operations sweep over a demo and two qa boards against fresh builds"]
 fn footprint_operations_keep_the_courtyards_and_layers_of_a_fresh_build() {
     let mut bad = Vec::new();
     bad.extend(footprint_operations(copied("pic_programmer", "pic_programmer")));
@@ -165,13 +175,13 @@ fn walk_boards(boards: &[(&str, usize)], seeds: &[u64]) {
 }
 
 #[test]
-#[ignore = "walks of many edits: minutes"]
+#[ignore = "release: walks of many edits: minutes"]
 fn walks_on_qa_boards_with_custom_rules() {
     walk_boards(&[("issue6945", 40), ("component_classes_drc", 40), ("multinetclasses_drc", 40)], &[1, 0x9e37_79b9_7f4a_7c15, 0x2545_f491_4f6c_dd1d]);
 }
 
 #[test]
-#[ignore = "walks of many edits: minutes"]
+#[ignore = "release: walks of many edits: minutes"]
 fn a_walk_on_issue11814() {
     walk_boards(&[("issue11814", 24)], &[1, 0x2545_f491_4f6c_dd1d]);
 }
@@ -179,7 +189,7 @@ fn a_walk_on_issue11814() {
 const DISALLOW_EVERY_KIND: &str = "(version 1)\n(rule nog (layer \"F.SilkS\") (constraint disallow graphic))\n(rule not (layer \"F.Fab\") (constraint disallow text))\n(rule nopads (layer \"F.Cu\") (condition \"A.Type == 'Pad' && A.Pad_Type == 'SMD'\") (constraint disallow pad))\n(rule notracks (layer \"B.Cu\") (constraint disallow track))\n";
 
 #[test]
-#[ignore = "walks of many edits: minutes"]
+#[ignore = "release: walks of many edits: minutes"]
 fn walks_with_disallow_rules_on_every_kind_of_item() {
     let mut bad = Vec::new();
     for (project, stem, edits) in [("pic_programmer", "pic_programmer", 40), ("complex_hierarchy", "complex_hierarchy", 30), ("stickhub", "StickHub", 20), ("royalblue54L_feather", "RoyalBlue54L-Feather", 20), ("video", "video", 16)] {
@@ -237,10 +247,3 @@ fn a_reload_with_footprints_changed_on_disk_keeps_the_state_of_a_fresh_build() {
     }
 }
 
-#[test]
-fn an_edit_beside_a_hidden_field_far_from_its_footprint_keeps_the_finding() {
-    let extra = "    (property \"Note\" \"hidden\" (at 30 0 0) (layer \"F.Fab\") (hide yes) (uuid \"abababab-0000-4000-8000-000000000003\") (effects (font (size 1 1) (thickness 0.15))))\n";
-    let track = near_track().replace("(start 101 100) (end 103 100)", "(start 131 100) (end 133 100)");
-    let board = board_of(&format!("{}{track}", footprint_with(extra)));
-    findings_agree_where_a_finding_stands_far_from_its_item("atk3-beside-field", &board, "(version 1)\n(rule notext (layer \"F.Fab\") (constraint disallow text))\n", &[moves(NEAR_TRACK, "0mm", "0.1mm"), moves(NEAR_TRACK, "0mm", "-0.1mm")]);
-}

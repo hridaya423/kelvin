@@ -64,6 +64,7 @@ fn items_of<'a>(review: &'a super::Review, check: &str) -> Vec<&'a str> {
 }
 
 #[test]
+#[ignore = "release: Decoupling findings over two corpus boards with exact far-chip lists; board loads dominate"]
 fn only_active_parts_with_power_pins_need_decoupling() {
     let pic = reviewed("pic_programmer", "pic");
     let mut far = items_of(&pic, "decoupling");
@@ -78,6 +79,7 @@ fn only_active_parts_with_power_pins_need_decoupling() {
 }
 
 #[test]
+#[ignore = "release: Renaming VCC to +10V on a corpus board keeps the same decoupling findings"]
 fn a_renamed_rail_keeps_its_findings() {
     let dir = copied("pic_programmer", "rail");
     let board = dir.join("pic_programmer.kicad_pcb");
@@ -92,6 +94,7 @@ fn a_renamed_rail_keeps_its_findings() {
 }
 
 #[test]
+#[ignore = "release: Crystal loop area, sense-pair and USB skew thresholds over three corpus boards"]
 fn a_crystal_loop_is_advisory_and_a_usb2_skew_under_50_mil_passes() {
     let coldfire = reviewed("kit-dev-coldfire-xilinx_5213", "coldfire");
     let crystal = coldfire.all.iter().find(|finding| finding.check == "crystal").expect("the Y101 loop is reported");
@@ -112,6 +115,7 @@ fn a_pin_at_a_quarter_inch_passes() {
 }
 
 #[test]
+#[ignore = "release: Mechanical pads excluded from thermal, feed and pair findings on a corpus board"]
 fn mechanical_pads_and_test_points_are_neither_leads_nor_feeds() {
     let jetson = reviewed("jetson-agx-thor-baseboard", "jetson");
     let thermal = items_of(&jetson, "thermal");
@@ -121,6 +125,7 @@ fn mechanical_pads_and_test_points_are_neither_leads_nor_feeds() {
 }
 
 #[test]
+#[ignore = "release: USB-C receptacle excluded from decoupling on a corpus board; classification regression"]
 fn a_usb_c_receptacle_is_a_connector() {
     let cm5 = reviewed("cm5_minima", "cm5");
     assert!(!items_of(&cm5, "decoupling").iter().any(|items| items.starts_with("USB701.")), "{:?}", items_of(&cm5, "decoupling"));

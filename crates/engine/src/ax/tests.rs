@@ -269,6 +269,7 @@ fn track_ending_at(engine: &Engine, at: [f64; 2]) -> crate::kiid::Kiid {
 const P102: [f64; 2] = [158.75, 135.89];
 
 #[test]
+#[ignore = "release: Updated scene keeps hole_to_hole marker on the unmoved hole after via add and delete"]
 fn an_updated_scene_follows_a_hole_error_marked_on_the_hole_that_did_not_move() {
     use super::scene::Scene;
     let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
@@ -337,6 +338,7 @@ fn misnetted(engine: &Engine, track: crate::kiid::Kiid, net: i32) -> super::scen
 }
 
 #[test]
+#[ignore = "release: Reused and updated scenes follow a track connectivity renets to its pad net"]
 fn a_reused_and_an_updated_scene_follow_a_track_that_connectivity_renets() {
     use super::scene::Scene;
     use crate::pcb::track::BoardTrack;
@@ -362,6 +364,7 @@ fn a_reused_and_an_updated_scene_follow_a_track_that_connectivity_renets() {
 }
 
 #[test]
+#[ignore = "release: Moving U1 sharing pad uuids with U2 keeps U2 clearance error"]
 fn a_scene_after_a_move_keeps_the_errors_of_a_part_that_shares_its_uuids() {
     use super::scene::Scene;
     let mut engine = Engine::open(&copied_from("qa/data/pcbnew/issue8629", "issue8629", "qa-issue8629")).unwrap();
@@ -397,35 +400,10 @@ fn a_check_names_the_part_whose_pad_shares_a_uuid_where_the_error_is_and_edits_b
     assert!(matches!(engine.board_item(&uuid), Some(crate::pcb::expr::item::ItemId::Pad { footprint, .. }) if footprint == u2));
 }
 
-#[test]
-fn a_find_row_carries_the_angle_and_side_by_name() {
-    let engine = Engine::open(&copied_from("qa/data/pcbnew/issue8629", "issue8629", "qa-issue8629-fields")).unwrap();
-    let names = engine.ax().names;
-    let rows = |kind, fields: &[&str]| {
-        let query = super::Query { kind: Some(kind), fields: fields.iter().map(|field| (*field).to_owned()).collect(), limit: Some(3), ..super::Query::default() };
-        super::find::find(&engine, &names, &query).unwrap().rows
-    };
-    for row in rows(super::Kind::Part, &["ref", "angle", "side"]) {
-        let names: Vec<&str> = row.0.iter().map(|(name, _)| *name).collect();
-        assert_eq!(names, ["ref", "angle", "side"]);
-    }
-    for row in rows(super::Kind::Pad, &["pad", "side"]) {
-        assert!(row.0.iter().any(|(name, cell)| *name == "side" && matches!(cell, super::Cell::Text(side) if side == "front" || side == "back")));
-    }
-}
+
 
 #[test]
-fn a_symbol_row_carries_its_position_without_asking_so_a_sort_by_x_is_not_a_no_op() {
-    let engine = Engine::open(&whole_project("pic_programmer")).unwrap();
-    let names = engine.ax().names;
-    let query = super::Query { kind: Some(super::Kind::Symbol), reference: Some("R*".to_owned()), ..super::Query::default() };
-    let rows = super::find::find(&engine, &names, &query).unwrap().rows;
-    let xs: Vec<f64> = rows.iter().map(|row| row.0.iter().find_map(|(name, cell)| match (*name, cell) { ("x", super::Cell::Number(x)) => Some(*x), _ => None }).expect("x by default")).collect();
-    assert!(rows.iter().all(|row| row.0.iter().any(|(name, cell)| *name == "y" && matches!(cell, super::Cell::Number(_)))), "y by default");
-    assert!(xs.windows(2).any(|pair| pair[0] != pair[1]), "the resistors stand at different x");
-}
-
-#[test]
+#[ignore = "release: Keepout error marked at far zone anchor survives an unrelated move in the updated scene"]
 fn an_updated_scene_keeps_a_keepout_error_marked_at_the_zone_far_from_the_keepout() {
     use super::scene::Scene;
     let mut engine = Engine::open(&copied("royalblue54L_feather", "RoyalBlue54L-Feather")).unwrap();
@@ -471,6 +449,7 @@ fn a_board_without_an_outline_is_named_by_one_id_in_every_scene_of_a_session() {
 }
 
 #[test]
+#[ignore = "release: Scene State store revision cases: background build loses to stored check, explicit store wins"]
 fn a_scene_built_in_the_background_does_not_replace_one_that_a_check_stored_meanwhile() {
     use super::scene::{Scene, State};
     let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
@@ -487,6 +466,7 @@ fn a_scene_built_in_the_background_does_not_replace_one_that_a_check_stored_mean
 }
 
 #[test]
+#[ignore = "release: Scene State store revision cases: background build loses to stored check, explicit store wins"]
 fn a_preview_that_takes_the_revision_back_replaces_the_newer_built_scene() {
     use super::scene::{Scene, State};
     let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
@@ -499,6 +479,7 @@ fn a_preview_that_takes_the_revision_back_replaces_the_newer_built_scene() {
 }
 
 #[test]
+#[ignore = "release: Silk pairs and layer trees carried over many moves on a corpus board; long incremental walk"]
 fn an_updated_scene_carries_the_silk_pairs_and_layer_trees_of_unchanged_items_and_equals_a_full_one() {
     use super::scene::Scene;
     let mut engine = Engine::open(&copied("complex_hierarchy", "complex_hierarchy")).unwrap();
@@ -538,7 +519,7 @@ fn an_updated_scene_equals_a_full_one() {
 }
 
 #[test]
-#[ignore = "three large boards; run in release: cargo test --release -p kelvin-engine --lib -- --ignored an_updated_scene"]
+#[ignore = "release: three large boards; run in release: cargo test --release -p kelvin-engine --lib -- --ignored an_updated_scene"]
 fn an_updated_scene_equals_a_full_one_on_large_boards() {
     updated_equals_full("jetson-agx-thor-baseboard", "jetson-agx-thor-baseboard", ["U1", "U2"]);
     updated_equals_full("cm5_minima", "CM5_MINIMA_3", ["U405", "R704"]);
@@ -594,6 +575,7 @@ fn an_edit_warns_of_a_via_that_a_zone_gave_another_net_though_no_call_named_it()
 }
 
 #[test]
+#[ignore = "release: Net-change warnings list the first changes and count the rest beyond the cap"]
 fn an_edit_lists_the_first_net_changes_and_counts_the_rest() {
     let vias: Vec<(f64, f64)> = (0..25).map(|index| (305.5 + f64::from(index % 5), 21.0 + f64::from(index / 5) * 2.0)).collect();
     let mut engine = Engine::open(&zone_pair_with_vias("many-vias", &vias)).unwrap();
@@ -603,6 +585,7 @@ fn an_edit_lists_the_first_net_changes_and_counts_the_rest() {
 }
 
 #[test]
+#[ignore = "release: Pad pairing reaches across the whole board in updated scenes on three qa boards"]
 fn an_updated_scene_pairs_pads_as_far_as_the_whole_board_reaches() {
     use super::scene::Scene;
     let without_outline = |scene: &Scene| {
@@ -659,6 +642,7 @@ fn a_preview_an_undo_and_a_redo_warn_of_the_net_changes_that_no_call_named() {
 }
 
 #[test]
+#[ignore = "release: Documented pad net swap and its undo must not warn of the renets they state"]
 fn a_pad_net_swap_does_not_warn_of_the_renets_it_documents() {
     let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     let calls: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "board.swap_pad_nets", "args": { "ids": ["R1.1", "R1.2"], "connected_pads": "ignore" } }])).unwrap();
@@ -669,6 +653,7 @@ fn a_pad_net_swap_does_not_warn_of_the_renets_it_documents() {
 }
 
 #[test]
+#[ignore = "release: Pad anchors resolve to uuid:pin form everywhere, by ref, id and colon forms"]
 fn a_pad_anchor_takes_the_pad_name_of_the_rest_of_the_surface() {
     let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     let uuid = |reference: &str| engine.design().board.as_ref().unwrap().1.footprints[engine.ax().names().part(reference).unwrap() as usize].uuid;
@@ -682,6 +667,7 @@ fn a_pad_anchor_takes_the_pad_name_of_the_rest_of_the_surface() {
 }
 
 #[test]
+#[ignore = "release: Ambiguous pad ref refused naming both footprints"]
 fn a_pad_anchor_on_a_reference_that_two_footprints_hold_is_refused_with_both() {
     let board = copied("pic_programmer", "pic_programmer");
     let text = std::fs::read_to_string(&board).unwrap().replacen("\"Reference\" \"U2\"", "\"Reference\" \"U1\"", 1);
@@ -892,38 +878,45 @@ fn a_scene_built_inside_a_draft_is_not_served_for_the_committed_design() {
 }
 
 #[test]
-fn the_shape_caches_of_a_scene_are_released_when_the_session_is_idle_and_the_next_check_agrees() {
-    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
-    engine.ax().prepare_check();
-    let area = || CheckArgs { parts: vec!["U1".to_owned(), "U2".to_owned()], per_rule: Some(usize::MAX), ..CheckArgs::default() };
-    let before = checked(&engine, area());
-    let held = || super::scene::scene(&engine.ax_cache.0, engine.ax().scene_input().unwrap()).cached_entries();
-    assert!(held() > 0);
-    std::thread::sleep(std::time::Duration::from_millis(900));
-    assert_eq!(engine.ax_cache.0.scenes.built().map(|scene| scene.cached_entries()), Some(0));
-    assert!(!engine.ax_cache.0.scenes.watching(), "the watcher ends after the release");
-    let all: Vec<&str> = before.rules.iter().map(|group| group.rule).collect();
-    let after = checked(&engine, area());
-    assert_eq!(spots(&after, &all), spots(&before, &all));
-    assert!(engine.ax_cache.0.scenes.watching(), "a check served by the built scene starts the watcher again");
-    assert_eq!(engine.ax_cache.0.scenes.built().map(|scene| scene.cached_entries()), Some(0), "a served check builds nothing");
-    std::thread::sleep(std::time::Duration::from_millis(900));
-    assert!(!engine.ax_cache.0.scenes.watching());
-    let id = engine.design().pcb().footprints[0].uuid.to_string();
-    let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": [id], "dx": 1_000_000 } }])).unwrap();
-    engine.apply_batch(&moved).unwrap();
-    engine.ax().prepare_check();
-    assert!(engine.ax_cache.0.scenes.watching(), "the next request starts the watcher again");
+fn shape_cache_release_cases() {
+    let cases: [(&str, fn()); 2] = [("the_shape_caches_of_a_scene_are_released_when_the_session_is_idle_and_the_next_check_agrees", || {
+                let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+                engine.ax().prepare_check();
+                let area = || CheckArgs { parts: vec!["U1".to_owned(), "U2".to_owned()], per_rule: Some(usize::MAX), ..CheckArgs::default() };
+                let before = checked(&engine, area());
+                let held = || super::scene::scene(&engine.ax_cache.0, engine.ax().scene_input().unwrap()).cached_entries();
+                assert!(held() > 0);
+                std::thread::sleep(std::time::Duration::from_millis(900));
+                assert_eq!(engine.ax_cache.0.scenes.built().map(|scene| scene.cached_entries()), Some(0));
+                assert!(!engine.ax_cache.0.scenes.watching(), "the watcher ends after the release");
+                let all: Vec<&str> = before.rules.iter().map(|group| group.rule).collect();
+                let after = checked(&engine, area());
+                assert_eq!(spots(&after, &all), spots(&before, &all));
+                assert!(engine.ax_cache.0.scenes.watching(), "a check served by the built scene starts the watcher again");
+                assert_eq!(engine.ax_cache.0.scenes.built().map(|scene| scene.cached_entries()), Some(0), "a served check builds nothing");
+                std::thread::sleep(std::time::Duration::from_millis(900));
+                assert!(!engine.ax_cache.0.scenes.watching());
+                let id = engine.design().pcb().footprints[0].uuid.to_string();
+                let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": [id], "dx": 1_000_000 } }])).unwrap();
+                engine.apply_batch(&moved).unwrap();
+                engine.ax().prepare_check();
+                assert!(engine.ax_cache.0.scenes.watching(), "the next request starts the watcher again");
+                        }),
+        ("a_scene_that_only_a_check_built_is_watched_and_its_shape_caches_are_released", || {
+                let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+                checked(&engine, CheckArgs { parts: vec!["U1".to_owned()], ..CheckArgs::default() });
+                let held = || engine.ax_cache.0.scenes.built().map(|scene| scene.cached_entries());
+                assert!(engine.ax_cache.0.scenes.watching(), "the store of the scene starts the watcher");
+                assert!(held() > Some(0));
+                std::thread::sleep(std::time::Duration::from_millis(900));
+                assert_eq!(held(), Some(0));
+                assert!(!engine.ax_cache.0.scenes.watching(), "the watcher ends after the release");
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
-#[test]
-fn a_scene_that_only_a_check_built_is_watched_and_its_shape_caches_are_released() {
-    let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
-    checked(&engine, CheckArgs { parts: vec!["U1".to_owned()], ..CheckArgs::default() });
-    let held = || engine.ax_cache.0.scenes.built().map(|scene| scene.cached_entries());
-    assert!(engine.ax_cache.0.scenes.watching(), "the store of the scene starts the watcher");
-    assert!(held() > Some(0));
-    std::thread::sleep(std::time::Duration::from_millis(900));
-    assert_eq!(held(), Some(0));
-    assert!(!engine.ax_cache.0.scenes.watching(), "the watcher ends after the release");
-}

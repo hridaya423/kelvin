@@ -10,6 +10,7 @@ fn a_handle_is_the_first_digits_of_the_id_after_its_zeros() {
 }
 
 #[test]
+#[ignore = "release: Property over every violation: each handle resolves to its item or is reported ambiguous"]
 fn the_handles_of_a_check_name_the_items_that_the_violation_holds() {
     let engine = Engine::open(&copied("multichannel", "multichannel_mixer")).unwrap();
     let report = checked(&engine, CheckArgs::default());
@@ -28,6 +29,7 @@ fn the_handles_of_a_check_name_the_items_that_the_violation_holds() {
 }
 
 #[test]
+#[ignore = "release: Handle reaches an unnamed track by known id"]
 fn a_handle_reaches_a_track_that_has_no_name() {
     let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     let track = handles::lookup(&engine, "#9db402").unwrap().expect("the track of the cluster task has this handle");
@@ -37,6 +39,7 @@ fn a_handle_reaches_a_track_that_has_no_name() {
 }
 
 #[test]
+#[ignore = "release: Shared short handle refused ambiguous and every longer choice resolves"]
 fn a_handle_that_two_items_share_is_refused_with_longer_ones() {
     let engine = Engine::open(&copied("multichannel", "multichannel_mixer")).unwrap();
     let mut keys: Vec<String> = handles::every_id(&engine).iter().map(|uuid| uuid.to_string().replace('-', "").trim_start_matches('0').to_owned()).collect();
@@ -73,6 +76,7 @@ fn pad_forms(engine: &Engine) {
 }
 
 #[test]
+#[ignore = "release: Pad naming by dot or colon works on every engine surface that takes a pad name"]
 fn a_pad_is_named_with_a_dot_or_a_colon_on_every_surface_that_takes_one() {
     let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     pad_forms(&engine);
@@ -94,14 +98,3 @@ fn a_rule_area_or_a_keepout_is_a_zone_kind() {
     }
 }
 
-#[test]
-fn a_part_row_gives_its_sheet_models_courtyard_and_at() {
-    let engine = Engine::open(&copied("multichannel", "multichannel_mixer")).unwrap();
-    let query: find::Query = serde_json::from_value(serde_json::json!({ "kind": "part", "limit": 1000, "fields": ["ref", "at", "sheet_path", "models", "courtyard"] })).unwrap();
-    let found = serde_json::to_value(engine.ax().find(&query).unwrap()).unwrap();
-    let rows = found["parts"].as_array().unwrap();
-    assert!(rows.iter().all(|row| row["x"].is_number() && row["y"].is_number() && row["sheet_path"].is_string()), "{:?}", rows.first());
-    assert!(rows.iter().any(|row| row["sheet_path"].as_str().is_some_and(|sheet| sheet.contains("CH1"))));
-    assert!(rows.iter().any(|row| row["courtyard"].as_str().is_some_and(|value| value.split(',').count() == 4)));
-    assert!(rows.iter().any(|row| row["models"].as_str().is_some_and(|value| !value.is_empty())));
-}

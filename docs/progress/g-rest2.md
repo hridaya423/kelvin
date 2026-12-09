@@ -33,6 +33,20 @@ Verified on PC (~/kelvin-build/pc-sh g-rest2):
 - cargo xtask kicad-cli-check: FAILURE with exactly 1 place, tools/release/macos.sh:32 (a KICAD_CLI= assignment in a shell script). Pre-existing on base b83877a0d: git show HEAD:tools/release/macos.sh has the same line, and neither that file nor xtask/src/kicad_cli.rs is touched here; our diff adds no naming place (count would otherwise rise). Reported, not hidden; not in Prest-04 scope to fix (would touch the release script / allow-list in kicad_cli.rs, which the task forbids touching).
 - cargo xtask network-check: 0 attempts, guard active (after cargo test -p kelvin-engine --lib offline: 2 passed, which writes the guard self-test line network-check requires).
 
-## Prest-05, Prest-08, Prest-06
+## Prest-05 (verified on PC)
+
+- store() now returns io::Result<()> with ? on every create_dir_all/write; done is written last, only after all succeed. publish() renames staged->cache only through store().and_then(...), always removes the staged folder afterwards, and returns the error; the caller pushes "{case}: cannot store the kicad run: {error}" into the gate failures and does not tally the case. The two diff-dump store() calls likewise report into failures instead of discarding.
+- Split: JOBS, PCB_PROJECTS, SCH_PROJECTS, project_inputs, library_inputs, cases (now pub(super)), the jobset block, plus FAILING_SET_BOARDS/KICAD_NONDETERMINISTIC (used only there) moved verbatim to xtask/src/cli_jobs/cases.rs (verified line-identical to the original apart from blank separators and pub(super) on cases/JOBSET_FILE). cli_jobs.rs keeps Source/Input/Case/Run and all run/compare/store logic (1072 -> 653 lines). JOBSET_FILE is pub(super) in cases.rs; the one parent use reads cases::JOBSET_FILE.
+- oracle_root() in cli_jobs deleted; both uses now crate::fs_util::oracle_dir("cli-jobs") (Prest-04 merged first, as the package directs). Cache layout, key (case.id) and every compared string unchanged.
+- Verify: cargo test -p xtask 51 tests: 50 passed, import_eagle a_kicad_resave... failed once under PC contention (its 600 ms limit; spawning cmd exceeded it) and passed on immediate rerun alone (1 passed). Prest-05 touches none of that code. Count unchanged from Prest-04 (51).
+- CLI gate cache proof (cargo build -p kelvin-cli -p xtask, then cargo xtask cli-jobs-compare "pcb upgrade" pic_programmer, 3 cases; pre-existing cache entries for plain/force moved aside first):
+  - Cold run: exit 0, cases: 3, equal: 3, different: 0, not run: 0; child processes 6 (3 kicad + 3 kelvin).
+  - Cached run: exit 0, same totals; child processes 3 (kelvin only; kicad runs loaded from cache). Same verdict with and without cache.
+  - Invalidation: removed cache/pcb-upgrade__pic_programmer__plain/done; rerun: same totals, child processes 4 (exactly the plain kicad run respawned), done rewritten. The loader refuses entries without done, so a half-written entry is never served. (Cache key remains case.id per the package's Keep; a different input name is a different key.)
+  - Publish failure proof in an isolated KELVIN_ORACLE under TMP with cli-jobs/cache as a plain file: exit 1, three DIFF lines "...: cannot store the kicad run: Cannot create a file when that file already exists. (os error 183)", cases: 3, equal: 0, not run: 3, staged store folder removed, nothing renamed into cache.
+  - Moved-aside pre-existing cache entries deleted after the regenerated ones verified (done present); shared cache left with fresh entries for the 3 cases.
+- Gates after Prest-05: roundtrip 767 identical / 351 legacy / 1 failed; comments 0; kicad-cli-check same single pre-existing tools/release/macos.sh:32 (count unchanged, so the split adds no naming place); network-check 0 attempts, guard active.
+
+## Prest-08, Prest-06
 
 Not started.

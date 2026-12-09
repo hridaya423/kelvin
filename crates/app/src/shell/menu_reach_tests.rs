@@ -118,7 +118,7 @@ pub(super) fn kelvin_reach() -> BTreeMap<(&'static str, &'static str), BTreeSet<
 }
 
 #[test]
-#[ignore]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app write_the_reach_of_kelvin_to_a_file -- --ignored"]
 fn write_the_reach_of_kelvin_to_a_file() {
     let mut json = String::from("{\n");
     let reach = kelvin_reach();
@@ -182,7 +182,7 @@ fn the_ways_that_kicad_gives_a_done_row_and_kelvin_lacks_are_the_ones_listed_in_
 }
 
 #[test]
-#[ignore]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app write_the_reach_baseline -- --ignored"]
 fn write_the_reach_baseline() {
     let text: String = lacking_ways().iter().map(|(key, source)| format!("{key}\t{source}\n")).collect();
     std::fs::write(baseline_path(), text).expect("write the baseline");
@@ -244,7 +244,7 @@ fn context_menus_of_kelvin() -> BTreeMap<(&'static str, String), Vec<String>> {
 }
 
 #[test]
-#[ignore]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app write_the_context_menus_of_kelvin_by_item_kind -- --ignored"]
 fn write_the_context_menus_of_kelvin_by_item_kind() {
     let found = context_menus_of_kelvin();
     let mut out = serde_json::Map::new();
@@ -314,7 +314,7 @@ fn the_entries_of_a_context_menu_that_kicad_gives_an_item_kind_for_a_done_row_an
 }
 
 #[test]
-#[ignore]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app write_the_context_baseline -- --ignored"]
 fn write_the_context_baseline() {
     let lacking = lacking_in_context_menus();
     let text: String = lacking.iter().map(|(key, source)| format!("{key}\t{source}\n")).collect();

@@ -299,7 +299,7 @@ fn frames(name: &str, rounds: usize, mut frame: impl FnMut(usize)) {
 }
 
 #[test]
-#[ignore = "counts what an edit and an interactive frame copy on the jetson board"]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app what_an_edit_and_a_frame_copy_on_jetson -- --ignored: counts what an edit and an interactive frame copy on the jetson board"]
 fn what_an_edit_and_a_frame_copy_on_jetson() {
     counting();
     THREAD.with(|id| id.set(1));
@@ -395,7 +395,7 @@ fn settle(s: &mut State) {
 }
 
 #[test]
-#[ignore = "times the shown selection with everything on the jetson board selected"]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app what_the_shown_selection_costs_with_everything_selected_on_jetson -- --ignored: times the shown selection with everything on the jetson board selected"]
 fn what_the_shown_selection_costs_with_everything_selected_on_jetson() {
     let mut s = jetson();
     s.run(super::Action::SelectAll);
@@ -410,7 +410,7 @@ fn what_the_shown_selection_costs_with_everything_selected_on_jetson() {
 }
 
 #[test]
-#[ignore = "builds the jetson scene twice and compares it item for item after each edit"]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app an_edited_jetson_scene_equals_a_scene_built_from_scratch -- --ignored: builds the jetson scene twice and compares it item for item after each edit"]
 fn an_edited_jetson_scene_equals_a_scene_built_from_scratch() {
     let (mut edited, mut whole) = (jetson(), jetson());
     let (footprint, small, track, some_track, pad, other_net, via_at) = {
@@ -450,7 +450,7 @@ fn an_edited_jetson_scene_equals_a_scene_built_from_scratch() {
 }
 
 #[test]
-#[ignore = "counts the slots, the time and the resident bytes of the jetson scene"]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app what_the_jetson_scene_holds -- --ignored: counts the slots, the time and the resident bytes of the jetson scene"]
 fn what_the_jetson_scene_holds() {
     counting();
     let s = jetson();
@@ -479,7 +479,7 @@ fn lit(s: &mut State, code: i32) -> (usize, Vec<u64>, Option<(V2, V2)>) {
 }
 
 #[test]
-#[ignore = "builds the jetson scene twice: a net changed in place against a scene built whole"]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app a_net_changed_in_place_keeps_the_net_tables_and_the_highlight_of_a_whole_build -- --ignored: builds the jetson scene twice: a net changed in place against a scene built whole"]
 fn a_net_changed_in_place_keeps_the_net_tables_and_the_highlight_of_a_whole_build() {
     let (mut edited, mut whole) = (jetson(), jetson());
     let (far, pad, pad_net, via_net, via_code, other_net, other_code) = {
@@ -586,7 +586,7 @@ fn a_selection_dropped_before_the_deferred_refresh_leaves_nothing_lit() {
 }
 
 #[test]
-#[ignore = "run with KELVIN_AWAY=1: the ratsnest of the frame that shows an edit, on the jetson board"]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app the_frame_of_an_edit_shows_the_ratsnest_that_the_rebuild_will_show -- --ignored: run with KELVIN_AWAY=1: the ratsnest of the frame that shows an edit, on the jetson board"]
 fn the_frame_of_an_edit_shows_the_ratsnest_that_the_rebuild_will_show() {
     assert!(std::env::var_os("KELVIN_AWAY").is_some(), "the edit goes through the engine thread: set KELVIN_AWAY=1");
     let mut s = jetson();

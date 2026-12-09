@@ -299,35 +299,41 @@ mod tests {
     }
 
     #[test]
-    fn mandatory_fields_are_case_insensitive_and_user_fields_are_not() {
-        for (lhs, rhs) in [("Value", "VALUE"), ("VALUE", "value"), ("Reference", "REFERENCE"), ("Footprint", "footprint"), ("Datasheet", "DATASHEET"), ("Description", "DESCRIPTION")] {
-            assert!(field_names_are_duplicates(lhs, rhs), "{lhs} {rhs}");
+    fn field_name_duplicate_cases() {
+        let cases: [(&str, fn()); 3] = [
+            ("mandatory_fields_are_case_insensitive_and_user_fields_are_not", || {
+                for (lhs, rhs) in [("Value", "VALUE"), ("VALUE", "value"), ("Reference", "REFERENCE"), ("Footprint", "footprint"), ("Datasheet", "DATASHEET"), ("Description", "DESCRIPTION")] {
+                    assert!(field_names_are_duplicates(lhs, rhs), "{lhs} {rhs}");
+                }
+                for (lhs, rhs) in [("Manufacturer", "MANUFACTURER"), ("MPN", "mpn"), ("Supplier", "supplier")] {
+                    assert!(!field_names_are_duplicates(lhs, rhs), "{lhs} {rhs}");
+                }
+            }),
+            ("identical_names_match_and_different_or_resembling_names_do_not", || {
+                for (lhs, rhs) in [("Manufacturer", "Manufacturer"), ("Value", "Value"), ("", "")] {
+                    assert!(field_names_are_duplicates(lhs, rhs));
+                }
+                for (lhs, rhs) in [("Manufacturer", "Supplier"), ("MPN", "Description"), ("Value", "MyValue"), ("VALUE", "ValueAdded")] {
+                    assert!(!field_names_are_duplicates(lhs, rhs), "{lhs} {rhs}");
+                }
+            }),
+            ("the_mandatory_set_of_a_sheet_a_global_label_or_nothing_decides_which_names_fold", || {
+                assert!(field_names_are_duplicates_in("Sheetname", "SHEETNAME", &SHEET_MANDATORY_FIELDS));
+                assert!(field_names_are_duplicates_in("Sheetfile", "SHEETFILE", &SHEET_MANDATORY_FIELDS));
+                assert!(!field_names_are_duplicates_in("Value", "VALUE", &SHEET_MANDATORY_FIELDS));
+                assert!(field_names_are_duplicates_in("Intersheetrefs", "INTERSHEETREFS", &GLOBALLABEL_MANDATORY_FIELDS));
+                assert!(!field_names_are_duplicates_in("Value", "VALUE", &GLOBALLABEL_MANDATORY_FIELDS));
+                assert!(!field_names_are_duplicates_in("Value", "VALUE", &[]));
+                assert!(!field_names_are_duplicates_in("Manufacturer", "MANUFACTURER", &[]));
+                assert!(field_names_are_duplicates_in("Same", "Same", &[]));
+            }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+                panic!("{label}: {message}");
+            }
         }
-        for (lhs, rhs) in [("Manufacturer", "MANUFACTURER"), ("MPN", "mpn"), ("Supplier", "supplier")] {
-            assert!(!field_names_are_duplicates(lhs, rhs), "{lhs} {rhs}");
-        }
-    }
-
-    #[test]
-    fn identical_names_match_and_different_or_resembling_names_do_not() {
-        for (lhs, rhs) in [("Manufacturer", "Manufacturer"), ("Value", "Value"), ("", "")] {
-            assert!(field_names_are_duplicates(lhs, rhs));
-        }
-        for (lhs, rhs) in [("Manufacturer", "Supplier"), ("MPN", "Description"), ("Value", "MyValue"), ("VALUE", "ValueAdded")] {
-            assert!(!field_names_are_duplicates(lhs, rhs), "{lhs} {rhs}");
-        }
-    }
-
-    #[test]
-    fn the_mandatory_set_of_a_sheet_a_global_label_or_nothing_decides_which_names_fold() {
-        assert!(field_names_are_duplicates_in("Sheetname", "SHEETNAME", &SHEET_MANDATORY_FIELDS));
-        assert!(field_names_are_duplicates_in("Sheetfile", "SHEETFILE", &SHEET_MANDATORY_FIELDS));
-        assert!(!field_names_are_duplicates_in("Value", "VALUE", &SHEET_MANDATORY_FIELDS));
-        assert!(field_names_are_duplicates_in("Intersheetrefs", "INTERSHEETREFS", &GLOBALLABEL_MANDATORY_FIELDS));
-        assert!(!field_names_are_duplicates_in("Value", "VALUE", &GLOBALLABEL_MANDATORY_FIELDS));
-        assert!(!field_names_are_duplicates_in("Value", "VALUE", &[]));
-        assert!(!field_names_are_duplicates_in("Manufacturer", "MANUFACTURER", &[]));
-        assert!(field_names_are_duplicates_in("Same", "Same", &[]));
     }
 
     #[test]

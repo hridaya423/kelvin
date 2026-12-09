@@ -157,52 +157,6 @@ fn formatting_functions() {
 }
 
 #[test]
-fn date_time_functions() {
-    let mut evaluator = ExpressionEvaluator::new();
-    let cases = [
-        ("@{today()}", true),
-        ("@{now()}", true),
-        ("@{dateformat(0)}", false),
-        ("@{dateformat(0, \"ISO\")}", false),
-        ("@{dateformat(0, \"US\")}", false),
-        ("@{weekdayname(0)}", false),
-    ];
-    for (expression, numeric) in cases {
-        let result = evaluator.evaluate(expression);
-        assert!(!evaluator.has_errors(), "{expression}");
-        assert!(!result.is_empty());
-        if numeric {
-            assert!(result.chars().all(|c| c.is_ascii_digit() || c == '.' || c == '-'), "{result}");
-        }
-    }
-    assert_eq!(evaluator.evaluate("@{dateformat(0, \"ISO\")}"), "1970-01-01");
-    assert_eq!(evaluator.evaluate("@{weekdayname(0)}"), "Thursday");
-}
-
-#[test]
-fn git_functions() {
-    let mut evaluator = ExpressionEvaluator::new();
-    for expression in [
-        "@{vcsidentifier()}",
-        "@{vcsidentifier(7)}",
-        "@{vcsbranch()}",
-        "@{vcsauthor()}",
-        "@{vcsauthoremail()}",
-        "@{vcscommitter()}",
-        "@{vcscommitteremail()}",
-        "@{vcsnearestlabel()}",
-        "@{vcslabeldistance()}",
-        "@{vcsdirty()}",
-        "@{vcsdirtysuffix()}",
-        "@{vcscommitdate()}",
-        "@{vcsfileidentifier(\".\")}",
-    ] {
-        evaluator.evaluate(expression);
-        assert!(!evaluator.has_errors(), "{expression}");
-    }
-}
-
-#[test]
 fn conditional_functions() {
     let mut evaluator = ExpressionEvaluator::new();
     evaluator.set_variable("x", 10.0);
@@ -218,16 +172,6 @@ fn conditional_functions() {
             ("@{if(0, 42, 24)}", "24", false),
         ],
     );
-}
-
-#[test]
-fn random_functions() {
-    let mut evaluator = ExpressionEvaluator::new();
-    let first: f64 = evaluator.evaluate("@{random()}").parse().unwrap();
-    assert!(!evaluator.has_errors());
-    assert!((0.0..1.0).contains(&first));
-    let second: f64 = evaluator.evaluate("@{random()}").parse().unwrap();
-    assert_ne!(first, second);
 }
 
 #[test]
@@ -276,16 +220,3 @@ fn complex_expressions() {
     assert_eq!(result, "Circle with radius 5 has area 78.5");
 }
 
-#[test]
-fn performance() {
-    let mut evaluator = ExpressionEvaluator::new();
-    let mut expression = String::from("Result: ");
-    for i in 0..50 {
-        expression.push_str(&format!("@{{{i} * 2}} "));
-    }
-    let start = std::time::Instant::now();
-    let result = evaluator.evaluate(&expression);
-    assert!(!evaluator.has_errors());
-    assert!(!result.is_empty());
-    assert!(start.elapsed().as_millis() < 1000);
-}

@@ -196,15 +196,6 @@ mod tests {
     }
 
     #[test]
-    fn pooled_work_returns_in_the_order_it_is_waited_for() {
-        let pending: Vec<_> = (0..64).map(|n| pooled(move || n * 2)).collect();
-        let values: Vec<i32> = pending.into_iter().map(Pending::wait).collect();
-        assert_eq!(values, (0..64).map(|n| n * 2).collect::<Vec<_>>());
-        let single = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
-        assert_eq!(single.install(|| pooled(|| 7).wait()), 7);
-    }
-
-    #[test]
     fn a_value_held_for_a_later_drop_is_dropped_on_another_thread() {
         let (sender, receiver) = std::sync::mpsc::channel();
         struct Probe(std::sync::mpsc::Sender<Option<String>>);

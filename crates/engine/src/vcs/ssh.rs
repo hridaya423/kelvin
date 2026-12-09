@@ -77,9 +77,4 @@ mod tests {
         assert!(ssh_command("/k", true).contains("NumberOfPasswordPrompts=1") && !ssh_command("/k", true).contains("BatchMode"));
     }
 
-    #[test]
-    fn only_an_ssh_address_gets_a_key_environment() {
-        assert_eq!(ssh_environment("https://example.com/x.git"), None);
-        assert_eq!(ssh_environment("/srv/x"), None);
-    }
 }

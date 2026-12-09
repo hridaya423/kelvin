@@ -42,11 +42,20 @@ fn pins_after_loading(name: &str, subtype: &str) -> String {
 }
 
 #[test]
-fn a_potentiometer_subtype_is_found_after_the_text_variable_is_resolved() {
-    assert_eq!(pins_after_loading("variable", "${KIND}"), "1=r1 2=r0");
+fn sim_model_migration_cases() {
+    let cases: [(&str, fn()); 2] = [
+        ("a_potentiometer_subtype_is_found_after_the_text_variable_is_resolved", || {
+            assert_eq!(pins_after_loading("variable", "${KIND}"), "1=r1 2=r0");
+        }),
+        ("a_subtype_of_another_kind_leaves_the_pin_field_alone", || {
+            assert_eq!(pins_after_loading("other", "-"), "1=+ 2=-");
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
-#[test]
-fn a_subtype_of_another_kind_leaves_the_pin_field_alone() {
-    assert_eq!(pins_after_loading("other", "-"), "1=+ 2=-");
-}

@@ -66,45 +66,45 @@ fn assert_close(value: f64, expected: f64, percent: f64) {
 }
 
 #[test]
-fn stroke_narrower_than_diameter_is_stroked() {
-    let (op, radius) = plot_one_circle(20000, FillT::NoFill, 2000, 5000, 1.0);
-    assert_eq!(op, 's');
-    assert_close(radius, 10000.0, 0.01);
-}
-
-#[test]
-fn filled_circle_with_outline_is_filled_and_stroked() {
-    let (op, radius) = plot_one_circle(20000, FillT::FilledShape, 2000, 5000, 1.0);
-    assert_eq!(op, 'b');
-    assert_close(radius, 10000.0, 0.01);
-}
-
-#[test]
-fn stroke_wider_than_diameter_is_filled_only() {
-    let (op, radius) = plot_one_circle(2000, FillT::NoFill, 20000, 5000, 1.0);
-    assert_eq!(op, 'f');
-    assert_close(radius, 11000.0, 0.01);
-}
-
-#[test]
-fn stroke_wider_than_diameter_uses_device_units() {
-    let (op, radius) = plot_one_circle(2000, FillT::NoFill, 20000, 5000, 25.4);
-    assert_eq!(op, 'f');
-    assert_close(radius, 11000.0 / 25.4, 0.01);
-}
-
-#[test]
-fn default_pen_width_is_resolved_before_sizing_the_disk() {
-    let (op, radius) = plot_one_circle(2000, FillT::NoFill, USE_DEFAULT_LINE_WIDTH, 20000, 1.0);
-    assert_eq!(op, 'f');
-    assert_close(radius, 11000.0, 0.01);
-}
-
-#[test]
-fn filled_circle_without_outline_is_filled_only() {
-    let (op, radius) = plot_one_circle(20000, FillT::FilledShape, 0, 5000, 1.0);
-    assert_eq!(op, 'f');
-    assert_close(radius, 10000.0, 0.01);
+fn plot_circle_stroke_fill_cases() {
+    let cases: [(&str, fn()); 6] = [
+        ("stroke_narrower_than_diameter_is_stroked", || {
+            let (op, radius) = plot_one_circle(20000, FillT::NoFill, 2000, 5000, 1.0);
+            assert_eq!(op, 's');
+            assert_close(radius, 10000.0, 0.01);
+        }),
+        ("filled_circle_with_outline_is_filled_and_stroked", || {
+            let (op, radius) = plot_one_circle(20000, FillT::FilledShape, 2000, 5000, 1.0);
+            assert_eq!(op, 'b');
+            assert_close(radius, 10000.0, 0.01);
+        }),
+        ("stroke_wider_than_diameter_is_filled_only", || {
+            let (op, radius) = plot_one_circle(2000, FillT::NoFill, 20000, 5000, 1.0);
+            assert_eq!(op, 'f');
+            assert_close(radius, 11000.0, 0.01);
+        }),
+        ("stroke_wider_than_diameter_uses_device_units", || {
+            let (op, radius) = plot_one_circle(2000, FillT::NoFill, 20000, 5000, 25.4);
+            assert_eq!(op, 'f');
+            assert_close(radius, 11000.0 / 25.4, 0.01);
+        }),
+        ("default_pen_width_is_resolved_before_sizing_the_disk", || {
+            let (op, radius) = plot_one_circle(2000, FillT::NoFill, USE_DEFAULT_LINE_WIDTH, 20000, 1.0);
+            assert_eq!(op, 'f');
+            assert_close(radius, 11000.0, 0.01);
+        }),
+        ("filled_circle_without_outline_is_filled_only", || {
+            let (op, radius) = plot_one_circle(20000, FillT::FilledShape, 0, 5000, 1.0);
+            assert_eq!(op, 'f');
+            assert_close(radius, 10000.0, 0.01);
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 fn dash_test_plotter() -> PdfPlotter {

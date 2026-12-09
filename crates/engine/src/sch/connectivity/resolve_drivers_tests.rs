@@ -94,46 +94,49 @@ fn driver_of(name: &str, text: &str) -> String {
 }
 
 #[test]
-fn bus_superset_preference() {
-    let text = header("", &format!("{} {} {}", wire("bus", 100, 120), label("BUS[1..3]", 100, 1), label("BUS[1..4]", 120, 2)));
-    assert_eq!(driver_of("bus_vector", &text), "BUS[1..4]");
-    let text = header("", &format!("{} {} {}", wire("bus", 100, 120), label("BUS[1..4]", 100, 1), label("BUS[1..3]", 120, 2)));
-    assert_eq!(driver_of("bus_vector_swapped", &text), "BUS[1..4]");
-    let text = header("", &format!("{} {}", wire("bus", 100, 120), label("BUS[1..4]", 120, 2)));
-    assert_eq!(driver_of("bus_vector_alone", &text), "BUS[1..4]");
-    let text = header("", &format!("{} {} {}", wire("bus", 100, 120), label("BUS{ ONE TWO THREE }", 100, 1), label("BUS{ ONE TWO THREE FOUR }", 120, 2)));
-    assert_eq!(driver_of("bus_group", &text), "BUS{ ONE TWO THREE FOUR }");
+fn resolve_drivers_qa_cases() {
+    let cases: [(&str, fn()); 5] = [
+        ("bus_superset_preference", || {
+            let text = header("", &format!("{} {} {}", wire("bus", 100, 120), label("BUS[1..3]", 100, 1), label("BUS[1..4]", 120, 2)));
+            assert_eq!(driver_of("bus_vector", &text), "BUS[1..4]");
+            let text = header("", &format!("{} {} {}", wire("bus", 100, 120), label("BUS[1..4]", 100, 1), label("BUS[1..3]", 120, 2)));
+            assert_eq!(driver_of("bus_vector_swapped", &text), "BUS[1..4]");
+            let text = header("", &format!("{} {}", wire("bus", 100, 120), label("BUS[1..4]", 120, 2)));
+            assert_eq!(driver_of("bus_vector_alone", &text), "BUS[1..4]");
+            let text = header("", &format!("{} {} {}", wire("bus", 100, 120), label("BUS{ ONE TWO THREE }", 100, 1), label("BUS{ ONE TWO THREE FOUR }", 120, 2)));
+            assert_eq!(driver_of("bus_group", &text), "BUS{ ONE TWO THREE FOUR }");
+        }),
+        ("power_symbol_pin_precedence", || {
+            let libs = format!("{} {} {}", lib_symbol("REG", "U", "", "output"), lib_symbol("L_PWR", "#PWR", "(power local)", "power_in"), lib_symbol("G_PWR", "#PWR", "(power)", "power_in"));
+            let regular = symbol("REG", "U1", 100, 1);
+            let local = symbol("L_PWR", "PWR2", 110, 2);
+            let global = symbol("G_PWR", "PWR1", 120, 3);
+            let text = header(&libs, &format!("{} {regular}", wires()));
+            assert_eq!(driver_of("pin_regular", &text), "U1");
+            let text = header(&libs, &format!("{} {regular} {local}", wires()));
+            assert_eq!(driver_of("pin_local", &text), "PWR2");
+            let text = header(&libs, &format!("{} {regular} {local} {global}", wires()));
+            assert_eq!(driver_of("pin_global", &text), "PWR1");
+        }),
+        ("name_quality_heuristic", || {
+            let text = header("", &format!("{} {} {}", wire("wire", 100, 120), label("VCC", 100, 1), label("Net-Pad1", 120, 2)));
+            assert_eq!(driver_of("quality", &text), "VCC");
+        }),
+        ("alphabetical_tiebreaker", || {
+            let text = header("", &format!("{} {} {}", wire("wire", 100, 120), label("BBB", 100, 1), label("AAA", 120, 2)));
+            assert_eq!(driver_of("alphabetical", &text), "AAA");
+        }),
+        ("sheet_pin_output_bias", || {
+            let pins = format!("{} {}", sheet_pin("IN", "input", 120, 1), sheet_pin("OUT", "output", 120, 2));
+            let text = header("", &format!("{} {}", wire("wire", 100, 120), sheet(&pins)));
+            assert_eq!(driver_of("sheet_pins", &text), "OUT");
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
-#[test]
-fn power_symbol_pin_precedence() {
-    let libs = format!("{} {} {}", lib_symbol("REG", "U", "", "output"), lib_symbol("L_PWR", "#PWR", "(power local)", "power_in"), lib_symbol("G_PWR", "#PWR", "(power)", "power_in"));
-    let regular = symbol("REG", "U1", 100, 1);
-    let local = symbol("L_PWR", "PWR2", 110, 2);
-    let global = symbol("G_PWR", "PWR1", 120, 3);
-    let text = header(&libs, &format!("{} {regular}", wires()));
-    assert_eq!(driver_of("pin_regular", &text), "U1");
-    let text = header(&libs, &format!("{} {regular} {local}", wires()));
-    assert_eq!(driver_of("pin_local", &text), "PWR2");
-    let text = header(&libs, &format!("{} {regular} {local} {global}", wires()));
-    assert_eq!(driver_of("pin_global", &text), "PWR1");
-}
-
-#[test]
-fn name_quality_heuristic() {
-    let text = header("", &format!("{} {} {}", wire("wire", 100, 120), label("VCC", 100, 1), label("Net-Pad1", 120, 2)));
-    assert_eq!(driver_of("quality", &text), "VCC");
-}
-
-#[test]
-fn alphabetical_tiebreaker() {
-    let text = header("", &format!("{} {} {}", wire("wire", 100, 120), label("BBB", 100, 1), label("AAA", 120, 2)));
-    assert_eq!(driver_of("alphabetical", &text), "AAA");
-}
-
-#[test]
-fn sheet_pin_output_bias() {
-    let pins = format!("{} {}", sheet_pin("IN", "input", 120, 1), sheet_pin("OUT", "output", 120, 2));
-    let text = header("", &format!("{} {}", wire("wire", 100, 120), sheet(&pins)));
-    assert_eq!(driver_of("sheet_pins", &text), "OUT");
-}

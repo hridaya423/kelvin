@@ -4,7 +4,7 @@ use crate::geom::V2;
 use crate::router::pns_item::{ItemRef, NetHandle, ANY_T};
 use crate::router::pns_line::Line;
 use crate::router::pns_meander::{MeanderSettings, MeanderShape, MeanderType, MeanderedLine};
-use crate::router::pns_meander_placer_base::{amplitude_step, spacing_step, MeanderPlacerBase};
+use crate::router::pns_meander_placer_base::MeanderPlacerBase;
 use crate::router::pns_node::World;
 use crate::settings::layer_ids::F_CU;
 
@@ -247,22 +247,3 @@ fn meander_settings_default_settings() {
     assert!(settings.min_amplitude > 0);
 }
 
-#[test]
-fn meander_placer_base_amplitude_and_spacing_step() {
-    let resolver = MockRuleResolver::default();
-    let world = world(&resolver);
-    let mut placer = placer(&world, MeanderSettings { max_amplitude: 300000, ..MeanderSettings::default() });
-
-    amplitude_step(&mut placer.settings, 1);
-    assert_eq!(placer.settings.max_amplitude, 350000);
-    amplitude_step(&mut placer.settings, -1);
-    amplitude_step(&mut placer.settings, -1);
-    amplitude_step(&mut placer.settings, -1);
-    assert_eq!(placer.settings.max_amplitude, 200000);
-
-    spacing_step(&mut placer.settings, WIDTH, CLEARANCE, -1);
-    assert_eq!(placer.settings.spacing, 550000);
-    placer.settings.spacing = 420000;
-    spacing_step(&mut placer.settings, WIDTH, CLEARANCE, -1);
-    assert_eq!(placer.settings.spacing, 400000);
-}

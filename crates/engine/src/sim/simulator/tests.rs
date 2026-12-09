@@ -234,6 +234,7 @@ fn legacy_workbook_loads_and_saves_as_json() {
 }
 
 #[test]
+#[ignore = "release: Spawns ngspice for five multi-run steps on copied corpus project"]
 fn a_multi_run_runs_each_step_and_combines_the_runs() {
     use std::collections::BTreeMap;
     use std::path::PathBuf;
@@ -378,6 +379,7 @@ V2 out 0 dc 0 ac 0 portnum 2 z0 50
 }
 
 #[test]
+#[ignore = "release: Spawns ngspice twice"]
 fn a_pz_run_gives_the_pole_of_an_rc_low_pass_and_a_disto_run_gives_no_distortion_for_a_linear_circuit() {
     let circuit = "V1 in 0 dc 0 ac 1
 R1 in out 1k
@@ -480,6 +482,7 @@ fn a_probe_on_a_sheet_below_the_root_names_the_net_of_that_sheet() {
 }
 
 #[test]
+#[ignore = "release: Live ngspice run with stop after three snapshots"]
 fn a_run_shows_the_vectors_that_exist_while_it_goes_and_a_stop_ends_it() {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};

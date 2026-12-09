@@ -70,73 +70,89 @@ fn topology_simplify_line_merges_collinear_segments() {
 }
 
 #[test]
-fn topology_leading_rat_line_reaches_nearest_anchor() {
-    let resolver = MockRuleResolver::netcode();
-    let mut world = world(&resolver);
-    world.add_segment(World::ROOT, segment((5000000, 0), (6000000, 0), F_CU, NET, W), false).unwrap();
-    let nodes_before = world.index_size(World::ROOT);
+fn topology_leading_ratline_cases() {
+    let cases: [(&str, fn()); 2] = [
+        ("topology_leading_rat_line_reaches_nearest_anchor", || {
+            let resolver = MockRuleResolver::netcode();
+            let mut world = world(&resolver);
+            world.add_segment(World::ROOT, segment((5000000, 0), (6000000, 0), F_CU, NET, W), false).unwrap();
+            let nodes_before = world.index_size(World::ROOT);
 
-    let topo = Topology::new(World::ROOT, None);
-    let track = line(&[(0, 0), (1000000, 0)], W);
-    let mut rat_line = ShapeLineChain::new();
+            let topo = Topology::new(World::ROOT, None);
+            let track = line(&[(0, 0), (1000000, 0)], W);
+            let mut rat_line = ShapeLineChain::new();
 
-    assert!(topo.leading_rat_line(&mut world, &track, &mut rat_line));
-    assert_eq!(points(&rat_line), vec![(1000000, 0), (5000000, 0)]);
-    assert_eq!(world.index_size(World::ROOT), nodes_before);
-    assert!(!world.has_children(World::ROOT));
-}
+            assert!(topo.leading_rat_line(&mut world, &track, &mut rat_line));
+            assert_eq!(points(&rat_line), vec![(1000000, 0), (5000000, 0)]);
+            assert_eq!(world.index_size(World::ROOT), nodes_before);
+            assert!(!world.has_children(World::ROOT));
+        }),
+        ("topology_leading_rat_line_needs_a_real_net", || {
+            let resolver = MockRuleResolver::default();
+            let mut world = world(&resolver);
+            world.add_segment(World::ROOT, segment((5000000, 0), (6000000, 0), F_CU, NET, W), false).unwrap();
 
-#[test]
-fn topology_leading_rat_line_needs_a_real_net() {
-    let resolver = MockRuleResolver::default();
-    let mut world = world(&resolver);
-    world.add_segment(World::ROOT, segment((5000000, 0), (6000000, 0), F_CU, NET, W), false).unwrap();
-
-    let topo = Topology::new(World::ROOT, None);
-    let mut rat_line = ShapeLineChain::new();
-    assert!(!topo.leading_rat_line(&mut world, &line(&[(0, 0), (1000000, 0)], W), &mut rat_line));
-}
-
-#[test]
-fn topology_assemble_trivial_path_follows_through_a_via() {
-    let resolver = MockRuleResolver::default();
-    let mut world = world(&resolver);
-    let seg1 = world.add_segment(World::ROOT, segment((0, 0), (1000000, 0), F_CU, NET, W), false).unwrap();
-    let via = world.add_via(World::ROOT, through_via((1000000, 0), NET));
-    let seg2 = world.add_segment(World::ROOT, segment((1000000, 0), (3000000, 0), B_CU, NET, W), false).unwrap();
-
-    let topo = Topology::new(World::ROOT, None);
-
-    for start in [seg1, via] {
-        let mut terminals = (None, None);
-        let path = topo.assemble_trivial_path(&world, start, Some(&mut terminals), false);
-
-        assert_eq!(path.items.len(), 3);
-        let SetEntry::Owned(first) = &path.items[0] else { panic!("the start line is owned") };
-        let Item::Line(first) = &**first else { panic!("the start entry is a line") };
-        assert_eq!(points(&first.line), vec![(0, 0), (1000000, 0)]);
-        assert_eq!(first.links, vec![seg1]);
-        assert!(matches!(path.items[1], SetEntry::Stored(id) if id == via));
-        let SetEntry::Owned(last) = &path.items[2] else { panic!("the branch line is owned") };
-        let Item::Line(last) = &**last else { panic!("the branch entry is a line") };
-        assert_eq!(points(&last.line), vec![(1000000, 0), (3000000, 0)]);
-        assert_eq!(last.links, vec![seg2]);
-
-        let (a, b) = terminals;
-        assert_eq!(a.unwrap().pos(), V2::new(0, 0));
-        assert_eq!(b.unwrap().pos(), V2::new(3000000, 0));
+            let topo = Topology::new(World::ROOT, None);
+            let mut rat_line = ShapeLineChain::new();
+            assert!(!topo.leading_rat_line(&mut world, &line(&[(0, 0), (1000000, 0)], W), &mut rat_line));
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
     }
 }
 
 #[test]
-fn topology_assemble_trivial_path_rejects_fanout_vias() {
-    let resolver = MockRuleResolver::default();
-    let mut world = world(&resolver);
-    let via = world.add_via(World::ROOT, through_via((1000000, 0), NET));
-    world.add_segment(World::ROOT, segment((0, 0), (1000000, 0), F_CU, NET, W), false).unwrap();
+fn topology_assemble_trivial_path_cases() {
+    let cases: [(&str, fn()); 2] = [
+        ("topology_assemble_trivial_path_follows_through_a_via", || {
+            let resolver = MockRuleResolver::default();
+            let mut world = world(&resolver);
+            let seg1 = world.add_segment(World::ROOT, segment((0, 0), (1000000, 0), F_CU, NET, W), false).unwrap();
+            let via = world.add_via(World::ROOT, through_via((1000000, 0), NET));
+            let seg2 = world.add_segment(World::ROOT, segment((1000000, 0), (3000000, 0), B_CU, NET, W), false).unwrap();
 
-    let topo = Topology::new(World::ROOT, None);
-    assert!(topo.assemble_trivial_path(&world, via, None, false).items.is_empty());
+            let topo = Topology::new(World::ROOT, None);
+
+            for start in [seg1, via] {
+                let mut terminals = (None, None);
+                let path = topo.assemble_trivial_path(&world, start, Some(&mut terminals), false);
+
+                assert_eq!(path.items.len(), 3);
+                let SetEntry::Owned(first) = &path.items[0] else { panic!("the start line is owned") };
+                let Item::Line(first) = &**first else { panic!("the start entry is a line") };
+                assert_eq!(points(&first.line), vec![(0, 0), (1000000, 0)]);
+                assert_eq!(first.links, vec![seg1]);
+                assert!(matches!(path.items[1], SetEntry::Stored(id) if id == via));
+                let SetEntry::Owned(last) = &path.items[2] else { panic!("the branch line is owned") };
+                let Item::Line(last) = &**last else { panic!("the branch entry is a line") };
+                assert_eq!(points(&last.line), vec![(1000000, 0), (3000000, 0)]);
+                assert_eq!(last.links, vec![seg2]);
+
+                let (a, b) = terminals;
+                assert_eq!(a.unwrap().pos(), V2::new(0, 0));
+                assert_eq!(b.unwrap().pos(), V2::new(3000000, 0));
+            }
+        }),
+        ("topology_assemble_trivial_path_rejects_fanout_vias", || {
+            let resolver = MockRuleResolver::default();
+            let mut world = world(&resolver);
+            let via = world.add_via(World::ROOT, through_via((1000000, 0), NET));
+            world.add_segment(World::ROOT, segment((0, 0), (1000000, 0), F_CU, NET, W), false).unwrap();
+
+            let topo = Topology::new(World::ROOT, None);
+            assert!(topo.assemble_trivial_path(&world, via, None, false).items.is_empty());
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 fn cluster_world(world: &mut World<'_>) -> (crate::router::pns_item::ItemId, crate::router::pns_item::ItemId) {
@@ -147,23 +163,32 @@ fn cluster_world(world: &mut World<'_>) -> (crate::router::pns_item::ItemId, cra
 }
 
 #[test]
-fn topology_assemble_cluster_skips_track_on_track() {
-    let resolver = MockRuleResolver::default();
-    let mut world = world(&resolver);
-    let (via, seg_a) = cluster_world(&mut world);
+fn topology_assemble_cluster_cases() {
+    let cases: [(&str, fn()); 2] = [
+        ("topology_assemble_cluster_skips_track_on_track", || {
+            let resolver = MockRuleResolver::default();
+            let mut world = world(&resolver);
+            let (via, seg_a) = cluster_world(&mut world);
 
-    let topo = Topology::new(World::ROOT, None);
-    assert_eq!(topo.assemble_cluster(&world, via, F_CU, 0.0, NetHandle::NULL).items, vec![via, seg_a]);
-    assert_eq!(topo.assemble_cluster(&world, seg_a, F_CU, 10.0, NetHandle::NULL).items, vec![seg_a, via]);
-    assert_eq!(topo.assemble_cluster(&world, seg_a, F_CU, 0.0, NetHandle(2)).items, vec![seg_a]);
+            let topo = Topology::new(World::ROOT, None);
+            assert_eq!(topo.assemble_cluster(&world, via, F_CU, 0.0, NetHandle::NULL).items, vec![via, seg_a]);
+            assert_eq!(topo.assemble_cluster(&world, seg_a, F_CU, 10.0, NetHandle::NULL).items, vec![seg_a, via]);
+            assert_eq!(topo.assemble_cluster(&world, seg_a, F_CU, 0.0, NetHandle(2)).items, vec![seg_a]);
+        }),
+        ("topology_assemble_cluster_stops_at_area_limit", || {
+            let resolver = MockRuleResolver::default();
+            let mut world = world(&resolver);
+            let (via, _) = cluster_world(&mut world);
+
+            let topo = Topology::new(World::ROOT, None);
+            assert_eq!(topo.assemble_cluster(&world, via, F_CU, 2.0, NetHandle::NULL).items, vec![via]);
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
-#[test]
-fn topology_assemble_cluster_stops_at_area_limit() {
-    let resolver = MockRuleResolver::default();
-    let mut world = world(&resolver);
-    let (via, _) = cluster_world(&mut world);
-
-    let topo = Topology::new(World::ROOT, None);
-    assert_eq!(topo.assemble_cluster(&world, via, F_CU, 2.0, NetHandle::NULL).items, vec![via]);
-}

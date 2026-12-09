@@ -11,7 +11,6 @@ use crate::settings::kicad_settings::new_kicad_settings;
 
 const STOCK_SYMBOLS: &str = "C:/stock/template/sym-lib-table";
 
-
 fn stock_environment(stock: &Path) -> Environment {
     let mut environment = Environment::new();
     environment.set("KICAD10_TEMPLATE_DIR", &stock.to_string_lossy());
@@ -65,43 +64,51 @@ fn the_wizard_reports_the_stock_tables_that_are_missing_except_for_design_blocks
 }
 
 #[test]
-fn migrating_the_built_in_libraries_replaces_the_versioned_rows_by_one_chained_row() {
-    let mut symbols = table(LibraryTableType::Symbol, vec![row("Device", "KiCad", "${KICAD8_SYMBOL_DIR}/Device.kicad_sym"), row("Mine", "KiCad", "/home/me/mine.kicad_sym"), row("R", "KiCad", "${KICAD9_SYMBOL_DIR}/R.kicad_sym")]);
-    assert!(migrate_built_in_libraries(&mut symbols, STOCK_SYMBOLS, true));
-    let names: Vec<&str> = symbols.rows.iter().map(|row| row.nickname.as_str()).collect();
-    assert_eq!(names, ["KiCad", "Mine"]);
-    assert_eq!((symbols.rows[0].library_type.as_str(), symbols.rows[0].uri.as_str()), ("Table", STOCK_SYMBOLS));
+fn migrate_built_in_libraries_cases() {
+    let cases: [(&str, fn()); 2] = [
+        ("migrating_the_built_in_libraries_replaces_the_versioned_rows_by_one_chained_row", || {
+            let mut symbols = table(LibraryTableType::Symbol, vec![row("Device", "KiCad", "${KICAD8_SYMBOL_DIR}/Device.kicad_sym"), row("Mine", "KiCad", "/home/me/mine.kicad_sym"), row("R", "KiCad", "${KICAD9_SYMBOL_DIR}/R.kicad_sym")]);
+            assert!(migrate_built_in_libraries(&mut symbols, STOCK_SYMBOLS, true));
+            let names: Vec<&str> = symbols.rows.iter().map(|row| row.nickname.as_str()).collect();
+            assert_eq!(names, ["KiCad", "Mine"]);
+            assert_eq!((symbols.rows[0].library_type.as_str(), symbols.rows[0].uri.as_str()), ("Table", STOCK_SYMBOLS));
 
-    let mut untouched = table(LibraryTableType::Symbol, vec![row("Mine", "KiCad", "/home/me/mine.kicad_sym")]);
-    assert!(!migrate_built_in_libraries(&mut untouched, STOCK_SYMBOLS, true), "a table that never used the built-in libraries gets none");
-    assert_eq!(untouched.rows.len(), 1);
+            let mut untouched = table(LibraryTableType::Symbol, vec![row("Mine", "KiCad", "/home/me/mine.kicad_sym")]);
+            assert!(!migrate_built_in_libraries(&mut untouched, STOCK_SYMBOLS, true), "a table that never used the built-in libraries gets none");
+            assert_eq!(untouched.rows.len(), 1);
 
-    let mut footprints = table(LibraryTableType::Footprint, vec![row("Package_SO", "KiCad", "${KICAD7_FOOTPRINT_DIR}/Package_SO.pretty"), row("S", "KiCad", "${KICAD7_SYMBOL_DIR}/not-a-footprint")]);
-    assert!(migrate_built_in_libraries(&mut footprints, "C:/stock/template/fp-lib-table", true));
-    assert_eq!(footprints.rows.len(), 2, "the footprint pattern leaves a symbol path alone");
-}
+            let mut footprints = table(LibraryTableType::Footprint, vec![row("Package_SO", "KiCad", "${KICAD7_FOOTPRINT_DIR}/Package_SO.pretty"), row("S", "KiCad", "${KICAD7_SYMBOL_DIR}/not-a-footprint")]);
+            assert!(migrate_built_in_libraries(&mut footprints, "C:/stock/template/fp-lib-table", true));
+            assert_eq!(footprints.rows.len(), 2, "the footprint pattern leaves a symbol path alone");
+        }),
+        ("an_existing_chained_row_is_pointed_at_the_stock_table_and_never_added_twice", || {
+            let working = crate::test_ref::scratch("working-chain").join("sym-lib-table");
+            std::fs::write(&working, "(sym_lib_table (version 7))").unwrap();
+            let working_uri = working.to_string_lossy().into_owned();
+            let mut old = table(LibraryTableType::Symbol, vec![row("KiCad", "Table", &working_uri), row("A", "KiCad", "${KICAD9_SYMBOL_DIR}/A.kicad_sym")]);
+            assert!(migrate_built_in_libraries(&mut old, STOCK_SYMBOLS, false));
+            assert_eq!((old.rows.len(), old.rows[0].uri.as_str()), (1, working_uri.as_str()), "a chained table that works stays when the stock path is missing, and no second chain is added");
+            let mut moved = table(LibraryTableType::Symbol, vec![row("KiCad", "Table", &working_uri)]);
+            assert!(migrate_built_in_libraries(&mut moved, STOCK_SYMBOLS, true));
+            assert_eq!((moved.rows[0].uri.as_str(), moved.rows[0].description.as_str()), (STOCK_SYMBOLS, "KiCad Default Libraries"));
 
-#[test]
-fn an_existing_chained_row_is_pointed_at_the_stock_table_and_never_added_twice() {
-    let working = crate::test_ref::scratch("working-chain").join("sym-lib-table");
-    std::fs::write(&working, "(sym_lib_table (version 7))").unwrap();
-    let working_uri = working.to_string_lossy().into_owned();
-    let mut old = table(LibraryTableType::Symbol, vec![row("KiCad", "Table", &working_uri), row("A", "KiCad", "${KICAD9_SYMBOL_DIR}/A.kicad_sym")]);
-    assert!(migrate_built_in_libraries(&mut old, STOCK_SYMBOLS, false));
-    assert_eq!((old.rows.len(), old.rows[0].uri.as_str()), (1, working_uri.as_str()), "a chained table that works stays when the stock path is missing, and no second chain is added");
-    let mut moved = table(LibraryTableType::Symbol, vec![row("KiCad", "Table", &working_uri)]);
-    assert!(migrate_built_in_libraries(&mut moved, STOCK_SYMBOLS, true));
-    assert_eq!((moved.rows[0].uri.as_str(), moved.rows[0].description.as_str()), (STOCK_SYMBOLS, "KiCad Default Libraries"));
+            let mut latest = table(LibraryTableType::Symbol, vec![row("KiCad", "Table", STOCK_SYMBOLS)]);
+            assert!(!migrate_built_in_libraries(&mut latest, STOCK_SYMBOLS, true));
 
-    let mut latest = table(LibraryTableType::Symbol, vec![row("KiCad", "Table", STOCK_SYMBOLS)]);
-    assert!(!migrate_built_in_libraries(&mut latest, STOCK_SYMBOLS, true));
+            let mut broken = table(LibraryTableType::Symbol, vec![row("KiCad", "Table", "C:/gone/sym-lib-table")]);
+            assert!(migrate_built_in_libraries(&mut broken, STOCK_SYMBOLS, true));
+            assert_eq!(broken.rows[0].uri, STOCK_SYMBOLS);
 
-    let mut broken = table(LibraryTableType::Symbol, vec![row("KiCad", "Table", "C:/gone/sym-lib-table")]);
-    assert!(migrate_built_in_libraries(&mut broken, STOCK_SYMBOLS, true));
-    assert_eq!(broken.rows[0].uri, STOCK_SYMBOLS);
-
-    let mut wild = table(LibraryTableType::Symbol, vec![row("KiCad", "Table", "C:/stock/*/sym-lib-table")]);
-    assert!(!migrate_built_in_libraries(&mut wild, STOCK_SYMBOLS, true), "the test of the stock path is a wildcard match, as wxString::Matches");
+            let mut wild = table(LibraryTableType::Symbol, vec![row("KiCad", "Table", "C:/stock/*/sym-lib-table")]);
+            assert!(!migrate_built_in_libraries(&mut wild, STOCK_SYMBOLS, true), "the test of the stock path is a wildcard match, as wxString::Matches");
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]

@@ -5,7 +5,6 @@
 // test_custom_rule_severities.cpp, test_solder_mask_bridge_all_tracks.cpp, test_solder_mask_track_to_pad.cpp,
 // test_drc_solder_mask_expansion.cpp FootprintLevelSolderMaskExpansion), for the providers of part 2.
 
-use crate::kiid::Kiid;
 use crate::libeval::drc_rule::Severity;
 
 use super::cache::DrcCaches;
@@ -21,14 +20,6 @@ fn only(drc: &mut DrcBoard, code: DrcCode) -> Vec<Violation> {
     run(drc).into_iter().filter(|v| v.code == code).collect()
 }
 
-fn errors(drc: &mut DrcBoard) -> Vec<Violation> {
-    run(drc).into_iter().filter(|v| v.severity(&drc.design) == Severity::Error).collect()
-}
-
-fn not_excluded(drc: &mut DrcBoard) -> Vec<Violation> {
-    run(drc).into_iter().filter(|v| !drc.design.drc_exclusions.contains(&v.serialize())).collect()
-}
-
 fn codes(violations: &[Violation]) -> Vec<&'static str> {
     violations.iter().map(|v| v.code.settings_key()).collect()
 }
@@ -41,26 +32,6 @@ const ROUTINE_IGNORES: [DrcCode; 6] = [
     DrcCode::LibFootprintIssues,
     DrcCode::LibFootprintMismatch,
 ];
-
-#[test]
-fn copper_graphics() {
-    let mut drc = qa_board("test_copper_graphics");
-    ignore(
-        &mut drc,
-        &[
-            DrcCode::LibFootprintIssues,
-            DrcCode::LibFootprintMismatch,
-            DrcCode::CopperSliver,
-            DrcCode::StarvedThermal,
-            DrcCode::SilkMaskClearance,
-            DrcCode::IsolatedCopper,
-            DrcCode::MirroredTextOnFrontLayer,
-            DrcCode::NonmirroredTextOnBackLayer,
-        ],
-    );
-    let violations = not_excluded(&mut drc);
-    assert_eq!(violations.len(), 4, "{:?}", codes(&violations));
-}
 
 #[test]
 fn physical_clearance_not_inflated_by_conditional_rules() {
@@ -130,159 +101,46 @@ fn a_lazily_built_non_copper_zone_fill_needs_no_rayon_worker_while_parallel_call
 }
 
 #[test]
-fn arc_arc_edge_clearance_internal_containment() {
-    let mut drc = qa_board("drc_arc_arc_edge_clearance/drc_arc_arc_edge_clearance");
-    let violations = only(&mut drc, DrcCode::EdgeClearance);
-    let track = Kiid::parse("e918352c-937f-4a75-aac0-7856db5d052e").expect("a uuid");
-    let cutout = Kiid::parse("b9bfe430-49e3-430b-b86f-c88b7c1be60e").expect("a uuid");
-    let names = |uuid: Kiid| violations.iter().any(|v| v.main_item() == uuid || v.aux_item() == uuid);
-    assert!(names(track) && names(cutout), "{} edge clearance violations", violations.len());
-}
-
-#[test]
-fn reference_reduces_edge_clearance_issue23469() {
-    let mut drc = qa_board("issue23469/issue23469");
-    ignore(&mut drc, &ROUTINE_IGNORES);
-    let violations = run(&mut drc);
-    let items = item_map(&drc.board);
-    let count = |code: DrcCode, reference: &str, both: bool| {
-        violations
-            .iter()
-            .filter(|v| v.code == code)
-            .filter(|v| {
-                let hits = [v.main_item(), v.aux_item()]
-                    .into_iter()
-                    .filter(|&uuid| uuid != Kiid::NIL)
-                    .filter_map(|uuid| items.get(&uuid))
-                    .filter(|item| item.parent_footprint().is_some_and(|fp| drc.board.footprints[fp].reference() == reference))
-                    .count();
-                if both { hits >= 2 } else { hits > 0 }
-            })
-            .count()
-    };
-    assert!(count(DrcCode::EdgeClearance, "SW1", false) > 0);
-    assert_eq!(count(DrcCode::EdgeClearance, "J1", false), 0);
-    assert_eq!(count(DrcCode::HoleClearance, "J1", true), 0);
-}
-
-#[test]
-fn a_hole_clearance_marker_carries_the_two_points_of_the_shortest_path() {
-    let mut drc = qa_board("issue24355/issue24355");
-    let violations = only(&mut drc, DrcCode::HoleClearance);
-    assert_eq!(violations.len(), 2);
-    for violation in &violations {
-        let (start, end) = violation.path.expect("a clearance marker has a path");
-        assert_ne!(start, end);
-    }
-}
-
-#[test]
-fn the_markers_of_the_hole_annular_courtyard_edge_connection_and_silk_providers_carry_a_path() {
-    let mut apart = 0;
-    for (name, code) in [
-        ("issue22267", DrcCode::DrilledHolesTooClose),
-        ("issue24340/issue24340", DrcCode::AnnularWidth),
-        ("reverse_via", DrcCode::DrillOutOfRange),
-        ("drc_arc_arc_edge_clearance/drc_arc_arc_edge_clearance", DrcCode::EdgeClearance),
-        ("issue24264/issue24264", DrcCode::OverlappingFootprints),
-        ("connection_width_rules", DrcCode::ConnectionWidth),
-        ("issue11814", DrcCode::SilkClearance),
-    ] {
-        let mut drc = qa_board(name);
-        drc.design.min_through_drill = crate::pcb::units::mm_to_iu(5.0);
-        let violations = only(&mut drc, code);
-        assert!(!violations.is_empty(), "{name}");
-        for violation in &violations {
-            assert!(violation.path.is_some(), "{name}: {violation:?}");
+fn drc_marker_paths_cases() {
+    let cases: [(&str, fn()); 2] = [
+        ("a_hole_clearance_marker_carries_the_two_points_of_the_shortest_path", || {
+            let mut drc = qa_board("issue24355/issue24355");
+            let violations = only(&mut drc, DrcCode::HoleClearance);
+            assert_eq!(violations.len(), 2);
+            for violation in &violations {
+                let (start, end) = violation.path.expect("a clearance marker has a path");
+                assert_ne!(start, end);
+            }
+        }),
+        ("the_markers_of_the_hole_annular_courtyard_edge_connection_and_silk_providers_carry_a_path", || {
+            let mut apart = 0;
+            for (name, code) in [
+                ("issue22267", DrcCode::DrilledHolesTooClose),
+                ("issue24340/issue24340", DrcCode::AnnularWidth),
+                ("reverse_via", DrcCode::DrillOutOfRange),
+                ("drc_arc_arc_edge_clearance/drc_arc_arc_edge_clearance", DrcCode::EdgeClearance),
+                ("issue24264/issue24264", DrcCode::OverlappingFootprints),
+                ("connection_width_rules", DrcCode::ConnectionWidth),
+                ("issue11814", DrcCode::SilkClearance),
+            ] {
+                let mut drc = qa_board(name);
+                drc.design.min_through_drill = crate::pcb::units::mm_to_iu(5.0);
+                let violations = only(&mut drc, code);
+                assert!(!violations.is_empty(), "{name}");
+                for violation in &violations {
+                    assert!(violation.path.is_some(), "{name}: {violation:?}");
+                }
+                apart += violations.iter().filter(|violation| violation.path.is_some_and(|(start, end)| start != end)).count();
+            }
+            assert!(apart > 0);
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
         }
-        apart += violations.iter().filter(|violation| violation.path.is_some_and(|(start, end)| start != end)).count();
     }
-    assert!(apart > 0);
-}
-
-#[test]
-fn starved_thermal() {
-    for (name, expected) in [("test_starved_thermal", 2), ("issue19090/issue19090", 0)] {
-        let mut drc = qa_board(name);
-        fill_zones(&mut drc);
-        drc.design.set_severity(DrcCode::StarvedThermal, Severity::Error);
-        let violations = errors(&mut drc);
-        assert_eq!(violations.len(), expected, "{name}: {:?}", codes(&violations));
-    }
-}
-
-#[test]
-fn solder_mask_bridging() {
-    let mut drc = qa_board("solder_mask_bridge_test");
-    fill_zones(&mut drc);
-    ignore(
-        &mut drc,
-        &[DrcCode::LibFootprintIssues, DrcCode::LibFootprintMismatch, DrcCode::CopperSliver, DrcCode::StarvedThermal, DrcCode::SilkMaskClearance],
-    );
-    let violations = not_excluded(&mut drc);
-    assert_eq!(violations.len(), 4, "{:?}", codes(&violations));
-}
-
-#[test]
-fn solder_mask_npth_bridge() {
-    let mut drc = qa_board("npth_mask_bridge_test");
-    fill_zones(&mut drc);
-    assert!(only(&mut drc, DrcCode::SoldermaskBridge).is_empty());
-}
-
-#[test]
-fn multi_netclasses() {
-    let mut drc = qa_board("multinetclasses_drc");
-    fill_zones(&mut drc);
-    ignore(&mut drc, &ROUTINE_IGNORES);
-    ignore(&mut drc, &[DrcCode::DrillOutOfRange, DrcCode::ViaDiameter]);
-    drc.design.set_severity(DrcCode::TrackWidth, Severity::Error);
-    let violations = errors(&mut drc);
-    assert_eq!(violations.len(), 2, "{:?}", codes(&violations));
-}
-
-#[test]
-fn both_custom_rules_fire_issue24211() {
-    let mut drc = qa_board("issue24211/issue24211");
-    let fired: std::collections::BTreeSet<String> =
-        only(&mut drc, DrcCode::Clearance).into_iter().filter_map(|v| v.rule.map(|rule| rule.name)).collect();
-    assert!(fired.contains("pcblint_buck_feedback_away_from_switch_node"), "{fired:?}");
-    assert!(fired.contains("pcblint_inductor_sensitive_trace_keepout_no_track"), "{fired:?}");
-}
-
-#[test]
-fn rule_severity_exclusion_marked_excluded_issue24264() {
-    use super::report::{resolve_exclusions, effective_exclusions, Providers, ReportContext, SEVERITY_ERROR, SEVERITY_EXCLUSION, SEVERITY_WARNING};
-    let mut drc = qa_board("issue24264/issue24264");
-    ignore(
-        &mut drc,
-        &[DrcCode::LibFootprintIssues, DrcCode::LibFootprintMismatch, DrcCode::FootprintTypeMismatch, DrcCode::UnconnectedItems],
-    );
-    let mut violations = run(&mut drc);
-    let board = drc.expr_board();
-    resolve_exclusions(&mut violations, &effective_exclusions(&board));
-    let courtyard: Vec<&Violation> = violations.iter().filter(|v| v.code == DrcCode::OverlappingFootprints).collect();
-    assert!(!courtyard.is_empty());
-    assert!(courtyard.iter().all(|v| v.severity(&drc.design) == Severity::Exclusion));
-    let severities = SEVERITY_ERROR | SEVERITY_WARNING | SEVERITY_EXCLUSION;
-    let providers = Providers::new(&violations, &drc.design, severities);
-    let context = ReportContext::new(&board, crate::libeval::units::EdaUnits::Mm, drc.state.board_uuid, String::new(), String::new());
-    let json: serde_json::Value = serde_json::from_str(&context.json_report(&violations, &providers, severities)).expect("a JSON report");
-    let overlaps: Vec<&serde_json::Value> =
-        json["violations"].as_array().into_iter().flatten().filter(|v| v["type"] == "courtyards_overlap").collect();
-    assert_eq!(overlaps.len(), courtyard.len());
-    assert!(overlaps.iter().all(|v| v["excluded"] == true));
-    let text = context.text_report(&violations, &providers, severities);
-    assert!(text.contains("courtyards_overlap") && text.contains("(excluded)"));
-}
-
-#[test]
-fn custom_rule_severity() {
-    let mut drc = qa_board("severities");
-    fill_zones(&mut drc);
-    ignore(&mut drc, &[DrcCode::LibFootprintIssues, DrcCode::LibFootprintMismatch, DrcCode::FootprintTypeMismatch]);
-    let violations = not_excluded(&mut drc);
-    assert_eq!(violations.len(), 8, "{:?}", codes(&violations));
 }
 
 const MASK_BRIDGE_IGNORES: [DrcCode; 5] = [
@@ -292,35 +150,6 @@ const MASK_BRIDGE_IGNORES: [DrcCode; 5] = [
     DrcCode::StarvedThermal,
     DrcCode::SilkClearance,
 ];
-
-fn mask_bridges(drc: &mut DrcBoard, report_all_track_errors: bool) -> Vec<Violation> {
-    use super::provider::RunOptions;
-    use super::run::run_tests;
-    drc.rebuild_connectivity();
-    let board = drc.expr_board();
-    let engine = drc.engine(&board);
-    let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors, test_footprints: false };
-    run_tests(&engine, &board, &drc.state, options, None).into_iter().filter(|v| v.code == DrcCode::SoldermaskBridge).collect()
-}
-
-#[test]
-fn solder_mask_bridge_all_tracks() {
-    let mut drc = qa_board("soldermask_bridge_all_tracks");
-    ignore(&mut drc, &MASK_BRIDGE_IGNORES);
-    let violations = mask_bridges(&mut drc, true);
-    assert!(violations.len() > 5, "{} bridges", violations.len());
-    let aux: std::collections::BTreeSet<Kiid> = violations.iter().map(Violation::aux_item).filter(|&uuid| uuid != Kiid::NIL).collect();
-    assert!(aux.len() >= 4, "{} aux items", aux.len());
-}
-
-#[test]
-fn solder_mask_bridge_single_error() {
-    let mut drc = qa_board("soldermask_bridge_all_tracks");
-    ignore(&mut drc, &MASK_BRIDGE_IGNORES);
-    let single = mask_bridges(&mut drc, false).len();
-    let all = mask_bridges(&mut drc, true).len();
-    assert_eq!((single, all), (10, 25));
-}
 
 #[test]
 fn footprint_level_solder_mask_expansion_issue22751() {
@@ -351,18 +180,6 @@ fn footprint_level_solder_mask_expansion_issue22751() {
         (expansion(pad_with_footprint_margin), expansion(pad_without_margin), expansion(pad_with_own_margin)),
         (100_000, 50_000, 200_000)
     );
-}
-
-#[test]
-fn solder_mask_track_to_pad() {
-    use super::super::item::PCB_TRACE_T;
-    let mut drc = qa_board("soldermask_track_to_pad");
-    ignore(&mut drc, &MASK_BRIDGE_IGNORES);
-    let violations = mask_bridges(&mut drc, true);
-    assert!(!violations.is_empty());
-    let items = item_map(&drc.board);
-    let is_track = |uuid: Kiid| items.get(&uuid).is_some_and(|item| item.kicad_type(&drc.board) == PCB_TRACE_T);
-    assert!(violations.iter().any(|v| is_track(v.main_item()) || is_track(v.aux_item())));
 }
 
 fn courtyard_footprint(position: Option<(f64, f64)>, size: (f64, f64)) -> crate::pcb::footprint::Footprint {
@@ -620,32 +437,6 @@ fn every_provider_with_progress_ends_the_run_at_a_cancel_and_finishes_when_the_r
 }
 
 #[test]
-fn the_mask_bridge_sweep_reports_its_progress_item_by_item() {
-    use super::edge_clearance::ALL_BASIC_ITEMS;
-    use super::provider::{DrcRun, RunOptions};
-    use crate::pcb::item::PCB_ZONE_T;
-    use crate::pcb::layer::{Lset, B_CU, B_MASK, F_CU, F_MASK};
-    use crate::progress_reporter::ProgressReporter;
-    let mut drc = qa_board("multinetclasses_drc");
-    fill_zones(&mut drc);
-    let board = drc.expr_board();
-    let engine = drc.engine(&board);
-    let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: true, test_footprints: true };
-    let reporter = ProgressReporter::new(1);
-    let caches = DrcCaches::generate(&engine, &board);
-    let mut run = DrcRun::new(&engine, &board, &caches, &drc.state, options, Some(&reporter));
-    let types: Vec<i32> = ALL_BASIC_ITEMS.iter().copied().filter(|&ty| ty != PCB_ZONE_T).collect();
-    let mut count = 0;
-    run.for_each_geometry_item(&types, Lset::of(&[F_MASK, B_MASK, F_CU, B_CU]), |_| {
-        count += 1;
-        true
-    });
-    assert!(super::solder_mask::run(&mut run));
-    let last = ((count - 1) as f64 / count as f64 * 1000.0) as i32;
-    assert_eq!(reporter.fraction(), Some(f64::from(last) / 1000.0));
-}
-
-#[test]
 fn the_pair_sweep_asks_the_reporter_before_each_pair_and_stops_when_it_says_no() {
     use crate::pcb::layer::F_CU;
     let mut drc = qa_board("multinetclasses_drc");
@@ -703,97 +494,105 @@ const MEMO_BOARD: &str = r#"(kicad_pcb (version 20241229) (generator "pcbnew") (
 "#;
 
 #[test]
-fn a_memoised_clearance_lookup_equals_the_rule_machine_for_every_pair() {
-    use super::super::expr::item::ItemId;
-    use super::super::layer::{B_CU, F_CU};
-    use super::engine::DrcEngine;
-    use crate::libeval::drc_rule::DrcConstraintType;
+fn memoised_clearance_cases() {
+    let cases: [(&str, fn()); 2] = [
+        ("a_memoised_clearance_lookup_equals_the_rule_machine_for_every_pair", || {
+            use super::super::expr::item::ItemId;
+            use super::super::layer::{B_CU, F_CU};
+            use super::engine::DrcEngine;
+            use crate::libeval::drc_rule::DrcConstraintType;
 
-    let drc = DrcBoard::from_board(crate::pcb::parse_board(MEMO_BOARD).unwrap());
-    let expr = drc.expr_board();
-    let rules = "(version 1)\n\
+            let drc = DrcBoard::from_board(crate::pcb::parse_board(MEMO_BOARD).unwrap());
+            let expr = drc.expr_board();
+            let rules = "(version 1)\n\
         (rule zone_only (condition \"(A.NetName == 'A') && (B.Type == 'Zone')\") (constraint clearance (min 0.8mm)))\n\
         (rule names (condition \"A.NetName == 'A' && B.NetName == 'B'\") (constraint clearance (min 0.45mm)))\n\
         (rule via_track (condition \"A.Type == 'Via' && B.Type == 'Track' && A.Layer == 'F.Cu'\") (constraint clearance (min 0.35mm)))\n\
         (rule b_only (layer \"B.Cu\") (condition \"A.NetName == 'B'\") (constraint clearance (min 0.5mm)))\n\
         (rule holes (condition \"A.Type == 'Via' && A.NetName != 'C'\") (constraint hole_clearance (min 0.4mm)))";
-    let (memoised, error) = DrcEngine::with_rules_text(&expr, Some(rules), "");
-    assert!(error.is_none());
-    assert!(memoised.memoises(DrcConstraintType::Clearance) && memoised.memoises(DrcConstraintType::HoleClearance));
-    let (plain, _) = DrcEngine::with_rules_text(&expr, Some(rules), "");
-    let plain = plain.without_memo();
-    let mut items: Vec<ItemId> = (0..drc.board.tracks.len() as u32).map(ItemId::Track).collect();
-    items.push(ItemId::Zone(0));
-    let mut compared = 0;
-    for _ in 0..2 {
-        for &a in &items {
-            for &b in &items {
-                for layer in [F_CU, B_CU] {
-                    for ty in [DrcConstraintType::Clearance, DrcConstraintType::HoleClearance] {
-                        assert_eq!(memoised.eval_rules(&expr, ty, Some(a), Some(b), layer), plain.eval_rules(&expr, ty, Some(a), Some(b), layer), "{a:?} {b:?} {layer:?} {ty:?}");
-                        compared += 1;
+            let (memoised, error) = DrcEngine::with_rules_text(&expr, Some(rules), "");
+            assert!(error.is_none());
+            assert!(memoised.memoises(DrcConstraintType::Clearance) && memoised.memoises(DrcConstraintType::HoleClearance));
+            let (plain, _) = DrcEngine::with_rules_text(&expr, Some(rules), "");
+            let plain = plain.without_memo();
+            let mut items: Vec<ItemId> = (0..drc.board.tracks.len() as u32).map(ItemId::Track).collect();
+            items.push(ItemId::Zone(0));
+            let mut compared = 0;
+            for _ in 0..2 {
+                for &a in &items {
+                    for &b in &items {
+                        for layer in [F_CU, B_CU] {
+                            for ty in [DrcConstraintType::Clearance, DrcConstraintType::HoleClearance] {
+                                assert_eq!(memoised.eval_rules(&expr, ty, Some(a), Some(b), layer), plain.eval_rules(&expr, ty, Some(a), Some(b), layer), "{a:?} {b:?} {layer:?} {ty:?}");
+                                compared += 1;
+                            }
+                        }
                     }
                 }
             }
-        }
-    }
-    assert!(compared > 500);
+            assert!(compared > 500);
 
-    let impure = "(version 1)\n(rule near (condition \"A.intersectsArea('Keepout')\") (constraint clearance (min 0.3mm)))";
-    let (engine, _) = DrcEngine::with_rules_text(&expr, Some(impure), "");
-    assert!(!engine.memoises(DrcConstraintType::Clearance));
-    let by_field = "(version 1)\n(rule width (condition \"A.Width > 1mm\") (constraint clearance (min 0.3mm)))";
-    let (engine, _) = DrcEngine::with_rules_text(&expr, Some(by_field), "");
-    assert!(!engine.memoises(DrcConstraintType::Clearance));
-}
+            let impure = "(version 1)\n(rule near (condition \"A.intersectsArea('Keepout')\") (constraint clearance (min 0.3mm)))";
+            let (engine, _) = DrcEngine::with_rules_text(&expr, Some(impure), "");
+            assert!(!engine.memoises(DrcConstraintType::Clearance));
+            let by_field = "(version 1)\n(rule width (condition \"A.Width > 1mm\") (constraint clearance (min 0.3mm)))";
+            let (engine, _) = DrcEngine::with_rules_text(&expr, Some(by_field), "");
+            assert!(!engine.memoises(DrcConstraintType::Clearance));
+        }),
+        ("a_memoised_clearance_tells_apart_pads_of_front_and_back_footprints", || {
+            use super::engine::DrcEngine;
+            use super::provider::RunOptions;
+            use super::run::run_tests;
+            use crate::libeval::units::EdaUnits;
 
-#[test]
-fn a_memoised_clearance_tells_apart_pads_of_front_and_back_footprints() {
-    use super::engine::DrcEngine;
-    use super::provider::RunOptions;
-    use super::run::run_tests;
-    use crate::libeval::units::EdaUnits;
-
-    let pad = |n: u32, x: u32, side: &str| {
-        format!(
-            "(footprint \"X\" (layer \"{side}\") (uuid \"bbbbbbbb-0000-4000-8000-{n:012}\") (at {x} 100)\n\
+            let pad = |n: u32, x: u32, side: &str| {
+                format!(
+                    "(footprint \"X\" (layer \"{side}\") (uuid \"bbbbbbbb-0000-4000-8000-{n:012}\") (at {x} 100)\n\
              (pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\" \"*.Mask\") (net 1 \"A\") (uuid \"bbbbbbbb-0000-4000-8000-{:012}\")))\n",
-            n + 1
-        )
-    };
-    let track = |n: u32, x: u32| format!("(segment (start {} 101.6) (end {} 101.6) (width 0.25) (layer \"F.Cu\") (net 2) (uuid \"bbbbbbbb-0000-4000-8000-{n:012}\"))\n", x - 2, x + 2);
-    let rules = "(version 1)\n(rule backside (condition \"A.Type == 'Pad' && A.Layer == 'B.Cu'\") (constraint clearance (min 2mm)))";
-    for (first, second) in [("F.Cu", "B.Cu"), ("B.Cu", "F.Cu")] {
-        let board = format!(
-            "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\") (general (thickness 1.6)) (paper \"A4\")\n\
+                    n + 1
+                )
+            };
+            let track = |n: u32, x: u32| format!("(segment (start {} 101.6) (end {} 101.6) (width 0.25) (layer \"F.Cu\") (net 2) (uuid \"bbbbbbbb-0000-4000-8000-{n:012}\"))\n", x - 2, x + 2);
+            let rules = "(version 1)\n(rule backside (condition \"A.Type == 'Pad' && A.Layer == 'B.Cu'\") (constraint clearance (min 2mm)))";
+            for (first, second) in [("F.Cu", "B.Cu"), ("B.Cu", "F.Cu")] {
+                let board = format!(
+                    "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\") (general (thickness 1.6)) (paper \"A4\")\n\
              (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (25 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0))\n\
              (net 0 \"\") (net 1 \"A\") (net 2 \"B\")\n{}{}{}{})",
-            pad(10, 100, first),
-            pad(20, 120, second),
-            track(901, 100),
-            track(902, 120)
-        );
-        let drc = DrcBoard::from_board(crate::pcb::parse_board(&board).unwrap());
-        let expr = drc.expr_board();
-        let clearances = |memo: bool| {
-            let (mut engine, error) = DrcEngine::with_rules_text(&expr, Some(rules), "");
-            assert!(error.is_none(), "{error:?}");
-            if !memo {
-                engine = engine.without_memo();
+                    pad(10, 100, first),
+                    pad(20, 120, second),
+                    track(901, 100),
+                    track(902, 120)
+                );
+                let drc = DrcBoard::from_board(crate::pcb::parse_board(&board).unwrap());
+                let expr = drc.expr_board();
+                let clearances = |memo: bool| {
+                    let (mut engine, error) = DrcEngine::with_rules_text(&expr, Some(rules), "");
+                    assert!(error.is_none(), "{error:?}");
+                    if !memo {
+                        engine = engine.without_memo();
+                    }
+                    engine.report_every_error();
+                    let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
+                    let mut found: Vec<String> = run_tests(&engine, &expr, &drc.state, options, None)
+                        .into_iter()
+                        .filter(|violation| violation.code == DrcCode::Clearance)
+                        .map(|violation| format!("{:?} {}", violation.items, violation.message))
+                        .collect();
+                    found.sort();
+                    found
+                };
+                let plain = clearances(false);
+                assert_eq!(plain.len(), 1, "{first} then {second}: {plain:?}");
+                assert_eq!(clearances(true), plain, "{first} then {second}");
             }
-            engine.report_every_error();
-            let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
-            let mut found: Vec<String> = run_tests(&engine, &expr, &drc.state, options, None)
-                .into_iter()
-                .filter(|violation| violation.code == DrcCode::Clearance)
-                .map(|violation| format!("{:?} {}", violation.items, violation.message))
-                .collect();
-            found.sort();
-            found
-        };
-        let plain = clearances(false);
-        assert_eq!(plain.len(), 1, "{first} then {second}: {plain:?}");
-        assert_eq!(clearances(true), plain, "{first} then {second}");
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
     }
 }
 

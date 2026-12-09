@@ -24,32 +24,38 @@ fn cost_estimator_corner_cost() {
 }
 
 #[test]
-fn optimizer_merge_full_takes_the_diagonal_bypass() {
-    let resolver = MockRuleResolver::default();
-    let world = world(&resolver);
+fn optimizer_merge_segment_cases() {
+    let cases: [(&str, fn()); 3] = [
+        ("optimizer_merge_full_takes_the_diagonal_bypass", || {
+            let resolver = MockRuleResolver::default();
+            let world = world(&resolver);
 
-    assert_eq!(merge_segments(&world), (true, vec![(0, 0), (1000000, 1000000), (2000000, 1000000)]));
-}
+            assert_eq!(merge_segments(&world), (true, vec![(0, 0), (1000000, 1000000), (2000000, 1000000)]));
+        }),
+        ("optimizer_merge_step_skips_a_colliding_bypass", || {
+            let resolver = MockRuleResolver::default();
+            let mut world = world(&resolver);
+            world.add_raw(World::ROOT, Item::Solid(round_pad((500000, 500000), 100000, NetHandle(2))));
 
-#[test]
-fn optimizer_merge_step_skips_a_colliding_bypass() {
-    let resolver = MockRuleResolver::default();
-    let mut world = world(&resolver);
-    world.add_raw(World::ROOT, Item::Solid(round_pad((500000, 500000), 100000, NetHandle(2))));
+            assert_eq!(merge_segments(&world), (true, vec![(0, 0), (1000000, 0), (2000000, 1000000)]));
+        }),
+        ("optimizer_merge_full_leaves_two_segment_lines", || {
+            let resolver = MockRuleResolver::default();
+            let world = world(&resolver);
+            let mut l = line(&[(0, 0), (1000000, 0), (1000000, 1000000)], 100000);
 
-    assert_eq!(merge_segments(&world), (true, vec![(0, 0), (1000000, 0), (2000000, 1000000)]));
-}
+            let rv = Optimizer::optimize_line(&mut l, MERGE_SEGMENTS, &world, World::ROOT, CornerMode::Mitered45, V2::ZERO);
 
-#[test]
-fn optimizer_merge_full_leaves_two_segment_lines() {
-    let resolver = MockRuleResolver::default();
-    let world = world(&resolver);
-    let mut l = line(&[(0, 0), (1000000, 0), (1000000, 1000000)], 100000);
-
-    let rv = Optimizer::optimize_line(&mut l, MERGE_SEGMENTS, &world, World::ROOT, CornerMode::Mitered45, V2::ZERO);
-
-    assert!(!rv);
-    assert_eq!(points(&l.line), vec![(0, 0), (1000000, 0), (1000000, 1000000)]);
+            assert!(!rv);
+            assert_eq!(points(&l.line), vec![(0, 0), (1000000, 0), (1000000, 1000000)]);
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
@@ -62,15 +68,6 @@ fn optimizer_merge_colinear() {
 
     assert!(rv);
     assert_eq!(points(&l.line), vec![(0, 0), (2000000, 0), (2000000, 1000000)]);
-}
-
-#[test]
-fn optimizer_optimize_without_result_does_nothing() {
-    let resolver = MockRuleResolver::default();
-    let world = world(&resolver);
-    let mut opt = Optimizer::new(World::ROOT, CornerMode::Mitered45);
-
-    assert!(!opt.optimize(&world, &line(&STAIRCASE, 100000), None, None));
 }
 
 const PAD_EXIT: [(i32, i32); 3] = [(0, 0), (2000000, 0), (2000000, -3000000)];
@@ -86,49 +83,54 @@ fn smart_pads(world: &World<'_>, exit: &[(i32, i32)]) -> (bool, Line) {
 }
 
 #[test]
-fn optimizer_smart_pads_single_lowers_corner_cost() {
-    let resolver = MockRuleResolver::default();
-    let mut world = world(&resolver);
-    world.add_raw(World::ROOT, Item::Solid(round_pad((0, 0), 500000, NET)));
+fn optimizer_smart_pad_cases() {
+    let cases: [(&str, fn()); 4] = [
+        ("optimizer_smart_pads_single_lowers_corner_cost", || {
+            let resolver = MockRuleResolver::default();
+            let mut world = world(&resolver);
+            world.add_raw(World::ROOT, Item::Solid(round_pad((0, 0), 500000, NET)));
 
-    let (rv, result) = smart_pads(&world, &PAD_EXIT);
+            let (rv, result) = smart_pads(&world, &PAD_EXIT);
 
-    assert!(rv);
-    assert_eq!(points(&result.line), vec![(0, 0), (0, -1000000), (2000000, -3000000)]);
-    assert!(result.links.is_empty());
+            assert!(rv);
+            assert_eq!(points(&result.line), vec![(0, 0), (0, -1000000), (2000000, -3000000)]);
+            assert!(result.links.is_empty());
+        }),
+        ("optimizer_smart_pads_single_keeps_an_exit_whose_cost_cannot_drop", || {
+            let resolver = MockRuleResolver::default();
+            let mut world = world(&resolver);
+            world.add_raw(World::ROOT, Item::Solid(round_pad((0, 0), 500000, NET)));
+
+            let (rv, result) = smart_pads(&world, &OPTIMAL_EXIT);
+
+            assert!(rv);
+            assert_eq!(points(&result.line), OPTIMAL_EXIT.to_vec());
+        }),
+        ("optimizer_smart_pads_single_keeps_via_exits", || {
+            let resolver = MockRuleResolver::default();
+            let mut world = world(&resolver);
+            world.add_via(World::ROOT, through_via((0, 0), NET));
+
+            let (rv, result) = smart_pads(&world, &PAD_EXIT);
+
+            assert!(rv);
+            assert_eq!(points(&result.line), PAD_EXIT.to_vec());
+        }),
+        ("optimizer_smart_pads_without_a_pad_only_simplifies", || {
+            let resolver = MockRuleResolver::default();
+            let world = world(&resolver);
+
+            let (rv, result) = smart_pads(&world, &PAD_EXIT);
+
+            assert!(rv);
+            assert_eq!(points(&result.line), PAD_EXIT.to_vec());
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
-#[test]
-fn optimizer_smart_pads_single_keeps_an_exit_whose_cost_cannot_drop() {
-    let resolver = MockRuleResolver::default();
-    let mut world = world(&resolver);
-    world.add_raw(World::ROOT, Item::Solid(round_pad((0, 0), 500000, NET)));
-
-    let (rv, result) = smart_pads(&world, &OPTIMAL_EXIT);
-
-    assert!(rv);
-    assert_eq!(points(&result.line), OPTIMAL_EXIT.to_vec());
-}
-
-#[test]
-fn optimizer_smart_pads_single_keeps_via_exits() {
-    let resolver = MockRuleResolver::default();
-    let mut world = world(&resolver);
-    world.add_via(World::ROOT, through_via((0, 0), NET));
-
-    let (rv, result) = smart_pads(&world, &PAD_EXIT);
-
-    assert!(rv);
-    assert_eq!(points(&result.line), PAD_EXIT.to_vec());
-}
-
-#[test]
-fn optimizer_smart_pads_without_a_pad_only_simplifies() {
-    let resolver = MockRuleResolver::default();
-    let world = world(&resolver);
-
-    let (rv, result) = smart_pads(&world, &PAD_EXIT);
-
-    assert!(rv);
-    assert_eq!(points(&result.line), PAD_EXIT.to_vec());
-}

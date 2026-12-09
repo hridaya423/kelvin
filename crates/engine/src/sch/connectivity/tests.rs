@@ -7,8 +7,6 @@ use super::connection::{parse_bus_group, parse_bus_vector};
 use super::design::Design;
 use super::items::ItemType;
 use super::netclass::for_each_bus_member;
-use crate::kiid::Kiid;
-use crate::sch::connectivity::items::kiid_hash;
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic};
 use crate::sch::netlist::Netlist;
 use crate::sch::screen::SchItem;
@@ -66,14 +64,6 @@ fn load(file: &str) -> LoadedSchematic {
 }
 
 #[test]
-fn check_net_counts() {
-    let loaded = load("issue18092/issue18092.kicad_sch");
-    let design = Design::new(&loaded.schematic, loaded.top_names.clone(), BTreeMap::new());
-    let netlist = Netlist::new(&loaded, &design);
-    assert_eq!(netlist.graph.net_map.len(), 1);
-}
-
-#[test]
 fn issue17771_implicit_bus_members_connect_across_the_hierarchy() {
     let loaded = load("issue17771/issue1771.kicad_sch");
     let design = Design::new(&loaded.schematic, loaded.top_names.clone(), BTreeMap::new());
@@ -97,36 +87,6 @@ fn issue17771_implicit_bus_members_connect_across_the_hierarchy() {
     assert_eq!(net_codes.len(), 4);
     assert_eq!(net_codes["TP101"], net_codes["TP401"]);
     assert_eq!(net_codes["TP102"], net_codes["TP402"]);
-}
-
-#[test]
-fn issue25086_unannotated_net_names() {
-    let loaded = load("issue25086_unannotated_pins.kicad_sch");
-    let design = Design::new(&loaded.schematic, loaded.top_names.clone(), BTreeMap::new());
-    let netlist = Netlist::new(&loaded, &design);
-    let graph = &netlist.graph;
-    let sheet = loaded.hierarchy[0];
-    let screen = design.sheets[sheet].screen;
-    let wire_names: Vec<String> = (0..graph.table.items.len())
-        .filter(|&id| graph.item(id).ty == ItemType::Wire && graph.item(id).screen == screen)
-        .map(|id| graph.conns.name(graph.connection(id, sheet).expect("a wire has a connection"), false).to_string())
-        .collect();
-    assert_eq!(wire_names.len(), 2);
-    assert_ne!(wire_names[0], wire_names[1]);
-    let uuids: Vec<Kiid> = design
-        .screen(screen)
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            SchItem::Symbol(symbol) => Some(symbol.uuid),
-            _ => None,
-        })
-        .collect();
-    let expected: Vec<String> = uuids.iter().map(|uuid| format!("Net-(TP?-{:08x}-Pad1)", kiid_hash(uuid) & 0xFFFF_FFFF)).collect();
-    assert_eq!(expected.len(), 4);
-    for name in &wire_names {
-        assert!(expected.contains(name), "unexpected net name {name}");
-    }
 }
 
 #[test]

@@ -184,29 +184,37 @@ mod tests {
     }
 
     #[test]
-    fn floats_follow_nlohmann_layout() {
-        let cases = [
-            ("1.0", "1.0"),
-            ("0.15", "0.15"),
-            ("100000.0", "100000.0"),
-            ("1e-05", "1e-05"),
-            ("0.0001", "0.0001"),
-            ("0.00001234", "1.234e-05"),
-            ("1e21", "1e+21"),
-            ("123456789012345680000.0", "1.2345678901234568e+20"),
-            ("-0.0", "-0.0"),
-            ("2147483647", "2147483647"),
+    fn json_dump_layout_cases() {
+        let cases: [(&str, fn()); 2] = [
+            ("floats_follow_nlohmann_layout", || {
+                let cases = [
+                    ("1.0", "1.0"),
+                    ("0.15", "0.15"),
+                    ("100000.0", "100000.0"),
+                    ("1e-05", "1e-05"),
+                    ("0.0001", "0.0001"),
+                    ("0.00001234", "1.234e-05"),
+                    ("1e21", "1e+21"),
+                    ("123456789012345680000.0", "1.2345678901234568e+20"),
+                    ("-0.0", "-0.0"),
+                    ("2147483647", "2147483647"),
+                ];
+                for (input, expected) in cases {
+                    let json = format!("[{input}]");
+                    assert_eq!(dump(&parse(&json).unwrap()), format!("[\n  {expected}\n]\n"), "{input}");
+                }
+            }),
+            ("layout_matches_dump_two", || {
+                let text = "{\n  \"a\": [],\n  \"b\": {},\n  \"c\": [\n    1,\n    \"x\\\"y\\u0001\"\n  ]\n}\n";
+                assert_eq!(dump(&parse(text).unwrap()), text);
+            }),
         ];
-        for (input, expected) in cases {
-            let json = format!("[{input}]");
-            assert_eq!(dump(&parse(&json).unwrap()), format!("[\n  {expected}\n]\n"), "{input}");
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+                panic!("{label}: {message}");
+            }
         }
-    }
-
-    #[test]
-    fn layout_matches_dump_two() {
-        let text = "{\n  \"a\": [],\n  \"b\": {},\n  \"c\": [\n    1,\n    \"x\\\"y\\u0001\"\n  ]\n}\n";
-        assert_eq!(dump(&parse(text).unwrap()), text);
     }
 
     #[test]

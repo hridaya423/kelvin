@@ -451,35 +451,43 @@ mod tests {
     }
 
     #[test]
-    fn a_rectangle_follows_its_corners_pins_them_at_a_mil_and_a_side_moves_one_edge() {
-        let mut shape = rect(v(0, 0), v(1000, 500));
-        let before = edit_points(&shape);
-        assert_eq!(before.points[..4], [v(0, 0), v(1000, 0), v(0, 500), v(1000, 500)]);
-        assert_eq!(before.points[4], v(500, 250));
+    fn point_editor_rectangle_cases() {
+        let cases: [(&str, fn()); 2] = [
+            ("a_rectangle_follows_its_corners_pins_them_at_a_mil_and_a_side_moves_one_edge", || {
+                let mut shape = rect(v(0, 0), v(1000, 500));
+                let before = edit_points(&shape);
+                assert_eq!(before.points[..4], [v(0, 0), v(1000, 0), v(0, 500), v(1000, 500)]);
+                assert_eq!(before.points[4], v(500, 250));
 
-        assert!(move_point(&mut shape, Edited::Point(RECT_BOT_RIGHT), v(1200, 800), ArcEditMode::KeepCenterAdjustAngleRadius));
-        assert_eq!((shape.start, shape.end), (v(0, 0), v(1200, 800)));
+                assert!(move_point(&mut shape, Edited::Point(RECT_BOT_RIGHT), v(1200, 800), ArcEditMode::KeepCenterAdjustAngleRadius));
+                assert_eq!((shape.start, shape.end), (v(0, 0), v(1200, 800)));
 
-        assert!(move_point(&mut shape, Edited::Point(RECT_TOP_LEFT), v(5000, 5000), ArcEditMode::KeepCenterAdjustAngleRadius));
-        assert_eq!((shape.start, shape.end), (v(1200 - MIL, 800 - MIL), v(1200, 800)), "the corner stops one mil from the opposite corner");
+                assert!(move_point(&mut shape, Edited::Point(RECT_TOP_LEFT), v(5000, 5000), ArcEditMode::KeepCenterAdjustAngleRadius));
+                assert_eq!((shape.start, shape.end), (v(1200 - MIL, 800 - MIL), v(1200, 800)), "the corner stops one mil from the opposite corner");
 
-        let mut shape = rect(v(0, 0), v(1000, 500));
-        assert!(move_point(&mut shape, Edited::Line(RECT_RIGHT), v(1400, 123), ArcEditMode::KeepCenterAdjustAngleRadius));
-        assert_eq!((shape.start, shape.end), (v(0, 0), v(1400, 500)), "the right side moves the right edge only");
-        assert!(move_point(&mut shape, Edited::Point(RECT_CENTER), v(800, 400), ArcEditMode::KeepCenterAdjustAngleRadius));
-        assert_eq!((shape.start, shape.end), (v(100, 150), v(1500, 650)), "the centre moves the whole rectangle");
-        assert!(move_point(&mut shape, Edited::Point(RECT_RADIUS), v(1500 - 90, 150), ArcEditMode::KeepCenterAdjustAngleRadius));
-        assert_eq!(shape.corner_radius, 90);
-        assert!(!move_point(&mut shape, Edited::Point(9), v(0, 0), ArcEditMode::KeepCenterAdjustAngleRadius));
-    }
-
-    #[test]
-    fn a_reversed_rectangle_is_normalized_before_its_points_are_listed() {
-        let shape = rect(v(1000, 500), v(0, 0));
-        assert_eq!(edit_points(&shape).points[RECT_TOP_LEFT], v(0, 0));
-        let mut shape = shape;
-        assert!(move_point(&mut shape, Edited::Point(RECT_BOT_RIGHT), v(1100, 600), ArcEditMode::KeepCenterAdjustAngleRadius));
-        assert_eq!((shape.start, shape.end), (v(0, 0), v(1100, 600)));
+                let mut shape = rect(v(0, 0), v(1000, 500));
+                assert!(move_point(&mut shape, Edited::Line(RECT_RIGHT), v(1400, 123), ArcEditMode::KeepCenterAdjustAngleRadius));
+                assert_eq!((shape.start, shape.end), (v(0, 0), v(1400, 500)), "the right side moves the right edge only");
+                assert!(move_point(&mut shape, Edited::Point(RECT_CENTER), v(800, 400), ArcEditMode::KeepCenterAdjustAngleRadius));
+                assert_eq!((shape.start, shape.end), (v(100, 150), v(1500, 650)), "the centre moves the whole rectangle");
+                assert!(move_point(&mut shape, Edited::Point(RECT_RADIUS), v(1500 - 90, 150), ArcEditMode::KeepCenterAdjustAngleRadius));
+                assert_eq!(shape.corner_radius, 90);
+                assert!(!move_point(&mut shape, Edited::Point(9), v(0, 0), ArcEditMode::KeepCenterAdjustAngleRadius));
+            }),
+            ("a_reversed_rectangle_is_normalized_before_its_points_are_listed", || {
+                let shape = rect(v(1000, 500), v(0, 0));
+                assert_eq!(edit_points(&shape).points[RECT_TOP_LEFT], v(0, 0));
+                let mut shape = shape;
+                assert!(move_point(&mut shape, Edited::Point(RECT_BOT_RIGHT), v(1100, 600), ArcEditMode::KeepCenterAdjustAngleRadius));
+                assert_eq!((shape.start, shape.end), (v(0, 0), v(1100, 600)));
+            }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+                panic!("{label}: {message}");
+            }
+        }
     }
 
     #[test]

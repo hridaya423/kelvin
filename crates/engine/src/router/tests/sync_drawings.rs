@@ -51,14 +51,23 @@ fn world_solids(layer: &str) -> [usize; 3] {
 }
 
 #[test]
-fn a_dimension_a_barcode_and_a_table_on_copper_become_unroutable_solids() {
-    let [dimension, barcode, table] = world_solids("F.Cu");
-    assert!(dimension >= 2, "dimension lines and text: {dimension}");
-    assert_eq!(barcode, 2, "the symbol hull and the text hull");
-    assert_eq!(table, 1, "the first outline of the cell union");
+fn sync_copper_drawing_cases() {
+    let cases: [(&str, fn()); 2] = [
+        ("a_dimension_a_barcode_and_a_table_on_copper_become_unroutable_solids", || {
+            let [dimension, barcode, table] = world_solids("F.Cu");
+            assert!(dimension >= 2, "dimension lines and text: {dimension}");
+            assert_eq!(barcode, 2, "the symbol hull and the text hull");
+            assert_eq!(table, 1, "the first outline of the cell union");
+        }),
+        ("a_dimension_a_barcode_and_a_table_off_copper_are_not_in_the_world", || {
+            assert_eq!(world_solids("Dwgs.User"), [0, 0, 0]);
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
-#[test]
-fn a_dimension_a_barcode_and_a_table_off_copper_are_not_in_the_world() {
-    assert_eq!(world_solids("Dwgs.User"), [0, 0, 0]);
-}

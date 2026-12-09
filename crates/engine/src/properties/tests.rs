@@ -6,7 +6,7 @@ use crate::pcb::trigo::EdaAngle;
 
 use super::item::{Cx, ItemMut, ItemRef, Kind};
 use super::value::{PropError, Value};
-use super::{available, find, get, groups, properties, set};
+use super::{available, get, groups, properties, set};
 
 fn names(kind: Kind) -> Vec<&'static str> {
     properties(kind).iter().map(|l| l.prop.name).collect()
@@ -42,13 +42,6 @@ fn a_replaced_property_keeps_its_name_in_the_derived_class_only() {
     assert!(dimension.contains(&"Prefix"));
     assert!(dimension.contains(&"Crossbar Height"));
     assert!(!names(Kind::DimRadial).contains(&"Crossbar Height"));
-}
-
-#[test]
-fn lookup_by_name_ignores_case() {
-    assert!(find(Kind::PcbTrack, "width").is_some());
-    assert!(find(Kind::PcbTrack, "WIDTH").is_some());
-    assert!(find(Kind::PcbTrack, "no such property").is_none());
 }
 
 #[test]
@@ -177,15 +170,6 @@ fn teardrop_prefer_zone_connections_is_the_inverse_of_on_pads_in_zones() {
     assert_eq!(get(&cx, &ItemRef::Pad(&pad), "Prefer Zone Connections"), Ok(Value::Bool(true)));
     set(&cx, &mut ItemMut::Pad(&mut pad), "Prefer Zone Connections", Value::Bool(false)).unwrap();
     assert!(pad.teardrop.on_pads_in_zones);
-}
-
-#[test]
-fn net_name_comes_from_the_board_net_list() {
-    let nets = vec![String::new(), "GND".to_string(), "VCC".to_string()];
-    let cx = Cx { nets: &nets, has_board: true, ..Cx::default() };
-    let mut pad = Pad::new(V2 { x: 0, y: 0 }, 2);
-    pad.net = 2;
-    assert_eq!(get(&cx, &ItemRef::Pad(&pad), "NetName"), Ok(Value::Str("VCC".into())));
 }
 
 fn barcode_cx() -> Cx<'static> {

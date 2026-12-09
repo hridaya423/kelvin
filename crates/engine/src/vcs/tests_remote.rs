@@ -342,7 +342,7 @@ fn a_command_that_outlives_its_limit_is_killed() {
 }
 
 #[test]
-#[ignore = "starts the git on PATH about a thousand times"]
+#[ignore = "release: Differential vs real git over ~1000 spawned git runs"]
 fn kux_git_itself_reads_each_address_as_the_connection_type_says() {
     let temp = Temp::new();
     let empty = temp.path().join("gitconfig");

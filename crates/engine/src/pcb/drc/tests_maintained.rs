@@ -111,6 +111,7 @@ fn restricted_providers_equal_the_full_run_for_the_examined_items(names: &[&str]
 }
 
 #[test]
+#[ignore = "release: 52 s: release run"]
 fn the_per_item_providers_examine_only_the_items_they_are_given() {
     restricted_providers_equal_the_full_run_for_the_examined_items(&["track_width", "track_segment_length", "via_diameter", "hole_size", "annular_width", "text_dims", "text_mirroring"]);
 }

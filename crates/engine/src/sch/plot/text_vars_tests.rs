@@ -89,13 +89,21 @@ fn root_sheet_name(file: &str) -> Option<String> {
 }
 
 #[test]
-fn issue24360_root_sheet_name_fallback() {
-    assert_eq!(root_sheet_name("issue24360/issue24360.kicad_sch").as_deref(), Some("Root"));
-}
-
-#[test]
-fn issue24360_root_sheet_name_from_project() {
-    assert_eq!(root_sheet_name("issue24360_project/issue24360_project.kicad_sch").as_deref(), Some("Custom Display Name"));
+fn issue24360_root_sheet_name_cases() {
+    let cases: [(&str, fn()); 2] = [
+        ("issue24360_root_sheet_name_fallback", || {
+            assert_eq!(root_sheet_name("issue24360/issue24360.kicad_sch").as_deref(), Some("Root"));
+        }),
+        ("issue24360_root_sheet_name_from_project", || {
+            assert_eq!(root_sheet_name("issue24360_project/issue24360_project.kicad_sch").as_deref(), Some("Custom Display Name"));
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 const FONT: &str = "(effects (font (size 1.27 1.27)))";

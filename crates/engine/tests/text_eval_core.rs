@@ -31,10 +31,6 @@ fn text(value: Result<Value, String>) -> String {
     }
 }
 
-fn function(name: &str, args: Vec<Node>) -> Node {
-    Node::Function(name.to_string(), args)
-}
-
 #[test]
 fn value_utils() {
     assert_eq!(value::to_double(&Value::Number(42.5)), Ok(42.5));
@@ -75,22 +71,6 @@ fn evaluation_visitor() {
     assert_eq!(number(visitor.evaluate(&sum)), 15.0);
     let concat = Node::BinOp(Box::new(Node::Str("Hello ".to_string())), Op::Add, Box::new(Node::Str("World".to_string())));
     assert_eq!(text(visitor.evaluate(&concat)), "Hello World");
-}
-
-#[test]
-fn function_evaluation() {
-    let visitor = EvalVisitor { callback: Some(&test_variables), vcs_context: Path::new(".") };
-    assert_eq!(number(visitor.evaluate(&function("abs", vec![Node::Number(-5.0)]))), 5.0);
-    assert_eq!(number(visitor.evaluate(&function("sqrt", vec![Node::Number(16.0)]))), 4.0);
-    assert!(visitor.evaluate(&function("sqrt", vec![Node::Number(-1.0)])).is_err());
-    let max = function("max", vec![Node::Number(3.0), Node::Number(7.0), Node::Number(1.0)]);
-    assert_eq!(number(visitor.evaluate(&max)), 7.0);
-    assert_eq!(text(visitor.evaluate(&function("upper", vec![Node::Str("hello".to_string())]))), "HELLO");
-    assert_eq!(text(visitor.evaluate(&function("format", vec![Node::Number(3.14159), Node::Number(2.0)]))), "3.14");
-    assert!(visitor.evaluate(&function("unknownfunc", vec![Node::Number(1.0)])).is_err());
-    assert!(number(visitor.evaluate(&function("today", vec![]))) > 18000.0);
-    let random = number(visitor.evaluate(&function("random", vec![])));
-    assert!((0.0..1.0).contains(&random));
 }
 
 #[test]

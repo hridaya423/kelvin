@@ -5,19 +5,25 @@ fn names(nets: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn a_short_name_that_one_net_has_is_its_display_name() {
-    assert_eq!(names(&["", "/a/GND", "VCC", "/sheet/{slash}x"]), ["", "GND", "VCC", "/x"]);
-}
-
-#[test]
-fn nets_that_share_a_short_name_keep_the_part_of_the_path_that_tells_them_apart() {
-    assert_eq!(names(&["", "/a/GND", "/b/GND", "VCC"]), ["", "a/GND", "b/GND", "VCC"]);
-    assert_eq!(names(&["/x/a/GND", "/x/b/c/GND"]), ["a/GND", "b/c/GND"]);
-}
-
-#[test]
-fn a_net_that_differs_at_the_root_keeps_its_full_name() {
-    assert_eq!(names(&["/GND", "GND"]), ["/GND", "GND"]);
+fn net_display_name_cases() {
+    let cases: [(&str, fn()); 3] = [
+        ("a_short_name_that_one_net_has_is_its_display_name", || {
+            assert_eq!(names(&["", "/a/GND", "VCC", "/sheet/{slash}x"]), ["", "GND", "VCC", "/x"]);
+        }),
+        ("nets_that_share_a_short_name_keep_the_part_of_the_path_that_tells_them_apart", || {
+            assert_eq!(names(&["", "/a/GND", "/b/GND", "VCC"]), ["", "a/GND", "b/GND", "VCC"]);
+            assert_eq!(names(&["/x/a/GND", "/x/b/c/GND"]), ["a/GND", "b/c/GND"]);
+        }),
+        ("a_net_that_differs_at_the_root_keeps_its_full_name", || {
+            assert_eq!(names(&["/GND", "GND"]), ["/GND", "GND"]);
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]

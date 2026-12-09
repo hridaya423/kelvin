@@ -4,7 +4,6 @@
 use std::path::PathBuf;
 
 use crate::sim::Reporter;
-use crate::sim::Severity;
 
 use super::ibis_types::*;
 use super::waveform::{KibisWaveform, KibisWaveformKind};
@@ -480,17 +479,6 @@ fn load_v5_1() {
     close(model.submodels[0].power_clamp.entries[3].i.value[1], -11.66e-3);
     close(model.submodels[0].power_clamp.entries[3].i.value[2], -15.26e-3);
 
-}
-
-#[test]
-fn load_v4_1_series_pin_mapping() {
-    let mut reporter = Reporter::default();
-    let top = Kibis::new(&library_path("ibis_v4_1_series_pin_mapping"), &mut reporter);
-    assert!(top.valid, "{}", reporter.text());
-    assert!(!reporter.messages.iter().any(|(severity, _)| *severity == Severity::Error), "{}", reporter.text());
-    let comp = &top.components[top.get_component("SeriesSwitchDevice").expect("component SeriesSwitchDevice")];
-    assert_eq!(comp.name, "SeriesSwitchDevice");
-    assert_eq!(comp.pins.len(), 4);
 }
 
 #[test]

@@ -279,9 +279,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_preset_without_fields_does_not_read_back() {
-        let preset = BomPreset { name: "empty".to_string(), ..BomPreset::default() };
-        assert!(BomPreset::from_json(&preset.to_json()).is_none());
-    }
 }

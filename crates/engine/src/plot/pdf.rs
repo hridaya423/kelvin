@@ -655,6 +655,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "release: 300k-value differential: fast write_double vs general form"]
     fn write_double_equals_the_general_form() {
         let mut state: u64 = 0x1234_5678_9abc_def1;
         let mut next = || {

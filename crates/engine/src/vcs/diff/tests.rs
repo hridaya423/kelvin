@@ -376,7 +376,7 @@ fn a_brd_file_that_is_not_a_kicad_board_is_refused_with_the_way_to_convert_it() 
 }
 
 #[test]
-#[ignore = "reads every board and schematic of the KiCad corpus"]
+#[ignore = "release: Diffs every corpus board/schematic against itself"]
 fn every_corpus_file_equals_itself() {
     use rayon::prelude::*;
     let root = crate::test_ref::reference("kicad");

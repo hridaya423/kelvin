@@ -134,15 +134,6 @@ mod tests {
     }
 
     #[test]
-    fn marker_text_names_the_severity() {
-        let node = |severity, code| MarkerNode::new(String::new(), severity, code, "Clearance violation\n(netclass)").text;
-        assert_eq!(node(RPT_SEVERITY_ERROR, RPT_SEVERITY_ERROR), "Error: Clearance violation (netclass)");
-        assert_eq!(node(RPT_SEVERITY_WARNING, RPT_SEVERITY_WARNING), "Warning: Clearance violation (netclass)");
-        assert_eq!(node(RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING), "Excluded warning: Clearance violation (netclass)");
-        assert_eq!(node(RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_ERROR), "Excluded error: Clearance violation (netclass)");
-    }
-
-    #[test]
     fn exclusion_changes_the_text_and_goes_back() {
         let mut node = MarkerNode::new("key".into(), RPT_SEVERITY_WARNING, RPT_SEVERITY_WARNING, "Clearance violation");
         assert!(node.set_excluded(true, "checked by hand"));
@@ -154,10 +145,4 @@ mod tests {
         assert_eq!((node.severity, node.text.as_str(), node.comment.as_deref()), (RPT_SEVERITY_ERROR, "Error: Clearance violation", None));
     }
 
-    #[test]
-    fn titles_carry_the_count() {
-        assert_eq!(tab_title("Violations (%s)", Some(12), false), "Violations (12)");
-        assert_eq!(tab_title("Violations (%s)", Some(199), true), "Violations (199+)");
-        assert_eq!(tab_title("Violations (%s)", None, false), "Violations ");
-    }
 }

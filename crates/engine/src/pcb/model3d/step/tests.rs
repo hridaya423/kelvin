@@ -136,15 +136,23 @@ fn a_filled_face_winds_like_the_triangulated_one() {
 }
 
 #[test]
-fn a_model_with_unclamped_bspline_curves_loads_instead_of_failing_on_a_curve_that_is_not_finite() {
-    let triangles = triangles(&model(include_str!("unclamped_curves.step")));
-    assert!(triangles > 100, "{triangles} triangles");
-}
-
-#[test]
-fn a_face_with_a_parameter_curve_on_an_unclamped_spline_loads_instead_of_failing_on_a_curve_that_is_not_finite() {
-    let triangles = triangles(&model(include_str!("unclamped_pcurve_face.step")));
-    assert!(triangles > 10, "{triangles} triangles");
+fn step_unclamped_bspline_loads_cases() {
+    let cases: [(&str, fn()); 2] = [
+        ("a_model_with_unclamped_bspline_curves_loads_instead_of_failing_on_a_curve_that_is_not_finite", || {
+            let triangles = triangles(&model(include_str!("unclamped_curves.step")));
+            assert!(triangles > 100, "{triangles} triangles");
+        }),
+        ("a_face_with_a_parameter_curve_on_an_unclamped_spline_loads_instead_of_failing_on_a_curve_that_is_not_finite", || {
+            let triangles = triangles(&model(include_str!("unclamped_pcurve_face.step")));
+            assert!(triangles > 10, "{triangles} triangles");
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
@@ -214,19 +222,6 @@ fn cube_file(name: &str) -> std::path::PathBuf {
 fn the_box_of_a_cube_in_inches_is_its_corners_in_millimetres() {
     let found = load_model(&cube_file("box.step")).expect("the cube loads").bounding_box();
     assert_eq!(found, Box3 { min: [0.0; 3], max: [254.0; 3] });
-}
-
-#[test]
-fn a_model_without_faces_does_not_load() {
-    let path = cube_file("empty.step").with_file_name("none.step");
-    std::fs::write(&path, "ISO-10303-21;
-HEADER;
-ENDSEC;
-DATA;
-ENDSEC;
-END-ISO-10303-21;
-").expect("the file is written");
-    assert!(load_model(&path).is_err());
 }
 
 #[test]

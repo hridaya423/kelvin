@@ -232,12 +232,28 @@ mod tests {
     }
 
     #[test]
-    fn expands_known_variables_and_keeps_unknown_ones() {
-        let environment = environment();
-        assert_eq!(environment.expand("${KIPRJMOD}/a.kicad_sym", true), "/work/board/a.kicad_sym");
-        assert_eq!(environment.expand("$(KIPRJMOD)/x", true), "/work/board/x");
-        assert_eq!(environment.expand("${NOPE}/a", true), "${NOPE}/a");
-        assert_eq!(environment.expand("\\${NOPE}", true), "${NOPE}");
+    fn env_expand_cases() {
+        let cases: [(&str, fn()); 2] = [
+            ("expands_known_variables_and_keeps_unknown_ones", || {
+                let environment = environment();
+                assert_eq!(environment.expand("${KIPRJMOD}/a.kicad_sym", true), "/work/board/a.kicad_sym");
+                assert_eq!(environment.expand("$(KIPRJMOD)/x", true), "/work/board/x");
+                assert_eq!(environment.expand("${NOPE}/a", true), "${NOPE}/a");
+                assert_eq!(environment.expand("\\${NOPE}", true), "${NOPE}");
+            }),
+            ("older_versioned_names_map_to_the_current_directory", || {
+                let environment = environment();
+                assert_eq!(environment.expand("${KICAD8_SYMBOL_DIR}/Device.kicad_sym", true), "/share/symbols/Device.kicad_sym");
+                assert_eq!(environment.expand("${KICAD_SYMBOL_DIR}/x", true), "/share/symbols/x");
+                assert_eq!(environment.expand("${KICAD9_FOOTPRINT_DIR}/x", true), "${KICAD9_FOOTPRINT_DIR}/x");
+            }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+                panic!("{label}: {message}");
+            }
+        }
     }
 
     #[test]
@@ -251,11 +267,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn older_versioned_names_map_to_the_current_directory() {
-        let environment = environment();
-        assert_eq!(environment.expand("${KICAD8_SYMBOL_DIR}/Device.kicad_sym", true), "/share/symbols/Device.kicad_sym");
-        assert_eq!(environment.expand("${KICAD_SYMBOL_DIR}/x", true), "/share/symbols/x");
-        assert_eq!(environment.expand("${KICAD9_FOOTPRINT_DIR}/x", true), "${KICAD9_FOOTPRINT_DIR}/x");
-    }
 }

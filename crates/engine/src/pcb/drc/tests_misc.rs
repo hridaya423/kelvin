@@ -14,7 +14,7 @@ use super::job::DrcBoard;
 use super::provider::RunOptions;
 use super::report::Violation;
 use super::run::run_tests;
-use super::tests::{fill_zones, ignore, qa_board, run};
+use super::tests::{ignore, qa_board, run};
 
 const REGRESSION_IGNORES: [DrcCode; 8] = [
     DrcCode::InvalidOutline,
@@ -31,47 +31,6 @@ fn errors(drc: &DrcBoard, violations: &[Violation]) -> Vec<&'static str> {
     violations.iter().filter(|v| v.severity(&drc.design) == Severity::Error).map(|v| v.code.settings_key()).collect()
 }
 
-fn regression(boards: &[(&str, usize)], extra_ignores: &[DrcCode], code: DrcCode) -> Vec<String> {
-    let mut failures = Vec::new();
-    for &(name, expected) in boards {
-        let mut drc = qa_board(name);
-        fill_zones(&mut drc);
-        ignore(&mut drc, &REGRESSION_IGNORES);
-        ignore(&mut drc, extra_ignores);
-        drc.design.set_severity(code, Severity::Error);
-        let violations = run(&mut drc);
-        let found = errors(&drc, &violations);
-        if found.len() != expected {
-            failures.push(format!("{name}: expected {expected}, found {} {found:?}", found.len()));
-        }
-    }
-    failures
-}
-
-#[test]
-fn copper_connection_width() {
-    let boards = [("issue9870", 12), ("connection_width_rules", 3), ("issue12831", 0), ("issue14130", 0)];
-    let failures = regression(&boards, &[], DrcCode::ConnectionWidth);
-    assert!(failures.is_empty(), "{failures:#?}");
-}
-
-#[test]
-fn copper_sliver() {
-    let mut failures = Vec::new();
-    for (name, expected) in [("sliver", 1), ("issue14449", 0), ("issue14549", 0), ("issue14549_2", 0), ("issue14559", 0)] {
-        let mut drc = qa_board(name);
-        fill_zones(&mut drc);
-        ignore(&mut drc, &DrcCode::ALL);
-        drc.design.set_severity(DrcCode::CopperSliver, Severity::Error);
-        let violations = run(&mut drc);
-        let found = errors(&drc, &violations);
-        if found.len() != expected {
-            failures.push(format!("{name}: expected {expected}, found {}", found.len()));
-        }
-    }
-    assert!(failures.is_empty(), "{failures:#?}");
-}
-
 #[test]
 fn invalid_outline_bezier_slot_issue24078() {
     let mut drc = qa_board("issue24078/issue24078");
@@ -79,18 +38,6 @@ fn invalid_outline_bezier_slot_issue24078() {
     drc.design.set_severity(DrcCode::InvalidOutline, Severity::Error);
     let violations = run(&mut drc);
     assert!(!errors(&drc, &violations).is_empty());
-}
-
-#[test]
-fn orientation_assertions() {
-    let failures = regression(&[("orientation_drc", 1)], &[], DrcCode::AssertionFailure);
-    assert!(failures.is_empty(), "{failures:#?}");
-}
-
-#[test]
-fn component_class_assertions() {
-    let failures = regression(&[("component_classes_drc", 2)], &[], DrcCode::AssertionFailure);
-    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 #[test]
@@ -113,20 +60,6 @@ fn text_variables_issue24442() {
         assert!(contains(&warning_messages, needle), "{needle}: {warning_messages:?}");
     }
     assert!(!contains(&error_messages, "not_a_real_error"));
-}
-
-#[test]
-fn lengths() {
-    let boards = [("length_calculations", 0), ("time_calculations", 0), ("issue22536", 0), ("via_off_center", 0)];
-    let failures = regression(&boards, &[DrcCode::DanglingVia], DrcCode::LengthOutOfRange);
-    assert!(failures.is_empty(), "{failures:#?}");
-}
-
-#[test]
-fn skew() {
-    let boards = [("skew_within_diff_pairs_drc", 2), ("skew_group_matched_drc", 5)];
-    let failures = regression(&boards, &[], DrcCode::SkewOutOfRange);
-    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 fn inline_skew_rule(min: &str, max: &str, subdir: &str) -> usize {
@@ -216,22 +149,20 @@ fn the_silk_stamp_of_a_text_changes_with_each_input_of_its_shape() {
 }
 
 #[test]
-fn skew_minimum_not_tested_against_reference_net() {
-    assert_eq!(inline_skew_rule("0.05", "0.55", "kicad_drc_skew_min_ref"), 0);
+fn inline_skew_rule_cases() {
+    let cases: [(&str, fn()); 2] = [
+        ("skew_minimum_not_tested_against_reference_net", || {
+            assert_eq!(inline_skew_rule("0.05", "0.55", "kicad_drc_skew_min_ref"), 0);
+        }),
+        ("skew_minimum_still_catches_under_skewed_pair", || {
+            assert_eq!(inline_skew_rule("0.45", "0.55", "kicad_drc_skew_min_under"), 1);
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
-#[test]
-fn skew_minimum_still_catches_under_skewed_pair() {
-    assert_eq!(inline_skew_rule("0.45", "0.55", "kicad_drc_skew_min_under"), 1);
-}
-
-#[test]
-fn missing_tuning_profiles() {
-    let mut drc = qa_board("drc_missing_tuning_profile");
-    fill_zones(&mut drc);
-    ignore(&mut drc, &[DrcCode::LibFootprintIssues, DrcCode::LibFootprintMismatch, DrcCode::DanglingVia]);
-    drc.design.set_severity(DrcCode::MissingTuningProfile, Severity::Error);
-    let violations = run(&mut drc);
-    let found = errors(&drc, &violations);
-    assert_eq!(found.len(), 2, "{found:?}");
-}

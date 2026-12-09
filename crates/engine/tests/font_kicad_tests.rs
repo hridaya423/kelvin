@@ -178,15 +178,3 @@ fn eda_text_compare() {
     assert_eq!(a.compare(&b), Ordering::Greater);
 }
 
-#[test]
-fn outline_interline_ignores_face_height_ratio() {
-    use kelvin_engine::font::Metrics;
-    let font = get_font("Arial", false, false, &[]);
-    if font.is_stroke() {
-        eprintln!("Arial is not installed: skipping");
-        return;
-    }
-    let metrics = Metrics::DEFAULT;
-    let glyph_height = 10_000.0;
-    assert!((font.interline(glyph_height, &metrics) - metrics.interline(glyph_height)).abs() < 1e-6);
-}

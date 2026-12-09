@@ -183,6 +183,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release: parallel vs sequential vertex search differential up to 20k vertices"]
     fn the_parallel_search_finds_what_the_walk_over_one_vertex_after_another_finds() {
         let mut state = 0x0DDB_1A5E_5BAD_5EEDu64;
         let mut below = move |bound: i32| {

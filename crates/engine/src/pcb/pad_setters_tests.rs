@@ -16,26 +16,34 @@ fn round_pad(pos: V2, offset: V2, orientation: f64) -> Pad {
 }
 
 #[test]
-fn the_size_of_a_circle_pad_keeps_both_dimensions_equal() {
-    let mut pad = Pad::new(V2::default(), 2);
-    pad.padstack.copper_layer_mut(F_CU).shape.shape = PadShape::Circle;
-    pad.padstack.set_size(V2::new(mm_to_iu(1.0), mm_to_iu(1.0)), F_CU);
-    pad.set_size_x(mm_to_iu(1.5));
-    assert_eq!(pad.size(F_CU), V2::new(mm_to_iu(1.5), mm_to_iu(1.5)));
-    pad.set_size_y(mm_to_iu(2.0));
-    assert_eq!(pad.size(F_CU), V2::new(mm_to_iu(2.0), mm_to_iu(2.0)));
-    pad.set_size_x(0);
-    assert_eq!(pad.size(F_CU), V2::new(mm_to_iu(2.0), mm_to_iu(2.0)));
-}
-
-#[test]
-fn the_size_of_a_rectangle_pad_changes_one_dimension() {
-    let mut pad = Pad::new(V2::default(), 2);
-    pad.set_attribute(PadAttrib::Smd);
-    pad.padstack.copper_layer_mut(F_CU).shape.shape = PadShape::Rectangle;
-    pad.padstack.set_size(V2::new(mm_to_iu(1.0), mm_to_iu(0.5)), F_CU);
-    pad.set_size_x(mm_to_iu(1.5));
-    assert_eq!(pad.size(F_CU), V2::new(mm_to_iu(1.5), mm_to_iu(0.5)));
+fn pad_set_size_cases() {
+    let cases: [(&str, fn()); 2] = [
+        ("the_size_of_a_circle_pad_keeps_both_dimensions_equal", || {
+            let mut pad = Pad::new(V2::default(), 2);
+            pad.padstack.copper_layer_mut(F_CU).shape.shape = PadShape::Circle;
+            pad.padstack.set_size(V2::new(mm_to_iu(1.0), mm_to_iu(1.0)), F_CU);
+            pad.set_size_x(mm_to_iu(1.5));
+            assert_eq!(pad.size(F_CU), V2::new(mm_to_iu(1.5), mm_to_iu(1.5)));
+            pad.set_size_y(mm_to_iu(2.0));
+            assert_eq!(pad.size(F_CU), V2::new(mm_to_iu(2.0), mm_to_iu(2.0)));
+            pad.set_size_x(0);
+            assert_eq!(pad.size(F_CU), V2::new(mm_to_iu(2.0), mm_to_iu(2.0)));
+        }),
+        ("the_size_of_a_rectangle_pad_changes_one_dimension", || {
+            let mut pad = Pad::new(V2::default(), 2);
+            pad.set_attribute(PadAttrib::Smd);
+            pad.padstack.copper_layer_mut(F_CU).shape.shape = PadShape::Rectangle;
+            pad.padstack.set_size(V2::new(mm_to_iu(1.0), mm_to_iu(0.5)), F_CU);
+            pad.set_size_x(mm_to_iu(1.5));
+            assert_eq!(pad.size(F_CU), V2::new(mm_to_iu(1.5), mm_to_iu(0.5)));
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]

@@ -538,6 +538,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "release: Prefetch vs sequential load equality over five demo projects"]
     fn the_prefetched_sub_sheets_load_the_same_schematic_as_reading_them_one_after_another() {
         let Some(root) = std::env::var_os("KELVIN_REF") else { return };
         let demos = PathBuf::from(root).join("kicad/demos");

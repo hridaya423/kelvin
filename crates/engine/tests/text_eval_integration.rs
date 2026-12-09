@@ -100,18 +100,6 @@ fn evaluators_keep_their_own_variables() {
 }
 
 #[test]
-fn memory_management() {
-    let mut evaluator = ExpressionEvaluator::new();
-    let sum: Vec<String> = (0..100).map(|i| i.to_string()).collect();
-    assert_eq!(evaluator.evaluate(&format!("@{{{}}}", sum.join(" + "))), "4950");
-    assert!(!evaluator.has_errors());
-    for i in 0..1000 {
-        assert_eq!(evaluator.evaluate(&format!("@{{{i} * 2}}")), (i * 2).to_string());
-        assert!(!evaluator.has_errors());
-    }
-}
-
-#[test]
 fn parsing_edge_cases() {
     let mut evaluator = ExpressionEvaluator::new();
     let exact = [

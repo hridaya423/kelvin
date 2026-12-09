@@ -31,19 +31,27 @@ fn a_line_is_flipped_in_y_and_takes_the_default_width() {
 }
 
 #[test]
-fn the_units_of_the_header_win_over_the_units_asked_for() {
+fn dxf_units() {
+    let cases: &[(&str, fn())] = &[
+        ("the_units_of_the_header_win_over_the_units_asked_for", || {
     let inch = "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n1\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n8\n0\n10\n0\n20\n0\n40\n1.0\n";
     let importer = import(&format!("{inch}{END}"), DxfImportUnits::Mm);
     assert_eq!(importer.items.len(), 1);
     assert_eq!(importer.shapes()[0].base.shape, ShapeType::Circle);
     assert_eq!(importer.shapes()[0].base.end.x - importer.shapes()[0].base.start.x, 25_400_000);
-}
-
-#[test]
-fn a_file_without_units_uses_the_chosen_unit() {
+}),
+        ("a_file_without_units_uses_the_chosen_unit", || {
     let text = format!("0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n8\n0\n10\n0\n20\n0\n40\n1.0\n{END}");
     let importer = import(&text, DxfImportUnits::Cm);
     assert_eq!(importer.shapes()[0].base.end.x - importer.shapes()[0].base.start.x, 10_000_000);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
@@ -105,37 +113,41 @@ fn near(a: i32, b: i32) -> bool {
 }
 
 #[test]
-fn a_cubic_spline_with_clamped_knots_is_one_bezier() {
+fn dxf_splines() {
+    let cases: &[(&str, fn())] = &[
+        ("a_cubic_spline_with_clamped_knots_is_one_bezier", || {
     let importer = import(&file(&spline(3, &[0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], &[(0.0, 0.0), (1.0, 2.0), (3.0, 2.0), (4.0, 0.0)])), DxfImportUnits::Mm);
     assert_eq!(importer.items.len(), 1);
     let curve = &importer.shapes()[0].base;
     assert_eq!(curve.shape, ShapeType::Bezier);
     assert_eq!((curve.start.x, curve.start.y, curve.end.x, curve.end.y), (0, 0, 4_000_000, 0));
     assert_eq!((curve.bezier_c1.x, curve.bezier_c1.y, curve.bezier_c2.x, curve.bezier_c2.y), (1_000_000, -2_000_000, 3_000_000, -2_000_000));
-}
-
-#[test]
-fn a_quadratic_spline_is_raised_to_a_cubic_bezier() {
+}),
+        ("a_quadratic_spline_is_raised_to_a_cubic_bezier", || {
     let importer = import(&file(&spline(2, &[0.0, 0.0, 0.0, 1.0, 1.0, 1.0], &[(0.0, 0.0), (2.0, 4.0), (4.0, 0.0)])), DxfImportUnits::Mm);
     assert_eq!(importer.items.len(), 1);
     let curve = &importer.shapes()[0].base;
     assert!(near(curve.bezier_c1.x, 1_333_333) && near(curve.bezier_c1.y, -2_666_667), "{curve:?}");
     assert!(near(curve.bezier_c2.x, 2_666_667) && near(curve.bezier_c2.y, -2_666_667), "{curve:?}");
-}
-
-#[test]
-fn a_spline_with_two_interior_knots_splits_into_beziers() {
+}),
+        ("a_spline_with_two_interior_knots_splits_into_beziers", || {
     let importer = import(&file(&spline(3, &[0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0], &[(0.0, 0.0), (1.0, 3.0), (3.0, 3.0), (5.0, 0.0), (6.0, 2.0)])), DxfImportUnits::Mm);
     assert_eq!(importer.items.len(), 2);
     assert!(importer.shapes().iter().all(|item| item.base.shape == ShapeType::Bezier));
     assert_eq!(importer.shapes()[0].base.end, importer.shapes()[1].base.start);
-}
-
-#[test]
-fn a_spline_with_a_wrong_knot_count_is_reported_and_dropped() {
+}),
+        ("a_spline_with_a_wrong_knot_count_is_reported_and_dropped", || {
     let importer = import(&file(&spline(3, &[0.0, 0.0, 1.0, 1.0], &[(0.0, 0.0), (1.0, 2.0), (3.0, 2.0), (4.0, 0.0)])), DxfImportUnits::Mm);
     assert!(importer.items.is_empty());
     assert_eq!(importer.messages, vec!["Invalid spline definition encountered".to_string()]);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 fn texts(importer: &PcbImporter) -> Vec<&crate::pcb::text::Text> {

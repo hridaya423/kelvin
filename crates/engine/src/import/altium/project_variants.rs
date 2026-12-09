@@ -163,4 +163,3 @@ pub fn parse_altium_project_variants(project_file: &Path) -> Vec<ProjectVariant>
     }
     variants
 }
-

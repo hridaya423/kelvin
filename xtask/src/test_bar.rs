@@ -141,7 +141,7 @@ fn attribute_lines_above(source: &str, at: usize) -> String {
     loop {
         let line_start = source[..start].rfind('\n').map_or(0, |newline| newline + 1);
         if line_start == 0 {
-            return source[line_start..start].to_string();
+            return source[start..at].to_string();
         }
         let previous_end = line_start - 1;
         let previous_start = source[..previous_end].rfind('\n').map_or(0, |newline| newline + 1);

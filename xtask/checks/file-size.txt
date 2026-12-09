@@ -12,14 +12,14 @@ crates/app/src/shell/tools/mod.rs	1517
 crates/app/src/shell/tools/sheet_draw.rs	2617
 crates/app/src/symbol_editor/tests.rs	1287
 crates/engine/src/core/pcb_select_point.rs	1056
-crates/engine/src/core/pcb_tests.rs	2326
+crates/engine/src/core/pcb_tests.rs	2323
 crates/engine/src/core/sch_create.rs	1094
-crates/engine/src/core/symbol_edit/tests.rs	1046
+crates/engine/src/core/symbol_edit/tests.rs	1044
 crates/engine/src/geom/shape_line_chain/mod.rs	1045
 crates/engine/src/import/eagle/pcb_io_eagle.rs	1031
 crates/engine/src/pcb/connectivity/algo.rs	1109
 crates/engine/src/pcb/drc/rule_editor/tests.rs	1240
-crates/engine/src/pcb/drc/tests_zone_filler.rs	1364
+crates/engine/src/pcb/drc/tests_zone_filler.rs	1362
 crates/engine/src/pcb/footprint.rs	1048
 crates/engine/src/pcb/pad.rs	1033
 crates/engine/src/router/pns_router/mod.rs	1036

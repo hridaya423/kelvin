@@ -18,7 +18,7 @@ mod radial;
 mod sockets;
 mod stand_in;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod transistors;
 
 use kelvin_engine::pcb::board::Board;

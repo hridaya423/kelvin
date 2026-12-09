@@ -126,6 +126,29 @@ mod tests {
         assert!(child_process_line().starts_with("child processes: "));
         let _ = fs::remove_dir_all(&folder);
     }
+
+    #[test]
+    fn a_step_that_ends_early_or_writes_nothing_is_a_named_failure() {
+        let folder = fakes::scratch("oracle-writing");
+        let output = folder.join("out.kicad_pcb");
+        let limit = Duration::from_millis(600);
+        assert!(run_oracle_writing(&mut hangs(), limit, &output).unwrap_err().contains("time limit"));
+        assert!(run_oracle_writing(&mut exits_with(1), Duration::from_secs(20), &output).unwrap_err().contains("exit code 1"));
+        assert!(run_oracle_writing(&mut exits_with(0), Duration::from_secs(20), &output).unwrap_err().contains("missing"));
+        fs::write(&output, "(kicad_pcb)").unwrap();
+        assert_eq!(run_oracle_writing(&mut exits_with(0), Duration::from_secs(20), &output), Ok(()));
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn an_oracle_run_that_ends_early_is_a_named_failure() {
+        let log = std::env::temp_dir().join(format!("kelvin-run-logged-{}.log", std::process::id()));
+        let limit = Duration::from_secs(60);
+        let short = Duration::from_millis(300);
+        assert!(run_logged(&mut exits_with(3), &log, limit).unwrap_err().starts_with("ended with exit code 3"));
+        assert!(run_logged(&mut hangs(), &log, short).unwrap_err().contains("stopped at the time limit"));
+        assert_eq!(run_logged(&mut exits_with(0), &log, limit), Ok(String::new()));
+    }
 }
 
 fn marker(output: &Path) -> std::path::PathBuf {
@@ -375,4 +398,9 @@ pub(crate) fn is_known_failure(gate: &str, file: &str) -> bool {
 pub(crate) fn run_oracle_writing(command: &mut Command, limit: Duration, output: &Path) -> Result<(), String> {
     run_oracle(command, limit, &[0])?;
     non_empty_output(output)
+}
+
+pub(crate) fn run_oracle_json(command: &mut Command, limit: Duration, output: &Path) -> Result<(), String> {
+    run_oracle(command, limit, &[0])?;
+    json_output(output)
 }

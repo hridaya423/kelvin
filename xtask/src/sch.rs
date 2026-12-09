@@ -128,7 +128,7 @@ fn check_library(path: &Path, source: &str) -> Outcome {
         Err(error) => return Outcome::Error(error.to_string()),
     };
     let written = text_mode(&sch::write_symbol_lib(&lib)).into_owned();
-    let stock = !path.starts_with(ref_root());
+    let stock = !path.starts_with(crate::fs_util::kicad_ref());
     let expected = if lib.version == sch::SEXPR_SYMBOL_LIB_FILE_VERSION && !stock {
         text_mode(source).into_owned()
     } else {
@@ -368,7 +368,7 @@ fn top_level_items(text: &str) -> Vec<String> {
 fn demo_sheet_counts() -> Vec<(String, String)> {
     let mut failures = Vec::new();
     let (mut checked, mut matched) = (0, 0);
-    for pro in super::corpus(&["kicad_pro"]).into_iter().filter(|p| p.starts_with(ref_root().join("demos"))) {
+    for pro in super::corpus(&["kicad_pro"]).into_iter().filter(|p| p.starts_with(crate::fs_util::kicad_ref().join("demos"))) {
         let Some(expected) = fs::read_to_string(&pro).ok().and_then(|text| project_sheet_count(&text)) else {
             continue;
         };
@@ -449,13 +449,10 @@ fn compare(written: &str, expected: &str) -> Outcome {
     }
 }
 
-pub(crate) fn ref_root() -> PathBuf {
-    PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad")
-}
 
 fn upgraded(path: &Path, subcommand: &[&str]) -> Result<String, String> {
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("upgrade");
-    let relative = match path.strip_prefix(ref_root()) {
+    let relative = match path.strip_prefix(crate::fs_util::kicad_ref()) {
         Ok(relative) => relative.to_path_buf(),
         Err(_) => Path::new("stock").join(path.file_name().expect("a file has a name")),
     };
@@ -483,12 +480,12 @@ fn upgraded(path: &Path, subcommand: &[&str]) -> Result<String, String> {
 
 pub(crate) fn upgraded_schematic(path: &Path) -> Result<String, String> {
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("upgrade");
-    let relative = path.strip_prefix(ref_root()).map_err(|_| "not a corpus file".to_string())?;
+    let relative = path.strip_prefix(crate::fs_util::kicad_ref()).map_err(|_| "not a corpus file".to_string())?;
     let expected = oracle.join(relative).with_extension("kicad_sch.expected");
     if !expected.exists() {
         let work_root = crate::private_work(oracle.join("work"));
         for file in super::corpus(&["kicad_sch", "kicad_pro"]) {
-            let copy = work_root.join(file.strip_prefix(ref_root()).expect("corpus files are under the reference root"));
+            let copy = work_root.join(file.strip_prefix(crate::fs_util::kicad_ref()).expect("corpus files are under the reference root"));
             if !copy.exists() {
                 fs::create_dir_all(copy.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
                 fs::copy(&file, &copy).map_err(|e| e.to_string())?;

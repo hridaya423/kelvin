@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::oracle_run::run_logged;
 use crate::netlist::first_difference;
-use crate::sch::{make_writable, ref_root};
+use crate::sch::make_writable;
 use crate::sch_edit::upgrade_view;
 
 const BOARDS: &[&str] = &[
@@ -147,7 +147,7 @@ fn ids_of(text: &str) -> BTreeSet<String> {
 }
 
 fn board_case(rel: &str, root: &Path, tally: &mut Tally) -> Result<(), String> {
-    let source = ref_root().join(rel);
+    let source = crate::fs_util::kicad_ref().join(rel);
     let stem = source.file_stem().expect("a board has a name").to_string_lossy().into_owned();
     let board = copy_project(&source, &root.join("kelvin").join(&stem).join("board"))?;
     let mut engine = open_with_library(&board)?;
@@ -160,7 +160,7 @@ fn board_case(rel: &str, root: &Path, tally: &mut Tally) -> Result<(), String> {
 }
 
 fn selection_case(rel: &str, selection: &str, root: &Path, tally: &mut Tally) -> Result<(), String> {
-    let source = ref_root().join(rel);
+    let source = crate::fs_util::kicad_ref().join(rel);
     let stem = source.file_stem().expect("a board has a name").to_string_lossy().into_owned();
     let kicad_dir = root.join("kicad").join(&stem).join(selection);
     let copy = copy_project(&source, &kicad_dir)?;
@@ -186,7 +186,7 @@ fn selection_case(rel: &str, selection: &str, root: &Path, tally: &mut Tally) ->
 }
 
 fn sheet_case(rel: &str, root: &Path, tally: &mut Tally) -> Result<(), String> {
-    let source = ref_root().join(rel);
+    let source = crate::fs_util::kicad_ref().join(rel);
     let stem = source.file_stem().expect("a schematic has a name").to_string_lossy().into_owned();
     let schematic = copy_project(&source, &root.join("kelvin").join(&stem).join("sheet"))?;
     let mut engine = open_with_library(&schematic)?;

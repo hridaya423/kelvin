@@ -349,18 +349,6 @@ fn kelvin_migrate<T: Params + Default>(make: &dyn Fn() -> JsonSettings<T>, dir: 
     if settings_dir.join(format!("{file}.json")).is_file() { Ok(()) } else { Err("no file written".to_string()) }
 }
 
-fn leaves(value: &Value, path: &str, out: &mut BTreeMap<String, Value>) {
-    match value {
-        Value::Object(members) if !members.is_empty() => {
-            for (key, member) in members {
-                leaves(member, &format!("{path}/{key}"), out);
-            }
-        }
-        _ => {
-            out.insert(path.to_string(), value.clone());
-        }
-    }
-}
 
 fn read_json(path: &Path) -> Result<Value, String> {
     let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -371,8 +359,8 @@ const RUN_TIME_VALUES: [&str; 1] = ["/system/working_dir"];
 
 fn compare(case: &Case, expected: &Value, actual: &Value) -> Vec<String> {
     let (mut want, mut got) = (BTreeMap::new(), BTreeMap::new());
-    leaves(expected, "", &mut want);
-    leaves(actual, "", &mut got);
+    crate::settings::leaves(expected, "", &mut want);
+    crate::settings::leaves(actual, "", &mut got);
     for path in RUN_TIME_VALUES {
         want.remove(path);
         got.remove(path);

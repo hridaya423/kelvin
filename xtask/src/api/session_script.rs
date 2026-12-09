@@ -26,7 +26,7 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
     let other = ct::DocumentSpecifier { identifier: Some(ct::document_specifier::Identifier::BoardFilename("other.kicad_pcb".to_string())), ..document.clone() };
     selection(&mut send, shared, &document, &other, token);
     layers(&mut send, shared, &document, &other, token);
-    appearance(&mut send, &document, &other, token);
+    appearance(&mut send, token);
 }
 
 fn selection(send: &mut impl FnMut(&str, Vec<u8>, ApiResponse), shared: &Arc<Mutex<Option<ApiServer>>>, document: &ct::DocumentSpecifier, other: &ct::DocumentSpecifier, token: &str) {
@@ -119,9 +119,7 @@ fn layers(send: &mut impl FnMut(&str, Vec<u8>, ApiResponse), shared: &Arc<Mutex<
     }
 }
 
-fn appearance(send: &mut impl FnMut(&str, Vec<u8>, ApiResponse), document: &ct::DocumentSpecifier, other: &ct::DocumentSpecifier, token: &str) {
-    let elsewhere = "the requested document other.kicad_pcb is not open";
-    let _ = (document, other, elsewhere);
+fn appearance(send: &mut impl FnMut(&str, Vec<u8>, ApiResponse), token: &str) {
     for (label, settings) in [
         (
             "dimmed, all nets, flipped, visible layers",

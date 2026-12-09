@@ -18,17 +18,11 @@ const RESAVE_LIMIT: Duration = Duration::from_secs(600);
 
 pub(crate) const CORPUS_DIRS: &[&str] = &["kicad/qa/data/eeschema/io/eagle", "kicad/qa/data/pcbnew/plugins/eagle"];
 
-pub(crate) fn ref_root() -> PathBuf {
-    PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml"))
-}
 
-pub(crate) fn work_root() -> PathBuf {
-    PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("import-eagle")
-}
 
 fn corpus() -> Vec<PathBuf> {
     let mut files = Vec::new();
-    let mut dirs: Vec<PathBuf> = CORPUS_DIRS.iter().map(|dir| ref_root().join(dir)).collect();
+    let mut dirs: Vec<PathBuf> = CORPUS_DIRS.iter().map(|dir| crate::fs_util::ref_dir().join(dir)).collect();
     while let Some(dir) = dirs.pop() {
         let Ok(entries) = fs::read_dir(&dir) else { continue };
         for path in entries.flatten().map(|entry| entry.path()) {
@@ -183,7 +177,7 @@ fn sch_compare(filter: Option<&str>) -> ExitCode {
             println!("{name}: not an Eagle schematic");
             continue;
         }
-        let private = work_root().join(safe_name(&name));
+        let private = crate::fs_util::oracle_dir("import-eagle").join(safe_name(&name));
         let _ = fs::remove_dir_all(&private);
         let stem = file.file_stem().and_then(|n| n.to_str()).unwrap_or_default().to_string();
         let mut log = WxLog::default();

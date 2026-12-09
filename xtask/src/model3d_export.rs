@@ -3,7 +3,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 use std::{env, fs};
 
-use crate::model3d::{kicad_oracle, prepare, Models, BOARDS, STEP_BOARDS, TIMEOUT};
+use crate::model3d::{prepare, Models, BOARDS, STEP_BOARDS, TIMEOUT};
 use crate::oracle_run::{is_known_failure, stored};
 
 const BOARD_LAYERS: &[&str] = &["--include-tracks", "--include-pads", "--include-zones", "--include-inner-copper", "--include-silkscreen", "--include-soldermask"];
@@ -664,7 +664,7 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
             let started = Instant::now();
             let mut command = crate::kicad_cli::command();
             command.args(["pcb", "export", format]).args(options).arg("-o").arg(&expected_path).arg(&copy);
-            let produced = kicad_oracle(&stem, &mut command, TIMEOUT, &expected_path);
+            let produced = crate::oracle_run::produce(&mut command, TIMEOUT, &expected_path).map_err(|error| format!("{stem}: {error}"));
             println!("{stem}: kicad-cli {} in {:.1} s", if produced.is_ok() { "ended with exit code 0" } else { "failed" }, started.elapsed().as_secs_f64());
             if let Err(error) = produced {
                 println!("  {error}");
@@ -692,7 +692,7 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
             if !stored(&reference) {
                 let mut command = crate::kicad_cli::command();
                 command.args(["pcb", "export", "step"]).args(options).arg("-o").arg(&reference).arg(&copy);
-                if let Err(error) = kicad_oracle(&stem, &mut command, TIMEOUT, &reference) {
+                if let Err(error) = crate::oracle_run::produce(&mut command, TIMEOUT, &reference).map_err(|error| format!("{stem}: {error}")) {
                     println!("  {error}");
                     failed.push(stem);
                     continue;
@@ -767,27 +767,3 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
     if failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-#[cfg(test)]
-mod end_tests {
-    use std::path::Path;
-    use std::process::Command;
-    use std::time::Duration;
-
-    use crate::oracle_run::{fakes, stored};
-
-    #[test]
-    fn the_export_gate_fails_when_the_oracle_run_ends_early() {
-        let work = fakes::scratch("model3d-export");
-        let output = work.join("kicad-glb.glb");
-        let call = |command: &mut Command, limit: Duration, output: &Path| crate::model3d::kicad_oracle("board", command, limit, output);
-        let error = call(&mut fakes::writes_then_exits_with(&output, 3), Duration::from_secs(20), &output).expect_err("a run that ends with exit code 3 fails");
-        assert!(error.contains("ended with exit code 3"), "{error}");
-        assert!(!output.exists() && !stored(&output), "the cut output is not kept as an oracle");
-        let error = call(&mut fakes::never_ends(), Duration::from_millis(300), &output).expect_err("a run that does not end fails");
-        assert!(error.contains("stopped at the time limit"), "{error}");
-        let error = call(&mut fakes::exits_with(0), Duration::from_secs(20), &output).expect_err("a run that writes no output fails");
-        assert!(error.contains("missing"), "{error}");
-        call(&mut fakes::writes_and_ends(&output), Duration::from_secs(20), &output).expect("a complete run succeeds");
-        assert!(stored(&output));
-    }
-}

@@ -178,26 +178,13 @@ pub fn corpus() -> PathBuf {
     PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set by lane-cargo or .cargo/config.toml")).join("kicad").join("demos")
 }
 
-fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
-    fs::create_dir_all(to).map_err(|e| format!("create {}: {e}", to.display()))?;
-    for entry in fs::read_dir(from).map_err(|e| format!("read {}: {e}", from.display()))? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let target = to.join(entry.file_name());
-        if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
-            copy_tree(&entry.path(), &target)?;
-        } else {
-            fs::copy(entry.path(), &target).map_err(|e| format!("copy {}: {e}", entry.path().display()))?;
-        }
-    }
-    Ok(())
-}
 
 pub fn prepare(task: &Task, arm: Arm, run_dir: &Path) -> Result<String, String> {
     let work = run_dir.join("work");
     if work.exists() {
         fs::remove_dir_all(&work).map_err(|e| format!("clear {}: {e}", work.display()))?;
     }
-    copy_tree(&corpus().join(task.project), &work)?;
+    crate::fs_util::copy_tree(&corpus().join(task.project), &work).map_err(|error| error.to_string())?;
     (task.seed)(&work)?;
     let prompt = format!("{}\n\n{}\n\n{}", task.prompt.trim(), arm.tools_note(), CLOSING);
     fs::write(run_dir.join("prompt.txt"), &prompt).map_err(|e| e.to_string())?;
@@ -280,7 +267,7 @@ fn check(task: &Task, run_dir: &Path) -> Result<(), String> {
     let kept = run_dir.parent().and_then(Path::parent).unwrap_or(run_dir).join("oracle-reports");
     let original = corpus().join(task.project);
     let seeded = scratch.join("seeded");
-    copy_tree(&original, &seeded)?;
+    crate::fs_util::copy_tree(&original, &seeded).map_err(|error| error.to_string())?;
     (task.seed)(&seeded)?;
     let checking = Checking { work: &work, run_dir, original, seeded, scratch: scratch.clone(), kept };
     let mut verdicts = (task.check)(&checking);

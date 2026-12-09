@@ -1,0 +1,38 @@
+# g-rest2 progress
+
+Lane g-rest2, branch t3/g-rest2, packages Prest-04, Prest-05, Prest-08, Prest-06 in that order, one commit each.
+
+## Setup
+
+- Branch t3/g-rest2 from b83877a0d; symlink ~/Honey/kelvin-wt/g-rest2 -> this worktree.
+- Read AGENTS.md, gardening-executor.md, gardening-scout.md Hard limits, decisions.md, rest.md Summary/Invariant/Prest-04/05/06/08 in full.
+- Builds only via ~/kelvin-build/pc-sh g-rest2 on the Windows PC; pc-sh sets CARGO_TARGET_DIR=C:/kelvin-build/target-v02-g-rest2, TMP=C:/kelvin-build/tmp-v02-g-rest2, KICAD_CLI and KELVIN_OFFLINE=1. Commands also export KICAD_CLI=D:/KiCad/bin/kicad-cli.exe KELVIN_REF=D:/kelvin/ref. No local Mac builds.
+- Baseline test counts (PC, cargo test -- --list): xtask 65. kelvin-api baseline taken before Prest-06 edits on the same target dir (api untouched until then).
+
+## Prest-04 (verified on PC, committed separately)
+
+Implemented locally, diff reviewed file by file:
+
+- Deleted 11 repeated oracle-ends-early tests (drawing_sheet, sch_scene, render3d, model3d, model3d_export, board_plot, fp_svg, drc_rules, erc, legacy_lib incl. run_with_limit_stops, import_cadstar_sch) plus erc known-different listing, connectivity boards-refused listing, route_bench net-pick determinism: 14 tests deleted.
+- Moved import_eagle_project a_step_that_ends_early (now run_oracle_writing) and sch_edit an_oracle_run_that_ends_early (now run_logged, prefix stays at the sch_edit caller) into oracle_run::tests. Net test count change: -14.
+- router test trimmed to only the drc_counts cut-report assert, renamed a_cut_drc_report_gives_no_counts.
+- Inlined delegates: kicad_oracle in drawing_sheet/sch_scene (=produce), render3d/model3d/model3d_export (=produce plus "{name}: " map_err, printed strings unchanged); oracle_with in board_plot/fp_svg (=oracle_for inline); run_drc_report/run_erc_report replaced by one oracle_run::run_oracle_json; legacy_lib convert and import_eagle_project run_step inlined as run_oracle_writing with stdout/stderr null set at the call site as the deleted wrappers did; sch_edit finished inlined as run_logged plus "kicad-cli {args} " prefix at run_kicad. Left fab_export::oracle_with and gerber_export::kicad_oracle (different body, not in package).
+- New xtask/src/fs_util.rs: ref_dir (KELVIN_REF), kicad_ref (KELVIN_REF/kicad), oracle_root (KELVIN_ORACLE), oracle_dir(name), copy_tree (sync.rs body). Replaced ref_root in import_eagle/import_easyeda/sim (=ref_dir) and netlist/sch/zones/zones_attack (=kicad_ref, sch::ref_root deleted and its importers pcbnew_compare, kipy, pcb_open_save, kipy_wx, symbol_edit, sch_open_save, sch_edit, design_blocks switched to fs_util::kicad_ref); work_root one-liners in drawing_sheet, import_altium_sch, import_cadstar_sch, import_eagle, import_easyeda, import_pads_sch, sch_edit (=oracle_dir with same suffix); oracle_root in netlist/zones (=oracle_dir) and sim (=fs_util::oracle_root, the base KELVIN_ORACLE); copy_tree in bench_app, bench_ax (mod, plugin_check, oracle), sync, weird (callers map io error to String / expect "copy a case file" as their context requires; sync keeps "copy: {error}").
+- One copy each: without_new_uuids/quoted_uuids kept in zones.rs (now pub(crate)), deleted from zones_attack; leaves kept in settings.rs (pub(crate)), deleted from settings_migrate; route_bench copy_project deleted, callers use router::copy_project (now pub(crate)).
+- Silencers deleted: properties let _ = add (now before.is_some()), zones let layers/let _ = layers, geometry_script let _ = KicadT::PcbPad (import trimmed), session_script appearance unused document/other/elsewhere (signature now (send, token)).
+- Kept per package: cli_jobs::copy_tree, package.rs copies, other copy_project fns, netlist::work_root, kipy::work_root, settings_migrate::work_root, fab_export::oracle_root. All folder paths byte-identical joins of the same env values.
+- Unused imports removed where the compiler would call them (import_easyeda env, zones_attack HashMap, board_plot/fp_svg Command).
+
+Decisions recorded: fs_util also carries oracle_root() (base) because sim's oracle_root is the base and oracle_dir(name) is oracle_root().join(name); sch::ref_root deleted outright rather than kept as a delegating wrapper, importers updated mechanically.
+
+Verified on PC (~/kelvin-build/pc-sh g-rest2):
+- cargo test -p xtask: 51 passed, 0 failed (before 65, after 51 = 65-14; the 2 moved tests reappear under oracle_run::tests).
+- Mutations (each restored after, one line each): run_oracle_writing body non_empty_output(output) -> Ok(()) made a_step_that_ends_early fail (unwrap_err on Ok). run_logged arm 0 => Ok(text) -> Err made an_oracle_run_that_ends_early (oracle_run) fail, plus 4 tests sharing run_logged. router drc_counts parse line -> unwrap_or_else empty report made a_cut_drc_report_gives_no_counts fail ("a cut report gives no counts" assertion).
+- cargo xtask roundtrip: byte-identical 767, legacy 351, failed 1 (known fakeboard NoRootList). Matches base invariant.
+- cargo xtask comments: 0 forbidden in 0 files.
+- cargo xtask kicad-cli-check: FAILURE with exactly 1 place, tools/release/macos.sh:32 (a KICAD_CLI= assignment in a shell script). Pre-existing on base b83877a0d: git show HEAD:tools/release/macos.sh has the same line, and neither that file nor xtask/src/kicad_cli.rs is touched here; our diff adds no naming place (count would otherwise rise). Reported, not hidden; not in Prest-04 scope to fix (would touch the release script / allow-list in kicad_cli.rs, which the task forbids touching).
+- cargo xtask network-check: 0 attempts, guard active (after cargo test -p kelvin-engine --lib offline: 2 passed, which writes the guard self-test line network-check requires).
+
+## Prest-05, Prest-08, Prest-06
+
+Not started.

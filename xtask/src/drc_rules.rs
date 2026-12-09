@@ -88,7 +88,7 @@ fn oracle(fixture: &Fixture, oracle_dir: &Path, work: &Path) -> Result<Value, St
         let produced = work.join("oracle-report.json");
         let mut command = crate::kicad_cli::command();
         command.args(drc_args(&produced, &board)).stdout(Stdio::null()).stderr(Stdio::null());
-        if let Err(reason) = run_drc_report(&mut command, Duration::from_secs(900), &produced) {
+        if let Err(reason) = crate::oracle_run::run_oracle_json(&mut command, Duration::from_secs(900), &produced) {
             let _ = fs::remove_dir_all(work);
             return Err(format!("kicad-cli: {reason}"));
         }
@@ -102,10 +102,6 @@ fn oracle(fixture: &Fixture, oracle_dir: &Path, work: &Path) -> Result<Value, St
     serde_json::from_str(&fs::read_to_string(&report).expect("read the stored report")).map_err(|e| e.to_string())
 }
 
-fn run_drc_report(command: &mut std::process::Command, limit: Duration, produced: &Path) -> Result<(), String> {
-    crate::oracle_run::run_oracle(command, limit, &[0])?;
-    crate::oracle_run::json_output(produced)
-}
 
 fn ours(fixture: &Fixture, work: &Path) -> Result<Value, String> {
     let board = fixture.prepare(work);
@@ -210,24 +206,3 @@ pub fn compare(args: &[&str]) -> ExitCode {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::*;
-    use crate::oracle_run::dying::{exits_with, hangs};
-
-    #[test]
-    fn an_oracle_run_of_the_rule_gate_that_ends_early_gives_no_report_and_a_named_failure() {
-        let folder = std::env::temp_dir().join(format!("drc-rules-run-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        let produced = folder.join("oracle-report.json");
-        let limit = Duration::from_secs(20);
-        assert!(run_drc_report(&mut exits_with(0), limit, &produced).unwrap_err().contains("missing"));
-        fs::write(&produced, "{\"violations\": [").unwrap();
-        assert!(run_drc_report(&mut exits_with(0), limit, &produced).unwrap_err().contains("cut"));
-        assert!(run_drc_report(&mut exits_with(1), limit, &produced).unwrap_err().contains("exit code 1"));
-        assert!(run_drc_report(&mut hangs(), Duration::from_millis(800), &produced).unwrap_err().contains("time limit"));
-        let _ = fs::remove_dir_all(&folder);
-    }
-}

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
@@ -19,9 +19,6 @@ use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::pcb::zone::{CornerSmoothing, IslandRemovalMode, Zone, ZoneConnection, ZoneFillMode};
 use kelvin_engine::pcb::zone_fill::{fill_board_zones, fill_memo_for_board, fill_memo_stats, release_all_fill_memos, release_idle_fill_memos, set_fill_memo_enabled, set_fill_memo_min_vertices};
 
-fn ref_root() -> PathBuf {
-    PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad")
-}
 
 fn scratch() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("zones-attack-{}", std::process::id()));
@@ -33,31 +30,7 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| (hash ^ byte as u64).wrapping_mul(0x0100_0000_01b3))
 }
 
-fn quoted_uuids(text: &str) -> impl Iterator<Item = (usize, &str)> {
-    text.match_indices("(uuid \"").filter_map(|(at, marker)| {
-        let start = at + marker.len();
-        text[start..].find('"').map(|length| (start, &text[start..start + length]))
-    })
-}
 
-fn without_new_uuids(source: &str, written: &str) -> String {
-    let known: HashSet<&str> = quoted_uuids(source).map(|(_, uuid)| uuid).collect();
-    let mut fresh: HashMap<&str, usize> = HashMap::new();
-    let mut out = String::with_capacity(written.len());
-    let mut copied = 0;
-    for (start, uuid) in quoted_uuids(written) {
-        if known.contains(uuid) {
-            continue;
-        }
-        let next = fresh.len();
-        let number = *fresh.entry(uuid).or_insert(next);
-        out.push_str(&written[copied..start]);
-        out.push_str(&format!("new-{number}"));
-        copied = start + uuid.len();
-    }
-    out.push_str(&written[copied..]);
-    out
-}
 
 struct Random(u64);
 
@@ -138,7 +111,7 @@ struct Work {
 }
 
 fn make_work(shown: &str, tag: &str) -> Option<(Work, State)> {
-    let source = ref_root().join(shown);
+    let source = crate::fs_util::kicad_ref().join(shown);
     let stem = source.file_stem()?.to_string_lossy().into_owned();
     let dir = scratch().join(format!("{tag}-{stem}"));
     let _ = fs::remove_dir_all(&dir);
@@ -200,8 +173,8 @@ fn compare(source: &str, a: &Board, b: &Board) -> Vec<String> {
             problems.push(format!("is_filled of zone {index} differs"));
         }
     }
-    let ta = without_new_uuids(source, &kelvin_engine::pcb::write_board(a));
-    let tb = without_new_uuids(source, &kelvin_engine::pcb::write_board(b));
+    let ta = crate::zones::without_new_uuids(source, &kelvin_engine::pcb::write_board(a));
+    let tb = crate::zones::without_new_uuids(source, &kelvin_engine::pcb::write_board(b));
     if ta != tb {
         problems.push(format!("written boards differ ({:016x} vs {:016x})", fnv1a(ta.as_bytes()), fnv1a(tb.as_bytes())));
     }

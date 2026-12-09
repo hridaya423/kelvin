@@ -29,7 +29,7 @@ fn copy_project(work: &Path, scratch: &Path, name: &str) -> Result<PathBuf, Stri
     if target.exists() {
         fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
     }
-    super::copy_tree(work, &target)?;
+    crate::fs_util::copy_tree(work, &target).map_err(|error| error.to_string())?;
     Ok(target)
 }
 

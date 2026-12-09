@@ -19,9 +19,6 @@ pub const EXPECTED_ERRORS: &[(&str, &str)] = &[
     ("c2v8.csa", "The CADSTAR schematic might be corrupt: there is no root sheet."),
 ];
 
-fn work_root() -> PathBuf {
-    PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("import-cadstar-sch")
-}
 
 fn corpus() -> Vec<PathBuf> {
     let reference = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join(CORPUS_DIR);
@@ -90,7 +87,7 @@ fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
         if filter.is_some_and(|f| !name.contains(f)) {
             continue;
         }
-        let private = work_root().join(safe_name(&name));
+        let private = crate::fs_util::oracle_dir("import-cadstar-sch").join(safe_name(&name));
         let _ = fs::remove_dir_all(&private);
         let stem = file.file_stem().and_then(|n| n.to_str()).unwrap_or_default().to_string();
         let expected_error = EXPECTED_ERRORS.iter().find(|(file, _)| *file == name).map(|(_, message)| *message);
@@ -148,22 +145,3 @@ fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
     if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::oracle_run::dying::{exits_with, hangs};
-
-    #[test]
-    fn a_pdf_export_that_ends_early_or_writes_nothing_is_a_named_failure() {
-        let folder = std::env::temp_dir().join(format!("import-cadstar-sch-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        let pdf = folder.join("page.pdf");
-        let problem = |command, limit| pdf_problem(command, &pdf, "page", limit).unwrap();
-        assert!(problem(hangs(), Duration::from_millis(600)).contains("time limit"));
-        assert!(problem(exits_with(4), Duration::from_secs(20)).contains("exit code 4"));
-        assert!(problem(exits_with(0), Duration::from_secs(20)).contains("missing"));
-        fs::write(&pdf, "%PDF-1.7").unwrap();
-        assert_eq!(pdf_problem(exits_with(0), &pdf, "page", Duration::from_secs(20)), None);
-        let _ = fs::remove_dir_all(&folder);
-    }
-}

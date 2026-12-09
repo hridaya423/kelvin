@@ -11,7 +11,6 @@ use kelvin_api::plugin::{PluginActionScope, PluginManager};
 use crate::cli_jobs::kelvin_binary;
 use crate::design_blocks::copy_project;
 use crate::netlist::run_captured;
-use crate::sch::ref_root;
 
 const KIPY_VERSION: &str = "0.8.0";
 const REQUIREMENTS_FILE: &str = "fixtures/kipy/requirements.txt";
@@ -156,7 +155,7 @@ fn pinned_python(work: &Path, variable: &str, default_venv: &str, requirements_f
 fn run_board(kelvin: &Path, interpreter: &Path, work: &Path, source: &str, tally: &mut Tally) -> Result<(), String> {
     let stem = Path::new(source).file_stem().ok_or("a corpus file has a name")?.to_string_lossy().into_owned();
     let folder = work.join(&stem);
-    let board = copy_project(&ref_root().join(source), &folder)?;
+    let board = copy_project(&crate::fs_util::kicad_ref().join(source), &folder)?;
     let socket = work.join(format!("{stem}.sock"));
     let server = Server::start(kelvin, &board, &PathBuf::from(socket.to_string_lossy().replace('\\', "/")))?;
     let script = work.join("kipy_calls.py");
@@ -192,7 +191,7 @@ fn run_board(kelvin: &Path, interpreter: &Path, work: &Path, source: &str, tally
 }
 
 fn plugin_round_trip(kelvin: &Path, interpreter: &Path, work: &Path) -> Result<String, String> {
-    let board = copy_project(&ref_root().join(BOARDS[0]), &work.join("plugin-board"))?;
+    let board = copy_project(&crate::fs_util::kicad_ref().join(BOARDS[0]), &work.join("plugin-board"))?;
     let socket = work.join("plugin.sock");
     let server = Server::start(kelvin, &board, &PathBuf::from(socket.to_string_lossy().replace('\\', "/")))?;
     let folder = work.join("plugins/org.kelvin.gate");
@@ -227,7 +226,7 @@ fn plugin_round_trip(kelvin: &Path, interpreter: &Path, work: &Path) -> Result<S
         }]
     });
     fs::write(folder.join("plugin.json"), manifest.to_string()).map_err(|error| error.to_string())?;
-    let schema = ref_root().join("api/schemas/api.v1.schema.json");
+    let schema = crate::fs_util::kicad_ref().join("api/schemas/api.v1.schema.json");
     let mut manager = PluginManager::new(&schema, interpreter, &work.join("environments")).map_err(|error| format!("{}: {error:?}", schema.display()))?;
     let messages = manager.reload_plugins(&[work.join("plugins")]);
     if !messages.is_empty() {

@@ -11,7 +11,6 @@ use serde_json::Value;
 
 use crate::pcb::{CURRENT_VERSION, KICAD, OracleError, mask_new_uuids, same_but_pointer_order, upgraded_with, uuids};
 use crate::oracle_run::run_child;
-use crate::sch::ref_root;
 
 const SAVE_SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/pcbnew/save_board_project.py");
 const PYTHON_LIMIT: Duration = Duration::from_secs(600);
@@ -45,7 +44,7 @@ pub fn run(filter: Option<&str>) -> ExitCode {
     let work_root = env::temp_dir().join(format!("kelvin-pcb-open-save-{}", std::process::id()));
     let mut tally = Tally::default();
     for path in super::corpus(&["kicad_pcb"]) {
-        let relative = path.strip_prefix(ref_root()).unwrap_or(&path).to_path_buf();
+        let relative = path.strip_prefix(crate::fs_util::kicad_ref()).unwrap_or(&path).to_path_buf();
         let display = relative.to_string_lossy().replace('\\', "/");
         if filter.is_some_and(|f| !display.contains(f)) {
             continue;

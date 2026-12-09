@@ -94,7 +94,7 @@ impl Rng {
     }
 }
 
-fn copy_project(board: &Path, dir: &Path) -> PathBuf {
+pub(crate) fn copy_project(board: &Path, dir: &Path) -> PathBuf {
     let _ = fs::remove_dir_all(dir);
     fs::create_dir_all(dir).expect("create the trial directory");
     for ext in ["kicad_pcb", "kicad_pro", "kicad_prl", "kicad_dru"] {
@@ -287,18 +287,11 @@ pub fn route_oracle(args: &[&str]) -> ExitCode {
     if broken.is_empty() && oracle_failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
+
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
-    use crate::oracle_run::dying::{exits_with, hangs};
-    use crate::oracle_run::run_oracle;
-
     #[test]
-    fn an_oracle_run_of_the_router_gate_that_ends_early_is_a_named_failure_and_not_a_pass() {
-        let limit = Duration::from_secs(20);
-        assert!(run_oracle(&mut exits_with(1), limit, &[0]).unwrap_err().contains("exit code 1"));
-        assert!(run_oracle(&mut hangs(), Duration::from_millis(800), &[0]).unwrap_err().contains("time limit"));
+    fn a_cut_drc_report_gives_no_counts() {
         let folder = std::env::temp_dir().join(format!("router-run-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let cut = folder.join("board.drc.json");

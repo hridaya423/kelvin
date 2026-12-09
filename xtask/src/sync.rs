@@ -221,18 +221,6 @@ pub fn compare(args: &[&str]) -> ExitCode {
 
 const EDIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(900);
 
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)?.flatten() {
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_tree(&entry.path(), &target)?;
-        } else {
-            fs::copy(entry.path(), target)?;
-        }
-    }
-    Ok(())
-}
 
 fn kicad_parity(board: &Path) -> Result<Vec<String>, String> {
     let out = board.with_file_name("kelvin-parity.json");
@@ -252,7 +240,7 @@ fn kicad_parity(board: &Path) -> Result<Vec<String>, String> {
 
 fn edit_then_update(source: &Path, work: &Path) -> Result<(usize, Vec<String>), String> {
     let _ = fs::remove_dir_all(work);
-    copy_tree(source.parent().expect("a board lies in a folder"), work).map_err(|error| format!("copy: {error}"))?;
+    crate::fs_util::copy_tree(source.parent().expect("a board lies in a folder"), work).map_err(|error| format!("copy: {error}"))?;
     let board = work.join(source.file_name().expect("a board has a name"));
     let mut engine = Engine::open(&board).map_err(|error| format!("does not open: {error}"))?;
     let mut references: Vec<String> = engine.design().pcb().footprints.iter().map(|footprint| footprint.reference().to_string()).filter(|reference| !reference.is_empty() && !reference.starts_with('#')).collect();

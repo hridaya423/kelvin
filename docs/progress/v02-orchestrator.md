@@ -720,3 +720,4 @@ Wave 1 (2026-12-05): p001, p002, p003, p004, p005, p011. Task ids in `~/kelvin-b
 - 2026-12-09 12:15 Started g-eng4 (Pengine-14), g-rest4 (Prest-13, ~/kelvin-build/gardening/tasks/prest-13.md), g-scaf-eng and g-scaf-rest (~/kelvin-build/gardening/tasks/scaffold.md), all Ember from v02 14eb8c1c5; PC C 89 GB free. Checks lane after these merge.
 - 2026-12-09 13:28 g-eng4 merged (Pengine-14 split; orchestrator verified pure move by sorted-line diff in place of a Sonnet review; open-save gates equal); cargo check on the merge exit 0.
 - 2026-12-09 13:39 g-rest4 merged (Prest-13; orchestrator read every merged pair: bodies identical, transform_coordinate twins identical; Vec3 raytracing conversion kept apart; gates equal); cargo check on the merge exit 0.
+- 2026-12-09 14:12 g-scaf-rest done (ed1cd9fc5; 146 files, temp_dir in app 213 to 42; test counts unchanged in all 7 crates; engine lib twice 3304/0/30, stacked_and_derived passed both). Sonnet review started.

@@ -351,3 +351,33 @@ fn kux_a_board_check_that_ends_under_a_sheet_tool_preview_leaves_the_preview_or_
     let _ = fs::remove_dir_all(&dir);
 }
 
+
+fn probe_the_sheet_scene(s: &mut State) -> usize {
+    use kelvin_engine::geom::V2;
+    use kelvin_render::{LayerStyle, Shape};
+    let scene = &mut s.canvases[crate::shell::SHEET].scene;
+    let layer = scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true });
+    for k in 0..1_000 {
+        scene.insert(layer, &Shape::Circle { center: V2::new(k * 1_000, 0), radius: 100 });
+    }
+    scene.primitive_count()
+}
+
+#[test]
+fn a_check_rebuilds_the_sheet_only_when_the_sheet_markers_change() {
+    let (mut s, dir) = opened("sheet-rebuild");
+    let count = |s: &State| s.canvases[crate::shell::SHEET].scene.primitive_count();
+    let probed = probe_the_sheet_scene(&mut s);
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    assert!(s.checks.drc.is_some());
+    assert_eq!(count(&s), probed, "a board check draws no sheet marker, so the sheet is not built again");
+    s.run(Action::RunErc);
+    finish(&mut s);
+    assert!(!s.sheets.as_ref().unwrap().markers.is_empty(), "the schematic of the demo has findings");
+    assert!(count(&s) < probed, "new sheet markers are drawn");
+    let probed = probe_the_sheet_scene(&mut s);
+    s.delete_board_markers();
+    assert_eq!(count(&s), probed, "deleting the board markers leaves the sheet");
+    let _ = fs::remove_dir_all(&dir);
+}

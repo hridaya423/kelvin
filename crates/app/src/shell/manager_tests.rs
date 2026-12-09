@@ -349,3 +349,9 @@ fn a_run_keeps_the_result_and_the_messages_of_each_job_for_the_log_of_its_destin
     assert!(editor.log.is_some());
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_tree_of_a_project_given_by_a_relative_path_lists_its_folder() {
+    let files = Files::load(Path::new("relative.kicad_pro"));
+    assert!(files.project.is_absolute(), "the tree needs the folder of the project, which a bare file name does not give");
+}

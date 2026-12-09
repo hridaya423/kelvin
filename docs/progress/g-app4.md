@@ -162,3 +162,48 @@ For every test the packages name, the oldest commit adding it was read
 - Commits: toolbar-gaps pre-commit, Papp-10, Papp-11, Papp-12, Papp-13 (see git log).
 - Skipped strengthens: kiway pin_of (Papp-12, reason above). Simulator plot_fills
   wall-clock item: no time assert exists to remove (above).
+
+## Review fixes (Sonnet review of Papp-11/12/13)
+
+- Zone-fill polls: `s.waker` is reset to a no-op after `fill_all_zones()` in both tests
+  (`send_away` itself calls the waker, engine_away.rs:353), and both assert the counter
+  is above 0 after the loop. Mutation: dropped `self.away.is_some() ||` from
+  `take_zone_fill` (zone_fill.rs); the away test failed. Restored, passes.
+- Quit switch cover restored in `workspace/tests.rs` (second `ask_before_quit` with
+  `image_converter = None`; asserts no quit and `active == 0`). Mutation: replaced
+  `activate(s, index)` with `index == usize::MAX` (workspace/mod.rs); test failed.
+  Restored, passes.
+- Restored `manager_tests::the_tree_of_a_project_given_by_a_relative_path_lists_its_folder`
+  (pin of f6038d871). Mutation: removed `std::path::absolute` (project_manager/files.rs:39);
+  failed. Restored, passes.
+- Restored `edit_key_tests::a_unit_change_places_the_fields_again_only_while_the_option_automatically_place_symbol_fields_is_on`
+  (pin of e49acc1e6). Mutation: removed `"symbol.set_unit" |` from the arm at
+  shell/mod.rs:1771; failed. Restored, passes.
+- Restored `recheck_tests::recheck_i2_bom_of_two_projects_in_one_folder_placed_value`
+  (BOM first-tab placed value). Mutation: `at("Value")` → `at("ValueX")` (workspace/bom.rs);
+  failed. Restored, passes.
+- Restored `checks/edit_tests::a_check_rebuilds_the_sheet_only_when_the_sheet_markers_change`
+  with helper `probe_the_sheet_scene` (pin of 539538cd4). Mutation:
+  `sheet_changed = sheets.markers != markers` → `true` (checks/edit.rs); failed.
+  Restored, passes.
+- Select-connection pins test: also asserts the wire is gone after Delete (Delete narrowed
+  to the wire itself: with pin sub-items in the shown selection, `item.delete` refuses the
+  whole batch, so no wire can go with the full selection). Mutation: `if false &&` on the
+  Delete guard (shell/mod.rs); failed at "Delete removes the wire of the connection".
+  Restored, passes.
+- `docs/parity/04-actions-common.md` (toolbar rows, lines 203-204): evidence now points to
+  `docs/parity/toolbar-gaps.md` and says the tests were removed on 2026-12-09.
+- `route_autoroute_tests.rs`: the frame-work assert (`over.is_empty()`) and its
+  `timed`/`held` collection removed; behaviour asserts kept (run starts, press touches no
+  `edit:`, cancelled run ends, tracks kept). The two loop deadline asserts (120 s/600 s
+  hang guards) remain, as in Papp-13. The renamed esc test
+  (`esc_stops_while_an_autoroute_routes_beside_them`) holds no elapsed-time assert
+  (both 60 s deadline asserts removed; only a 5 ms pacing sleep remains).
+- Dead code left for Papp-03: `drawing_sheet_items` and `field_prims` (shell/pcb.rs:659),
+  `place_board_block` (shell/tools/mod.rs), macro-generated `field_names`
+  (shell/classified.rs).
+- Verify (PC, disk checked ≥25 GB free before starting): list 1834 (1830 + 4 restored);
+  check exit 0; comments 0; action-audit 0 (664 / 230 / 14). Full `cargo test -p kelvin-app`:
+  1755 passed, 1 failed (bin), 51 ignored. The failure is
+  `esc_stops_while_an_autoroute_routes_beside_them` ("the run started ... selected 0",
+  the same load flake as the Papp-10 full run); it passes alone in 1.01 s.

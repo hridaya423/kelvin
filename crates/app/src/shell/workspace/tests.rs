@@ -567,6 +567,11 @@ fn a_quit_while_the_shown_tab_has_a_window_of_its_own_and_a_parked_tab_is_dirty_
     assert_eq!(super::super::bell::RUNG.get(), rung + 1, "the bell says why nothing happens");
     assert_eq!(s.workspace.active, 1, "the shown tab stays");
     assert!(s.workspace.tabs[0].parked.as_deref().is_some_and(State::unsaved_work), "the parked tab keeps its work");
+    s.image_converter = None;
+    let ran = quit.clone();
+    ask_before_quit(&mut s, move |_| ran.set(true));
+    assert!(!quit.get(), "the quit switches to the dirty parked tab and asks");
+    assert_eq!(s.workspace.active, 0, "the dirty parked tab is shown");
 }
 
 #[test]

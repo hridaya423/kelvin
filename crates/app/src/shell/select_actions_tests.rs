@@ -335,9 +335,11 @@ fn select_connection_adds_the_pins_of_the_answer_by_their_uuid_and_the_other_com
             _ => None,
         }).expect("the symbol that owns the sub-selected pin")
     };
+    s.set_selection([wire].into_iter().collect());
     s.run(Action::Delete);
     let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
     assert!(schematic.screens.iter().flat_map(|loaded| loaded.screen.items.iter()).any(|item| item.uuid() == owner), "Delete with a pin in the selection does not delete the symbol that owns the pin");
+    assert!(!schematic.screens.iter().flat_map(|loaded| loaded.screen.items.iter()).any(|item| item.uuid() == wire), "Delete removes the wire of the connection");
 }
 
 #[test]

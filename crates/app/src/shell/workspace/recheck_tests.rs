@@ -235,3 +235,31 @@ fn a_quit_refused_because_this_tab_is_busy_says_why() {
     let last = toasts(&s).last().cloned().unwrap_or_default();
     assert!(last.starts_with("Kelvin did not quit") && last.contains("pic_programmer") && last.contains("dialog is open"), "{last}");
 }
+
+#[test]
+fn recheck_i2_bom_of_two_projects_in_one_folder_placed_value() {
+    let first = copy_demo("ecc83", "bomfolder");
+    let second = first.with_file_name("ecc83-pp_v2.kicad_pro");
+    let sheet = second.with_extension("kicad_sch");
+    let text = std::fs::read_to_string(&sheet).unwrap();
+    let placed = text.find("(lib_id ").unwrap();
+    let at = placed + text[placed..].find("(property \"Value\" \"").unwrap() + "(property \"Value\" \"".len();
+    std::fs::write(&sheet, format!("{}critic-{}", &text[..at], &text[at..])).unwrap();
+    let mut s = State::blank();
+    open_here(&mut s, &first);
+    bom::toggle(&mut s);
+    poll(&mut s, 0.0);
+    let first_shown: Vec<String> = s.workspace.bom.lines().iter().map(|line| format!("{line:?}")).collect();
+    park_and_add(&mut s);
+    open_here(&mut s, &second);
+    poll(&mut s, 1.0);
+    let shown: Vec<String> = s.workspace.bom.lines().iter().map(|line| format!("{line:?}")).collect();
+    eprintln!("CRITIC i2: first {} lines critic {}; second {} lines critic {}", first_shown.len(), first_shown.iter().any(|l| l.contains("critic-")), shown.len(), shown.iter().any(|line| line.contains("critic-")));
+    assert!(!first_shown.iter().any(|l| l.contains("critic-")));
+    assert!(shown.iter().any(|line| line.contains("critic-")), "{shown:?}");
+    assert!(activate(&mut s, 0));
+    poll(&mut s, 2.0);
+    let back: Vec<String> = s.workspace.bom.lines().iter().map(|line| format!("{line:?}")).collect();
+    eprintln!("CRITIC i2 back: critic {}", back.iter().any(|l| l.contains("critic-")));
+    assert!(!back.iter().any(|l| l.contains("critic-")), "back on the first tab, its own BOM again");
+}

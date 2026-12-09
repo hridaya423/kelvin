@@ -133,11 +133,13 @@ fn a_fill_that_ends_while_an_edit_holds_the_engine_waits_for_it() {
     let wake = woke.clone();
     s.waker = Some(Arc::new(move || { wake.fetch_add(1, std::sync::atomic::Ordering::SeqCst); }));
     s.fill_all_zones();
+    s.waker = Some(Arc::new(|| {}));
     s.send_away(Preview::None, None, |_| Returned::Scrubbed(None));
     let waited = Instant::now();
     while woke.load(std::sync::atomic::Ordering::SeqCst) == 0 && waited.elapsed().as_secs() < 30 {
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
+    assert!(woke.load(std::sync::atomic::Ordering::SeqCst) > 0, "the fill thread ended");
     assert!(s.engine.is_none() && !s.take_zone_fill() && s.checks.fill.is_some(), "the result is not thrown away");
     s.take_engine_back();
     settle(&mut s);
@@ -204,11 +206,13 @@ fn a_fill_that_ends_during_a_drag_waits_for_the_drag_to_end() {
     let wake = woke.clone();
     s.waker = Some(Arc::new(move || { wake.fetch_add(1, std::sync::atomic::Ordering::SeqCst); }));
     s.fill_all_zones();
+    s.waker = Some(Arc::new(|| {}));
     let draft = s.engine.as_mut().unwrap().begin_draft().unwrap();
     let waited = Instant::now();
     while woke.load(std::sync::atomic::Ordering::SeqCst) == 0 && waited.elapsed().as_secs() < 30 {
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
+    assert!(woke.load(std::sync::atomic::Ordering::SeqCst) > 0, "the fill thread ended");
     assert!(!s.take_zone_fill() && s.checks.fill.is_some(), "the result waits while a tool holds a draft");
     s.engine.as_mut().unwrap().abort_draft(draft);
     settle(&mut s);

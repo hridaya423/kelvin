@@ -25,6 +25,7 @@ mod board_plot;
 mod package;
 mod comments;
 mod test_bar;
+mod file_size;
 mod kicad_cli;
 mod fp_svg;
 mod cli;
@@ -252,6 +253,7 @@ fn run() -> ExitCode {
         ["pcm-live", folder] => pcm_live::run(folder),
         ["comments", rest @ ..] => comments::run(rest),
 ["test-bar"] => test_bar::run(&[]),
+["file-size"] => file_size::run(&[]),
         ["package", rest @ ..] => package::run(rest),
         ["package-check", folder] => package::check(folder),
         ["kicad-cli-check"] => kicad_cli::check(),

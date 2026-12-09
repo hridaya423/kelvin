@@ -12,7 +12,7 @@ crates/app/src/shell/tools/mod.rs	1517
 crates/app/src/shell/tools/sheet_draw.rs	2617
 crates/app/src/symbol_editor/tests.rs	1287
 crates/engine/src/core/pcb_select_point.rs	1056
-crates/engine/src/core/pcb_tests.rs	2323
+crates/engine/src/core/pcb_tests.rs	2318
 crates/engine/src/core/sch_create.rs	1094
 crates/engine/src/core/symbol_edit/tests.rs	1044
 crates/engine/src/geom/shape_line_chain/mod.rs	1045

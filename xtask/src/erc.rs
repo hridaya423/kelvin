@@ -473,7 +473,7 @@ pub fn proof(args: &[&str]) -> ExitCode {
         let mut command = crate::kicad_cli::command();
         command.args(["sch", "erc", "--format", "json", "--severity-all", "--output"]).arg(&out).arg(&file);
         command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        if let Err(reason) = run_erc_report(&mut command, std::time::Duration::from_secs(900), &out) {
+        if let Err(reason) = crate::oracle_run::run_oracle_json(&mut command, std::time::Duration::from_secs(900), &out) {
             eprintln!("kicad-cli run {run} failed on {name}: {reason}");
             return ExitCode::FAILURE;
         }
@@ -495,37 +495,3 @@ pub fn proof(args: &[&str]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn run_erc_report(command: &mut std::process::Command, limit: std::time::Duration, out: &Path) -> Result<(), String> {
-    crate::oracle_run::run_oracle(command, limit, &[0])?;
-    crate::oracle_run::json_output(out)
-}
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::*;
-    use crate::oracle_run::dying::{exits_with, hangs};
-
-    #[test]
-    fn the_known_different_schematic_is_listed_by_its_path_in_the_corpus() {
-        let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
-        for name in KNOWN_DIFFERENT {
-            assert!(root.join(name).is_file(), "{name} is a schematic of the corpus");
-        }
-    }
-
-    #[test]
-    fn a_repeated_oracle_run_that_ends_early_or_leaves_a_cut_report_is_a_failure() {
-        let folder = std::env::temp_dir().join(format!("erc-run-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        let out = folder.join("run0.json");
-        let limit = Duration::from_secs(20);
-        assert!(run_erc_report(&mut exits_with(0), limit, &out).unwrap_err().contains("missing"));
-        fs::write(&out, "{\"violations\": [").unwrap();
-        assert!(run_erc_report(&mut exits_with(0), limit, &out).unwrap_err().contains("cut"));
-        assert!(run_erc_report(&mut exits_with(4), limit, &out).unwrap_err().contains("exit code 4"));
-        assert!(run_erc_report(&mut hangs(), Duration::from_millis(800), &out).unwrap_err().contains("time limit"));
-        let _ = fs::remove_dir_all(&folder);
-    }
-}

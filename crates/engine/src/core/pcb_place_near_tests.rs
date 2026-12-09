@@ -119,15 +119,22 @@ fn a_footprint_that_shares_two_nets_is_turned_to_face_them_and_equals_one_placed
 }
 
 #[test]
-fn the_pad_on_the_anchors_net_faces_the_anchor_even_when_the_other_net_pulls_the_other_way() {
-    let across = part("F.Cu", "F.Cu").replace("(at 0 2.5)", "(at -4 0)");
-    for nets in [json!({ "1": "VCC", "2": "GND" }), json!({ "1": "GND", "2": "VCC" })] {
-        let mut engine = two_pads(&format!("{}{across}", outline(30.0, 30.0)));
-        place(&mut engine, json!({ "footprint": "Test:C2", "reference": "R9", "nets": nets.clone(), "near": "U1.1" })).unwrap();
-        let found = placed(&engine);
-        let vcc = usize::from(nets["2"] == "VCC");
-        let reach = |pad: usize| (found.pads[pad].pos - V2::new(15_000_000, 15_000_000)).euclidean_norm();
-        assert!(reach(vcc) <= reach(1 - vcc), "{nets}: {:?}", found.pads.iter().map(|pad| pad.pos).collect::<Vec<_>>());
+fn the_supply_pad_of_a_decoupling_capacitor_faces_the_supply_pin_it_is_placed_near() {
+    let dir = std::env::temp_dir().join(format!("kelvin-near-facing-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(crate::test_ref::reference("kicad/demos/pic_programmer")).unwrap().flatten() {
+        if entry.path().is_file() {
+            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+        }
     }
+    for side in ["front", "back"] {
+        let mut engine = Engine::open(&dir.join("pic_programmer.kicad_pro")).unwrap();
+        let args = json!({ "footprint": "Capacitor_SMD:C_0805_2012Metric", "reference": "C50", "nets": { "1": "VCC", "2": "GND" }, "near": "U2.14", "side": side });
+        place(&mut engine, args).unwrap();
+        let named = |reference: &str| engine.design().pcb().footprints.iter().find(|footprint| footprint.reference() == reference).unwrap();
+        let pin = named("U2").pads.iter().find(|pad| pad.number == "14").unwrap().pos;
+        let reach: Vec<f64> = named("C50").pads.iter().map(|pad| (pad.pos - pin).euclidean_norm() as f64 / 1e6).collect();
+        assert!(reach[0] <= reach[1], "{side}: supply pad {} mm, ground pad {} mm from U2.14", reach[0], reach[1]);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
-

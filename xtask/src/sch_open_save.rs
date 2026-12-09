@@ -7,7 +7,7 @@ use kelvin_engine::core::Engine;
 use kelvin_engine::sch;
 use serde_json::Value;
 
-use crate::sch::{file_version, matches_upgraded, ref_root, upgraded_schematic};
+use crate::sch::{file_version, matches_upgraded, upgraded_schematic};
 
 struct Checked {
     root: bool,
@@ -38,7 +38,7 @@ pub fn run(filter: Option<&str>) -> ExitCode {
     let work_root = std::env::temp_dir().join(format!("kelvin-open-save-{}", std::process::id()));
     let mut tally = Tally::default();
     for path in super::corpus(&["kicad_sch"]) {
-        let display = path.strip_prefix(ref_root()).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+        let display = path.strip_prefix(crate::fs_util::kicad_ref()).unwrap_or(&path).to_string_lossy().replace('\\', "/");
         if filter.is_some_and(|f| !display.contains(f)) {
             continue;
         }
@@ -132,7 +132,7 @@ fn copy_hierarchy(path: &Path, work_root: &Path) -> Result<Vec<PathBuf>, String>
     files.push(path.with_extension("kicad_pro"));
     let mut copied = Vec::new();
     for file in files.into_iter().filter(|file| file.is_file()) {
-        let relative = file.strip_prefix(ref_root()).map_err(|_| format!("{} is outside the corpus", file.display()))?;
+        let relative = file.strip_prefix(crate::fs_util::kicad_ref()).map_err(|_| format!("{} is outside the corpus", file.display()))?;
         let copy = work_root.join(relative);
         fs::create_dir_all(copy.parent().ok_or("a file has a directory")?).map_err(|error| error.to_string())?;
         fs::copy(&file, &copy).map_err(|error| error.to_string())?;

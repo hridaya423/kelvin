@@ -451,6 +451,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_relative_plugin_icon_is_taken_from_the_folder_of_the_plugin_and_an_absolute_one_as_written() {
+        let text = "log\n[{\"path\": \"/plugins/round/plugin.py\", \"icon\": \"icon.png\"}, {\"path\": \"/plugins/b/b.py\", \"icon\": \"/icons/b.png\"}, {\"path\": \"/plugins/c/c.py\", \"icon\": \"\"}]";
+        assert_eq!(
+            parse_icons(text),
+            vec![("/plugins/round/plugin.py".to_owned(), PathBuf::from("/plugins/round/icon.png")), ("/plugins/b/b.py".to_owned(), PathBuf::from("/icons/b.png"))]
+        );
+    }
+
+    #[test]
     fn the_list_of_the_runner_gives_one_entry_per_plugin_and_a_log_line_before_it_is_ignored() {
         let text = "a log line\n[{\"index\": 0, \"name\": \"Round Tracks\", \"category\": \"Modify PCB\", \"description\": \"Rounds corners\"}, {\"index\": 1, \"name\": \"B\"}]\n";
         let entries = parse_entries(text);

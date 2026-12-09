@@ -10,6 +10,9 @@ The user, 2026-12-08: clean the codebase of slop, bloat and weak structure, and 
 
 ## Hard limits on what a package may change
 
+- **No functionality is removed, none at all** (the user, 2026-12-08: "you dont remove any functionality whatsoever. you clean up dumb and incompetent work that will allow us to work faster moving forward"). Every command, action, menu entry, key, dialog, panel, option, export, import, MCP tool, CLI command, plugin API call and file format that works today works the same after the package. The goal is speed of future work: less to read, less to build, less to run, fewer traps.
+- Code counts as dead only when nothing can reach it: no caller, and not named in a registry, table or string that dispatches at run time (`COMMANDS`, queries, actions, keymaps, menus, scenes, plugin and MCP surfaces, serde names). Check those before you call an item dead. A feature that is reachable but unfinished is not dead; it goes to `## For the orchestrator`.
+
 - Ported KiCad code keeps KiCad's behaviour, rounding, order and names (snake_case of KiCad's). Mirroring KiCad's structure is not bloat. No package changes any output, file Kelvin writes, or number.
 - No package changes public behaviour of the MCP, CLI, plugin API or file formats.
 - No new dependency. No new abstraction unless it removes demonstrated duplication.

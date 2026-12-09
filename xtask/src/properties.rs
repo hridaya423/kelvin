@@ -206,8 +206,7 @@ pub fn scan_text(raw: &str, file: &str, scan: &mut Scan) {
         let tail_end = text[args_end..].find(';').map(|p| args_end + p).unwrap_or(text.len());
         let tail = &text[args_end + 1..tail_end];
         let before = text[..at].rfind("AddProperty").filter(|p| at - p < 40);
-        if let Some(add) = before {
-            let _ = add;
+        if before.is_some() {
             let group_arg = tail.trim_start().strip_prefix(',').map(|rest| rest.trim_start());
             if let Some(rest) = group_arg {
                 let token: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();

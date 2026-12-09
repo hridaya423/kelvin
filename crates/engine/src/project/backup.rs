@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use crate::settings::common_settings::new_common_settings;
 
-use super::archiver::{self, ArchiveError};
+use super::archiver::{self, ArchiveError, Report};
 use super::open::user_settings_dir;
 use super::platform::LocalTime;
 
@@ -117,12 +117,17 @@ pub fn backup_root(project_file: &Path, location: BackupLocation) -> Option<Path
     }
 }
 
-pub fn backup_project(project_file: &Path, root: &Path, now: LocalTime) -> Result<PathBuf, ArchiveError> {
+pub fn backup_project(project_file: &Path, root: &Path, now: LocalTime) -> Result<(PathBuf, Vec<String>), ArchiveError> {
     let target = root.join(format!("{}-{}.zip", project_name(project_file), now.backup_stamp()));
     std::fs::create_dir_all(root).map_err(|error| ArchiveError::Create { path: root.to_path_buf(), error })?;
     let dir = project_file.parent().unwrap_or(Path::new(""));
-    archiver::archive(dir, &target, false, false)?;
-    Ok(target)
+    let reports = archiver::archive(dir, &target, false, false)?;
+    Ok((target, unread_files(reports, dir)))
+}
+
+pub(super) fn unread_files(reports: Vec<Report>, directory: &Path) -> Vec<String> {
+    let dangling = archiver::files_to_archive(directory, false).iter().filter(|(_, path)| !path.exists()).count();
+    reports.into_iter().filter_map(|report| if let Report::Error(cause) = report { Some(cause) } else { None }).skip(dangling).collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -132,7 +137,12 @@ pub enum BackupOutcome {
     IncrementalFormat,
     TooSoon,
     Unchanged,
-    Written { file: PathBuf, removed: Vec<PathBuf> },
+    Written {
+        file: PathBuf,
+        removed: Vec<PathBuf>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        unread: Vec<String>,
+    },
 }
 
 pub fn trigger_backup_if_needed(project_file: &Path, settings: &AutoBackup, now: LocalTime) -> Result<BackupOutcome, ArchiveError> {
@@ -169,7 +179,7 @@ pub fn trigger_backup_if_needed(project_file: &Path, settings: &AutoBackup, now:
     {
         return Ok(BackupOutcome::TooSoon);
     }
-    let target = backup_project(project_file, &root, now)?;
+    let (target, unread) = backup_project(project_file, &root, now)?;
     files.insert(0, (target.clone(), now));
     if files.len() >= 2 && archiver::are_zip_archives_identical(&files[0].0, &files[1].0) {
         let _ = std::fs::remove_file(&files[0].0);
@@ -209,7 +219,7 @@ pub fn trigger_backup_if_needed(project_file: &Path, settings: &AutoBackup, now:
             }
         }
     }
-    Ok(BackupOutcome::Written { file: target, removed })
+    Ok(BackupOutcome::Written { file: target, removed, unread })
 }
 
 #[cfg(test)]

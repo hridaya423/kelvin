@@ -2,7 +2,6 @@
 
 use kelvin_engine::core::{DocId, Engine};
 use kelvin_engine::geom::V2;
-use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::geom::corner_strategy::CornerStrategy;
 use kelvin_engine::geom::shape::ErrorLoc;
 use kelvin_engine::geom::shape_line_chain::ShapeLineChain;
@@ -10,30 +9,18 @@ use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::design_settings::BoardDesignSettings;
 use kelvin_engine::pcb::drc::geometry::zone_outline_poly_set;
-use kelvin_engine::pcb::item_hit::{zone_hit_area, zone_hit_for_corner, zone_hit_for_edge, zone_hit_point, zone_hit_poly, Area};
-use kelvin_engine::pcb::layer::PcbLayerId;
+use kelvin_engine::pcb::item_hit::{zone_hit_area, zone_hit_for_corner, zone_hit_for_edge, zone_hit_point, zone_hit_poly};
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::zone::Zone;
 use kelvin_engine::pcb::zone_fill::{zone_interacting_zones, zone_smoothed_outline_polygon, zone_smoothed_poly, FillRules};
 use prost::Message;
 use serde_json::{json, Value};
 
-use super::query::Arguments;
+use super::query::{area, error_loc, hex_bytes, layer, net_names, point, polygons, Arguments};
 use crate::board::{unpack_zone, Nets};
 use crate::kiapi::board::types as bt;
 use crate::kiapi::common::ApiResponseStatus;
 use crate::server::bad_request;
-
-fn chain_points(chain: &ShapeLineChain) -> Value {
-    Value::Array(chain.cpoints().iter().map(|point| json!([point.x, point.y])).collect())
-}
-
-pub(super) fn polygons(set: &ShapePolySet) -> Value {
-    let polygons: Vec<Value> = (0..set.outline_count())
-        .map(|index| json!({ "outline": chain_points(set.coutline(index)), "holes": (0..set.hole_count(index)).map(|hole| chain_points(set.chole(index, hole))).collect::<Vec<_>>() }))
-        .collect();
-    json!({ "polygons": polygons })
-}
 
 fn parsed_chain(value: &Value) -> ShapeLineChain {
     let points: Vec<V2> = value.as_array().map_or_else(Vec::new, |values| values.iter().filter_map(|point| Some(V2::new(point.get(0)?.as_i64()? as i32, point.get(1)?.as_i64()? as i32))).collect());
@@ -51,41 +38,11 @@ pub(super) fn parsed_set(value: &Value) -> ShapePolySet {
     set
 }
 
-pub(super) fn hex_bytes(text: &str) -> Option<Vec<u8>> {
-    if text.len() % 2 != 0 {
-        return None;
-    }
-    (0..text.len() / 2).map(|index| u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).ok()).collect()
-}
-
-fn net_names(board: &Board) -> Vec<String> {
-    let mut names = vec![String::new()];
-    names.extend(board.nets.iter().skip(1).cloned());
-    names
-}
-
 fn unpacked_zone(board: &Board, arguments: &Arguments) -> Result<Option<Zone>, ApiResponseStatus> {
     let bytes = hex_bytes(&arguments.text("data")).ok_or_else(|| bad_request("the zone data is not hexadecimal"))?;
     let message = bt::Zone::decode(bytes.as_slice()).map_err(|error| bad_request(format!("the zone data is not a zone: {error}")))?;
     let mut names = net_names(board);
     Ok(unpack_zone(&message, !arguments.text("footprint").is_empty(), &mut Nets(&mut names)))
-}
-
-fn layer(arguments: &Arguments, name: &str) -> PcbLayerId {
-    PcbLayerId(arguments.integer(name) as i32)
-}
-
-fn point(arguments: &Arguments) -> V2 {
-    V2::new(arguments.integer("x") as i32, arguments.integer("y") as i32)
-}
-
-fn area(arguments: &Arguments) -> Area {
-    let rect = Box2I::new(V2::new(arguments.integer("x") as i32, arguments.integer("y") as i32), V2::new(arguments.integer("width") as i32, arguments.integer("height") as i32).into());
-    Area { rect, contained: arguments.flag("contained") }
-}
-
-fn error_loc(arguments: &Arguments) -> ErrorLoc {
-    if arguments.integer("error_loc") == 0 { ErrorLoc::Outside } else { ErrorLoc::Inside }
 }
 
 fn board_outline(arguments: &Arguments) -> Option<ShapePolySet> {

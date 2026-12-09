@@ -269,7 +269,9 @@ pub(crate) fn convert_library(plugin: &LibraryPlugin, old_path: &Path, new_path:
         let Some(mut footprint) = footprint.map(saved_footprint) else { continue };
         fill_footprint_render_caches(&Board::default(), &mut footprint);
         let file = format!("{}.kicad_mod", replace_illegal_file_name_chars(&footprint.fpid.item, '_'));
-        let _ = crate::atomic_file::write_text(&new_path.join(file), &crate::pcb::write_footprint(&footprint));
+        if crate::atomic_file::write_text(&new_path.join(file), &crate::pcb::write_footprint(&footprint)).is_err() {
+            reporter.report(format!("Footprint \"{name}\" can't be saved. Skipped\n"), Severity::Warning);
+        }
     }
     true
 }
@@ -383,7 +385,9 @@ fn write_report(job: &PcbImport, format_name: &str, output_path: &str, board: &B
     if job.report_file.is_empty() {
         reporter.report(text, Severity::Info);
     } else {
-        let _ = fs::write(&job.report_file, text);
+        let mut log = WxLog::default();
+        log.write_file(Path::new(&job.report_file), text.as_bytes());
+        report_log(&mut log, reporter);
     }
 }
 
@@ -409,6 +413,66 @@ mod tests {
         assert_eq!(outcome.code, OK, "{:?}", outcome.reporter.messages);
         assert!(outcome.reporter.messages.iter().any(|(_, message)| message.contains("using KiCad format")));
         assert_eq!(fs::read_to_string(&output).unwrap(), crate::richio::text_mode(&crate::pcb::write_board(&crate::pcb::parse_board(&text).unwrap())));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("kelvin-import-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn imported_design_rules_and_a_report_that_cannot_be_written_are_named_as_in_kicad() {
+        const EAGLE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<eagle version="9.6.2"><drawing><layers><layer number="1" name="Top" color="4" fill="1" visible="yes" active="yes"/><layer number="16" name="Bottom" color="1" fill="1" visible="yes" active="yes"/></layers>
+<board><classes><class number="0" name="default" width="0" drill="0"></class><class number="1" name="power" width="0" drill="0"><clearance class="1" value="0.5"/></class></classes></board></drawing></eagle>
+"#;
+        const PADS: &str = "!PADS-POWERPCB-V9.0-METRIC! DESIGN DATABASE ASCII FILE 1.0\n*PCB*\nUNITS 1\n*DIFFPAIR*\nDIFFPAIR USB D_P D_N 0.2 0.15\n*END*\n";
+        let dir = scratch("rules");
+        for (input, format, source) in [("eagle.brd", ImportFormat::Eagle, EAGLE), ("pads.asc", ImportFormat::PadsAscii, PADS)] {
+            let input = dir.join(input);
+            fs::write(&input, source).unwrap();
+            let rules = input.with_extension("kicad_dru");
+            let mut job = PcbImport::default();
+            job.input_file = input.to_string_lossy().into_owned();
+            job.format = format;
+            job.base.output_path = dir.join("out.kicad_pcb").to_string_lossy().into_owned();
+            let outcome = run(&Job::PcbImport(job.clone())).unwrap();
+            assert!(rules.is_file() && !outcome.reporter.messages.iter().any(|(_, message)| message.contains("can't open")), "{:?}", outcome.reporter.messages);
+
+            fs::remove_file(&rules).unwrap();
+            fs::create_dir(&rules).unwrap();
+            job.report_format = ImportReportFormat::Text;
+            job.report_file = dir.join("nowhere").join("report.txt").to_string_lossy().into_owned();
+            let outcome = run(&Job::PcbImport(job.clone())).unwrap();
+            for lost in [rules.to_string_lossy().into_owned(), job.report_file.clone()] {
+                let said = format!("Error: can't open file '{lost}' (error ");
+                assert!(outcome.reporter.messages.iter().any(|(severity, message)| *severity == Severity::Error && message.contains(&said)), "{said} {:?}", outcome.reporter.messages);
+            }
+            assert_eq!(outcome.code, OK);
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_footprint_that_a_library_conversion_cannot_save_is_named() {
+        let dir = scratch("skipped-footprint");
+        let long = "N".repeat(300);
+        let mut library = format!("PCBNEW-LibModule-V1  1/1/2026\nUnits mm\n$INDEX\nGOOD\n{long}\n$EndINDEX\n");
+        for name in ["GOOD", long.as_str()] {
+            library.push_str(&format!("$MODULE {name}\nPo 0 0 0 15 00000000 00000000 ~~\nLi {name}\nSc 0\nAR \nOp 0 0 0\nT0 0 0 1 1 0 0.15 N V 21 N \"REF**\"\nT1 0 0 1 1 0 0.15 N V 21 N \"VAL**\"\n$EndMODULE {name}\n"));
+        }
+        library.push_str("$EndLIBRARY\n");
+        fs::write(dir.join("old.mod"), library).unwrap();
+        let mut job = FpUpgrade::default();
+        job.library_path = dir.join("old.mod").to_string_lossy().into_owned();
+        job.output_library_path = dir.join("new.pretty").to_string_lossy().into_owned();
+        let outcome = run(&Job::FpUpgrade(job)).unwrap();
+        assert_eq!(outcome.code, OK);
+        assert!(dir.join("new.pretty").join("GOOD.kicad_mod").is_file());
+        assert_eq!(outcome.reporter.messages, vec![(Severity::Warning, format!("Footprint \"{long}\" can't be saved. Skipped\n"))]);
         let _ = fs::remove_dir_all(&dir);
     }
 }

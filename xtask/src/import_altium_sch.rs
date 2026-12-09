@@ -20,10 +20,6 @@ use crate::import_eagle::{check_import, safe_name, ItemCounts};
 
 const CORPUS_DIRS: &[&str] = &["kicad/qa/data/eeschema/plugins/altium", "kicad/qa/data/pcbnew/plugins/altium"];
 
-fn work_root() -> PathBuf {
-    PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("import-altium-sch")
-}
-
 fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
@@ -139,7 +135,7 @@ fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
             continue;
         }
         let key = format!("{}-{}", file.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or_default(), name);
-        let private = work_root().join(safe_name(&key));
+        let private = crate::fs_util::oracle_dir("import-altium-sch").join(safe_name(&key));
         let _ = fs::remove_dir_all(&private);
         let stem = file.file_stem().and_then(|n| n.to_str()).unwrap_or_default().to_string();
         let mut log = WxLog::default();

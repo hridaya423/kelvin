@@ -8,6 +8,7 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::pcb::drc::geometry::Courtyard;
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::track::BoardTrack;
@@ -60,6 +61,7 @@ pub(super) struct ViaBan<'b> {
     holes: FxHashMap<(i32, i32), Vec<(V2, i32)>>,
     pads: Vec<Soldered<'b>>,
     on_pads: FxHashMap<(i32, i32), Vec<u32>>,
+    contacts: Vec<ShapePolySet>,
     accuracy: i32,
     pub(super) gap: i32,
 }
@@ -100,13 +102,17 @@ impl<'b> ViaBan<'b> {
             }
             pads.push(Soldered { pad, reach: i64::from(reach), shapes: OnceCell::new() });
         }
-        ViaBan { holes, pads, on_pads, accuracy, gap }
+        let connectors = board.footprints.iter().filter(|footprint| footprint.pads.iter().any(|pad| pad.attribute == PadAttrib::Conn));
+        let courtyards = connectors.map(|footprint| Courtyard::build(footprint, board.design.max_error));
+        let contacts = courtyards.flat_map(|courtyard| [courtyard.front, courtyard.back]).filter(|area| area.outline_count() > 0).collect();
+        ViaBan { holes, pads, on_pads, contacts, accuracy, gap }
     }
 
     pub(super) fn clear(&self, at: V2) -> bool {
         let cell = square(at);
         self.holes.get(&cell).is_none_or(|found| found.iter().all(|&(other, keep)| apart(at, other) >= f64::from(keep)))
             && self.on_pads.get(&cell).is_none_or(|found| found.iter().all(|&index| !self.pads[index as usize].under(at, self.accuracy)))
+            && self.contacts.iter().all(|area| !area.contains(at, -1, self.accuracy, false))
     }
 }
 

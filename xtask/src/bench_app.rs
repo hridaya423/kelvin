@@ -152,14 +152,14 @@ fn prepare(boards: &[&str], work: &Path) -> Result<Vec<PathBuf>, String> {
         let bench = Path::new(BENCH_BOARDS).join(board);
         if !bench.exists() {
             let partial = Path::new(BENCH_BOARDS).join(format!("{board}.partial-{}", std::process::id()));
-            copy_tree(&reference.join(board), &partial)?;
+            crate::fs_util::copy_tree(&reference.join(board), &partial).map_err(|error| error.to_string())?;
             if fs::rename(&partial, &bench).is_err() {
                 let _ = fs::remove_dir_all(&partial);
             }
         }
         let copy = work.join("boards").join(board);
         let _ = fs::remove_dir_all(&copy);
-        copy_tree(&bench, &copy)?;
+        crate::fs_util::copy_tree(&bench, &copy).map_err(|error| error.to_string())?;
         let project = fs::read_dir(&copy)
             .map_err(|error| format!("cannot read {}: {error}", copy.display()))?
             .flatten()
@@ -169,19 +169,6 @@ fn prepare(boards: &[&str], work: &Path) -> Result<Vec<PathBuf>, String> {
         projects.push(project);
     }
     Ok(projects)
-}
-
-fn copy_tree(source: &Path, destination: &Path) -> Result<(), String> {
-    fs::create_dir_all(destination).map_err(|error| format!("cannot create {}: {error}", destination.display()))?;
-    for entry in fs::read_dir(source).map_err(|error| format!("cannot read {}: {error}", source.display()))?.flatten() {
-        let (from, to) = (entry.path(), destination.join(entry.file_name()));
-        if from.is_dir() {
-            copy_tree(&from, &to)?;
-        } else {
-            fs::copy(&from, &to).map_err(|error| format!("cannot copy {}: {error}", from.display()))?;
-        }
-    }
-    Ok(())
 }
 
 fn launch(program: &Path, args: &[String], adapter: &Adapter, watch_memory: bool) -> Result<Run, String> {

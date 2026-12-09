@@ -15,9 +15,7 @@ use super::super::{BOARD, State, View};
 use super::select::{ACCURACY_PIXELS, Modifiers};
 use super::{board, per_point};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn board_state() -> State {
     let path = Path::new(pic_path());

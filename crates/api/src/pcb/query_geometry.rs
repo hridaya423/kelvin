@@ -3,8 +3,6 @@
 use kelvin_engine::core::footprint_edit::pad_edit::plan_recombine;
 use kelvin_engine::core::Engine;
 use kelvin_engine::geom::V2;
-use kelvin_engine::geom::box2::Box2I;
-use kelvin_engine::geom::shape::ErrorLoc;
 use kelvin_engine::geom::shape_line_chain::ShapeLineChain;
 use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::kiid::Kiid;
@@ -18,7 +16,7 @@ use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::footprint_hull::{bounding_hull, hit_test_accurate, transform_fp_texts_to_poly_set, transform_hole_to_polygon};
 use kelvin_engine::pcb::footprint_layers::{hit_test_on_layer, hit_test_on_layer_rect, layer_bounding_box};
 use kelvin_engine::pcb::item_bbox::{footprint_bbox, pad_bbox};
-use kelvin_engine::pcb::item_hit::{footprint_hit_area, footprint_hit_point, footprint_hit_poly, pad_hit_area, pad_hit_poly, track_hit_area, track_hit_point, track_hit_poly, Area};
+use kelvin_engine::pcb::item_hit::{footprint_hit_area, footprint_hit_point, footprint_hit_poly, pad_hit_area, pad_hit_poly, track_hit_area, track_hit_point, track_hit_poly};
 use kelvin_engine::pcb::item_polygons::{merge_primitives_as_polygon, pad_effective_polygon};
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId, UNDEFINED_LAYER};
 use kelvin_engine::pcb::pad::Pad;
@@ -27,7 +25,7 @@ use kelvin_engine::pcb::plot::layer_outlines::{footprint_pads_to_poly_set, track
 use kelvin_engine::pcb::track::{BoardTrack, Via};
 use serde_json::{json, Value};
 
-use super::query::Arguments;
+use super::query::{area, error_loc, hex_bytes, layer, net_names, point, polygons, rect, Arguments};
 use crate::board::{adopt_arc_center, unpack_arc, unpack_board_shape, unpack_footprint, unpack_pad, unpack_track, unpack_via};
 use crate::board::Nets;
 use crate::kiapi::board::types as bt;
@@ -35,53 +33,9 @@ use crate::kiapi::common::ApiResponseStatus;
 use crate::server::bad_request;
 use prost::Message;
 
-fn chain_points(chain: &ShapeLineChain) -> Value {
-    Value::Array(chain.cpoints().iter().map(|point| json!([point.x, point.y])).collect())
-}
-
-fn polygons(set: &ShapePolySet) -> Value {
-    let polygons: Vec<Value> = (0..set.outline_count())
-        .map(|index| json!({ "outline": chain_points(set.coutline(index)), "holes": (0..set.hole_count(index)).map(|hole| chain_points(set.chole(index, hole))).collect::<Vec<_>>() }))
-        .collect();
-    json!({ "polygons": polygons })
-}
-
-fn error_loc(arguments: &Arguments) -> ErrorLoc {
-    if arguments.integer("error_loc") == 0 { ErrorLoc::Outside } else { ErrorLoc::Inside }
-}
-
-fn layer(arguments: &Arguments, name: &str) -> PcbLayerId {
-    PcbLayerId(arguments.integer(name) as i32)
-}
-
-fn point(arguments: &Arguments) -> V2 {
-    V2::new(arguments.integer("x") as i32, arguments.integer("y") as i32)
-}
-
-fn rect(arguments: &Arguments) -> Box2I {
-    Box2I::new(V2::new(arguments.integer("x") as i32, arguments.integer("y") as i32), V2::new(arguments.integer("width") as i32, arguments.integer("height") as i32).into())
-}
-
-fn area(arguments: &Arguments) -> Area {
-    Area { rect: rect(arguments), contained: arguments.flag("contained") }
-}
-
 fn chain(arguments: &Arguments) -> ShapeLineChain {
     let points: Vec<V2> = arguments.points("points").into_iter().map(|(x, y)| V2::new(x as i32, y as i32)).collect();
     ShapeLineChain::from_points(&points, true)
-}
-
-fn hex_bytes(text: &str) -> Option<Vec<u8>> {
-    if text.len() % 2 != 0 {
-        return None;
-    }
-    (0..text.len() / 2).map(|index| u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).ok()).collect()
-}
-
-fn net_names(board: &Board) -> Vec<String> {
-    let mut names = vec![String::new()];
-    names.extend(board.nets.iter().skip(1).cloned());
-    names
 }
 
 fn footprint_of<'a>(board: &'a Board, arguments: &Arguments) -> Option<&'a Footprint> {

@@ -33,32 +33,59 @@ The Kelvin arm runs Kelvin as a user installs it, and the prompt carries no work
 
 The login stays in the machine's default Claude folder; no credential is copied.
 
-## ax-eff, one repeat per task, Kelvin arm (2026-12-08)
+## ax-eff final: Kelvin arm, three repeats (2026-12-08)
 
-Not the final scoreboard: one repeat, two binaries, and the three repeats have not run. The KiCad column is the per-task median of the three repeats in `release-0.2.0.md`; that arm did not run again. Binaries on the PC under `C:/kelvin-build/tmp-v02-bench/bin/`: `axeff4` (source `ceaa10439`, pass `axeff4-full`, all 12 tasks) and `axeff5` (source `b62bcfa56`, pass `axeff5-check`, tasks 2, 7, 9 to 12). Cost-weighted tokens, thousands. `*` marks a run that started with a cold prompt cache, which adds about 17 k.
+Kelvin is a release build of `2b8ff1030` (`C:/kelvin-build/tmp-v02-bench/bin/axeff8r`; runs `axeff8-r1..r3`), `claude-sonnet-5-5`, Claude Code 2.1.337. The KiCad column is the baseline of `release-0.2.0.md` (same model and Claude Code version, same day), not run again; its Kelvin column is the "before". The Kelvin arm differs from the baseline's as the methodology section above says. All 36 runs read the shared prompt from a warm cache; they ran four at a time, so wall times are not given.
 
-| Task | `axeff4` | `axeff5` | KiCad | `axeff4` / KiCad | `axeff5` / KiCad | Latest calls | KiCad calls |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 65.9* | | 42.0 | 1.57 | | 8 | 4 |
-| 2 | 48.2 | 54.1* | 71.7 | 0.67 | 0.75 | 7 | 5 |
-| 3 | 28.5 | | 42.6 | 0.67 | | 4 | 6 |
-| 4 | 33.4 | | 137.7 | 0.24 | | 5 | 12 |
-| 5 | 12.3 | | 20.5 | 0.60 | | 2 | 3 |
-| 6 | 343.0 | | 287.8 | 1.19 | | 26 | 17 |
-| 7 | 44.6 (fail) | 50.8 | 136.3 | 0.33 | 0.37 | 4 | 9 |
-| 8 | 30.7 | | 78.3 | 0.39 | | 6 | 11 |
-| 9 (held out) | 36.5 | 52.3* | 42.1 | 0.87 | 1.24 | 5 | 4 |
-| 10 (held out) | 42.6 | 45.2 | 41.3 | 1.03 | 1.09 | 8 | 3 |
-| 11 (held out) | 40.4 | 54.6* | 60.6 | 0.67 | 0.90 | 6 | 4 |
-| 12 (held out) | 17.7 (fail) | 18.9 | 58.8 | 0.30 | 0.32 | 3 | 8 |
+| | Kelvin before | Kelvin now | KiCad | Now / KiCad | Target |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Passed | 34 of 36 | 35 of 36 | 36 of 36 | | 36 of 36 |
+| Cost-weighted, dev 1 to 8 | 986,250 | 314,150 | 823,450 | **0.38** | 0.5 |
+| Cost-weighted, held out 9 to 12 | 184,800 | 143,950 | 225,700 | **0.64** | 0.5 |
+| Cost-weighted, all 12 | 1,168,950 | 458,100 | 1,044,650 | **0.44** | |
+| Tool calls, all 12 | 191 | 70 | 90 | 0.78 | at most 1.0 |
 
-| | Dev 1 to 8 | Held out 9 to 12 | Passed |
-| --- | ---: | ---: | --- |
-| `axeff4-full` | 606.6 k, 0.74x | 137.2 k, 0.61x | 10/12 (7 and 12 failed) |
-| latest run of each task | 618.5 k, 0.75x | 170.9 k, 0.76x (two cold starts) | 12/12, over two binaries |
-| KiCad, as `release-0.2.0.md` totals it (median of repeat totals) | 823.5 k | 225.7 k | |
+Totals are the median of the three per-repeat totals, as in `release-0.2.0.md`. Per repeat: dev 0.38, 0.36, 0.48; held out 0.64, 0.56, 0.71. Summing the per-task medians instead gives dev 0.37 (300,500 / 816,750) and held out 0.73 (147,700 / 202,700). Tool calls by set: dev 48 against 67 summed per task, held out 22 against 19.
 
-The ratios in the second table divide by the totals of `release-0.2.0.md`. The per-task medians add up to 816.8 k (dev) and 202.7 k (held out); against that held-out sum `axeff4` is 0.68x and the latest runs 0.84x. Tool calls of the latest runs: 84 (62 dev, 22 held out) against 86 summed per task (90 in the release totals). Held-out transcripts were not read by the lane; the orchestrator read task 12's failed run and passed on the defect in generic terms.
+| # | Kelvin, per repeat | Median | KiCad | Median / KiCad | Calls per repeat | KiCad calls | Pass |
+| --- | --- | ---: | ---: | ---: | --- | ---: | --- |
+| 1 | 54,050 / 31,550 / 38,850 | 38,850 | 42,000 | 0.93 | 9 / 4 / 6 | 4 | 3/3 |
+| 2 | 37,450 / 42,050 / 37,500 | 37,500 | 71,700 | 0.52 | 6 / 6 / 6 | 5 | 3/3 |
+| 3 | 28,100 / 28,300 / 29,350 | 28,300 | 42,550 | 0.67 | 4 / 3 / 4 | 6 | 3/3 |
+| 4 | 50,650 / 46,500 / 42,000 | 46,500 | 137,650 | 0.34 | 10 / 9 / 6 | 12 | 3/3 |
+| 5 | 12,850 / 14,600 / 12,750 | 12,850 | 20,500 | 0.63 | 2 / 2 / 2 | 3 | 3/3 |
+| 6 | 38,800 / 46,350 / 142,000 | 46,350 | 287,800 | 0.16 | 5 / 7 / 19 | 17 | 3/3 |
+| 7 | 59,500 / 56,150 / 54,750 | 56,150 | 136,300 | 0.41 | 6 / 5 / 4 | 9 | 3/3 |
+| 8 | 32,750 / 34,000 / 37,400 | 34,000 | 78,250 | 0.43 | 6 / 6 / 8 | 11 | 3/3 |
+| 9 (held out) | 44,750 / 31,300 / 50,650 | 44,750 | 42,100 | 1.06 | 5 / 4 / 8 | 4 | 2/3 |
+| 10 (held out) | 38,150 / 34,050 / 40,550 | 38,150 | 41,300 | 0.92 | 8 / 6 / 8 | 3 | 3/3 |
+| 11 (held out) | 36,500 / 40,300 / 44,150 | 40,300 | 60,550 | 0.67 | 5 / 5 / 5 | 4 | 3/3 |
+| 12 (held out) | 24,550 / 21,400 / 24,500 | 24,500 | 58,750 | 0.42 | 4 / 3 / 4 | 8 | 3/3 |
+
+The lane that tuned Kelvin read no held-out transcript. Earlier single passes had two held-out failures (task 12, the studio 3D picture; since fixed), which the orchestrator read and passed on in generic terms. Task 9's one failure here (repeat 1) is not yet explained. Calibration passes are in `docs/progress/v02-ax-eff.md`.
+
+### Addendum 2026-12-08: tasks 6 and 9 again, on `v02` `e5abe24fd`
+
+Release build (`bin/axeff9r`, runs `axeff9-r1..r3`), Kelvin arm, same harness, model and Claude Code version, warm cache, KiCad baseline unchanged. Two fixes since `2b8ff1030` bear on these tasks: autorouted vias stay out of the courtyard of a footprint with edge-connector contacts, and `find` gives symbol rows `x` and `y` by default. **Task 9 is no longer unseen:** the second fix came from reading its failed run in repeat 1 (a sort by an undefined `x` renumbered nothing).
+
+| # | Per repeat | Median | KiCad | Median / KiCad | Calls per repeat | Pass | Before (median, pass) |
+| --- | --- | ---: | ---: | ---: | --- | --- | --- |
+| 6 | 69,200 / 41,950 / 33,000 | 41,950 | 287,800 | 0.15 | 10 / 8 / 4 | 3/3 | 46,350, 3/3 |
+| 9 (held out) | 42,300 / 42,700 / 36,000 | 42,300 | 42,100 | 1.00 | 6 / 6 / 5 | 3/3 | 44,750, 2/3 |
+
+No task 6 run undid the autoroute or routed by hand.
+
+Totals with these six runs in place of the old ones. **They mix two binaries:** the other ten tasks were not run again.
+
+| | Kelvin | KiCad | Ratio | Sum of per-task medians |
+| --- | ---: | ---: | ---: | --- |
+| Passed | 36 of 36 | 36 of 36 | | |
+| Dev 1 to 8 | 295,100 | 823,450 | 0.36 | 296,100 / 816,750 = 0.36 |
+| Held out 9 to 12 | 141,500 | 225,700 | 0.63 | 145,250 / 202,700 = 0.72 |
+| All 12 | 433,550 | 1,044,650 | 0.42 | 441,350 / 1,019,450 = 0.43 |
+| Tool calls, all 12 | 63 | 90 | 0.70 | 69 / 86 |
+
+Repeat totals pair each new run with the old repeat of the same number, which is arbitrary; the per-task column does not depend on it.
 
 ## run1: one run per task and arm (2026-12-04)
 

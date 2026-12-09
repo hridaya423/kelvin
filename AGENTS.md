@@ -13,7 +13,9 @@ Read `docs/plans/2026-11-16-agent-native-eda.md` for the architecture. Read `pro
 | `crates/app` | Rune shell, canvas host, panels, theme | everything |
 | `crates/ax` | the library behind the `kelvin` commands and the agent tools: AX tool surface, code mode, the job commands (`cli::execute`), exports; shared by the binary, the app, and `xtask` | `kelvin-engine`, `kelvin-render`, `kelvin-plugins`, `kelvin-api` |
 | `crates/cli` | the `kelvin` binary: `main`, MCP server and sessions | `kelvin-ax`, `kelvin-engine`, `kelvin-render` |
-| `xtask` | corpus harness and KiCad oracle | `kelvin-engine` |
+| `crates/plugins` | the JavaScript plugin host: sandbox, permissions, trust list, plugin exports | `kelvin-engine`, `kelvin-render` |
+| `crates/api` | KiCad's IPC API and Python action plugins: manifests, server, the Python bridge | `kelvin-engine` |
+| `xtask` | corpus harness, KiCad oracle, agent benchmark | `kelvin-engine`, `kelvin-ax`, `kelvin-api` |
 
 ## This machine
 

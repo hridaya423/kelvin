@@ -7,7 +7,7 @@ use crate::geom::seg::Seg;
 use crate::pcb::board::Board;
 use crate::pcb::drc::describe::track_length;
 use crate::pcb::drc::dp_suffix::match_dp_suffix;
-use crate::pcb::layer::PcbLayerId;
+use crate::pcb::layer::{B_CU, F_CU, PcbLayerId};
 use crate::pcb::track::BoardTrack;
 use crate::router::pns_item::NetHandle;
 use crate::router::pns_kicad_iface::BoardChange;
@@ -26,7 +26,7 @@ use super::pcb_route_tune::{MIN_GAIN, Tuned, tune};
 const ATTEMPTS: usize = 8;
 const ROUNDS: usize = 3;
 const SAME_NECK: i32 = 100_000;
-const GOOD_SHARE: f64 = 0.65;
+const GOOD_SHARE: f64 = 0.55;
 const DEFAULT_SKEW: i64 = 150_000;
 const VIA_COSTS: [i64; 2] = [3_000_000, 12_000_000];
 const SAMPLE: f64 = 50_000.0;
@@ -191,21 +191,48 @@ struct Duet<'a> {
 }
 
 impl Duet<'_> {
-    fn lay(&self, worlds: &mut Worlds, index: usize, necks: &[(Option<PcbLayerId>, V2)], stats: &mut FieldStats) -> Result<Vec<BoardChange>, String> {
-        let connection = &self.plan.connections[index];
-        let partner = self.nets[usize::from(connection.net == self.nets[0])];
-        let beside = shapes(tracks_of(self.board, &worlds.kept, partner));
-        let mut biased = self.layers[index].clone();
-        biased.bias = Some(Bias { partner: beside, necks: necks.to_vec(), pitch: self.pitch });
-        field_route(worlds, self.board, connection, &biased, self.plan, stats)
+    fn joined(&self, index: usize, laid: &[Entry]) -> Option<(Connection, Layers)> {
+        let mut connection = self.plan.connections[index];
+        let mut layers = self.layers[index].clone();
+        let through: Vec<PcbLayerId> = [F_CU, B_CU].into_iter().chain(layers.middle.iter().copied()).collect();
+        let mut moved = false;
+        for (end, end_layers) in [(&mut connection.from, &mut layers.source), (&mut connection.to, &mut layers.target)] {
+            let meets = |entry: &&Entry| entry.of.iter().map(|&other| &self.plan.connections[other]).any(|other| other.net == connection.net && (other.from == *end || other.to == *end));
+            let vias = laid.iter().filter(meets).flat_map(|entry| &entry.changes).filter_map(written).filter_map(|track| match track {
+                BoardTrack::Via(via) if via.net == connection.net => Some(via.pos),
+                _ => None,
+            });
+            if let Some(via) = vias.min_by_key(|&via| (via - *end).squared_euclidean_norm()) {
+                *end = via;
+                end_layers.clone_from(&through);
+                moved = true;
+            }
+        }
+        moved.then_some((connection, layers))
     }
 
-    fn both(&self, worlds: &mut Worlds, first: usize, second: usize, stats: &mut FieldStats) -> Result<[Entry; 2], String> {
+    fn lay(&self, worlds: &mut Worlds, index: usize, necks: &[(Option<PcbLayerId>, V2)], laid: &[Entry], stats: &mut FieldStats) -> Result<Vec<BoardChange>, String> {
+        if let Some((connection, layers)) = self.joined(index, laid)
+            && let Ok(changes) = self.search(worlds, &connection, layers, necks, stats)
+        {
+            return Ok(changes);
+        }
+        self.search(worlds, &self.plan.connections[index], self.layers[index].clone(), necks, stats)
+    }
+
+    fn search(&self, worlds: &mut Worlds, connection: &Connection, mut layers: Layers, necks: &[(Option<PcbLayerId>, V2)], stats: &mut FieldStats) -> Result<Vec<BoardChange>, String> {
+        let partner = self.nets[usize::from(connection.net == self.nets[0])];
+        let beside = shapes(tracks_of(self.board, &worlds.kept, partner));
+        layers.bias = Some(Bias { partner: beside, necks: necks.to_vec(), pitch: self.pitch });
+        field_route(worlds, self.board, connection, &layers, self.plan, stats)
+    }
+
+    fn both(&self, worlds: &mut Worlds, first: usize, second: usize, laid: &[Entry], stats: &mut FieldStats) -> Result<[Entry; 2], String> {
         let mut necks: Vec<(Option<PcbLayerId>, V2)> = Vec::new();
         loop {
-            let ahead = self.lay(worlds, first, &necks, stats)?;
+            let ahead = self.lay(worlds, first, &necks, laid, stats)?;
             stats.narrow = None;
-            let why = match self.lay(worlds, second, &[], stats) {
+            let why = match self.lay(worlds, second, &[], laid, stats) {
                 Ok(behind) => return Ok([Entry { of: vec![first], changes: ahead }, Entry { of: vec![second], changes: behind }]),
                 Err(why) => why,
             };
@@ -247,11 +274,11 @@ pub(super) fn route_group(worlds: &mut Worlds, board: &Board, plan: &Plan, layer
                 _ => None,
             });
             let outcome = match mate.filter(|mate| !done.contains(mate)) {
-                Some(mate) => duet.both(worlds, index, mate, stats).map(|both| {
+                Some(mate) => duet.both(worlds, index, mate, &entries, stats).map(|both| {
                     done.extend([index, mate]);
                     entries.extend(both);
                 }),
-                None => duet.lay(worlds, index, &[], stats).map(|changes| {
+                None => duet.lay(worlds, index, &[], &entries, stats).map(|changes| {
                     done.push(index);
                     entries.push(Entry { of: vec![index], changes });
                 }),

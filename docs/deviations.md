@@ -173,7 +173,7 @@ Each lane edits only its own section, so that merges stay clean.
 - KiCad does: `getProposedLabels` reads `VectorStart()` and `VectorEnd()` of a connection that `ConfigureFromLabel` configured. `ConfigureFromLabel` never sets the two fields, so both are 0 and the proposal is `<prefix>[0..0]` for every bus.
 - Kelvin does: `proposals` (`crates/engine/src/core/sch_bus_migration.rs`) takes the lowest start and the highest end of the real vectors of the labels and writes `<prefix>[<highest end>..<lowest start>]`, KiCad's own format string. For `DATA[0..7]` and `ADR[0..7]` the proposals are `DATA[7..0]` and `ADR[7..0]`.
 - Why: the range `[0..0]` makes a bus of one member. KiCad's code shows what it means to compute.
-- Test: `a_bus_with_labels_of_different_texts_is_listed_for_migration_with_the_widest_range_and_accepting_a_name_sets_every_label` (`crates/engine/src/core/sch_text_tests.rs`: the labels `DATA[0..7]` and `ADR[11..4]` get the proposals `DATA[11..0]` and `ADR[11..0]`); `migrate_buses_lists_the_buses_with_conflicting_labels_and_accept_name_gives_all_their_labels_the_chosen_name` (`crates/app/src/shell/bus_migration_tests.rs`: `DATA[7..0]` and `ADR[7..0]`).
+- Test: `a_bus_with_labels_of_different_texts_is_listed_for_migration_with_the_widest_range_and_accepting_a_name_sets_every_label` (`crates/engine/src/core/sch_text_tests.rs`: the labels `DATA[0..7]` and `ADR[11..4]` get the proposals `DATA[11..0]` and `ADR[11..0]`).
 - Outputs: the text is a proposal in a dialog. A label that the person accepts is written as any label is.
 - Decided: 2026-11-22, the orchestrator; accepted by the relay at 05:40.
 
@@ -715,6 +715,92 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Test: `a_layer_number_past_the_layer_set_is_a_load_error_not_a_panic` (`crates/engine/src/pcb/layer.rs`).
 - Outputs: every board that KiCad loads loads here; no file differs. An `In<N>.Cu` of 63 or more is no deviation: `kicad-cli` reports `Failed to load board` for `In63.Cu`, `In64.Cu` and `In100.Cu`, and loads `In62.Cu`. After that message `pcb upgrade` on `In63.Cu` or `In100.Cu` does not end within 120 s, and neither does `pcb drc` on `In63.Cu`; the file is not changed.
 - Decided: open, for the orchestrator.
+
+## Lane userdata (v0.2): a failure is reported instead of losing the user's data in silence
+
+### A restore whose rollback fails keeps the replaced files
+
+- Lane: userdata
+- Reason class: loses or corrupts work
+- KiCad source: `common/local_history.cpp`, `LOCAL_HISTORY::RestoreCommit` ("Overlay failed, rolling back from backup").
+- KiCad does: it ignores the result of the rollback `overlaySnapshotFiles`, removes `_restore_backup_*` and returns false with a trace message only.
+- Kelvin does: `restore_commit_leaving` (`crates/engine/src/vcs/local_history.rs`) removes the backup only when the rollback succeeded. Otherwise the folder stays and the error says that the rollback failed and names the folder.
+- Why: the rollback runs right after a write failed, so it can fail for the same reason, and the folder is then the copy of the files as they were.
+- Test: `vcs::tests_history::a_restore_whose_rollback_fails_keeps_the_originals_and_names_their_folder`.
+- Outputs: a restore that succeeds, or that rolls back, writes what KiCad writes.
+- Decided: 2026-12-08, the orchestrator (pre-approved class).
+
+### A history snapshot with a file that could not be written or added is not committed
+
+- Lane: userdata
+- Reason class: loses or corrupts work
+- KiCad source: `common/local_history.cpp`, `LOCAL_HISTORY::commitInBackground` (`fp.Write`, `wxCopyFile` and `git_index_add_bypath` are not checked) and its caller `RunRegisteredSaversAndCommit` (the save tag follows in every case).
+- KiCad does: it commits what the history folder holds, so the snapshot has the old bytes of the failed file under the title of the new save, and tags it `Last_Save_*`.
+- Kelvin does: `commit_in_background` (`crates/engine/src/vcs/history_savers.rs`) returns the first failure. Nothing is committed or tagged; `wait_for_pending_save` and a tagged `run_registered_savers_and_commit` return false, the message goes to stderr, and a failed autosave shows the app's "Autosave failed" message.
+- Why: a later restore of that snapshot would put old work over new work, with a date and a title that say it is the new work.
+- Test: `vcs::tests_savers::a_history_write_or_add_that_fails_makes_no_commit_no_save_mark_and_says_so`.
+- Outputs: when every write and add succeeds, the commits and tags are as before.
+- Decided: 2026-12-08, the orchestrator (pre-approved class).
+
+### A schematic whose embedded files do not read is reported and not written over
+
+- Lane: userdata
+- Reason class: loses or corrupts work
+- KiCad source: `eeschema/sch_io/kicad_sexpr/sch_io_kicad_sexpr_parser.cpp`, `ParseSchematic`, `case T_embedded_files` (`m_parseWarnings.push_back`); `GetParseWarnings` is read only for symbol libraries and boards, not for a schematic.
+- KiCad does: the warning is never shown. The next save writes the schematic without the files that did not read.
+- Kelvin does: the load goes on (`read_into`, `crates/engine/src/sch/sch_read.rs`), the sheet gets the load error of "A sheet file that did not load completely is never written over" above, for a root sheet too, and `parse_schematic` (`sch upgrade`, sheet import, paste) refuses the text.
+- Why: embedded fonts, worksheets and datasheets are deleted by a save, with no message.
+- Test: `core::incomplete_sheet_tests::an_embedded_files_block_that_does_not_read_is_reported_and_its_sheet_is_never_written_over`.
+- Outputs: a schematic that reads is written as before. Only the sheet with the error is not written.
+- Decided: 2026-12-08, the orchestrator (pre-approved class).
+
+### A footprint that a library conversion cannot save is named
+
+- Lane: userdata
+- Reason class: loses or corrupts work
+- KiCad source: `pcbnew/pcb_io/pcb_io_mgr.cpp`, `PCB_IO_MGR::ConvertLibrary` (the warning `Footprint "%s" can't be saved. Skipped`); `pcbnew/pcbnew_jobs_handler.cpp`, `JobExportFpUpgrade` passes `nullptr` as the reporter.
+- KiCad does: `kicad-cli fp upgrade` skips the footprint, prints nothing and ends with 0 (measured with 10.0.8 on a name of 300 characters).
+- Kelvin does: `convert_library` (`crates/engine/src/import/common/pcbnew_jobs_handler.rs`) gives KiCad's own warning to the job's reporter. The exit code stays 0.
+- Why: the new library lacks a footprint and nothing says so.
+- Test: `import::common::pcbnew_jobs_handler::tests::a_footprint_that_a_library_conversion_cannot_save_is_named`.
+- Outputs: the library files and the exit code are KiCad's. One warning line is added for each skipped footprint.
+- Decided: 2026-12-08, the orchestrator (pre-approved class).
+
+### A global library table that the setup cannot write is named
+
+- Lane: userdata
+- Reason class: loses or corrupts work
+- KiCad source: `common/startwizard/startwizard_provider_libraries.cpp`, `STARTWIZARD_PROVIDER_LIBRARIES::Finish` and `ApplyDefaults` (the results of `table.Save()` and `CreateGlobalTable` are ignored).
+- KiCad does: the setup ends as if the tables were written.
+- Kelvin does: `finish_libraries` and `apply_library_defaults` (`crates/engine/src/project/start_wizard.rs`) return the tables that were not written, and the app shows them ("Library tables not written").
+- Why: the user believes that the libraries are set up or migrated.
+- Test: `project::start_wizard_tests::a_library_table_that_the_wizard_cannot_write_is_named`.
+- Outputs: the tables are written as before.
+- Decided: 2026-12-08, the orchestrator (pre-approved class).
+
+### A project backup that fails or leaves a file out is reported
+
+- Lane: userdata
+- Reason class: loses or corrupts work
+- KiCad source: `pcbnew/files.cpp` and `eeschema/files-io.cpp`, the calls of `TriggerBackupIfNeeded` with a `WX_STRING_REPORTER` that nothing shows; `kicad/kicad_manager_frame.cpp`, the call with `NULL_REPORTER`.
+- KiCad does: no message. The user believes that backups are made.
+- Kelvin does: the project manager shows "Project backup failed" with the cause (`back_up`, `crates/app/src/project_manager/mod.rs`) and writes it to stderr. A backup that left a file out is still written, `BackupOutcome::Written` lists the file in `unread`, and `project.backup` returns that list.
+- Why: the user finds out only when the backup is needed.
+- Test: `project::manager_tests::a_backup_that_leaves_a_file_out_names_it`; `project_manager::control_tests::a_project_backup_that_fails_in_the_background_reaches_the_user` (app).
+- Outputs: the archive has the same entries and bytes. A backup that succeeds shows nothing and returns what it returned before.
+- Decided: 2026-12-08, the orchestrator (pre-approved class).
+
+### A settings file that does not parse is kept before it is written over
+
+- Lane: userdata
+- Reason class: loses or corrupts work
+- KiCad source: `common/settings/json_settings.cpp`, `JSON_SETTINGS::LoadFromFile`, `catch( nlohmann::json::parse_error& )`, which calls `migrateFromLegacy` on the `.json` file; then, with `m_deleteLegacyAfterMigration`, `SaveToFile` and `wxRemoveFile( path )`.
+- KiCad does: it takes the broken file for a legacy file, saves the defaults and removes the path, with trace messages only. Read in the source, not measured.
+- Kelvin does: before it writes over a settings file that does not parse, `try_save_to_file` (`crates/engine/src/settings/json_settings.rs`) copies it to `<name>.unreadable` (then `-1`, `-2`); when the copy fails, nothing is written. The app names such files at start ("Settings not read").
+- Why: one wrong character loses every setting, color theme or hotkey list in that file.
+- Test: `settings::tests::a_settings_file_that_does_not_parse_is_kept_aside_before_it_is_written_over`.
+- Outputs: a settings file that parses is written as before, and no copy is made.
+- Decided: 2026-12-08, the orchestrator (pre-approved class).
 
 ### A sheet name with a character that Windows refuses does not hide its plot
 

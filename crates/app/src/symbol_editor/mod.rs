@@ -207,13 +207,14 @@ impl State {
         let call = Call { command: "symbol.update_from_editor".to_owned(), args: json!({ "symbol": id.to_string(), "sheet_path": sheet_path }) };
         match self.engine_apply(call) {
             Ok(applied) => {
-                if let Some(engine) = self.engine.as_mut()
-                    && let Some(doc) = engine.design().library(SCHEMATIC_COPY)
-                {
-                    let _ = engine.save_library(doc);
+                let copy_saved = self.engine.as_mut().and_then(|engine| engine.design().library(SCHEMATIC_COPY).map(|doc| engine.save_library(doc)));
+                match copy_saved {
+                    Some(Err(error)) => self.toast("Not saved", error.to_string(), false),
+                    _ => {
+                        let detail = if applied.is_some() { "The symbol is saved to the schematic." } else { "The schematic equals the symbol." };
+                        self.toast("Saved", detail, false);
+                    }
                 }
-                let detail = if applied.is_some() { "The symbol is saved to the schematic." } else { "The schematic equals the symbol." };
-                self.toast("Saved", detail, false);
                 self.rebuild_symbol(false);
             }
             Err(error) => self.toast("Not saved", error, false),

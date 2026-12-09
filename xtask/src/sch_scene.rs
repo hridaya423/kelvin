@@ -196,10 +196,6 @@ fn run(command: &mut Command, limit: Duration) -> bool {
     super::run_with_timeout(command, limit)
 }
 
-fn kicad_oracle(command: &mut Command, limit: Duration, output: &Path) -> Result<(), String> {
-    crate::oracle_run::produce(command, limit, output)
-}
-
 fn project_roots(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     let mut entries: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
@@ -326,7 +322,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
             copy_project(file.parent().expect("a file has a parent"), &work);
             let mut command = crate::kicad_cli::command();
             command.args(["sch", "export", "svg", "-b", "--pages", "1"]).args(&kicad_args).arg("-o").arg(&case_dir).arg(work.join(file.file_name().expect("a file has a name")));
-            let produced = kicad_oracle(&mut command, Duration::from_secs(300), &svg);
+            let produced = crate::oracle_run::produce(&mut command, Duration::from_secs(300), &svg);
             let _ = fs::remove_dir_all(&work);
             if let Err(error) = produced {
                 println!("{name:<64} FAIL {error}");
@@ -346,7 +342,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
             command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script);
             command.args(["-Mode", "svg", "-In"]).arg(&svg);
             command.args(["-W", &w_mm.to_string(), "-H", &h_mm.to_string(), "-Px", &px.to_string(), "-Py", &py.to_string(), "-Out"]).arg(&theirs_pbm);
-            if let Err(error) = kicad_oracle(&mut command, Duration::from_secs(300), &theirs_pbm) {
+            if let Err(error) = crate::oracle_run::produce(&mut command, Duration::from_secs(300), &theirs_pbm) {
                 println!("{name:<64} FAIL the raster of the oracle: {error}");
                 failed += 1;
                 continue;
@@ -387,28 +383,3 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-#[cfg(test)]
-mod end_tests {
-    use super::*;
-    use std::path::Path;
-    use std::process::Command;
-    use std::time::Duration;
-
-    use crate::oracle_run::{fakes, stored};
-
-    #[test]
-    fn the_schematic_scene_gate_fails_when_the_oracle_run_ends_early() {
-        let work = fakes::scratch("sch-scene");
-        let output = work.join("case.svg");
-        let call = |command: &mut Command, limit: Duration, output: &Path| kicad_oracle(command, limit, output);
-        let error = call(&mut fakes::writes_then_exits_with(&output, 3), Duration::from_secs(20), &output).expect_err("a run that ends with exit code 3 fails");
-        assert!(error.contains("ended with exit code 3"), "{error}");
-        assert!(!output.exists() && !stored(&output), "the cut output is not kept as an oracle");
-        let error = call(&mut fakes::never_ends(), Duration::from_millis(300), &output).expect_err("a run that does not end fails");
-        assert!(error.contains("stopped at the time limit"), "{error}");
-        let error = call(&mut fakes::exits_with(0), Duration::from_secs(20), &output).expect_err("a run that writes no output fails");
-        assert!(error.contains("missing"), "{error}");
-        call(&mut fakes::writes_and_ends(&output), Duration::from_secs(20), &output).expect("a complete run succeeds");
-        assert!(stored(&output));
-    }
-}

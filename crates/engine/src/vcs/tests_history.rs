@@ -182,3 +182,20 @@ fn a_restore_refuses_a_lock_file_and_an_unknown_commit() {
     assert!(own.locked());
     history.restore_commit(&history.head_hash()).expect("the lock of this user does not stop the restore");
 }
+
+#[test]
+fn a_restore_whose_rollback_fails_keeps_the_originals_and_names_their_folder() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    assert!(snapshot_of(&dir, "v1"));
+    let history = LocalHistory::new(&dir);
+    let first = history.head_hash();
+    write(&dir, "board.kicad_sch", "(kicad_sch unsaved)\n");
+    std::fs::remove_file(dir.join("sym-lib-table")).unwrap();
+    std::fs::create_dir(dir.join("sym-lib-table")).unwrap();
+    write(&dir, "_restore_discard", "a file where the rollback needs a folder\n");
+    let error = history.restore_commit(&first).unwrap_err();
+    let backup = std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.path()).find(|path| path.file_name().unwrap().to_string_lossy().starts_with("_restore_backup_")).expect("the only copy of the replaced files stays");
+    assert_eq!(std::fs::read_to_string(backup.join("board.kicad_sch")).unwrap(), "(kicad_sch unsaved)\n");
+    assert!(error.contains("rollback failed") && error.contains(&backup.display().to_string()), "{error}");
+}

@@ -148,24 +148,26 @@ impl StartWizard {
         stock_tables_missing(&self.environment, &self.missing)
     }
 
-    fn finish_all(&self) {
+    fn finish_all(&self) -> Vec<String> {
         if self.needs_settings {
             let import_from = self.import_settings.then(|| PathBuf::from(self.path.text.trim()));
             finish_settings(&self.dir, import_from.as_deref());
         }
         if !self.missing.is_empty() {
             let mode = self.libraries_mode();
-            finish_libraries(&self.dir, &self.environment, mode, self.migrate_built_in && mode == LibrariesMode::Import);
+            return finish_libraries(&self.dir, &self.environment, mode, self.migrate_built_in && mode == LibrariesMode::Import);
         }
+        Vec::new()
     }
 
-    fn apply_defaults(&self) {
+    fn apply_defaults(&self) -> Vec<String> {
         if self.needs_settings {
             apply_settings_defaults(&self.dir);
         }
         if !self.missing.is_empty() {
-            apply_library_defaults(&self.dir, &self.environment);
+            return apply_library_defaults(&self.dir, &self.environment);
         }
+        Vec::new()
     }
 }
 
@@ -227,8 +229,9 @@ impl State {
         if !open.can_go_on() || !open.last() {
             return;
         }
-        open.finish_all();
+        let failures = open.finish_all();
         self.close_start_wizard();
+        self.warn_of_library_tables(&failures);
     }
 
     pub fn start_wizard_open_project(&mut self, project: &Path) {
@@ -254,8 +257,15 @@ impl State {
     }
 
     pub fn start_wizard_cancel(&mut self) {
-        wizard(self).apply_defaults();
+        let failures = wizard(self).apply_defaults();
         self.close_start_wizard();
+        self.warn_of_library_tables(&failures);
+    }
+
+    fn warn_of_library_tables(&mut self, failures: &[String]) {
+        if !failures.is_empty() {
+            self.toast("Library tables not written", failures.join("\n"), false);
+        }
     }
 
     fn close_start_wizard(&mut self) {

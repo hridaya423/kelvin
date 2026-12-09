@@ -126,7 +126,8 @@ pub(super) const AUTOROUTE: CommandDef = CommandDef {
                   that moves to another item counts as added. When the call would add a skew violation, every net of that rule \
                   that it routed is reported as failed. A net that stays partly open is not held to a minimum \
                   length or via count. The result does not depend on the machine or its load. All kept tracks are one undo step. \
-                  Zones that were filled are then filled again, so that they clear the new copper. \
+                  Zones that were filled are then filled again, so that they clear the new copper. No via is placed in the \
+                  courtyard of an edge connector, a footprint with pads of KiCad's connect type: that is its contact area. \
                   The output gives the number routed, the vias placed, and for each connection that failed the net, the \
                   start point and the reason.",
     args: &[

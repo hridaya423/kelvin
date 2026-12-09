@@ -20,16 +20,8 @@ const OPEN_ZONE_MAX_DISTANCE: f64 = 2.0;
 
 const OPEN_ZONES: [(&str, &str); 0] = [];
 
-fn ref_root() -> PathBuf {
-    PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad")
-}
-
-fn oracle_root() -> PathBuf {
-    PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("zones")
-}
-
 fn zone_boards(filter: Option<&str>) -> Vec<(PathBuf, String)> {
-    let root = ref_root();
+    let root = crate::fs_util::kicad_ref();
     let mut boards: Vec<(u64, PathBuf, String)> = Vec::new();
     for path in super::corpus(&["kicad_pcb"]) {
         let shown = path.strip_prefix(&root).expect("corpus files are under the reference root").to_string_lossy().replace('\\', "/");
@@ -46,7 +38,7 @@ fn zone_boards(filter: Option<&str>) -> Vec<(PathBuf, String)> {
 }
 
 fn oracle_copy(shown: &str) -> PathBuf {
-    oracle_root().join(shown)
+    crate::fs_util::oracle_dir("zones").join(shown)
 }
 
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
@@ -406,14 +398,14 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| (hash ^ byte as u64).wrapping_mul(0x0100_0000_01b3))
 }
 
-fn quoted_uuids(text: &str) -> impl Iterator<Item = (usize, &str)> {
+pub(crate) fn quoted_uuids(text: &str) -> impl Iterator<Item = (usize, &str)> {
     text.match_indices("(uuid \"").filter_map(|(at, marker)| {
         let start = at + marker.len();
         text[start..].find('"').map(|length| (start, &text[start..start + length]))
     })
 }
 
-fn without_new_uuids(source: &str, written: &str) -> String {
+pub(crate) fn without_new_uuids(source: &str, written: &str) -> String {
     let known: HashSet<&str> = quoted_uuids(source).map(|(_, uuid)| uuid).collect();
     let mut fresh: HashMap<&str, usize> = HashMap::new();
     let mut out = String::with_capacity(written.len());
@@ -462,7 +454,7 @@ fn gate_fill(board: &mut Board, path: &Path) -> FillReport {
 }
 
 pub fn digest(rest: &[&str]) -> ExitCode {
-    let root = ref_root();
+    let root = crate::fs_util::kicad_ref();
     let mut failed = false;
     for shown in DIGEST_BOARDS.iter().filter(|shown| rest.first().is_none_or(|filter| shown.contains(filter))) {
         let path = root.join(shown);
@@ -517,7 +509,7 @@ fn moved_layer(board: &Board, index: usize) -> PcbLayerId {
 }
 
 pub fn incremental(rest: &[&str]) -> ExitCode {
-    let root = ref_root();
+    let root = crate::fs_util::kicad_ref();
     kelvin_engine::pcb::zone_fill::set_fill_memo_enabled(true);
     let mut failed = false;
     for shown in DIGEST_BOARDS.iter().filter(|shown| rest.first().is_none_or(|filter| shown.contains(filter))) {
@@ -552,11 +544,6 @@ pub fn incremental(rest: &[&str]) -> ExitCode {
             if !move_track(&mut edited, edit + 1) {
                 break;
             }
-            let layers = edited.tracks.iter().filter_map(|track| match track {
-                kelvin_engine::pcb::track::BoardTrack::Track(track) => Some(track.layer),
-                _ => None,
-            });
-            let _ = layers;
             let dirty: Vec<u32> = (0..edited.zones.len() as u32).filter(|&at| !edited.zones[at as usize].is_rule_area && !edited.zones[at as usize].is_teardrop_area() && edited.zones[at as usize].layers.contains(moved_layer(&edited, edit + 1))).collect();
             let mut seed = base.clone();
             fill_board_zones(&mut seed, &path);

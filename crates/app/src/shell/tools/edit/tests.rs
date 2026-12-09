@@ -4,9 +4,7 @@ use kelvin_engine::sch::screen::SchItem;
 use super::*;
 use crate::shell::keymap::Action;
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn items(s: &State) -> Vec<SchItem> {
     let design = s.engine.as_ref().unwrap().design();

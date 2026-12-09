@@ -74,7 +74,7 @@ fn kelvin_binary(run_dir: &Path) -> Option<PathBuf> {
 
 fn run_plugin(checking: &Checking, folder: &Path) -> Result<PathBuf, String> {
     let copy = checking.scratch.join("plugin-run");
-    super::copy_tree(&checking.seeded, &copy)?;
+    crate::fs_util::copy_tree(&checking.seeded, &copy).map_err(|error| error.to_string())?;
     let board = copy.join(BOARD);
     let mut command = if folder.join("kelvin-plugin.toml").exists() {
         let kelvin = kelvin_binary(checking.run_dir).ok_or("a Kelvin plugin, and no kelvin binary in mcp.json or BENCH_AX_KELVIN")?;

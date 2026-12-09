@@ -16,7 +16,7 @@ use kelvin_engine::sexpr::{prettify, FormatMode};
 use prost::Message;
 use serde_json::{json, Value};
 
-use super::query::Arguments;
+use super::query::{hex_bytes, Arguments};
 use crate::board::{pack_drawing, pack_footprint, pack_zone, unpack_footprint, BoardCtx, Nets};
 use crate::kiapi::board::types as bt;
 use crate::kiapi::common::ApiResponseStatus;
@@ -27,10 +27,6 @@ const FOOTPRINT_EXTENSION: &str = "kicad_mod";
 
 fn to_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn from_hex(text: &str) -> Option<Vec<u8>> {
-    (0..text.len()).step_by(2).map(|at| text.get(at..at + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok())).collect()
 }
 
 fn footprint_files(library: &Path) -> Option<Vec<(String, std::path::PathBuf)>> {
@@ -149,7 +145,7 @@ fn restore_what_the_message_cannot_carry(ctx: &BoardCtx, footprint: &mut Footpri
 }
 
 fn format(board: &Board, board_uuid: Kiid, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
-    let bytes = from_hex(arguments.text("footprint")).ok_or_else(|| bad_request("the footprint is not hexadecimal"))?;
+    let bytes = hex_bytes(arguments.text("footprint")).ok_or_else(|| bad_request("the footprint is not hexadecimal"))?;
     let message = bt::FootprintInstance::decode(bytes.as_slice()).map_err(|error| bad_request(format!("the footprint does not decode: {error}")))?;
     let mut names = Vec::new();
     let keep = KeepClosingPoint::new();

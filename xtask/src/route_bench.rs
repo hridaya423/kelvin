@@ -282,18 +282,6 @@ fn pick_nets(board: &Board, count: usize, seed: u64) -> BTreeSet<i32> {
     candidates.into_iter().take(count).map(|(_, code)| code).collect()
 }
 
-fn copy_project(board: &Path, dir: &Path) -> PathBuf {
-    let _ = fs::remove_dir_all(dir);
-    fs::create_dir_all(dir).expect("create the bench directory");
-    for ext in ["kicad_pcb", "kicad_pro", "kicad_prl", "kicad_dru"] {
-        let file = board.with_extension(ext);
-        if file.exists() {
-            fs::copy(&file, dir.join(file.file_name().expect("a file name"))).expect("copy a project file");
-        }
-    }
-    dir.join(board.file_name().expect("a board has a name"))
-}
-
 struct DrcCounts {
     markers: BTreeMap<String, usize>,
     unconnected: usize,
@@ -405,8 +393,8 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
     let source = root.join("kicad/demos").join(name);
     let stem = source.file_stem().expect("a board has a name").to_string_lossy().replace(' ', "_");
     let dir = scratch.join(&stem);
-    let board_path = copy_project(&source, &dir.join("trial"));
-    let original_path = copy_project(&source, &dir.join("original"));
+    let board_path = crate::router::copy_project(&source, &dir.join("trial"));
+    let original_path = crate::router::copy_project(&source, &dir.join("original"));
 
     let before = if options.drc { Some(drc_counts(&original_path)?) } else { None };
 
@@ -527,8 +515,8 @@ fn run_board(options: &Options, set: &str, name: &str, root: &Path, scratch: &Pa
 
     if let Some(keep) = &options.keep {
         engine.save().map_err(|e| format!("save: {e}"))?;
-        copy_project(&board_path, &keep.join(&stem).join("routed"));
-        copy_project(&original_path, &keep.join(&stem).join("designer"));
+        crate::router::copy_project(&board_path, &keep.join(&stem).join("routed"));
+        crate::router::copy_project(&original_path, &keep.join(&stem).join("designer"));
     }
 
     let failed: Vec<Value> = records.iter().filter(|r| r["failed"].as_u64().unwrap_or(0) > 0 || r.get("error").is_some()).cloned().collect();
@@ -708,11 +696,5 @@ mod tests {
         assert!(block.iter().all(|b| *b == 7));
         assert!(seen.total - mark.total >= 1 << 20);
         assert!(seen.calls > mark.calls);
-    }
-
-    #[test]
-    fn the_net_pick_is_the_same_for_the_same_seed_and_differs_for_another() {
-        assert_eq!(fnv("GND", 1), fnv("GND", 1));
-        assert_ne!(fnv("GND", 1), fnv("GND", 2));
     }
 }

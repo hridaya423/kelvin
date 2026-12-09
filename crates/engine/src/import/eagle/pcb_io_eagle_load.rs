@@ -51,7 +51,7 @@ pub fn load_board_with_templates(path: &Path, log: &mut WxLog, auto_match_layers
     })?;
     io.take_design_settings();
     if io.custom_rules.contains("(rule ") {
-        let _ = fs::write(path.with_extension("kicad_dru"), &io.custom_rules);
+        log.write_file(&path.with_extension("kicad_dru"), io.custom_rules.as_bytes());
     }
     let copper_layer_count = io.minimum_copper_layer_count();
     set_copper_layer_count(&mut io.board, copper_layer_count);

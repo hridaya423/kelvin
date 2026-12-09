@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::time::Instant;
 use std::{env, fs};
 
@@ -135,11 +135,7 @@ fn run_oracle(board: &Board, case: &Case) -> Result<PathBuf, String> {
     let out = oracle_dir(board, case);
     let mut command = crate::kicad_cli::command();
     command.args(arguments(case, &out, &input));
-    oracle_with(board, case, &mut command)
-}
-
-fn oracle_with(board: &Board, case: &Case, command: &mut Command) -> Result<PathBuf, String> {
-    oracle_for(&format!("{} {}-{}", board.key, case.command, case.name), &oracle_dir(board, case), command, TIMEOUT, false)
+    oracle_for(&format!("{} {}-{}", board.key, case.command, case.name), &oracle_dir(board, case), &mut command, TIMEOUT, false)
 }
 
 fn comparable(name: &str, bytes: Vec<u8>) -> Vec<u8> {
@@ -252,22 +248,3 @@ pub fn compare(args: &[&str]) -> ExitCode {
     if failing { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
-#[cfg(test)]
-mod end_tests {
-    use super::*;
-    use crate::oracle_run::fakes;
-
-    #[test]
-    fn the_board_plot_gate_fails_when_the_oracle_run_ends_early() {
-        let board = Board { key: format!("end-test-{}", std::process::id()), source: PathBuf::from("end-test.kicad_pcb") };
-        let case = &CASES[0];
-        let error = oracle_with(&board, case, &mut fakes::exits_with(3)).expect_err("exit code 3 fails the case");
-        assert!(error.contains("ended with exit code 3"), "{error}");
-        let error = oracle_with(&board, case, &mut fakes::exits_with(0)).expect_err("the recorded failure is not run again");
-        assert!(error.contains("ended early before"), "{error}");
-        fs::remove_file(oracle_dir(&board, case).join(".failed")).expect("delete the record");
-        let error = oracle_with(&board, case, &mut fakes::exits_with(0)).expect_err("exit code 0 without a file fails");
-        assert!(error.contains("wrote no file"), "{error}");
-        let _ = fs::remove_dir_all(oracle_root().join("board-plot").join(&board.key));
-    }
-}

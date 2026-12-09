@@ -32,7 +32,7 @@ fn in_the_way(nets: &[String], failure: &crate::router::router_tool::RouteFailur
     })
 }
 
-fn follow(tool: &mut RouterTool, nets: &[String], connection: &Connection, start_layer: PcbLayerId, points: &[Waypoint], on_target: &dyn Fn(V2) -> bool) -> Result<(), String> {
+fn follow(tool: &mut RouterTool, nets: &[String], connection: &Connection, start_layer: PcbLayerId, points: &[Waypoint], on_target: &dyn Fn(V2) -> bool, stuck: &mut Option<V2>) -> Result<(), String> {
     tool.set_active_layer(start_layer);
     tool.start(connection.from, net_handle(connection.net)).map_err(|failure| failure.reason)?;
     let snap = |tool: &mut RouterTool, on: bool| {
@@ -42,13 +42,16 @@ fn follow(tool: &mut RouterTool, nets: &[String], connection: &Connection, start
         });
     };
     snap(tool, false);
+    let mut last_via = None;
     for point in points {
         tool.move_to(point.at);
         if let Some(failure) = tool.head_failure() {
             snap(tool, true);
+            stuck.get_or_insert(last_via.unwrap_or(point.at));
             return Err(format!("{} at ({:.3}, {:.3}) mm, on the way to ({:.3}, {:.3}) mm{}", failure.reason, f64::from(failure.at.x) / 1e6, f64::from(failure.at.y) / 1e6, f64::from(point.at.x) / 1e6, f64::from(point.at.y) / 1e6, in_the_way(nets, &failure)));
         }
         if let Some(to) = point.via_to {
+            last_via = Some(point.at);
             tool.layer_event(LayerEvent::Via { via_type: ViaType::Through, select_layer: Some(to) }).map_err(|failure| failure.reason)?;
         }
         if tool.fix(point.at) {
@@ -138,6 +141,8 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
     };
     let (source_pad, target_pad) = (pad_of(connection.source), pad_of(connection.target));
     let pads: Vec<(&Pad, i32)> = [source_pad, target_pad].into_iter().flatten().map(|pad| (pad, pad.bounding_radius(PAD_ERROR) + diameter)).collect();
+    let source_pad = source_pad.filter(|pad| pad.hit_test(connection.from, 0, PAD_ERROR));
+    let target_pad = target_pad.filter(|pad| pad.hit_test(connection.to, 0, PAD_ERROR));
     let ban = ViaBan::of(board, &worlds.kept, diameter, drill, worlds.tool.hole_to_hole_min());
     let no_via = |at: V2| !ban.clear(at) || pads.iter().any(|&(pad, reach)| (at.x - pad.pos.x).abs() <= reach && (at.y - pad.pos.y).abs() <= reach && pad.hit_test(at, diameter / 2, PAD_ERROR));
     let on_source = |at: V2| source_pad.is_some_and(|pad| pad.hit_test(at, 0, PAD_ERROR));
@@ -151,6 +156,7 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
     let mut reasons: Vec<String> = Vec::new();
     let mut closed = Vec::new();
     let mut widest: Option<field::Neck> = None;
+    let mut stuck = None;
     let (mut strict, mut rounds, mut guessed) = (false, 0, false);
     loop {
         let found = match field::search(&mut worlds.tool, &request, strict, &closed, &mut stats.tiles) {
@@ -180,7 +186,7 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
         for points in [&found.points[first..kept], &found.points[first..], &found.points[..]] {
             worlds.tool.reset_sizes();
             worlds.tool.set_mode(PnsMode::Walkaround);
-            let outcome = follow(&mut worlds.tool, &board.nets, connection, found.start_layer, points, &on_target);
+            let outcome = follow(&mut worlds.tool, &board.nets, connection, found.start_layer, points, &on_target, &mut stuck);
             worlds.tool.change_settings(|settings| {
                 settings.snap_to_pads = true;
                 settings.snap_to_tracks = true;
@@ -228,6 +234,7 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
         }
     }
     stats.found += 1;
+    stats.narrow = stuck.map(|at| (None, at));
     reasons.dedup();
     Err(format!("the router could not lay the path of the field search: {}", reasons.join("; ")))
 }

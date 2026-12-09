@@ -18,10 +18,6 @@ const LIBRARY_NAME: &str = "pads_import";
 
 pub const KICAD_REFUSES_ITS_OUTPUT: &[&str] = &["issue23420_codepage_schematic.txt"];
 
-fn work_root() -> PathBuf {
-    PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("import-pads-sch")
-}
-
 fn corpus() -> Vec<PathBuf> {
     let reference = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join(CORPUS_DIR);
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import/padslogic");
@@ -104,7 +100,7 @@ fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
             println!("{name}: not a PADS Logic file");
             continue;
         }
-        let private = work_root().join(safe_name(&name));
+        let private = crate::fs_util::oracle_dir("import-pads-sch").join(safe_name(&name));
         let _ = fs::remove_dir_all(&private);
         let stem = file.file_stem().and_then(|n| n.to_str()).unwrap_or_default().to_string();
         let mut log = WxLog::default();

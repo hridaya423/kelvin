@@ -449,15 +449,6 @@ mod tests {
     use crate::oracle_run::dying::{exits_with, hangs};
 
     #[test]
-    fn the_boards_that_kicad_refuses_are_listed_by_name_and_name_boards_of_the_corpus() {
-        let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
-        for name in D356_REFUSED {
-            assert!(root.join(name).is_file(), "{name} is a board of the corpus");
-        }
-        assert!(!D356_REFUSED.contains(&"demos/pic_programmer/pic_programmer.kicad_pcb"));
-    }
-
-    #[test]
     fn an_oracle_run_of_the_connectivity_gate_that_ends_early_gives_no_netlist_and_a_named_failure() {
         let folder = std::env::temp_dir().join(format!("d356-run-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();

@@ -11,9 +11,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Scratch {
-        let dir = std::env::temp_dir().join(format!("kelvin-control-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch(&format!("control-{name}"));
         Scratch(dir)
     }
 
@@ -103,9 +101,7 @@ fn kicad_control_archiveproject_needs_an_open_project_and_unarchiveproject_does_
 
 #[test]
 fn a_project_backup_that_fails_in_the_background_reaches_the_user() {
-    let dir = std::env::temp_dir().join(format!("kelvin-app-backup-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("app-backup");
     let project = dir.join("demo.kicad_pro");
     std::fs::write(&project, "{}").unwrap();
     std::fs::write(dir.join("demo-backups"), "not a folder").unwrap();

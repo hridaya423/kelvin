@@ -12,15 +12,8 @@ use crate::theme::kit;
 
 const KELVIN: &str = "/opt/kelvin/kelvin";
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-start-wizard-app-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("the scratch folder is writable");
-    dir
-}
-
 fn open(name: &str, found: Vec<PathBuf>) -> (State, PathBuf) {
-    let dir = scratch(name);
+    let dir = crate::test_ref::scratch(name);
     let mut s = State::blank();
     let wizard = StartWizard::new(dir.clone(), Environment::new(), found, kit(&s.theme.c)).expect("an empty settings folder needs setup");
     s.open_start_wizard(wizard);
@@ -38,7 +31,7 @@ fn to_the_end(s: &mut State) {
 }
 
 fn with_agents(s: &mut State, name: &str) -> Machine {
-    let machine = Machine::at(&scratch(name));
+    let machine = Machine::at(&crate::test_ref::scratch(name));
     for client in [Client::Cursor, Client::Zed] {
         let config = client.config(&machine);
         std::fs::create_dir_all(config.parent().unwrap()).unwrap();
@@ -160,7 +153,7 @@ fn skip_connects_nothing() {
 #[test]
 fn a_different_entry_waits_for_replace_and_a_failure_keeps_the_page() {
     let (mut s, _) = open("replace", vec![]);
-    let machine = Machine::at(&scratch("replace-home"));
+    let machine = Machine::at(&crate::test_ref::scratch("replace-home"));
     let theirs = "{\"mcpServers\":{\"kelvin\":{\"command\":\"/theirs\",\"args\":[\"mcp\"]}}}";
     let broken = "not json";
     for (client, text) in [(Client::Cursor, theirs), (Client::Windsurf, broken)] {
@@ -196,7 +189,7 @@ fn a_found_previous_version_fills_the_path_and_selects_the_import() {
 
 #[test]
 fn a_kicad_folder_of_this_version_is_imported_and_its_recent_projects_are_offered() {
-    let base = scratch("kicad-source");
+    let base = crate::test_ref::scratch("kicad-source");
     let project = base.join("blinker/blinker.kicad_pro");
     std::fs::create_dir_all(project.parent().unwrap()).unwrap();
     std::fs::write(&project, "{}").unwrap();

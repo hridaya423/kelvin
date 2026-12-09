@@ -58,7 +58,7 @@ fn typing_dollar_brace_offers_the_variables_whose_names_hold_the_typed_letters_a
 fn the_execute_dialog_changes_a_known_job_and_the_saved_jobset_file_holds_the_new_fields() {
     let mut s = State::blank();
     super::scenes::execute(&mut s);
-    let file = std::env::temp_dir().join(format!("kelvin-job-settings-{}.kicad_jobset", std::process::id()));
+    let file = crate::test_ref::scratch("job-settings").join("job-settings.kicad_jobset");
     s.manager.editor.as_mut().expect("the jobset is open").path = file.clone();
     let row = form(&mut s).variables.iter().position(|(name, _)| name == "${KIPRJMOD}").unwrap();
     form(&mut s).command.replace_text("tar -cf ");

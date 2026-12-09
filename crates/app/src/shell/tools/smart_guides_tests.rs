@@ -9,8 +9,7 @@ use crate::shell::tools::commit_move;
 
 pub(in crate::shell::tools) fn pic(name: &str) -> State {
     let source = crate::test_ref::reference("kicad/demos/pic_programmer");
-    let copy = std::env::temp_dir().join(format!("kelvin-craft-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&copy).unwrap();
+    let copy = crate::test_ref::scratch(&format!("craft-{name}"));
     for entry in std::fs::read_dir(&source).unwrap() {
         let entry = entry.unwrap();
         if entry.path().is_file() {

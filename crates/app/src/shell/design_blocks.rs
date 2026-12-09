@@ -446,9 +446,7 @@ mod tests {
     use crate::shell::{State, View, tools};
 
     fn project(name: &str) -> (std::path::PathBuf, State) {
-        let dir = std::env::temp_dir().join(format!("kelvin-design-blocks-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch(&format!("design-blocks-{name}"));
         std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
         std::fs::write(
             dir.join("p.kicad_sch"),

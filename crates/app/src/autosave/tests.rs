@@ -5,20 +5,13 @@ use std::rc::Rc;
 use crate::shell::confirm::{Reply, answer};
 use crate::shell::{View, open};
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-autosave-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 #[test]
 fn a_time_reads_as_year_month_day_and_the_recovered_name_counts_up_when_it_exists() {
     assert_eq!(written(LocalTime { year: 2023, month: 11, day: 4, hour: 2, minute: 3, second: 9 }), "2023-11-04 02:03:09");
     let moment = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
     assert_eq!(stamp(Some(moment)), written(local_time(moment)), "the dialog shows the clock of the user, as KiCad does");
     assert_eq!(stamp(None), "(missing)");
-    let dir = scratch("names");
+    let dir = crate::test_ref::scratch("names");
     let source = dir.join("board.kicad_pcb");
     let first = recovered_file_name(&source, "2023-11-14_221320");
     assert_eq!(first.file_name().unwrap().to_string_lossy(), "board.recovered.2023-11-14_221320.kicad_pcb");
@@ -29,7 +22,7 @@ fn a_time_reads_as_year_month_day_and_the_recovered_name_counts_up_when_it_exist
 
 #[test]
 fn restore_copies_the_autosave_over_the_file_keep_current_drops_it_and_keep_both_writes_a_recovered_copy() {
-    let dir = scratch("choices");
+    let dir = crate::test_ref::scratch("choices");
     let (source, autosave) = (dir.join("a.kicad_sch"), dir.join("_autosave-a.kicad_sch"));
     let pair = vec![(autosave.clone(), source.clone())];
     std::fs::write(&source, "old").unwrap();
@@ -57,7 +50,7 @@ fn opened(directory: &Path) -> State {
 #[test]
 fn an_edit_is_written_as_an_autosave_file_and_the_next_open_offers_it_and_restore_brings_it_back() {
     let source = Path::new(pic_path()).parent().unwrap();
-    let directory = scratch("recovery");
+    let directory = crate::test_ref::scratch("recovery");
     for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|entry| entry.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }
@@ -87,9 +80,7 @@ fn an_edit_is_written_as_an_autosave_file_and_the_next_open_offers_it_and_restor
 fn a_half_loaded_sheet_gets_no_recovery_copy_and_the_app_save_leaves_its_file_and_says_so() {
     let head = "(kicad_sch (version 20250114) (generator \"eeschema\") (uuid \"11111111-1111-4111-8111-111111111111\") (paper \"A4\") (lib_symbols)\n";
     let sheet = "(sheet (at 127 76.2) (size 12.7 12.7) (uuid \"55555555-5555-4555-8555-555555555555\") (property \"Sheetname\" \"SUB\" (at 127 75 0)) (property \"Sheetfile\" \"sub.kicad_sch\" (at 127 90 0)))\n";
-    let directory = std::env::temp_dir().join(format!("kelvin-app-half-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("app-half");
     std::fs::write(directory.join("t.kicad_sch"), format!("{head}{sheet})\n")).unwrap();
     std::fs::write(directory.join("sub.kicad_sch"), format!("{head}(not_a_schematic_item))\n")).unwrap();
     let before = std::fs::read(directory.join("sub.kicad_sch")).unwrap();
@@ -109,7 +100,7 @@ fn a_half_loaded_sheet_gets_no_recovery_copy_and_the_app_save_leaves_its_file_an
 
 fn copied_pic(name: &str) -> PathBuf {
     let source = Path::new(pic_path()).parent().unwrap();
-    let directory = scratch(name);
+    let directory = crate::test_ref::scratch(name);
     for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|entry| entry.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }
@@ -722,7 +713,7 @@ fn a_kill_in_the_same_second_as_the_save_still_offers_the_edit() {
 #[test]
 fn a_file_that_is_unchecked_in_the_recovery_list_keeps_its_autosave_copy() {
     let source = Path::new(pic_path()).parent().unwrap();
-    let directory = scratch("unchecked");
+    let directory = crate::test_ref::scratch("unchecked");
     for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|entry| entry.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }
@@ -744,7 +735,7 @@ fn a_file_that_is_unchecked_in_the_recovery_list_keeps_its_autosave_copy() {
 
 #[test]
 fn cancel_open_ends_the_open_and_a_directory_without_autosave_files_opens_at_once() {
-    let directory = scratch("cancel");
+    let directory = crate::test_ref::scratch("cancel");
     let source = directory.join("a.kicad_sch");
     let autosave = directory.join("_autosave-a.kicad_sch");
     std::fs::write(&source, "old").unwrap();

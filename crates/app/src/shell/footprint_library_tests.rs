@@ -7,27 +7,14 @@ fn pic_path() -> &'static str {
     crate::test_ref::demo("pic_programmer")
 }
 
-fn copy_dir(source: &Path, target: &Path) {
-    fs::create_dir_all(target).unwrap();
-    for entry in fs::read_dir(source).unwrap().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            copy_dir(&path, &target.join(entry.file_name()));
-        } else {
-            fs::copy(&path, target.join(entry.file_name())).unwrap();
-        }
-    }
-}
-
 fn libraries(s: &State) -> Vec<String> {
     s.footprint_editor.rows.iter().filter_map(|row| if let super::footprint_editor::TreeRow::Library { nickname, .. } = row { Some(nickname.clone()) } else { None }).collect()
 }
 
 #[test]
 fn a_new_footprint_library_and_a_dropped_pretty_folder_join_the_project_table_and_the_tree() {
-    let dir = std::env::temp_dir().join(format!("kelvin-fp-libraries-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    copy_dir(Path::new(pic_path()), &dir);
+    let dir = crate::test_ref::scratch("fp-libraries");
+    crate::test_ref::copy_dir(Path::new(pic_path()), &dir);
     let mut s = State::blank();
     s.install(open::open(&dir.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
     s.set_view(View::Footprint);

@@ -5,9 +5,7 @@ use crate::shell::{State, View};
 const FONT: &str = "(effects (font (size 1.27 1.27)))";
 
 fn project(name: &str, second: &str, duplicate_sheets: bool) -> (PathBuf, State) {
-    let dir = std::env::temp_dir().join(format!("kelvin-bom-dialog-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("bom-dialog-{name}"));
     std::fs::write(
         dir.join("s.kicad_sch"),
         "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"cccccccc-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (embedded_fonts no))\n",

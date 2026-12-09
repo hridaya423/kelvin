@@ -1191,7 +1191,7 @@ mod tests {
             let by_action = COMMANDS.iter().any(|def| def.name == dialog.command && def.kicad_actions.iter().any(|id| s.keymap.binds.iter().any(|b| b.id == *id)));
             assert!(by_properties || by_query || by_action || s.keymap.binds.iter().any(|b| b.command == Some(dialog.command)), "{} has no action row", dialog.title);
         }
-        let sheet = std::env::temp_dir().join(format!("kelvin-palette-{}.kicad_wks", std::process::id()));
+        let sheet = crate::test_ref::scratch("palette-sheet").join("palette-sheet.kicad_wks");
         std::fs::write(&sheet, kelvin_engine::project::drawing_sheet::DEFAULT_DRAWING_SHEET).expect("the drawing sheet is written");
         let mut editing_sheet = State::blank();
         crate::shell::drawing_sheet_editor::open(&mut editing_sheet, &sheet).expect("the drawing sheet opens");
@@ -1223,9 +1223,7 @@ mod tests {
     #[ignore = "a wall-clock bound for an idle machine: run it alone"]
     fn every_typed_letter_on_the_largest_bench_board_finds_its_rows_well_inside_a_frame() {
         let source = crate::test_ref::reference("kicad/demos/jetson-agx-thor-baseboard");
-        let dir = std::env::temp_dir().join(format!("kelvin-palette-speed-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("palette-speed");
         for entry in std::fs::read_dir(source).unwrap().flatten().filter(|entry| entry.path().is_file() && !entry.file_name().to_string_lossy().starts_with('~')) {
             std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
         }

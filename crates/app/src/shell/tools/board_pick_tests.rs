@@ -167,7 +167,7 @@ fn clicks_on_fixed_points_choose_the_recorded_candidates_in_the_recorded_order()
     let recorded = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/shell/tools/board_pick_record.txt")).unwrap_or_default();
     let recorded: Vec<&str> = recorded.lines().collect();
     if lines != recorded {
-        std::fs::write(std::env::temp_dir().join("board_pick_record.txt"), lines.join("\n") + "\n").unwrap();
+        std::fs::write(crate::test_ref::scratch("board-pick-record").join("board_pick_record.txt"), lines.join("\n") + "\n").unwrap();
     }
     assert!(lines.len() >= 40, "the replay has {} clicks", lines.len());
     assert_eq!(lines, recorded);

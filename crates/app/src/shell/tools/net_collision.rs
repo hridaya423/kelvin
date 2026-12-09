@@ -91,9 +91,7 @@ mod tests {
 
     fn sallen_key(name: &str) -> PathBuf {
         let source = Path::new(&std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/simulation/sallen_key");
-        let dir = std::env::temp_dir().join(format!("kelvin-app-net-collision-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch(&format!("app-net-collision-{name}"));
         for entry in std::fs::read_dir(source).unwrap().flatten() {
             std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
         }

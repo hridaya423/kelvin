@@ -431,8 +431,7 @@ mod tests {
 
     #[test]
     fn the_list_fills_the_fields_and_every_change_goes_to_the_data_file() {
-        let dir = std::env::temp_dir().join(format!("kelvin-regulators-panel-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("regulators-panel");
         let engine = Engine::empty();
         let mut form = Form::new(&PANEL);
         form.regulators.set_data_filename(&dir.join("regs").to_string_lossy());

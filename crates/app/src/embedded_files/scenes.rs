@@ -41,9 +41,7 @@ mod tests {
         let mut s = State::blank();
         s.install(crate::shell::open::open(project, s.look(), None).unwrap());
         s.set_view(View::Board);
-        let dir = std::env::temp_dir().join(format!("kelvin-embedded-ok-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("embedded-ok");
         std::fs::write(dir.join("a.pdf"), b"first").unwrap();
         std::fs::write(dir.join("b.ttf"), b"second").unwrap();
         let held = |s: &State| s.engine.as_ref().unwrap().design().pcb().embedded_files.keys().cloned().collect::<Vec<_>>();
@@ -85,9 +83,7 @@ mod tests {
         s.set_view(View::Board);
         s.run(Action::EmbeddedFiles);
         assert!(s.embedded_files.is_some());
-        let dir = std::env::temp_dir().join(format!("kelvin-embedded-dialog-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("embedded-dialog");
         std::fs::write(dir.join("a.pdf"), b"datasheet bytes").unwrap();
         s.embedded_files_add(&dir.join("a.pdf"));
         assert_eq!(s.embedded_file_list(), vec![("a.pdf".to_owned(), "Datasheet")]);

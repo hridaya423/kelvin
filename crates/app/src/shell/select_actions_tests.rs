@@ -157,9 +157,7 @@ fn show_datasheet_resolves_the_datasheet_field_of_the_selected_symbol_and_report
     s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": reference, "field": "Datasheet", "value": "https://example.com/${REFERENCE}.pdf" }] }) });
     assert!(matches!(s.datasheet(), Some(Ok(Document::Url(url))) if url == format!("https://example.com/{reference}.pdf")), "a text variable of the field resolves with the symbol of the field");
     s.run(Action::EmbeddedFiles);
-    let dir = std::env::temp_dir().join(format!("kelvin-datasheet-embedded-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("datasheet-embedded");
     std::fs::write(dir.join("part.pdf"), b"embedded datasheet bytes").unwrap();
     s.embedded_files_add(&dir.join("part.pdf"));
     s.close_embedded_files_ok();

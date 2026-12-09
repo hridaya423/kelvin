@@ -19,7 +19,7 @@ fn black(s: &State) -> usize {
 
 fn written(s: &mut State, format: Format) -> String {
     s.image_converter_format(format);
-    let file = std::env::temp_dir().join(format!("kelvin-image-converter-{}.{}", std::process::id(), format.extension()));
+    let file = crate::test_ref::scratch("image-converter").join(format!("image.{}", format.extension()));
     s.image_converter_write(&file);
     let text = std::fs::read_to_string(&file).expect("the converter writes the file");
     let _ = std::fs::remove_file(&file);

@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::properties::Value;
@@ -228,9 +227,7 @@ const SHEET: &str = r#"(kicad_sch
 "#;
 
 fn opened() -> State {
-    static COUNT: AtomicUsize = AtomicUsize::new(0);
-    let directory = std::env::temp_dir().join(format!("kelvin-item-dialog-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst)));
-    std::fs::create_dir_all(&directory).ok().unwrap();
+    let directory = crate::test_ref::scratch("item-dialog");
     std::fs::write(directory.join("items.kicad_sch"), SHEET).ok().unwrap();
     std::fs::write(directory.join("items.kicad_pro"), r#"{"meta": {"filename": "items.kicad_pro", "version": 3}}"#).ok().unwrap();
     let mut s = State::blank();

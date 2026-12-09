@@ -307,8 +307,7 @@ mod tests {
 
     #[test]
     fn the_editor_settings_file_keeps_kicads_names_and_the_keys_kelvin_does_not_know() {
-        let dir = std::env::temp_dir().join(format!("kelvin-app-settings-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("app-settings");
         let file = dir.join("eeschema.json");
         std::fs::write(&file, r#"{"meta":{"version":3},"annotation":{"options":1},"kicad_only":{"kept":true}}"#).unwrap();
         let mut values = load_app_settings(new_eeschema_settings, Some(&dir));

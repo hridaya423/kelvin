@@ -45,8 +45,7 @@ mod tests {
         use std::time::Duration;
         use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 
-        let directory = std::env::temp_dir().join(format!("kelvin-interactive-gerber-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
+        let directory = crate::test_ref::scratch("interactive-gerber");
         let files: Vec<PathBuf> = ["one.gbr", "two.gbr"].iter().map(|name| directory.join(name)).collect();
         for file in &files {
             std::fs::write(file, "G04 test*

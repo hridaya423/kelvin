@@ -43,8 +43,7 @@ fn place_reference_images_asks_for_the_file_first_then_the_image_follows_the_cur
     s.install(crate::shell::open::open(path, s.look(), None).unwrap());
     s.ui.view = View::Board;
     let images = |s: &State| s.engine.as_ref().unwrap().design().pcb().drawings.iter().filter_map(|drawing| if let kelvin_engine::pcb::item::Drawing::ReferenceImage(image) = drawing { Some(image.pos) } else { None }).collect::<Vec<_>>();
-    let dir = std::env::temp_dir().join("kelvin-reference-image-carry");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("reference-image-carry");
     let file = dir.join("ref.png");
     image::RgbaImage::new(40, 20).save(&file).unwrap();
     let before = images(&s).len();

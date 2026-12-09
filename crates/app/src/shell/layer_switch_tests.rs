@@ -27,7 +27,7 @@ fn board_of(directory: &Path, inner: bool) -> State {
 
 #[test]
 fn switch_to_inner_layer_selects_the_layer_when_the_board_has_it_and_keeps_the_layer_otherwise() {
-    let directory = std::env::temp_dir().join(format!("kelvin-layer-inner-{}", std::process::id()));
+    let directory = crate::test_ref::scratch("layer-inner");
     let mut four = board_of(&directory, true);
     assert_eq!(four.doc.active_layer, LayerId::F_CU);
     four.run(Action::LayerInner(1));

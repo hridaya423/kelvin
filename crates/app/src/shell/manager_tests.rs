@@ -100,8 +100,7 @@ fn the_project_tree_marks_files_from_the_repository_root_and_its_menu_runs_kicad
 
 #[test]
 fn the_tree_follows_the_folder_of_the_project_once_a_second_and_ignores_the_history_folder() {
-    let directory = std::env::temp_dir().join(format!("kelvin-tree-watch-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
+    let directory = crate::test_ref::scratch("tree-watch-test");
     std::fs::create_dir_all(directory.join(".history")).unwrap();
     std::fs::write(directory.join("demo.kicad_pro"), "{}").unwrap();
     std::fs::write(directory.join("a.txt"), "a").unwrap();
@@ -124,8 +123,7 @@ fn the_tree_follows_the_folder_of_the_project_once_a_second_and_ignores_the_hist
 
 #[test]
 fn several_rows_of_the_tree_are_selected_and_the_menu_takes_the_rows_that_kicad_allows_for_the_selection() {
-    let directory = std::env::temp_dir().join(format!("kelvin-tree-select-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
+    let directory = crate::test_ref::scratch("tree-select-test");
     std::fs::create_dir_all(directory.join("out")).unwrap();
     std::fs::write(directory.join("demo.kicad_pro"), "{}").unwrap();
     for name in ["a.txt", "b.txt", "c.txt", "plot.pdf", "run.kicad_jobset"] {
@@ -169,8 +167,7 @@ fn several_rows_of_the_tree_are_selected_and_the_menu_takes_the_rows_that_kicad_
 
 #[test]
 fn the_project_tree_menu_offers_the_rows_that_kicad_allows_for_each_kind_and_renames_and_creates_in_the_folder() {
-    let directory = std::env::temp_dir().join(format!("kelvin-tree-ops-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
+    let directory = crate::test_ref::scratch("tree-ops-test");
     std::fs::create_dir_all(directory.join("out")).unwrap();
     std::fs::write(directory.join("demo.kicad_pro"), "{}").unwrap();
     std::fs::write(directory.join("notes.txt"), "a").unwrap();
@@ -213,9 +210,7 @@ fn the_project_tree_menu_offers_the_rows_that_kicad_allows_for_each_kind_and_ren
 
 #[test]
 fn run_jobs_runs_the_jobset_of_the_tree_and_names_the_result_or_the_failure() {
-    let directory = std::env::temp_dir().join(format!("kelvin-run-jobs-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("run-jobs-test");
     std::fs::write(directory.join("demo.kicad_pro"), "{}").unwrap();
     let write = |command: &str| {
         let job = serde_json::json!({ "id": "say", "type": "special_execute", "description": "", "settings": { "command": command, "ignore_exit_code": false, "record_output": true } });
@@ -253,13 +248,6 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?}");
 }
 
-fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-clone-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 #[test]
 fn the_clone_pane_blocks_what_the_git_repository_dialog_blocks() {
     let mut s = State::blank();
@@ -283,14 +271,14 @@ fn the_clone_pane_blocks_what_the_git_repository_dialog_blocks() {
 
 #[test]
 fn cloning_a_local_repository_opens_its_first_project_and_a_failed_clone_leaves_the_pane_with_the_error() {
-    let source = scratch("source");
+    let source = crate::test_ref::scratch("source");
     let project = source.join("boards").join("amp");
     std::fs::create_dir_all(&project).unwrap();
     std::fs::write(project.join("amp.kicad_pro"), "{}").unwrap();
     git(&source, &["init", "-q"]);
     git(&source, &["add", "-A"]);
     git(&source, &["commit", "-q", "-m", "first"]);
-    let place = scratch("place");
+    let place = crate::test_ref::scratch("place");
     let mut s = State::blank();
     s.run(Action::CloneProject);
     s.manager.folder = rune::TextEdit::new(place.display().to_string());
@@ -322,9 +310,7 @@ fn cloning_a_local_repository_opens_its_first_project_and_a_failed_clone_leaves_
 
 #[test]
 fn a_run_keeps_the_result_and_the_messages_of_each_job_for_the_log_of_its_destination() {
-    let directory = std::env::temp_dir().join(format!("kelvin-run-log-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("run-log-test");
     std::fs::write(directory.join("demo.kicad_pro"), "{}").unwrap();
     let write = |command: &str| {
         let job = serde_json::json!({ "id": "say", "type": "special_execute", "description": "", "settings": { "command": command, "ignore_exit_code": false, "record_output": true } });

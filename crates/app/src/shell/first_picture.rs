@@ -210,9 +210,7 @@ mod tests {
     use super::{Entry, Wanted, drawn_inputs, key};
 
     fn project(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("kelvin-first-picture-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("the folder is made");
+        let dir = crate::test_ref::scratch(&format!("first-picture-{name}"));
         for file in ["p.kicad_pcb", "p.kicad_pro"] {
             std::fs::write(dir.join(file), "{}").expect("the file is written");
         }
@@ -266,9 +264,7 @@ mod tests {
 
     #[test]
     fn the_picture_key_moves_with_the_board_every_side_file_and_the_looks_and_with_nothing_else() {
-        let dir = std::env::temp_dir().join(format!("kelvin-first-picture-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("the folder is made");
+        let dir = crate::test_ref::scratch("first-picture");
         let project = dir.join("p.kicad_pro");
         let files = ["p.kicad_pcb", "p.kicad_pro", "p.kicad_prl", "p.kicad_dru", "sheet.kicad_wks"];
         for name in files {

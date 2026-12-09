@@ -201,15 +201,9 @@ impl State {
 mod tests {
     use super::*;
 
-    fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("kelvin-appearance-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
-    }
-
     #[test]
     fn the_choice_keeps_the_other_settings_of_the_file() {
-        let dir = scratch("keeps");
+        let dir = crate::test_ref::scratch("keeps");
         super::super::adapter::save(&dir, &super::super::adapter::Adapter::HighPerformance).unwrap();
         save(&dir, Appearance::Cold).unwrap();
         assert_eq!(super::super::adapter::load(&dir), super::super::adapter::Adapter::HighPerformance);

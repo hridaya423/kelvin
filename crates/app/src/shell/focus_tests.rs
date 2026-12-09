@@ -209,9 +209,7 @@ fn destructive(label: &str) -> bool {
 fn project_copy() -> std::path::PathBuf {
     let source = std::path::Path::new(crate::test_ref::demo("pic_programmer"));
     static COPIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let directory = std::env::temp_dir().join(format!("kelvin-focus-test-{}-{}", std::process::id(), COPIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("focus-test");
     for entry in std::fs::read_dir(source).unwrap().flatten().filter(|e| e.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }

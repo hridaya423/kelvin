@@ -122,6 +122,7 @@ mod assign_tests;
 mod update_pcb_tests;
 #[cfg(test)]
 mod footprint_viewer_tests;
+#[cfg(test)]
 mod symbol_viewer_tests;
 pub mod model;
 mod first_picture;

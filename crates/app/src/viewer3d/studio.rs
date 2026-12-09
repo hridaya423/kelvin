@@ -626,8 +626,7 @@ mod tests {
 
     #[test]
     fn a_broken_settings_file_is_not_overwritten() {
-        let dir = std::env::temp_dir().join(format!("kelvin-look-broken-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("look-broken");
         std::fs::write(dir.join("kelvin.json"), "{ not json").unwrap();
         assert!(save(&dir, Look::default()).is_err());
         assert_eq!(std::fs::read_to_string(dir.join("kelvin.json")).unwrap(), "{ not json");
@@ -636,8 +635,7 @@ mod tests {
 
     #[test]
     fn the_look_survives_a_restart_and_keeps_other_settings() {
-        let dir = std::env::temp_dir().join(format!("kelvin-look-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("look");
         std::fs::write(dir.join("kelvin.json"), r#"{"rendering":{"adapter":"high"}}"#).unwrap();
         assert_eq!(load(&dir), Look::default());
         save(&dir, Look { studio: false, preset: Preset::WarmDesk }).unwrap();

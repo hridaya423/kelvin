@@ -19,7 +19,7 @@ fn dialog(s: &State) -> &super::RemoteSymbols {
 fn a_destination_inside_the_project_is_kept_relative_to_it() {
     let mut s = State::blank();
     s.open_remote_symbols();
-    let root = std::env::temp_dir().join("kelvin-remote-project");
+    let root = crate::test_ref::scratch("remote-project");
     s.remote_symbols.as_mut().unwrap().project_dir = Some(root.clone());
     s.remote_symbols_choose_destination(&root.join("libs").join("remote"));
     assert_eq!(dialog(&s).destination.text, "${KIPRJMOD}/libs/remote");

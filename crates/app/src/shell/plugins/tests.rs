@@ -26,9 +26,7 @@ const BOARD: &str = r#"(kicad_pcb
 const MOVE: &str = "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); return r.reference";
 
 pub(super) fn opened(name: &str, script: &str) -> (State, PathBuf) {
-    let dir = std::env::temp_dir().join("kelvin-app-plugins").join(name);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(name);
     let board = dir.join("t.kicad_pcb");
     std::fs::write(&board, BOARD).unwrap();
     let plugin = kelvin_plugins::scaffold(&kelvin_plugins::project_plugins(&dir), "mover", None, "", kelvin_plugins::Runtime::Js).unwrap().dir;
@@ -277,8 +275,7 @@ fn a_test_an_attached_agent_asks_for_goes_through_the_gate_of_its_runs() {
     };
     let said = ask(&mut s, json!({ "action": "test", "id": "blender", "params": { "render": true, "open": false }, "preview": true }));
     assert!(said.contains("not allowed for an attached agent"), "{said}");
-    let elsewhere = std::env::temp_dir().join("kelvin-app-plugins").join("test-gate-elsewhere");
-    let _ = std::fs::remove_dir_all(&elsewhere);
+    let elsewhere = crate::test_ref::scratch("test-gate-elsewhere");
     let stray = kelvin_plugins::scaffold(&elsewhere, "stray", None, "", kelvin_plugins::Runtime::Js).unwrap().dir;
     std::fs::write(stray.join("index.js"), "return 'ran the stray plugin'").unwrap();
     let said = ask(&mut s, json!({ "action": "test", "dir": stray, "params": { "refs": "R1" } }));
@@ -289,8 +286,7 @@ fn a_test_an_attached_agent_asks_for_goes_through_the_gate_of_its_runs() {
 fn an_attached_agent_names_only_files_of_the_project_and_the_user_names_any() {
     let (mut s, plugin) = opened("file-params", "return kelvin.panel.plan({columns: 2, also: params.other}).boards.length");
     let project = plugin.parent().unwrap().parent().unwrap().parent().unwrap().to_path_buf();
-    let outside = std::env::temp_dir().join("kelvin-app-plugins").join("file-params-outside");
-    std::fs::create_dir_all(&outside).unwrap();
+    let outside = crate::test_ref::scratch("file-params-outside");
     std::fs::write(outside.join("secret.kicad_pcb"), BOARD).unwrap();
     std::fs::write(project.join("second.kicad_pcb"), BOARD).unwrap();
     #[cfg(unix)]

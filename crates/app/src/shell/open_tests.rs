@@ -40,9 +40,7 @@ fn nets(board: &kelvin_engine::pcb::board::Board) -> Vec<i32> {
 
 #[test]
 fn a_board_whose_connectivity_writes_a_net_opens_as_the_plain_engine_open_does() {
-    let dir = std::env::temp_dir().join(format!("kelvin-open-net-write-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("open-net-write");
     let file = dir.join("b.kicad_pcb");
     std::fs::write(&file, BOARD).unwrap();
     std::fs::write(dir.join("b.kicad_pro"), "{}").unwrap();

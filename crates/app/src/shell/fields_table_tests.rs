@@ -8,9 +8,7 @@ use crate::test_ref::pic_project as pic_path;
 #[test]
 fn an_attribute_that_a_sheet_sets_shows_on_and_the_cell_does_not_flip() {
     let source = Path::new(pic_path()).parent().unwrap();
-    let directory = std::env::temp_dir().join(format!("kelvin-fields-table-inherited-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("fields-table-inherited");
     for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }
@@ -114,9 +112,7 @@ fn a_cell_edit_while_a_variant_is_current_writes_the_value_of_the_variant_and_le
 #[test]
 fn the_output_file_name_of_the_export_tab_expands_text_variables_and_the_project_folder() {
     let source = Path::new(pic_path()).parent().unwrap();
-    let directory = std::env::temp_dir().join(format!("kelvin-fields-table-export-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("fields-table-export");
     for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }
@@ -139,9 +135,7 @@ fn the_output_file_name_of_the_export_tab_expands_text_variables_and_the_project
 #[test]
 fn the_export_runs_beside_the_frame_and_writes_the_text_of_the_preview_of_an_unsaved_design() {
     let source = Path::new(pic_path()).parent().unwrap();
-    let directory = std::env::temp_dir().join(format!("kelvin-fields-table-beside-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("fields-table-beside");
     for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }
@@ -177,9 +171,7 @@ fn the_export_runs_beside_the_frame_and_writes_the_text_of_the_preview_of_an_uns
 #[test]
 fn closing_the_fields_table_without_a_project_shows_no_toast_after_a_sort() {
     let source = Path::new(pic_path()).parent().unwrap();
-    let directory = std::env::temp_dir().join(format!("kelvin-fields-table-no-project-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("fields-table-no-project");
     for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }

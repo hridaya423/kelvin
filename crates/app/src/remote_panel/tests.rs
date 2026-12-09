@@ -14,13 +14,6 @@ use crate::remote_symbols::scenes::entry;
 use crate::remote_symbols::tests::{PROVIDER, approving_browser, missing_browser, open_provider, signed_in_provider};
 use crate::shell::{State, View};
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-remote-panel-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("the scratch folder is writable");
-    dir
-}
-
 fn panel(s: &State) -> &RemotePanel {
     s.remote_panel.as_ref().expect("open")
 }
@@ -30,7 +23,7 @@ fn offline_downloads() -> SymbolDownloadManager {
 }
 
 pub(super) fn opened(name: &str, client: fn() -> RemoteProviderClient, global: bool) -> (State, PathBuf, String) {
-    let directory = scratch(name);
+    let directory = crate::test_ref::scratch(name);
     let mut s = State::blank();
     let mut settings = RemoteProviderSettings::default();
     settings.providers.push(entry(PROVIDER, "", "", "signed_out"));

@@ -37,7 +37,7 @@ fn the_board_strip_draws_the_buttons_of_the_stored_toolbar_in_its_order() {
 
 #[test]
 fn the_toolbar_of_the_app_is_written_in_the_file_of_its_editor_and_read_back_and_a_reset_removes_it() {
-    let directory = std::env::temp_dir().join(format!("kelvin-app-toolbars-{}", std::process::id()));
+    let directory = crate::test_ref::scratch("app-toolbars");
     let mut custom = ToolbarConfiguration::default();
     custom.append_action(VIA).append_spacer(30).append_action(SINGLE_TRACK);
     let mut written = super::toolbar_config::Toolbars::default();

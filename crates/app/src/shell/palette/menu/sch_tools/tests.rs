@@ -166,8 +166,7 @@ fn swap_unit_labels_shows_for_two_units_of_one_symbol_and_not_for_one_unit_or_tw
 #[test]
 fn a_polyline_offers_remove_corner_only_with_the_pointer_on_a_corner_and_the_action_removes_that_corner() {
     let shape = Kiid::parse("dddddddd-0000-4000-8000-000000000001").unwrap();
-    let directory = std::env::temp_dir().join(format!("kelvin-corner-menu-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("corner-menu");
     let path = directory.join("t.kicad_sch");
     std::fs::write(
         &path,

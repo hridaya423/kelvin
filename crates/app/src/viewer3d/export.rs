@@ -164,9 +164,7 @@ mod tests {
 
     #[test]
     fn a_saved_picture_is_a_png_or_a_jpeg_by_its_extension_gets_png_when_it_has_none_and_a_failed_write_says_so() {
-        let directory = std::env::temp_dir().join(format!("kelvin-3d-export-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).unwrap();
+        let directory = crate::test_ref::scratch("3d-export");
         let rgba: Vec<u8> = (0..4 * 4 * 4).map(|i| (i * 7) as u8).collect();
         let mut s = State::blank();
         s.save_3d_image(directory.join("view.png"), &rgba, [4, 4]);
@@ -297,7 +295,7 @@ mod tests {
         rt.frame(0.0);
         let png = memory.content().and_then(|content| content.image().map(|image| image.png().to_vec())).expect("the copy reached the clipboard");
 
-        let file = std::env::temp_dir().join(format!("kelvin-copy-3d-{}.png", std::process::id()));
+        let file = crate::test_ref::scratch("copy-3d").join("copy-3d.png");
         std::fs::write(&file, &png).unwrap();
         let script = format!(
             "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; $f = [System.Drawing.Image]::FromFile('{}'); [System.Windows.Forms.Clipboard]::SetImage($f); $f.Dispose(); $i = [System.Windows.Forms.Clipboard]::GetImage(); if ($i -eq $null) {{ exit 3 }} else {{ Write-Output ('{{0}}x{{1}}' -f $i.Width, $i.Height) }}",

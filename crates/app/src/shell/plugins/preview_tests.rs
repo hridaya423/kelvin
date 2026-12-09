@@ -146,8 +146,7 @@ fn unchanged_frames_ask_nothing_again() {
 #[test]
 fn a_built_in_preview_on_a_snapshot_says_what_it_says_on_the_engine() {
     let source = crate::test_ref::reference("kicad/demos/pic_programmer");
-    let copy = std::env::temp_dir().join(format!("kelvin-preview-snapshot-{}", std::process::id()));
-    std::fs::create_dir_all(&copy).unwrap();
+    let copy = crate::test_ref::scratch("preview-snapshot");
     for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
         std::fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
     }

@@ -7,8 +7,7 @@ use kelvin_engine::settings::settings_manager::SettingsManager;
 use crate::shell::layers_panel::colors::theme_files;
 
 fn scratch_settings() -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("kelvin-theme-files-{}-{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')'], ""));
-    let _ = std::fs::remove_dir_all(&directory);
+    let directory = crate::test_ref::scratch("theme-files");
     let mut manager = SettingsManager::new(directory.clone());
     let colors = manager.color_settings_path();
     std::fs::create_dir_all(&colors).unwrap();

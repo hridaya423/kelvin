@@ -15,12 +15,20 @@ None. Every NUKE body was read; the xtask oracle-transport duplicates were check
 
 ## Counts
 
-Expected fall per crate (nukes + merge members - groups): kelvin-render 35, kelvin-ax 18, kelvin-api 2, kelvin-cli 0, xtask 17. Cargo --list numbers before and after: pending PC runs.
+Expected fall per crate (nukes + merge members - groups): kelvin-render 35, kelvin-ax 18, kelvin-api 2, kelvin-cli 0, xtask 17. Cargo `--test -- --list` after counts on the PC: kelvin-render 117 (83 passed, 33 ignored), kelvin-ax 66 (65 passed, 1 ignored), kelvin-api 25 listed by the test run (19 + 5 passed, 1 ignored; `-- --list | grep -c` reported 0 for this crate both before and after, a list-output quirk, the run totals are the count), kelvin-cli 55 (42 + 4 passed, 9 ignored), xtask 75 (75 passed, includes the 5 new release-tests unit tests). Attribute counts at HEAD minus after counts match the expected falls (render 152 -> 117, ax 85 -> 67 lines by attribute grep against 66 listed, api 27 -> 25; xtask attribute-grep lines include fixture strings in test_bar.rs/swallow.rs). The pre-change `--list` baseline run for kelvin-render reported 0 and was stopped before finishing the other crates; the falls above are the arithmetic check.
 
 ## Mutation checks
 
-Pending PC runs (one broken line per merged test, restored after).
+One broken line per merged test, run on the PC, restored after. All 12 failed with their case label:
+
+- render batch (one run, 6 failed): stamps `a.1.max` -> `a.1.min` in stamp_span; pbr metal return metallic 1.0 -> 0.0 in classify_part; polygon grid [1,1] -> [3,3] for the no-division case; layer disc t_top from bbox.max -> bbox.min; round segment t_hit = t_plane + 1.0; pins Up arm pos.x + side -> pos.x - side in number_info.
+- ax batch: clients Zed servers "context_servers" -> "servers" (failed with label zed_gets_a_context_server); do delta `new_errors |= key.1 == "error"` -> `!=` (failed with label an_error_that_takes_the_place_of_another_of_its_rule_is_new); cli gerber precision `args.int("--precision") as i32 + 1` in crates/ax/src/cli/pcb.rs (failed with label gerbers_line_and_json_build_the_same_job). An engine plot_settings precision break was tried first and did not reach the job path; it was restored unused.
+- api batch: hit result HtrHit/HtrNoHit swapped in crates/api/src/pcb/geometry.rs (failed with label .../the middle of the cell); flip apply condition `||` -> `&&` (failed with label flip_items_flips_a_pad_about_its_own_position_and_a_second_flip_restores_it: flipped once). A `drop(flipped)` break first did not reach the pad/group paths and was restored unused.
+- xtask: strip_models keep predicate negated (failed with label strips_model_blocks).
 
 ## Gates
 
-Pending: cargo check --workspace --all-targets, full tests of kelvin-render, kelvin-ax, kelvin-api, kelvin-cli, xtask on the PC; xtask checks test-bar, file-size, dup-fn, dead-pub, swallow, comments with allow-list entries fixed for this lane's files only.
+- `cargo check --workspace --all-targets` on the PC: pass (one transient os error 1450 on icu_segmenter_data, rerun clean). Unused-import and dead-helper warnings left by deletions in this lane's files were cleaned (emptied test modules removed in 19 files, printed_lean and weird_tests.rs deleted).
+- Full tests on the PC: kelvin-api ok (19 + 5 passed), kelvin-cli ok (42 + 4 passed, 54.6 s bin suite), kelvin-ax ok (65 passed), kelvin-render ok (83 + 1 passed, 33 ignored), xtask ok (75 passed).
+- xtask checks on the PC: test-bar 0 problems after removing one stale entry (page.rs sheet-variables test), file-size 0, dup-fn 0, dead-pub 0, swallow 0, comments 0.
+- `cargo xtask release-tests`: pending at this writing; result appended when the PC run finishes.

@@ -6,7 +6,6 @@ use super::constraint_data::{
     AbsoluteLengthTwo, AllowedOrientation, ConstraintData, ConstraintKind, MinimumTextHeightThickness, NumericInput, PermittedLayers,
     RoutingDiffPair, RoutingWidth, ViaStyle, ViaStyleType, ViasUnderSmd,
 };
-use super::dialog_rules::{RuleNode, rules_to_save};
 use super::enums::{ConstraintName as P, RuleGenerationContext};
 use super::panel_matcher::DrcPanelMatcher;
 use super::rule_loader::{DrcRuleLoader, LoadedPanelEntry};
@@ -119,13 +118,9 @@ fn data(entry: &LoadedPanelEntry) -> &ConstraintData {
 }
 
 #[test]
-fn save_rules_to_file_logic() {
-    let node = RuleNode { panel_type: P::MinimumClearance, data: numeric("TestRule", 0.0, "clearance") };
-    assert_eq!(rules_to_save(&[node]).len(), 1);
-}
-
-#[test]
-fn save_numeric_rules() {
+fn rule_editor_generate() {
+    let cases: &[(&str, fn())] = &[
+        ("save_numeric_rules", || {
     let rule = numeric("ClearanceRule", 0.2, "clearance");
     assert!(rule.generate_rule(&context(&rule)).contains("(constraint clearance (min 0.2mm))"));
 
@@ -134,37 +129,180 @@ fn save_numeric_rules() {
 
     let rule3 = numeric("AngleRule", 45.0, "track_angle");
     assert!(rule3.generate_rule(&context(&rule3)).contains("(constraint track_angle (min 45deg))"));
-}
-
-#[test]
-fn save_bool_rules() {
+}),
+        ("save_bool_rules", || {
     let rule = data_with("DisallowTestRule", ConstraintKind::BoolInput(true), "disallow");
     assert!(rule.generate_rule(&context(&rule)).contains("(constraint disallow)"));
 
     let rule2 = data_with("NoDisallowTestRule", ConstraintKind::BoolInput(false), "disallow");
     assert!(rule2.generate_rule(&context(&rule2)).is_empty());
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
-fn validate_via_style_valid() {
+fn rule_editor_validate() {
+    let cases: &[(&str, fn())] = &[
+        ("validate_via_style_valid", || {
     let data = ConstraintData::new("ValidRule", ConstraintKind::ViaStyle(via_style(0.5, 0.8, 0.2, 0.4)));
     let result = data.validate();
     assert!(result.is_valid);
     assert!(result.errors.is_empty());
-}
-
-#[test]
-fn validate_via_style_invalid_min_greater_than_max() {
+}),
+        ("validate_via_style_invalid_min_greater_than_max", || {
     let data = ConstraintData::new("InvalidRule", ConstraintKind::ViaStyle(via_style(0.9, 0.5, 0.2, 0.4)));
     assert!(!data.validate().is_valid);
     assert!(has_error(&data, "Minimum Via Diameter cannot be greater than Maximum Via Diameter"));
-}
-
-#[test]
-fn validate_via_style_invalid_negative_values() {
+}),
+        ("validate_via_style_invalid_negative_values", || {
     let data = ConstraintData::new("NegativeRule", ConstraintKind::ViaStyle(via_style(-0.5, 0.8, 0.2, 0.4)));
     assert!(!data.validate().is_valid);
     assert!(has_error(&data, "must be greater than 0"));
+}),
+        ("validate_diff_pair_rejects_negative_optimums", || {
+    assert!(!ConstraintData::new("NegWidth", diff_pair(-0.2, 0.0, 0.2, 0.02, 0.0)).validate().is_valid);
+    assert!(!ConstraintData::new("NegGap", diff_pair(0.2, 0.02, -0.2, 0.0, 0.0)).validate().is_valid);
+    assert!(ConstraintData::new("GapOnly", diff_pair(0.0, 0.0, 0.2, 0.02, 0.0)).validate().is_valid);
+}),
+        ("validate_via_style_both_negative", || {
+    assert!(!ConstraintData::new("BothNegative", ConstraintKind::ViaStyle(via_style(-0.5, -0.2, 0.2, 0.4))).validate().is_valid);
+}),
+        ("validate_abs_length_two_valid", || {
+    let result = ConstraintData::new("ValidLengthRule", abs_length(3.0, 2.0)).validate();
+    assert!(result.is_valid);
+    assert!(result.errors.is_empty());
+}),
+        ("validate_abs_length_two_invalid", || {
+    let data1 = ConstraintData::new("InvalidToleranceRule", abs_length(2.0, 5.0));
+    assert!(!data1.validate().is_valid);
+    assert!(has_error(&data1, "Tolerance is too large"));
+
+    let data2 = ConstraintData::new("NegativeToleranceRule", abs_length(3.0, -1.0));
+    assert!(!data2.validate().is_valid);
+    assert!(has_error(&data2, "Tolerance must be greater than or equal to 0"));
+}),
+        ("validate_diff_pair_valid", || {
+    let result = ConstraintData::new("ValidDiffPairRule", diff_pair(0.3, 0.1, 0.15, 0.05, 10.0)).validate();
+    assert!(result.is_valid);
+    assert!(result.errors.is_empty());
+}),
+        ("validate_diff_pair_invalid", || {
+    let data1 = ConstraintData::new("InvalidWidthRule", diff_pair(0.3, 0.5, 0.15, 0.05, 10.0));
+    assert!(!data1.validate().is_valid);
+    assert!(has_error(&data1, "Width Tolerance must be less than Optimum Width"));
+
+    let data2 = ConstraintData::new("NegativeGapRule", diff_pair(0.3, 0.1, 0.15, -0.1, 10.0));
+    assert!(!data2.validate().is_valid);
+    assert!(has_error(&data2, "must be greater than or equal to 0"));
+}),
+        ("validate_permitted_layers_valid", || {
+    for (top, bottom) in [(true, false), (false, true), (true, true)] {
+        let result = ConstraintData::new("Layers", ConstraintKind::PermittedLayers(PermittedLayers { top_layer: top, bottom_layer: bottom })).validate();
+        assert!(result.is_valid);
+        assert!(result.errors.is_empty());
+    }
+}),
+        ("validate_permitted_layers_invalid", || {
+    let data = ConstraintData::new("NoLayersRule", ConstraintKind::PermittedLayers(PermittedLayers::default()));
+    assert!(!data.validate().is_valid);
+    assert!(has_error(&data, "At least one layer must be selected"));
+}),
+        ("validate_numeric_input_valid", || {
+    let result = numeric("ValidRule", 0.5, "").validate();
+    assert!(result.is_valid);
+    assert!(result.errors.is_empty());
+}),
+        ("validate_numeric_input_invalid_negative", || {
+    let data = numeric("InvalidRule", -0.5, "");
+    assert!(!data.validate().is_valid);
+    assert!(has_error(&data, "must be greater than 0"));
+}),
+        ("validate_routing_width_valid", || {
+    let result = ConstraintData::new("ValidRule", ConstraintKind::RoutingWidth(RoutingWidth { opt_width: 0.3, width_tolerance: 0.1 })).validate();
+    assert!(result.is_valid);
+    assert!(result.errors.is_empty());
+}),
+        ("validate_routing_width_invalid_tolerance_too_large", || {
+    let data = ConstraintData::new("InvalidRule", ConstraintKind::RoutingWidth(RoutingWidth { opt_width: 0.3, width_tolerance: 0.5 }));
+    assert!(!data.validate().is_valid);
+    assert!(has_error(&data, "Width Tolerance must be less than Optimum Width"));
+}),
+        ("validate_allowed_orientation_valid", || {
+    for flags in [(true, false, false, false, false), (false, true, false, false, false), (false, false, false, false, true), (true, true, false, false, false)] {
+        let orientation = AllowedOrientation::new(flags.0, flags.1, flags.2, flags.3, flags.4);
+        let result = ConstraintData::new("Orientation", ConstraintKind::AllowedOrientation(orientation)).validate();
+        assert!(result.is_valid);
+        assert!(result.errors.is_empty());
+    }
+}),
+        ("validate_allowed_orientation_invalid", || {
+    let data = ConstraintData::new("NoOrientationRule", ConstraintKind::AllowedOrientation(AllowedOrientation::new(false, false, false, false, false)));
+    assert!(!data.validate().is_valid);
+    assert!(has_error(&data, "At least one orientation must be selected"));
+}),
+        ("validate_bool_input_valid", || {
+    for value in [true, false] {
+        let result = ConstraintData::new("BoolRule", ConstraintKind::BoolInput(value)).validate();
+        assert!(result.is_valid);
+        assert!(result.errors.is_empty());
+    }
+}),
+        ("validate_min_txt_ht_th_valid", || {
+    let text = MinimumTextHeightThickness { min_text_height: 1.0, min_text_thickness: 0.15 };
+    let result = ConstraintData::new("ValidTextRule", ConstraintKind::MinimumTextHeightThickness(text)).validate();
+    assert!(result.is_valid);
+    assert!(result.errors.is_empty());
+}),
+        ("validate_min_txt_ht_th_invalid", || {
+    let text = |h, t| ConstraintKind::MinimumTextHeightThickness(MinimumTextHeightThickness { min_text_height: h, min_text_thickness: t });
+
+    let data1 = ConstraintData::new("NegativeHeightRule", text(-1.0, 0.15));
+    assert!(!data1.validate().is_valid);
+    assert!(has_error(&data1, "Minimum Text Height must be greater than 0"));
+
+    let data2 = ConstraintData::new("NegativeThicknessRule", text(1.0, -0.15));
+    assert!(!data2.validate().is_valid);
+    assert!(has_error(&data2, "Minimum Text Thickness must be greater than 0"));
+
+    let result3 = ConstraintData::new("", ConstraintKind::MinimumTextHeightThickness(MinimumTextHeightThickness::default())).validate();
+    assert!(!result3.is_valid);
+    assert_eq!(result3.errors.len(), 2);
+}),
+        ("validate_custom_rule_valid", || {
+    let result = ConstraintData::new("ValidCustomRule", ConstraintKind::CustomRule("(constraint clearance (min 0.2mm))".to_string())).validate();
+    assert!(result.is_valid);
+    assert!(result.errors.is_empty());
+}),
+        ("validate_custom_rule_invalid", || {
+    let data = ConstraintData::new("InvalidCustomRule", ConstraintKind::CustomRule(String::new()));
+    assert!(!data.validate().is_valid);
+    assert!(has_error(&data, "Rule text cannot be empty"));
+}),
+        ("validate_vias_under_smd_valid", || {
+    for kind in [vias_under_smd(false, true, false, false), vias_under_smd(true, true, true, true)] {
+        let result = ConstraintData::new("Vias", kind).validate();
+        assert!(result.is_valid);
+        assert!(result.errors.is_empty());
+    }
+}),
+        ("validate_vias_under_smd_invalid", || {
+    let data = ConstraintData::new("NoneSelected", vias_under_smd(false, false, false, false));
+    assert!(!data.validate().is_valid);
+    assert!(has_error(&data, "At least one via type must be selected"));
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
@@ -185,164 +323,9 @@ fn deleted_split_entry_stays_deleted() {
 }
 
 #[test]
-fn validate_diff_pair_rejects_negative_optimums() {
-    assert!(!ConstraintData::new("NegWidth", diff_pair(-0.2, 0.0, 0.2, 0.02, 0.0)).validate().is_valid);
-    assert!(!ConstraintData::new("NegGap", diff_pair(0.2, 0.02, -0.2, 0.0, 0.0)).validate().is_valid);
-    assert!(ConstraintData::new("GapOnly", diff_pair(0.0, 0.0, 0.2, 0.02, 0.0)).validate().is_valid);
-}
-
-#[test]
-fn validate_via_style_both_negative() {
-    assert!(!ConstraintData::new("BothNegative", ConstraintKind::ViaStyle(via_style(-0.5, -0.2, 0.2, 0.4))).validate().is_valid);
-}
-
-#[test]
-fn validate_abs_length_two_valid() {
-    let result = ConstraintData::new("ValidLengthRule", abs_length(3.0, 2.0)).validate();
-    assert!(result.is_valid);
-    assert!(result.errors.is_empty());
-}
-
-#[test]
-fn validate_abs_length_two_invalid() {
-    let data1 = ConstraintData::new("InvalidToleranceRule", abs_length(2.0, 5.0));
-    assert!(!data1.validate().is_valid);
-    assert!(has_error(&data1, "Tolerance is too large"));
-
-    let data2 = ConstraintData::new("NegativeToleranceRule", abs_length(3.0, -1.0));
-    assert!(!data2.validate().is_valid);
-    assert!(has_error(&data2, "Tolerance must be greater than or equal to 0"));
-}
-
-#[test]
-fn validate_diff_pair_valid() {
-    let result = ConstraintData::new("ValidDiffPairRule", diff_pair(0.3, 0.1, 0.15, 0.05, 10.0)).validate();
-    assert!(result.is_valid);
-    assert!(result.errors.is_empty());
-}
-
-#[test]
-fn validate_diff_pair_invalid() {
-    let data1 = ConstraintData::new("InvalidWidthRule", diff_pair(0.3, 0.5, 0.15, 0.05, 10.0));
-    assert!(!data1.validate().is_valid);
-    assert!(has_error(&data1, "Width Tolerance must be less than Optimum Width"));
-
-    let data2 = ConstraintData::new("NegativeGapRule", diff_pair(0.3, 0.1, 0.15, -0.1, 10.0));
-    assert!(!data2.validate().is_valid);
-    assert!(has_error(&data2, "must be greater than or equal to 0"));
-}
-
-#[test]
-fn validate_permitted_layers_valid() {
-    for (top, bottom) in [(true, false), (false, true), (true, true)] {
-        let result = ConstraintData::new("Layers", ConstraintKind::PermittedLayers(PermittedLayers { top_layer: top, bottom_layer: bottom })).validate();
-        assert!(result.is_valid);
-        assert!(result.errors.is_empty());
-    }
-}
-
-#[test]
-fn validate_permitted_layers_invalid() {
-    let data = ConstraintData::new("NoLayersRule", ConstraintKind::PermittedLayers(PermittedLayers::default()));
-    assert!(!data.validate().is_valid);
-    assert!(has_error(&data, "At least one layer must be selected"));
-}
-
-#[test]
-fn validate_numeric_input_valid() {
-    let result = numeric("ValidRule", 0.5, "").validate();
-    assert!(result.is_valid);
-    assert!(result.errors.is_empty());
-}
-
-#[test]
-fn validate_numeric_input_invalid_negative() {
-    let data = numeric("InvalidRule", -0.5, "");
-    assert!(!data.validate().is_valid);
-    assert!(has_error(&data, "must be greater than 0"));
-}
-
-#[test]
-fn validate_routing_width_valid() {
-    let result = ConstraintData::new("ValidRule", ConstraintKind::RoutingWidth(RoutingWidth { opt_width: 0.3, width_tolerance: 0.1 })).validate();
-    assert!(result.is_valid);
-    assert!(result.errors.is_empty());
-}
-
-#[test]
-fn validate_routing_width_invalid_tolerance_too_large() {
-    let data = ConstraintData::new("InvalidRule", ConstraintKind::RoutingWidth(RoutingWidth { opt_width: 0.3, width_tolerance: 0.5 }));
-    assert!(!data.validate().is_valid);
-    assert!(has_error(&data, "Width Tolerance must be less than Optimum Width"));
-}
-
-#[test]
-fn validate_allowed_orientation_valid() {
-    for flags in [(true, false, false, false, false), (false, true, false, false, false), (false, false, false, false, true), (true, true, false, false, false)] {
-        let orientation = AllowedOrientation::new(flags.0, flags.1, flags.2, flags.3, flags.4);
-        let result = ConstraintData::new("Orientation", ConstraintKind::AllowedOrientation(orientation)).validate();
-        assert!(result.is_valid);
-        assert!(result.errors.is_empty());
-    }
-}
-
-#[test]
-fn validate_allowed_orientation_invalid() {
-    let data = ConstraintData::new("NoOrientationRule", ConstraintKind::AllowedOrientation(AllowedOrientation::new(false, false, false, false, false)));
-    assert!(!data.validate().is_valid);
-    assert!(has_error(&data, "At least one orientation must be selected"));
-}
-
-#[test]
-fn validate_bool_input_valid() {
-    for value in [true, false] {
-        let result = ConstraintData::new("BoolRule", ConstraintKind::BoolInput(value)).validate();
-        assert!(result.is_valid);
-        assert!(result.errors.is_empty());
-    }
-}
-
-#[test]
-fn validate_min_txt_ht_th_valid() {
-    let text = MinimumTextHeightThickness { min_text_height: 1.0, min_text_thickness: 0.15 };
-    let result = ConstraintData::new("ValidTextRule", ConstraintKind::MinimumTextHeightThickness(text)).validate();
-    assert!(result.is_valid);
-    assert!(result.errors.is_empty());
-}
-
-#[test]
-fn validate_min_txt_ht_th_invalid() {
-    let text = |h, t| ConstraintKind::MinimumTextHeightThickness(MinimumTextHeightThickness { min_text_height: h, min_text_thickness: t });
-
-    let data1 = ConstraintData::new("NegativeHeightRule", text(-1.0, 0.15));
-    assert!(!data1.validate().is_valid);
-    assert!(has_error(&data1, "Minimum Text Height must be greater than 0"));
-
-    let data2 = ConstraintData::new("NegativeThicknessRule", text(1.0, -0.15));
-    assert!(!data2.validate().is_valid);
-    assert!(has_error(&data2, "Minimum Text Thickness must be greater than 0"));
-
-    let result3 = ConstraintData::new("", ConstraintKind::MinimumTextHeightThickness(MinimumTextHeightThickness::default())).validate();
-    assert!(!result3.is_valid);
-    assert_eq!(result3.errors.len(), 2);
-}
-
-#[test]
-fn validate_custom_rule_valid() {
-    let result = ConstraintData::new("ValidCustomRule", ConstraintKind::CustomRule("(constraint clearance (min 0.2mm))".to_string())).validate();
-    assert!(result.is_valid);
-    assert!(result.errors.is_empty());
-}
-
-#[test]
-fn validate_custom_rule_invalid() {
-    let data = ConstraintData::new("InvalidCustomRule", ConstraintKind::CustomRule(String::new()));
-    assert!(!data.validate().is_valid);
-    assert!(has_error(&data, "Rule text cannot be empty"));
-}
-
-#[test]
-fn panel_matcher_exact_match_via_style() {
+fn rule_editor_panel_matcher() {
+    let cases: &[(&str, fn())] = &[
+        ("panel_matcher_exact_match_via_style", || {
     let rule = rule(
         "ViaStyleRule",
         &[(C::ViaDiameter, Some(500000), Some(600000), Some(800000)), (C::HoleSize, Some(200000), Some(300000), Some(400000))],
@@ -351,18 +334,14 @@ fn panel_matcher_exact_match_via_style() {
     assert_eq!(matches.len(), 1);
     assert_eq!(matches[0].panel_type, P::ViaStyle);
     assert_eq!(matches[0].claimed_constraints, set(&[C::ViaDiameter, C::HoleSize]));
-}
-
-#[test]
-fn panel_matcher_partial_match_via_diameter() {
+}),
+        ("panel_matcher_partial_match_via_diameter", || {
     let matches = DrcPanelMatcher::new().match_rule(&rule("ViaDiameterOnlyRule", &[(C::ViaDiameter, Some(500000), None, None)]));
     assert_eq!(matches.len(), 1);
     assert_eq!(matches[0].panel_type, P::MinimumViaDiameter);
     assert_eq!(matches[0].claimed_constraints, set(&[C::ViaDiameter]));
-}
-
-#[test]
-fn panel_matcher_split_rule() {
+}),
+        ("panel_matcher_split_rule", || {
     let rule = rule(
         "SplitRule",
         &[(C::ViaDiameter, Some(500000), None, None), (C::HoleSize, Some(200000), None, None), (C::Clearance, Some(150000), None, None)],
@@ -373,10 +352,8 @@ fn panel_matcher_split_rule() {
     assert_eq!(matches[0].claimed_constraints.len(), 2);
     assert_eq!(matches[1].panel_type, P::MinimumClearance);
     assert_eq!(matches[1].claimed_constraints, set(&[C::Clearance]));
-}
-
-#[test]
-fn panel_matcher_priority_diff_pair_over_routing_width() {
+}),
+        ("panel_matcher_priority_diff_pair_over_routing_width", || {
     let rule = rule(
         "DiffPairRule",
         &[(C::TrackWidth, Some(200000), Some(250000), Some(300000)), (C::DiffPairGap, Some(100000), Some(150000), Some(200000))],
@@ -386,10 +363,8 @@ fn panel_matcher_priority_diff_pair_over_routing_width() {
     assert_eq!(matches[0].panel_type, P::RoutingDiffPair);
     assert!(matches[0].claimed_constraints.contains(&C::TrackWidth));
     assert!(matches[0].claimed_constraints.contains(&C::DiffPairGap));
-}
-
-#[test]
-fn panel_matcher_diff_pair_with_optional_uncoupled() {
+}),
+        ("panel_matcher_diff_pair_with_optional_uncoupled", || {
     let rule = rule(
         "DiffPairWithUncoupledRule",
         &[(C::TrackWidth, Some(200000), None, None), (C::DiffPairGap, Some(100000), None, None), (C::MaxUncoupled, None, None, Some(5000000))],
@@ -398,49 +373,37 @@ fn panel_matcher_diff_pair_with_optional_uncoupled() {
     assert_eq!(matches.len(), 1);
     assert_eq!(matches[0].panel_type, P::RoutingDiffPair);
     assert_eq!(matches[0].claimed_constraints, set(&[C::TrackWidth, C::DiffPairGap, C::MaxUncoupled]));
-}
-
-#[test]
-fn panel_matcher_track_width_only() {
+}),
+        ("panel_matcher_track_width_only", || {
     let matches = DrcPanelMatcher::new().match_rule(&rule("TrackWidthOnlyRule", &[(C::TrackWidth, Some(200000), Some(250000), Some(300000))]));
     assert_eq!(matches.len(), 1);
     assert_eq!(matches[0].panel_type, P::RoutingWidth);
     assert!(matches[0].claimed_constraints.contains(&C::TrackWidth));
-}
-
-#[test]
-fn panel_matcher_text_height_and_thickness() {
+}),
+        ("panel_matcher_text_height_and_thickness", || {
     let rule = rule("TextRule", &[(C::TextHeight, Some(1000000), None, None), (C::TextThickness, Some(150000), None, None)]);
     let matches = DrcPanelMatcher::new().match_rule(&rule);
     assert_eq!(matches.len(), 1);
     assert_eq!(matches[0].panel_type, P::MinimumTextHeightAndThickness);
     assert_eq!(matches[0].claimed_constraints.len(), 2);
-}
-
-#[test]
-fn panel_matcher_length_constraint() {
+}),
+        ("panel_matcher_length_constraint", || {
     let matches = DrcPanelMatcher::new().match_rule(&rule("LengthRule", &[(C::Length, Some(10000000), Some(30000000), Some(50000000))]));
     assert_eq!(matches.len(), 1);
     assert_eq!(matches[0].panel_type, P::AbsoluteLength);
     assert!(matches[0].claimed_constraints.contains(&C::Length));
-}
-
-#[test]
-fn panel_matcher_length_and_skew_constraint() {
+}),
+        ("panel_matcher_length_and_skew_constraint", || {
     let rule = rule("MatchedLengthRule", &[(C::Length, Some(10000000), Some(30000000), Some(50000000)), (C::Skew, None, None, Some(1000000))]);
     let matches = DrcPanelMatcher::new().match_rule(&rule);
     assert_eq!(matches.len(), 1);
     assert_eq!(matches[0].panel_type, P::MatchedLengthDiffPair);
     assert_eq!(matches[0].claimed_constraints, set(&[C::Length, C::Skew]));
-}
-
-#[test]
-fn panel_matcher_empty_rule() {
+}),
+        ("panel_matcher_empty_rule", || {
     assert!(DrcPanelMatcher::new().match_rule(&rule("EmptyRule", &[])).is_empty());
-}
-
-#[test]
-fn panel_matcher_can_panel_load() {
+}),
+        ("panel_matcher_can_panel_load", || {
     let matcher = DrcPanelMatcher::new();
     let via_style_constraints = set(&[C::ViaDiameter, C::HoleSize]);
     let clearance_constraint = set(&[C::Clearance]);
@@ -448,10 +411,8 @@ fn panel_matcher_can_panel_load() {
     assert!(!matcher.can_panel_load(P::ViaStyle, &clearance_constraint));
     assert!(matcher.can_panel_load(P::CustomRule, &via_style_constraints));
     assert!(matcher.can_panel_load(P::CustomRule, &clearance_constraint));
-}
-
-#[test]
-fn panel_matcher_get_panel_for_constraint() {
+}),
+        ("panel_matcher_get_panel_for_constraint", || {
     let matcher = DrcPanelMatcher::new();
     assert_eq!(matcher.get_panel_for_constraint(C::Clearance), P::MinimumClearance);
     assert_eq!(matcher.get_panel_for_constraint(C::EdgeClearance), P::CopperToEdgeClearance);
@@ -459,10 +420,20 @@ fn panel_matcher_get_panel_for_constraint() {
     assert_eq!(matcher.get_panel_for_constraint(C::HoleToHole), P::HoleToHoleDistance);
     assert_eq!(matcher.get_panel_for_constraint(C::SilkClearance), P::SilkToSilkClearance);
     assert_eq!(matcher.get_panel_for_constraint(C::TrackWidth), P::RoutingWidth);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
-fn rule_loader_via_style_from_text() {
+fn rule_editor_loader() {
+    let cases: &[(&str, fn())] = &[
+        ("rule_loader_via_style_from_text", || {
     let rule_text = "(version 1)\n\
         (rule \"Via Test\"\n\
         \x20   (constraint via_diameter (min 0.5mm) (opt 0.6mm) (max 0.8mm))\n\
@@ -476,10 +447,8 @@ fn rule_loader_via_style_from_text() {
     check_close(via.max_via_diameter, 0.8);
     check_close(via.min_via_hole_size, 0.2);
     check_close(via.max_via_hole_size, 0.4);
-}
-
-#[test]
-fn rule_loader_routing_width_from_text() {
+}),
+        ("rule_loader_routing_width_from_text", || {
     let rule_text = "(version 1)\n(rule \"Track Test\"\n    (constraint track_width (min 0.2mm) (opt 0.25mm) (max 0.3mm)))";
     let entries = DrcRuleLoader::new().load_from_string(rule_text);
     assert_eq!(entries.len(), 1);
@@ -488,10 +457,8 @@ fn rule_loader_routing_width_from_text() {
     let width = kind!(data(&entries[0]), RoutingWidth);
     check_close(width.opt_width, 0.25);
     check_close(width.width_tolerance, 0.05);
-}
-
-#[test]
-fn rule_loader_diff_pair_from_text() {
+}),
+        ("rule_loader_diff_pair_from_text", || {
     let rule_text = "(version 1)\n\
         (rule \"Diff Pair Test\"\n\
         \x20   (constraint track_width (min 0.2mm) (opt 0.25mm) (max 0.3mm))\n\
@@ -506,10 +473,8 @@ fn rule_loader_diff_pair_from_text() {
     check_close(dp.opt_gap, 0.15);
     check_close(dp.gap_tolerance, 0.05);
     check_close(dp.max_uncoupled_length, 5.0);
-}
-
-#[test]
-fn rule_loader_split_rule_from_text() {
+}),
+        ("rule_loader_split_rule_from_text", || {
     let rule_text = "(version 1)\n\
         (rule \"Split Test\"\n\
         \x20   (constraint via_diameter (min 0.5mm))\n\
@@ -522,10 +487,8 @@ fn rule_loader_split_rule_from_text() {
     assert_eq!(entries[1].panel_type, P::MinimumClearance);
     assert_eq!(entries[1].rule_name, "Split Test");
     check_close(kind!(data(&entries[1]), NumericInput).numeric_input_value, 0.15);
-}
-
-#[test]
-fn rule_loader_vme_wren_clearance_under_fpga() {
+}),
+        ("rule_loader_vme_wren_clearance_under_fpga", || {
     let rule_text = "(version 1)\n\
         (rule \"clearance_under_fpga\"\n\
         \x20   (constraint clearance (min 0.1mm))\n\
@@ -545,10 +508,8 @@ fn rule_loader_vme_wren_clearance_under_fpga() {
     check_close(via.min_via_diameter, 0.4);
     check_close(via.min_via_hole_size, 0.2);
     check_close(kind!(data(&entries[1]), NumericInput).numeric_input_value, 0.1);
-}
-
-#[test]
-fn rule_loader_text_height_thickness_from_text() {
+}),
+        ("rule_loader_text_height_thickness_from_text", || {
     let rule_text = "(version 1)\n(rule \"Text Test\"\n    (constraint text_height (min 1mm))\n    (constraint text_thickness (min 0.15mm)))";
     let entries = DrcRuleLoader::new().load_from_string(rule_text);
     assert_eq!(entries.len(), 1);
@@ -556,10 +517,8 @@ fn rule_loader_text_height_thickness_from_text() {
     let text = kind!(data(&entries[0]), MinimumTextHeightThickness);
     check_close(text.min_text_height, 1.0);
     check_close(text.min_text_thickness, 0.15);
-}
-
-#[test]
-fn rule_loader_absolute_length_from_text() {
+}),
+        ("rule_loader_absolute_length_from_text", || {
     let rule_text = "(version 1)\n(rule \"Length Test\"\n    (constraint length (min 10mm) (opt 30mm) (max 50mm)))";
     let entries = DrcRuleLoader::new().load_from_string(rule_text);
     assert_eq!(entries.len(), 1);
@@ -569,10 +528,8 @@ fn rule_loader_absolute_length_from_text() {
     check_close(length.minimum_length(), 10.0);
     check_close(length.opt_length, 30.0);
     check_close(length.maximum_length(), 50.0);
-}
-
-#[test]
-fn rule_loader_matched_length_with_skew() {
+}),
+        ("rule_loader_matched_length_with_skew", || {
     let rule_text = "(version 1)\n(rule \"DP Length Match\"\n    (constraint length (min 10mm) (opt 30mm) (max 50mm))\n    (constraint skew (max 1mm)))";
     let entries = DrcRuleLoader::new().load_from_string(rule_text);
     assert_eq!(entries.len(), 1);
@@ -583,10 +540,191 @@ fn rule_loader_matched_length_with_skew() {
     check_close(matched.length.opt_length, 30.0);
     check_close(matched.length.maximum_length(), 50.0);
     check_close(matched.max_skew, 1.0);
+}),
+        ("rule_loader_with_condition", || {
+    let rule_text = "(version 1)\n(rule \"Conditional Test\"\n    (condition \"A.NetClass == 'Power'\")\n    (constraint clearance (min 0.3mm)))";
+    let entries = DrcRuleLoader::new().load_from_string(rule_text);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].rule_name, "Conditional Test");
+    assert_eq!(entries[0].condition, "A.NetClass == 'Power'");
+    assert_eq!(data(&entries[0]).base.rule_condition, "A.NetClass == 'Power'");
+}),
+        ("rule_loader_multiple_rules", || {
+    let rule_text = "(version 1)\n\
+        (rule \"Rule A\"\n    (constraint clearance (min 0.2mm)))\n\
+        (rule \"Rule B\"\n    (constraint track_width (min 0.15mm)))\n\
+        (rule \"Rule C\"\n    (constraint via_diameter (min 0.5mm))\n    (constraint hole_size (min 0.3mm)))";
+    let entries = DrcRuleLoader::new().load_from_string(rule_text);
+    assert_eq!(entries.len(), 3);
+    assert_eq!((entries[0].rule_name.as_str(), entries[0].panel_type), ("Rule A", P::MinimumClearance));
+    assert_eq!((entries[1].rule_name.as_str(), entries[1].panel_type), ("Rule B", P::RoutingWidth));
+    assert_eq!((entries[2].rule_name.as_str(), entries[2].panel_type), ("Rule C", P::ViaStyle));
+}),
+        ("rule_loader_empty_rule", || {
+    let entries = DrcRuleLoader::new().load_from_string("(version 1)\n(rule \"Empty Rule\")");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].panel_type, P::CustomRule);
+    assert_eq!(entries[0].rule_name, "Empty Rule");
+}),
+        ("rule_loader_invalid_text", || {
+    assert!(DrcRuleLoader::new().load_from_string("not valid rule text at all").is_empty());
+}),
+        ("rule_loader_numeric_constraints", || {
+    let rule_text = "(version 1)\n\
+        (rule \"Edge Clearance\"\n    (constraint edge_clearance (min 0.5mm)))\n\
+        (rule \"Hole Clearance\"\n    (constraint hole_clearance (min 0.3mm)))\n\
+        (rule \"Courtyard\"\n    (constraint courtyard_clearance (min 0.25mm)))";
+    let entries = DrcRuleLoader::new().load_from_string(rule_text);
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0].panel_type, P::CopperToEdgeClearance);
+    assert_eq!(entries[1].panel_type, P::CopperToHoleClearance);
+    assert_eq!(entries[2].panel_type, P::CourtyardClearance);
+}),
+        ("integration_load_hole_clearance_rules", || {
+    let rule_text = "(version 1)\n\
+        (rule \"PTH to Track Clearance\"\n\
+        \x20   (constraint hole_clearance (min 1.0mm))\n\
+        \x20   (condition \"A.Type == 'Pad' && A.Pad_Type == 'Through-hole' && B.Type =='Track'\"))\n\
+        (rule \"Max Drill Hole Size Mechanical\"\n\
+        \x20   (constraint hole (max 2.0mm))\n\
+        \x20   (condition \"A.Type == 'Pad'\"))";
+    let entries = DrcRuleLoader::new().load_from_string(rule_text);
+    assert!(entries.len() >= 2);
+    assert_eq!(entries[0].panel_type, P::CopperToHoleClearance);
+    assert_eq!(entries[0].rule_name, "PTH to Track Clearance");
+    assert!(!entries[0].condition.is_empty());
+    assert_eq!(entries[1].panel_type, P::HoleSize);
+    assert_eq!(entries[1].rule_name, "Max Drill Hole Size Mechanical");
+}),
+        ("integration_load_edge_clearance_with_severity", || {
+    let rule_text = "(version 1)\n(rule board_edge\n    (constraint edge_clearance (min 1mm))\n    (condition \"A.memberOf('board_edge')\")\n    (severity ignore))";
+    let entries = DrcRuleLoader::new().load_from_string(rule_text);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].panel_type, P::CopperToEdgeClearance);
+    assert_eq!(entries[0].rule_name, "board_edge");
+    assert_eq!(entries[0].severity, Severity::Ignore);
+}),
+        ("integration_load_connection_width_rules", || {
+    let rule_text = "(version 1)\n\
+        (rule high_current_netclass\n    (constraint connection_width (min 0.16mm))\n    (condition \"A.NetClass == 'High_current'\"))\n\
+        (rule high_current_area\n    (constraint connection_width (min 0.16mm))\n    (condition \"A.insideArea('high_current')\"))";
+    let entries = DrcRuleLoader::new().load_from_string(rule_text);
+    assert_eq!(entries.len(), 2);
+    for entry in &entries {
+        assert_eq!(entry.panel_type, P::MinimumConnectionWidth);
+        assert!(!entry.condition.is_empty());
+    }
+}),
+        ("integration_split_rule_preserves_order", || {
+    let rule_text = "(version 1)\n\
+        (rule \"Rule A\"\n    (constraint clearance (min 0.2mm)))\n\
+        (rule \"Rule B\"\n    (constraint via_diameter (min 0.5mm))\n    (constraint hole_size (min 0.2mm))\n    (constraint track_width (min 0.15mm)))\n\
+        (rule \"Rule C\"\n    (constraint edge_clearance (min 0.3mm)))";
+    let entries = DrcRuleLoader::new().load_from_string(rule_text);
+    assert!(entries.len() >= 4);
+
+    let names: Vec<&str> = entries.iter().map(|entry| entry.rule_name.as_str()).collect();
+    assert_eq!(names.iter().filter(|n| **n == "Rule A").count(), 1);
+    assert!(names.iter().filter(|n| **n == "Rule B").count() >= 2);
+    assert_eq!(names.iter().filter(|n| **n == "Rule C").count(), 1);
+
+    let last_a = names.iter().rposition(|n| *n == "Rule A").expect("Rule A");
+    let first_b = names.iter().position(|n| *n == "Rule B").expect("Rule B");
+    let last_b = names.iter().rposition(|n| *n == "Rule B").expect("Rule B");
+    let first_c = names.iter().position(|n| *n == "Rule C").expect("Rule C");
+    assert!(last_a < first_b);
+    assert!(last_b < first_c);
+}),
+        ("rule_loader_non_standard_orientation_falls_back_to_custom", || {
+    let loader = DrcRuleLoader::new();
+    for rule_text in [
+        "(version 1)\n(rule \"Angled\"\n    (constraint assertion \"A.Orientation == 46 deg\")\n)",
+        "(version 1)\n(rule Angled\n    (constraint assertion \"A.Orientation == 46 deg\")\n)",
+    ] {
+        let entries = loader.load_from_string(rule_text);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].panel_type, P::CustomRule);
+        let text = kind!(data(&entries[0]), CustomRule);
+        assert!(text.contains("46 deg"));
+        assert!(!text.contains("Angled"));
+    }
+}),
+        ("rule_loader_standard_orientation_loads_structured", || {
+    let loader = DrcRuleLoader::new();
+    for rule_text in [
+        "(version 1)\n(rule \"Standard\"\n    (constraint assertion \"A.Orientation == 0 deg || A.Orientation == 90 deg\")\n)",
+        "(version 1) (rule \"SingleLine\" (constraint assertion \"A.Orientation == 0 deg || A.Orientation == 90 deg\"))",
+    ] {
+        let entries = loader.load_from_string(rule_text);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].panel_type, P::AllowedOrientation);
+        let o = kind!(data(&entries[0]), AllowedOrientation);
+        assert!(o.allow_zero_degrees);
+        assert!(o.allow_ninety_degrees);
+        assert!(!o.allow_one_eighty_degrees);
+        assert!(!o.allow_all_degrees);
+    }
+}),
+        ("rule_loader_allow_all_orientation_loads_structured", || {
+    let rule_text = "(version 1)\n(rule \"AllAngles\"\n    (constraint assertion \"A.Orientation == 0 deg || A.Orientation == 90 deg || A.Orientation == 180 deg || A.Orientation == 270 deg\")\n)";
+    let entries = DrcRuleLoader::new().load_from_string(rule_text);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].panel_type, P::AllowedOrientation);
+    let o = kind!(data(&entries[0]), AllowedOrientation);
+    assert!(o.allow_all_degrees);
+    assert!(o.allow_zero_degrees && o.allow_ninety_degrees && o.allow_one_eighty_degrees && o.allow_two_seventy_degrees);
+}),
+        ("rule_loader_permitted_layers_inner_layer_falls_back_to_custom", || {
+    let rule_text = "(version 1)\n(rule \"InnerLayers\"\n    (constraint assertion \"A.Layer == 'F.Cu' || A.Layer == 'In1.Cu'\")\n)";
+    let entries = DrcRuleLoader::new().load_from_string(rule_text);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].panel_type, P::CustomRule);
+    assert!(kind!(data(&entries[0]), CustomRule).contains("In1.Cu"));
+}),
+        ("rule_loader_permitted_layers_standard_loads_structured", || {
+    let rule_text = "(version 1)\n(rule \"StandardLayers\"\n    (constraint assertion \"A.Layer == 'F.Cu' || A.Layer == 'B.Cu'\")\n)";
+    let entries = DrcRuleLoader::new().load_from_string(rule_text);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].panel_type, P::PermittedLayers);
+    let layers = kind!(data(&entries[0]), PermittedLayers);
+    assert!(layers.top_layer);
+    assert!(layers.bottom_layer);
+}),
+        ("rule_loader_time_domain_length_loads_structured", || {
+    let rule_text = "(version 1)\n(rule \"clk_delay\"\n    (constraint length (min 210ps) (max 230ps))\n)";
+    let entries = DrcRuleLoader::new().load_from_string(rule_text);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].panel_type, P::AbsoluteLength);
+    let length = kind!(data(&entries[0]), AbsoluteLengthTwo);
+    assert!(length.is_time_domain);
+    check_close(length.opt_length, 220.0);
+    check_close(length.tolerance, 10.0);
+}),
+        ("rule_loader_time_domain_skew_still_falls_back_to_custom", || {
+    let rule_text = "(version 1)\n(rule \"pair_ps\"\n    (constraint length (min 10mm) (opt 11mm) (max 12mm))\n    (constraint skew (max 5ps))\n)";
+    let entries = DrcRuleLoader::new().load_from_string(rule_text);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].panel_type, P::CustomRule);
+    assert!(kind!(data(&entries[0]), CustomRule).contains("5ps"));
+}),
+        ("rule_loader_spatial_length_stays_structured", || {
+    let entries = DrcRuleLoader::new().load_from_string("(version 1)\n(rule \"len_mm\"\n    (constraint length (min 30mm) (opt 40mm) (max 50mm))\n)");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].panel_type, P::AbsoluteLength);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
-fn rule_loader_matched_length_round_trip() {
+fn rule_editor_round_trips() {
+    let cases: &[(&str, fn())] = &[
+        ("rule_loader_matched_length_round_trip", || {
     let loader = DrcRuleLoader::new();
     let rule_text = "(version 1)\n(rule \"DP Match RT\"\n    (constraint length (min 10mm) (opt 30mm) (max 50mm))\n    (constraint skew (max 2.5mm)))";
     let mut entries = loader.load_from_string(rule_text);
@@ -606,10 +744,8 @@ fn rule_loader_matched_length_round_trip() {
     check_close(matched.length.minimum_length(), 10.0);
     check_close(matched.length.opt_length, 30.0);
     check_close(matched.length.maximum_length(), 50.0);
-}
-
-#[test]
-fn rule_loader_matched_length_within_diff_pairs() {
+}),
+        ("rule_loader_matched_length_within_diff_pairs", || {
     let loader = DrcRuleLoader::new();
     let rule_text =
         "(version 1)\n(rule \"DP Skew Within\"\n    (constraint length (min 10mm) (opt 30mm) (max 50mm))\n    (constraint skew (max 1mm) (within_diff_pairs)))";
@@ -629,10 +765,8 @@ fn rule_loader_matched_length_within_diff_pairs() {
     let matched = kind!(data(&reloaded[0]), MatchedLengthDiffPair);
     check_close(matched.max_skew, 1.0);
     assert!(matched.within_diff_pairs);
-}
-
-#[test]
-fn rule_loader_matched_length_without_within_diff_pairs() {
+}),
+        ("rule_loader_matched_length_without_within_diff_pairs", || {
     let rule_text = "(version 1)\n(rule \"DP Skew Bus\"\n    (constraint length (min 10mm) (opt 30mm) (max 50mm))\n    (constraint skew (max 2mm)))";
     let mut entries = DrcRuleLoader::new().load_from_string(rule_text);
     assert_eq!(entries.len(), 1);
@@ -640,141 +774,8 @@ fn rule_loader_matched_length_without_within_diff_pairs() {
 
     entries[0].was_edited = true;
     assert!(!save(&entries).contains("within_diff_pairs"));
-}
-
-#[test]
-fn rule_loader_with_condition() {
-    let rule_text = "(version 1)\n(rule \"Conditional Test\"\n    (condition \"A.NetClass == 'Power'\")\n    (constraint clearance (min 0.3mm)))";
-    let entries = DrcRuleLoader::new().load_from_string(rule_text);
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].rule_name, "Conditional Test");
-    assert_eq!(entries[0].condition, "A.NetClass == 'Power'");
-    assert_eq!(data(&entries[0]).base.rule_condition, "A.NetClass == 'Power'");
-}
-
-#[test]
-fn rule_loader_multiple_rules() {
-    let rule_text = "(version 1)\n\
-        (rule \"Rule A\"\n    (constraint clearance (min 0.2mm)))\n\
-        (rule \"Rule B\"\n    (constraint track_width (min 0.15mm)))\n\
-        (rule \"Rule C\"\n    (constraint via_diameter (min 0.5mm))\n    (constraint hole_size (min 0.3mm)))";
-    let entries = DrcRuleLoader::new().load_from_string(rule_text);
-    assert_eq!(entries.len(), 3);
-    assert_eq!((entries[0].rule_name.as_str(), entries[0].panel_type), ("Rule A", P::MinimumClearance));
-    assert_eq!((entries[1].rule_name.as_str(), entries[1].panel_type), ("Rule B", P::RoutingWidth));
-    assert_eq!((entries[2].rule_name.as_str(), entries[2].panel_type), ("Rule C", P::ViaStyle));
-}
-
-#[test]
-fn rule_loader_empty_rule() {
-    let entries = DrcRuleLoader::new().load_from_string("(version 1)\n(rule \"Empty Rule\")");
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].panel_type, P::CustomRule);
-    assert_eq!(entries[0].rule_name, "Empty Rule");
-}
-
-#[test]
-fn rule_loader_invalid_text() {
-    assert!(DrcRuleLoader::new().load_from_string("not valid rule text at all").is_empty());
-}
-
-#[test]
-fn rule_loader_numeric_constraints() {
-    let rule_text = "(version 1)\n\
-        (rule \"Edge Clearance\"\n    (constraint edge_clearance (min 0.5mm)))\n\
-        (rule \"Hole Clearance\"\n    (constraint hole_clearance (min 0.3mm)))\n\
-        (rule \"Courtyard\"\n    (constraint courtyard_clearance (min 0.25mm)))";
-    let entries = DrcRuleLoader::new().load_from_string(rule_text);
-    assert_eq!(entries.len(), 3);
-    assert_eq!(entries[0].panel_type, P::CopperToEdgeClearance);
-    assert_eq!(entries[1].panel_type, P::CopperToHoleClearance);
-    assert_eq!(entries[2].panel_type, P::CourtyardClearance);
-}
-
-#[test]
-fn rule_saver_basic_generation() {
-    let entry = edited_entry(P::MinimumClearance, "TestClearance", numeric("TestClearance", 0.2, "clearance"));
-    let result = save(&[entry]);
-    assert!(result.contains("(version 1)"));
-    assert!(result.contains("TestClearance"));
-    assert!(result.contains("clearance"));
-}
-
-#[test]
-fn rule_saver_round_trip_preservation() {
-    let original = "(rule \"Preserved Rule\"\n\t(constraint clearance (min 0.5mm)))";
-    let entry = LoadedPanelEntry {
-        original_rule_text: original.to_string(),
-        was_edited: false,
-        ..edited_entry(P::MinimumClearance, "Preserved Rule", numeric("Preserved Rule", 0.5, "clearance"))
-    };
-    assert!(save(&[entry]).contains(original));
-}
-
-#[test]
-fn rule_saver_edited_rule_regenerated() {
-    let entry = LoadedPanelEntry {
-        original_rule_text: "(rule \"EditedRule\"\n\t(constraint clearance (min 0.5mm)))".to_string(),
-        ..edited_entry(P::MinimumClearance, "EditedRule", numeric("EditedRule", 0.3, "clearance"))
-    };
-    let result = save(&[entry]);
-    assert!(!result.contains("0.5mm"));
-    assert!(result.contains("EditedRule"));
-}
-
-#[test]
-fn rule_saver_via_style_rule() {
-    let entry = edited_entry(P::ViaStyle, "ViaTest", ConstraintData::new("ViaTest", ConstraintKind::ViaStyle(via_style(0.5, 0.8, 0.2, 0.4))));
-    let result = save(&[entry]);
-    assert!(result.contains("ViaTest"));
-    assert!(result.contains("via_diameter"));
-    assert!(result.contains("hole_size"));
-}
-
-#[test]
-fn rule_saver_multiple_entries() {
-    let entry1 = edited_entry(P::MinimumClearance, "RuleA", numeric("RuleA", 0.2, "clearance"));
-    let entry2 =
-        edited_entry(P::RoutingWidth, "RuleB", ConstraintData::new("RuleB", ConstraintKind::RoutingWidth(RoutingWidth { opt_width: 0.2, width_tolerance: 0.1 })));
-    let result = save(&[entry1, entry2]);
-    let pos_a = result.find("RuleA").expect("RuleA is saved");
-    let pos_b = result.find("RuleB").expect("RuleB is saved");
-    assert!(pos_a < pos_b);
-}
-
-#[test]
-fn rule_saver_with_condition() {
-    let mut data = numeric("ConditionalRule", 0.3, "clearance");
-    data.base.rule_condition = "A.NetClass == 'Power'".to_string();
-    let entry = LoadedPanelEntry { condition: "A.NetClass == 'Power'".to_string(), ..edited_entry(P::MinimumClearance, "ConditionalRule", data) };
-    let result = save(&[entry]);
-    assert!(result.contains("ConditionalRule"));
-    assert!(result.contains("condition"));
-    assert!(result.contains("Power"));
-}
-
-#[test]
-fn rule_saver_empty_entries() {
-    let result = save(&[]);
-    assert!(result.contains("(version 1)"));
-    assert_eq!(result.trim_end(), "(version 1)");
-}
-
-#[test]
-fn rule_saver_null_constraint_data() {
-    let entry = LoadedPanelEntry {
-        panel_type: P::MinimumClearance,
-        rule_name: "Null Data Rule".to_string(),
-        was_edited: true,
-        ..LoadedPanelEntry::default()
-    };
-    let result = save(&[entry]);
-    assert!(result.contains("(version 1)"));
-    assert!(!result.contains("Null Data Rule"));
-}
-
-#[test]
-fn rule_saver_load_save_round_trip() {
+}),
+        ("rule_saver_load_save_round_trip", || {
     let loader = DrcRuleLoader::new();
     let mut entries = loader.load_from_string("(version 1)\n(rule \"RoundTripTest\"\n    (constraint clearance (min 0.25mm)))");
     assert_eq!(entries.len(), 1);
@@ -785,92 +786,8 @@ fn rule_saver_load_save_round_trip() {
     assert_eq!(reloaded.len(), 1);
     assert_eq!(reloaded[0].rule_name, "RoundTripTest");
     assert_eq!(reloaded[0].panel_type, entries[0].panel_type);
-}
-
-#[test]
-fn rule_saver_preserves_quoted_name_with_spaces() {
-    let original_name = "Annular width: LEDs";
-    let entry = edited_entry(P::MinimumClearance, original_name, numeric(original_name, 0.085, "annular_width"));
-    let result = save(&[entry]);
-    assert!(result.contains("\"Annular width: LEDs\""));
-    assert!(!result.contains("Annular_width__LEDs"));
-
-    let reloaded = DrcRuleLoader::new().load_from_string(&result);
-    assert_eq!(reloaded.len(), 1);
-    assert_eq!(reloaded[0].rule_name, original_name);
-}
-
-#[test]
-fn rule_saver_preserves_bare_symbol_name_unquoted() {
-    let entry = edited_entry(P::MinimumClearance, "My_Bare_Rule-1.0", numeric("My_Bare_Rule-1.0", 0.2, "clearance"));
-    let result = save(&[entry]);
-    assert!(result.contains("(rule My_Bare_Rule-1.0\n"));
-    assert!(!result.contains("\"My_Bare_Rule-1.0\""));
-}
-
-#[test]
-fn rule_saver_quotes_name_starting_with_digit() {
-    let entry = edited_entry(P::MinimumClearance, "3.3V_Power", numeric("3.3V_Power", 0.2, "clearance"));
-    let result = save(&[entry]);
-    assert!(result.contains("\"3.3V_Power\""));
-
-    let reloaded = DrcRuleLoader::new().load_from_string(&result);
-    assert_eq!(reloaded.len(), 1);
-    assert_eq!(reloaded[0].rule_name, "3.3V_Power");
-}
-
-#[test]
-fn rule_saver_diff_pair_rule() {
-    let entry = edited_entry(P::RoutingDiffPair, "DiffPairTest", ConstraintData::new("DiffPairTest", diff_pair(0.25, 0.05, 0.15, 0.05, 5.0)));
-    let result = save(&[entry]);
-    assert!(result.contains("DiffPairTest"));
-    assert!(result.contains("track_width"));
-    assert!(result.contains("diff_pair_gap"));
-}
-
-#[test]
-fn integration_load_hole_clearance_rules() {
-    let rule_text = "(version 1)\n\
-        (rule \"PTH to Track Clearance\"\n\
-        \x20   (constraint hole_clearance (min 1.0mm))\n\
-        \x20   (condition \"A.Type == 'Pad' && A.Pad_Type == 'Through-hole' && B.Type =='Track'\"))\n\
-        (rule \"Max Drill Hole Size Mechanical\"\n\
-        \x20   (constraint hole (max 2.0mm))\n\
-        \x20   (condition \"A.Type == 'Pad'\"))";
-    let entries = DrcRuleLoader::new().load_from_string(rule_text);
-    assert!(entries.len() >= 2);
-    assert_eq!(entries[0].panel_type, P::CopperToHoleClearance);
-    assert_eq!(entries[0].rule_name, "PTH to Track Clearance");
-    assert!(!entries[0].condition.is_empty());
-    assert_eq!(entries[1].panel_type, P::HoleSize);
-    assert_eq!(entries[1].rule_name, "Max Drill Hole Size Mechanical");
-}
-
-#[test]
-fn integration_load_edge_clearance_with_severity() {
-    let rule_text = "(version 1)\n(rule board_edge\n    (constraint edge_clearance (min 1mm))\n    (condition \"A.memberOf('board_edge')\")\n    (severity ignore))";
-    let entries = DrcRuleLoader::new().load_from_string(rule_text);
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].panel_type, P::CopperToEdgeClearance);
-    assert_eq!(entries[0].rule_name, "board_edge");
-    assert_eq!(entries[0].severity, Severity::Ignore);
-}
-
-#[test]
-fn integration_load_connection_width_rules() {
-    let rule_text = "(version 1)\n\
-        (rule high_current_netclass\n    (constraint connection_width (min 0.16mm))\n    (condition \"A.NetClass == 'High_current'\"))\n\
-        (rule high_current_area\n    (constraint connection_width (min 0.16mm))\n    (condition \"A.insideArea('high_current')\"))";
-    let entries = DrcRuleLoader::new().load_from_string(rule_text);
-    assert_eq!(entries.len(), 2);
-    for entry in &entries {
-        assert_eq!(entry.panel_type, P::MinimumConnectionWidth);
-        assert!(!entry.condition.is_empty());
-    }
-}
-
-#[test]
-fn integration_save_load_round_trip_multiple_rules() {
+}),
+        ("integration_save_load_round_trip_multiple_rules", || {
     let loader = DrcRuleLoader::new();
     let original_text = "(version 1)\n\
         (rule ClearanceRule\n    (constraint clearance (min 0.2mm))\n    (condition \"A.NetClass == 'Power'\"))\n\
@@ -887,10 +804,8 @@ fn integration_save_load_round_trip_multiple_rules() {
     assert_eq!(reloaded[1].panel_type, entries[1].panel_type);
     assert_eq!(reloaded[0].rule_name, "ClearanceRule");
     assert_eq!(reloaded[1].rule_name, "TrackWidthRule");
-}
-
-#[test]
-fn integration_save_load_via_style_round_trip() {
+}),
+        ("integration_save_load_via_style_round_trip", || {
     let loader = DrcRuleLoader::new();
     let original_text = "(version 1)\n\
         (rule \"Via Style\"\n\
@@ -908,130 +823,8 @@ fn integration_save_load_via_style_round_trip() {
     let via = kind!(data(&reloaded[0]), ViaStyle);
     check_close(via.min_via_diameter, original.min_via_diameter);
     check_close(via.min_via_hole_size, original.min_via_hole_size);
-}
-
-#[test]
-fn integration_split_rule_preserves_order() {
-    let rule_text = "(version 1)\n\
-        (rule \"Rule A\"\n    (constraint clearance (min 0.2mm)))\n\
-        (rule \"Rule B\"\n    (constraint via_diameter (min 0.5mm))\n    (constraint hole_size (min 0.2mm))\n    (constraint track_width (min 0.15mm)))\n\
-        (rule \"Rule C\"\n    (constraint edge_clearance (min 0.3mm)))";
-    let entries = DrcRuleLoader::new().load_from_string(rule_text);
-    assert!(entries.len() >= 4);
-
-    let names: Vec<&str> = entries.iter().map(|entry| entry.rule_name.as_str()).collect();
-    assert_eq!(names.iter().filter(|n| **n == "Rule A").count(), 1);
-    assert!(names.iter().filter(|n| **n == "Rule B").count() >= 2);
-    assert_eq!(names.iter().filter(|n| **n == "Rule C").count(), 1);
-
-    let last_a = names.iter().rposition(|n| *n == "Rule A").expect("Rule A");
-    let first_b = names.iter().position(|n| *n == "Rule B").expect("Rule B");
-    let last_b = names.iter().rposition(|n| *n == "Rule B").expect("Rule B");
-    let first_c = names.iter().position(|n| *n == "Rule C").expect("Rule C");
-    assert!(last_a < first_b);
-    assert!(last_b < first_c);
-}
-
-fn silk_entry(panel_type: P, rule_name: &str, condition: &str, layers: &[i32], value: f64) -> LoadedPanelEntry {
-    let mut data = data_with(
-        rule_name,
-        ConstraintKind::NumericInput(NumericInput { panel: Some(panel_type), numeric_input_value: value }),
-        "silk_clearance",
-    );
-    data.base.rule_condition = condition.to_string();
-    let mut layer_condition = LayerSet::default();
-    for &layer in layers {
-        layer_condition.set(layer);
-    }
-    LoadedPanelEntry { condition: condition.to_string(), layer_condition, ..edited_entry(panel_type, rule_name, data) }
-}
-
-#[test]
-fn rule_saver_silk_to_soldermask_with_condition() {
-    let result = save(&[silk_entry(P::SilkToSoldermaskClearance, "SilkMaskTest", "A.NetClass == 'Power'", &[F_SILKS.0], 0.15)]);
-    assert!(result.contains("L == 'F.Mask'"));
-    assert!(result.contains("Power"));
-    assert!(!result.contains("(layer"));
-    assert_eq!(count(&result, "(condition"), 1);
-}
-
-#[test]
-fn rule_saver_silk_to_soldermask_no_extra_condition() {
-    let result = save(&[silk_entry(P::SilkToSoldermaskClearance, "SilkMaskSimple", "", &[B_SILKS.0], 0.1)]);
-    assert!(result.contains("L == 'B.Mask'"));
-    assert!(result.contains("(condition"));
-    assert!(!result.contains("(layer"));
-}
-
-#[test]
-fn rule_saver_silk_to_silk_both_layers() {
-    let result = save(&[silk_entry(P::SilkToSilkClearance, "SilkSilkBoth", "", &[F_SILKS.0, B_SILKS.0], 0.2)]);
-    assert!(result.contains("L == 'F.SilkS' || L == 'B.SilkS'"));
-    assert!(result.contains("(condition"));
-    assert!(!result.contains("(layer"));
-}
-
-#[test]
-fn rule_saver_silk_to_silk_front_only() {
-    let result = save(&[silk_entry(P::SilkToSilkClearance, "SilkSilkFront", "", &[F_SILKS.0], 0.2)]);
-    assert!(result.contains("L == 'F.SilkS'"));
-    assert!(!result.contains("B.SilkS"));
-    assert!(result.contains("(condition"));
-    assert!(!result.contains("(layer"));
-}
-
-#[test]
-fn rule_saver_silk_to_silk_with_condition() {
-    let result = save(&[silk_entry(P::SilkToSilkClearance, "SilkSilkCond", "A.NetClass == 'Signal'", &[F_SILKS.0], 0.2)]);
-    assert!(result.contains("L == 'F.SilkS'"));
-    assert!(result.contains("Signal"));
-    assert_eq!(count(&result, "(condition"), 1);
-}
-
-#[test]
-fn validate_vias_under_smd_valid() {
-    for kind in [vias_under_smd(false, true, false, false), vias_under_smd(true, true, true, true)] {
-        let result = ConstraintData::new("Vias", kind).validate();
-        assert!(result.is_valid);
-        assert!(result.errors.is_empty());
-    }
-}
-
-#[test]
-fn validate_vias_under_smd_invalid() {
-    let data = ConstraintData::new("NoneSelected", vias_under_smd(false, false, false, false));
-    assert!(!data.validate().is_valid);
-    assert!(has_error(&data, "At least one via type must be selected"));
-}
-
-#[test]
-fn vias_under_smd_clause_generation() {
-    let clauses = |kind| data_with("TestRule", kind, "disallow_via").constraint_clauses();
-
-    let all = clauses(vias_under_smd(true, true, true, true));
-    assert_eq!(all.len(), 1);
-    assert!(all[0].contains("disallow via"));
-    assert!(!all[0].contains("through_via"));
-
-    let micro = clauses(vias_under_smd(false, true, false, false));
-    assert_eq!(micro.len(), 1);
-    assert!(micro[0].contains("micro_via"));
-    for absent in ["through_via", "blind_via", "buried_via"] {
-        assert!(!micro[0].contains(absent));
-    }
-
-    let two = clauses(vias_under_smd(true, false, true, false));
-    assert_eq!(two.len(), 1);
-    assert!(two[0].contains("through_via"));
-    assert!(two[0].contains("blind_via"));
-    assert!(!two[0].contains("micro_via"));
-    assert!(!two[0].contains("buried_via"));
-
-    assert!(clauses(vias_under_smd(false, false, false, false)).is_empty());
-}
-
-#[test]
-fn integration_vias_under_smd_round_trip() {
+}),
+        ("integration_vias_under_smd_round_trip", || {
     let loader = DrcRuleLoader::new();
     let flags = |entry: &LoadedPanelEntry| {
         let v = kind!(data(entry), ViasUnderSmd);
@@ -1072,87 +865,8 @@ fn integration_vias_under_smd_round_trip() {
     assert!(saved_text.contains("blind_via"));
     assert!(!saved_text.contains("micro_via"));
     assert!(!saved_text.contains("buried_via"));
-}
-
-#[test]
-fn rule_loader_non_standard_orientation_falls_back_to_custom() {
-    let loader = DrcRuleLoader::new();
-    for rule_text in [
-        "(version 1)\n(rule \"Angled\"\n    (constraint assertion \"A.Orientation == 46 deg\")\n)",
-        "(version 1)\n(rule Angled\n    (constraint assertion \"A.Orientation == 46 deg\")\n)",
-    ] {
-        let entries = loader.load_from_string(rule_text);
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].panel_type, P::CustomRule);
-        let text = kind!(data(&entries[0]), CustomRule);
-        assert!(text.contains("46 deg"));
-        assert!(!text.contains("Angled"));
-    }
-}
-
-#[test]
-fn rule_loader_standard_orientation_loads_structured() {
-    let loader = DrcRuleLoader::new();
-    for rule_text in [
-        "(version 1)\n(rule \"Standard\"\n    (constraint assertion \"A.Orientation == 0 deg || A.Orientation == 90 deg\")\n)",
-        "(version 1) (rule \"SingleLine\" (constraint assertion \"A.Orientation == 0 deg || A.Orientation == 90 deg\"))",
-    ] {
-        let entries = loader.load_from_string(rule_text);
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].panel_type, P::AllowedOrientation);
-        let o = kind!(data(&entries[0]), AllowedOrientation);
-        assert!(o.allow_zero_degrees);
-        assert!(o.allow_ninety_degrees);
-        assert!(!o.allow_one_eighty_degrees);
-        assert!(!o.allow_all_degrees);
-    }
-}
-
-#[test]
-fn rule_loader_allow_all_orientation_loads_structured() {
-    let rule_text = "(version 1)\n(rule \"AllAngles\"\n    (constraint assertion \"A.Orientation == 0 deg || A.Orientation == 90 deg || A.Orientation == 180 deg || A.Orientation == 270 deg\")\n)";
-    let entries = DrcRuleLoader::new().load_from_string(rule_text);
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].panel_type, P::AllowedOrientation);
-    let o = kind!(data(&entries[0]), AllowedOrientation);
-    assert!(o.allow_all_degrees);
-    assert!(o.allow_zero_degrees && o.allow_ninety_degrees && o.allow_one_eighty_degrees && o.allow_two_seventy_degrees);
-}
-
-#[test]
-fn rule_loader_permitted_layers_inner_layer_falls_back_to_custom() {
-    let rule_text = "(version 1)\n(rule \"InnerLayers\"\n    (constraint assertion \"A.Layer == 'F.Cu' || A.Layer == 'In1.Cu'\")\n)";
-    let entries = DrcRuleLoader::new().load_from_string(rule_text);
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].panel_type, P::CustomRule);
-    assert!(kind!(data(&entries[0]), CustomRule).contains("In1.Cu"));
-}
-
-#[test]
-fn rule_loader_permitted_layers_standard_loads_structured() {
-    let rule_text = "(version 1)\n(rule \"StandardLayers\"\n    (constraint assertion \"A.Layer == 'F.Cu' || A.Layer == 'B.Cu'\")\n)";
-    let entries = DrcRuleLoader::new().load_from_string(rule_text);
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].panel_type, P::PermittedLayers);
-    let layers = kind!(data(&entries[0]), PermittedLayers);
-    assert!(layers.top_layer);
-    assert!(layers.bottom_layer);
-}
-
-#[test]
-fn rule_loader_time_domain_length_loads_structured() {
-    let rule_text = "(version 1)\n(rule \"clk_delay\"\n    (constraint length (min 210ps) (max 230ps))\n)";
-    let entries = DrcRuleLoader::new().load_from_string(rule_text);
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].panel_type, P::AbsoluteLength);
-    let length = kind!(data(&entries[0]), AbsoluteLengthTwo);
-    assert!(length.is_time_domain);
-    check_close(length.opt_length, 220.0);
-    check_close(length.tolerance, 10.0);
-}
-
-#[test]
-fn round_trip_time_domain_length() {
+}),
+        ("round_trip_time_domain_length", || {
     let original =
         data_with("clk_delay", ConstraintKind::AbsoluteLengthTwo(AbsoluteLengthTwo { opt_length: 220.0, tolerance: 10.0, is_time_domain: true }), "length");
     let rule_text = original.generate_rule(&context(&original));
@@ -1166,10 +880,8 @@ fn round_trip_time_domain_length() {
     assert!(parsed.is_time_domain);
     check_close(parsed.opt_length, 220.0);
     check_close(parsed.tolerance, 10.0);
-}
-
-#[test]
-fn round_trip_length_without_opt() {
+}),
+        ("round_trip_length_without_opt", || {
     let entries = DrcRuleLoader::new().load_from_string("(version 1)\n(rule \"len_window\"\n    (constraint length (min 30mm) (max 50mm))\n)");
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].panel_type, P::AbsoluteLength);
@@ -1187,6 +899,197 @@ fn round_trip_length_without_opt() {
     for value in ["30mm", "40mm", "50mm"] {
         assert!(saved.contains(value));
     }
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
+}
+
+#[test]
+fn rule_editor_saver() {
+    let cases: &[(&str, fn())] = &[
+        ("rule_saver_basic_generation", || {
+    let entry = edited_entry(P::MinimumClearance, "TestClearance", numeric("TestClearance", 0.2, "clearance"));
+    let result = save(&[entry]);
+    assert!(result.contains("(version 1)"));
+    assert!(result.contains("TestClearance"));
+    assert!(result.contains("clearance"));
+}),
+        ("rule_saver_round_trip_preservation", || {
+    let original = "(rule \"Preserved Rule\"\n\t(constraint clearance (min 0.5mm)))";
+    let entry = LoadedPanelEntry {
+        original_rule_text: original.to_string(),
+        was_edited: false,
+        ..edited_entry(P::MinimumClearance, "Preserved Rule", numeric("Preserved Rule", 0.5, "clearance"))
+    };
+    assert!(save(&[entry]).contains(original));
+}),
+        ("rule_saver_edited_rule_regenerated", || {
+    let entry = LoadedPanelEntry {
+        original_rule_text: "(rule \"EditedRule\"\n\t(constraint clearance (min 0.5mm)))".to_string(),
+        ..edited_entry(P::MinimumClearance, "EditedRule", numeric("EditedRule", 0.3, "clearance"))
+    };
+    let result = save(&[entry]);
+    assert!(!result.contains("0.5mm"));
+    assert!(result.contains("EditedRule"));
+}),
+        ("rule_saver_via_style_rule", || {
+    let entry = edited_entry(P::ViaStyle, "ViaTest", ConstraintData::new("ViaTest", ConstraintKind::ViaStyle(via_style(0.5, 0.8, 0.2, 0.4))));
+    let result = save(&[entry]);
+    assert!(result.contains("ViaTest"));
+    assert!(result.contains("via_diameter"));
+    assert!(result.contains("hole_size"));
+}),
+        ("rule_saver_multiple_entries", || {
+    let entry1 = edited_entry(P::MinimumClearance, "RuleA", numeric("RuleA", 0.2, "clearance"));
+    let entry2 =
+        edited_entry(P::RoutingWidth, "RuleB", ConstraintData::new("RuleB", ConstraintKind::RoutingWidth(RoutingWidth { opt_width: 0.2, width_tolerance: 0.1 })));
+    let result = save(&[entry1, entry2]);
+    let pos_a = result.find("RuleA").expect("RuleA is saved");
+    let pos_b = result.find("RuleB").expect("RuleB is saved");
+    assert!(pos_a < pos_b);
+}),
+        ("rule_saver_with_condition", || {
+    let mut data = numeric("ConditionalRule", 0.3, "clearance");
+    data.base.rule_condition = "A.NetClass == 'Power'".to_string();
+    let entry = LoadedPanelEntry { condition: "A.NetClass == 'Power'".to_string(), ..edited_entry(P::MinimumClearance, "ConditionalRule", data) };
+    let result = save(&[entry]);
+    assert!(result.contains("ConditionalRule"));
+    assert!(result.contains("condition"));
+    assert!(result.contains("Power"));
+}),
+        ("rule_saver_empty_entries", || {
+    let result = save(&[]);
+    assert!(result.contains("(version 1)"));
+    assert_eq!(result.trim_end(), "(version 1)");
+}),
+        ("rule_saver_null_constraint_data", || {
+    let entry = LoadedPanelEntry {
+        panel_type: P::MinimumClearance,
+        rule_name: "Null Data Rule".to_string(),
+        was_edited: true,
+        ..LoadedPanelEntry::default()
+    };
+    let result = save(&[entry]);
+    assert!(result.contains("(version 1)"));
+    assert!(!result.contains("Null Data Rule"));
+}),
+        ("rule_saver_preserves_quoted_name_with_spaces", || {
+    let original_name = "Annular width: LEDs";
+    let entry = edited_entry(P::MinimumClearance, original_name, numeric(original_name, 0.085, "annular_width"));
+    let result = save(&[entry]);
+    assert!(result.contains("\"Annular width: LEDs\""));
+    assert!(!result.contains("Annular_width__LEDs"));
+
+    let reloaded = DrcRuleLoader::new().load_from_string(&result);
+    assert_eq!(reloaded.len(), 1);
+    assert_eq!(reloaded[0].rule_name, original_name);
+}),
+        ("rule_saver_preserves_bare_symbol_name_unquoted", || {
+    let entry = edited_entry(P::MinimumClearance, "My_Bare_Rule-1.0", numeric("My_Bare_Rule-1.0", 0.2, "clearance"));
+    let result = save(&[entry]);
+    assert!(result.contains("(rule My_Bare_Rule-1.0\n"));
+    assert!(!result.contains("\"My_Bare_Rule-1.0\""));
+}),
+        ("rule_saver_quotes_name_starting_with_digit", || {
+    let entry = edited_entry(P::MinimumClearance, "3.3V_Power", numeric("3.3V_Power", 0.2, "clearance"));
+    let result = save(&[entry]);
+    assert!(result.contains("\"3.3V_Power\""));
+
+    let reloaded = DrcRuleLoader::new().load_from_string(&result);
+    assert_eq!(reloaded.len(), 1);
+    assert_eq!(reloaded[0].rule_name, "3.3V_Power");
+}),
+        ("rule_saver_diff_pair_rule", || {
+    let entry = edited_entry(P::RoutingDiffPair, "DiffPairTest", ConstraintData::new("DiffPairTest", diff_pair(0.25, 0.05, 0.15, 0.05, 5.0)));
+    let result = save(&[entry]);
+    assert!(result.contains("DiffPairTest"));
+    assert!(result.contains("track_width"));
+    assert!(result.contains("diff_pair_gap"));
+}),
+        ("rule_saver_silk_to_soldermask_with_condition", || {
+    let result = save(&[silk_entry(P::SilkToSoldermaskClearance, "SilkMaskTest", "A.NetClass == 'Power'", &[F_SILKS.0], 0.15)]);
+    assert!(result.contains("L == 'F.Mask'"));
+    assert!(result.contains("Power"));
+    assert!(!result.contains("(layer"));
+    assert_eq!(count(&result, "(condition"), 1);
+}),
+        ("rule_saver_silk_to_soldermask_no_extra_condition", || {
+    let result = save(&[silk_entry(P::SilkToSoldermaskClearance, "SilkMaskSimple", "", &[B_SILKS.0], 0.1)]);
+    assert!(result.contains("L == 'B.Mask'"));
+    assert!(result.contains("(condition"));
+    assert!(!result.contains("(layer"));
+}),
+        ("rule_saver_silk_to_silk_both_layers", || {
+    let result = save(&[silk_entry(P::SilkToSilkClearance, "SilkSilkBoth", "", &[F_SILKS.0, B_SILKS.0], 0.2)]);
+    assert!(result.contains("L == 'F.SilkS' || L == 'B.SilkS'"));
+    assert!(result.contains("(condition"));
+    assert!(!result.contains("(layer"));
+}),
+        ("rule_saver_silk_to_silk_front_only", || {
+    let result = save(&[silk_entry(P::SilkToSilkClearance, "SilkSilkFront", "", &[F_SILKS.0], 0.2)]);
+    assert!(result.contains("L == 'F.SilkS'"));
+    assert!(!result.contains("B.SilkS"));
+    assert!(result.contains("(condition"));
+    assert!(!result.contains("(layer"));
+}),
+        ("rule_saver_silk_to_silk_with_condition", || {
+    let result = save(&[silk_entry(P::SilkToSilkClearance, "SilkSilkCond", "A.NetClass == 'Signal'", &[F_SILKS.0], 0.2)]);
+    assert!(result.contains("L == 'F.SilkS'"));
+    assert!(result.contains("Signal"));
+    assert_eq!(count(&result, "(condition"), 1);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
+}
+
+fn silk_entry(panel_type: P, rule_name: &str, condition: &str, layers: &[i32], value: f64) -> LoadedPanelEntry {
+    let mut data = data_with(
+        rule_name,
+        ConstraintKind::NumericInput(NumericInput { panel: Some(panel_type), numeric_input_value: value }),
+        "silk_clearance",
+    );
+    data.base.rule_condition = condition.to_string();
+    let mut layer_condition = LayerSet::default();
+    for &layer in layers {
+        layer_condition.set(layer);
+    }
+    LoadedPanelEntry { condition: condition.to_string(), layer_condition, ..edited_entry(panel_type, rule_name, data) }
+}
+
+#[test]
+fn vias_under_smd_clause_generation() {
+    let clauses = |kind| data_with("TestRule", kind, "disallow_via").constraint_clauses();
+
+    let all = clauses(vias_under_smd(true, true, true, true));
+    assert_eq!(all.len(), 1);
+    assert!(all[0].contains("disallow via"));
+    assert!(!all[0].contains("through_via"));
+
+    let micro = clauses(vias_under_smd(false, true, false, false));
+    assert_eq!(micro.len(), 1);
+    assert!(micro[0].contains("micro_via"));
+    for absent in ["through_via", "blind_via", "buried_via"] {
+        assert!(!micro[0].contains(absent));
+    }
+
+    let two = clauses(vias_under_smd(true, false, true, false));
+    assert_eq!(two.len(), 1);
+    assert!(two[0].contains("through_via"));
+    assert!(two[0].contains("blind_via"));
+    assert!(!two[0].contains("micro_via"));
+    assert!(!two[0].contains("buried_via"));
+
+    assert!(clauses(vias_under_smd(false, false, false, false)).is_empty());
 }
 
 #[test]
@@ -1209,22 +1112,6 @@ fn rule_body_excludes_comment_lines() {
     assert!(comment.contains("byte lane 0"));
     assert!(comment.contains("29.5mm"));
     assert!(comment.contains("bring-up"));
-}
-
-#[test]
-fn rule_loader_time_domain_skew_still_falls_back_to_custom() {
-    let rule_text = "(version 1)\n(rule \"pair_ps\"\n    (constraint length (min 10mm) (opt 11mm) (max 12mm))\n    (constraint skew (max 5ps))\n)";
-    let entries = DrcRuleLoader::new().load_from_string(rule_text);
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].panel_type, P::CustomRule);
-    assert!(kind!(data(&entries[0]), CustomRule).contains("5ps"));
-}
-
-#[test]
-fn rule_loader_spatial_length_stays_structured() {
-    let entries = DrcRuleLoader::new().load_from_string("(version 1)\n(rule \"len_mm\"\n    (constraint length (min 30mm) (opt 40mm) (max 50mm))\n)");
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].panel_type, P::AbsoluteLength);
 }
 
 #[test]

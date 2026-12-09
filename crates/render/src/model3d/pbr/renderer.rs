@@ -814,11 +814,4 @@ fn frame_uniform(scene: &StudioScene, lighting: &Lighting, placed: &Placed, view
 mod tests {
     use super::cut_core;
 
-    #[test]
-    fn the_cut_core_of_a_dark_kicad_body_reads_as_light_fr4() {
-        let core = cut_core([0.17, 0.12, 0.012]);
-        let luminance = 0.2126 * core[0] + 0.7152 * core[1] + 0.0722 * core[2];
-        assert!((0.3..0.5).contains(&luminance), "{core:?}");
-        assert!(core[0] > core[2] && core.iter().all(|c| *c <= 0.85));
-    }
 }

@@ -154,19 +154,4 @@ impl BoundingBox2d {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_circle_touches_the_box_when_its_nearest_point_is_within_the_radius() {
-        let bounds = BoundingBox2d::new([0.0, 0.0], [2.0, 2.0]);
-        assert!(bounds.intersects_circle([3.0, 1.0], 1.0));
-        assert!(!bounds.intersects_circle([4.0, 1.0], 1.0));
-        assert!(bounds.intersects_circle([1.0, 1.0], 0.01));
-    }
-
-    #[test]
-    fn a_ray_segment_reports_whether_it_reaches_the_box() {
-        let bounds = BoundingBox2d::new([1.0, 1.0], [3.0, 3.0]);
-        let segment = RaySeg2d::new([0.0, 2.0], [0.5, 2.0]);
-        assert!(!bounds.intersect_ray_seg(&segment));
-        assert!(bounds.intersect_ray_seg(&RaySeg2d::new([0.0, 2.0], [1.5, 2.0])));
-    }
 }

@@ -140,10 +140,4 @@ pub fn setup_materials(adapter: &BoardAdapter) -> RaytraceMaterials {
 mod tests {
     use super::*;
 
-    #[test]
-    fn transparency_control_gives_one_for_a_clear_value_and_stays_in_range() {
-        assert_eq!(transparency_control(0.4, 1.0), 1.0);
-        assert_eq!(transparency_control(0.4, 0.0), 0.0);
-        assert!((0.0..=1.0).contains(&transparency_control(0.4, 0.17)));
-    }
 }

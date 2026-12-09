@@ -259,30 +259,34 @@ mod tests {
     }
 
     #[test]
-    fn a_ray_from_above_hits_the_top_face_of_the_disc_and_one_beside_it_misses() {
+    fn rays_hit_the_faces_and_the_wall_of_the_disc() {
         let object = disc();
-        let down = Ray::init([0.5, 0.5, 5.0], [0.0, 0.0, -1.0]);
-        let mut hit = HitInfo { t_hit: f32::MAX, ..HitInfo::default() };
-        assert!(object.intersect(2, &down, &mut hit));
-        assert!((hit.t_hit - 4.0).abs() < 1e-3);
-        assert_eq!(hit.hit_normal, [0.0, 0.0, 1.0]);
-        let outside = Ray::init([3.0, 0.0, 5.0], [0.0, 0.0, -1.0]);
-        assert!(!object.intersect(2, &outside, &mut HitInfo { t_hit: f32::MAX, ..HitInfo::default() }));
-        assert!(object.intersect_p(&down, 10.0));
-        assert!(!object.intersect_p(&down, 3.0));
-    }
-
-    #[test]
-    fn a_ray_from_below_hits_the_bottom_face_and_a_slanted_ray_hits_the_wall_with_a_lateral_normal() {
-        let object = disc();
-        let up = Ray::init([0.0, 0.0, -3.0], [0.0, 0.0, 1.0]);
-        let mut hit = HitInfo { t_hit: f32::MAX, ..HitInfo::default() };
-        assert!(object.intersect(0, &up, &mut hit));
-        assert_eq!(hit.hit_normal, [0.0, 0.0, -1.0]);
-        let slanted = Ray::init([-6.0, 0.0, 0.5], [1.0, 0.0, 0.0]);
-        let mut wall = HitInfo { t_hit: f32::MAX, ..HitInfo::default() };
-        assert!(object.intersect(0, &slanted, &mut wall));
-        assert!((wall.hit_point[0] + 2.0).abs() < 0.01);
-        assert!((wall.hit_normal[0] + 1.0).abs() < 1e-3);
+        let cases: &[(&str, [f32; 3], [f32; 3], usize, Option<(f32, f32)>, Option<[f32; 3]>, fn(&str, &Object3d, &Ray))] = &[
+            ("a_ray_from_above_hits_the_top_face_of_the_disc_and_one_beside_it_misses", [0.5, 0.5, 5.0], [0.0, 0.0, -1.0], 2, Some((4.0, 1e-3)), Some([0.0, 0.0, 1.0]), |label, object, down| {
+                let outside = Ray::init([3.0, 0.0, 5.0], [0.0, 0.0, -1.0]);
+                assert!(!object.intersect(2, &outside, &mut HitInfo { t_hit: f32::MAX, ..HitInfo::default() }), "{label} beside");
+                assert!(object.intersect_p(down, 10.0), "{label} within ten");
+                assert!(!object.intersect_p(down, 3.0), "{label} within three");
+            }),
+            ("a_ray_from_below_hits_the_bottom_face_and_a_slanted_ray_hits_the_wall_with_a_lateral_normal", [0.0, 0.0, -3.0], [0.0, 0.0, 1.0], 0, None, Some([0.0, 0.0, -1.0]), |label, object, _| {
+                let slanted = Ray::init([-6.0, 0.0, 0.5], [1.0, 0.0, 0.0]);
+                let mut wall = HitInfo { t_hit: f32::MAX, ..HitInfo::default() };
+                assert!(object.intersect(0, &slanted, &mut wall), "{label} wall");
+                assert!((wall.hit_point[0] + 2.0).abs() < 0.01, "{label} wall point");
+                assert!((wall.hit_normal[0] + 1.0).abs() < 1e-3, "{label} wall normal");
+            }),
+        ];
+        for (label, origin, direction, face, distance, normal, check) in cases {
+            let ray = Ray::init(*origin, *direction);
+            let mut hit = HitInfo { t_hit: f32::MAX, ..HitInfo::default() };
+            assert!(object.intersect(*face, &ray, &mut hit), "{label}");
+            if let Some((t_hit, tolerance)) = distance {
+                assert!((hit.t_hit - t_hit).abs() < tolerance, "{label} distance");
+            }
+            if let Some(normal) = normal {
+                assert_eq!(hit.hit_normal, *normal, "{label} normal");
+            }
+            check(label, &object, &ray);
+        }
     }
 }

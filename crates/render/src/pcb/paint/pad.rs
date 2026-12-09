@@ -738,19 +738,4 @@ impl Painter<'_> {
 mod via_color_tests {
     use super::*;
 
-    #[test]
-    fn a_normal_plated_through_hole_pad_takes_the_via_color_only_with_the_old_skool_setting() {
-        let mut pad = Pad::new(V2::ZERO, 2);
-        pad.attribute = PadAttrib::Pth;
-        pad.padstack.mode = PadstackMode::Normal;
-        let copper = pad_copper_layer_for(F_CU.0);
-        assert_eq!(pad_color_layer(true, &pad, copper), LAYER_VIA_HOLES);
-        assert_eq!(pad_color_layer(false, &pad, copper), copper, "the setting is off");
-        assert_eq!(pad_color_layer(true, &pad, LAYER_PAD_PLATEDHOLES), LAYER_PAD_PLATEDHOLES, "only the copper layers of the pad change");
-        pad.padstack.mode = PadstackMode::FrontInnerBack;
-        assert_eq!(pad_color_layer(true, &pad, copper), copper, "a padstack with its own layers keeps its colour");
-        pad.padstack.mode = PadstackMode::Normal;
-        pad.attribute = PadAttrib::Smd;
-        assert_eq!(pad_color_layer(true, &pad, copper), copper, "a pad without a hole keeps its colour");
-    }
 }

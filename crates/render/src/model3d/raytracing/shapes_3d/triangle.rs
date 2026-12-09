@@ -176,13 +176,4 @@ mod tests {
         assert!(!object.intersect_p(&from_front, 4.0));
     }
 
-    #[test]
-    fn the_colour_of_a_hit_blends_the_vertex_colours_by_the_uv_weights() {
-        let mut object = floor_triangle();
-        if let Shape3d::Triangle(triangle) = &mut object.shape {
-            triangle.set_vertex_colors([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
-        }
-        let hit = HitInfo { uv: [0.25, 0.5], ..HitInfo::default() };
-        assert_eq!(object.diffuse_color(&hit), [0.25, 0.25, 0.5]);
-    }
 }

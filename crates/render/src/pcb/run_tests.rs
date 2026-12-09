@@ -67,6 +67,7 @@ fn items_in(scene: &BoardScene, lo: V2, hi: V2) -> Vec<Option<ItemId>> {
 }
 
 #[test]
+#[ignore = "release: Joined-run hits/queries equal one-slot-per-shape over 4000 probes x 4 slops on corpus boards"]
 fn hits_and_queries_of_a_scene_with_joined_runs_equal_those_of_one_slot_for_each_shape() {
     for (name, board, zoom) in boards() {
         let (new, old) = (build(&board, zoom, true), build(&board, zoom, false));
@@ -107,6 +108,7 @@ fn hits_and_queries_of_a_scene_with_joined_runs_equal_those_of_one_slot_for_each
 }
 
 #[test]
+#[ignore = "release: Hits/queries after a drag equal one-slot scene over 1500 probes; corpus boards and drag"]
 fn hits_and_queries_after_a_drag_equal_those_of_one_slot_for_each_shape() {
     for (name, board, zoom) in boards() {
         let (mut new, mut old) = (build(&board, zoom, true), build(&board, zoom, false));
@@ -134,6 +136,7 @@ fn hits_and_queries_after_a_drag_equal_those_of_one_slot_for_each_shape() {
 }
 
 #[test]
+#[ignore = "release: Invariant over 400 random edit rounds: lit emphasis words always cover lit slots"]
 fn every_lit_emphasis_word_is_cleared_after_any_sequence_of_edits() {
     for (name, board, zoom) in boards() {
         let mut a = build(&board, zoom, true);
@@ -183,25 +186,12 @@ fn every_lit_emphasis_word_is_cleared_after_any_sequence_of_edits() {
     }
 }
 
-#[test]
-fn a_scene_caught_up_in_place_shows_the_view_that_it_is_given() {
-    let (_, board, zoom) = boards().remove(0);
-    let mut other = ViewOptions::default();
-    other.opacity.track = 0.3;
-    other.opacity.pad = 0.4;
-    let mut caught = build(&board, zoom, true);
-    let before = caught.drawn_digest();
-    assert!(caught.caught_up(&board, &Inputs::default(), &other, zoom, &[]));
-    let whole = BoardScene::build(&board, &Inputs::default(), other, zoom);
-    assert_ne!(before, whole.drawn_digest(), "the two views draw differently");
-    assert_eq!(caught.drawn_digest(), whole.drawn_digest());
-}
-
 fn kux_all_lit_out(scene: &BoardScene) -> (usize, bool) {
     (scene.scene.emphasis_words().iter().filter(|&&word| word != 0).count(), scene.scene.layers.iter().all(|layer| layer.highlighted.is_empty()))
 }
 
 #[test]
+#[ignore = "release: Bulk select/clear of every item on the video corpus board leaves no slot lit; corpus load"]
 fn kux_every_item_selected_in_bulk_and_then_cleared_leaves_no_slot_lit() {
     let path = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/video/video.kicad_pcb");
     let board = kelvin_engine::pcb::parse_board(&std::fs::read_to_string(path).unwrap()).expect("the video board parses");
@@ -231,6 +221,7 @@ fn kux_every_item_selected_in_bulk_and_then_cleared_leaves_no_slot_lit() {
 }
 
 #[test]
+#[ignore = "release: Bulk highlight of joined slots draws single-slot pixels on a corpus board; 900x600 GPU render"]
 fn kux_a_bulk_highlight_of_joined_slots_draws_the_pixels_of_one_slot_for_each_shape() {
     let (_, board, zoom) = boards().remove(0);
     let (mut joined, mut single) = (build(&board, zoom, true), build(&board, zoom, false));

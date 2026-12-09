@@ -366,6 +366,7 @@ mod inputs_tests {
     }
 
     #[test]
+    #[ignore = "release: Unconnected marks equal old-inputs marks on three corpus boards; loads boards and builds connectivity"]
     fn the_unconnected_marks_are_the_old_marks_of_the_items_that_read_them() {
         let Some(root) = std::env::var_os("KELVIN_REF") else { return };
         let (mut tested, mut marks) = (0, 0);

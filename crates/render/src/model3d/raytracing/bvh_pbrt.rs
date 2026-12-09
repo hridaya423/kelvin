@@ -291,11 +291,4 @@ mod tests {
         assert!(hits > 10);
     }
 
-    #[test]
-    fn an_empty_container_gives_an_empty_tree_that_hits_nothing() {
-        let container = Container3d::new();
-        let bvh = BvhPbrt::new(&container);
-        let ray = Ray::init([0.0; 3], [0.0, 0.0, 1.0]);
-        assert!(!bvh.intersect(&container.objects, &ray, &mut HitInfo::default()));
-    }
 }

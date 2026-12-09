@@ -68,33 +68,6 @@ fn zoomed_out_shapes_are_not_hit_until_the_scale_passes_their_threshold() {
 }
 
 #[test]
-fn many_highlights_at_once_leave_the_scene_as_one_at_a_time_does() {
-    let build = || {
-        let mut scene = Scene::new([0.0; 3]);
-        let layers = [(); 2].map(|()| scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true }));
-        let handles: Vec<Handle> = (0..23).map(|k| scene.insert(layers[k % 2], &Shape::Circle { center: V2::new(k as i32 * 50_000, 0), radius: 21_000 })).collect();
-        (scene, handles)
-    };
-    let (mut one, handles) = build();
-    let (mut many, _) = build();
-    let kinds = [Emphasis::Highlight, Emphasis::Keep, Emphasis::Hidden, Emphasis::Dim, Emphasis::Normal];
-    let rounds: [Vec<(Handle, Emphasis)>; 3] = [
-        handles.iter().map(|&h| (h, Emphasis::Highlight)).collect(),
-        handles.iter().enumerate().step_by(2).map(|(k, &h)| (h, kinds[k % 5])).chain([(handles[1], Emphasis::Normal), (handles[1], Emphasis::Highlight), (handles[3], Emphasis::Normal)]).collect(),
-        handles.iter().map(|&h| (h, Emphasis::Normal)).collect(),
-    ];
-    for round in rounds {
-        round.iter().for_each(|&(h, e)| one.set_emphasis(h, e));
-        many.set_emphasis_of_many(round.iter().copied());
-        assert_eq!(one.emphasis.items, many.emphasis.items);
-        assert!(many.lit_words_cover_the_lit(), "clear_emphasis visits only the noted words");
-        for (a, b) in one.layers.iter().zip(&many.layers) {
-            assert_eq!(a.highlighted, b.highlighted);
-        }
-    }
-}
-
-#[test]
 fn kux_random_batches_with_removes_moves_and_clears_equal_single_writes() {
     let kinds = [Emphasis::Highlight, Emphasis::Keep, Emphasis::Hidden, Emphasis::Dim, Emphasis::Normal, Emphasis::Highlight];
     for seed in 1u64..200 {

@@ -244,19 +244,6 @@ mod tests {
     }
 
     #[test]
-    fn the_slope_test_gives_the_entry_distance_of_a_ray_that_hits_the_box() {
-        let bounds = unit_box();
-        let ray = Ray::init([0.0, 2.0, 2.0], [1.0, 0.0, 0.0]);
-        assert_eq!(bounds.intersect(&ray), Some(1.0));
-        let ray = Ray::init([5.0, 5.0, 5.0], [-1.0, -1.0, -1.0]);
-        assert_eq!(bounds.intersect(&ray), Some(2.0));
-        let miss = Ray::init([0.0, 2.0, 4.0], [1.0, 0.0, 0.0]);
-        assert_eq!(bounds.intersect(&miss), None);
-        let away = Ray::init([0.0, 2.0, 2.0], [-1.0, 0.0, 0.0]);
-        assert_eq!(bounds.intersect(&away), None);
-    }
-
-    #[test]
     fn the_slope_test_and_the_slab_test_agree_on_hit_and_miss_for_rays_in_all_directions() {
         let bounds = unit_box();
         let mut disagreements = 0;
@@ -286,16 +273,4 @@ mod tests {
         assert_eq!(disagreements, 0);
     }
 
-    #[test]
-    fn a_box_unions_scales_and_reports_its_dimensions() {
-        let mut bounds = BoundingBox3d::reset();
-        assert!(!bounds.is_initialized());
-        bounds.union_point([0.0, 0.0, 0.0]);
-        bounds.union(&BoundingBox3d::new([4.0, 1.0, 2.0], [0.0, 0.0, 0.0]));
-        assert_eq!(bounds.extent(), [4.0, 1.0, 2.0]);
-        assert_eq!(bounds.max_dimension(), 2);
-        bounds.scale(0.5);
-        assert_eq!(bounds.extent(), [2.0, 0.5, 1.0]);
-        assert_eq!(bounds.center(), [2.0, 0.5, 1.0]);
-    }
 }

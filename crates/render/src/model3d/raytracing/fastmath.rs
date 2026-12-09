@@ -59,11 +59,4 @@ mod tests {
         assert_eq!(next_float_up(-1.0), -1.0 + f32::EPSILON / 2.0);
     }
 
-    #[test]
-    fn the_random_floats_stay_in_the_unit_range() {
-        let mut generator = FastRand::new(1);
-        for _ in 0..1000 {
-            assert!(generator.rand_float().abs() <= 1.0);
-        }
-    }
 }

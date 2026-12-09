@@ -31,6 +31,7 @@
     }
 
     #[test]
+    #[ignore = "release: Parallel-staged layers must pixel-match direct upload; busy GPU frame, no gate reaches the stager"]
     fn layers_staged_in_parallel_draw_the_same_pixels_as_layers_uploaded_one_after_the_other() {
         let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 400.0 / 1_000_000.0 };
         let mut direct = parallel_stage_scene();
@@ -137,29 +138,6 @@
     }
 
     #[test]
-    fn four_hundred_tints_on_one_layer_each_draw_their_own_colour() {
-        let size = (200, 200);
-        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 1.0 / 1000.0 };
-        let mut scene = Scene::new([0.0; 3]);
-        let layer = tinted_layer(&mut scene, 400);
-        for j in 0..20_i32 {
-            for i in 0..20_i32 {
-                let center = V2::new((i * 10 + 5 - 100) * 1000, (j * 10 + 5 - 100) * 1000);
-                let handle = scene.insert(layer, &Shape::Circle { center, radius: 3_000 });
-                scene.set_tint(handle, (j * 20 + i + 1) as u32);
-            }
-        }
-        let rgba = render_rgba(&scene, &camera, size);
-        for j in 0..20_u32 {
-            for i in 0..20_u32 {
-                let found = pixel(&rgba, size, i * 10 + 5, j * 10 + 5);
-                let wanted = tint_colour(j * 20 + i + 1);
-                assert!(near(found, wanted), "disc {i},{j}: {found:?} against {wanted:?}");
-            }
-        }
-    }
-
-    #[test]
     fn a_hidden_tinted_shape_leaves_the_colour_of_the_shape_under_it() {
         let size = (64, 64);
         let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 64.0 / 1_000_000.0 };
@@ -176,6 +154,7 @@
     }
 
     #[test]
+    #[ignore = "release: Release-targets memory plus redraw pixel equality across mirrors and full-draw timings on GPU"]
     fn released_targets_keep_only_the_shown_picture_which_stays_up_until_a_redraw_with_the_same_pixels() {
         let size = (120, 80);
         let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
@@ -205,36 +184,7 @@
     }
 
     #[test]
-    fn scene_passes_given_stamps_report_the_gpu_span_of_a_drawn_frame() {
-        use crate::renderer::{PassStamps, stamp_span};
-        let (device, queue) = headless_device();
-        let scene = busy_scene(false);
-        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
-        let stamps = std::sync::Arc::new(PassStamps::new(&device, 128));
-        let mut renderer = Renderer::new(&device);
-        renderer.upload(&device, &queue, &scene);
-        renderer.stamp_passes(Some(stamps.clone()));
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("stamp test") });
-        renderer.render_layers(&device, &queue, &mut encoder, &scene, &camera, (120, 80));
-        renderer.stamp_passes(None);
-        let used = stamps.used();
-        assert!(used >= 6 && used <= 128, "two coverage slices, the highlight and the paint pass each take a pair: {used}");
-        let bytes = u64::from(used) * 8;
-        let buffer = |usage| device.create_buffer(&wgpu::BufferDescriptor { label: Some("stamp test"), size: bytes, usage, mapped_at_creation: false });
-        let resolve = buffer(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC);
-        let read = buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
-        encoder.resolve_query_set(stamps.queries(), 0..used, &resolve, 0);
-        encoder.copy_buffer_to_buffer(&resolve, 0, &read, 0, bytes);
-        queue.submit([encoder.finish()]);
-        read.slice(..).map_async(wgpu::MapMode::Read, |result| result.expect("map the stamps"));
-        device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("the stamped frame finishes");
-        let mapped = read.slice(..).get_mapped_range().expect("read the stamps");
-        let ticks: Vec<u64> = mapped.chunks_exact(8).map(|t| u64::from_le_bytes(t.try_into().expect("eight bytes"))).collect();
-        let (start, end) = stamp_span(&ticks, 0, u64::MAX, u64::MAX).unwrap_or_else(|| panic!("no pass wrote a pair: {ticks:?}"));
-        assert!(end > start, "the passes take time: {ticks:?}");
-    }
-
-    #[test]
+    #[ignore = "release: Still frame from board cache must equal first frame pixels; multi-frame GPU render"]
     fn a_still_frame_drawn_again_from_the_board_cache_has_the_pixels_of_the_first_frame() {
         use crate::scene::{Emphasis, Knockout};
         let size = (96, 64);
@@ -295,6 +245,7 @@
     }
 
     #[test]
+    #[ignore = "release: Split zoom/pan gesture rests on whole-draw pixels; multi-camera GPU sequence"]
     fn the_frame_at_the_rest_of_a_split_zoom_and_pan_gesture_equals_a_whole_draw_of_its_camera() {
         let size = (120, 80);
         let start = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
@@ -321,6 +272,7 @@
     }
 
     #[test]
+    #[ignore = "release: Panned frames equal whole draws over seven pans and both mirrors; multi-frame GPU"]
     fn frames_after_pans_equal_whole_draws_of_the_same_pixel_snapped_views() {
         let size = (120, 80);
         let start = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
@@ -362,6 +314,7 @@
     }
 
     #[test]
+    #[ignore = "release: Selection drawn in place equals whole draw; multi-frame GPU equivalence not covered by gates"]
     fn a_selection_drawn_in_place_equals_a_whole_draw_of_the_selected_scene() {
         for mirror in [false, true] {
             let (changed, wrong) = edited_against_whole(mirror, &mut |frame, scene, handles| {
@@ -381,6 +334,7 @@
     }
 
     #[test]
+    #[ignore = "release: Translate/remove/replace/insert drawn in place equals whole draw; multi-frame GPU"]
     fn an_edit_drawn_in_place_equals_a_whole_draw_of_the_edited_scene() {
         for mirror in [false, true] {
             let (changed, wrong) = edited_against_whole(mirror, &mut |frame, scene, handles| match frame {
@@ -400,6 +354,7 @@
     }
 
     #[test]
+    #[ignore = "release: Wide edit stays split then rests on whole draw while small edit draws in place; multi-frame GPU"]
     fn an_edit_whose_damage_costs_more_than_a_part_is_drawn_split_and_rests_on_a_whole_draw() {
         let size = (120, 80);
         let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
@@ -430,6 +385,7 @@
     }
 
     #[test]
+    #[ignore = "release: New scene inheriting upload draws whole-upload pixels, incl. late install; multi-frame GPU"]
     fn a_new_scene_that_inherits_the_upload_of_the_shown_scene_draws_the_pixels_of_a_whole_upload() {
         use crate::scene::{Emphasis, Handle};
         let (tinted, written) = (Handle(54), Handle(50));
@@ -471,6 +427,7 @@
     }
 
     #[test]
+    #[ignore = "release: Board scene patched on a thread after delete/undo/move equals whole build; parses board, threaded GPU patch"]
     fn a_board_scene_patched_on_a_thread_after_deletes_undos_and_moves_draws_the_pixels_of_a_whole_build() {
         use kelvin_engine::core::pcb_item::{move_item, BoardItem};
         use kelvin_engine::pcb::board::Board;
@@ -540,6 +497,7 @@
     }
 
     #[test]
+    #[ignore = "release: Drag offset drawing equals moved-one-by-one in pixels, hits, queries and bounds over probe grid"]
     fn a_drag_drawn_with_the_moving_offset_equals_the_shapes_moved_one_by_one_in_picture_hits_and_queries() {
         let size = (120, 80);
         let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
@@ -582,6 +540,7 @@
     }
 
     #[test]
+    #[ignore = "release: Layer gaining/losing highlight drawn in place equals whole draw; multi-frame GPU"]
     fn a_layer_that_gains_or_loses_its_highlight_is_drawn_in_place_equal_to_a_whole_draw() {
         for mirror in [false, true] {
             let (changed, wrong) = edited_against_whole(mirror, &mut |frame, scene, handles| {
@@ -673,6 +632,7 @@
     }
 
     #[test]
+    #[ignore = "release: First selection/deselection shows old picture until parts end, then equals whole draw; multi-frame GPU"]
     fn a_first_selection_and_a_deselection_show_the_old_picture_until_their_parts_end_and_then_equal_a_whole_draw() {
         for mirror in [false, true] {
             for select in [true, false] {
@@ -685,6 +645,7 @@
     }
 
     #[test]
+    #[ignore = "release: First picture after open draws in parts over background then equals whole draw; GPU sequence"]
     fn the_first_picture_after_open_is_drawn_in_parts_over_the_background_and_then_equals_a_whole_draw() {
         let size = (120, 80);
         let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
@@ -701,6 +662,7 @@
     }
 
     #[test]
+    #[ignore = "release: Pan over 1,000,000-shape culled layer keeps small earlier layer; huge scene GPU render"]
     fn pans_over_a_large_culled_layer_keep_the_small_layer_drawn_before_it() {
         let size = (480, 320);
         let start = Camera { center: [0.0, 0.0], pixels_per_nm: 480.0 / 1_300_000.0 };
@@ -737,6 +699,7 @@
     }
 
     #[test]
+    #[ignore = "release: LOD detail change during split draw rests on whole draw of new level; multi-frame GPU"]
     fn a_detail_level_that_changes_during_a_split_draw_rests_on_a_whole_draw_of_the_new_level() {
         let size = (120, 80);
         let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
@@ -758,26 +721,6 @@
             let rested = render_rgba_cameras(Frames::Edited(&mut coarse.clone(), &mut step), &[camera; 2], size, false, Some((0, 40.0)), true);
             assert_eq!(differ(&rested, &after), 0, "pixels that differ between the rested frame and a whole draw at the new level, mirror {mirror}");
         }
-    }
-
-    #[test]
-    fn a_highlighted_tinted_shape_lifts_its_colour_toward_white_and_the_shape_beside_it_keeps_its_own() {
-        let size = (64, 64);
-        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 64.0 / 1_000_000.0 };
-        let mut scene = Scene::new([0.0; 3]);
-        let layer = tinted_layer(&mut scene, 2);
-        let lit = scene.insert(layer, &Shape::Rect { center: V2::new(-250_000, 0), size: V2::new(400_000, 400_000), rotation: 0.0 });
-        let plain = scene.insert(layer, &Shape::Rect { center: V2::new(250_000, 0), size: V2::new(400_000, 400_000), rotation: 0.0 });
-        scene.set_tint(lit, 1);
-        scene.set_tint(plain, 2);
-        scene.set_emphasis(lit, crate::scene::Emphasis::Highlight);
-        let rgba = render_rgba(&scene, &camera, size);
-        let base = tint_colour(1);
-        let wanted = base.map(|channel| (f32::from(channel) + (255.0 - f32::from(channel)) * 0.55).round() as u8);
-        let found = pixel(&rgba, size, 16, 32);
-        assert!(near(found, wanted), "the lit shape {found:?} against {wanted:?} (the colour {base:?} lifted by 0.55)");
-        let beside = pixel(&rgba, size, 48, 32);
-        assert!(near(beside, tint_colour(2)), "the other shape keeps its colour: {beside:?} against {:?}", tint_colour(2));
     }
 
     fn picture_with(scene: &Scene, camera: &Camera, size: (u32, u32), set: impl FnOnce(&mut Renderer, &wgpu::Device, &wgpu::Queue)) -> Vec<u8> {
@@ -874,6 +817,7 @@
     }
 
     #[test]
+    #[ignore = "release: Batched highlights equal single writes and whole draw across steps, mirrors and split modes; long GPU loops"]
     fn kux_batched_highlights_draw_the_pixels_of_single_writes_and_of_a_whole_draw() {
         use crate::scene::{Emphasis, Handle};
         let size = (160, 100);

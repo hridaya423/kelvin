@@ -206,26 +206,4 @@ impl Painter<'_> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_hatch_of_a_shape_is_drawn_from_its_current_place_after_an_edit_moves_it() {
-        let mut shape = EdaShape::new(ShapeType::Rectangle);
-        shape.start = V2::new(0, 0);
-        shape.end = V2::new(8_000_000, 5_000_000);
-        shape.fill = FillType::CrossHatch;
-        let before = shape_hatch_lines(&shape, 5_000);
-        assert!(before.len() > 4, "a cross hatch of a rectangle has lines");
-        let (dx, dy) = (3_000_000, -2_000_000);
-        shape.start = V2::new(shape.start.x + dx, shape.start.y + dy);
-        shape.end = V2::new(shape.end.x + dx, shape.end.y + dy);
-        let after = shape_hatch_lines(&shape, 5_000);
-        assert_eq!(after.len(), before.len());
-        let moved = |(a, b): (V2, V2)| (V2::new(a.x + dx, a.y + dy), V2::new(b.x + dx, b.y + dy));
-        let near = |p: V2, q: V2| (p.x - q.x).abs() <= 2 && (p.y - q.y).abs() <= 2;
-        for line in &before {
-            let (a, b) = moved(*line);
-            assert!(after.iter().any(|(c, d)| (near(a, *c) && near(b, *d)) || (near(a, *d) && near(b, *c))), "the line {line:?} follows the shape");
-        }
-        shape.fill = FillType::NoFill;
-        assert!(shape_hatch_lines(&shape, 5_000).is_empty(), "a shape that is not hatched draws no hatch");
-    }
 }

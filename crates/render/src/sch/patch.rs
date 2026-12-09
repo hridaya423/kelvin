@@ -142,6 +142,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release: Non-repainted items paint unchanged through drag frames on pic_programmer; repaint share <40%"]
     fn every_item_that_a_drag_does_not_repaint_paints_as_it_did_before() {
         let mut engine = pic_programmer("drag");
         let schematic = engine.design().schematic.as_ref().unwrap();

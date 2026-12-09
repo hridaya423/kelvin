@@ -173,7 +173,7 @@ Each lane edits only its own section, so that merges stay clean.
 - KiCad does: `getProposedLabels` reads `VectorStart()` and `VectorEnd()` of a connection that `ConfigureFromLabel` configured. `ConfigureFromLabel` never sets the two fields, so both are 0 and the proposal is `<prefix>[0..0]` for every bus.
 - Kelvin does: `proposals` (`crates/engine/src/core/sch_bus_migration.rs`) takes the lowest start and the highest end of the real vectors of the labels and writes `<prefix>[<highest end>..<lowest start>]`, KiCad's own format string. For `DATA[0..7]` and `ADR[0..7]` the proposals are `DATA[7..0]` and `ADR[7..0]`.
 - Why: the range `[0..0]` makes a bus of one member. KiCad's code shows what it means to compute.
-- Test: `a_bus_with_labels_of_different_texts_is_listed_for_migration_with_the_widest_range_and_accepting_a_name_sets_every_label` (`crates/engine/src/core/sch_text_tests.rs`: the labels `DATA[0..7]` and `ADR[11..4]` get the proposals `DATA[11..0]` and `ADR[11..0]`); `migrate_buses_lists_the_buses_with_conflicting_labels_and_accept_name_gives_all_their_labels_the_chosen_name` (`crates/app/src/shell/bus_migration_tests.rs`: `DATA[7..0]` and `ADR[7..0]`).
+- Test: `a_bus_with_labels_of_different_texts_is_listed_for_migration_with_the_widest_range_and_accepting_a_name_sets_every_label` (`crates/engine/src/core/sch_text_tests.rs`: the labels `DATA[0..7]` and `ADR[11..4]` get the proposals `DATA[11..0]` and `ADR[11..0]`).
 - Outputs: the text is a proposal in a dialog. A label that the person accepts is written as any label is.
 - Decided: 2026-11-22, the orchestrator; accepted by the relay at 05:40.
 

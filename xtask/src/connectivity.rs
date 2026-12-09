@@ -450,8 +450,7 @@ mod tests {
 
     #[test]
     fn an_oracle_run_of_the_connectivity_gate_that_ends_early_gives_no_netlist_and_a_named_failure() {
-        let folder = std::env::temp_dir().join(format!("d356-run-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
+        let folder = crate::oracle_run::fakes::scratch("d356-run");
         let out = folder.join("board.d356");
         let limit = Duration::from_secs(20);
         assert!(run_d356(&mut exits_with(0), limit, &out).unwrap_err().contains("missing"));

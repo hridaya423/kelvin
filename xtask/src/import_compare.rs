@@ -499,7 +499,7 @@ mod tests {
 
     #[test]
     fn an_oracle_run_that_ends_early_is_a_named_failure_and_a_new_crash_is_not_accepted() {
-        let folder = env::temp_dir().join(format!("import-compare-{}", std::process::id()));
+        let folder = crate::oracle_run::fakes::scratch("import-compare");
         let (out, work, input) = (folder.join("out"), folder.join("work"), folder.join("input.json"));
         fs::create_dir_all(&work).unwrap();
         fs::write(&input, "{}").unwrap();

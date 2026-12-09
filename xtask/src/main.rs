@@ -497,9 +497,7 @@ mod tests {
 
     #[test]
     fn a_stored_oracle_is_published_only_when_the_process_ended_as_expected_and_the_report_is_whole() {
-        let folder = env::temp_dir().join(format!("oracle-store-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).unwrap();
+        let folder = crate::oracle_run::fakes::scratch("oracle-store");
         let (report, out) = (folder.join("report.json"), folder.join("kept").join("oracle.json"));
         let limit = Duration::from_secs(20);
 

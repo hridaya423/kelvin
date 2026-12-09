@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn an_oracle_run_that_ends_early_is_named_and_the_recorded_codes_round_trip() {
-        let folder = env::temp_dir().join(format!("import-misc-{}", std::process::id()));
+        let folder = crate::oracle_run::fakes::scratch("import-misc");
         fs::create_dir_all(folder.join("svg")).unwrap();
         let stopped = end_text(run_child(&mut hangs(), Duration::from_millis(600)));
         let refused = end_text(run_child(&mut exits_with(3), Duration::from_secs(20)));

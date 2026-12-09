@@ -3,9 +3,7 @@ use std::path::Path;
 use super::keymap::Action;
 use super::{LayerId, State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn board_of(directory: &Path, inner: bool) -> State {
     let source = Path::new(pic_path()).parent().filter(|source| source.is_dir()).unwrap();

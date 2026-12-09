@@ -1,24 +1,13 @@
-use std::path::Path;
-
 use kelvin_engine::geom::V2;
 
 use super::clipboard::Clip;
 use super::keymap::Action;
 use super::tools::Active;
-use super::{State, View, open};
+use super::State;
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
 const STEP: i32 = 10_000_000;
 
-fn loaded() -> State {
-    let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
-    s.set_view(View::Board);
-    s
-}
+use crate::test_ref::pic_board as loaded;
 
 fn position(s: &State, reference: &str) -> V2 {
     let board = s.engine.as_ref().unwrap().design().pcb();

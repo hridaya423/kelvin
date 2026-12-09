@@ -7,9 +7,7 @@ use super::inspector::color::Channel;
 use super::{State, open};
 use crate::setup::Kind;
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn stackup_page() -> State {
     let path = Path::new(pic_path());

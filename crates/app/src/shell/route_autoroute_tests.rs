@@ -7,9 +7,7 @@ use serde_json::json;
 use super::tools::{self, Active};
 use super::{State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 #[test]
 fn a_connection_that_autoroute_could_not_finish_is_handed_to_the_router_and_escape_ends_the_hand_over() {

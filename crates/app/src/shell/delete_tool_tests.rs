@@ -1,23 +1,11 @@
-use std::path::Path;
-
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::track::BoardTrack;
 
 use super::keymap::Action;
 use super::tools::Active;
-use super::{State, View, open};
+use super::State;
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
-
-fn loaded() -> State {
-    let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
-    s.set_view(View::Board);
-    s
-}
+use crate::test_ref::pic_board as loaded;
 
 fn tracks(s: &State) -> usize {
     s.engine.as_ref().unwrap().design().pcb().tracks.len()

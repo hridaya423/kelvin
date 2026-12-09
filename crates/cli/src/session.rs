@@ -411,8 +411,7 @@ mod tests {
 
     #[test]
     fn the_full_surface_open_forgets_what_the_session_held_of_the_last_design() {
-        let dir = std::env::temp_dir().join(format!("kelvin-cli-open-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::replay::scratch("cli-open");
         let board = dir.join("t.kicad_pcb");
         std::fs::write(&board, "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)))").unwrap();
         let mut session = super::Session::new(None);

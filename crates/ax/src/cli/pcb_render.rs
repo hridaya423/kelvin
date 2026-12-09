@@ -231,10 +231,6 @@ pub(crate) fn place_camera(job: &PcbRender, adapter: &BoardAdapter, camera: &mut
     camera.parameters_changed();
 }
 
-pub fn trace_picture(job: &PcbRender, board: &Board, board_file: &BoardFile, reporter: &mut Reporter) -> Option<TracedPicture> {
-    trace_picture_owned(job, board.clone(), board_file, reporter)
-}
-
 pub fn trace_picture_owned(job: &PcbRender, board: Board, board_file: &BoardFile, reporter: &mut Reporter) -> Option<TracedPicture> {
     let (adapter, mut cache) = prepared_with_models(job, board, board_file, reporter, false)?;
     let reload_started = Instant::now();
@@ -397,7 +393,7 @@ mod tests {
             fs::copy(Path::new(&std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer").join(name), scratch.join(name)).unwrap();
         }
         let (board, board_file) = get_board(scratch.join("pic_programmer.kicad_pcb").to_str().unwrap(), &mut reporter).expect("the demo board loads");
-        let picture = trace_picture(&job, &board, &board_file, &mut reporter).expect("the ray tracer draws");
+        let picture = trace_picture_owned(&job, board, &board_file, &mut reporter).expect("the ray tracer draws");
         fs::remove_dir_all(&scratch).unwrap();
         let rgba = picture.top_down_rgba();
         assert_eq!(rgba.len(), picture.size[0] as usize * picture.size[1] as usize * 4);

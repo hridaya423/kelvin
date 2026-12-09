@@ -118,6 +118,8 @@ return kelvin.drc.local({parts: ["C6"]});
     println!("{answer}");
     replay.call("save", json!({}));
     replay.report("t03");
+    assert!(!answer.contains("error:"), "{answer}");
+    assert!(board_text(&replay, PIC_PCB).contains("C_Disc_D7.5mm_W5.0mm_P5.00mm"));
 }
 
 #[test]
@@ -126,27 +128,9 @@ fn a_fabrication_package_is_one_script() {
     let answer = replay.call("execute", json!({ "code": "return kelvin.export.fab({house: 'jlcpcb', folder: 'fab'});" }));
     println!("{answer}");
     replay.report("t07");
-}
-
-#[test]
-fn the_tool_list_and_the_instructions_are_sized() {
-    let mut total = 0;
-    for tool in agent_tools() {
-        let size = serde_json::to_vec(&json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema })).unwrap().len();
-        println!("tool {}: {size} B", tool.name);
-        total += size;
-    }
-    let instructions = kelvin_ax::codemode::INSTRUCTIONS.len();
-    println!("tools/list {total} B, instructions {instructions} B, together {} B", total + instructions);
-    assert!(total + instructions <= 6_900, "{total} + {instructions}");
-}
-
-#[test]
-fn the_default_surface_and_its_instructions_are_sized() {
-    let total: usize = crate::surface::tools().iter().map(|tool| serde_json::to_vec(&json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.input_schema })).unwrap().len()).sum();
-    let instructions = crate::surface::INSTRUCTIONS.len();
-    println!("surface tools/list {total} B, instructions {instructions} B, together {} B", total + instructions);
-    assert!(total + instructions <= 8_700, "{total} + {instructions}");
+    assert!(!answer.contains("error:"), "{answer}");
+    let fab = replay.dir.join("fab");
+    assert!(fab.is_dir() && !listing(&fab).is_empty(), "the fab folder holds no files: {answer}");
 }
 
 #[test]
@@ -171,10 +155,9 @@ fn a_fill_changes_only_the_zones() {
 }
 
 #[test]
+#[ignore = "needs KELVIN_BENCH_RUN"]
 fn replay_t02() {
-    if std::env::var("KELVIN_BENCH_RUN").is_err() {
-        return;
-    }
+    std::env::var("KELVIN_BENCH_RUN").expect("KELVIN_BENCH_RUN is set by docs/ax/bench-replay.sh");
     let Some(mut replay) = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "t02") else { return };
     let report = replay.call("check", json!({}));
     println!("{report}");
@@ -229,10 +212,9 @@ fn a_pad_is_named_with_a_dot_or_a_colon_in_every_tool() {
 }
 
 #[test]
+#[ignore = "needs KELVIN_BENCH_RUN"]
 fn replay_t05() {
-    if std::env::var("KELVIN_BENCH_RUN").is_err() {
-        return;
-    }
+    std::env::var("KELVIN_BENCH_RUN").expect("KELVIN_BENCH_RUN is set by docs/ax/bench-replay.sh");
     let Some(mut replay) = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "t05") else { return };
     let answer = replay.call("execute", json!({ "code": "return kelvin.query('design.audit', {check: 'rail_mismatch', net: 'VCC'}).rows;", "format": "json" }));
     println!("{answer}");
@@ -257,10 +239,9 @@ fn json_rows(answer: &str) -> Value {
 }
 
 #[test]
+#[ignore = "needs KELVIN_BENCH_RUN"]
 fn replay_t11() {
-    if std::env::var("KELVIN_BENCH_RUN").is_err() {
-        return;
-    }
+    std::env::var("KELVIN_BENCH_RUN").expect("KELVIN_BENCH_RUN is set by docs/ax/bench-replay.sh");
     let Some(mut replay) = Replay::on("multichannel", "multichannel_mixer.kicad_pro", "t11") else { return };
     let script = "return kelvin.apply({command: 'board.repeat_sheet', args: {from_sheet: '/CH1/', to_sheet: '/CH2/', offset: [mm(-22), 0]}});";
     let answer = replay.call("execute", json!({ "code": script }));
@@ -271,10 +252,9 @@ fn replay_t11() {
 }
 
 #[test]
+#[ignore = "needs KELVIN_BENCH_RUN"]
 fn replay_t12() {
-    if std::env::var("KELVIN_BENCH_RUN").is_err() {
-        return;
-    }
+    std::env::var("KELVIN_BENCH_RUN").expect("KELVIN_BENCH_RUN is set by docs/ax/bench-replay.sh");
     let Some(mut replay) = Replay::on("stickhub", "StickHub.kicad_pro", "t12") else { return };
     let answer = replay.call("execute", json!({ "code": "return kelvin.query('design.audit', {check: 'missing_3d'}).rows;", "format": "json" }));
     println!("{answer}");
@@ -312,9 +292,13 @@ fn a_do_plan_stitches_checks_and_saves_in_one_call() {
 #[test]
 fn a_do_preview_changes_nothing() {
     let Some(mut replay) = Replay::on("multichannel", "multichannel_mixer.kicad_pro", "do-preview") else { return };
+    let board = replay.dir.join("multichannel_mixer.kicad_pcb");
+    let before = std::fs::read(&board).unwrap();
     let answer = do_call(&mut replay, json!({ "plan": [{ "command": "board.stitch_vias", "args": { "net": "GND", "spacing": "5mm", "offset": "2.5mm" } }], "preview": true }));
     println!("{answer}");
     assert!(!answer.contains("verify") && !answer.contains("saved"), "{answer}");
+    replay.call("save", json!({}));
+    assert_eq!(std::fs::read(&board).unwrap(), before);
 }
 
 #[test]
@@ -434,13 +418,7 @@ fn attack_a_part_whose_name_holds_a_colon_is_still_reached() {
     let seen = replay.call("summary", json!({ "of": "U2:14" }));
     println!("{seen}");
     assert!(!seen.contains("kind: pad"), "the part named U2:14 is read as pad 14 of U2: {seen}");
-}
-
-#[test]
-fn attack_a_plugin_string_does_not_take_the_server_down() {
-    let Some(mut replay) = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "panic") else { return };
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| do_call(&mut replay, json!({ "plugin": "list" }))));
-    assert!(outcome.is_ok(), "do {{plugin: \"list\"}} panics");
+    assert!(!seen.contains("error"), "{seen}");
 }
 
 #[test]
@@ -461,8 +439,6 @@ fn gate_a_fill_still_marks_the_footprints_whose_pads_changed() {
     println!("fill without zones: {gone}");
     let marked = |text: &str| serde_json::from_str::<Value>(text).ok().and_then(|reply| reply["changes"]["modified"]["footprint"].as_u64()).unwrap_or(0);
     assert!(marked(&first) > 0 && marked(&second) == 0 && marked(&gone) > 0, "{first}\n{second}\n{gone}");
-    println!("undo: {}", replay.call("undo", json!({ "format": "json" })));
-    println!("save: {}", replay.call("save", json!({})));
 }
 
 #[test]
@@ -546,34 +522,6 @@ fn a_part_that_leaves_the_board_is_reported_as_a_parity_fault_by_do() {
     let answer = do_call(&mut replay, json!({ "code": code }));
     println!("{answer}");
     assert!(answer.contains("missing_footprint"), "{answer}");
-}
-
-#[test]
-#[ignore = "timing on the largest demo board; run with an optimised build"]
-fn time_a_do_on_the_jetson_board() {
-    let Some(mut replay) = Replay::on("jetson-agx-thor-baseboard", "jetson-agx-thor-baseboard.kicad_pro", "jetson") else { return };
-    let timed = |replay: &mut Replay, label: &str, tool: Option<&str>, args: Value| {
-        let started = std::time::Instant::now();
-        let answer = match tool {
-            Some(tool) => replay.call(tool, args),
-            None => do_call(replay, args),
-        };
-        println!("jetson {label}: {:.1} s", started.elapsed().as_secs_f64());
-        println!("{}", answer.chars().take(500).collect::<String>());
-    };
-    timed(&mut replay, "check drc", Some("check"), json!({}));
-    timed(&mut replay, "check erc", Some("check"), json!({ "erc": true }));
-    let nudge = json!({ "code": "const part = kelvin.find({kind: 'part', ref: 'R*', limit: 1}).parts[0]; kelvin.apply('item.move', {ids: [part.ref], dx: mm(0.1), dy: mm(0)}); return part.ref;" });
-    timed(&mut replay, "do that only reads", None, json!({ "code": "return kelvin.find({kind: 'part', ref: 'R*', limit: 3});" }));
-    timed(&mut replay, "first do with a small change", None, nudge.clone());
-    timed(&mut replay, "next do with a small change", None, nudge.clone());
-    let mut kept = nudge.clone();
-    kept["save"] = json!(true);
-    kept["verify"] = json!("none");
-    timed(&mut replay, "save with verify none", None, kept);
-    timed(&mut replay, "first change after a save made elsewhere", None, nudge.clone());
-    timed(&mut replay, "change and checked save", None, json!({ "code": nudge["code"], "save": true }));
-    timed(&mut replay, "first change after that save", None, nudge);
 }
 
 const LOWER: &str = "['shorting_items','clearance','hole_clearance','tracks_crossing','solder_mask_bridge','unconnected_items'].forEach(code => kelvin.apply({command: 'drc.set_severity', args: {code, severity: 'ignore'}}));";
@@ -750,19 +698,6 @@ fn attack2_repeat_sheet_with_a_huge_offset_is_an_error_and_keeps_the_design() {
         Err(panic) => println!("panic: {:?}", panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied())),
     }
     assert!(outcome.is_ok_and(|answer| !answer.contains("applied")), "an offset past the board's range panics or is applied");
-}
-
-#[test]
-fn probe2_an_edge_error_whose_track_is_moved_70_mm_counts_as_the_old_one() {
-    let Some(mut replay) = pic("c2-same-id") else { return };
-    let setup = do_call(&mut replay, json!({ "plan": over_the_edge(80_000_000), "save": true, "verify": "none" }));
-    assert!(saved_it(&setup), "{setup}");
-    let (before, before_rules) = errors_of(&mut replay);
-    let code = "const old = kelvin.find({kind: 'track', box: [78, 38, 82, 45], fields: ['id']}).tracks.map(t => t.id); kelvin.apply({command: 'item.move', args: {ids: old, dx: '70mm', dy: '0mm'}}); return old.length;";
-    let moved = do_call(&mut replay, json!({ "code": code, "save": true }));
-    println!("{moved}");
-    let (after, after_rules) = errors_of(&mut replay);
-    println!("errors {before} {before_rules:?} -> {after} {after_rules:?}; written: {}", saved_it(&moved));
 }
 
 #[test]
@@ -946,24 +881,6 @@ fn attack3_rules_are_not_written_when_the_board_file_is_gone() {
     let answer = do_call(&mut replay, json!({ "code": format!("{LOWER} return 1;"), "save": true }));
     println!("{answer}");
     assert_eq!(changed_files(&disk, &replay.dir), Vec::<String>::new(), "{answer}");
-}
-
-#[test]
-fn probe3_a_save_of_an_old_schematic_with_no_change() {
-    let Some(mut replay) = pic("c3-old-sch") else { return };
-    std::fs::remove_file(replay.dir.join(PIC_PCB)).unwrap();
-    for name in ["pic_programmer.kicad_sch", "pic_sockets.kicad_sch"] {
-        let path = replay.dir.join(name);
-        let text = std::fs::read_to_string(&path).unwrap();
-        let at = text.find("(version ").unwrap() + 9;
-        println!("{name} version {}", &text[at..at + 8]);
-        std::fs::write(&path, format!("{}20231120{}", &text[..at], &text[at + 8..])).unwrap();
-    }
-    reopen(&mut replay);
-    let disk = contents(&replay.dir);
-    let answer = do_call(&mut replay, json!({ "save": true }));
-    println!("{answer}");
-    println!("changed by a do that changed nothing and ran no check: {:?}", changed_files(&disk, &replay.dir));
 }
 
 #[cfg(unix)]

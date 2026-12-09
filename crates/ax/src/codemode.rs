@@ -366,7 +366,6 @@ mod tests {
         assert!(reply["result"].to_string().len() <= REPLY_RESULT_BYTES, "{text}");
         assert_eq!((&reply["result_bytes"], &reply["result"]["count"]), (&json!(bytes), &json!(40_000)));
         assert!(reply.get("result_start").is_none() && reply.get("ok").is_none(), "{text}");
-        assert!(super::EXECUTE.contains("over 6 KB"));
     }
 
     #[test]

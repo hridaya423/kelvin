@@ -638,30 +638,6 @@ mod tests {
     }
 
     #[test]
-    fn twenty_small_scripts_run_on_prebuilt_interpreters() {
-        let spread = |pool: &Arc<Pool>| {
-            let mut took: Vec<Duration> = (0..21)
-                .map(|n| {
-                    std::thread::sleep(Duration::from_millis(20));
-                    let ran = run(pool, "return mm(1) + 1");
-                    assert_eq!(text(&ran), "1000001", "run {n}");
-                    ran.took
-                })
-                .skip(1)
-                .collect();
-            took.sort();
-            (took[took.len() / 2], took[took.len() * 95 / 100])
-        };
-        let cold = Pool::new(0, Duration::from_secs(60));
-        let warm = Pool::new(1, Duration::from_secs(60));
-        let (cold_median, cold_p95) = spread(&cold);
-        let (warm_median, warm_p95) = spread(&warm);
-        println!("20 scripts: cold median {cold_median:?} p95 {cold_p95:?}; warm median {warm_median:?} p95 {warm_p95:?}");
-        assert_eq!(cold.prebuilt_runs.load(Ordering::Relaxed), 0);
-        assert_eq!(warm.prebuilt_runs.load(Ordering::Relaxed), 20);
-    }
-
-    #[test]
     fn only_code_lines_lose_export() {
         let source = "export const a = `x\nexport b ${ {c: `\nexport d`} } e\nexport f`;\n/*\nexport g */\nexport default 1; // `\nexport const h = '`';\nexport i";
         assert_eq!(

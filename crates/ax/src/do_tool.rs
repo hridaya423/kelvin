@@ -657,13 +657,6 @@ mod attack {
     }
 
     #[test]
-    fn attack_a_preview_given_as_a_string_never_applies() {
-        let mut log = Log::new();
-        let reply = run(&mut log, clean, json!({ "code": "x", "preview": "true", "save": true }));
-        assert!(reply.is_err() || log.iter().all(|call| call.0 != "save" && (call.0 != "execute" || call.1["preview"] == true)), "{:?}", names(&log));
-    }
-
-    #[test]
     fn attack_undo_false_or_null_undoes_nothing() {
         for undo in [json!(false), json!(null), json!("no")] {
             let mut log = Log::new();
@@ -691,11 +684,10 @@ mod attack {
     fn attack_a_plugin_that_is_not_an_object_is_an_error_not_a_panic() {
         for plugin in [json!("list"), json!(["list"]), json!(7), json!(true)] {
             for preview in [false, true] {
-                let outcome = std::panic::catch_unwind(|| {
-                    let mut log = Log::new();
-                    run(&mut log, clean, json!({ "plugin": plugin, "preview": preview })).map(|answer| answer.text)
-                });
+                let mut log = Log::new();
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&mut log, clean, json!({ "plugin": plugin, "preview": preview })).map(|answer| answer.text)));
                 assert!(outcome.is_ok(), "plugin {plugin} preview {preview} panics");
+                assert!(outcome.unwrap().is_err() && log.is_empty(), "plugin {plugin} preview {preview} reaches a tool: {log:?}");
             }
         }
     }

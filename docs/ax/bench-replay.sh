@@ -9,7 +9,7 @@ for task in "$@"; do
   mkdir -p "$root/$name"
   $cargo xtask bench-ax prepare "$task" kelvin "$root/$name" >/dev/null || exit 1
 done
-KELVIN_BENCH_RUN=$root $cargo test -p kelvin-cli --bin kelvin replay:: -- --nocapture --test-threads=1
+KELVIN_BENCH_RUN=$root $cargo test -p kelvin-cli --bin kelvin replay:: -- --nocapture --test-threads=1 --include-ignored
 tests=$?
 for task in "$@"; do
   name=t$(printf %02d "$task")

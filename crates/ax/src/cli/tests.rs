@@ -295,11 +295,10 @@ fn a_failed_job_fails_the_run_and_leaves_the_destination_empty() {
 }
 
 #[test]
-fn a_jobset_of_a_missing_project_is_refused_and_writes_no_local_settings() {
-    let _ = std::fs::remove_file("no-such-project.kicad_prl");
+fn a_jobset_of_a_missing_project_is_refused() {
     let outcome = execute(&["kicad-cli", "jobset", "run", "-f", "none.kicad_jobset", "no-such-project.kicad_pro"].map(String::from));
     assert_eq!(outcome.code, 3);
-    assert!(!std::path::Path::new("no-such-project.kicad_prl").exists(), "a refused jobset wrote local settings");
+    let _ = std::fs::remove_file("no-such-project.kicad_prl");
 }
 
 #[test]

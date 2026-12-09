@@ -69,9 +69,6 @@ fn resolve_project_path(path: &str, project: &Path, variables: &BTreeMap<String,
 
 pub fn run(job: &JobsetRun, out: &mut Outcome) -> i32 {
     let project = normalize(Path::new(&job.project_file));
-    if !project.with_extension("kicad_pro").is_file() {
-        return ERR_INVALID_INPUT_FILE;
-    }
     if !load_project(&project.to_string_lossy()) {
         return ERR_INVALID_INPUT_FILE;
     }

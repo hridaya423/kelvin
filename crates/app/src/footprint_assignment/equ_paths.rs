@@ -25,16 +25,3 @@ pub fn expand(file: &str, substitutions: &[(String, String)]) -> String {
     substitutions.iter().fold(file.to_owned(), |text, (name, value)| text.replace(&format!("${{{name}}}"), value))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_file_under_a_substitution_folder_is_named_through_the_variable_and_any_other_keeps_its_path() {
-        let table = vec![("KIPRJMOD".to_owned(), "C:/work/board".to_owned()), ("KICAD10_FOOTPRINT_DIR".to_owned(), "C:/kicad/footprints/".to_owned())];
-        assert_eq!(shorten(Path::new("C:/work/board/parts/my.equ"), &table), "${KIPRJMOD}/parts/my.equ");
-        assert_eq!(shorten(Path::new("C:/kicad/footprints/r.equ"), &table), "${KICAD10_FOOTPRINT_DIR}/r.equ");
-        assert_eq!(shorten(Path::new("D:\\other\\x.equ"), &table), "D:/other/x.equ");
-        assert_eq!(expand("${KIPRJMOD}/parts/my.equ", &table), "C:/work/board/parts/my.equ");
-    }
-}

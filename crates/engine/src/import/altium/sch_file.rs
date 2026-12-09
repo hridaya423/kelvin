@@ -39,9 +39,7 @@ fn is_binary_file(path: &Path) -> bool {
     std::fs::read(path).is_ok_and(|bytes| bytes.starts_with(&COMPOUND_FILE_HEADER))
 }
 
-fn equals_ignoring_case(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
-}
+use crate::ctext::eq_ignore_case as equals_ignoring_case;
 
 pub(super) fn kicad_file_name(altium_file: &Path) -> String {
     let stem = altium_file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();

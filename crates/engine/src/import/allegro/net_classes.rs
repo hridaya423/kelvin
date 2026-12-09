@@ -25,9 +25,7 @@ struct ConstraintSetDefinition {
     diff_pair_gap: i32,
 }
 
-fn compare_no_case(left: &str, right: &str) -> bool {
-    left.to_lowercase() == right.to_lowercase()
-}
+use crate::ctext::eq_ignore_case as compare_no_case;
 
 fn parameter(value: i32, netclass: &NetClass) -> Param {
     Param { value: Some(value), parent: netclass.name() }

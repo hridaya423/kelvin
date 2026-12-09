@@ -144,9 +144,7 @@ impl Hash for Color4d {
     }
 }
 
-fn ki_round(value: f64) -> i32 {
-    if value < 0.0 { (value - 0.5) as i32 } else { (value + 0.5) as i32 }
-}
+use crate::ctext::ki_round;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WxColour {
@@ -475,12 +473,6 @@ impl Color4d {
     pub fn relative_luminance(&self) -> f64 {
         let linear = |c: f64| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
         0.2126 * linear(self.r) + 0.7152 * linear(self.g) + 0.0722 * linear(self.b)
-    }
-
-    pub fn contrast_ratio(left: &Color4d, right: &Color4d) -> f64 {
-        let a = left.relative_luminance();
-        let b = right.relative_luminance();
-        if a > b { (a + 0.05) / (b + 0.05) } else { (b + 0.05) / (a + 0.05) }
     }
 
     pub fn to_json(&self) -> Value {

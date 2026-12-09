@@ -266,9 +266,7 @@ fn resolve(board: &Board, footprint: Option<&Footprint>, layer: PcbLayerId, text
     resolve_text_vars(text, Some(&resolver), &mut depth)
 }
 
-fn has_text_vars(text: &str) -> bool {
-    text.contains("${") || text.contains("@{")
-}
+use crate::ctext::has_text_vars;
 
 pub fn shown_text(board: &Board, footprint: Option<&Footprint>, text: &Text, depth: i32) -> String {
     let mut shown = unescape_string(&text.base.text);

@@ -75,9 +75,7 @@ pub fn layer_to_ki(layer: &str) -> PcbLayerId {
     }
 }
 
-pub(super) fn user_layer(n: i32) -> PcbLayerId {
-    PcbLayerId(USER_1.0 + 2 * (n - 1))
-}
+use crate::ctext::user_layer;
 
 pub(super) fn rotate_point_d(x: &mut f64, y: &mut f64, angle: EdaAngle) {
     let angle = angle.normalized();

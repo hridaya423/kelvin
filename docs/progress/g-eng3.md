@@ -58,4 +58,25 @@ Verify on PC: `cargo check --workspace --all-targets` exit 0, 170 warning lines 
 
 ## Pengine-03 (C-library style helpers)
 
-- Pending.
+- New `crates/engine/src/ctext.rs` (`pub(crate) mod ctext` in `lib.rs`) owns the one copy of each helper: `is_c_space` (C whitespace), `is_dsn_space` (space, LF, CR, TAB, NUL), `eq_ignore_case` (Unicode `to_lowercase` equality, as every copy did), `cmp_no_case`, `has_text_vars`, `ki_round`, `to_v2i`, `user_layer`, `mils`, `iu_to_mils`. Every listed copy deleted; call sites keep their local names through an alias `use` placed where the copy stood. Bodies byte-identical modulo parameter names (verified per group before merging).
+- Delegating wrappers kept where a user sits in a file the package does not list, so no unlisted file changed: `is_space` in `import_gfx/nanosvg/scalar.rs` (used by `nanosvg/xml.rs`), `is_space` in `sch/legacy_lib/helpers.rs` (used by `import/kicad_legacy/schematic.rs`), `iu_to_mils` in `sch/legacy_lib/write.rs` (re-exported to `import/kicad_legacy/schematic_write.rs`) and in `import/eagle/sch_io_eagle.rs` (used by `import/geda/sch_post.rs`), `cmp_no_case` in `pcb/footprint_variant.rs` (used by the api crate and engine) and in `jobs/bom_strings.rs` (used by `jobs/bom_model.rs`). The `pub(super) fn mils` in `import/kicad_legacy/schematic.rs` became a `pub(super) use crate::ctext::mils;` (used by `schematic_symbol.rs`). `sch/legacy_lib/mod.rs` no longer imports `is_space` from helpers; it aliases `ctext::is_c_space` directly.
+- Not merged (not in the package list, left as found): the `is_c_space` copy in `sim/spice_value.rs` and the `has_text_vars` copy in `core/sch_back_annotate.rs`.
+- Dead items: `contrast_ratio` (`settings/color4d.rs`) deleted — O10 check below found no KiCad caller. `cur_source`, `need_bar`, `saturate` first deleted, then restored under O10 (see kept list); final tree keeps them.
+- Orphaned imports removed after the merge: `clamp_to_i32` in `plot/pdf.rs`, `plot/ps.rs`, `plot/dxf.rs`; `IU_PER_MILS` in `sch/legacy_lib/write.rs`; `mils_to_iu` in `sch/legacy_lib/mod.rs`, `sch/legacy_lib/items.rs`, `import/pads/sch_load_items.rs`, `import/pads/sch_schematic_builder.rs`.
+- Verify on PC: `cargo check --workspace --all-targets` exit 0; warning diff against after-Pengine-13 shows no new warning kind (engine lib 36 warnings, lib-test 14, same as after Pengine-13); `cargo te` 3457 passed, 0 failed, 29 ignored (listed 3486, unchanged — Pengine-03 deletes no test); `cargo xtask roundtrip` byte-identical 767, legacy format 351, failed 1 (`qa/data/pcbnew/plugins/fakeboard.kicad_pcb`: NoRootList at byte 0 — the known failure; gate exit 1 for it alone); `cargo xtask netlist-compare` exit 0 (0 different); `cargo xtask legacy-lib-compare` and `specctra-compare` exit 0; `cargo xtask comments` 0 forbidden. `import-compare`: allegro 15/15, fabmaster 4/4, pcad 1/1, pads 35/35, cadstar 6/6 equal; eagle equal 6 of 8, exit 1 — the 2 symbol libraries (`SparkFun-GPS.lbr.sym`, `user-layers-test.lbr.sym`) differ only in line endings (CRLF vs LF; content identical under `diff --strip-trailing-cr`). Proven pre-existing: with the Pengine-03 changes stashed, the Pengine-13 tree gives the identical eagle result (6 of 8, same 2 FAILs).
+
+## O10 checks (unwired KiCad ports)
+
+Checked each Pengine-03 dead candidate against KiCad 10.0.8 source in `D:/kelvin/ref/kicad` (qa/ excluded), by its KiCad name:
+
+- `cur_source` (`libeval/dsn.rs`, KiCad `DSNLEXER::CurSource`, `include/dsnlexer.h:465`): KiCad callers in `common/dsnlexer.cpp` (error paths, e.g. lines 345, 353, 734) and `common/embedded_files.cpp:423`. Kept.
+- `need_bar` (`pcb/lexer.rs`, KiCad `DSNLEXER::NeedBAR`, `common/dsnlexer.cpp:396`, declared `include/dsnlexer.h:400`): KiCad caller `common/embedded_files.cpp:484`. Kept.
+- `saturate` (`settings/color4d.rs`, KiCad `COLOR4D::Saturate`, `common/gal/color4d.cpp:517`): KiCad callers `pcbnew/router/router_preview_item.cpp:572` (router preview) and `common/widgets/wx_aui_art_providers.cpp:189`. Kept.
+- `contrast_ratio` (`settings/color4d.rs`, KiCad `COLOR4D::ContrastRatio`, `common/gal/color4d.cpp:644`): no KiCad caller outside its definition and declaration. Deleted.
+- Pengine-10 retrospective: every item deleted there was test code (the timing probes, `a_profile_of_one_edit` with its `ms`/`apply`/`middle_track` helpers, `corpus_runs_keep_existing_copper_and_print_a_digest` with `corpus_boards`/`copy_project`, `route_steps_are_well_formed`, and the six `copy_dir` test copies merged into `test_ref`). No non-test KiCad port was deleted, so nothing to restore.
+
+### unwired KiCad ports kept
+
+- `cur_source` (`crates/engine/src/libeval/dsn.rs`): KiCad `DSNLEXER::CurSource` (`include/dsnlexer.h:465`), called from `common/dsnlexer.cpp` error paths and `common/embedded_files.cpp:423`.
+- `need_bar` (`crates/engine/src/pcb/lexer.rs`): KiCad `DSNLEXER::NeedBAR` (`common/dsnlexer.cpp:396`), called from `common/embedded_files.cpp:484`.
+- `saturate` (`crates/engine/src/settings/color4d.rs`): KiCad `COLOR4D::Saturate` (`common/gal/color4d.cpp:517`), called from `pcbnew/router/router_preview_item.cpp:572` and `common/widgets/wx_aui_art_providers.cpp:189`.

@@ -432,9 +432,7 @@ impl Spec for ParamScaled {
     }
 }
 
-fn ki_round(value: f64) -> i32 {
-    if value < 0.0 { (value - 0.5) as i32 } else { (value + 0.5) as i32 }
-}
+use crate::ctext::ki_round;
 
 fn to_file_format(path: &str) -> String {
     path.replace('\\', "/")

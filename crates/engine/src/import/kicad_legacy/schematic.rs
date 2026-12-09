@@ -30,9 +30,7 @@ pub(super) struct SchReader<'a> {
     pub is_root: bool,
 }
 
-pub(super) fn mils(value: i32) -> i32 {
-    mils_to_iu(f64::from(value))
-}
+pub(super) use crate::ctext::mils;
 
 pub fn load_screen(source: &[u8], root_uuid: Option<Kiid>) -> R<Screen> {
     let mut screen = Screen::new();

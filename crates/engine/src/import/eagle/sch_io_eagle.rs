@@ -777,6 +777,5 @@ pub(crate) fn set_page_size_mils(screen: &mut Screen, width: Option<i32>, height
 }
 
 pub(crate) fn iu_to_mils(iu: i32) -> i32 {
-    let mils = f64::from(iu) / IU_PER_MILS;
-    (if mils < 0.0 { mils - 0.5 } else { mils + 0.5 }) as i32
+    crate::ctext::iu_to_mils(iu)
 }

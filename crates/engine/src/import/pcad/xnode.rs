@@ -38,9 +38,7 @@ struct Lexer<'a> {
     at_eof: bool,
 }
 
-fn is_space(c: u8) -> bool {
-    matches!(c, b' ' | b'\n' | b'\r' | b'\t' | 0)
-}
+use crate::ctext::is_dsn_space as is_space;
 
 fn is_sep(c: u8) -> bool {
     is_space(c) || c == b'(' || c == b')'

@@ -58,9 +58,7 @@ pub fn convert(value: &str) -> Result<f64, IoError> {
     crate::import::easyeda::base::to_c_double(value).ok_or_else(|| IoError(format!("Failed to parse value: '{value}'")))
 }
 
-fn user_layer(n: i32) -> PcbLayerId {
-    PcbLayerId(USER_1.0 + 2 * (n - 1))
-}
+use crate::ctext::user_layer;
 
 pub fn layer_to_ki(layer: i32) -> PcbLayerId {
     match layer {

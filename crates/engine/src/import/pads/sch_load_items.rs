@@ -8,7 +8,7 @@ use crate::kiid::Kiid;
 use crate::sch::annotate::set_ref;
 use crate::sch::common::{FillType, HAlign, LibId, Stroke, VAlign};
 use crate::sch::field::FieldId;
-use crate::sch::format::{ki_round, mils_to_iu};
+use crate::sch::format::ki_round;
 use crate::sch::items::{Junction, Line, LineLayer};
 use crate::sch::label::{set_spin_style, Label, LabelKind};
 use crate::sch::screen::SchItem;
@@ -29,9 +29,7 @@ use super::sch_types::{GraphicType, SchSignal, SymbolGraphic, TextItem};
 const PADS_SCH_TEXT_HEIGHT_SCALE: f64 = 0.50;
 const PADS_SCH_TEXT_WIDTH_SCALE: f64 = 0.46;
 
-fn mils(value: i32) -> i32 {
-    mils_to_iu(f64::from(value))
-}
+use crate::ctext::mils;
 
 fn create_sch_text(text: &TextItem, pos: V2) -> Text {
     let mut sch_text = Text::new(Kiid::random());

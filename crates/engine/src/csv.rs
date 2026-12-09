@@ -11,9 +11,7 @@ pub fn write_lines(rows: &[Vec<String>]) -> String {
     text
 }
 
-fn is_space(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
-}
+use crate::ctext::is_c_space as is_space;
 
 fn trim(cell: &[u8]) -> &[u8] {
     let start = cell.iter().position(|&byte| !is_space(byte)).unwrap_or(cell.len());

@@ -12,9 +12,7 @@ use super::board_netlist_updater::{Fp, ReportRow, Severity, Updater, fpids_equiv
 
 const DEFAULT_VARIANT_NAME: &str = "< Default >";
 
-fn same_name(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
-}
+use crate::ctext::eq_ignore_case as same_name;
 
 impl Updater<'_> {
     fn attribute_message(&self, fp: Fp, add: bool, attribute: &str, variant: &str, several: bool) -> String {

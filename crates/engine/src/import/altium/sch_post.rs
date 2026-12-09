@@ -102,9 +102,7 @@ pub fn has_extension(file_name: &str) -> bool {
     name.rfind('.').is_some_and(|at| at > 0)
 }
 
-fn same_name_ignoring_case(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
-}
+use crate::ctext::eq_ignore_case as same_name_ignoring_case;
 
 pub fn resolve_sheet_file_name(parent_path: &Path, sheet_file_name: &str) -> PathBuf {
     let load = parent_path.join(sheet_file_name);

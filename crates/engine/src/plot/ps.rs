@@ -12,7 +12,7 @@ use crate::sch::common::LineStyle;
 use crate::settings::color4d::Color4d;
 
 use super::fmt::general;
-use super::plotter::{self, FillT, clamp_to_i32, HAlign, PlotData, PlotFormat, PlotImage, PlotTextMode, Plotter, PlotterBase, TextSpec, VAlign};
+use super::plotter::{self, FillT, HAlign, PlotData, PlotFormat, PlotImage, PlotTextMode, Plotter, PlotterBase, TextSpec, VAlign};
 use super::pslike::{self, POSTSCRIPT_TEXT_ASCENT, PsLike, encode_string_for_plotter, get_fill_id, return_postscript_text_width};
 use super::{DO_NOT_SET_LINE_WIDTH, USE_DEFAULT_LINE_WIDTH};
 
@@ -47,9 +47,7 @@ fn g(value: f64) -> String {
     general(value, 6)
 }
 
-fn to_v2i(v: V2D) -> V2 {
-    V2::new(clamp_to_i32(v.x), clamp_to_i32(v.y))
-}
+use crate::ctext::to_v2i;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextParameters {

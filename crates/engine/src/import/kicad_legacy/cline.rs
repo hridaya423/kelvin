@@ -5,9 +5,7 @@ pub struct CLine(pub Vec<u8>);
 
 pub const DELIMS: &[u8] = b" \t\r\n";
 
-fn is_c_space(c: u8) -> bool {
-    matches!(c, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
-}
+use crate::ctext::is_c_space;
 
 impl CLine {
     pub fn new(bytes: &[u8]) -> CLine {

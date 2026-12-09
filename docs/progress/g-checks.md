@@ -1,6 +1,6 @@
 # g-checks progress
 
-Lane g-checks: five xtask checks (test-bar, dead-pub, file-size, dup-fn, swallow), the font_oracle move, the theme source-scan move, generator ignore labels, seeded allow lists last after merging v02 (fa7ebcfb5 at seed time; no further v02 head had landed).
+Lane g-checks: five xtask checks (test-bar, dead-pub, file-size, dup-fn, swallow), the font_oracle move, the theme source-scan move, generator ignore labels, seeded allow lists last after merging v02 (a7bb56e12, the g-scaf-rest merge; the six file-size lengths it moved were refreshed after that merge).
 
 ## Commits
 
@@ -11,7 +11,7 @@ Lane g-checks: five xtask checks (test-bar, dead-pub, file-size, dup-fn, swallow
 - ce4f13594 garden dup-fn: xtask/src/dup_fn.rs + list + arm
 - f2c90e721 garden font-oracle: move crates/engine/tests/font_oracle.rs to xtask/src/font_oracle.rs as the font-oracle gate through crate::kicad_cli::command(); entry removed from SOURCES_THAT_NAME_THE_PROGRAM
 - 10ef19055 garden theme-check: theme source scans move to xtask theme-check; app generator and measurement ignores labelled "generator: cargo test -p kelvin-app --bin kelvin-app <name> -- --ignored"
-- c000ffb26 merge v02 (fa7ebcfb5)
+- c000ffb26 merge v02 (fa7ebcfb5), acdb5c9ff merge v02 (a7bb56e12, g-scaf-rest); after the second merge the five checks re-ran clean except file-size (6 lengths moved), refreshed in the seed commit
 - dead-pub inner allow(dead_code) fix commit, then the seeded lists and doc lines commit
 
 ## Mutation lines (one per check; each broke its unit tests, restored after)

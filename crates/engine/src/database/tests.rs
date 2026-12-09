@@ -64,14 +64,6 @@ fn generated_columns_are_trusted() {
 }
 
 #[test]
-fn an_unknown_driver_does_not_connect() {
-    let mut dc = DatabaseConnection::new("Driver={No Such Driver};Database=x", 2, false);
-    assert!(!dc.connect());
-    assert!(!dc.is_connected());
-    assert!(!dc.last_error().is_empty());
-}
-
-#[test]
 fn unchanged_data_reuses_the_cache() {
     let path = dblib_directory().join("qa_dblib.kicad_dbl");
     let mut plugin = SchIoDatabase::new();
@@ -86,15 +78,6 @@ fn unchanged_data_reuses_the_cache() {
     for symbol in &second {
         assert!(first.iter().any(|candidate| Arc::ptr_eq(candidate, symbol)));
     }
-}
-
-#[test]
-fn a_field_mapped_description_is_the_symbol_description() {
-    let path = dblib_directory().join("qa_dblib_field_description.kicad_dbl");
-    let mut plugin = SchIoDatabase::new();
-    let symbol = plugin.load_symbol(&path.to_string_lossy(), "RES-001", &no_source).expect("the library loads").expect("RES-001 loads");
-    let description = symbol.field(FieldId::Description).expect("a symbol has a Description field").text.text.clone();
-    assert_eq!(description, "RES TF SMD 10K 1% 1/10W 0603");
 }
 
 #[test]

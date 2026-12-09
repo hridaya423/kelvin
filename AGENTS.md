@@ -82,6 +82,8 @@ No test of these kinds: one that restates the code (a setter then its getter, a 
 3. Fab output gets a second, independent comparison.
 4. UI and render changes: write a PNG with `--snap`, open it, and judge it by eye.
 
+The release tests (`#[ignore = "release: ..."]`) run before each release with `cargo xtask release-tests`.
+
 Each change in `crates/app` or in a render scene must meet `docs/design-bar.md`, and its report lists the snapshot files that the agent judged.
 
 The corpus is `D:/kelvin/ref/kicad/demos` and `D:/kelvin/ref/kicad/qa/data`.

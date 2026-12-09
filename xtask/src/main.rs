@@ -24,6 +24,7 @@ use kelvin_engine::sexpr::{self, FormatMode};
 mod board_plot;
 mod package;
 mod comments;
+mod release_tests;
 mod test_bar;
 mod file_size;
 mod swallow;
@@ -258,6 +259,7 @@ fn run() -> ExitCode {
         ["pcm-live", folder] => pcm_live::run(folder),
         ["comments", rest @ ..] => comments::run(rest),
         ["test-bar"] => test_bar::run(&[]),
+        ["release-tests"] => release_tests::run(&[]),
         ["file-size"] => file_size::run(&[]),
         ["swallow"] => swallow::run(&[]),
         ["dead-pub"] => dead_pub::run(&[]),
@@ -502,11 +504,3 @@ fn run_with_timeout(command: &mut Command, limit: Duration) -> bool {
     oracle_run::run_child(command, limit).is_ok()
 }
 
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::oracle_run::dying::{exits_with, hangs};
-    use super::*;
-
-}

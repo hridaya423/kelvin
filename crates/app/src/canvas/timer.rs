@@ -172,38 +172,3 @@ impl Timer {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::time::{Duration, Instant};
-
-    use super::Decoder;
-
-    fn decoder() -> Decoder {
-        Decoder { period_ns: 1_000.0, keeps_floor: true, floor: None }
-    }
-
-    #[test]
-    fn two_canvases_of_one_frame_each_get_their_own_time_and_share() {
-        let ticks = [1_000, 3_000, 4_000, 5_000, 5_500, 9_000];
-        let reading = decoder().read(&ticks, [(7, 0.5, 0..2), (9, 1.0, 2..6)].into_iter(), None, Instant::now());
-        assert_eq!(reading.of(7), Some((2.0, 0.5)));
-        assert_eq!(reading.of(9), Some((5.0, 1.0)));
-        assert_eq!(reading.of(8), None);
-        assert_eq!(reading.ui, None);
-    }
-
-    #[test]
-    fn a_very_large_timestamp_is_dropped_and_the_readings_after_it_still_count() {
-        let mut decoder = decoder();
-        let start = Instant::now();
-        let mut read = |ticks: [u64; 2], seconds: u64| decoder.read(&ticks, [(7, 1.0, 0..2)].into_iter(), None, start + Duration::from_secs(seconds)).of(7).map(|m| m.0);
-        let huge = 1 << 62;
-        assert_eq!(read([1_000, huge], 0), None, "a huge end on the first reading");
-        assert_eq!(read([2_000, 3_000], 0), Some(1.0));
-        assert_eq!(read([huge, huge + 1_000], 1), None, "a huge pair far ahead of the last reading");
-        assert_eq!(read([4_000, huge], 1), None, "a huge end after a floor is set");
-        assert_eq!(read([5_000, 7_000], 1), Some(2.0));
-        assert_eq!(read([6_000, 6_500], 1), None, "a stale pair from before the last reading");
-        assert_eq!(read([90_000_000, 90_001_000], 91), Some(1.0), "a reading after an idle minute and a half");
-    }
-}

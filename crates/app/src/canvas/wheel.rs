@@ -147,7 +147,9 @@ mod tests {
     }
 
     #[test]
-    fn the_modifiers_of_the_scroll_settings_pick_zoom_horizontal_pan_or_vertical_pan() {
+    fn wheel_gestures_cases() {
+        let cases: &[(&str, fn())] = &[
+            ("the_modifiers_of_the_scroll_settings_pick_zoom_horizontal_pan_or_vertical_pan", || {
         let mouse = Scroll { horizontal_pan: true, ..Scroll::MOUSE };
         assert_eq!(mouse.gestures(&wheel(10.0, Mods::default())), [Gesture::Zoom(30)]);
         assert_eq!(mouse.gestures(&wheel(10.0, Mods { ctrl: true, ..Mods::default() })), [Gesture::Pan(10.0, 0.0)]);
@@ -159,8 +161,27 @@ mod tests {
         assert_eq!(trackpad.gestures(&wheel(10.0, Mods { shift: true, ..Mods::default() })), [Gesture::Pan(-10.0, 0.0)]);
         assert_eq!(trackpad.gestures(&WheelEvent::new(7.0, 0.0)), [Gesture::Pan(7.0, 0.0)]);
         assert!(Scroll::MOUSE.gestures(&WheelEvent::new(7.0, 0.0)).is_empty(), "horizontal movement is ignored unless the setting is on");
+    }),
+            ("the_motion_pan_modifier_is_held_when_its_key_is_down_and_none_is_never_held", || {
+        let ctrl = Mods { ctrl: true, ..Mods::default() };
+        assert!(modifier_held(CONTROL, &ctrl));
+        assert!(!modifier_held(SHIFT, &ctrl));
+        assert!(!modifier_held(0, &ctrl), "WXK_NONE pans nothing");
+    }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*case)) {
+                let message = if let Some(text) = payload.downcast_ref::<String>() {
+                    text.clone()
+                } else if let Some(text) = payload.downcast_ref::<&str>() {
+                    (*text).to_owned()
+                } else {
+                    String::new()
+                };
+                panic!("{label}: {message}");
+            }
+        }
     }
-
     #[cfg(target_os = "macos")]
     #[test]
     fn a_precise_scroll_pans_and_command_scroll_zooms_on_macos_while_a_notched_wheel_keeps_the_scroll_settings() {
@@ -171,13 +192,6 @@ mod tests {
         assert_eq!(Scroll::MOUSE.gestures(&wheel(10.0, Mods::default())), [Gesture::Zoom(30)]);
     }
 
-    #[test]
-    fn the_motion_pan_modifier_is_held_when_its_key_is_down_and_none_is_never_held() {
-        let ctrl = Mods { ctrl: true, ..Mods::default() };
-        assert!(modifier_held(CONTROL, &ctrl));
-        assert!(!modifier_held(SHIFT, &ctrl));
-        assert!(!modifier_held(0, &ctrl), "WXK_NONE pans nothing");
-    }
 
     #[test]
     fn the_zoom_speed_settings_pick_the_constant_or_the_accelerating_controller() {

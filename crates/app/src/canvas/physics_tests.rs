@@ -25,7 +25,9 @@ fn flick(canvas: &mut Canvas, points_per_frame: f32, held: f64) -> [f64; 2] {
 }
 
 #[test]
-fn a_flick_keeps_the_view_going_in_the_same_direction_and_slows_it_down() {
+fn canvas_coast_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("a_flick_keeps_the_view_going_in_the_same_direction_and_slows_it_down", || {
     let mut canvas = canvas();
     let released = flick(&mut canvas, 20.0, 0.0);
     assert!(canvas.step(0.1 + 1.0 / 60.0));
@@ -39,10 +41,8 @@ fn a_flick_keeps_the_view_going_in_the_same_direction_and_slows_it_down() {
         at += 1.0 / 60.0;
     }
     assert!(at < 3.0, "the decay is short: {at}");
-}
-
-#[test]
-fn a_slow_release_or_a_pause_before_the_release_leaves_the_view_where_it_was_put() {
+}),
+        ("a_slow_release_or_a_pause_before_the_release_leaves_the_view_where_it_was_put", || {
     let mut slow = canvas();
     let released = flick(&mut slow, 0.5, 0.0);
     assert!(!slow.step(0.2));
@@ -51,10 +51,8 @@ fn a_slow_release_or_a_pause_before_the_release_leaves_the_view_where_it_was_put
     let released = flick(&mut paused, 20.0, 0.25);
     assert!(!paused.step(0.4));
     assert_eq!(paused.center, released);
-}
-
-#[test]
-fn zoom_scroll_and_a_press_stop_the_coast_and_reduced_motion_never_starts_it() {
+}),
+        ("zoom_scroll_and_a_press_stop_the_coast_and_reduced_motion_never_starts_it", || {
     for stop in [|c: &mut Canvas| c.zoom_about([500.0, 400.0], 1.0), |c: &mut Canvas| c.pan_by(0.0, 0.0), |c: &mut Canvas| c.halt()] {
         let mut canvas = canvas();
         flick(&mut canvas, 20.0, 0.0);
@@ -71,7 +69,22 @@ fn zoom_scroll_and_a_press_stop_the_coast_and_reduced_motion_never_starts_it() {
     calm.fly_to(([5e6, 5e6], 2e-4), rune::Spring::new(0.2, 0.0));
     calm.step(0.3);
     assert_eq!((calm.center, calm.points_per_nm), ([5e6, 5e6], 2e-4), "a flight lands at once");
+}),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*case)) {
+            let message = if let Some(text) = payload.downcast_ref::<String>() {
+                text.clone()
+            } else if let Some(text) = payload.downcast_ref::<&str>() {
+                (*text).to_owned()
+            } else {
+                String::new()
+            };
+            panic!("{label}: {message}");
+        }
+    }
 }
+
 
 #[test]
 fn zoom_holds_the_point_under_the_pointer_also_in_a_mirrored_view_and_at_the_zoom_limit() {

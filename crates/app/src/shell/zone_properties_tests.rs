@@ -1,21 +1,10 @@
-use std::path::Path;
-
 use serde_json::Value;
 
 use super::model::ItemAction;
 use super::palette::form;
-use super::{State, open};
+use super::State;
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
-
-fn board() -> State {
-    let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
-    s
-}
+use crate::test_ref::installed_pic as board;
 
 fn args(s: &State) -> Value {
     s.palette.form.as_ref().expect("a form is open").call().args

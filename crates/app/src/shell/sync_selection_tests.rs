@@ -5,9 +5,7 @@ use kelvin_engine::kiid::Kiid;
 use super::sync_selection::{footprint_spec, parse};
 use super::{State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 fn hierarchy_path() -> &'static str {
     crate::test_ref::demo("complex_hierarchy/complex_hierarchy.kicad_pro")
 }

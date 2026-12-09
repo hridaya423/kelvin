@@ -1,20 +1,8 @@
-use std::path::Path;
-
 use serde_json::{Value, json};
 
-use super::{State, View, open};
+use super::State;
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
-
-fn schematic() -> State {
-    let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
-    s.set_view(View::Schematic);
-    s
-}
+use crate::test_ref::pic_schematic as schematic;
 
 fn symbol_field(s: &State, reference: &str, name: &str) -> Option<String> {
     use kelvin_engine::sch::screen::SchItem;

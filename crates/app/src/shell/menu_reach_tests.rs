@@ -188,9 +188,7 @@ fn write_the_reach_baseline() {
     std::fs::write(baseline_path(), text).expect("write the baseline");
 }
 
-fn pic_project_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_project_path;
 
 fn menu_lines(s: &State, rows: &[super::palette::menu::Row], depth: usize, lines: &mut Vec<String>) {
     use super::palette::menu::{Pick, Row};

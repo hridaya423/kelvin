@@ -77,9 +77,7 @@ mod tests {
     use super::*;
     use crate::shell::palette::form::sheet_of;
 
-    fn pic_path() -> &'static str {
-        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-    }
+    use crate::test_ref::pic_project as pic_path;
 
     fn schematic() -> State {
         let path = std::path::Path::new(pic_path());

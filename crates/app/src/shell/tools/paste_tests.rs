@@ -3,9 +3,7 @@ use rune::Mods;
 use super::super::{State, View, open, select_footprints};
 use super::{Active, edit, world};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn board() -> State {
     let path = std::path::Path::new(pic_path());

@@ -1,5 +1,10 @@
 use std::path::Path;
 
+use kelvin_engine::font::stroke::StrokeFont;
+use kelvin_engine::font::{Font, Metrics};
+use kelvin_engine::geom::V2;
+use kelvin_engine::pcb::board_outline::{board_polygon_outlines, test_board_outlines_graphic_items};
+use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::connectivity::{ConnectivityData, build_connectivity};
 use kelvin_engine::pcb::design_settings::BoardDesignSettings;
 use kelvin_engine::pcb::drc::engine::DrcEngine;
@@ -179,4 +184,21 @@ fn project_quiver_lost_a_silk_edge_violation_to_stored_glyphs_that_kicad_drops_o
     let board = parse_board(include_str!("data/weird/stored_glyphs.kicad_pcb")).unwrap();
     let model = format!("{board:?}");
     assert_eq!(model.matches("RenderCache {").count(), 1);
+}
+
+#[test]
+fn circuit_collection_crashed_an_svg_export_on_a_tab_in_mirrored_silk_text() {
+    let size = V2::new(-1_000_000, 1_000_000);
+    let width = Font::Stroke(StrokeFont::default_font()).string_boundary_limits("a\tb", size, 150_000, false, false, &Metrics::DEFAULT).x;
+    assert_eq!(format!("{:.4}", f64::from(width) / 1e6), "2146.9506");
+}
+
+#[test]
+fn an_outline_across_the_whole_coordinate_range_is_refused_as_kicad_refuses_it() {
+    let board = parse_board(include_str!("data/weird/full_range_outline.kicad_pcb")).unwrap();
+    let Some(Drawing::Shape(rect)) = board.drawings.first() else { panic!("the board has one rectangle") };
+    let mut messages = Vec::new();
+    test_board_outlines_graphic_items(&[&rect.base], 1_000, board.design.max_error, 10_000, &mut |error| messages.push(error.message));
+    assert_eq!(messages, ["(rectangle has null or very small size: 31 nm)"]);
+    board_polygon_outlines(&board, false);
 }

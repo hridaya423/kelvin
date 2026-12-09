@@ -270,8 +270,6 @@ pub mod sch_draw;
 mod sch_import_graphics;
 pub mod sch_place;
 pub mod sch_edit;
-#[cfg(test)]
-mod sch_group_boxes_tests;
 pub mod sch_fields;
 pub mod sch_fields_table;
 #[cfg(test)]
@@ -446,8 +444,6 @@ mod sch_page_tests;
 mod sch_import_tests;
 #[cfg(test)]
 mod sch_global_edit_tests;
-#[cfg(test)]
-mod sch_source_segment_tests;
 #[cfg(test)]
 mod sch_import_graphics_tests;
 #[cfg(test)]

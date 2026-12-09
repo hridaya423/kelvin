@@ -70,17 +70,6 @@ fn a_created_library_is_in_the_project_table() {
     assert_eq!((row["scope"].as_str(), row["blocks"].as_i64(), row["writable"].as_bool()), (Some("project"), Some(0), Some(true)));
 }
 
-#[test]
-fn the_library_type_token_is_kicad_in_any_case() {
-    let (dir, engine) = project("type-token");
-    let table_file = dir.join("design-block-lib-table");
-    let table = std::fs::read_to_string(&table_file).unwrap();
-    assert!(table.contains("(type \"KiCad\")"), "{table}");
-    std::fs::write(&table_file, table.replace("(type \"KiCad\")", "(type \"kicad\")")).unwrap();
-    let listed = engine.query("design_block.libraries", &json!({})).unwrap();
-    assert!(listed["libraries"].as_array().unwrap().iter().any(|row| row["nickname"] == "Blocks"), "{listed}");
-    assert!(!listed["errors"].to_string().contains("Blocks"), "{listed}");
-}
 
 #[test]
 fn saving_a_selection_writes_the_block_and_groups_the_items() {

@@ -103,6 +103,7 @@ fn walk(relative: &str, seed: u64, gap: usize) -> (usize, usize) {
 }
 
 #[test]
+#[ignore = "release: corpus boards plus 60-step walks; real cache-correctness value but expensive per run"]
 fn the_courtyard_facts_equal_a_fresh_build_after_every_step_of_a_walk_with_undo_and_redo() {
     for (relative, seed) in [("pic_programmer/pic_programmer.kicad_pcb", 0x9e37_79b9_7f4a_7c15), ("video/video.kicad_pcb", 0x1234_5678_9abc_def1)] {
         let (checked, rebuilt) = walk(relative, seed, 1);
@@ -112,6 +113,7 @@ fn the_courtyard_facts_equal_a_fresh_build_after_every_step_of_a_walk_with_undo_
 }
 
 #[test]
+#[ignore = "release: corpus boards plus 60-step walks; real cache-correctness value but expensive per run"]
 fn the_courtyard_facts_of_a_revision_equal_a_fresh_build_after_several_edits_that_nobody_asked_about() {
     for gap in [3, 7] {
         walk("pic_programmer/pic_programmer.kicad_pcb", 0xdead_beef_cafe_f00d, gap);

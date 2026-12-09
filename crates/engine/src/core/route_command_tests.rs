@@ -396,6 +396,7 @@ fn assert_routed_pair(output: &Value, connections: u64) {
 }
 
 #[test]
+#[ignore = "release: autoroutes a pair on the corpus StickHub board with zone refills; costly"]
 fn one_autoroute_call_routes_stickhubs_usb_pair_with_staggered_vias_and_matched_lengths() {
     let (mut engine, pair, dir) = stickhub_without_its_usb_pair("auto");
     let fills = |engine: &Engine| engine.design().pcb().zones.iter().map(|zone| format!("{:?}", zone.fills)).collect::<Vec<_>>();

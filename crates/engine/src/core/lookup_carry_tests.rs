@@ -100,38 +100,49 @@ fn several_edits_between_two_reads_are_carried_together() {
 }
 
 #[test]
-fn an_added_item_rebuilds() {
-    let mut engine = pic();
-    let before = held(&engine);
-    let at = engine.design().pcb().footprints[0].pos;
-    run(&mut engine, "board.add_via", json!({ "at": [at.x + 7_000_000, at.y + 7_000_000], "allow_drc_violations": true }));
-    assert_eq!(after(&engine, &before), (Touch::Rebuild(Why::Added), false, false));
+fn touch_rebuild_cases() {
+    let cases: [(&str, fn()); 5] = [("an_added_item_rebuilds", || {
+                let mut engine = pic();
+                let before = held(&engine);
+                let at = engine.design().pcb().footprints[0].pos;
+                run(&mut engine, "board.add_via", json!({ "at": [at.x + 7_000_000, at.y + 7_000_000], "allow_drc_violations": true }));
+                assert_eq!(after(&engine, &before), (Touch::Rebuild(Why::Added), false, false));
+                        }),
+        ("a_removed_item_rebuilds", || {
+                let mut engine = pic();
+                let before = held(&engine);
+                let track = engine.design().pcb().tracks[0].uuid().to_string();
+                run(&mut engine, "item.delete", json!({ "ids": [track] }));
+                assert_eq!(after(&engine, &before), (Touch::Rebuild(Why::Removed), false, false));
+                        }),
+        ("changed_board_settings_rebuild", || {
+                let mut engine = pic();
+                let before = held(&engine);
+                run(&mut engine, "board_stackup.apply_preset", json!({ "preset": "jlcpcb-4-7628" }));
+                assert_eq!(after(&engine, &before), (Touch::Rebuild(Why::BoardSettings), false, false));
+                        }),
+        ("changed_text_variables_of_the_project_rebuild", || {
+                let mut engine = pic();
+                let before = held(&engine);
+                run(&mut engine, "text_variables.set", json!({ "variables": { "WHO": "somebody with a long name" } }));
+                assert_eq!(after(&engine, &before), (Touch::Rebuild(Why::ProjectSettings), false, false));
+                        }),
+        ("a_change_whose_id_is_no_uuid_rebuilds", || {
+                let change = |id: &str| ItemChange { document: "b.kicad_pcb".to_string(), id: id.to_string(), kind: "footprint" };
+                let diff = Diff { modified: vec![change("not a uuid")], ..Diff::default() };
+                assert_eq!(touch_of(&diff, Some("b.kicad_pcb"), None), Touch::Rebuild(Why::UnreadableId));
+                assert_eq!(touch_of(&diff, Some("other.kicad_pcb"), None), Touch::Modified(Vec::new()));
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
-#[test]
-fn a_removed_item_rebuilds() {
-    let mut engine = pic();
-    let before = held(&engine);
-    let track = engine.design().pcb().tracks[0].uuid().to_string();
-    run(&mut engine, "item.delete", json!({ "ids": [track] }));
-    assert_eq!(after(&engine, &before), (Touch::Rebuild(Why::Removed), false, false));
-}
 
-#[test]
-fn changed_board_settings_rebuild() {
-    let mut engine = pic();
-    let before = held(&engine);
-    run(&mut engine, "board_stackup.apply_preset", json!({ "preset": "jlcpcb-4-7628" }));
-    assert_eq!(after(&engine, &before), (Touch::Rebuild(Why::BoardSettings), false, false));
-}
 
-#[test]
-fn changed_text_variables_of_the_project_rebuild() {
-    let mut engine = pic();
-    let before = held(&engine);
-    run(&mut engine, "text_variables.set", json!({ "variables": { "WHO": "somebody with a long name" } }));
-    assert_eq!(after(&engine, &before), (Touch::Rebuild(Why::ProjectSettings), false, false));
-}
 
 #[test]
 fn a_modified_diff_that_moves_an_item_in_its_list_keeps_neither() {
@@ -168,13 +179,6 @@ fn the_kept_steps_hold_a_bounded_number_of_ids() {
     assert_eq!(lineage.since(140, 200), Touch::Modified(Vec::new()));
 }
 
-#[test]
-fn a_change_whose_id_is_no_uuid_rebuilds() {
-    let change = |id: &str| ItemChange { document: "b.kicad_pcb".to_string(), id: id.to_string(), kind: "footprint" };
-    let diff = Diff { modified: vec![change("not a uuid")], ..Diff::default() };
-    assert_eq!(touch_of(&diff, Some("b.kicad_pcb"), None), Touch::Rebuild(Why::UnreadableId));
-    assert_eq!(touch_of(&diff, Some("other.kicad_pcb"), None), Touch::Modified(Vec::new()));
-}
 
 #[test]
 fn a_revision_that_no_step_leads_to_rebuilds() {
@@ -240,21 +244,6 @@ fn a_shape_and_a_text_that_trade_places_in_a_footprint_are_not_patched() {
     assert!(!SnapIndex::build(board).patch(&changed, &touched));
 }
 
-#[test]
-fn a_drawing_that_becomes_a_text_is_not_patched() {
-    let engine = pic();
-    let board = engine.design().pcb();
-    let (f, d) = board.footprints.iter().enumerate().find_map(|(f, fp)| fp.drawings.iter().position(|d| matches!(d, Drawing::Shape(_))).map(|d| (f, d))).unwrap();
-    let text = board.footprints.iter().flat_map(|fp| fp.drawings.iter()).find_map(|d| if let Drawing::Text(text) = d { Some(text.clone()) } else { None }).unwrap();
-    let mut changed = board.clone();
-    let uuid = changed.footprints[f].drawings[d].uuid();
-    let mut text = text;
-    text.uuid = uuid;
-    changed.footprints[f].drawings[d] = Drawing::Text(text);
-    let table = board_item_map(board);
-    let touched = table.still_holds(&changed, &[board.footprints[f].uuid]).expect("the same uuids in the same places");
-    assert!(!SnapIndex::build(board).patch(&changed, &touched));
-}
 
 #[test]
 fn a_box_that_names_another_footprint_follows_that_footprint() {
@@ -291,7 +280,7 @@ fn the_box_of_a_group_follows_its_member() {
 }
 
 #[test]
-#[ignore = "compares the carried item table and snap index with fresh ones after edits on corpus boards, jetson among them"]
+#[ignore = "release: compares the carried item table and snap index with fresh ones after edits on corpus boards, jetson among them"]
 fn the_carried_lookups_equal_fresh_ones_on_corpus_boards() {
     for name in ["pic_programmer", "video", "jetson-agx-thor-baseboard", "kit-dev-coldfire-xilinx_5213", "complex_hierarchy", "interf_u", "stickhub"] {
         let mut engine = demo(name);

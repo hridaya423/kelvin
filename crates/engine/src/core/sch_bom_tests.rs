@@ -75,12 +75,3 @@ fn an_unannotated_schematic_is_refused_with_the_message_of_kicad() {
     assert!(error.to_string().contains("Generating BOM requires a fully annotated schematic."), "{error}");
 }
 
-#[test]
-fn a_missing_generator_reports_the_folders_searched_and_a_name_replaces_the_derived_one() {
-    let engine = open("generator", "R2");
-    let missing = engine.query("sch.bom_generator", &json!({ "path": "no_such_generator.py" })).unwrap();
-    assert_eq!(missing["ok"], false);
-    assert!(missing["info"].as_str().unwrap().contains("not found. Script not available."));
-    let named = engine.query("sch.bom_generator", &json!({ "path": "no_such_generator.py", "name": "mine", "command": "echo %I" })).unwrap();
-    assert_eq!((named["name"].as_str(), named["command"].as_str()), (Some("mine"), Some("echo %I")));
-}

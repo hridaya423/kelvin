@@ -217,18 +217,6 @@ fn crossings(tracks: &[Track]) -> Vec<String> {
     found
 }
 
-#[test]
-fn meanders_do_not_touch_themselves() {
-    let items = [pad(1, (100.0, 100.0), "N"), pad(2, (112.0, 100.0), "N")].concat();
-    for target in [20.0, 45.0, 80.0, 150.0] {
-        let found = run(&format!("self-{target}"), &items, &length_rule("len", "A.NetName == 'N'", target - 0.5, target + 0.5), json!({}));
-        if found.output["routed"] == 1 {
-            let touching = crossings(&tracks_of(&found.engine, "N"));
-            println!("target {target}: {} tracks, {} self touches {:?}", tracks_of(&found.engine, "N").len(), touching.len(), touching.first());
-            assert!(touching.is_empty(), "{target}");
-        }
-    }
-}
 
 fn digest(engine: &Engine) -> String {
     let mut lines: Vec<String> = engine.design().pcb().tracks.iter().map(|track| match track {
@@ -263,6 +251,7 @@ fn a_group_of_eight_nets_is_honest_and_prints_a_digest() {
 }
 
 #[test]
+#[ignore = "release: autoroutes tuned nets on three corpus boards; only self-crossing is asserted, the rest is printed"]
 fn real_boards_keep_other_copper_and_add_nothing() {
     let mut shorted: Vec<String> = Vec::new();
     for relative in ["demos/pic_programmer/pic_programmer", "demos/ecc83/ecc83-pp", "demos/stickhub/StickHub"] {

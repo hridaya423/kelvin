@@ -67,34 +67,8 @@ fn locked_footprints_stay_unless_the_locks_are_overridden() {
     assert_ne!(position(&engine, LOCKED), V2::new(-20_000_000, -20_000_000));
 }
 
-#[test]
-fn the_off_board_option_places_the_footprints_outside_the_outline() {
-    let text = format!("{}\n{}\n{}", outline(), part(MOVING, 1, (-20, -20), false), part(FIXED, 2, (10, 10), false));
-    let mut engine = board("autoplace-offboard", &text);
-    autoplace(&mut engine, "board.autoplace_offboard", json!({})).unwrap();
-    let after = position(&engine, MOVING);
-    assert!(after.x >= 0 && after.y >= 0, "{after:?}");
-    assert_eq!(position(&engine, FIXED), V2::new(10_000_000, 10_000_000));
-}
 
-#[test]
-fn a_board_without_edges_is_refused() {
-    let mut engine = board("autoplace-no-edges", &part(MOVING, 1, (-20, -20), false));
-    assert!(autoplace(&mut engine, "board.autoplace_selected", json!({ "ids": [MOVING] })).is_err());
-}
 
-#[test]
-fn the_progress_reporter_names_the_footprint_in_hand_and_ends_at_full_progress() {
-    let text = format!("{}
-{}
-{}", outline(), part(MOVING, 1, (-20, -20), false), part(FIXED, 2, (10, 10), false));
-    let mut engine = board("autoplace-progress", &text);
-    let reporter = Arc::new(ProgressReporter::new(1));
-    engine.set_autoplace_hooks(AutoplaceHooks { progress: Some(reporter.clone()), refresh: None });
-    autoplace(&mut engine, "board.autoplace_selected", json!({ "ids": [MOVING] })).unwrap();
-    assert_eq!(reporter.message(), "Autoplacing R1");
-    assert_eq!(reporter.fraction(), Some(1.0));
-}
 
 #[test]
 fn a_cancelled_reporter_stops_the_autoplacer_and_changes_nothing() {

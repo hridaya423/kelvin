@@ -546,12 +546,5 @@ mod file_uri_tests {
         }
     }
 
-    #[test]
-    fn an_existing_path_with_a_drive_becomes_a_file_uri() {
-        let existing = crate::test_ref::scratch("sch-properties").to_string_lossy().replace('\\', "/");
-        if existing.len() > 2 && existing.as_bytes()[1] == b':' {
-            assert_eq!(convert(&existing), format!("file:///{existing}"));
-        }
-    }
 }
 

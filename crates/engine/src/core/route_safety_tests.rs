@@ -135,17 +135,24 @@ fn zone_run(name: &str, end: (f64, f64), more: &[String], nets: &[&str]) -> Valu
 }
 
 #[test]
-fn a_track_that_would_cut_a_zone_in_two_is_refused() {
-    let output = across_a_zone("zone-cut", (110.0, 112.0));
-    assert_eq!(output["routed"], 0, "{output}");
-    assert!(output["failed"][0]["reason"].as_str().unwrap().contains("cut a zone of GND"), "{output}");
+fn zone_cut_boundary_cases() {
+    let cases: [(&str, fn()); 2] = [("a_track_that_would_cut_a_zone_in_two_is_refused", || {
+                let output = across_a_zone("zone-cut", (110.0, 112.0));
+                assert_eq!(output["routed"], 0, "{output}");
+                assert!(output["failed"][0]["reason"].as_str().unwrap().contains("cut a zone of GND"), "{output}");
+                        }),
+        ("a_track_that_leaves_a_zone_in_one_piece_is_laid", || {
+                let output = across_a_zone("zone-whole", (110.0, 105.0));
+                assert_eq!(output["routed"], 1, "{output}");
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
-#[test]
-fn a_track_that_leaves_a_zone_in_one_piece_is_laid() {
-    let output = across_a_zone("zone-whole", (110.0, 105.0));
-    assert_eq!(output["routed"], 1, "{output}");
-}
 
 #[test]
 fn only_the_route_that_cuts_a_zone_is_refused_not_a_later_one_that_enters_it() {
@@ -240,6 +247,7 @@ fn a_default_autoroute_keeps_every_stub_the_same_item() {
 }
 
 #[test]
+#[ignore = "release: default autoroute must not move, lock or add violating copper"]
 fn a_default_autoroute_of_partly_routed_boards_keeps_what_was_there() {
     for relative in ["pic_programmer/pic_programmer.kicad_pcb", "interf_u/interf_u.kicad_pcb", "cm5_minima/CM5_MINIMA_3.kicad_pcb"] {
         let (mut engine, _, names) = stripped(relative, "partial", 7, 12);
@@ -316,6 +324,7 @@ fn a_layer_that_a_rule_closes_to_tracks_gets_none() {
 }
 
 #[test]
+#[ignore = "release: default autoroute must not move, lock or add violating copper"]
 fn the_autorouter_drills_no_hole_too_close_to_another() {
     for (relative, every, max_nets) in [("interf_u/interf_u.kicad_pcb", 7, 12), ("stickhub/StickHub.kicad_pcb", 1, 40)] {
         let (mut engine, path, names) = stripped(relative, "holes", every, max_nets);
@@ -329,6 +338,7 @@ fn the_autorouter_drills_no_hole_too_close_to_another() {
 }
 
 #[test]
+#[ignore = "release: strips and autoroutes a corpus board twice for determinism; costly"]
 fn the_same_autoroute_after_an_undo_gives_the_same_copper() {
     let (mut engine, _, names) = stripped("kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb", "undo", 7, 12);
     let route = call("board.autoroute", json!({ "nets": names }));

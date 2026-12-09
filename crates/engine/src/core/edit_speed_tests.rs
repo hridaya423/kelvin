@@ -90,6 +90,7 @@ fn run(engine: &mut Engine, step: &Step) {
 }
 
 #[test]
+#[ignore = "release: corpus boards with edit/undo scripts comparing caches against fresh builds"]
 fn the_uuid_index_of_find_equals_a_scan_of_every_document_after_each_edit_undo_and_redo() {
     let boards = [("video", "video.kicad_pro"), ("complex_hierarchy", "complex_hierarchy.kicad_pro")];
     for (name, project) in boards {
@@ -110,7 +111,7 @@ fn the_uuid_index_of_find_equals_a_scan_of_every_document_after_each_edit_undo_a
 }
 
 #[test]
-#[ignore = "times and compares edits on the jetson board, which takes minutes"]
+#[ignore = "release: times and compares edits on the jetson board, which takes minutes"]
 fn the_courtyard_shades_of_a_drag_on_jetson_equal_those_of_a_fresh_cache() {
     let (engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "courtyard");
     let pcb = engine.design().pcb();
@@ -177,6 +178,7 @@ fn clusters_match_the_sequential_search(engine: &Engine) -> bool {
 }
 
 #[test]
+#[ignore = "release: corpus boards with edit/undo scripts comparing caches against fresh builds"]
 fn the_parallel_cluster_search_equals_the_sequential_search_after_each_edit_undo_and_redo() {
     let boards = [("video", "video.kicad_pro"), ("complex_hierarchy", "complex_hierarchy.kicad_pro"), ("kit-dev-coldfire-xilinx_5213", "kit-dev-coldfire-xilinx_5213.kicad_pro")];
     for (name, project) in boards {
@@ -241,6 +243,7 @@ fn incremental_equals_full(from: &str, project: &str, tag: &str) {
 }
 
 #[test]
+#[ignore = "release: corpus boards with edit/undo scripts comparing caches against fresh builds"]
 fn the_incremental_net_propagation_equals_a_full_propagation_after_each_edit_undo_and_redo() {
     let boards = [("video", "video.kicad_pro"), ("pic_programmer", "pic_programmer.kicad_pro"), ("stickhub", "StickHub.kicad_pro"), ("kit-dev-coldfire-xilinx_5213", "kit-dev-coldfire-xilinx_5213.kicad_pro")];
     for (name, project) in boards {

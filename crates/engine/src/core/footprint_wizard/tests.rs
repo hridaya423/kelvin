@@ -30,7 +30,7 @@ fn first_difference(ours: &str, expected: &str) -> String {
 }
 
 #[test]
-#[ignore = "needs the output of KiCad's Python wizards in KELVIN_ORACLE/wizards"]
+#[ignore = "release: needs the output of KiCad's Python wizards in KELVIN_ORACLE/wizards"]
 fn each_wizard_builds_what_kicads_python_wizard_builds() {
     let dir = Path::new(&std::env::var_os("KELVIN_ORACLE").expect("KELVIN_ORACLE names the oracle folder")).join("wizards");
     let cases = std::fs::read_to_string(dir.join("cases.json")).expect("the oracle holds cases.json");

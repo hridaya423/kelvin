@@ -34,6 +34,7 @@ fn same(board: &crate::pcb::board::Board) -> (usize, usize) {
 }
 
 #[test]
+#[ignore = "release: loads corpus boards and replays edit scripts on two engines; subtle cache logic"]
 fn the_sorted_item_table_answers_what_the_hash_maps_answered_on_the_corpus() {
     let demos = crate::test_ref::reference("kicad/demos");
     let mut counts = Vec::new();
@@ -112,6 +113,7 @@ fn duplicate_uuids_in_a_board_file_answer_as_the_hash_maps_answered() {
 }
 
 #[test]
+#[ignore = "release: loads corpus boards and replays edit scripts on two engines; subtle cache logic"]
 fn the_lazy_courtyard_session_equals_a_fresh_engine_after_every_kind_of_edit() {
     use serde_json::json;
     use super::pcb_tests::call;

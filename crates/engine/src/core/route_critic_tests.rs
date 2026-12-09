@@ -121,41 +121,46 @@ fn rule_case(name: &str, items: &str, rules: &str, project: &str, args: Value) -
 const SKEW: &str = "(version 1)\n(rule \"match\" (condition \"A.NetName == 'A' || A.NetName == 'B'\") (constraint skew (max 1mm)))\n";
 
 #[test]
-fn crit_skew_the_new_net_is_the_longer_one() {
-    let items = [pad(1, (5.0, 10.0), "A"), pad(2, (45.0, 10.0), "A"), pad(3, (10.0, 20.0), "B"), pad(4, (30.0, 20.0), "B"), seg(1, (10.0, 20.0), (30.0, 20.0), "B", "")].concat();
-    let (output, new) = rule_case("skew-long", &items, SKEW, "{}", json!({}));
-    assert!(new.is_empty(), "{new:?} {output}");
+fn crit_skew_cases() {
+    let cases: [(&str, fn()); 4] = [("crit_skew_the_new_net_is_the_longer_one", || {
+                let items = [pad(1, (5.0, 10.0), "A"), pad(2, (45.0, 10.0), "A"), pad(3, (10.0, 20.0), "B"), pad(4, (30.0, 20.0), "B"), seg(1, (10.0, 20.0), (30.0, 20.0), "B", "")].concat();
+                let (output, new) = rule_case("skew-long", &items, SKEW, "{}", json!({}));
+                assert!(new.is_empty(), "{new:?} {output}");
+                        }),
+        ("crit_skew_the_new_net_is_the_shorter_one", || {
+                let items = [pad(1, (10.0, 10.0), "A"), pad(2, (30.0, 10.0), "A"), pad(3, (5.0, 20.0), "B"), pad(4, (45.0, 20.0), "B"), seg(1, (5.0, 20.0), (45.0, 20.0), "B", "")].concat();
+                let (output, new) = rule_case("skew-short", &items, SKEW, "{}", json!({}));
+                assert!(new.is_empty(), "{new:?} {output}");
+                        }),
+        ("crit_skew_both_unrouted", || {
+                let items = [pad(1, (10.0, 10.0), "A"), pad(2, (30.0, 10.0), "A"), pad(3, (5.0, 20.0), "B"), pad(4, (45.0, 20.0), "B")].concat();
+                let (output, new) = rule_case("skew-both", &items, SKEW, "{}", json!({}));
+                assert!(new.is_empty(), "{new:?} {output}");
+                        }),
+        ("crit_skew_a_clean_board_gets_no_violation_when_the_routed_net_grows_longest", || {
+                let items = [
+                    pad(1, (10.0, 10.0), "A"),
+                    pad(2, (30.0, 10.0), "A"),
+                    pad(5, (50.0, 10.0), "A"),
+                    seg(1, (10.0, 10.0), (30.0, 10.0), "A", ""),
+                    pad(3, (10.0, 20.0), "B"),
+                    pad(4, (30.0, 20.0), "B"),
+                    seg(2, (10.0, 20.0), (30.0, 20.0), "B", ""),
+                ]
+                .concat();
+                let (output, new) = rule_case("skew-grow", &items, SKEW, "{}", json!({}));
+                assert!(new.is_empty(), "{new:?} {output}");
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
-#[test]
-fn crit_skew_the_new_net_is_the_shorter_one() {
-    let items = [pad(1, (10.0, 10.0), "A"), pad(2, (30.0, 10.0), "A"), pad(3, (5.0, 20.0), "B"), pad(4, (45.0, 20.0), "B"), seg(1, (5.0, 20.0), (45.0, 20.0), "B", "")].concat();
-    let (output, new) = rule_case("skew-short", &items, SKEW, "{}", json!({}));
-    assert!(new.is_empty(), "{new:?} {output}");
-}
 
-#[test]
-fn crit_skew_both_unrouted() {
-    let items = [pad(1, (10.0, 10.0), "A"), pad(2, (30.0, 10.0), "A"), pad(3, (5.0, 20.0), "B"), pad(4, (45.0, 20.0), "B")].concat();
-    let (output, new) = rule_case("skew-both", &items, SKEW, "{}", json!({}));
-    assert!(new.is_empty(), "{new:?} {output}");
-}
 
-#[test]
-fn crit_skew_a_clean_board_gets_no_violation_when_the_routed_net_grows_longest() {
-    let items = [
-        pad(1, (10.0, 10.0), "A"),
-        pad(2, (30.0, 10.0), "A"),
-        pad(5, (50.0, 10.0), "A"),
-        seg(1, (10.0, 10.0), (30.0, 10.0), "A", ""),
-        pad(3, (10.0, 20.0), "B"),
-        pad(4, (30.0, 20.0), "B"),
-        seg(2, (10.0, 20.0), (30.0, 20.0), "B", ""),
-    ]
-    .concat();
-    let (output, new) = rule_case("skew-grow", &items, SKEW, "{}", json!({}));
-    assert!(new.is_empty(), "{new:?} {output}");
-}
 
 #[test]
 fn crit_length_window_is_refused_and_named() {
@@ -449,49 +454,56 @@ fn crit_the_work_count_clock_does_not_outlive_an_autoroute() {
 
 
 #[test]
-fn crit_a_route_without_a_net_is_the_same_in_a_kept_world() {
-    let bare = |index: u32, at: (f64, f64)| smd(index, at, "A", "F.Cu", 1.0).replace("(net \"A\") ", "");
-    let items = [bare(1, (10.0, 10.0)), bare(2, (30.0, 10.0)), bare(3, (30.0, 20.0)), pad(4, (10.0, 30.0), "Z")].concat();
-    let mm = |x: i64, y: i64| [x * 1_000_000, y * 1_000_000];
-    let outcome = |name: &str, retire: bool| {
-        let (mut engine, _) = on_disk(name, &items, "", "{}");
-        let first = by_hand(&mut engine, mm(10, 10), mm(30, 10), "");
-        let _ = engine.route_step("route.finish", &json!({}));
-        let committed = copper(&engine);
-        if retire {
-            engine.retire_route_tool();
+fn crit_kept_world_nonet_cases() {
+    let cases: [(&str, fn()); 2] = [("crit_a_route_without_a_net_is_the_same_in_a_kept_world", || {
+                let bare = |index: u32, at: (f64, f64)| smd(index, at, "A", "F.Cu", 1.0).replace("(net \"A\") ", "");
+                let items = [bare(1, (10.0, 10.0)), bare(2, (30.0, 10.0)), bare(3, (30.0, 20.0)), pad(4, (10.0, 30.0), "Z")].concat();
+                let mm = |x: i64, y: i64| [x * 1_000_000, y * 1_000_000];
+                let outcome = |name: &str, retire: bool| {
+                    let (mut engine, _) = on_disk(name, &items, "", "{}");
+                    let first = by_hand(&mut engine, mm(10, 10), mm(30, 10), "");
+                    let _ = engine.route_step("route.finish", &json!({}));
+                    let committed = copper(&engine);
+                    if retire {
+                        engine.retire_route_tool();
+                    }
+                    let digests = engine.route_world_digests().map(|(own, fresh)| own == fresh);
+                    let a = engine.route_step("route.start", &json!({ "at": mm(20, 10) }));
+                    let b = engine.route_step("route.move", &json!({ "at": mm(30, 20) }));
+                    let c = engine.route_step("route.fix", &json!({ "at": mm(30, 20) }));
+                    let said = format!("{} {} {}", a.is_ok(), b.is_ok(), c.map(|_| "ok".to_string()).unwrap_or_else(|e| e.to_string()));
+                    println!("{name}: first {first} committed {committed:?}; world equal {digests:?}; second {said}; copper {:?}", copper(&engine));
+                    copper(&engine)
+                };
+                assert_eq!(outcome("nonet-kept", false), outcome("nonet-fresh", true));
+                        }),
+        ("crit_a_track_started_in_empty_space_keeps_its_net_in_a_kept_world", || {
+                let bare = |index: u32, at: (f64, f64)| smd(index, at, "A", "F.Cu", 1.0).replace("(net \"A\") ", "");
+                let items = [bare(1, (30.0, 10.0)), pad(4, (10.0, 30.0), "GND"), pad(5, (30.0, 30.0), "GND")].concat();
+                let mm = |x: i64, y: i64| [x * 1_000_000, y * 1_000_000];
+                let outcome = |name: &str, retire: bool| {
+                    let (mut engine, _) = on_disk(name, &items, "", "{}");
+                    by_hand(&mut engine, mm(10, 10), mm(20, 10), "GND");
+                    let committed = copper(&engine);
+                    let equal = engine.route_world_digests().map(|(own, fresh)| own == fresh);
+                    if retire {
+                        engine.retire_route_tool();
+                    }
+                    let a = engine.route_step("route.start", &json!({ "at": mm(20, 10) }));
+                    let b = engine.route_step("route.move", &json!({ "at": mm(30, 10) }));
+                    let c = engine.route_step("route.fix", &json!({ "at": mm(30, 10) }));
+                    let said = format!("{} {} {}", a.is_ok(), b.is_ok(), c.map(|_| "ok".to_string()).unwrap_or_else(|e| e.to_string()));
+                    let _ = engine.route_step("route.cancel", &json!({}));
+                    println!("{name}: committed {committed:?}; world equal before {equal:?}; second {said}; copper {:?}", copper(&engine));
+                    copper(&engine)
+                };
+                assert_eq!(outcome("empty-kept", false), outcome("empty-fresh", true));
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
         }
-        let digests = engine.route_world_digests().map(|(own, fresh)| own == fresh);
-        let a = engine.route_step("route.start", &json!({ "at": mm(20, 10) }));
-        let b = engine.route_step("route.move", &json!({ "at": mm(30, 20) }));
-        let c = engine.route_step("route.fix", &json!({ "at": mm(30, 20) }));
-        let said = format!("{} {} {}", a.is_ok(), b.is_ok(), c.map(|_| "ok".to_string()).unwrap_or_else(|e| e.to_string()));
-        println!("{name}: first {first} committed {committed:?}; world equal {digests:?}; second {said}; copper {:?}", copper(&engine));
-        copper(&engine)
-    };
-    assert_eq!(outcome("nonet-kept", false), outcome("nonet-fresh", true));
+    }
 }
 
-#[test]
-fn crit_a_track_started_in_empty_space_keeps_its_net_in_a_kept_world() {
-    let bare = |index: u32, at: (f64, f64)| smd(index, at, "A", "F.Cu", 1.0).replace("(net \"A\") ", "");
-    let items = [bare(1, (30.0, 10.0)), pad(4, (10.0, 30.0), "GND"), pad(5, (30.0, 30.0), "GND")].concat();
-    let mm = |x: i64, y: i64| [x * 1_000_000, y * 1_000_000];
-    let outcome = |name: &str, retire: bool| {
-        let (mut engine, _) = on_disk(name, &items, "", "{}");
-        by_hand(&mut engine, mm(10, 10), mm(20, 10), "GND");
-        let committed = copper(&engine);
-        let equal = engine.route_world_digests().map(|(own, fresh)| own == fresh);
-        if retire {
-            engine.retire_route_tool();
-        }
-        let a = engine.route_step("route.start", &json!({ "at": mm(20, 10) }));
-        let b = engine.route_step("route.move", &json!({ "at": mm(30, 10) }));
-        let c = engine.route_step("route.fix", &json!({ "at": mm(30, 10) }));
-        let said = format!("{} {} {}", a.is_ok(), b.is_ok(), c.map(|_| "ok".to_string()).unwrap_or_else(|e| e.to_string()));
-        let _ = engine.route_step("route.cancel", &json!({}));
-        println!("{name}: committed {committed:?}; world equal before {equal:?}; second {said}; copper {:?}", copper(&engine));
-        copper(&engine)
-    };
-    assert_eq!(outcome("empty-kept", false), outcome("empty-fresh", true));
-}

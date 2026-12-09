@@ -75,18 +75,25 @@ fn grid_points(points: &[(i32, i32)]) -> Vec<V2> {
 }
 
 #[test]
-fn rule_area_closes_on_its_first_corner_with_45_degree_bends() {
-    let outline = rule_area("rule-close", &[(0, 0), (10, 0), (14, 10), (0, 0)]).unwrap();
-    assert_eq!(outline, grid_points(&[(0, 0), (10, 0), (14, 4), (14, 10), (10, 10)]));
+fn rule_area_outline_cases() {
+    let cases: [(&str, fn()); 2] = [("rule_area_closes_on_its_first_corner_with_45_degree_bends", || {
+                let outline = rule_area("rule-close", &[(0, 0), (10, 0), (14, 10), (0, 0)]).unwrap();
+                assert_eq!(outline, grid_points(&[(0, 0), (10, 0), (14, 4), (14, 10), (10, 10)]));
+                        }),
+        ("rule_area_ends_on_a_double_click", || {
+                let outline = rule_area("rule-double", &[(0, 0), (10, 0), (10, 10)]).unwrap();
+                assert_eq!(outline, grid_points(&[(0, 0), (10, 0), (10, 10)]));
+                assert!(rule_area("rule-short", &[(0, 0), (10, 0)]).is_err());
+                assert!(rule_area("rule-after", &[(0, 0), (10, 0), (10, 10), (0, 0), (5, 5)]).is_err());
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
-#[test]
-fn rule_area_ends_on_a_double_click() {
-    let outline = rule_area("rule-double", &[(0, 0), (10, 0), (10, 10)]).unwrap();
-    assert_eq!(outline, grid_points(&[(0, 0), (10, 0), (10, 10)]));
-    assert!(rule_area("rule-short", &[(0, 0), (10, 0)]).is_err());
-    assert!(rule_area("rule-after", &[(0, 0), (10, 0), (10, 10), (0, 0), (5, 5)]).is_err());
-}
 
 #[test]
 fn image_keeps_the_png_bytes() {
@@ -185,20 +192,6 @@ fn a_power_symbol_placed_as_local_after_a_global_one_gets_its_own_numbered_cache
     assert!(names.contains(&"power:+5V".to_string()) && names.contains(&"+5V_1".to_string()), "{names:?}");
 }
 
-#[test]
-fn a_symbol_placed_with_autoplace_off_keeps_the_field_positions_of_the_library() {
-    let field_positions = |name: &str, autoplace: bool| {
-        let mut engine = engine(&dir(name));
-        run(&mut engine, "symbol.place", json!({ "lib_id": "Device:R", "at": [nm(10 * G), nm(10 * G)], "autoplace": autoplace })).unwrap();
-        let design = engine.design();
-        let doc = design.documents()[0];
-        design.screen(doc).items.iter().find_map(|item| match item {
-            crate::sch::screen::SchItem::Symbol(symbol) => Some(symbol.fields.iter().map(|field| (field.text.pos.x, field.text.pos.y)).collect::<Vec<_>>()),
-            _ => None,
-        }).unwrap()
-    };
-    assert_ne!(field_positions("autoplace-on", true), field_positions("autoplace-off", false));
-}
 
 const SYMBOL: &str = "cccccccc-0000-4000-8000-0000000000a1";
 

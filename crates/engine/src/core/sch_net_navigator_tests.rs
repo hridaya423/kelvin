@@ -47,42 +47,47 @@ fn items(net: &Value) -> Vec<String> {
 }
 
 #[test]
-fn the_tree_lists_each_named_net_with_its_sheet_and_the_items_sorted_by_text() {
-    let engine = engine();
-    let all = tree(&engine, json!({}));
-    assert_eq!(all["root"], "Nets");
-    assert_eq!(names(&all), ["/OTHER", "/SIG"]);
-    let sig = all["nets"].as_array().unwrap().iter().find(|net| net["name"] == "/SIG").unwrap();
-    assert_eq!(sig["sheets"].as_array().unwrap().len(), 1);
-    assert_eq!(sig["sheets"][0]["path"], "t");
-    assert_eq!(items(sig), ["Label 'SIG' at (127 mm, 25.4 mm)", "Label 'SIG' at (25.4 mm, 25.4 mm)"]);
-    assert!(sig["expanded"].as_bool().unwrap(), "a schematic of one sheet expands the sheet");
+fn net_navigator_tree_cases() {
+    let cases: [(&str, fn()); 4] = [("the_tree_lists_each_named_net_with_its_sheet_and_the_items_sorted_by_text", || {
+                let engine = engine();
+                let all = tree(&engine, json!({}));
+                assert_eq!(all["root"], "Nets");
+                assert_eq!(names(&all), ["/OTHER", "/SIG"]);
+                let sig = all["nets"].as_array().unwrap().iter().find(|net| net["name"] == "/SIG").unwrap();
+                assert_eq!(sig["sheets"].as_array().unwrap().len(), 1);
+                assert_eq!(sig["sheets"][0]["path"], "t");
+                assert_eq!(items(sig), ["Label 'SIG' at (127 mm, 25.4 mm)", "Label 'SIG' at (25.4 mm, 25.4 mm)"]);
+                assert!(sig["expanded"].as_bool().unwrap(), "a schematic of one sheet expands the sheet");
+                        }),
+        ("the_units_of_the_item_texts_follow_the_option", || {
+                let engine = engine();
+                let all = tree(&engine, json!({ "units": "mils", "filter": "OTHER" }));
+                assert_eq!(items(&all["nets"][0]), ["Label 'OTHER' at (1000 mils, 3000 mils)"]);
+                        }),
+        ("the_filter_matches_as_a_wildcard_pattern_or_a_regular_expression", || {
+                let engine = engine();
+                assert_eq!(names(&tree(&engine, json!({ "filter": "sig" }))), ["/SIG"], "a text without a wildcard is a substring, case ignored");
+                assert_eq!(names(&tree(&engine, json!({ "filter": "*O*R" }))), ["/OTHER"]);
+                assert_eq!(names(&tree(&engine, json!({ "filter": "^/OTH", "regex": true }))), ["/OTHER"]);
+                assert!(names(&tree(&engine, json!({ "filter": "(", "regex": true }))).is_empty(), "an invalid expression matches no net");
+                        }),
+        ("a_highlighted_net_is_the_root_and_the_filter_does_not_apply", || {
+                let engine = engine();
+                let one = tree(&engine, json!({ "net": "/SIG", "filter": "OTHER" }));
+                assert_eq!(one["root"], "/SIG");
+                assert!(one["single_net"].as_bool().unwrap());
+                assert_eq!(names(&one), ["/SIG"]);
+                        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
+        }
+    }
 }
 
-#[test]
-fn the_units_of_the_item_texts_follow_the_option() {
-    let engine = engine();
-    let all = tree(&engine, json!({ "units": "mils", "filter": "OTHER" }));
-    assert_eq!(items(&all["nets"][0]), ["Label 'OTHER' at (1000 mils, 3000 mils)"]);
-}
 
-#[test]
-fn the_filter_matches_as_a_wildcard_pattern_or_a_regular_expression() {
-    let engine = engine();
-    assert_eq!(names(&tree(&engine, json!({ "filter": "sig" }))), ["/SIG"], "a text without a wildcard is a substring, case ignored");
-    assert_eq!(names(&tree(&engine, json!({ "filter": "*O*R" }))), ["/OTHER"]);
-    assert_eq!(names(&tree(&engine, json!({ "filter": "^/OTH", "regex": true }))), ["/OTHER"]);
-    assert!(names(&tree(&engine, json!({ "filter": "(", "regex": true }))).is_empty(), "an invalid expression matches no net");
-}
 
-#[test]
-fn a_highlighted_net_is_the_root_and_the_filter_does_not_apply() {
-    let engine = engine();
-    let one = tree(&engine, json!({ "net": "/SIG", "filter": "OTHER" }));
-    assert_eq!(one["root"], "/SIG");
-    assert!(one["single_net"].as_bool().unwrap());
-    assert_eq!(names(&one), ["/SIG"]);
-}
 
 fn connection_at(engine: &Engine, at: [i64; 2]) -> String {
     engine.query("schematic.connection_at", &json!({ "sheet": 0, "at": at, "slop": 1000 })).unwrap()["net"].as_str().unwrap().to_owned()

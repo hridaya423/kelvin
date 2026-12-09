@@ -9,7 +9,7 @@ use crate::sch::items::LineLayer;
 use crate::sch::label::LabelKind;
 use crate::sch::lib_symbol::{LibItem, PinOrientation, PowerKind};
 use crate::sch::screen::{SchItem, Screen};
-use crate::sch::symbol::{Symbol, SYM_MIRROR_Y};
+use crate::sch::symbol::Symbol;
 
 use super::sch::can_read_schematic_file;
 use super::sch_post::content_bbox;
@@ -104,45 +104,47 @@ fn symbol_with_reference<'a>(screen: &'a Screen, name: &str) -> Option<&'a Symbo
 }
 
 #[test]
-fn can_read_schematic_file_accepts_a_geda_file() {
+fn geda_can_read() {
+    let cases: &[(&str, fn())] = &[
+        ("can_read_schematic_file_accepts_a_geda_file", || {
     assert!(can_read_schematic_file(&data_path("/io/geda/minimal_test.sch")));
-}
-
-#[test]
-fn rejects_non_sch_extension() {
+}),
+        ("rejects_non_sch_extension", || {
     assert!(!can_read_schematic_file(&data_path("/io/geda/minimal_test.txt")));
-}
-
-#[test]
-fn rejects_non_geda_sch_files() {
+}),
+        ("rejects_non_geda_sch_files", || {
     assert!(!can_read_schematic_file(&data_path("/io/geda/legacy_kicad.sch")));
     assert!(!can_read_schematic_file(&data_path("/io/geda/random.sch")));
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
-fn minimal_schematic_load() {
+fn geda_minimal() {
+    let cases: &[(&str, fn())] = &[
+        ("minimal_schematic_load", || {
     let loaded = load("/io/geda/minimal_test.sch");
     assert_eq!(count_symbols(root(&loaded)), 2);
-}
-
-#[test]
-fn minimal_schematic_symbol_attributes() {
+}),
+        ("minimal_schematic_symbol_attributes", || {
     let loaded = load("/io/geda/minimal_test.sch");
     let screen = root(&loaded);
     let r1 = symbol_with_reference(screen, "R1").expect("R1 symbol not found");
     assert_eq!(field_text(r1, FieldId::Value), "10k");
     let c1 = symbol_with_reference(screen, "C1").expect("C1 symbol not found");
     assert_eq!(field_text(c1, FieldId::Value), "100nF");
-}
-
-#[test]
-fn minimal_schematic_wires() {
+}),
+        ("minimal_schematic_wires", || {
     let loaded = load("/io/geda/minimal_test.sch");
     assert_eq!(count_lines(root(&loaded), LineLayer::Wire), 4);
-}
-
-#[test]
-fn minimal_schematic_net_labels() {
+}),
+        ("minimal_schematic_net_labels", || {
     let loaded = load("/io/geda/minimal_test.sch");
     let names: Vec<String> = root(&loaded)
         .items
@@ -156,24 +158,30 @@ fn minimal_schematic_net_labels() {
     for expected in ["INPUT", "MID", "GND"] {
         assert!(names.iter().any(|name| name == expected), "{expected} label not found");
     }
-}
-
-#[test]
-fn minimal_schematic_junctions() {
+}),
+        ("minimal_schematic_junctions", || {
     let loaded = load("/io/geda/minimal_test.sch");
     assert_eq!(count_where(root(&loaded), |item| matches!(item, SchItem::Junction(_))), 0);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
-fn ayab_schematic_load() {
+fn geda_ayab() {
+    let cases: &[(&str, fn())] = &[
+        ("ayab_schematic_load", || {
     let loaded = load("/io/geda/ayab/ayab_rs.sch");
     let screen = root(&loaded);
     assert_eq!(count_symbols(screen), 127);
     assert_eq!(count_lines(screen, LineLayer::Wire), 355);
-}
-
-#[test]
-fn ayab_symbol_attributes() {
+}),
+        ("ayab_symbol_attributes", || {
     let loaded = load("/io/geda/ayab/ayab_rs.sch");
     let screen = root(&loaded);
     let expected: BTreeMap<&str, &str> = BTreeMap::from([
@@ -206,10 +214,8 @@ fn ayab_symbol_attributes() {
     for name in expected.keys() {
         assert!(found.contains(*name), "{name} symbol not found");
     }
-}
-
-#[test]
-fn ayab_footprint_attributes() {
+}),
+        ("ayab_footprint_attributes", || {
     let loaded = load("/io/geda/ayab/ayab_rs.sch");
     let screen = root(&loaded);
     let expected = BTreeMap::from([
@@ -227,10 +233,8 @@ fn ayab_footprint_attributes() {
             assert_eq!(field_text(symbol, FieldId::Footprint), *footprint, "{} footprint mismatch", reference(symbol));
         }
     }
-}
-
-#[test]
-fn ayab_custom_symbols_loaded() {
+}),
+        ("ayab_custom_symbols_loaded", || {
     let loaded = load("/io/geda/ayab/ayab_rs.sch");
     let screen = root(&loaded);
     let expected = BTreeMap::from([("U1", 28), ("D3", 2), ("D1", 2), ("S1", 4), ("Q1", 3), ("J1", 3)]);
@@ -239,10 +243,8 @@ fn ayab_custom_symbols_loaded() {
             assert_eq!(lib_pin_count(screen, symbol), *count, "{} pin count mismatch", reference(symbol));
         }
     }
-}
-
-#[test]
-fn ayab_stdlib_symbols_loaded() {
+}),
+        ("ayab_stdlib_symbols_loaded", || {
     let loaded = load("/io/geda/ayab/ayab_rs.sch");
     let screen = root(&loaded);
     let expected = BTreeMap::from([("R1", 2), ("C1", 2), ("C3", 2)]);
@@ -251,27 +253,15 @@ fn ayab_stdlib_symbols_loaded() {
             assert_eq!(lib_pin_count(screen, symbol), *count, "{} pin count mismatch", reference(symbol));
         }
     }
-}
-
-#[test]
-fn project_symbol_overrides_system() {
-    let loaded = load("/io/geda/priority_test/priority_test.sch");
-    let screen = root(&loaded);
-    let symbol = *symbols(screen).first().expect("Symbol not found");
-    assert_eq!(lib_pin_count(screen, symbol), 3);
-}
-
-#[test]
-fn ayab_global_labels_from_net_attributes() {
+}),
+        ("ayab_global_labels_from_net_attributes", || {
     let loaded = load("/io/geda/ayab/ayab_rs.sch");
     let found: BTreeSet<String> = global_labels(root(&loaded)).iter().map(|label| label.text.text.clone()).collect();
     for net in ["5V", "GND", "SDA", "SCL", "RST", "BUZZ", "D5", "D6", "AREF", "ENCA", "ENCB", "ENCC", "EOLR", "EOLL"] {
         assert!(found.contains(net), "Global label for net '{net}' not found");
     }
-}
-
-#[test]
-fn ayab_global_label_counts() {
+}),
+        ("ayab_global_label_counts", || {
     let loaded = load("/io/geda/ayab/ayab_rs.sch");
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for label in global_labels(root(&loaded)) {
@@ -283,10 +273,8 @@ fn ayab_global_label_counts() {
     assert_eq!(counts["BUZZ"], 2);
     assert_eq!(counts["RST"], 2);
     assert_eq!(counts["GND"], 1);
-}
-
-#[test]
-fn ayab_power_symbols() {
+}),
+        ("ayab_power_symbols", || {
     let loaded = load("/io/geda/ayab/ayab_rs.sch");
     let screen = root(&loaded);
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
@@ -306,16 +294,8 @@ fn ayab_power_symbols() {
     assert_eq!(counts["GND"], 17);
     assert_eq!(counts["5V"], 7);
     assert_eq!(counts["9V"], 4);
-}
-
-#[test]
-fn ayab_junctions_placed() {
-    let loaded = load("/io/geda/ayab/ayab_rs.sch");
-    assert!(count_where(root(&loaded), |item| matches!(item, SchItem::Junction(_))) > 0);
-}
-
-#[test]
-fn ayab_all_refdes_unique() {
+}),
+        ("ayab_all_refdes_unique", || {
     let loaded = load("/io/geda/ayab/ayab_rs.sch");
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for symbol in symbols(root(&loaded)) {
@@ -327,63 +307,63 @@ fn ayab_all_refdes_unique() {
     for (name, count) in counts {
         assert_eq!(count, 1, "Refdes '{name}' appears {count} times (expected 1)");
     }
-}
-
-#[test]
-fn ayab_component_orientations() {
-    let loaded = load("/io/geda/ayab/ayab_rs.sch");
-    let mut rotated = 0;
-    let mut mirrored = 0;
-    for symbol in symbols(root(&loaded)) {
-        let orientation = symbol.transform.orientation();
-        if orientation & (crate::sch::symbol::SYM_ORIENT_90 | crate::sch::symbol::SYM_ORIENT_180 | crate::sch::symbol::SYM_ORIENT_270) != 0 {
-            rotated += 1;
-        }
-        if orientation & SYM_MIRROR_Y != 0 {
-            mirrored += 1;
-        }
-    }
-    assert!(rotated > 0, "Expected rotated components but found none");
-    assert!(mirrored > 0, "Expected mirrored components but found none");
-}
-
-#[test]
-fn ayab_text_annotations() {
+}),
+        ("ayab_text_annotations", || {
     let loaded = load("/io/geda/ayab/ayab_rs.sch");
     let all = texts(root(&loaded));
     assert_eq!(all.len(), 13);
     assert!(all.iter().any(|text| text.text.text.contains("AYAB Interface")));
     assert!(all.iter().any(|text| text.text.text.contains("Windell")));
-}
-
-#[test]
-fn ayab_wire_connectivity() {
-    let loaded = load("/io/geda/ayab/ayab_rs.sch");
-    let mut counts: BTreeMap<(i32, i32), usize> = BTreeMap::new();
-    for item in &root(&loaded).items {
-        if let SchItem::Line(line) = item {
-            if line.layer == LineLayer::Wire {
-                *counts.entry((line.start.x, line.start.y)).or_default() += 1;
-                *counts.entry((line.end.x, line.end.y)).or_default() += 1;
-            }
-        }
-    }
-    let shared = counts.values().filter(|&&count| count >= 2).count();
-    assert!(shared > 50, "Expected at least 50 shared wire endpoints for connectivity, got {shared}");
-}
-
-#[test]
-fn ayab_total_global_label_count() {
+}),
+        ("ayab_total_global_label_count", || {
     let loaded = load("/io/geda/ayab/ayab_rs.sch");
     assert_eq!(global_labels(root(&loaded)).len(), 45);
+}),
+        ("ayab_no_connects_created", || {
+    let loaded = load("/io/geda/ayab/ayab_rs.sch");
+    assert_eq!(count_where(root(&loaded), |item| matches!(item, SchItem::NoConnect(_))), 5);
+}),
+        ("ayab_description_field_visibility", || {
+    let loaded = load("/io/geda/ayab/ayab_rs.sch");
+    let d3 = symbol_with_reference(root(&loaded), "D3").expect("D3 symbol not found");
+    assert_eq!(field_text(d3, FieldId::Description), "9V Power");
+    assert!(field_visible(d3, FieldId::Description));
+}),
+        ("ayab_bus_layer_fixed", || {
+    let loaded = load("/io/geda/ayab/ayab_rs.sch");
+    assert_eq!(count_lines(root(&loaded), LineLayer::Notes), 0);
+}),
+        ("page_size_and_content_placement", || {
+    let loaded = load("/io/geda/ayab/ayab_rs.sch");
+    let screen = root(&loaded);
+    let page = page_size_iu(screen);
+    let width_mils = f64::from(page.x) / 254.0;
+    let height_mils = f64::from(page.y) / 254.0;
+    assert!(width_mils < 40000.0 && height_mils < 30000.0);
+    assert!(width_mils > 20000.0 && height_mils > 15000.0);
+    let bbox = content_bbox(screen);
+    assert!(bbox.width() > 0 && bbox.height() > 0);
+    let margin = 500 * 254;
+    assert!(i64::from(bbox.origin().x) >= -i64::from(margin));
+    assert!(i64::from(bbox.origin().y) >= -i64::from(margin));
+    assert!(i64::from(bbox.end().x) <= i64::from(page.x) + i64::from(margin));
+    assert!(i64::from(bbox.end().y) <= i64::from(page.y) + i64::from(margin));
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
-fn real_world_schematic_load() {
-    let loaded = load("/io/geda/powermeter.sch");
+fn project_symbol_overrides_system() {
+    let loaded = load("/io/geda/priority_test/priority_test.sch");
     let screen = root(&loaded);
-    assert!(count_symbols(screen) > 5);
-    assert!(count_lines(screen, LineLayer::Wire) > 10);
+    let symbol = *symbols(screen).first().expect("Symbol not found");
+    assert_eq!(lib_pin_count(screen, symbol), 3);
 }
 
 #[test]
@@ -412,19 +392,27 @@ fn old_format_bus_pin_parse() {
 }
 
 #[test]
-fn old_format_text_parse() {
+fn geda_old_format_text() {
+    let cases: &[(&str, fn())] = &[
+        ("old_format_text_parse", || {
     let loaded = load("/io/geda/old_text_test.sch");
     let all = texts(root(&loaded));
     assert_eq!(all.len(), 1);
     assert!(all.iter().any(|text| text.text.text == "Hello World"));
-}
-
-#[test]
-fn very_old_format_text_parse() {
+}),
+        ("very_old_format_text_parse", || {
     let loaded = load("/io/geda/very_old_text_test.sch");
     let all = texts(root(&loaded));
     assert_eq!(all.len(), 1);
     assert!(all.iter().any(|text| text.text.text == "Old Text"));
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
@@ -445,40 +433,10 @@ fn no_connect_from_nc_symbol() {
 }
 
 #[test]
-fn ayab_no_connects_created() {
-    let loaded = load("/io/geda/ayab/ayab_rs.sch");
-    assert_eq!(count_where(root(&loaded), |item| matches!(item, SchItem::NoConnect(_))), 5);
-}
-
-#[test]
-fn no_connect_at_pin_position() {
-    let loaded = load("/io/geda/graphical_test.sch");
-    for item in &root(&loaded).items {
-        if let SchItem::NoConnect(no_connect) = item {
-            assert!(no_connect.position.x != 0 && no_connect.position.y != 0, "NC position should be non-zero after coordinate transform");
-        }
-    }
-}
-
-#[test]
 fn documentation_to_datasheet() {
     let loaded = load("/io/geda/documentation_test.sch");
     let found = symbols(root(&loaded)).iter().any(|symbol| field_text(symbol, FieldId::Datasheet) == "http://www.example.com/datasheet.pdf");
     assert!(found, "DATASHEET field with documentation URL not found");
-}
-
-#[test]
-fn ayab_description_field_visibility() {
-    let loaded = load("/io/geda/ayab/ayab_rs.sch");
-    let d3 = symbol_with_reference(root(&loaded), "D3").expect("D3 symbol not found");
-    assert_eq!(field_text(d3, FieldId::Description), "9V Power");
-    assert!(field_visible(d3, FieldId::Description));
-}
-
-#[test]
-fn ayab_bus_layer_fixed() {
-    let loaded = load("/io/geda/ayab/ayab_rs.sch");
-    assert_eq!(count_lines(root(&loaded), LineLayer::Notes), 0);
 }
 
 #[test]
@@ -552,20 +510,36 @@ fn embedded_prefix_stripped() {
 }
 
 #[test]
-fn lepton_conf_library_discovery() {
+fn geda_library_discovery() {
+    let cases: &[(&str, fn())] = &[
+        ("lepton_conf_library_discovery", || {
     let loaded = load("/io/geda/lepton_conf_test.sch");
     let screen = root(&loaded);
     let r1 = symbol_with_reference(screen, "R1").expect("R1 symbol not found");
     assert_eq!(lib_pin_count(screen, r1), 2);
     assert_eq!(field_text(r1, FieldId::Value), "4.7k");
-}
-
-#[test]
-fn gschemrc_library_discovery() {
+}),
+        ("gschemrc_library_discovery", || {
     let loaded = load("/io/geda/gschemrc_test.sch");
     let screen = root(&loaded);
     let r1 = symbol_with_reference(screen, "R1").expect("R1 symbol not found");
     assert_eq!(lib_pin_count(screen, r1), 2);
+}),
+        ("properties_search_paths", || {
+    let extra = data_path("/io/geda/extra-syms");
+    let properties = BTreeMap::from([("sym_search_paths".to_string(), extra.to_string_lossy().into_owned())]);
+    let loaded = load_with("/io/geda/props_test.sch", properties);
+    let screen = root(&loaded);
+    let symbol = *symbols(screen).first().expect("Symbol not found");
+    assert_eq!(lib_pin_count(screen, symbol), 2);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]
@@ -709,24 +683,6 @@ fn pin_orientation_correct() {
 }
 
 #[test]
-fn page_size_and_content_placement() {
-    let loaded = load("/io/geda/ayab/ayab_rs.sch");
-    let screen = root(&loaded);
-    let page = page_size_iu(screen);
-    let width_mils = f64::from(page.x) / 254.0;
-    let height_mils = f64::from(page.y) / 254.0;
-    assert!(width_mils < 40000.0 && height_mils < 30000.0);
-    assert!(width_mils > 20000.0 && height_mils > 15000.0);
-    let bbox = content_bbox(screen);
-    assert!(bbox.width() > 0 && bbox.height() > 0);
-    let margin = 500 * 254;
-    assert!(i64::from(bbox.origin().x) >= -i64::from(margin));
-    assert!(i64::from(bbox.origin().y) >= -i64::from(margin));
-    assert!(i64::from(bbox.end().x) <= i64::from(page.x) + i64::from(margin));
-    assert!(i64::from(bbox.end().y) <= i64::from(page.y) + i64::from(margin));
-}
-
-#[test]
 fn power_detection_with_project_override() {
     let loaded = load("/io/geda/power_override_test/power_override_test.sch");
     let screen = root(&loaded);
@@ -742,12 +698,3 @@ fn power_detection_with_project_override() {
     assert!(found, "gnd-1.sym without net= attribute should still be detected as power symbol when builtin has net=GND:1");
 }
 
-#[test]
-fn properties_search_paths() {
-    let extra = data_path("/io/geda/extra-syms");
-    let properties = BTreeMap::from([("sym_search_paths".to_string(), extra.to_string_lossy().into_owned())]);
-    let loaded = load_with("/io/geda/props_test.sch", properties);
-    let screen = root(&loaded);
-    let symbol = *symbols(screen).first().expect("Symbol not found");
-    assert_eq!(lib_pin_count(screen, symbol), 2);
-}

@@ -197,16 +197,17 @@ mod tests {
 
     use super::*;
 
-    fn corpus(name: &str) -> Option<PathBuf> {
-        let file = PathBuf::from(std::env::var_os("KELVIN_REF")?).join("kicad/demos").join(name).join(format!("{name}.kicad_sch"));
-        file.is_file().then_some(file)
+    fn corpus(name: &str) -> PathBuf {
+        let file = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set (see .cargo/config.toml)")).join("kicad/demos").join(name).join(format!("{name}.kicad_sch"));
+        assert!(file.is_file(), "the {name} demo schematic is under KELVIN_REF at {file:?}");
+        file
     }
 
     #[test]
     fn the_segment_grid_finds_the_same_dangling_labels_as_a_scan_of_every_line() {
         let mut checked = 0;
         for name in ["vme-wren", "jetson-agx-thor-baseboard", "pic_programmer", "complex_hierarchy"] {
-            let Some(file) = corpus(name) else { continue };
+            let file = corpus(name);
             let loaded = kelvin_engine::sch::eeschema_helpers::load_schematic(&file).unwrap();
             let (mut grid_time, mut scan_time) = (0.0, 0.0);
             for sheet in 0..loaded.schematic.hierarchy.len() {
@@ -223,8 +224,6 @@ mod tests {
             }
             eprintln!("dangling {name}: grid {:.2} ms, scan {:.2} ms over {} sheets", grid_time * 1e3, scan_time * 1e3, loaded.schematic.hierarchy.len());
         }
-        if std::env::var_os("KELVIN_REF").is_some() {
-            assert!(checked > 0);
-        }
+        assert!(checked > 0);
     }
 }

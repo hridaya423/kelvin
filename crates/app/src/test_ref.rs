@@ -4,6 +4,33 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 static COPIES: LazyLock<Mutex<HashMap<String, PathBuf>>> = LazyLock::new(Mutex::default);
 
+#[cfg(test)]
+pub fn scratch(name: &str) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let folder = std::env::temp_dir().join(format!("kelvin-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+#[cfg(test)]
+pub fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        let text = name.to_string_lossy();
+        if text.starts_with('~') || text.ends_with(".lck") {
+            continue;
+        }
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &to.join(&name));
+        } else {
+            std::fs::copy(entry.path(), to.join(&name)).unwrap();
+        }
+    }
+}
+
 pub fn reference(relative: &str) -> PathBuf {
     let root = std::env::var_os("KELVIN_REF").expect("KELVIN_REF names the KiCad reference directory");
     present(PathBuf::from(root).join(relative))
@@ -116,9 +143,10 @@ extern "C" fn remove_copies() {
     #[cfg(test)]
     {
         let suffix = format!("-{}", std::process::id());
+        let middle = format!("-{}-", std::process::id());
         for entry in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with("kelvin") && name.ends_with(&suffix) {
+            if name.starts_with("kelvin") && (name.ends_with(&suffix) || name.contains(&middle)) {
                 let _ = std::fs::remove_dir_all(entry.path());
             }
         }

@@ -126,8 +126,7 @@ fn the_symbol_editor_colors_page_writes_the_use_schematic_colors_switch_and_the_
     let doc = &s.preferences.as_ref().unwrap().symbol_editor.doc;
     assert_eq!(doc.get_json("use_eeschema_color_settings").and_then(|value| value.as_bool()), Some(false));
     assert_eq!(doc.get_json("appearance.color_theme").and_then(|value| value.as_str().map(str::to_owned)).as_deref(), Some("_builtin_classic"));
-    let directory = std::env::temp_dir().join(format!("kelvin-sym-colors-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("sym-colors");
     assert!(s.preferences.as_mut().unwrap().symbol_editor.save_to_file(Some(&directory), true));
     let written = std::fs::read_to_string(directory.join("symbol_editor.json")).unwrap();
     assert!(written.contains("\"use_eeschema_color_settings\": false") && written.contains("\"color_theme\": \"_builtin_classic\""), "{written}");
@@ -168,8 +167,7 @@ fn the_editing_options_of_the_schematic_editor_reach_the_written_eeschema_file()
     flips(&mut s, "Allow unconstrained pin swaps", "input.allow_unconstrained_pin_swaps", true);
     typed(&mut s, "Horizontal pitch", "150");
     typed(&mut s, "Label increment", "3");
-    let directory = std::env::temp_dir().join(format!("kelvin-editing-options-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("editing-options");
     assert!(s.preferences.as_mut().unwrap().eeschema.save_to_file(Some(&directory), true));
     let written: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(directory.join("eeschema.json")).unwrap()).unwrap();
     assert_eq!(written["drawing"]["line_mode"], 2);
@@ -203,9 +201,7 @@ fn the_field_name_templates_page_edits_the_global_list_asks_about_white_space_an
     s.preferences_field_name_move(true);
     let stored = s.preferences.as_ref().unwrap().json(File::Eeschema, "drawing.field_names").and_then(Value::as_str).unwrap().to_owned();
     assert_eq!(stored, "(templatefields(field (name \"MPN\") url)(field (name \"Manufacturer \") visible))");
-    let directory = std::env::temp_dir().join(format!("kelvin-field-names-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("field-names");
     assert!(s.preferences.as_mut().unwrap().eeschema.save_to_file(Some(&directory), true));
     let written: Value = serde_json::from_str(&std::fs::read_to_string(directory.join("eeschema.json")).unwrap()).unwrap();
     assert_eq!(written["drawing"]["field_names"].as_str(), Some(stored.as_str()), "eeschema.json holds the templates in KiCad's text form");

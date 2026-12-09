@@ -52,7 +52,7 @@ fn the_schematic_page_settings_show_the_number_of_sheets_and_the_number_of_the_s
 fn the_preview_draws_the_drawing_sheet_file_of_the_field_and_the_project_file_when_the_dialog_opens() {
     use super::PREVIEW;
     let mut s = project(View::Board);
-    let file = std::env::temp_dir().join(format!("kelvin-preview-sheet-{}.kicad_wks", std::process::id()));
+    let file = crate::test_ref::scratch("preview-sheet").join("preview-sheet.kicad_wks");
     std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
     crate::dialogs::open(&mut s, &BOARD);
     let default_sheet = s.canvases[PREVIEW].scene.primitive_count();
@@ -68,11 +68,11 @@ fn the_preview_draws_the_drawing_sheet_file_of_the_field_and_the_project_file_wh
 #[test]
 fn the_browse_choice_of_a_drawing_sheet_file_is_shortened_like_kicad_and_a_bad_file_is_refused() {
     let mut s = project(View::Board);
-    let outside = std::env::temp_dir().join(format!("kelvin-browse-sheet-{}.kicad_wks", std::process::id()));
+    let outside = crate::test_ref::scratch("browse-sheet").join("browse-sheet.kicad_wks");
     std::fs::write(&outside, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
     let inside = Path::new(pic_path()).parent().unwrap().join(format!("kelvin-browse-inside-{}.kicad_wks", std::process::id()));
     std::fs::write(&inside, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
-    let broken = std::env::temp_dir().join(format!("kelvin-browse-broken-{}.kicad_wks", std::process::id()));
+    let broken = crate::test_ref::scratch("browse-broken").join("browse-broken.kicad_wks");
     std::fs::write(&broken, "(kicad_wks (version").unwrap();
     crate::dialogs::open(&mut s, &BOARD);
     let field = |s: &State| s.palette.form.as_ref().unwrap().values()["drawing_sheet"].clone();
@@ -92,7 +92,7 @@ fn the_browse_choice_of_a_drawing_sheet_file_is_shortened_like_kicad_and_a_bad_f
 #[test]
 fn a_drawing_sheet_file_chosen_in_the_dialog_is_the_drawing_sheet_of_the_project_after_ok_and_the_empty_choice_resets_it() {
     let mut s = project(View::Board);
-    let file = std::env::temp_dir().join(format!("kelvin-own-sheet-{}.kicad_wks", std::process::id()));
+    let file = crate::test_ref::scratch("own-sheet").join("own-sheet.kicad_wks");
     std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
     let name = file.to_string_lossy().replace('\\', "/");
     crate::dialogs::open(&mut s, &BOARD);
@@ -114,7 +114,7 @@ fn a_drawing_sheet_file_chosen_in_the_dialog_is_the_drawing_sheet_of_the_project
 fn embed_file_keeps_the_chosen_drawing_sheet_in_the_board_and_links_it_and_the_preview_and_undo_follow() {
     use super::PREVIEW;
     let mut s = project(View::Board);
-    let file = std::env::temp_dir().join(format!("kelvin-embed-choice-{}.kicad_wks", std::process::id()));
+    let file = crate::test_ref::scratch("embed-choice").join("embed-choice.kicad_wks");
     std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
     let name = file.file_name().unwrap().to_string_lossy().into_owned();
     let link = format!("kicad-embed://{name}");

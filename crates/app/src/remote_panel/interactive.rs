@@ -194,8 +194,7 @@ impl Run {
 #[test]
 #[ignore = "opens one window on the screen at 100,100, 900 by 640 pixels, with a web view and a local test page, for about 30 seconds; no network"]
 fn interactive_the_web_view_follows_its_region_exchanges_provider_messages_and_follows_the_theme() {
-    let directory = std::env::temp_dir().join(format!("kelvin-interactive-web-view-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
+    let directory = crate::test_ref::scratch("interactive-web-view");
     let out = std::env::var_os("KELVIN_INTERACTIVE_OUT").map_or_else(|| directory.clone(), PathBuf::from);
     std::fs::create_dir_all(&out).unwrap();
     let (mut state, scratch, _) = opened("interactive", open_provider, false);

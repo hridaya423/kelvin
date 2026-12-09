@@ -12,9 +12,7 @@ use crate::test_ref::pic_project as pic_path;
 
 fn project_copy(name: &str) -> Option<PathBuf> {
     let source = Path::new(pic_path()).parent().filter(|source| source.is_dir())?;
-    let directory = std::env::temp_dir().join(format!("kelvin-vcs-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch(&format!("vcs-{name}"));
     for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|entry| entry.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }

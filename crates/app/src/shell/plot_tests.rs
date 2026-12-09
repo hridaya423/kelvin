@@ -36,7 +36,7 @@ fn leftover_copies() -> Vec<PathBuf> {
 fn the_plot_takes_the_sheet_in_memory_and_leaves_the_file_and_no_copy_behind() {
     let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut s = schematic();
-    let directory = std::env::temp_dir().join(format!("kelvin-plot-memory-test-{}", std::process::id()));
+    let directory = crate::test_ref::scratch("plot-memory-test");
     let saved = plot_current_page_svg(&mut s, &directory);
     let root = s.engine.as_ref().unwrap().design().file(kelvin_engine::core::DocId::Screen(0)).to_path_buf();
     let on_disk = std::fs::read(&root).unwrap();
@@ -70,8 +70,7 @@ fn open_file_after_plot_is_a_pdf_option_that_names_the_written_pdf() {
 }
 
 fn plot_with(s: &mut State, tag: &str, format: &str, set: impl Fn(&mut Form)) -> Vec<u8> {
-    let directory = std::env::temp_dir().join(format!("kelvin-plot-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
+    let directory = crate::test_ref::scratch(&format!("plot-{tag}"));
     s.plot();
     let form = s.palette.form.as_mut().expect("File > Plot opens its form on the schematic view");
     form.export.as_mut().unwrap().path = rune::TextEdit::new(directory.to_string_lossy().as_ref());
@@ -177,9 +176,7 @@ fn the_pdf_options_switch_the_property_popups_the_links_and_the_metadata_of_the_
     assert!(popups.len() < on.len(), "{} against {}", popups.len(), on.len());
     let links = plot_with(&mut s, "pdf-links", "pdf", |form| form.toggle("pdf_hierarchical_links", false));
     assert_ne!(links, on, "the links of the hierarchical elements are left out");
-    let directory = std::env::temp_dir().join(format!("kelvin-plot-metadata-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch("plot-metadata");
     for entry in std::fs::read_dir(Path::new(pic_path()).parent().unwrap()).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }
@@ -213,8 +210,7 @@ fn the_schematic_print_dialog_lists_the_print_options_and_writes_a_pdf_in_color_
     assert!(!super::print_sch::shown(&values, "use_background_color"), "the background color is a color option");
     let mut written = Vec::new();
     for mode in ["Color", "Black and white"] {
-        let directory = std::env::temp_dir().join(format!("kelvin-print-sch-{}-{}", mode.len(), std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
+        let directory = crate::test_ref::scratch(&format!("print-sch-{}", mode.len()));
         s.print_schematic();
         let form = s.palette.form.as_mut().unwrap();
         form.export.as_mut().unwrap().path = rune::TextEdit::new(directory.to_string_lossy().as_ref());

@@ -31,9 +31,7 @@ fn tab_to(rt: &mut Runtime, prefix: &str) {
 
 fn demo_copy(tag: &str) -> PathBuf {
     let source = crate::test_ref::reference("kicad/demos").join("pic_programmer");
-    let copy = std::env::temp_dir().join(format!("kelvin-keyboard-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&copy);
-    std::fs::create_dir_all(&copy).unwrap();
+    let copy = crate::test_ref::scratch(&format!("keyboard-{tag}"));
     for entry in std::fs::read_dir(&source).unwrap() {
         let entry = entry.unwrap();
         if entry.path().is_file() {

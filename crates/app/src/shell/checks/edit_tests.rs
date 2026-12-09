@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use kelvin_engine::jobs::RPT_SEVERITY_EXCLUSION;
 use serde_json::json;
@@ -11,22 +11,9 @@ use super::super::edit::{CheckPick, exclude, marker_menu, pick_now, press_row};
 use super::{Checker, Section, Severity};
 use crate::test_ref::reference;
 
-fn copy_dir(source: &Path, target: &Path) {
-    fs::create_dir_all(target).unwrap();
-    for entry in fs::read_dir(source).unwrap().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            copy_dir(&path, &target.join(entry.file_name()));
-        } else {
-            fs::copy(&path, target.join(entry.file_name())).unwrap();
-        }
-    }
-}
-
 fn opened(name: &str) -> (State, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("kelvin-checks-panel-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    copy_dir(&reference("kicad/demos/pic_programmer"), &dir);
+    let dir = crate::test_ref::scratch(&format!("checks-panel-{name}"));
+    crate::test_ref::copy_dir(&reference("kicad/demos/pic_programmer"), &dir);
     let mut s = State::blank();
     s.install(open::open(&dir.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
     (s, dir)

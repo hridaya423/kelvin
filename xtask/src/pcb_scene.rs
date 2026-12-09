@@ -545,7 +545,7 @@ mod tests {
 
     #[test]
     fn an_oracle_export_that_ends_early_or_leaves_too_few_svg_files_publishes_nothing() {
-        let folder = std::env::temp_dir().join(format!("pcb-scene-run-{}", std::process::id()));
+        let folder = crate::oracle_run::fakes::scratch("pcb-scene-run");
         let (partial, out) = (folder.join("partial"), folder.join("svg"));
         let limit = Duration::from_secs(20);
         fs::create_dir_all(&partial).unwrap();

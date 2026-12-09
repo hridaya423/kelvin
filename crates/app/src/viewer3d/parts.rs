@@ -115,8 +115,7 @@ mod tests {
 
     #[test]
     fn kicad_behaviour_is_the_default_and_the_choice_keeps_other_settings() {
-        let dir = std::env::temp_dir().join(format!("kelvin-parts-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_ref::scratch("parts");
         assert_eq!(load(&dir), Parts::default());
         assert!(!load(&dir).synthesized());
         std::fs::create_dir_all(&dir).expect("a scratch folder");

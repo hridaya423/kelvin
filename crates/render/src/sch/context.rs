@@ -374,9 +374,7 @@ mod tests {
 
     #[test]
     fn a_directive_label_inside_a_rule_area_shows_the_attributes_of_the_area() {
-        let directory = std::env::temp_dir().join(format!("a_directive_label_inside_a_rule_area-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).unwrap();
+        let directory = crate::model3d::synth::tests::scratch("a_directive_label_inside_a_rule_area");
         let file = directory.join("area.kicad_sch");
         std::fs::write(&file, include_str!("rule_area_tokens.kicad_sch")).unwrap();
         let loaded = kelvin_engine::sch::eeschema_helpers::load_schematic(&file).unwrap();
@@ -397,9 +395,7 @@ mod tests {
 
     #[test]
     fn a_cross_reference_shows_the_field_of_the_symbol_that_a_reference_or_an_id_names() {
-        let directory = std::env::temp_dir().join(format!("a_cross_reference_shows_the_field-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).unwrap();
+        let directory = crate::model3d::synth::tests::scratch("a_cross_reference_shows_the_field");
         let file = directory.join("cross_reference.kicad_sch");
         std::fs::write(&file, include_str!("../../../../xtask/fixtures/sch-scene/cross_reference/cross_reference.kicad_sch")).unwrap();
         let loaded = kelvin_engine::sch::eeschema_helpers::load_schematic(&file).unwrap();
@@ -418,9 +414,7 @@ mod tests {
 
     #[test]
     fn a_cross_reference_with_a_variant_name_shows_the_value_and_the_attribute_of_that_variant() {
-        let directory = std::env::temp_dir().join(format!("a_cross_reference_with_a_variant-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).unwrap();
+        let directory = crate::model3d::synth::tests::scratch("a_cross_reference_with_a_variant");
         let file = directory.join("variant_reference.kicad_sch");
         std::fs::write(&file, include_str!("../../../../xtask/fixtures/sch-scene/variant_reference/variant_reference.kicad_sch")).unwrap();
         let loaded = kelvin_engine::sch::eeschema_helpers::load_schematic(&file).unwrap();

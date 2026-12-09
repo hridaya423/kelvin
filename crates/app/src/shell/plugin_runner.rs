@@ -733,7 +733,7 @@ SelectionProbe().register()
 
     #[test]
     fn the_private_python_is_the_plugin_venv_next_to_the_settings_folder() {
-        let root = std::env::temp_dir().join(format!("kelvin-private-python-{}", std::process::id()));
+        let root = crate::test_ref::scratch("private-python");
         let settings = root.join("kicad-config");
         assert_eq!(private_python_next_to(&settings), None);
         let python = root.join("plugin-venv").join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" });

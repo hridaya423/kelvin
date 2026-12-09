@@ -235,9 +235,7 @@ fn the_archive_of_a_project_is_written_beside_the_frame_with_the_bytes_of_the_co
     let (directory, project) = super::plot_board_tests::board_copy("archive");
     drop(project);
     let source = std::fs::read_dir(&directory).unwrap().filter_map(Result::ok).map(|entry| entry.path()).find(|path| path.extension().is_some_and(|e| e == "kicad_pro")).unwrap();
-    let out = std::env::temp_dir().join(format!("kelvin-export-archive-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&out);
-    std::fs::create_dir_all(&out).unwrap();
+    let out = crate::test_ref::scratch("export-archive");
     let mut s = State::blank();
     s.waker = Some(Arc::new(|| {}));
     crate::project_manager::archive(&mut s, &source, out.join("beside.zip"));
@@ -250,18 +248,6 @@ fn the_archive_of_a_project_is_written_beside_the_frame_with_the_bytes_of_the_co
     let _ = std::fs::remove_dir_all(&out);
 }
 
-fn copy_tree(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for entry in std::fs::read_dir(from).unwrap().filter_map(Result::ok) {
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            std::fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
 #[test]
 #[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app the_files_of_each_export_for_a_byte_comparison -- --ignored: writes the files of each export for a byte comparison: run it by name with KELVIN_EXPORT_OUT"]
 fn the_files_of_each_export_for_a_byte_comparison() {
@@ -271,7 +257,7 @@ fn the_files_of_each_export_for_a_byte_comparison() {
     for (index, board) in boards.split(',').enumerate() {
         let project = crate::test_ref::demo(&format!("{board}/{board}.kicad_pro"));
         let work = out.join("work").join(board);
-        copy_tree(Path::new(project).parent().unwrap(), &work);
+        crate::test_ref::copy_dir(Path::new(project).parent().unwrap(), &work);
         let cases: &[Case] = if index == 0 { &CASES } else { std::slice::from_ref(&VRML) };
         for edited in [false, true] {
             if edited && index != 0 {
@@ -394,17 +380,10 @@ pub(super) fn open_in_runtime(project: &str) -> rune::Runtime<State> {
     rt
 }
 
-fn scratch(tag: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("kelvin-export-frame-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
-    directory
-}
-
 #[test]
 #[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app frames_keep_arriving_while_the_jetson_board_is_exported_as_vrml -- --ignored: opens the jetson board: run it by name"]
 fn frames_keep_arriving_while_the_jetson_board_is_exported_as_vrml() {
-    let directory = scratch("jetson-vrml");
+    let directory = crate::test_ref::scratch("jetson-vrml");
     let mut rt = open_in_runtime(crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro"));
     let run = frames_of(&mut rt, &VRML, &directory, false);
     assert!(directory.join("board.wrl").is_file(), "{}", outcome(&rt.state));
@@ -417,7 +396,7 @@ fn frames_keep_arriving_while_the_jetson_board_is_exported_as_vrml() {
 #[test]
 #[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app what_an_edit_costs_while_the_jetson_board_is_exported -- --ignored: opens the jetson board: run it by name"]
 fn what_an_edit_costs_while_the_jetson_board_is_exported() {
-    let directory = scratch("jetson-edit");
+    let directory = crate::test_ref::scratch("jetson-edit");
     let mut rt = open_in_runtime(crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro"));
     let alone = Instant::now();
     move_something(&mut rt.state);
@@ -429,7 +408,7 @@ fn what_an_edit_costs_while_the_jetson_board_is_exported() {
 #[test]
 #[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app what_the_frame_waits_for_during_each_export_on_the_jetson_board -- --ignored: opens the jetson board: run it by name"]
 fn what_the_frame_waits_for_during_each_export_on_the_jetson_board() {
-    let directory = scratch("jetson-all");
+    let directory = crate::test_ref::scratch("jetson-all");
     let mut rt = open_in_runtime(crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro"));
     let wanted = std::env::var("KELVIN_EXPORT_CASES").unwrap_or_default();
     let engine = rt.state.engine.as_ref().unwrap();

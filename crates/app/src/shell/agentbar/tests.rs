@@ -11,13 +11,6 @@ use crate::shell::layout_tests::{rect_of, runtime, tab_and_return};
 use crate::shell::{State, open};
 use crate::theme::space;
 
-fn scratch(test: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-agentbar-{test}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 fn program(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(if cfg!(windows) { format!("{name}.cmd") } else { name.to_owned() });
     std::fs::write(&path, body).unwrap();
@@ -37,7 +30,7 @@ fn stand_in(dir: &Path) -> PathBuf {
 
 #[test]
 fn only_agents_on_the_given_folders_are_found_and_a_listed_key_comes_from_the_environment() {
-    let dir = scratch("detect");
+    let dir = crate::test_ref::scratch("detect");
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     program(&bin, "codex", "#!/bin/sh\n");
@@ -137,7 +130,7 @@ fn pic_programmer(dir: &Path) -> PathBuf {
 }
 
 fn with_bar(test: &str) -> (State, PathBuf) {
-    let dir = scratch(test);
+    let dir = crate::test_ref::scratch(test);
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     stand_in(&bin);
@@ -356,7 +349,7 @@ fn writing(file: &Path) -> Vec<String> {
 fn interactive_droids_script_tool_cannot_read_outside_its_folder() {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
     let droid = agents::detect(&agents::search_dirs(std::env::var_os("PATH").as_deref(), home.as_deref())).into_iter().find(|agent| agent.like == Like::Droid).expect("droid is installed");
-    let dir = scratch("droid-script");
+    let dir = crate::test_ref::scratch("droid-script");
     let work = dir.join("work");
     std::fs::create_dir_all(&work).unwrap();
     let canary = dir.join("canary.txt");
@@ -384,7 +377,7 @@ fn interactive_droids_script_tool_cannot_read_outside_its_folder() {
 fn interactive_codex_is_fenced_to_kelvins_tools_and_folder() {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
     let codex = agents::detect(&agents::search_dirs(std::env::var_os("PATH").as_deref(), home.as_deref())).into_iter().find(|agent| agent.like == Like::Codex).expect("codex is installed");
-    let dir = scratch("codex-fence");
+    let dir = crate::test_ref::scratch("codex-fence");
     let work = dir.join("work");
     let codex_home = dir.join("codex-home");
     std::fs::create_dir_all(&work).unwrap();
@@ -578,7 +571,7 @@ fn on_screen(rt: &rune::Runtime<State>, key: &str) -> bool {
 
 #[test]
 fn with_no_project_a_narrow_bar_says_so_fits_the_window_and_closes_on_escape() {
-    let dir = scratch("no-project");
+    let dir = crate::test_ref::scratch("no-project");
     let mut rt = runtime(640.0, 700.0);
     rt.update(|s: &mut State, _| {
         s.agent_bar.home = Some(Home::in_folder(&dir, Vec::new(), None));

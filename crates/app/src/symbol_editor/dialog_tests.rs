@@ -10,8 +10,7 @@ fn pic_path() -> &'static str {
 
 fn copied_editor(tag: &str) -> (State, PathBuf) {
     let source = Path::new(pic_path()).parent().filter(|source| source.is_dir()).unwrap();
-    let directory = std::env::temp_dir().join(format!("kelvin-{tag}-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch(&format!("{tag}"));
     for entry in std::fs::read_dir(source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }

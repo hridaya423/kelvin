@@ -322,9 +322,7 @@ mod tests {
     const EXE: &str = "/Applications/Kelvin.app/Contents/MacOS/kelvin";
 
     fn home(name: &str) -> Machine {
-        let dir = std::env::temp_dir().join(format!("kelvin-clients-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::ax::tests::scratch(&format!("clients-{name}"));
         Machine::at(&dir)
     }
 

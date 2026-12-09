@@ -8,9 +8,7 @@ use super::plot_board_tests::board_copy;
 use super::{State, open};
 
 fn folder(tag: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("kelvin-board-save-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch(&format!("board-save-{tag}"));
     directory
 }
 

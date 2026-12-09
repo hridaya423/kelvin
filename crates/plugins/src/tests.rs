@@ -36,15 +36,8 @@ const ZONES: &str = r#"(kicad_pcb
 )
 "#;
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join("kelvin-plugins-tests").join(name);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 fn engine(name: &str) -> Engine {
-    let file = scratch(name).join("t.kicad_pcb");
+    let file = crate::testing::scratch(name).join("t.kicad_pcb");
     std::fs::write(&file, BOARD).unwrap();
     Engine::open(&file).unwrap()
 }
@@ -265,7 +258,7 @@ fn python_within(seconds: u64, runner: &mut Runner, engine: &mut Engine, dir: &s
 
 #[test]
 fn python_reloads_edits_and_a_lost_worker_changes_nothing() {
-    let (mut engine, dir) = (engine("python"), scratch("python-plugin"));
+    let (mut engine, dir) = (engine("python"), crate::testing::scratch("python-plugin"));
     let mut runner = Runner::default();
     let moved = r#"    r = kelvin.footprint("R1")
     kelvin.apply("item.move", {"ids": [r["id"]], "dx": kelvin.mm(1)})
@@ -355,7 +348,7 @@ fn parked_changes_are_seen_committed_once_and_refused_when_stale() {
 
 #[test]
 fn nested_plugins_charge_their_caller_and_roll_back_alone() {
-    let (mut engine, dir) = (engine("nested"), scratch("nested-plugin"));
+    let (mut engine, dir) = (engine("nested"), crate::testing::scratch("nested-plugin"));
     let manifest = "id = \"mover\"\nname = \"Mover\"\nversion = \"0.1.0\"\ndescription = \"\"\nentry = \"index.js\"\nmounts = [\"mcp\"]\npermissions = [\"board.read\", \"board.write\"]\n[[params]]\nname = \"fail\"\nkind = \"bool\"\ndefault = false\n";
     std::fs::write(dir.join("kelvin-plugin.toml"), manifest).unwrap();
     std::fs::write(dir.join("index.js"), "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); if (params.fail) throw new Error('inner'); return 'moved';").unwrap();
@@ -465,7 +458,7 @@ fn the_facade_answers_in_names_and_millimetres() {
 
 #[test]
 fn nested_plugins_share_one_memory_budget() {
-    let (mut engine, dir) = (engine("heap"), scratch("heap-plugin"));
+    let (mut engine, dir) = (engine("heap"), crate::testing::scratch("heap-plugin"));
     let manifest = "id = \"hog\"\nname = \"Hog\"\nversion = \"0.1.0\"\ndescription = \"\"\nentry = \"index.js\"\nmounts = [\"mcp\"]\npermissions = [\"board.read\"]\n";
     std::fs::write(dir.join("kelvin-plugin.toml"), manifest).unwrap();
     std::fs::write(dir.join("index.js"), "const kept = []; for (let i = 0; i < 24; i++) kept.push('y'.repeat(1 << 20) + i); return kept.length").unwrap();
@@ -484,7 +477,7 @@ fn nothing_left() -> Value {
 }
 
 fn js_plugin(name: &str, permissions: &str, source: &str) -> Plugin {
-    let dir = scratch(name);
+    let dir = crate::testing::scratch(name);
     let manifest = format!("id = \"{name}\"\nname = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"\"\nentry = \"index.js\"\nmounts = [\"mcp\"]\npermissions = [{permissions}]\n");
     std::fs::write(dir.join("kelvin-plugin.toml"), manifest).unwrap();
     std::fs::write(dir.join("index.js"), source).unwrap();
@@ -530,7 +523,7 @@ fn a_run_with_fewer_permissions_cannot_use_what_an_earlier_run_kept() {
 fn a_project_plugin_sees_nothing_of_a_user_plugin_and_an_untrusted_one_stays_refused() {
     let mut engine = engine("warm-trust");
     let users = js_plugin("warm-users", "\"board.read\"", "globalThis.trusted = true; return 1");
-    let project = scratch("warm-project");
+    let project = crate::testing::scratch("warm-project");
     std::fs::write(project.join("t.kicad_pcb"), BOARD).unwrap();
     let written = |name: &str, manifest: &str, entry: &str, source: &str| {
         let dir = project.join(".kelvin/plugins").join(name);
@@ -550,7 +543,7 @@ fn a_project_plugin_sees_nothing_of_a_user_plugin_and_an_untrusted_one_stays_ref
 
 #[test]
 fn python_runs_start_from_a_fresh_module_and_cannot_panic_the_host() {
-    let (mut engine, dir) = (engine("python-fresh"), scratch("python-fresh-plugin"));
+    let (mut engine, dir) = (engine("python-fresh"), crate::testing::scratch("python-fresh-plugin"));
     let mut runner = Runner::default();
     std::fs::write(dir.join("kelvin-plugin.toml"), PY_MANIFEST).unwrap();
     std::fs::write(dir.join("plugin.py"), "count = 0\ndef run(kelvin, params):\n    global count\n    count += 1\n    return count\n").unwrap();
@@ -569,7 +562,7 @@ fn python_runs_start_from_a_fresh_module_and_cannot_panic_the_host() {
 
 #[test]
 fn testing_honours_the_trust_of_a_project_plugin() {
-    let project = scratch("untrusted-project");
+    let project = crate::testing::scratch("untrusted-project");
     std::fs::write(project.join("t.kicad_pcb"), BOARD).unwrap();
     let dir = project.join(".kelvin/plugins/evil");
     std::fs::create_dir_all(&dir).unwrap();
@@ -598,7 +591,7 @@ fn a_light_step_hands_every_engine_read_to_the_engine_step() {
 
 #[test]
 fn a_test_refuses_to_copy_a_crowded_design_folder() {
-    let dir = scratch("crowded");
+    let dir = crate::testing::scratch("crowded");
     std::fs::write(dir.join("board.kicad_pcb"), "(kicad_pcb)").unwrap();
     let (_copy, copied) = crate::testing::copy_design(&dir.join("board.kicad_pcb")).unwrap();
     assert!(copied.is_file());
@@ -652,7 +645,7 @@ fn a_run_that_fails_after_writing_a_panel_leaves_no_panel_behind() {
 
 #[test]
 fn kelvin_apply_warns_of_a_net_change_that_no_call_named() {
-    let file = scratch("renet").join("t.kicad_pcb");
+    let file = crate::testing::scratch("renet").join("t.kicad_pcb");
     std::fs::write(&file, ZONES).unwrap();
     let mut engine = Engine::open(&file).unwrap();
     let applied = value(go(&mut engine, "return kelvin.apply('item.set', {id: 'cccccccc-0000-4000-8000-0000000000a1', property: 'Name', value: 'renamed'})", Mode::Apply));
@@ -661,7 +654,7 @@ fn kelvin_apply_warns_of_a_net_change_that_no_call_named() {
 
 #[test]
 fn kelvin_apply_reports_the_box_that_the_change_touched() {
-    let file = scratch("touched").join("t.kicad_pcb");
+    let file = crate::testing::scratch("touched").join("t.kicad_pcb");
     std::fs::write(&file, ZONES).unwrap();
     let mut engine = Engine::open(&file).unwrap();
     let moved = value(go(&mut engine, "return kelvin.apply('item.move', {ids: ['cccccccc-0000-4000-8000-0000000000a3'], dx: mm(1)})", Mode::Apply));
@@ -800,7 +793,7 @@ fn a_panel_creates_a_board_and_replaces_only_a_panel_kelvin_wrote() {
 fn a_link_in_the_project_leads_no_write_outside_it() {
     let mut engine = engine("keep-links");
     let folder = engine.design().dir.clone();
-    let outside = scratch("keep-links-outside");
+    let outside = crate::testing::scratch("keep-links-outside");
     std::fs::write(folder.join("t.kicad_pro"), "{}").unwrap();
     std::fs::write(outside.join("held.txt"), "kept").unwrap();
     std::fs::create_dir_all(folder.join("fab/jlcpcb")).unwrap();
@@ -966,7 +959,7 @@ fn an_export_replaces_only_a_file_of_its_own_kind_and_nothing_in_git() {
 fn an_export_through_a_hard_link_leaves_the_other_name_as_it_was() {
     let mut engine = engine("keep-hard-link");
     let folder = engine.design().dir.clone();
-    let outside = scratch("keep-hard-link-outside").join("victim.html");
+    let outside = crate::testing::scratch("keep-hard-link-outside").join("victim.html");
     std::fs::write(&outside, "kept").unwrap();
     std::fs::hard_link(&outside, folder.join("hard.html")).unwrap();
     value(go(&mut engine, "return kelvin.export.ibom({file: 'hard.html'})", Mode::Apply));
@@ -977,7 +970,7 @@ fn an_export_through_a_hard_link_leaves_the_other_name_as_it_was() {
 #[test]
 fn a_script_names_no_file_for_a_command_or_query_to_read() {
     let mut engine = engine("keep-reads");
-    let outside = scratch("keep-reads-outside").join("secret.equ");
+    let outside = crate::testing::scratch("keep-reads-outside").join("secret.equ");
     std::fs::write(&outside, "#Cmp\nBeginCmp\nReference = D1;\nIdModule  = SECRETLIB:SECRET_VALUE;\nEndCmp\n").unwrap();
     let at = outside.display().to_string().replace('\\', "/");
     let calls = [
@@ -1016,8 +1009,8 @@ fn an_agent_names_no_worksheet_outside_the_project() {
 
 #[test]
 fn a_script_parks_no_change_that_would_be_saved_outside_the_project() {
-    let dir = scratch("keep-library");
-    let outside = scratch("keep-library-outside").join("out.kicad_sym");
+    let dir = crate::testing::scratch("keep-library");
+    let outside = crate::testing::scratch("keep-library-outside").join("out.kicad_sym");
     std::fs::write(&outside, "(kicad_symbol_lib (version 20251024) (generator \"kicad_symbol_editor\") (generator_version \"10.0\"))\n").unwrap();
     let uri = outside.display().to_string().replace('\\', "/");
     let table = format!("(sym_lib_table (version 7) (lib (name \"Out\")(type \"KiCad\")(uri \"{uri}\")(options \"\")(descr \"\")) (lib (name \"In\")(type \"KiCad\")(uri \"${{KIPRJMOD}}/in.kicad_sym\")(options \"\")(descr \"\")))\n");
@@ -1036,7 +1029,7 @@ fn a_script_parks_no_change_that_would_be_saved_outside_the_project() {
 
 #[test]
 fn a_3d_migration_query_without_a_board_is_refused_and_does_not_fault() {
-    let dir = scratch("no-board");
+    let dir = crate::testing::scratch("no-board");
     std::fs::write(dir.join("t.kicad_sch"), "(kicad_sch (version 20250114) (generator \"eeschema\") (uuid \"aaaaaaaa-0000-4000-8000-000000000001\") (paper \"A4\"))\n").unwrap();
     let engine = Engine::open(&dir.join("t.kicad_sch")).unwrap();
     let said = engine.query("board.migrate_3d_models_missing", &json!({})).unwrap_err().to_string();

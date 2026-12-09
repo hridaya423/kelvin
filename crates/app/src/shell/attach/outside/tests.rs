@@ -12,9 +12,7 @@ fn opened(name: &str) -> (State, PathBuf) {
 
 fn opened_demo(name: &str, demo: &str, project: &str) -> (State, PathBuf) {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos").join(demo);
-    let dir = std::env::temp_dir().join(format!("kelvin-attach-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("attach-{name}"));
     for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
         std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }

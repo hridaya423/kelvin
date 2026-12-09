@@ -112,8 +112,7 @@ fn the_dimming_factor_of_the_common_settings_sets_how_much_the_other_layers_fade
 fn cancel_writes_the_old_colours_back_to_the_user_theme_file_and_removes_a_file_that_the_session_made() {
     use kelvin_engine::settings::color4d::Color4d;
     use kelvin_engine::settings::settings_manager::SettingsManager;
-    let directory = std::env::temp_dir().join(format!("kelvin-theme-restore-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
+    let directory = crate::test_ref::scratch("theme-restore");
     let mut manager = SettingsManager::new(directory.clone());
     std::fs::create_dir_all(manager.color_settings_path()).unwrap();
     let file = manager.color_settings_path().join("user.json");

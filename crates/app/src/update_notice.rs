@@ -163,8 +163,7 @@ mod tests {
 
     #[test]
     fn a_settings_file_edited_into_another_shape_does_not_stop_the_start() {
-        let dir = std::env::temp_dir().join(format!("kelvin-update-shape-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("update-shape");
         for text in ["[]", r#"{"update":5}"#] {
             std::fs::write(dir.join(FILE), text).unwrap();
             remember(&dir, "checked", json!(7));
@@ -178,9 +177,7 @@ mod tests {
 
     #[test]
     fn a_fresh_settings_folder_checks_and_only_an_explicit_no_stops_it() {
-        let dir = std::env::temp_dir().join(format!("kelvin-update-default-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("update-default");
         let asked = Arc::new(AtomicUsize::new(0));
         let waker: Waker = Arc::new(|| {});
         let mut at = 1_000_000;
@@ -206,9 +203,7 @@ mod tests {
 
     #[test]
     fn a_newer_release_is_noticed_once_a_day_remembered_and_switched_off_by_the_preference() {
-        let dir = std::env::temp_dir().join(format!("kelvin-update-notice-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("update-notice");
         crate::preferences::appearance::save(&dir, crate::theme::Appearance::Cold).unwrap();
         set_answer(&dir, true);
         let asked = Arc::new(AtomicUsize::new(0));

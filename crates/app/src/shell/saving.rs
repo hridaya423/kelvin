@@ -350,9 +350,7 @@ mod tests {
 
     fn copied(name: &str) -> PathBuf {
         let source = Path::new(pic_path());
-        let directory = std::env::temp_dir().join(format!("kelvin-saving-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).unwrap();
+        let directory = crate::test_ref::scratch(&format!("saving-{name}"));
         for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|entry| entry.path().is_file()) {
             std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
         }

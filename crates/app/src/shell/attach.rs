@@ -699,8 +699,7 @@ mod tests {
 
     fn demo(name: &str, test: &str) -> PathBuf {
         let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos").join(name);
-        let dir = std::env::temp_dir().join(format!("kelvin-attach-{test}-{name}"));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch(&format!("attach-{test}-{name}"));
         for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
             std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
         }

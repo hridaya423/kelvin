@@ -109,15 +109,9 @@ impl State {
 mod tests {
     use super::*;
 
-    fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("kelvin-adapter-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
-    }
-
     #[test]
     fn the_choice_is_stored_in_a_file_of_its_own_and_sets_the_variable_that_rune_reads() {
-        let dir = scratch("store");
+        let dir = crate::test_ref::scratch("store");
         assert_eq!(load(&dir), Adapter::Automatic);
         assert_eq!(start_up_environment(&dir, |_| false), None);
 
@@ -136,7 +130,7 @@ mod tests {
 
     #[test]
     fn a_variable_that_the_user_set_wins_over_the_setting() {
-        let dir = scratch("wins");
+        let dir = crate::test_ref::scratch("wins");
         save(&dir, &Adapter::Named("RTX".to_owned())).unwrap();
         assert_eq!(start_up_environment(&dir, |name| name == POWER), None);
         assert_eq!(start_up_environment(&dir, |name| name == NAME), None);

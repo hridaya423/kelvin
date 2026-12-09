@@ -657,10 +657,11 @@ fn parity_owners() -> std::collections::BTreeMap<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pcb::tests::{dies_with_code_0, dies_with_code_7, early, ends, never_ends, scratch};
+    use crate::oracle_run::fakes;
+    use crate::pcb::tests::{dies_with_code_0, dies_with_code_7, early, ends, never_ends};
 
     fn saved_board(name: &str) -> (PathBuf, PathBuf) {
-        let folder = scratch(name);
+        let folder = fakes::scratch(name);
         let board = folder.join("board.kicad_pcb");
         fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/pcb/footprint_text_box.kicad_pcb"), &board).unwrap();
         (folder, board)

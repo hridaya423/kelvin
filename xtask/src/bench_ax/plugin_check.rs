@@ -118,8 +118,7 @@ mod tests {
 
     #[test]
     fn only_the_silkscreen_reference_font_may_change() {
-        let dir = std::env::temp_dir().join(format!("bench-ax-silk-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::oracle_run::fakes::scratch("bench-ax-silk");
         let (before, after) = (dir.join("before"), dir.join("after"));
         fs::write(&before, BOARD).unwrap();
         fs::write(&after, BOARD.replacen("(size 1 1) (thickness 0.15)", "(size 1.2 1.2) (thickness 0.18)", 1)).unwrap();

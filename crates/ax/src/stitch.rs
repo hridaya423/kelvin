@@ -130,9 +130,7 @@ mod tests {
 
     #[test]
     fn a_stitched_board_is_saved_as_a_save_is_with_a_backup_of_the_project_and_without_truncating_it() {
-        let directory = std::env::temp_dir().join(format!("kelvin-stitch-save-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).unwrap();
+        let directory = crate::ax::tests::scratch("stitch-save");
         let (board, other) = (directory.join("b.kicad_pcb"), directory.join("other-name"));
         let before = "(kicad_pcb (version 20241229) (generator \"pcbnew\"))";
         std::fs::write(directory.join("b.kicad_pro"), "{}").unwrap();

@@ -245,8 +245,7 @@ mod tests {
 
     #[test]
     fn an_oracle_run_that_ends_early_is_a_named_failure() {
-        let dir = std::env::temp_dir().join(format!("kelvin-symbol-edit-{}", std::process::id()));
-        fs::create_dir_all(&dir).expect("the test folder is made");
+        let dir = crate::oracle_run::fakes::scratch("symbol-edit");
         let out = dir.join("out.kicad_sym");
         let limit = Duration::from_secs(60);
         let short = Duration::from_millis(300);

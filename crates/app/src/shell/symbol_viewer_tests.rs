@@ -22,9 +22,7 @@ fn symbol(name: &str, tags: &str, description: &str, units: usize, demorgan: boo
 }
 
 fn viewer_state(name: &str) -> (State, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("kelvin-symbol-viewer-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch(&format!("symbol-viewer-{name}"));
     let mini = [symbol("Gate", "logic nand", "quad gate", 4, true), symbol("Amp2", "opamp", "dual amp", 2, false), symbol("Amp10", "opamp", "tenfold amp", 1, false), symbol("Amp9", "opamp", "ninefold amp", 1, false)].concat();
     let other = symbol("Plug", "socket", "a plug", 1, false);
     for (library, parts) in [("Mini", mini), ("Other", other)] {

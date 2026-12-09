@@ -17,8 +17,7 @@ fn footprint(name: &str, pads: usize) -> String {
 }
 
 pub(super) fn assignment_tool(name: &str) -> (State, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("kelvin-footprint-assignment-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = crate::test_ref::scratch(&format!("footprint-assignment-{name}"));
     let pretty = dir.join("Mini.pretty");
     std::fs::create_dir_all(&pretty).unwrap();
     std::fs::write(pretty.join("R_Mini.kicad_mod"), footprint("R_Mini", 2)).unwrap();
@@ -100,9 +99,7 @@ fn the_tool_filters_assigns_undoes_and_saves_to_the_schematic() {
 
 #[test]
 fn the_equivalence_files_pane_adds_orders_and_removes_files_of_the_project() {
-    let dir = std::env::temp_dir().join(format!("kelvin-footprint-assignment-equ-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("footprint-assignment-equ");
     std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
     std::fs::write(
         dir.join("p.kicad_sch"),

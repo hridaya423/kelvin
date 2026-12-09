@@ -6,7 +6,7 @@ mod reply;
 pub mod shell;
 mod surface;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::path::Path;
 

@@ -30,9 +30,7 @@ fn export(s: &mut State, directory: &Path, current_sheet_as_root: bool) -> Strin
 #[test]
 fn use_current_sheet_as_root_is_a_spice_option_that_lists_the_sheet_on_view_and_the_sheets_below_it() {
     let source = Path::new(subsheets_path());
-    let work = std::env::temp_dir().join(format!("kelvin-netlist-form-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&work);
-    std::fs::create_dir_all(&work).unwrap();
+    let work = crate::test_ref::scratch("netlist-form");
     for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
         std::fs::copy(entry.path(), work.join(entry.file_name())).unwrap();
     }
@@ -60,9 +58,7 @@ fn plugin_form(s: &mut State, directory: &Path) {
 #[test]
 fn a_plugin_exporter_is_added_removed_kept_and_runs_its_command_line_on_the_intermediate_netlist() {
     let source = Path::new(subsheets_path());
-    let work = std::env::temp_dir().join(format!("kelvin-netlist-plugin-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&work);
-    std::fs::create_dir_all(&work).unwrap();
+    let work = crate::test_ref::scratch("netlist-plugin");
     for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
         std::fs::copy(entry.path(), work.join(entry.file_name())).unwrap();
     }

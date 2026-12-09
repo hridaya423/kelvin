@@ -300,8 +300,7 @@ mod tests {
 
     #[test]
     fn the_written_file_is_kicads() {
-        let dir = std::env::temp_dir().join(format!("kelvin-hotkeys-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("hotkeys");
         let file = dir.join("user.hotkeys");
         let _ = std::fs::remove_file(&file);
         let mut editor = defaults();
@@ -336,8 +335,7 @@ mod tests {
         use crate::shell::keymap::{Keymap, Preset};
         use rune::KeyPlatform;
 
-        let dir = std::env::temp_dir().join(format!("kelvin-hotkeys-rows-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("hotkeys-rows");
         let mut editor = defaults();
         let row = at(&editor, "pcbnew.InteractiveEdit.rotateCcw");
         assert_eq!(editor.columns(row)[1], "R", "the page shows the default key");

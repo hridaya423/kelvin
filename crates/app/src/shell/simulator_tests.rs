@@ -11,9 +11,7 @@ fn demo_path() -> &'static str {
 fn demo_copy(name: &str) -> (PathBuf, State) {
     let source = Path::new(demo_path());
     kelvin_engine::sim::simulator::ngspice::Ngspice::locate().expect("the simulator tests need libngspice: KELVIN_NGSPICE names it");
-    let directory = std::env::temp_dir().join(format!("kelvin-simulator-test-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch(&format!("simulator-test-{name}"));
     for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }
@@ -783,9 +781,7 @@ fn each_tab_keeps_its_own_plot_setup_and_the_workbook_brings_it_back() {
 
 fn schematic_copy(name: &str) -> (PathBuf, State) {
     let source = Path::new(demo_path());
-    let directory = std::env::temp_dir().join(format!("kelvin-simulator-test-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let directory = crate::test_ref::scratch(&format!("simulator-test-{name}"));
     for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
         std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
     }

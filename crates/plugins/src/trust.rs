@@ -322,7 +322,7 @@ mod tests {
 
     #[test]
     fn project_python_needs_trust_of_its_content() {
-        let root = std::env::temp_dir().join("kelvin-plugins-tests").join("trust");
+        let root = crate::testing::scratch("trust");
         let dir = root.join("plugin");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("p.py"), "def run(kelvin, params):\n    return 1\n").unwrap();
@@ -353,8 +353,7 @@ mod tests {
     }
 
     fn project_plugin_at(name: &str, entry: &str) -> (PathBuf, Plugin) {
-        let root = std::env::temp_dir().join("kelvin-plugins-tests").join(format!("trust-{name}-{}", std::process::id()));
-        std::fs::remove_dir_all(&root).ok();
+        let root = crate::testing::scratch(&format!("trust-{name}"));
         let dir = root.join("plugin");
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join(entry);

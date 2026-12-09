@@ -28,28 +28,15 @@ fn visible_windows(process: u32) -> usize {
     search.found
 }
 
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap().flatten() {
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
 #[test]
 #[ignore = "opens the packaged kelvin-app on the desktop of the user for about 30 seconds and kills it: run C:/kelvin-build/run-interactive-tests.cmd one interactive_the_packaged_app_opens_a_window; KELVIN_PACKAGE names the folder staged with --with-3dmodels"]
 fn interactive_the_packaged_app_opens_a_window() {
     let package = PathBuf::from(std::env::var("KELVIN_PACKAGE").expect("KELVIN_PACKAGE names the staged package"));
     let program = package.join("bin").join("kelvin-app.exe");
     assert!(program.is_file(), "{} does not exist: run cargo xtask package first", program.display());
-    let scratch = std::env::temp_dir().join(format!("kelvin-package-window-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&scratch);
+    let scratch = crate::test_ref::scratch("package-window");
     let demo = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad").join("demos").join("pic_programmer");
-    copy_tree(&demo, &scratch.join("pic_programmer"));
+    crate::test_ref::copy_dir(&demo, &scratch.join("pic_programmer"));
     let home = scratch.join("home");
     fs::create_dir_all(&home).unwrap();
     let mut command = Command::new(&program);

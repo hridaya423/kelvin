@@ -13,9 +13,7 @@ fn board_path() -> &'static str {
 #[test]
 fn dragging_a_track_of_a_tuning_pattern_with_the_move_tool_slides_the_pattern_in_one_undo_step() {
     let source = Path::new(board_path());
-    let dir = std::env::temp_dir().join(format!("kelvin-tuning-move-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("tuning-move");
     let copy = dir.join("issue17971.kicad_pcb");
     std::fs::copy(source, &copy).unwrap();
     let mut s = State::blank();
@@ -43,9 +41,7 @@ fn dragging_a_track_of_a_tuning_pattern_with_the_move_tool_slides_the_pattern_in
 #[test]
 fn a_click_on_a_track_of_a_tuning_pattern_selects_the_whole_pattern_as_kicads_selection_tool_does() {
     let source = Path::new(board_path());
-    let dir = std::env::temp_dir().join(format!("kelvin-tuning-click-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("tuning-click");
     let copy = dir.join("issue17971.kicad_pcb");
     std::fs::copy(source, &copy).unwrap();
     let mut s = State::blank();

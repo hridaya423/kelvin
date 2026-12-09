@@ -8,11 +8,17 @@ use serde_json::{Map, Value, json};
 use super::shell::{COMMANDS, parse_flags};
 use super::{Format, Out, Syntax, Views, call};
 
+pub(crate) fn scratch(name: &str) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let folder = std::env::temp_dir().join(format!("kelvin-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
 fn copied(project: &str, test: &str, board: impl Fn(String) -> String) -> PathBuf {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos").join(project);
-    let dir = std::env::temp_dir().join(format!("kelvin-ax-{test}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch(&format!("ax-{test}"));
     for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
         let path = entry.path();
         let target = dir.join(entry.file_name());
@@ -391,9 +397,7 @@ fn every_hint_runs_as_written() {
 #[test]
 fn a_save_that_drops_bus_aliases_warns_and_its_hint_runs_project_create_so_the_next_save_keeps_them() {
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/data/bus-alias-v9");
-    let dir = std::env::temp_dir().join(format!("kelvin-ax-no-project-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch("ax-no-project");
     for name in ["alias.kicad_sch", "sub.kicad_sch"] {
         std::fs::copy(fixture.join(name), dir.join(name)).unwrap();
     }
@@ -518,9 +522,7 @@ fn the_queries_of_the_recorded_runs_find_the_one_call_job_in_the_first_hits() {
 fn half_loaded_project(test: &str) -> PathBuf {
     let head = "(kicad_sch (version 20250114) (generator \"eeschema\") (uuid \"11111111-1111-4111-8111-111111111111\") (paper \"A4\") (lib_symbols)\n";
     let sheet = "(sheet (at 127 76.2) (size 12.7 12.7) (uuid \"55555555-5555-4555-8555-555555555555\") (property \"Sheetname\" \"SUB\" (at 127 75 0)) (property \"Sheetfile\" \"sub.kicad_sch\" (at 127 90 0)))\n";
-    let dir = std::env::temp_dir().join(format!("kelvin-ax-half-{test}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch(&format!("ax-half-{test}"));
     std::fs::write(dir.join("t.kicad_sch"), format!("{head}{sheet})\n")).unwrap();
     std::fs::write(dir.join("sub.kicad_sch"), format!("{head}(not_a_schematic_item))\n")).unwrap();
     dir

@@ -1819,9 +1819,7 @@ mod tests {
     #[test]
     fn the_second_corner_of_a_sheet_opens_the_form_with_a_file_chooser_and_a_page_number() {
         use kelvin_engine::sch::screen::SchItem;
-        let dir = std::env::temp_dir().join(format!("kelvin-sheet-form-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("sheet-form");
         std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
         let file = |uuid: &str| {
             format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{uuid}\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n")
@@ -1854,8 +1852,7 @@ mod tests {
     #[test]
     fn a_sheet_from_a_file_takes_the_colours_of_the_editing_options() {
         use kelvin_engine::sch::screen::SchItem;
-        let dir = std::env::temp_dir().join(format!("kelvin-sheet-file-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_ref::scratch("sheet-file");
         std::fs::create_dir_all(dir.join("source")).unwrap();
         std::fs::write(dir.join("p.kicad_pro"), "{}
 ").unwrap();
@@ -2079,8 +2076,7 @@ mod tests {
     #[test]
     fn a_chosen_schematic_file_follows_the_pointer_and_one_click_imports_its_items() {
         let mut s = schematic();
-        let dir = std::env::temp_dir().join(format!("kelvin-sheet-import-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("sheet-import");
         let file = dir.join("part.kicad_sch");
         std::fs::write(&file, "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000aa\") (paper \"A4\") (lib_symbols) (wire (pts (xy 20 20) (xy 40 20)) (stroke (width 0) (type default)) (uuid \"dddddddd-0000-4000-8000-0000000000ab\")) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))
 ").unwrap();
@@ -2104,8 +2100,7 @@ mod tests {
     #[test]
     fn a_sheet_drawn_from_a_chosen_file_takes_its_two_corners_and_copies_the_file_next_to_the_schematic() {
         use kelvin_engine::sch::screen::SchItem;
-        let dir = std::env::temp_dir().join(format!("kelvin-sheet-from-file-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_ref::scratch("sheet-from-file");
         let project = dir.join("project");
         std::fs::create_dir_all(&project).unwrap();
         let sch = "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))
@@ -2146,9 +2141,7 @@ mod tests {
     #[test]
     fn a_dropped_image_or_schematic_stages_its_import_and_a_file_of_another_kind_is_ignored() {
         let mut s = schematic();
-        let dir = std::env::temp_dir().join(format!("kelvin-sheet-drop-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("sheet-drop");
         let png = dir.join("dot.png");
         std::fs::write(&png, DOT_PNG).unwrap();
         let sheet = dir.join("part.kicad_sch");
@@ -2174,8 +2167,7 @@ mod tests {
     #[test]
     fn a_chosen_image_follows_the_pointer_one_click_places_it_and_escape_drops_it() {
         let mut s = schematic();
-        let dir = std::env::temp_dir().join(format!("kelvin-sheet-image-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("sheet-image");
         let png = dir.join("dot.png");
         std::fs::write(&png, DOT_PNG).unwrap();
         let images = |s: &State| {
@@ -2198,9 +2190,7 @@ mod tests {
     #[test]
     fn a_design_block_is_chosen_with_a_preview_placed_once_and_drawn_as_a_sheet() {
         use kelvin_engine::sch::screen::SchItem;
-        let dir = std::env::temp_dir().join(format!("kelvin-sheet-draw-a_design_block_is_chosen-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("sheet-draw-a_design_block_is_chosen");
         std::fs::write(dir.join("p.kicad_pro"), "{}
 ").unwrap();
         std::fs::write(
@@ -2491,8 +2481,7 @@ mod tests {
     fn imported_graphics_follow_the_cursor_a_click_places_them_in_one_step_and_escape_drops_them() {
         use kelvin_engine::sch::screen::SchItem;
         let mut s = schematic();
-        let dir = std::env::temp_dir().join(format!("kelvin-import-follow-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("import-follow");
         let svg = dir.join("box.svg");
         std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="black" stroke-width="0.1"/><circle cx="10" cy="5" r="3" fill="none" stroke="black" stroke-width="0.1"/></svg>"#).unwrap();
         let shapes = |s: &State| items(s).iter().filter(|item| matches!(item, SchItem::Shape(_))).count();

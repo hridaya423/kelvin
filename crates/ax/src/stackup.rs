@@ -251,9 +251,7 @@ pub fn run(args: &[String]) -> Outcome {
 mod tests {
     #[test]
     fn targets_land_in_the_project_file_of_the_board() {
-        let dir = std::env::temp_dir().join(format!("kelvin-stackup-targets-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::ax::tests::scratch("stackup-targets");
         let board = dir.join("t.kicad_pcb");
         std::fs::write(&board, "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\") (general (thickness 1.6) (legacy_teardrops no)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0)) (net 0 \"\"))\n").unwrap();
         std::fs::write(dir.join("t.kicad_pro"), "{\"net_settings\": {\"classes\": [{\"name\": \"Default\", \"track_width\": 0.2}], \"meta\": {\"version\": 4}}}\n").unwrap();
@@ -280,9 +278,7 @@ mod tests {
 
     #[test]
     fn a_two_layer_preset_solves_each_outer_layer_over_the_poured_other_one() {
-        let dir = std::env::temp_dir().join(format!("kelvin-stackup-two-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::ax::tests::scratch("stackup-two");
         let board = dir.join("t.kicad_pcb");
         std::fs::write(
             &board,
@@ -309,9 +305,7 @@ mod tests {
 
     #[test]
     fn the_table_gives_the_widths_of_the_targets_with_the_class_gap_on_a_dual_stripline() {
-        let dir = std::env::temp_dir().join(format!("kelvin-stackup-dual-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::ax::tests::scratch("stackup-dual");
         let board = dir.join("t.kicad_pcb");
         std::fs::write(&board, "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\") (general (thickness 1.6) (legacy_teardrops no)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0)) (net 0 \"\"))\n").unwrap();
         std::fs::write(dir.join("t.kicad_pro"), "{\"net_settings\": {\"classes\": [{\"name\": \"Default\", \"diff_pair_gap\": 0.25}, {\"name\": \"Power\"}], \"meta\": {\"version\": 4}}}\n").unwrap();

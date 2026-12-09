@@ -20,7 +20,7 @@ struct Driven {
 
 fn driven(test: &str, accept: bool) -> Driven {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer");
-    let dir = std::env::temp_dir().join(format!("kelvin-do-{test}-{}", std::process::id())).join("project");
+    let dir = crate::test_ref::scratch(&format!("do-{test}")).join("project");
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     std::fs::create_dir_all(&dir).unwrap();
     for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {

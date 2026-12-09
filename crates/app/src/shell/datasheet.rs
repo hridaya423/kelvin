@@ -259,8 +259,7 @@ mod tests {
 
     #[test]
     fn a_pdf_viewer_program_that_exists_is_started_with_the_file_and_one_that_does_not_is_an_error() {
-        let directory = std::env::temp_dir().join("kelvin_pdf_viewer_run");
-        std::fs::create_dir_all(&directory).unwrap();
+        let directory = crate::test_ref::scratch("pdf-viewer-run");
         let marker = directory.join("opened.txt");
         let _ = std::fs::remove_file(&marker);
         let (viewer, body) = if cfg!(windows) {
@@ -290,8 +289,8 @@ echo \"$1\" > \"{}\"
 
     #[test]
     fn a_relative_datasheet_name_is_found_in_the_first_folder_of_the_search_stack_and_a_wildcard_name_asks_for_a_file() {
-        let first = std::env::temp_dir().join("kelvin_datasheet_stack_first");
-        let second = std::env::temp_dir().join("kelvin_datasheet_stack_second");
+        let first = crate::test_ref::scratch("datasheet-stack-first");
+        let second = crate::test_ref::scratch("datasheet-stack-second");
         for directory in [&first, &second] {
             std::fs::create_dir_all(directory).unwrap();
         }
@@ -327,7 +326,7 @@ echo \"$1\" > \"{}\"
     fn interactive_show_datasheet_opens_a_local_file_in_the_program_of_the_system() {
         use crate::shell::send_input::{close_windows_titled_containing, visible_titles_containing, wait_for_title_containing};
         let name = format!("kelvin-datasheet-{}", std::process::id());
-        let file = std::env::temp_dir().join(format!("{name}.txt"));
+        let file = crate::test_ref::scratch("datasheet").join(format!("{name}.txt"));
         std::fs::write(&file, "Kelvin datasheet test file.
 ").unwrap();
         let Ok(found) = document(&file.to_string_lossy(), &[], &BTreeMap::new(), NO_DATASHEET, &|_| None) else { panic!("the file is found") };

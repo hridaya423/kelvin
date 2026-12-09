@@ -443,6 +443,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
     }
 
+
     #[test]
     fn the_message_of_a_failed_save_names_the_file_that_failed_and_the_files_before_it() {
         let message = failure_message("D:/project/b.kicad_sch: Access is denied. (os error 5)", &[PathBuf::from("D:/project/a.kicad_sch"), PathBuf::from("D:/project/c.kicad_prl")]);

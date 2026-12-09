@@ -43,20 +43,23 @@ mod tests {
         completions(text, &["V(/out) (gain)".to_owned(), "V(/in)".to_owned(), "I(R1)".to_owned()]).into_iter().map(|c| c.label).collect()
     }
 
-    #[test]
-    fn the_last_word_completes_to_the_vectors_and_the_functions_of_spice() {
-        assert_eq!(labels("V(/o"), ["V(/out)"]);
-        assert_eq!(labels("V(/out) / sq"), ["sqrt(x)"]);
-        assert_eq!(labels("2 * V(/i"), ["V(/in)"]);
-        assert_eq!(labels("ab"), ["abs(x)"]);
-        assert_eq!(labels("atan(x"), Vec::<String>::new());
-        assert_eq!(labels(""), Vec::<String>::new());
+#[test]
+    fn completions_for_the_last_word() {
+        let cases: &[(&str, &str, &[&str])] = &[
+            ("the_last_word_completes_to_the_vectors_and_the_functions_of_spice", "V(/o", &["V(/out)"]),
+            ("the_last_word_completes_to_the_vectors_and_the_functions_of_spice", "V(/out) / sq", &["sqrt(x)"]),
+            ("the_last_word_completes_to_the_vectors_and_the_functions_of_spice", "2 * V(/i", &["V(/in)"]),
+            ("the_last_word_completes_to_the_vectors_and_the_functions_of_spice", "ab", &["abs(x)"]),
+            ("the_last_word_completes_to_the_vectors_and_the_functions_of_spice", "atan(x", &[]),
+            ("the_last_word_completes_to_the_vectors_and_the_functions_of_spice", "", &[]),
+        ];
+        for (label, text, expected) in cases {
+            assert_eq!(labels(text), expected.iter().map(|s| s.to_string()).collect::<Vec<_>>(), "{label}");
+        }
+        let label = "a_completion_replaces_the_typed_word_and_a_function_opens_its_bracket";
+        let found = completions("V(/out) / sq", &[]);
+        assert_eq!((found[0].start, found[0].insert.as_str()), (10, "sqrt("), "{label}");
+        assert_eq!(completions("1 + V(/o", &["V(/out)".to_owned()])[0].start, 4, "{label}");
     }
 
-    #[test]
-    fn a_completion_replaces_the_typed_word_and_a_function_opens_its_bracket() {
-        let found = completions("V(/out) / sq", &[]);
-        assert_eq!((found[0].start, found[0].insert.as_str()), (10, "sqrt("));
-        assert_eq!(completions("1 + V(/o", &["V(/out)".to_owned()])[0].start, 4);
-    }
 }

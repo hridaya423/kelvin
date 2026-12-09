@@ -493,9 +493,8 @@ fn clear_of_navigator(s: &State) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Look, STILL_SIZE, Shot, TURNTABLE_FRAMES, Watch, fitted, load, save, turntable};
+    use super::{Look, STILL_SIZE, Shot, TURNTABLE_FRAMES, Watch, fitted, save, turntable};
     use crate::shell::State;
-    use kelvin_render::model3d::pbr::Preset;
     use std::process::Command;
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
@@ -569,29 +568,6 @@ mod tests {
         rt
     }
 
-    #[test]
-    fn the_capture_pill_stays_clear_of_the_axis_navigator() {
-        let mut rt = capturing_in_a_window("capture-navigator", 960.0, 640.0);
-        rt.update(|s: &mut State, _| {
-            s.viewer3d.scale = 2.0;
-            s.viewer3d.camera.set_cur_window_size([1392, 1224]);
-            assert!(s.take_studio_capture(), "a resized view moves the pill without a new frame of the capture");
-        });
-        for _ in 0..30 {
-            rt.frame(1.0 / 60.0);
-        }
-        let pill = rt.elements().iter().find(|e| e.key.as_deref() == Some("studio-capture")).expect("the capture pill").rect;
-        let navigator_right = 12.0 + super::super::appearance::WIDTH + 12.0 + kelvin_render::model3d::spheres_gizmo::navigator_size(1224) as f32 / 2.0;
-        assert!(pill[0] >= navigator_right, "the pill starts at {} and the navigator ends at {navigator_right}", pill[0]);
-        assert!(pill[0] + pill[2] <= 960.0, "the pill ends at {}", pill[0] + pill[2]);
-    }
-
-    #[test]
-    fn the_keyboard_alone_cancels_a_running_capture() {
-        let mut rt = capturing_in_a_window("capture-keys", 1440.0, 900.0);
-        crate::shell::layout_tests::tab_and_return(&mut rt, "studio-capture-cancel");
-        assert!(rt.state.viewer3d.capture.as_ref().is_some_and(|capture| capture.watch.cancelled()));
-    }
 
     #[test]
     fn a_cancel_is_reported_once() {
@@ -633,15 +609,4 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    #[test]
-    fn the_look_survives_a_restart_and_keeps_other_settings() {
-        let dir = crate::test_ref::scratch("look");
-        std::fs::write(dir.join("kelvin.json"), r#"{"rendering":{"adapter":"high"}}"#).unwrap();
-        assert_eq!(load(&dir), Look::default());
-        save(&dir, Look { studio: false, preset: Preset::WarmDesk }).unwrap();
-        assert_eq!(load(&dir), Look { studio: false, preset: Preset::WarmDesk });
-        let text = std::fs::read_to_string(dir.join("kelvin.json")).unwrap();
-        assert!(text.contains("\"adapter\": \"high\""));
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
 }

@@ -123,26 +123,29 @@ impl State {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_units_follow_the_ending_of_the_range() {
-        assert_eq!(units_of("~V"), ("V".to_owned(), "Voltage"));
-        assert_eq!(units_of("mA"), ("A".to_owned(), "Current"));
-        assert_eq!(units_of("uHz"), ("Hz".to_owned(), "Frequency"));
-        assert_eq!(units_of("~\u{b0}"), ("\u{b0}".to_owned(), "Phase"));
-        assert_eq!(units_of("~"), (String::new(), "Value"));
-        assert_eq!(units_of("KF"), ("F".to_owned(), "Value"));
-    }
-
-    #[test]
-    fn the_form_writes_the_digits_and_the_range_as_the_dialog_does() {
+#[test]
+    fn the_units_and_form_follow_the_ending_of_the_range() {
+        let cases: &[(&str, &str, (&str, &str))] = &[
+            ("the_units_follow_the_ending_of_the_range", "~V", ("V", "Voltage")),
+            ("the_units_follow_the_ending_of_the_range", "mA", ("A", "Current")),
+            ("the_units_follow_the_ending_of_the_range", "uHz", ("Hz", "Frequency")),
+            ("the_units_follow_the_ending_of_the_range", "~\u{b0}", ("\u{b0}", "Phase")),
+            ("the_units_follow_the_ending_of_the_range", "~", ("", "Value")),
+            ("the_units_follow_the_ending_of_the_range", "KF", ("F", "Value")),
+        ];
+        for (label, input, expected) in cases {
+            assert_eq!(units_of(input), (expected.0.to_owned(), expected.1), "{label}");
+        }
+        let label = "the_form_writes_the_digits_and_the_range_as_the_dialog_does";
         let mut form = Form::new(0, "3~V");
-        assert_eq!((form.range, form.format().as_str()), (Some(0), "3~V"));
+        assert_eq!((form.range, form.format().as_str()), (Some(0), "3~V"), "{label}");
         form.range = Some(5);
         form.digits = TextEdit::new("12");
-        assert_eq!(form.format(), "9mV");
+        assert_eq!(form.format(), "9mV", "{label}");
         form.digits = TextEdit::new("0");
-        assert_eq!(form.format(), "1mV");
-        assert_eq!(Form::new(0, "4KV").range, Some(7));
-        assert_eq!(Form::new(0, "3V").range, Some(6));
+        assert_eq!(form.format(), "1mV", "{label}");
+        assert_eq!(Form::new(0, "4KV").range, Some(7), "{label}");
+        assert_eq!(Form::new(0, "3V").range, Some(6), "{label}");
     }
+
 }

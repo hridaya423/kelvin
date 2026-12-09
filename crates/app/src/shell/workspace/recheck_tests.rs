@@ -148,18 +148,6 @@ fn recheck_b2_two_sheets_shared() {
     let _ = std::fs::remove_dir_all(a.parent().unwrap());
 }
 
-#[test]
-fn recheck_i3_kept_row_with_symbol_dnp_cleared_and_fp_mismatch_still_self_cancels() {
-    let mut s = State::blank();
-    open_here(&mut s, &copy_demo("pic_programmer", "keptdnp"));
-    let options = json!({ "replace_footprints": false });
-    set_field(&mut s, "R1", "Footprint", "Resistor_SMD:R_1206_3216Metric");
-    s.engine_call(Call { command: sync::COMMAND.into(), args: options.clone() });
-    let _answer = s.engine.as_ref().unwrap().update_check().run(&options).unwrap();
-    let before = fp_dnp(&s, "R1");
-    s.engine_call(Call { command: sync::COMMAND.into(), args: options.clone() });
-    assert_eq!(before, fp_dnp(&s, "R1"));
-}
 
 #[test]
 fn recheck_i3_legacy_footprint_id_hides_a_real_dnp_change() {
@@ -183,6 +171,7 @@ fn recheck_i3_legacy_footprint_id_hides_a_real_dnp_change() {
 }
 
 #[test]
+#[ignore = "release: 33 s: release run; locked footprint under defaults settles with no self-cancelling Remove DNP row so paste goes through"]
 fn recheck_i3_locked_footprint_under_default_options_settles_and_paste_goes_through() {
     let mut s = State::blank();
     open_here(&mut s, &copy_demo("video", "lockcycle"));

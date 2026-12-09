@@ -41,18 +41,12 @@ crates/app/src/shell/frame_blocking_tests.rs::what_the_frame_thread_waits_for_on
 crates/app/src/shell/kiway_tests.rs::the_library_edit_mails_open_the_library_in_the_editor_and_refuse_an_unknown_library	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/app/src/shell/kiway_tests.rs::the_schematic_mails_highlight_a_net_select_a_part_and_navigate_to_a_sheet_file	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/app/src/shell/models_panel_tests.rs::a_model_file_that_the_chooser_returns_is_shortened_with_the_path_variables_as_the_dialog_does	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/app/src/shell/plot_tests.rs::open_file_after_plot_is_a_pdf_option_that_names_the_written_pdf	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/app/src/shell/saving.rs::a_second_ctrl_s_during_a_save_returns_at_once_and_saves_again_when_the_first_ends	the test waits on a real timer; seeded 2026-12-09
 crates/app/src/shell/saving.rs::the_message_of_a_failed_save_names_the_file_that_failed_and_the_files_before_it	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/app/src/shell/shell_interactive_tests.rs::interactive_edit_drawing_sheet_starts_a_second_kelvin_with_the_title_of_the_sheet_file	the test prints what it measures; seeded 2026-12-09
-crates/app/src/shell/tools/autostart.rs::interactive_the_window_cursor_over_a_dangling_end_is_the_wire_cursor_of_the_tool	the test prints what it measures; seeded 2026-12-09
-crates/app/src/shell/tools/snap_drag_tests.rs::the_parts_of_a_drag_frame_on_jetson	the test prints what it measures; seeded 2026-12-09
 crates/app/src/shell/tools/snap_drag_tests.rs::the_snap_of_a_drag_with_the_part_boxes_equals_the_snap_of_the_start_commit_on_real_boards	the test prints what it measures; seeded 2026-12-09
 crates/app/src/shell/words.rs::a_save_failure_names_the_file_and_the_cause_and_points_to_save_as	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/app/src/shell/workspace/recheck_tests.rs::recheck_i2_bom_of_two_projects_in_one_folder_placed_value	the test prints what it measures; seeded 2026-12-09
-crates/app/src/start_wizard/tests.rs::a_found_previous_version_fills_the_path_and_selects_the_import	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/app/src/vcs/mod.rs::an_encrypted_key_needs_its_password_unless_one_is_saved_and_an_unreadable_key_blocks	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/app/src/vcs/mod.rs::the_connection_comes_from_the_address_until_the_user_picks_one	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/app/src/vcs/mod.rs::the_repository_form_loads_an_entry_checks_it_and_keeps_the_form_when_the_list_is_not_saved	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/app/tests/plugin_watch.rs::a_wake_makes_an_idle_watcher_hot_before_anything_changed	the test waits on a real timer; seeded 2026-12-09
 crates/app/tests/plugin_watch.rs::an_idle_watcher_scans_no_more_than_three_times_a_second	the test waits on a real timer; seeded 2026-12-09

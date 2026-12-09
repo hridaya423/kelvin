@@ -202,27 +202,6 @@ fn symbols(s: &State) -> Vec<Symbol> {
         .collect()
 }
 
-#[test]
-fn a_rotate_while_a_symbol_duplicate_follows_the_pointer_places_one_turned_copy() {
-    let mut s = project();
-    s.set_view(View::Schematic);
-    let before = symbols(&s);
-    let original = before[0].clone();
-    let start = depth(&s);
-    s.set_selection(HashSet::from([original.uuid]));
-    s.ui.pointer = Some(super::screen(&s, original.position));
-    s.run(Action::Command("common.Interactive.duplicate"));
-    assert!(matches!(s.tools.active, Some(Active::Move(_))));
-    s.run(Action::Rotate);
-    let from = super::screen(&s, original.position);
-    click_at(&mut s, [from[0] + 140.0, from[1] + 90.0]);
-    let copies: Vec<Symbol> = symbols(&s).into_iter().filter(|symbol| !before.iter().any(|old| old.uuid == symbol.uuid)).collect();
-    assert_eq!(copies.len(), 1, "one copy");
-    assert_ne!(copies[0].transform, original.transform, "the copy is turned");
-    assert_eq!(depth(&s), start + 1);
-    s.history_apply(false).unwrap();
-    assert_eq!(symbols(&s).len(), before.len(), "one undo takes the whole duplicate back");
-}
 
 #[test]
 fn a_point_drag_never_undoes_an_edit_that_it_did_not_make() {

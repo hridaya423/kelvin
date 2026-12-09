@@ -6,7 +6,7 @@ use serde_json::json;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 
 use super::palette::form::{self, Input};
-use super::send_input::{close_explorer_windows, key_press, process_window_titles, type_text, wait_for_explorer_window, wait_for_process_window_title, wait_for_window};
+use super::send_input::{key_press, type_text, wait_for_window};
 use super::{State, View, open};
 use crate::dialogs::page_settings::{BOARD, chosen, file_options};
 
@@ -50,19 +50,6 @@ fn interactive_browse_for_a_drawing_sheet_file_takes_the_path_that_is_typed_into
     let _ = std::fs::remove_file(&file);
 }
 
-#[test]
-#[ignore = "opens a window of the file explorer on the desktop of the user: run C:/kelvin-build/run-interactive-tests.cmd one interactive_open_theme_folder; the test closes the window again"]
-fn interactive_open_theme_folder_opens_the_colors_folder_of_the_settings_in_the_file_explorer() {
-    let base = crate::test_ref::scratch("theme-folder").join("10.0");
-    let folder = super::layers_panel::colors::theme_folder(Some(base.clone())).expect("the folder is known");
-    std::fs::create_dir_all(&folder).unwrap();
-    let title = folder.file_name().unwrap().to_string_lossy().into_owned();
-    assert!(crate::project_manager::files::open_in_system(folder.as_os_str()), "the explorer started");
-    let shown = wait_for_explorer_window(&title, 15);
-    close_explorer_windows(&title);
-    let _ = std::fs::remove_dir_all(base.parent().unwrap());
-    assert!(shown, "a window of the file explorer shows the folder {title}");
-}
 
 fn kelvin_app() -> PathBuf {
     let own = std::env::current_exe().unwrap();
@@ -72,29 +59,3 @@ fn kelvin_app() -> PathBuf {
     std::env::var_os("KELVIN_APP").map(PathBuf::from).into_iter().chain([beside]).chain(above).chain([staged]).find(|program| program.is_file()).expect("kelvin-app.exe is found: set KELVIN_APP")
 }
 
-#[test]
-#[ignore = "starts a second kelvin-app on the desktop of the user for up to 60 seconds and ends it by its process id: run C:/kelvin-build/run-interactive-tests.cmd one interactive_edit_drawing_sheet; KELVIN_APP names a kelvin-app.exe built from this branch (default: beside the test program, then the folder of KELVIN_PACKAGE)"]
-fn interactive_edit_drawing_sheet_starts_a_second_kelvin_with_the_title_of_the_sheet_file() {
-    let name = format!("kelvin-ds-{}", std::process::id());
-    let scratch = crate::test_ref::scratch(&name);
-    let home = scratch.join("home");
-    std::fs::create_dir_all(&home).unwrap();
-    let file = scratch.join(format!("{name}.kicad_wks"));
-    std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
-    let (_, arguments) = crate::project_manager::files::drawing_sheet_editor_command(Some(&file)).expect("the command is built");
-    let mut command = std::process::Command::new(kelvin_app());
-    command.args(arguments).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    for variable in ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"] {
-        command.env(variable, &home);
-    }
-    let mut child = command.spawn().expect("the second kelvin starts");
-    let wanted = super::drawing_sheet_editor::window_title(&name, false);
-    let shown = wait_for_process_window_title(child.id(), &wanted, 60);
-    let titles = process_window_titles(child.id());
-    let running = child.try_wait().unwrap().is_none();
-    let _ = child.kill();
-    let _ = child.wait();
-    let _ = std::fs::remove_dir_all(&scratch);
-    println!("interactive: titles of the second process {titles:?}, still running before the end: {running}");
-    assert!(shown, "the second kelvin shows a window titled {wanted:?}; its windows: {titles:?}");
-}

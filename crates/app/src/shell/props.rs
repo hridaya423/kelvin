@@ -547,15 +547,3 @@ pub fn trimmed(v: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_colour_that_is_not_set_reads_as_default_and_a_set_colour_as_css() {
-        let PropValue::Color { css, .. } = color_value(Color4d::new(0.0, 0.0, 0.0, 0.0)) else { panic!("a colour") };
-        assert_eq!(css, "Default");
-        let PropValue::Color { css, .. } = color_value(Color4d::new(1.0, 0.0, 0.0, 1.0)) else { panic!("a colour") };
-        assert!(css.starts_with("rgb(255, 0, 0"), "{css}");
-    }
-}

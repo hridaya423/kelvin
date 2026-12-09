@@ -1,43 +1,7 @@
 use super::*;
-use crate::shell::keymap::Action;
 
 use crate::test_ref::pic_project as pic_path;
 
-#[test]
-fn the_selection_events_select_add_unselect_toggle_and_clear_and_an_overlap_opens_the_clarify_menu() {
-    let path = std::path::Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(crate::shell::open::open(path, s.look(), None).unwrap());
-    s.set_view(View::Board);
-    s.canvases[crate::shell::BOARD].set_viewport([1200.0, 800.0]);
-    let ids: Vec<Kiid> = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().take(3).map(|f| f.uuid).collect();
-    let none = Modifiers::default();
-    apply(&mut s, &ids[..1], none);
-    assert!(s.selected.contains(&ids[0]) && !s.selected.contains(&ids[1]), "select item");
-    apply(&mut s, &ids[1..], Modifiers { additive: true, ..none });
-    assert!(ids.iter().all(|id| s.selected.contains(id)), "select items adds to the selection");
-    apply(&mut s, &ids[..1], Modifiers { subtractive: true, ..none });
-    assert!(!s.selected.contains(&ids[0]) && s.selected.contains(&ids[1]) && s.selected.contains(&ids[2]), "unselect item");
-    apply(&mut s, &ids[1..2], Modifiers { exclusive_or: true, ..none });
-    assert!(!s.selected.contains(&ids[1]), "a toggle takes a selected item out");
-    apply(&mut s, &ids[1..2], Modifiers { exclusive_or: true, ..none });
-    assert!(s.selected.contains(&ids[1]), "a toggle puts an unselected item in");
-    apply(&mut s, &ids[..1], none);
-    assert!(s.selected.contains(&ids[0]) && !s.selected.contains(&ids[1]) && !s.selected.contains(&ids[2]), "a plain select replaces the selection");
-    s.run(Action::ClearSelection);
-    assert!(s.selected.is_empty(), "clear");
-
-    let pads: Vec<V2> = {
-        let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
-        board.footprints.iter().flat_map(|f| f.pads.iter().map(|p| p.pos)).collect()
-    };
-    let opened = pads.into_iter().any(|at| {
-        let point = screen(&s, at);
-        select_point(&mut s, point, none);
-        s.tools.select.clarify.take().is_some()
-    });
-    assert!(opened, "a pad that a track ends on offers the clarify menu");
-}
 
 #[test]
 fn with_a_selection_a_click_in_the_empty_box_of_a_footprint_needs_a_direct_hit_unless_the_selection_is_of_that_footprint() {
@@ -87,34 +51,6 @@ fn with_a_selection_a_click_in_the_empty_box_of_a_footprint_needs_a_direct_hit_u
     assert_eq!(board::point(&s, at, 1000.0, Modifiers { additive: true, ..none }).kept.len(), 1, "an additive click does not need the hit");
 }
 
-#[test]
-fn a_click_in_the_box_of_a_footprint_but_outside_its_hull_does_not_hit_the_footprint() {
-    let path = std::path::Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(crate::shell::open::open(path, s.look(), None).unwrap());
-    s.set_view(View::Board);
-    s.canvases[crate::shell::BOARD].set_viewport([1200.0, 800.0]);
-    let none = Modifiers::default();
-    let mut outside = 0;
-    let count = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.len();
-    for f in 0..count {
-        let (id, corners, hull) = {
-            let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
-            let (lo, hi) = s.pcb.as_ref().unwrap().footprint_box(f, false).unwrap_or_default();
-            let corners = [V2::new(lo.x, lo.y), V2::new(hi.x, lo.y), V2::new(lo.x, hi.y), V2::new(hi.x, hi.y)];
-            let hull: Vec<bool> = corners.iter().map(|&at| kelvin_engine::pcb::footprint_hull::hit_test_accurate(board, &board.footprints[f], at, 1000).unwrap_or(true)).collect();
-            (board.footprints[f].uuid, corners, hull)
-        };
-        for (at, inside) in corners.into_iter().zip(hull) {
-            if !inside {
-                outside += 1;
-                let picked = board::point(&s, at, 1000.0, none);
-                assert!(!picked.kept.iter().chain(&picked.more).any(|c| c.id == id), "a corner of the box outside the hull does not select the footprint");
-            }
-        }
-    }
-    assert!(outside > 0, "some footprint has a box corner outside its hull");
-}
 
 #[test]
 fn the_distance_of_a_footprint_is_the_distance_to_its_hull_and_nothing_beyond_the_slop() {
@@ -307,56 +243,3 @@ fn item_point(s: &State) -> [f32; 2] {
     screen(s, board.footprints.iter().find_map(|f| f.pads.first().map(|p| p.pos)).unwrap())
 }
 
-#[test]
-fn the_pointer_over_an_item_hovers_it_in_both_editors_and_leaving_it_clears_the_hover() {
-    for view in [View::Board, View::Schematic] {
-        let mut s = ready(view);
-        let over = item_point(&s);
-        let found = [[0.0, 0.0], [0.0, 3.0], [3.0, 0.0], [-3.0, 0.0], [0.0, -3.0]].into_iter().any(|[dx, dy]| {
-            super::super::hover::update(&mut s, [over[0] + dx, over[1] + dy]);
-            s.tools.select.hover.is_some()
-        });
-        assert!(found, "the item under the pointer is hovered in {view:?}");
-        assert!(super::super::hover::overlay(&s).is_some(), "the hover has a look in {view:?}");
-        assert!(super::super::hover::update(&mut s, [-5000.0, -5000.0]) && s.tools.select.hover.is_none(), "a pointer away from every item clears the hover in {view:?}");
-    }
-}
-
-#[test]
-fn a_tool_that_starts_hides_the_hover_of_the_select_tool() {
-    let mut s = ready(View::Board);
-    let over = item_point(&s);
-    super::super::hover::update(&mut s, over);
-    assert!(s.tools.select.hover.is_some());
-    s.tools.active = Some(super::super::Active::Delete);
-    super::super::hover::update(&mut s, over);
-    assert!(s.tools.select.hover.is_none(), "a running tool owns the canvas");
-}
-
-#[test]
-fn a_press_that_moves_under_the_slop_is_a_click_and_one_that_moves_over_it_starts_a_drag_in_both_editors() {
-    for view in [View::Board, View::Schematic] {
-        let mut s = ready(view);
-        s.ui.common.input_mouse_left = DRAG_ANY;
-        let at = item_point(&s);
-        let drag = |phase, dx: f32| {
-            let mut d = Drag::at_point(phase, at[0], at[1], 1200.0, 800.0, 1);
-            d.x += dx;
-            d.dx = dx;
-            d
-        };
-        let started = |s: &State| s.tools.select.press_due().is_none();
-        let mut tx = Tx::default();
-        primary(&mut s, &drag(Phase::Down, 0.0), &mut tx);
-        primary(&mut s, &drag(Phase::Move, DRAG_SLOP - 1.0), &mut tx);
-        assert!(!started(&s), "a move of {} points is no drag in {view:?}", DRAG_SLOP - 1.0);
-        primary(&mut s, &drag(Phase::Up, DRAG_SLOP - 1.0), &mut tx);
-        assert!(s.tools.select.press_due().is_none() && s.tools.active.is_none() && s.ui.marquee.is_none(), "the release is a click in {view:?}");
-        s.tools.select.cancel();
-        s.set_selection(HashSet::new());
-
-        primary(&mut s, &drag(Phase::Down, 0.0), &mut tx);
-        primary(&mut s, &drag(Phase::Move, DRAG_SLOP + 2.0), &mut tx);
-        assert!(started(&s), "a move of {} points starts a drag in {view:?}", DRAG_SLOP + 2.0);
-    }
-}

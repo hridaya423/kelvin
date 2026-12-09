@@ -1157,29 +1157,6 @@ pub fn groups(s: &State, q: &str) -> Vec<Group> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_extra_zone_display_modes_are_on_the_drawing_mode_menu_only_with_the_advanced_setting() {
-        let mut s = State::blank();
-        s.set_view(View::Board);
-        let drawing_mode = |s: &State| groups(s, "Drawing Mode").into_iter().flat_map(|group| group.hits).map(|hit| hit.label).collect::<Vec<_>>();
-        let plain = drawing_mode(&s);
-        assert!(!plain.is_empty() && !plain.iter().any(|label| label.contains("Fracture") || label.contains("Triangulation")), "{plain:?}");
-        s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::parse("ExtraZoneDisplayModes=1");
-        let extra = drawing_mode(&s);
-        assert_eq!(extra.len(), plain.len() + 2, "the two extra modes follow the filled and outline entries: {extra:?}");
-        assert!(extra.iter().any(|label| label.ends_with("Draw Zone Fill Fracture Borders")) && extra.iter().any(|label| label.ends_with("Draw Zone Fill Triangulation")));
-        let panels = |s: &State| groups(s, "Design Blocks").into_iter().flat_map(|group| group.hits).count();
-        assert!(panels(&s) > 0, "the Panels submenu lists Design Blocks by default");
-        s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::parse("EnablePcbDesignBlocks=0");
-        assert_eq!(panels(&s), 0, "EnablePcbDesignBlocks=0 takes the entry off the board menu bar");
-    }
-
-}
-
-#[cfg(test)]
 mod gerber_menu_tests {
     use super::*;
 

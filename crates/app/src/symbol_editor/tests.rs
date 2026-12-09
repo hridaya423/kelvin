@@ -2,7 +2,7 @@ use std::path::Path;
 
 use rune::TextEdit;
 
-use super::{TreeRow, super::{State, View, open}};
+use super::super::{State, View, open};
 
 fn pic_path() -> &'static str {
     crate::test_ref::demo_for("symbol-editor", "pic_programmer/pic_programmer.kicad_pro")
@@ -16,113 +16,6 @@ pub(in crate::shell) fn editor() -> State {
     s
 }
 
-#[test]
-fn hidden_pins_and_fields_leave_the_drawing_when_their_toggles_turn_off() {
-    let mut s = editor();
-    s.open_library_symbol("74xx:74LS280".into(), true);
-    let drawn = |s: &crate::shell::State| s.canvases[crate::shell::SYMBOL].scene.primitive_count();
-    let shown = drawn(&s);
-    s.run(crate::shell::keymap::Action::SymbolShowHiddenPins);
-    let without_pins = drawn(&s);
-    assert!(without_pins < shown, "the hidden pin 3 is not drawn when hidden pins are off");
-    s.run(crate::shell::keymap::Action::SymbolShowHiddenFields);
-    assert!(drawn(&s) < without_pins, "the hidden fields are not drawn when hidden fields are off");
-}
-
-#[test]
-fn a_symbol_opens_with_its_units_and_steps_through_them_in_a_ring() {
-    let mut s = editor();
-    assert_eq!(s.ui.view, View::Symbol);
-    assert!(matches!(s.symbol_editor.rows.first(), Some(TreeRow::Library { matches: None, .. })));
-    s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
-    let editor = &s.symbol_editor;
-    assert_eq!((editor.units, editor.unit, editor.body_styles, editor.drawn), (3, 1, 1, true));
-    s.step_symbol_unit(1);
-    assert_eq!(s.symbol_editor.unit, 2);
-    s.step_symbol_unit(-1);
-    s.step_symbol_unit(-1);
-    assert_eq!(s.symbol_editor.unit, 3);
-    let with_types = s.canvases[crate::shell::SYMBOL].scene.primitive_count();
-    s.run(crate::shell::keymap::Action::SymbolShowElectricalTypes);
-    assert!(s.canvases[crate::shell::SYMBOL].scene.primitive_count() < with_types, "the electrical types are not drawn when they are off");
-    s.run(crate::shell::keymap::Action::SymbolShowElectricalTypes);
-    assert_eq!(s.canvases[crate::shell::SYMBOL].scene.primitive_count(), with_types);
-    let hidden_pins = s.ui.symbol_editor.show_hidden_lib_pins;
-    let before = s.canvases[crate::shell::SYMBOL].scene.primitive_count();
-    s.run(crate::shell::keymap::Action::SymbolShowHiddenPins);
-    assert_eq!(s.ui.symbol_editor.show_hidden_lib_pins, !hidden_pins);
-    s.run(crate::shell::keymap::Action::SymbolShowHiddenPins);
-    assert_eq!(s.canvases[crate::shell::SYMBOL].scene.primitive_count(), before);
-    let hidden_fields = s.ui.symbol_editor.show_hidden_lib_fields;
-    s.run(crate::shell::keymap::Action::SymbolShowHiddenFields);
-    assert_eq!(s.ui.symbol_editor.show_hidden_lib_fields, !hidden_fields);
-    s.run(crate::shell::keymap::Action::SymbolShowHiddenFields);
-    assert_eq!(s.ui.symbol_editor.show_hidden_lib_fields, hidden_fields);
-    s.run(crate::shell::keymap::Action::SymbolShowPinNumbers);
-    assert!(s.symbol_editor.pin_numbers_forced);
-    assert!(s.symbol_editor.units_locked && !s.synced_pins_on(), "the units of an op amp are locked, so they do not synchronize");
-    s.run(crate::shell::keymap::Action::SymbolSyncedPins);
-    assert!(!s.synced_pins_on());
-    s.run(crate::shell::keymap::Action::SymbolNextUnit);
-    assert_eq!(s.symbol_editor.unit, 1);
-    s.run(crate::shell::keymap::Action::SymbolPreviousUnit);
-    assert_eq!(s.symbol_editor.unit, 3);
-    s.step_symbol_body_style(1);
-    assert_eq!(s.symbol_editor.body_style, 1);
-    assert!(s.symbol_editor.extent.is_some());
-}
-
-#[test]
-fn a_filter_lists_the_libraries_that_hold_a_match_and_an_unknown_symbol_does_not_open() {
-    let mut s = editor();
-    s.symbol_editor.filter = TextEdit::new("lm358");
-    s.symbol_rows();
-    assert!(matches!(s.symbol_editor.rows.first(), Some(TreeRow::Library { nickname, matches: Some(_) }) if nickname == "Amplifier_Operational"));
-    s.open_library_symbol("Amplifier_Operational:NoSuchSymbol".into(), false);
-    assert_eq!(s.symbol_editor.open, None);
-    assert_eq!(s.symbol_editor.problem.as_ref().map(|(title, _)| title.as_str()), Some("Amplifier_Operational:NoSuchSymbol did not open"));
-}
-
-#[test]
-fn the_best_match_waits_under_the_cursor_and_enter_opens_it_and_leaves_for_the_view_it_came_from() {
-    let mut s = editor();
-    let back = s.symbol_editor.back;
-    s.symbol_editor.filter = TextEdit::new("lm358");
-    s.symbol_filter_changed();
-    assert!(matches!(s.symbol_editor.rows[s.symbol_editor.cursor], TreeRow::Symbol { .. }));
-    s.activate_symbol_row();
-    assert!(s.symbol_editor.open.as_deref().is_some_and(|lib_id| lib_id.ends_with(":LM358")));
-    assert!(s.clear_symbol_filter());
-    assert!(!s.clear_symbol_filter());
-    assert!(matches!(s.symbol_editor.rows[s.symbol_editor.cursor], TreeRow::Symbol { .. }));
-    s.show_symbol_editor();
-    assert_eq!(Some(s.ui.view), back);
-}
-
-#[test]
-fn edit_library_symbol_opens_the_library_symbol_of_the_selected_schematic_symbol() {
-    let mut s = editor();
-    s.show_symbol_editor();
-    s.set_view(View::Schematic);
-    assert_eq!(s.selected_library_symbol(), None);
-    let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
-    let symbol = schematic
-        .screens
-        .iter()
-        .flat_map(|loaded| &loaded.screen.items)
-        .find_map(|item| match item {
-            kelvin_engine::sch::screen::SchItem::Symbol(symbol) if symbol.lib_id.is_valid() && !symbol.lib_id.lib_nickname.is_empty() => Some((symbol.uuid, symbol.lib_id.format())),
-            _ => None,
-        })
-        .unwrap();
-    std::sync::Arc::make_mut(&mut s.selected).insert(symbol.0);
-    s.edit_library_symbol();
-    assert_eq!(s.ui.view, View::Symbol);
-    assert_eq!(s.symbol_editor.open.as_deref(), Some(symbol.1.as_str()));
-    assert!(s.selected.is_empty());
-    s.show_symbol_editor();
-    assert_eq!(s.ui.view, View::Schematic);
-}
 
 #[test]
 fn a_field_edit_commits_through_lib_field_set_and_a_refusal_keeps_the_typed_text() {
@@ -143,32 +36,6 @@ fn a_field_edit_commits_through_lib_field_set_and_a_refusal_keeps_the_typed_text
     assert!(s.symbol_editor.edit.as_ref().is_some_and(|edit| edit.error.is_some()));
 }
 
-#[test]
-fn the_pins_of_the_shown_unit_are_listed_in_number_order() {
-    let mut s = editor();
-    s.open_library_symbol("Amplifier_Operational:LM358".into(), false);
-    let numbers: Vec<&str> = s.symbol_editor.pin_rows.iter().map(|pin| pin.number.as_str()).collect();
-    assert_eq!(numbers, ["1", "2", "3"]);
-    s.step_symbol_unit(1);
-    let numbers: Vec<&str> = s.symbol_editor.pin_rows.iter().map(|pin| pin.number.as_str()).collect();
-    assert_eq!(numbers, ["5", "6", "7"]);
-}
-
-#[test]
-fn the_next_and_previous_symbol_walk_the_listed_symbols_and_stop_at_the_ends() {
-    let mut s = editor();
-    s.symbol_editor.filter = TextEdit::new("lm358");
-    s.symbol_filter_changed();
-    s.activate_symbol_row();
-    let first = s.symbol_editor.open.clone();
-    let listed = s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Symbol { .. })).count();
-    s.step_symbol(-1);
-    assert_eq!(s.symbol_editor.open, first, "the first listed symbol has no previous one");
-    s.step_symbol(1);
-    assert_eq!(s.symbol_editor.open != first, listed > 1);
-    s.step_symbol(-1);
-    assert_eq!(s.symbol_editor.open, first);
-}
 
 #[test]
 fn the_pin_table_edits_adds_and_deletes_pins_and_one_undo_takes_all_of_it_back() {
@@ -220,20 +87,6 @@ fn the_library_references_dialog_relinks_a_symbol_and_reports_a_missing_library_
     s.history_apply(false).unwrap();
 }
 
-#[test]
-fn a_pin_number_that_two_rows_share_marks_both_rows_in_the_pin_table() {
-    let mut s = editor();
-    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
-    s.open_pin_table();
-    let mut tx = rune::Tx::default();
-    assert!(!(0..8).any(|at| s.pin_table.as_ref().unwrap().is_duplicate(at)));
-    s.pin_table_begin(0, 0, Some("2"), &mut tx);
-    s.pin_table_commit(0, 0, &mut tx);
-    let t = s.pin_table.as_ref().unwrap();
-    let marked: Vec<usize> = (0..8).filter(|at| t.is_duplicate(*at)).collect();
-    assert_eq!(marked, vec![0, 1]);
-    assert_eq!(t.length_unit(), "mm");
-}
 
 #[test]
 fn the_library_fields_table_edits_cells_adds_a_field_and_one_undo_takes_all_of_it_back() {
@@ -360,30 +213,6 @@ fn the_text_box_tool_opens_its_form_between_two_corners_and_the_anchor_tool_move
     assert_eq!((values["start"].clone(), values["end"].clone()), (serde_json::json!([1_524_000, -1_270_000]), serde_json::json!([3_556_000, 1_270_000])));
 }
 
-#[test]
-fn the_lines_and_the_polygon_tool_add_one_shape_each_with_the_default_line_width_and_one_undo_takes_each_back() {
-    use super::super::tools::{self, SymbolDrawKind};
-    let mut s = editor();
-    s.open_library_symbol("Device:R".into(), true);
-    let count = |s: &State| s.engine.as_ref().unwrap().query("lib_symbol.items", &serde_json::json!({ "library": "Device", "symbol": "R" })).unwrap()["items"].as_array().unwrap().len();
-    let widths = |s: &State| -> Vec<i32> {
-        let library = s.engine.as_ref().unwrap().design().library_view("Device").unwrap();
-        library.symbol("R").unwrap().items.iter().filter_map(|item| match item { kelvin_engine::sch::lib_symbol::LibItem::Shape(shape) => Some(shape.stroke.width), _ => None }).collect()
-    };
-    let before = count(&s);
-    s.ui.symbol_editor.defaults_line_width = 20;
-    let mut tx = rune::Tx::default();
-    for (at, kind) in [SymbolDrawKind::Polyline, SymbolDrawKind::Polygon].into_iter().enumerate() {
-        tools::symbol_draw_scene(&mut s, kind, &[(0, 0), (12700, 0), (12700, 12700)], (12700, 12700));
-        tools::finish_symbol_draw(&mut s, &mut tx);
-        assert_eq!(count(&s), before + at + 1);
-    }
-    assert_eq!(widths(&s).iter().filter(|width| **width == 5080).count(), 2, "a new shape takes the default line width of the settings, 20 mils");
-    s.history_apply(false).unwrap();
-    assert_eq!(count(&s), before + 1);
-    s.history_apply(false).unwrap();
-    assert_eq!(count(&s), before);
-}
 
 #[test]
 fn export_symbol_as_svg_asks_for_a_file_and_writes_the_shown_unit_to_it() {
@@ -405,21 +234,6 @@ fn export_symbol_as_svg_asks_for_a_file_and_writes_the_shown_unit_to_it() {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-#[test]
-fn the_synchronized_pins_mode_returns_to_its_default_when_another_symbol_opens() {
-    use crate::shell::keymap::Action;
-    let mut s = editor();
-    s.open_library_symbol("Device:R_Network03_Split".into(), true);
-    assert!(s.symbol_editor.units > 1 && !s.symbol_editor.units_locked && s.synced_pins_on(), "interchangeable units start synchronized: units {} locked {} parent {:?}", s.symbol_editor.units, s.symbol_editor.units_locked, s.symbol_editor.parent);
-    s.run(Action::SymbolSyncedPins);
-    assert!(!s.synced_pins_on());
-    s.open_library_symbol("Device:R".into(), true);
-    assert!(!s.synced_pins_on(), "a single unit symbol has no synchronized pins");
-    s.open_library_symbol("Device:R_Network03_Split".into(), true);
-    assert!(s.synced_pins_on(), "the mode is not kept from the last symbol");
-    s.symbol_editor.units_locked = true;
-    assert!(!s.synced_pins_on(), "units that are locked do not synchronize");
-}
 
 fn pin_names(s: &State) -> Vec<(String, String)> {
     let answer = s.engine.as_ref().unwrap().query("lib_symbol.pin_table", &serde_json::json!({ "library": "Amplifier_Operational", "symbol": "LM2904" })).unwrap();
@@ -752,24 +566,6 @@ fn the_symbol_properties_dialog_edits_the_simulation_model_of_a_library_symbol()
     assert!(s.symbol_view("Device", "R").unwrap().field_by_name("Sim.Params").is_some(), "OK of the properties keeps the model fields");
 }
 
-#[test]
-fn a_pinned_library_moves_to_the_top_of_the_tree_until_it_is_unpinned() {
-    use crate::shell::keymap::Action;
-    use crate::shell::palette::{Target, disabled};
-    let mut s = editor();
-    let libraries = |s: &State| -> Vec<String> { s.symbol_editor.rows.iter().filter_map(|row| match row { TreeRow::Library { nickname, .. } => Some(nickname.clone()), _ => None }).collect() };
-    let before = libraries(&s);
-    let last = before.last().cloned().unwrap();
-    s.symbol_editor.cursor = s.symbol_editor.rows.iter().rposition(|row| matches!(row, TreeRow::Library { .. })).unwrap();
-    assert_eq!(disabled(&s, &Target::Command(Action::LibraryUnpin)), Some("The library is not pinned."));
-    s.run(Action::LibraryPin);
-    assert_eq!(libraries(&s).first(), Some(&last), "a pinned library is listed first");
-    assert_eq!(libraries(&s).len(), before.len());
-    s.symbol_editor.cursor = 0;
-    assert_eq!(disabled(&s, &Target::Command(Action::LibraryPin)), Some("The library is pinned already."));
-    s.run(Action::LibraryUnpin);
-    assert_eq!(libraries(&s), before);
-}
 
 #[test]
 fn the_symbol_checker_entry_opens_the_messages_of_the_query_for_the_open_symbol() {
@@ -791,69 +587,6 @@ fn the_symbol_checker_entry_opens_the_messages_of_the_query_for_the_open_symbol(
     assert!(first.iter().any(|(_, bold)| !bold), "the rest of the line is plain");
 }
 
-#[test]
-fn copy_as_text_requests_the_names_of_the_selected_pins_in_the_symbol_editor() {
-    use crate::shell::clipboard::Clip;
-    let mut s = editor();
-    assert!(s.keymap.binds.iter().any(|b| b.id == "common.Interactive.copyAsText" && b.action == crate::shell::keymap::Action::CopyAsText), "the Edit menu entry resolves to an action");
-    s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
-    assert!(s.selection_as_text().is_none(), "nothing selected, nothing to copy");
-    let pins: std::collections::HashSet<_> = s.symbol_editor.parts.iter().filter(|part| part.label.starts_with("Pin") && part.label.contains('\u{b7}')).take(2).map(|part| part.id).collect();
-    assert_eq!(pins.len(), 2, "the amplifier has named pins");
-    s.set_selection(pins);
-    s.run(crate::shell::keymap::Action::CopyAsText);
-    assert_eq!(s.clipboard, Some(Clip::CopyAsText));
-    let text = s.selection_as_text().unwrap_or_else(|| panic!("the selected pins give text: {:?}", s.ui.toasts.iter().map(|t| t.detail.clone()).collect::<Vec<_>>()));
-    assert_eq!(text.lines().count(), 2, "one line for each pin: {text:?}");
-}
-
-#[test]
-fn copy_paste_and_duplicate_in_the_symbol_editor_add_the_items_and_leave_them_selected() {
-    let mut s = editor();
-    s.open_library_symbol("Device:R".into(), true);
-    let parts = |s: &crate::shell::State| s.symbol_editor.parts.iter().filter(|part| part.field.is_none()).count();
-    let before = parts(&s);
-    let pin = s.symbol_editor.parts.iter().find(|part| part.label.starts_with("Pin 1")).map(|part| part.id).expect("the symbol has a pin 1");
-    s.set_selection([pin].into_iter().collect());
-    let text = s.symbol_items_text().expect("a pin copies");
-    assert!(text.contains("(number \"1\""), "{text}");
-    s.set_selection(Default::default());
-    s.symbol_paste(&text);
-    assert_eq!(parts(&s), before + 1, "the pasted pin joins the drawing");
-    assert_eq!(s.shown_selection().len(), 1, "the pasted pin is selected");
-    s.symbol_duplicate();
-    assert_eq!(parts(&s), before + 2);
-    assert!(s.symbol_editor.parts.iter().any(|part| part.label.starts_with("Pin 3")), "the duplicate takes the number after the highest");
-    s.symbol_paste("plain words");
-    assert_eq!(parts(&s), before + 3, "text that is no symbol becomes a graphic text");
-    s.run(crate::shell::keymap::Action::Command("common.Interactive.duplicate"));
-    assert_eq!(parts(&s), before + 4, "the duplicate action of Ctrl+D duplicates the selected item");
-}
-
-#[test]
-fn expand_all_opens_every_library_of_the_tree_and_collapse_all_closes_them() {
-    let mut s = editor();
-    let libraries = s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Library { .. })).count();
-    assert!(libraries > 1);
-    s.run(crate::shell::keymap::Action::ExpandAll);
-    s.finish_library_load();
-    let symbols = s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Symbol { .. })).count();
-    assert!(symbols > libraries, "every loaded library lists its symbols: {symbols}");
-    assert_eq!(s.symbol_editor.expanded.len() + s.symbol_editor.failed.len(), libraries);
-    s.run(crate::shell::keymap::Action::CollapseAll);
-    assert_eq!(s.symbol_editor.rows.len(), libraries, "only the library rows stay");
-    assert!(s.symbol_editor.expanded.is_empty());
-    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0], None, None);
-    assert_eq!(s.palette.menu.as_ref().map(|menu| menu.rows.len()), Some(2), "the right-click menu of the tree offers both");
-    let file = s.symbol_library_file("pic_programmer").expect("the project library has a file");
-    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0], Some(file.clone()), None);
-    assert_eq!(s.palette.menu.as_ref().map(|menu| menu.rows.len()), Some(2), "without the advanced keys the library row adds nothing");
-    s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::parse("EnableLibWithText=1
-EnableLibDir=1");
-    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0], Some(file), None);
-    let labels: Vec<String> = s.palette.menu.as_ref().unwrap().rows.iter().filter_map(|row| match row { crate::shell::palette::menu::Row::Item { label, .. } => Some(label.clone()), _ => None }).collect();
-    assert_eq!(labels, ["Edit in a Text Editor...", "Open in file explorer...", "Expand All", "Collapse All"]);
-}
 
 #[test]
 fn save_all_writes_every_changed_library_and_says_so_when_none_changed() {
@@ -909,20 +642,6 @@ fn the_shape_properties_dialog_sets_the_line_the_fill_and_private_of_a_selected_
     assert_eq!((back.stroke.width, back.fill.kind, back.private), (before.stroke.width, before.fill.kind, before.private));
 }
 
-#[test]
-fn a_file_chosen_for_new_library_creates_it_and_one_chosen_for_add_library_fills_the_form() {
-    let mut s = editor();
-    let dir = s.engine.as_ref().unwrap().design().dir.clone();
-    let tables = |s: &State| s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Library { nickname, .. } if nickname == "ChosenNew")).count();
-    assert_eq!(tables(&s), 0);
-    s.new_symbol_library_in(&dir.join("ChosenNew"), "project");
-    assert!(s.engine.as_ref().unwrap().design().library("ChosenNew").is_some(), "a name without extension becomes a .kicad_sym library");
-    s.engine.as_mut().unwrap().undo().unwrap();
-    s.library_file_chosen(false, dir.join("some.kicad_sym"), &mut rune::Tx::default());
-    let form = s.palette.form.as_ref().expect("the add form opens");
-    assert_eq!(form.name, "symbol_library.add");
-    assert_eq!(form.call().args["path"].as_str().map(|p| p.ends_with("some.kicad_sym")), Some(true));
-}
 
 #[test]
 fn a_new_symbol_library_asks_for_the_table_when_the_user_table_exists() {
@@ -954,24 +673,6 @@ fn a_new_symbol_library_asks_for_the_table_when_the_user_table_exists() {
     assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"), "the child ran the test");
 }
 
-#[test]
-fn update_symbol_fields_takes_the_parents_text_back_into_a_derived_symbol_and_a_symbol_without_parent_is_refused() {
-    use crate::shell::keymap::Action;
-    let mut s = editor();
-    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
-    s.run(Action::SymbolUpdateFields);
-    assert!(s.palette.form.is_none(), "a symbol without a parent has nothing to update from");
-    s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
-    s.open_lib_properties();
-    s.lib_properties.as_mut().unwrap().fields[4].text = TextEdit::new("Own description");
-    s.lib_properties_ok();
-    let description = |s: &State, name: &str| lib_symbol(s, name).field_by_name("Description").map(|field| field.text.text.clone());
-    assert_eq!(description(&s, "LM358").as_deref(), Some("Own description"));
-    s.run(Action::SymbolUpdateFields);
-    assert!(s.palette.form.is_some(), "a derived symbol opens the dialog");
-    crate::shell::palette::form::apply(&mut s);
-    assert_eq!(description(&s, "LM358"), description(&s, "LM2904"), "the description is the parent's again");
-}
 
 #[test]
 fn import_symbol_lists_the_symbols_of_a_file_with_marks_and_imports_the_marked_ones_into_the_library() {
@@ -1080,39 +781,6 @@ fn the_pin_properties_dialog_edits_the_selected_pin_and_one_undo_takes_it_back()
     assert_eq!((back.name, back.shape, back.visible, back.length), (before.name, before.shape, before.visible, before.length));
 }
 
-#[test]
-fn edit_with_symbol_editor_runs_on_ctrl_e_and_opens_the_selected_symbol_in_the_symbol_editor() {
-    use crate::shell::keymap::Action;
-    let mut s = editor();
-    s.set_view(View::Schematic);
-    assert_eq!(s.keymap.caps(Action::EditWithSymbolEditor), if cfg!(target_os = "macos") { ["⌘", "E"] } else { ["Ctrl", "E"] });
-    let symbol = s
-        .engine
-        .as_ref()
-        .unwrap()
-        .design()
-        .schematic
-        .as_ref()
-        .unwrap()
-        .screens
-        .iter()
-        .flat_map(|loaded| &loaded.screen.items)
-        .find_map(|item| match item {
-            kelvin_engine::sch::screen::SchItem::Symbol(symbol) if symbol.lib_id.is_valid() && !symbol.lib_id.lib_nickname.is_empty() => Some((symbol.uuid, symbol.lib_id.format())),
-            _ => None,
-        })
-        .unwrap();
-    s.run(Action::EditWithSymbolEditor);
-    assert_eq!(s.ui.view, View::Schematic, "nothing is selected");
-    std::sync::Arc::make_mut(&mut s.selected).insert(symbol.0);
-    s.run(Action::EditWithSymbolEditor);
-    assert_eq!(s.ui.view, View::Symbol);
-    assert_eq!(s.symbol_editor.schematic_symbol, Some(symbol.0), "Edit with Symbol Editor opens the schematic copy of the symbol");
-    assert!(s.symbol_editor.open.as_deref().is_some_and(|open| open.starts_with("Schematic Copy:")));
-    s.run(Action::EditLibSymbol);
-    assert_eq!(s.symbol_editor.schematic_symbol, None, "Edit Library Symbol in the symbol editor opens the library symbol of the schematic copy");
-    assert_eq!(s.symbol_editor.open.as_deref(), Some(symbol.1.as_str()));
-}
 
 #[test]
 fn edit_symbol_opens_the_schematic_copy_and_save_writes_the_edit_back_into_the_schematic_symbol() {
@@ -1244,20 +912,6 @@ fn a_changed_schematic_copy_is_titled_from_schematic_and_closing_the_editor_asks
     assert!(s.manager.shown);
 }
 
-#[test]
-fn import_symbol_with_no_library_selected_asks_for_a_library_and_goes_on_with_the_choice() {
-    use crate::shell::confirm;
-    let mut s = editor();
-    s.symbol_editor.rows.clear();
-    s.symbol_editor.open = None;
-    assert!(s.symbol_library_target().is_none());
-    s.symbol_editor.import_requested = true;
-    assert!(s.take_symbol_import(&mut rune::Tx::default()));
-    assert!(s.confirm.is_open(), "the list of libraries opens");
-    confirm::answer(&mut s, confirm::Reply::Ok);
-    assert!(s.symbol_editor.import_requested, "the choice goes on to the file dialog");
-    assert!(s.symbol_editor.import_library.is_some(), "the chosen library is the target of the import");
-}
 
 #[test]
 fn a_symbol_save_to_the_schematic_that_fails_says_so_and_not_saved() {

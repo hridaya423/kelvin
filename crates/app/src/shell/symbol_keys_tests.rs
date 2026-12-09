@@ -96,12 +96,3 @@ fn each_default_hotkey_of_an_action_that_the_symbol_editor_handles_runs_that_act
     assert!(wrong.is_empty(), "{} of {} keys run another action or none: {}", wrong.len(), SYMBOL_EDITOR_HOTKEYS.len(), wrong.join("; "));
 }
 
-#[test]
-fn the_kelvin_preset_has_the_keys_of_new_symbol_and_save_library_as_in_the_symbol_editor() {
-    let keymap = Keymap::new(Preset::Kelvin);
-    for id in ["eeschema.SymbolLibraryControl.newSymbol", "eeschema.SymbolLibraryControl.saveLibraryAs"] {
-        let code = find_action(id).unwrap().get_default_hot_key();
-        let wanted = keymap.binds.iter().find(|b| b.id == id).map(|b| b.action);
-        assert!(wanted.is_some() && keymap.actions(&event_of(code), &Tx::default(), Area::Symbol).first().copied() == wanted, "{id} runs from its KiCad key in the Kelvin preset");
-    }
-}

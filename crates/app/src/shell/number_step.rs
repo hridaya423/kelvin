@@ -37,32 +37,35 @@ pub fn step_field(text: &str, unit: Option<&str>, up: bool, tens: bool) -> Optio
 mod tests {
     use super::{step, step_field};
 
-    #[test]
-    fn arrows_step_by_the_base_and_shift_by_ten() {
-        assert_eq!(step("1.27", true, false, 0.1).as_deref(), Some("1.37"));
-        assert_eq!(step("1.27", false, true, 0.1).as_deref(), Some("0.27"));
-        assert_eq!(step("5", true, false, 1.0).as_deref(), Some("6"));
-        assert_eq!(step("0", false, false, 1.0).as_deref(), Some("-1"));
-        assert_eq!(step("0.25", true, false, 0.01).as_deref(), Some("0.26"));
-        assert_eq!(step("0.1", false, false, 0.1).as_deref(), Some("0.0"));
-        assert_eq!(step("2.5 mm", true, false, 0.1).as_deref(), Some("2.6 mm"));
+#[test]
+    fn stepping_a_number_field() {
+        let cases: &[(&str, &str, bool, bool, f64, Option<&str>)] = &[
+            ("arrows_step_by_the_base_and_shift_by_ten", "1.27", true, false, 0.1, Some("1.37")),
+            ("arrows_step_by_the_base_and_shift_by_ten", "1.27", false, true, 0.1, Some("0.27")),
+            ("arrows_step_by_the_base_and_shift_by_ten", "5", true, false, 1.0, Some("6")),
+            ("arrows_step_by_the_base_and_shift_by_ten", "0", false, false, 1.0, Some("-1")),
+            ("arrows_step_by_the_base_and_shift_by_ten", "0.25", true, false, 0.01, Some("0.26")),
+            ("arrows_step_by_the_base_and_shift_by_ten", "0.1", false, false, 0.1, Some("0.0")),
+            ("arrows_step_by_the_base_and_shift_by_ten", "2.5 mm", true, false, 0.1, Some("2.6 mm")),
+            ("an_expression_or_a_word_is_left_alone", "2.54 + 1", true, false, 0.1, None),
+            ("an_expression_or_a_word_is_left_alone", "", true, false, 1.0, None),
+            ("an_expression_or_a_word_is_left_alone", "abc", true, false, 1.0, None),
+            ("an_expression_or_a_word_is_left_alone", "-", true, false, 1.0, None),
+        ];
+        for (label, text, up, tens, base, expected) in cases {
+            assert_eq!(step(text, *up, *tens, *base).as_deref(), *expected, "{label}");
+        }
+        let fields: &[(&str, Option<&str>, &str, bool, bool, Option<&str>)] = &[
+            ("the_unit_sets_the_base", None, "2.5 mm", true, false, Some("2.6 mm")),
+            ("the_unit_sets_the_base", None, "10 mil", true, true, Some("20 mil")),
+            ("the_unit_sets_the_base", None, "90\u{b0}", false, false, Some("89\u{b0}")),
+            ("the_unit_sets_the_base", Some("mm"), "0.2", true, false, Some("0.3")),
+            ("the_unit_sets_the_base", Some("in"), "0.2", true, false, Some("0.21")),
+            ("the_unit_sets_the_base", Some("deg"), "3", true, true, Some("13")),
+        ];
+        for (label, unit, text, up, tens, expected) in fields {
+            assert_eq!(step_field(text, *unit, *up, *tens).as_deref(), *expected, "{label}");
+        }
     }
 
-    #[test]
-    fn an_expression_or_a_word_is_left_alone() {
-        assert_eq!(step("2.54 + 1", true, false, 0.1), None);
-        assert_eq!(step("", true, false, 1.0), None);
-        assert_eq!(step("abc", true, false, 1.0), None);
-        assert_eq!(step("-", true, false, 1.0), None);
-    }
-
-    #[test]
-    fn the_unit_sets_the_base() {
-        assert_eq!(step_field("2.5 mm", None, true, false).as_deref(), Some("2.6 mm"));
-        assert_eq!(step_field("10 mil", None, true, true).as_deref(), Some("20 mil"));
-        assert_eq!(step_field("90\u{b0}", None, false, false).as_deref(), Some("89\u{b0}"));
-        assert_eq!(step_field("0.2", Some("mm"), true, false).as_deref(), Some("0.3"));
-        assert_eq!(step_field("0.2", Some("in"), true, false).as_deref(), Some("0.21"));
-        assert_eq!(step_field("3", Some("deg"), true, true).as_deref(), Some("13"));
-    }
 }

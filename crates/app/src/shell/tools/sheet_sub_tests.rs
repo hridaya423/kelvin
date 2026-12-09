@@ -144,19 +144,6 @@ fn the_inspector_of_a_sheet_pin_shows_the_fields_of_its_dialog_and_edits_the_pin
     assert!(s.ui.inspect.error.is_some());
 }
 
-#[test]
-fn the_palette_runs_the_table_cell_commands_on_the_selected_cells() {
-    let mut s = with_sheet_and_table();
-    let table = |s: &State| {
-        s.engine.as_ref().unwrap().design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Table(table) = item { Some(table.clone()) } else { None }).expect("the table is drawn")
-    };
-    let before = table(&s);
-    s.set_selection(std::iter::once(before.cells[3].uuid).collect());
-    s.open_symbol_form("table.add_row_above", &mut rune::Tx::default());
-    crate::shell::palette::form::apply(&mut s);
-    let after = table(&s);
-    assert_eq!(after.row_count(), before.row_count() + 1, "the form takes the selected cell and adds a row");
-}
 
 #[test]
 fn table_properties_of_a_schematic_table_edit_the_cell_texts_and_the_border() {

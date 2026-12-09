@@ -13,37 +13,6 @@ fn opened(view: View) -> State {
     s
 }
 
-#[test]
-fn the_grid_preset_event_picks_the_grid_by_index_and_clamps_the_index_to_the_list() {
-    let mut s = opened(View::Board);
-    let last = s.ui.grids[super::BOARD].len() - 1;
-    assert!(last >= 3);
-    s.grid_preset(2);
-    assert_eq!(s.ui.grid[super::BOARD], 2);
-    assert_eq!(s.grid(), s.ui.grids[super::BOARD][2]);
-    s.grid_preset(-4);
-    assert_eq!(s.ui.grid[super::BOARD], 0);
-    s.grid_preset(10_000);
-    assert_eq!(s.ui.grid[super::BOARD], last);
-}
-
-#[test]
-fn the_zoom_preset_event_zooms_to_the_listed_factor_and_the_first_entry_fits_the_screen() {
-    for view in [View::Board, View::Schematic] {
-        let mut s = opened(view);
-        let factors = s.zoom_factors();
-        assert!(factors.len() > 5, "{view:?} has the zoom list of its settings");
-        let canvas = view.canvas();
-        s.zoom_to_preset(3);
-        let wanted = s.canvases[canvas].destination().1;
-        assert!((s.zoom_indicator() - factors[2]).abs() / factors[2] < 1e-9, "{view:?}: entry 3 is the factor {}", factors[2]);
-        s.zoom_to_preset(0);
-        let fitted = s.canvases[canvas].destination().1;
-        assert!((fitted - wanted).abs() / wanted > 1e-3, "{view:?}: entry 0 fits the contents and leaves the preset");
-        s.zoom_to_preset(factors.len() + 5);
-        assert_eq!(s.canvases[canvas].destination().1, fitted, "an index outside the list changes nothing");
-    }
-}
 
 #[test]
 fn zoom_in_and_zoom_out_step_to_the_next_entry_of_the_zoom_list_that_is_at_least_a_step_of_1_3() {

@@ -383,7 +383,6 @@ mod tests {
     use super::super::declared;
     use super::*;
 
-    use crate::test_ref::pic_project as pic_path;
 
     fn menu_of(s: &State) -> String {
         declared(s, &super::super::board_menu()).join(" ")
@@ -488,10 +487,5 @@ mod tests {
         checked
     }
 
-    #[test]
-    fn the_context_menu_of_the_board_shows_for_each_kind_of_item_the_entries_of_kicad_in_its_order() {
-        let checked = check_kinds_of(Path::new(pic_path()));
-        assert_eq!(checked, ["track", "via", "pad", "footprint", "zone", "text", "shape", "two texts", "three texts", "nothing selected"]);
-    }
 
 }

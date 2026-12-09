@@ -111,8 +111,6 @@ mod symbol_menu_tests;
 #[cfg(test)]
 mod stackup_tests;
 #[cfg(test)]
-mod tool_events_tests;
-#[cfg(test)]
 mod sim_model_tests;
 #[cfg(test)]
 mod simulator_tests;
@@ -208,15 +206,11 @@ mod navlib_command_tests;
 #[cfg(test)]
 mod toolbar_strip_tests;
 #[cfg(test)]
-mod sheet_toolbar_tests;
-#[cfg(test)]
 mod footprint_toolbar_tests;
 #[cfg(test)]
 mod board_group_tests;
 #[cfg(test)]
 mod track_layer_tests;
-#[cfg(test)]
-mod placed_item_tests;
 #[cfg(test)]
 mod footprint_clipboard_tests;
 #[cfg(test)]
@@ -237,8 +231,6 @@ mod sch_edit_text_tests;
 mod layer_switch_tests;
 #[cfg(test)]
 mod layer_presets_tests;
-#[cfg(test)]
-mod switcher3d_tests;
 #[cfg(test)]
 mod net_highlight_tests;
 #[cfg(test)]

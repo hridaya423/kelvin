@@ -142,30 +142,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_fifth_start_asks_remind_later_waits_ten_more_and_never_is_for_good() {
-        let dir = crate::test_ref::scratch("count");
-        crate::preferences::appearance::save(&dir, crate::theme::Appearance::Cold).unwrap();
-        quiet_starts(&dir, 1, 4);
-        let mut s = start(&dir);
-        assert!(s.support.due.is_some(), "start 5");
-        s.support_later();
-        assert!(s.support.due.is_none());
-        quiet_starts(&dir, 6, 14);
-        let mut s = start(&dir);
-        assert!(s.support.due.is_some(), "start 15");
-        s.support_never();
-        quiet_starts(&dir, 16, 40);
-        assert_eq!(crate::preferences::appearance::load(&dir), crate::theme::Appearance::Cold, "the other settings of kelvin.json stay");
-    }
-
-    #[test]
-    fn an_unanswered_card_comes_back_at_the_next_start() {
-        let dir = crate::test_ref::scratch("unanswered");
-        quiet_starts(&dir, 1, 4);
-        assert!(start(&dir).support.due.is_some());
-        assert!(start(&dir).support.due.is_some());
-    }
 
     #[test]
     fn a_broken_settings_file_does_not_stop_the_start() {

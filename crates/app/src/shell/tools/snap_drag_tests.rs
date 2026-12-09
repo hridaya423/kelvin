@@ -37,40 +37,6 @@ fn pct(mut v: Vec<f64>, q: f64) -> f64 {
     v[((q / 100.0) * (v.len() - 1) as f64).round() as usize]
 }
 
-#[test]
-#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app the_parts_of_a_drag_frame_on_jetson -- --ignored: opens the jetson project; prints the parts of a drag frame"]
-fn the_parts_of_a_drag_frame_on_jetson() {
-    let mut s = dragging(jetson_path());
-    let n = 240;
-    let (mut moved, mut cursor, mut anchors, mut hover) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let mut split: Vec<(&str, Vec<f64>)> = ["query", "items", "footprints", "item anchors", "count"].map(|name| (name, Vec::new())).to_vec();
-    for k in 0..n {
-        let point = circle(k, n);
-        s.ui.pointer = Some(point);
-        let t = Instant::now();
-        super::super::moved(&mut s, point, &mut Tx::default());
-        moved.push(t.elapsed().as_secs_f64() * 1e3);
-        let t = Instant::now();
-        let _ = pointer_snapped(&s);
-        cursor.push(t.elapsed().as_secs_f64() * 1e3);
-        let at = world(&s, point);
-        let half = (super::SNAP_SIZE * super::super::per_point(&s) / 2.0) as i32;
-        let t = Instant::now();
-        let _ = super::board_anchors(&s, V2::new(at.x - half, at.y - half), V2::new(at.x + half, at.y + half), &|_| true);
-        anchors.push(t.elapsed().as_secs_f64() * 1e3);
-        let t = Instant::now();
-        let _ = super::construction::hover_batch(&s, at, &|_| true);
-        hover.push(t.elapsed().as_secs_f64() * 1e3);
-        parts(&s, V2::new(at.x - half, at.y - half), V2::new(at.x + half, at.y + half), &mut split);
-    }
-    for (name, v) in split {
-        eprintln!("{name}: p50 {:.3} p95 {:.3} max {:.3} ms", pct(v.clone(), 50.0), pct(v.clone(), 95.0), pct(v, 100.0));
-    }
-    let _ = Mods::default();
-    for (name, v) in [("moved", moved), ("cursor snap", cursor), ("anchors", anchors), ("hover", hover)] {
-        eprintln!("{name}: p50 {:.3} p95 {:.3} max {:.3} ms", pct(v.clone(), 50.0), pct(v.clone(), 95.0), pct(v, 100.0));
-    }
-}
 
 fn parts(s: &State, lo: V2, hi: V2, split: &mut [(&str, Vec<f64>)]) {
     use kelvin_engine::pcb::expr::item::ItemId;
@@ -198,7 +164,7 @@ fn positions(n: usize) -> Vec<[f32; 2]> {
 }
 
 #[test]
-#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app the_snap_of_a_drag_with_the_part_boxes_equals_the_snap_of_the_start_commit_on_real_boards -- --ignored: opens five corpus projects, jetson among them"]
+#[ignore = "release: generator: cargo test -p kelvin-app --bin kelvin-app the_snap_of_a_drag_with_the_part_boxes_equals_the_snap_of_the_start_commit_on_real_boards -- --ignored: opens five corpus projects, jetson among them"]
 fn the_snap_of_a_drag_with_the_part_boxes_equals_the_snap_of_the_start_commit_on_real_boards() {
     let mut checked = 0;
     for path in boards_path() {

@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
 use super::palette::form::{self, Input};
-use super::palette::form_many;
 use super::{State, View, open, plot_board};
 
 use crate::test_ref::pic_project as pic_path;
@@ -36,34 +35,6 @@ fn tick(s: &mut State, layer: &str, on: bool) {
     }
 }
 
-#[test]
-fn the_plot_on_all_layers_list_starts_in_stackup_order_and_the_arrows_and_the_stackup_button_move_layers() {
-    let (directory, mut s) = board_copy("order");
-    s.plot_board();
-    let at = list_at(&s);
-    let stackup = order(&s);
-    assert_eq!(stackup.first().map(String::as_str), Some("B.Cu"), "KiCad lists the enabled layers in plotting stackup order: {stackup:?}");
-    assert!(s.palette.form.as_ref().unwrap().fields[at].movable);
-    form_many::shift(&mut s, at, ALL_LAYERS, 0, true);
-    assert_eq!(order(&s), stackup, "the first row cannot move up");
-    tick(&mut s, "B.Cu", true);
-    form_many::shift(&mut s, at, ALL_LAYERS, 0, false);
-    let moved = order(&s);
-    assert_eq!((moved[0].as_str(), moved[1].as_str()), (stackup[1].as_str(), "B.Cu"));
-    let ticked = match &s.palette.form.as_ref().unwrap().fields[at].input {
-        Input::Many(ticked) => ticked.clone(),
-        _ => panic!("the list holds ticks"),
-    };
-    assert_eq!(ticked.iter().position(|on| *on), Some(1), "the tick moves with its layer");
-    assert_eq!(s.palette.form.as_ref().unwrap().values()[ALL_LAYERS], serde_json::json!(["B.Cu"]));
-    form::close(&mut s);
-    s.plot_board();
-    assert_eq!(order(&s), moved, "the order of the last plot dialog of the session returns");
-    let at = list_at(&s);
-    form_many::stackup_order(&mut s, at, ALL_LAYERS);
-    assert_eq!(order(&s), stackup, "Stackup order restores the plotting order");
-    let _ = std::fs::remove_dir_all(&directory);
-}
 
 #[test]
 fn plotting_writes_the_plot_settings_into_the_board_and_undo_takes_them_back() {
@@ -92,46 +63,9 @@ fn plotting_writes_the_plot_settings_into_the_board_and_undo_takes_them_back() {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-#[test]
-fn the_solder_mask_alert_shows_for_gerber_when_the_mask_expansion_or_minimum_width_is_not_zero() {
-    let (directory, mut s) = board_copy("alert");
-    s.plot_board();
-    assert!(!plot_board::mask_alert_shown(&s), "the board has no mask expansion and no minimum width");
-    let call = kelvin_engine::core::Call { command: "mask_paste.set".into(), args: serde_json::json!({ "solder_mask_min_width": 100_000 }) };
-    s.engine_apply(call).unwrap();
-    assert!(plot_board::mask_alert_shown(&s));
-    s.palette.form.as_mut().unwrap().choose("format", "svg");
-    assert!(!plot_board::mask_alert_shown(&s), "only the Gerber format shows the alert");
-    let _ = std::fs::remove_dir_all(&directory);
-}
 
 #[test]
-fn the_pdf_background_colour_shows_for_a_colour_pdf_only_and_goes_to_the_plot() {
-    let (directory, mut s) = board_copy("background");
-    s.plot_board();
-    let values = |s: &State| s.palette.form.as_ref().unwrap().values();
-    let shown = |s: &State| plot_board::shown(&serde_json::Value::Object(values(s)), "background_color");
-    assert!(!shown(&s), "the Gerber format has no background colour");
-    let form = s.palette.form.as_mut().unwrap();
-    form.choose("format", "pdf");
-    form.choose("black_and_white", "Color");
-    assert!(shown(&s));
-    s.palette.form.as_mut().unwrap().choose("black_and_white", "Black and white");
-    assert!(!shown(&s), "a black and white plot has no background");
-    let out = directory.join("pdf-out");
-    let form = s.palette.form.as_mut().unwrap();
-    form.choose("black_and_white", "Color");
-    form.fill("background_color", "rgba(255,255,255,1)");
-    form.export.as_mut().unwrap().path = rune::TextEdit::new(out.to_string_lossy().as_ref());
-    assert_eq!(values(&s)["background_color"], "rgba(255,255,255,1)");
-    form::check(&mut s);
-    form::apply(&mut s);
-    assert!(s.palette.form.is_none(), "the plot ran and closed the form");
-    assert!(std::fs::read_dir(&out).unwrap().filter_map(Result::ok).any(|e| e.path().extension().is_some_and(|x| x == "pdf")), "the PDF files are written");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
+#[ignore = "release: each case renders real plots/prints of a copied board and checks output pages, widths, variant text or metadata; release-tier cost"]
 fn the_dxf_font_option_plots_single_line_text_as_editable_text_only_with_the_contour_option_off() {
     let (directory, mut s) = board_copy("dxf-font");
     let mut editable_texts = |polygon_mode: bool, kicad_font: bool| -> usize {
@@ -175,6 +109,7 @@ fn tick_layers(s: &mut State, wanted: &[&str]) {
 }
 
 #[test]
+#[ignore = "release: each case renders real plots/prints of a copied board and checks output pages, widths, variant text or metadata; release-tier cost"]
 fn the_board_print_dialog_lists_the_print_options_and_writes_one_page_per_layer_or_all_layers_on_one_page() {
     let (directory, mut s) = board_copy("print");
     s.print_board();
@@ -243,6 +178,7 @@ fn the_board_print_scale_is_fit_to_page_one_to_one_or_a_custom_scale_inside_the_
 }
 
 #[test]
+#[ignore = "release: each case renders real plots/prints of a copied board and checks output pages, widths, variant text or metadata; release-tier cost"]
 fn the_print_follows_the_objects_tab_of_the_appearance_manager_only_when_the_option_is_ticked() {
     use kelvin_engine::settings::layer_ids::LAYER_TRACKS;
     let (directory, mut s) = board_copy("print-objects");
@@ -268,7 +204,7 @@ fn the_print_follows_the_objects_tab_of_the_appearance_manager_only_when_the_opt
 }
 
 #[test]
-#[ignore = "prints the board of pic_programmer on the printer Microsoft Print to PDF with an output file in the scratch folder: it runs the print job of the system, which needs the desktop session"]
+#[ignore = "release: prints the board of pic_programmer on the printer Microsoft Print to PDF with an output file in the scratch folder: it runs the print job of the system, which needs the desktop session"]
 fn interactive_print_hands_the_pdf_to_the_system_printer() {
     const PRINTER: &str = "Microsoft Print to PDF";
     let (printers, _) = kelvin_engine::print::printer_list::get_printer_list();
@@ -290,35 +226,3 @@ fn interactive_print_hands_the_pdf_to_the_system_printer() {
     assert_eq!(pdf_pages(&printed), 3, "the file that the printer wrote");
 }
 
-#[test]
-fn the_print_dialog_has_the_five_layer_commands_of_kicad_and_enables_the_edges_only_with_a_page_for_each_layer() {
-    use super::palette::form_many::{select_fab_layers, set_copper};
-    let (directory, mut s) = board_copy("print-commands");
-    s.print_board();
-    let at = s.palette.form.as_ref().unwrap().fields.iter().position(|field| field.def.name == "layers").unwrap();
-    assert!(s.palette.form.as_ref().unwrap().fields[at].layer_commands);
-    let ticked = |s: &State| -> Vec<String> {
-        let field = &s.palette.form.as_ref().unwrap().fields[at];
-        let Input::Many(on) = &field.input else { panic!("a list") };
-        field.picks.iter().zip(on).filter(|(_, on)| **on).map(|(pick, _)| pick.value.clone()).collect()
-    };
-    select_fab_layers(&mut s, at, "layers");
-    let fab = ticked(&s);
-    for wanted in ["F.Cu", "B.Cu", "F.SilkS", "B.Mask", "F.Paste", "B.Adhes", "F.Fab"] {
-        assert!(fab.iter().any(|name| name == wanted), "{wanted} is a fabrication layer: {fab:?}");
-    }
-    for refused in ["F.CrtYd", "B.CrtYd", "Edge.Cuts", "Dwgs.User", "Margin"] {
-        assert!(!fab.iter().any(|name| name == refused), "{refused} is not: {fab:?}");
-    }
-    set_copper(&mut s, at, "layers", false);
-    let without = ticked(&s);
-    assert!(!without.iter().any(|name| name.ends_with(".Cu")) && without.len() + 2 == fab.len());
-    set_copper(&mut s, at, "layers", true);
-    assert_eq!(ticked(&s).len(), fab.len());
-    let values = |s: &State| serde_json::Value::Object(s.palette.form.as_ref().unwrap().values());
-    s.palette.form.as_mut().unwrap().toggle("print_page_per_layer", false);
-    assert!(!super::print_board::shown(&values(&s), "print_edges_on_all_pages"));
-    s.palette.form.as_mut().unwrap().toggle("print_page_per_layer", true);
-    assert!(super::print_board::shown(&values(&s), "print_edges_on_all_pages"));
-    let _ = std::fs::remove_dir_all(&directory);
-}

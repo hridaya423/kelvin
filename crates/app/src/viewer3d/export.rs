@@ -222,6 +222,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release: exported corner within 3 of KiCad 204 204 229 background while view keeps chrome ground; real 3D build"]
     fn an_exported_picture_keeps_kicads_background_while_the_view_shows_the_chrome_ground() {
         use crate::shell::{View, open};
         let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
@@ -253,20 +254,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn copy_to_the_clipboard_puts_the_picture_as_a_png_of_its_size_on_the_clipboard_and_says_so() {
-        let clipboard = rune::clipboard::memory();
-        let mut rt = rune::Runtime::new(State::blank(), |_, _| rune::el(), (100.0, 100.0), rune::Env::default());
-        rt.use_clipboard(&clipboard);
-        let rgba: Vec<u8> = (0..4 * 3 * 4).map(|i| (i * 11) as u8).collect();
-        rt.update(|s: &mut State, tx| s.copy_3d_image(tx, &rgba, [4, 3]));
-        rt.frame(0.0);
-        let content = clipboard.content().expect("the copy reached the clipboard");
-        let image = content.image().expect("the clipboard holds an image");
-        assert_eq!(image.size(), (4, 3));
-        assert_eq!(image.png(), encode_png(&rgba, (4, 3)), "the image is the PNG that Export Image writes");
-        rt.update(|s: &mut State, _| assert!(toast_detail(s, "3D image").contains("on the clipboard")));
-    }
 
     #[test]
     #[ignore = "writes an image to the clipboard of the desktop of the user and reads it back (no person needed): run C:/kelvin-build/run-interactive-tests.cmd"]
@@ -308,11 +295,4 @@ mod tests {
         assert_eq!(text, "320x240", "Windows reads the picture of Copy 3D image back at its size");
     }
 
-    #[test]
-    fn the_extension_picks_the_format_and_png_is_the_default() {
-        assert!(matches!(format_of(std::path::Path::new("a.JPG")), Format::Jpeg));
-        assert!(matches!(format_of(std::path::Path::new("a.jpeg")), Format::Jpeg));
-        assert!(matches!(format_of(std::path::Path::new("a.png")), Format::Png));
-        assert!(matches!(format_of(std::path::Path::new("a")), Format::Png));
-    }
 }

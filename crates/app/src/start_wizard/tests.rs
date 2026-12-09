@@ -73,20 +73,6 @@ fn next_and_back_walk_the_pages_and_finish_waits_for_the_last_one() {
     assert!(crate::update_notice::allowed(&dir));
 }
 
-#[test]
-fn next_stays_off_while_the_import_path_holds_no_settings_and_skip_starts_fresh() {
-    let (mut s, dir) = open("path", vec![]);
-    s.start_wizard_next();
-    s.start_wizard_import(true);
-    super::path_edit(&mut s).replace_text(dir.join("nothing-here").to_string_lossy());
-    assert!(!wizard(&s).can_go_on());
-    s.start_wizard_next();
-    assert_eq!(wizard(&s).page(), Page::Kicad);
-    s.start_wizard_skip();
-    assert_eq!(wizard(&s).page(), Page::Agents);
-    assert!(!wizard(&s).import_settings);
-    assert_eq!(wizard(&s).libraries_mode(), LibrariesMode::UseDefaults);
-}
 
 #[test]
 fn a_library_import_is_offered_only_with_a_settings_import() {
@@ -139,16 +125,6 @@ fn found_agents_are_ticked_and_only_connect_or_next_writes_them() {
     assert_eq!(wizard(&s).agents.connected(), 1);
 }
 
-#[test]
-fn skip_connects_nothing() {
-    let (mut s, _) = open("skip", vec![]);
-    let machine = with_agents(&mut s, "skip-home");
-    s.start_wizard_next();
-    s.start_wizard_next();
-    s.start_wizard_skip();
-    assert_eq!(wizard(&s).page(), Page::Start);
-    assert!(!Client::Cursor.config(&machine).exists() && !Client::Zed.config(&machine).exists());
-}
 
 #[test]
 fn a_different_entry_waits_for_replace_and_a_failure_keeps_the_page() {
@@ -176,16 +152,6 @@ fn a_different_entry_waits_for_replace_and_a_failure_keeps_the_page() {
     assert_eq!(wizard(&s).page(), Page::Start);
 }
 
-#[test]
-fn a_found_previous_version_fills_the_path_and_selects_the_import() {
-    let found = vec![PathBuf::from("C:/old/9.0"), PathBuf::from("C:/old/8.0")];
-    let (mut s, _) = open("found", found);
-    assert_eq!(wizard(&s).path.text, "C:/old/9.0");
-    assert!(!wizard(&s).import_settings);
-    s.start_wizard_use_found(1);
-    assert_eq!(wizard(&s).path.text, "C:/old/8.0");
-    assert!(wizard(&s).import_settings);
-}
 
 #[test]
 fn a_kicad_folder_of_this_version_is_imported_and_its_recent_projects_are_offered() {

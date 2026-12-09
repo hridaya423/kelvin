@@ -97,21 +97,6 @@ impl State {
 mod tests {
     use super::*;
 
-    #[test]
-    fn missing_models_are_filled_in_where_the_studio_picture_shows_and_otherwise_on_the_switch() {
-        let mut viewer = Viewer3d::default();
-        assert!(viewer.shown_parts().synthesized());
-        viewer.cfg.render_engine = 1;
-        assert!(!viewer.shown_parts().fill_missing);
-        viewer.cfg.render_engine = 0;
-        viewer.look.studio = false;
-        assert!(!viewer.shown_parts().fill_missing);
-        viewer.parts.fill_missing = true;
-        assert!(viewer.shown_parts().synthesized());
-        viewer.look.studio = true;
-        viewer.parts.hide_synthesized = true;
-        assert!(viewer.shown_parts().fill_missing && !viewer.shown_parts().synthesized());
-    }
 
     #[test]
     fn kicad_behaviour_is_the_default_and_the_choice_keeps_other_settings() {

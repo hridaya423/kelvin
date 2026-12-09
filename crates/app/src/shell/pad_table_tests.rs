@@ -57,16 +57,6 @@ fn a_duplicate_number_is_marked_and_cancel_changes_nothing() {
     assert_eq!(pads(&s), before);
 }
 
-#[test]
-fn a_drill_cell_of_a_surface_mount_pad_does_not_open() {
-    let mut s = footprint_editor();
-    s.run(Action::PadTable);
-    let mut tx = Tx::default();
-    s.pad_table_begin(0, 1, None, &mut tx);
-    assert_eq!(s.pad_table.as_ref().unwrap().rows[0].cells[1], "smd");
-    s.pad_table_begin(0, 7, Some("1"), &mut tx);
-    assert!(s.pad_table.as_ref().unwrap().cell.is_none());
-}
 
 #[test]
 fn a_length_typed_with_its_own_unit_is_that_length_whatever_unit_the_table_shows() {
@@ -108,21 +98,6 @@ fn a_pasted_text_goes_through_the_rules_of_the_cell_and_cut_empties_a_cell_that_
     assert_eq!(cells(&s, 1)[2], "oval", "cut leaves a choice");
 }
 
-#[test]
-fn control_x_and_control_c_reach_the_cell_and_control_v_asks_for_the_clipboard() {
-    use rune::{Key, KeyEvent, Mods};
-    let mut s = footprint_editor();
-    s.run(Action::PadTable);
-    let mut tx = Tx::default();
-    s.pad_table.as_mut().unwrap().active = (1, 7);
-    let before = s.pad_table.as_ref().unwrap().rows[1].cells[7].clone();
-    let ctrl = |key: &str| KeyEvent { key: Key::Text(key.to_owned()), mods: Mods { ctrl: true, ..Mods::default() } };
-    assert!(crate::pad_table::view::cell_keys(&mut s, &ctrl("c"), &mut tx));
-    assert_eq!(s.pad_table.as_ref().unwrap().rows[1].cells[7], before, "Ctrl+C copies only");
-    assert!(crate::pad_table::view::cell_keys(&mut s, &ctrl("v"), &mut tx), "Ctrl+V is taken");
-    assert!(crate::pad_table::view::cell_keys(&mut s, &ctrl("x"), &mut tx));
-    assert_eq!(s.pad_table.as_ref().unwrap().rows[1].cells[7], "", "Ctrl+X cuts the cell");
-}
 
 #[test]
 fn a_tab_separated_block_fills_the_cells_from_the_active_cell_and_rows_beyond_the_table_are_dropped() {

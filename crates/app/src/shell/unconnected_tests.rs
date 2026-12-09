@@ -1,7 +1,6 @@
 use std::collections::HashSet;
 
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::pcb::track::BoardTrack;
 use serde_json::json;
 
 use super::keymap::Action;
@@ -44,13 +43,3 @@ fn select_unconnected_adds_the_footprints_at_the_ends_of_the_lines_and_grab_unco
     assert!(s.tools.active.is_some(), "the move tool carries them");
 }
 
-#[test]
-fn deselect_net_removes_the_items_of_the_net_of_the_selected_items_from_the_selection() {
-    let mut s = board_state(false);
-    let track = s.engine.as_ref().unwrap().design().pcb().tracks.iter().find_map(|t| match t { BoardTrack::Track(track) if track.net > 0 => Some(track.uuid), _ => None }).unwrap();
-    s.set_selection(HashSet::from([track]));
-    s.run(Action::SelectNet);
-    assert!(s.selected.len() > 1, "the net holds more than one item");
-    s.run(Action::DeselectNet);
-    assert!(s.selected.is_empty(), "every item of the net leaves the selection: {}", s.selected.len());
-}

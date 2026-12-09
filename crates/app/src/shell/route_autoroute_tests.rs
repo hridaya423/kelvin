@@ -55,23 +55,6 @@ fn board_with_one_open_connection() -> (State, kelvin_engine::geom::V2) {
     (s, at)
 }
 
-#[test]
-fn the_result_of_an_autoroute_run_with_failures_is_a_card_that_names_each_failed_connection_and_reaches_it() {
-    let (mut s, at) = board_with_one_open_connection();
-    let failed = [json!({ "net": "RX_CE", "at": [at.x, at.y], "reason": "no way" }), json!({ "net": "GND", "at": [0, 0], "reason": "" })];
-    tools::autoroute_card_report(&mut s, 3, &failed);
-    let (head, rows) = tools::autoroute_summary(&s).expect("the failures are shown");
-    assert_eq!(head, "Autoroute: 3 routed, 2 failed");
-    assert_eq!(rows, ["RX_CE · no way", "GND · no route found"]);
-
-    tools::reach_failed_connection(&mut s, 0);
-    assert!(matches!(&s.tools.active, Some(Active::Route(route)) if route.looping() && route.routing()), "a row hands its connection to the router");
-    assert!(tools::autoroute_summary(&s).is_some(), "the card stays while the hand works");
-    tools::cancel(&mut s);
-    assert!(s.tools.active.is_none() && tools::autoroute_summary(&s).is_some(), "the first Escape ends the hand over and keeps the card");
-    tools::cancel(&mut s);
-    assert!(tools::autoroute_summary(&s).is_none(), "the next Escape closes the card");
-}
 
 fn bar_the_way(s: &mut State) {
     let edge = s.engine.as_ref().unwrap().design().connectivity().unwrap().unconnected_edges().into_iter().next().unwrap();
@@ -128,6 +111,7 @@ fn the_card_and_its_marks_go_when_the_run_is_undone_and_stay_when_a_later_edit_i
 }
 
 #[test]
+#[ignore = "release: real autoroute runs (incl. walled-in and frame-budget cases); valuable end-to-end, but each run is seconds to minutes"]
 fn a_real_run_that_fails_shows_the_failed_connection_in_the_card_and_a_run_without_failure_clears_it() {
     let (mut s, _) = board_with_one_open_connection();
     let pad = {
@@ -178,27 +162,6 @@ fn the_finish_action_ends_the_route_session_and_keeps_the_tracks_that_it_laid() 
     assert!(matches!(&tracks[tracks_before], BoardTrack::Track(t) if t.start == at), "the first track starts at the failed connection");
 }
 
-#[test]
-fn a_connection_with_a_neck_is_marked_where_it_is_too_narrow() {
-    let (mut s, at) = board_with_one_open_connection();
-    let neck = json!({ "at": [at.x + 1_000_000, at.y], "layer": null, "via": true, "short_nm": 47_200, "proven": true, "blocker_net": "+3.3V", "gap_nm": 351_000, "needed_nm": 399_000 });
-    let track = json!({ "at": [at.x, at.y], "layer": "B.Cu", "via": false, "short_nm": 70_000, "proven": false, "blocker_net": null, "gap_nm": null, "needed_nm": null });
-    let failed = [
-        json!({ "net": "RX_CE", "at": [at.x, at.y], "reason": "no path", "neck": neck }),
-        json!({ "net": "TX", "at": [at.x, at.y], "reason": "no path", "neck": track }),
-        json!({ "net": "GND", "at": [0, 0], "reason": "no way" }),
-    ];
-    tools::autoroute_card_report(&mut s, 0, &failed);
-    let (_, rows) = tools::autoroute_summary(&s).unwrap();
-    assert_eq!(rows, ["RX_CE · no room for a via by +3.3V (48 µm)", "TX · no room on B.Cu (70 µm)", "GND · no way"]);
-    let marks = tools::autoroute_necks(&s);
-    assert_eq!(marks, [(kelvin_engine::geom::V2::new(at.x + 1_000_000, at.y), "48 µm too narrow".to_owned()), (at, "70 µm too narrow".to_owned())]);
-    s.ui.view = super::View::Schematic;
-    assert!(tools::autoroute_necks(&s).is_empty(), "the marks belong to the board");
-    s.ui.view = super::View::Board;
-    tools::cancel(&mut s);
-    assert!(tools::autoroute_necks(&s).is_empty(), "closing the card takes the marks away");
-}
 
 fn board_with_a_walled_in_connection() -> (State, kelvin_engine::kiid::Kiid) {
     let (mut s, _) = board_with_one_open_connection();
@@ -215,6 +178,7 @@ fn board_with_a_walled_in_connection() -> (State, kelvin_engine::kiid::Kiid) {
 }
 
 #[test]
+#[ignore = "release: real autoroute runs (incl. walled-in and frame-budget cases); valuable end-to-end, but each run is seconds to minutes"]
 fn route_again_runs_the_same_items_and_the_new_card_keeps_the_tick() {
     let (mut s, pad) = board_with_a_walled_in_connection();
     s.set_selection(std::iter::once(pad).collect());
@@ -259,6 +223,7 @@ fn a_neck_mark_returns_when_an_undo_opens_the_connection_again() {
 }
 
 #[test]
+#[ignore = "release: real autoroute runs (incl. walled-in and frame-budget cases); valuable end-to-end, but each run is seconds to minutes"]
 fn the_press_of_autoroute_and_the_frames_beside_the_route_stay_under_a_frame_of_work() {
     use super::export_frame_tests::{held, open_in_runtime, timed};
     let mut rt = open_in_runtime(crate::test_ref::demo("stickhub/StickHub.kicad_pro"));

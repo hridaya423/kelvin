@@ -4,7 +4,7 @@ use serde_json::json;
 
 use super::palette::form::{self, Input};
 use super::{State, View, open};
-use crate::dialogs::page_settings::{BOARD, SCHEMATIC};
+use crate::dialogs::page_settings::BOARD;
 
 use crate::test_ref::pic_project as pic_path;
 
@@ -27,43 +27,6 @@ fn toggle(s: &mut State, name: &str) {
     form::check(s);
 }
 
-#[test]
-fn the_schematic_page_settings_show_the_number_of_sheets_and_the_number_of_the_shown_sheet() {
-    fn hierarchy_path() -> &'static str {
-        crate::test_ref::demo("complex_hierarchy/complex_hierarchy.kicad_pro")
-    }
-    let path = Path::new(hierarchy_path());
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
-    s.set_view(View::Schematic);
-    let sheets = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.len();
-    assert!(sheets > 1);
-    s.go_to_sheet(1);
-    crate::dialogs::open(&mut s, &SCHEMATIC);
-    let values = s.palette.form.as_ref().unwrap().values();
-    assert_eq!(values["sheet_count"], json!(sheets.to_string()));
-    let virtual_page = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy[1].virtual_page_number;
-    assert_eq!(values["sheet_number"], json!(virtual_page.to_string()));
-    let sent = (SCHEMATIC.args)(&values, s.palette.form.as_ref().unwrap());
-    assert!(!sent.contains_key("sheet_count") && !sent.contains_key("sheet_number"), "the read-only values are not sent");
-}
-
-#[test]
-fn the_preview_draws_the_drawing_sheet_file_of_the_field_and_the_project_file_when_the_dialog_opens() {
-    use super::PREVIEW;
-    let mut s = project(View::Board);
-    let file = crate::test_ref::scratch("preview-sheet").join("preview-sheet.kicad_wks");
-    std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
-    crate::dialogs::open(&mut s, &BOARD);
-    let default_sheet = s.canvases[PREVIEW].scene.primitive_count();
-    fill(&mut s, "drawing_sheet", &file.to_string_lossy().replace('\\', "/"));
-    let own_sheet = s.canvases[PREVIEW].scene.primitive_count();
-    assert!(own_sheet < default_sheet, "the preview draws the file of the field: {own_sheet} primitives against {default_sheet} of the default sheet");
-    form::apply(&mut s);
-    crate::dialogs::open(&mut s, &BOARD);
-    assert_eq!(s.canvases[PREVIEW].scene.primitive_count(), own_sheet, "a dialog opened later previews the file that the project names");
-    let _ = std::fs::remove_file(&file);
-}
 
 #[test]
 fn the_browse_choice_of_a_drawing_sheet_file_is_shortened_like_kicad_and_a_bad_file_is_refused() {

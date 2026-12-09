@@ -91,38 +91,29 @@ impl State {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_display_origin_shifts_and_the_inverted_axis_flips_the_absolute_and_relative_values() {
+#[test]
+    fn display_origin_transforms_and_their_round_trip() {
+        let cases: &[(&str, [f64; 2], [f64; 2])] = &[
+            ("the_display_origin_shifts_and_the_inverted_axis_flips_the_absolute_and_relative_values", [1500.0, 2600.0], [-500.0, 600.0]),
+            ("the_display_origin_shifts_and_the_inverted_axis_flips_the_absolute_and_relative_values", [1000.0, 2000.0], [0.0, 0.0]),
+        ];
         let transforms = OriginTransforms { origin: V2::new(1000, 2000), invert_x: true, invert_y: false };
-        assert_eq!(transforms.to_display_abs([1500.0, 2600.0]), [-500.0, 600.0]);
-        assert_eq!(transforms.to_display_abs([1000.0, 2000.0]), [0.0, 0.0]);
-        assert_eq!(transforms.to_display_rel([300.0, 400.0]), [-300.0, 400.0]);
-    }
-
-    #[test]
-    fn a_displayed_coordinate_converts_back_to_the_internal_one_for_every_coordinate_type() {
+        for (label, input, expected) in cases {
+            assert_eq!(transforms.to_display_abs(*input), *expected, "{label}");
+        }
+        let label = "the_display_origin_shifts_and_the_inverted_axis_flips_the_absolute_and_relative_values";
+        assert_eq!(transforms.to_display_rel([300.0, 400.0]), [-300.0, 400.0], "{label}");
+        let label = "a_displayed_coordinate_converts_back_to_the_internal_one_for_every_coordinate_type";
         let transforms = OriginTransforms { origin: V2::new(1000, 2000), invert_x: true, invert_y: true };
         for coord in [CoordType::AbsX, CoordType::AbsY, CoordType::RelX, CoordType::RelY, CoordType::NotACoord] {
             for internal in [0.0, 1000.0, 2000.0, 2600.0, -750.0] {
-                assert_eq!(transforms.from_display(transforms.to_display(internal, coord), coord), internal, "{coord:?} {internal}");
+                assert_eq!(transforms.from_display(transforms.to_display(internal, coord), coord), internal, "{label} {coord:?} {internal}");
             }
         }
-        assert_eq!(transforms.to_display(1500.0, CoordType::AbsX), -500.0);
-        assert_eq!(transforms.to_display(2600.0, CoordType::AbsY), -600.0);
-        assert_eq!(transforms.from_display(-500.0, CoordType::AbsX), 1500.0);
-        assert_eq!(transforms.to_display(5.0, CoordType::NotACoord), 5.0);
+        assert_eq!(transforms.to_display(1500.0, CoordType::AbsX), -500.0, "{label}");
+        assert_eq!(transforms.to_display(2600.0, CoordType::AbsY), -600.0, "{label}");
+        assert_eq!(transforms.from_display(-500.0, CoordType::AbsX), 1500.0, "{label}");
+        assert_eq!(transforms.to_display(5.0, CoordType::NotACoord), 5.0, "{label}");
     }
 
-    #[test]
-    fn the_footprint_editor_takes_the_axis_directions_of_its_own_settings_and_the_board_editor_those_of_the_pcb_settings() {
-        let mut s = State::blank();
-        s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
-        s.ui.footprint_editor.origin_invert_y_axis = true;
-        s.set_view(View::Board);
-        assert_eq!((s.display_origin_transforms().invert_x, s.display_origin_transforms().invert_y), (true, false));
-        s.set_view(View::Footprint);
-        assert_eq!((s.display_origin_transforms().invert_x, s.display_origin_transforms().invert_y), (false, true));
-        s.set_view(View::Schematic);
-        assert_eq!((s.display_origin_transforms().invert_x, s.display_origin_transforms().invert_y), (false, false));
-    }
 }

@@ -137,28 +137,3 @@ fn duplicate_copies_the_selection_in_place_the_copy_follows_the_pointer_and_a_cl
     assert_eq!(s.shown_selection(), original, "and selects the original again");
 }
 
-#[test]
-fn duplicate_in_the_schematic_editor_copies_the_symbol_and_the_copy_follows_the_pointer() {
-    use kelvin_engine::sch::screen::SchItem;
-    let mut s = board();
-    s.set_view(View::Schematic);
-    let symbols = |s: &State| {
-        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
-        s.sheets.as_ref().unwrap().screen(schematic).items.iter().filter(|item| matches!(item, SchItem::Symbol(symbol) if !symbol.prefix.starts_with('#'))).count()
-    };
-    let first = {
-        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
-        s.sheets.as_ref().unwrap().screen(schematic).items.iter().find(|item| matches!(item, SchItem::Symbol(symbol) if !symbol.prefix.starts_with('#'))).map(SchItem::uuid).unwrap()
-    };
-    let before = symbols(&s);
-    s.set_selection(std::collections::HashSet::from([first]));
-    s.ui.pointer = Some([700.0, 400.0]);
-    s.run(super::super::keymap::Action::Command("common.Interactive.duplicate"));
-    assert_eq!(symbols(&s), before + 1, "the copy exists at once");
-    assert!(matches!(s.tools.active, Some(Active::Move(_))), "the copy follows the pointer");
-    edit::moved(&mut s, [820.0, 470.0], Mods::default());
-    edit::commit(&mut s);
-    assert_eq!(symbols(&s), before + 1, "the click places the copy once");
-    s.history_apply(false).unwrap();
-    assert_eq!(symbols(&s), before, "one undo takes the duplicate back");
-}

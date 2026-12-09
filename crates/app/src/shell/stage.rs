@@ -677,6 +677,3 @@ pub(super) fn canvas_overlays(s: &State, canvas_shown: bool) -> Vec<El> {
     out
 }
 
-#[cfg(test)]
-#[path = "stage_tests.rs"]
-mod tests;

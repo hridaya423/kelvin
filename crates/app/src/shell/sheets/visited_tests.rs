@@ -37,6 +37,7 @@ fn projects() -> [&'static str; 4] {
 }
 
 #[test]
+#[ignore = "release: cache-identity check loops every corpus project in a runtime; real logic but far too costly per edit"]
 fn a_revisited_sheet_is_the_sheet_that_a_build_gives_and_an_edit_or_a_rebuild_forgets_it() {
     for project in projects() {
         if !Path::new(project).is_file() {

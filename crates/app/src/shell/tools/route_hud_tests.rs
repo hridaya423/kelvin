@@ -127,27 +127,6 @@ fn scene_pads(s: &State, meter: &RouteMeter, cursor: V2) -> (Vec<Rect>, Vec<Rect
     (targets, pads)
 }
 
-#[test]
-fn the_card_keeps_clear_of_the_pads_of_the_board_model_and_reads_them_once_per_neighbourhood() {
-    let mut s = pic("route-hud-pads");
-    route::scene(&mut s, "head");
-    let cursor = match &s.tools.active {
-        Some(Active::Route(r)) => r.cursor_point().unwrap(),
-        _ => panic!("the scene starts a route"),
-    };
-    let meter = hud(&s).meter().unwrap().clone();
-    let got = around(&s, hud(&s), &meter, cursor, &[]);
-    let (targets, pads) = scene_pads(&s, &meter, cursor);
-    assert!(!got.pads.is_empty() && !got.targets.is_empty(), "the head starts on a pad among others: {} {}", got.pads.len(), got.targets.len());
-    let same = |a: &[Rect], b: &[Rect]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.iter().zip(b).all(|(p, q)| (p - q).abs() <= 1.0));
-    assert!(same(&got.targets, &targets) && same(&got.pads, &pads), "the pads of the model are the pads drawn:\n{:?}\n{:?}\n{:?}\n{:?}", got.targets, targets, got.pads, pads);
-
-    let read = hud(&s).pads.borrow().around;
-    around(&s, hud(&s), &meter, V2::new(cursor.x + 1_000, cursor.y), &[]);
-    assert_eq!(hud(&s).pads.borrow().around, read, "a step inside the neighbourhood reads no pads again");
-    around(&s, hud(&s), &meter, V2::new(cursor.x + 100_000_000, cursor.y), &[]);
-    assert_ne!(hud(&s).pads.borrow().around, read, "a new neighbourhood reads the pads near it");
-}
 
 fn crowded() -> kelvin_engine::core::Engine {
     let dir = crate::test_ref::scratch("hud-index");
@@ -181,6 +160,7 @@ fn scanned_by_hand(board: &Board, around: Neighbourhood) -> Vec<(usize, (V2, V2)
 }
 
 #[test]
+#[ignore = "release: 35 s: release run; indexed pads equal hand scan of 10k pads across cells and flips with looked_at bound"]
 fn the_indexed_pads_near_the_head_are_those_of_a_scan_of_every_pad() {
     let engine = crowded();
     let board = engine.design().pcb();

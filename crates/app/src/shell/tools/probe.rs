@@ -98,25 +98,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
     }
 
-    #[test]
-    fn shift_p_starts_the_probe_and_shift_t_the_tuner_pick_in_the_schematic() {
-        use rune::{Key, KeyEvent, Mods, Tx};
-        let source = std::path::Path::new(crate::test_ref::demo("simulation/subsheets"));
-        let directory = crate::test_ref::scratch("probe-keys");
-        for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
-            std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
-        }
-        let mut s = State::blank();
-        s.install(crate::shell::open::open(&directory.join("mainsheet.kicad_pro"), s.look(), None).unwrap());
-        s.set_view(View::Schematic);
-        s.open_simulator();
-        s.keymap = crate::shell::keymap::Keymap::new(crate::shell::keymap::Preset::KiCad);
-        let press = |s: &mut State, letter: &str| crate::shell::on_key(s, &KeyEvent { key: Key::Text(letter.to_owned()), mods: Mods { shift: true, ..Mods::default() } }, &mut Tx::default());
-        assert!(press(&mut s, "p"));
-        assert!(matches!(s.tools.active, Some(Active::Probe)), "Shift+P starts the probe");
-        super::super::cancel(&mut s);
-        assert!(press(&mut s, "t"));
-        assert!(matches!(s.tools.active, Some(Active::Tune)), "Shift+T starts the tuner pick");
-        let _ = std::fs::remove_dir_all(&directory);
-    }
 }

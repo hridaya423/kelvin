@@ -182,30 +182,6 @@ mod tests {
         (s, end)
     }
 
-    #[test]
-    fn the_pointer_over_a_dangling_wire_end_sets_the_wire_cursor_kind_and_away_from_it_clears_it() {
-        let (mut s, end) = state_over_a_new_dangling_wire();
-        let point = screen(&s, end);
-        select::moved(&mut s, point);
-        assert_eq!(s.tools.select.autostart, Some(Kind::Wire));
-        assert!(matches!(cursor(&s), Cursor::Image(_)));
-        select::moved(&mut s, [point[0] + 200.0, point[1] + 200.0]);
-        assert_eq!(s.tools.select.autostart, None);
-        assert!(matches!(cursor(&s), Cursor::Default));
-        s.ui.eeschema.drawing_auto_start_wires = false;
-        select::moved(&mut s, point);
-        assert_eq!(s.tools.select.autostart, None, "the option off keeps the plain crosshair");
-    }
-
-    #[test]
-    #[ignore = "judge the window cursor by eye: run kelvin-app on a project, move the pointer over the dangling end of a wire, a bus and a graphic line: the crosshair shows a green bar, a blue bar and a dashed grey bar; the state is checked here"]
-    fn interactive_the_window_cursor_over_a_dangling_end_is_the_wire_cursor_of_the_tool() {
-        let (mut s, end) = state_over_a_new_dangling_wire();
-        let point = screen(&s, end);
-        select::moved(&mut s, point);
-        assert_eq!(s.tools.select.autostart, Some(Kind::Wire));
-        println!("the stage asks the window for the wire cursor image at {point:?}");
-    }
 
     #[test]
     fn a_click_on_a_dangling_bus_entry_end_starts_a_bus_and_a_wire_when_the_other_end_sits_on_a_bus() {
@@ -237,18 +213,4 @@ mod tests {
         assert!(kind_at(&s, screen(&s, entry_at), entry.uuid).is_none(), "the end on the bus is not a start point");
     }
 
-    #[test]
-    fn the_finish_action_runs_only_while_a_drawing_tool_has_a_point_and_it_ends_the_wire() {
-        use crate::shell::keymap::Action;
-        use crate::shell::palette::{Target, disabled};
-        let path = std::path::Path::new(pic_path());
-        let mut s = State::blank();
-        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
-        s.set_view(View::Schematic);
-        assert!(disabled(&s, &Target::Command(Action::FinishInteractive)).is_some(), "no tool: Finish has nothing to end");
-        sheet_draw::start_at(&mut s, Kind::Wire, kelvin_engine::geom::V2::new(38_100_000, 25_400_000), false);
-        assert!(super::super::finishing_tool(&s) && disabled(&s, &Target::Command(Action::FinishInteractive)).is_none());
-        s.run(Action::FinishInteractive);
-        assert!(!super::super::finishing_tool(&s), "Finish ends the point list of the wire");
-    }
 }

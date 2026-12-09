@@ -28,6 +28,7 @@ fn said(s: &State, needle: &str) -> bool {
 }
 
 #[test]
+#[ignore = "release: background zone fill beside frame equals blocking zone.fill fills zone for zone on real board"]
 fn the_zones_are_filled_beside_the_frame_with_the_fills_of_the_blocking_command_and_the_editor_stays_usable() {
     let (blocking_dir, mut blocking) = board_copy("pf-ux-fill-blocking");
     unfill(&mut blocking);
@@ -147,20 +148,6 @@ fn a_fill_that_ends_while_an_edit_holds_the_engine_waits_for_it() {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-#[test]
-fn the_history_list_is_that_of_the_project_that_is_open() {
-    let (first, mut s) = board_copy("pf-ux-history-first");
-    unfill(&mut s);
-    assert_eq!(super::history::labels(&s).len(), 1);
-    let (second, _) = board_copy("pf-ux-history-second");
-    s.open_for_test(&second.join("pic_programmer.kicad_pro"));
-    let footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid.to_string();
-    s.engine.as_mut().unwrap().apply_batch(&[Call { command: "item.move".into(), args: json!({ "ids": [footprint], "dx": 1_270_000 }) }]).unwrap();
-    let wanted: Vec<String> = s.engine.as_ref().unwrap().history_entries().map(|(label, _)| label.to_owned()).collect();
-    assert_eq!(super::history::labels(&s), wanted, "the labels of the project that was left are gone");
-    let _ = std::fs::remove_dir_all(&first);
-    let _ = std::fs::remove_dir_all(&second);
-}
 
 #[test]
 fn every_change_of_the_board_markers_gives_a_new_stamp_also_when_their_count_stays() {

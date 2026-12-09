@@ -113,45 +113,38 @@ mod tests {
         Lset::of(&[F_CU, B_CU, F_SILKS, EDGE_CUTS])
     }
 
-    #[test]
-    fn the_stackup_runs_from_the_top_with_the_active_layer_first() {
-        assert_eq!(stackup_top_to_bottom(board_layers(), UNDEFINED_LAYER), vec![EDGE_CUTS, F_SILKS, F_CU, B_CU]);
-        assert_eq!(stackup_top_to_bottom(board_layers(), B_CU), vec![B_CU, EDGE_CUTS, F_SILKS, F_CU]);
-    }
-
-    #[test]
-    fn an_opaque_item_above_hides_the_one_below_and_the_active_layer_shows_everything() {
+#[test]
+    fn stackup_and_obscured_cases() {
+        let label = "the_stackup_runs_from_the_top_with_the_active_layer_first";
+        assert_eq!(stackup_top_to_bottom(board_layers(), UNDEFINED_LAYER), vec![EDGE_CUTS, F_SILKS, F_CU, B_CU], "{label}");
+        assert_eq!(stackup_top_to_bottom(board_layers(), B_CU), vec![B_CU, EDGE_CUTS, F_SILKS, F_CU], "{label}");
+        let label = "an_opaque_item_above_hides_the_one_below_and_the_active_layer_shows_everything";
         let entries = [entry(1, F_CU), entry(2, B_CU)];
         let all = Lset::all_cu().or(board_layers());
         let opaque = |_: &Entry<u32>, _: PcbLayerId| 1.0;
-        assert_eq!(obscured(&entries, board_layers(), all, F_CU, 0.5, opaque), vec![2], "the click keeps the upper item");
-        assert_eq!(obscured(&entries, board_layers(), all, B_CU, 0.5, opaque), vec![1], "with the bottom layer active the bottom item is the upper one");
+        assert_eq!(obscured(&entries, board_layers(), all, F_CU, 0.5, opaque), vec![2], "{label}: the click keeps the upper item");
+        assert_eq!(obscured(&entries, board_layers(), all, B_CU, 0.5, opaque), vec![1], "{label}: with the bottom layer active the bottom item is the upper one");
         let faint = |_: &Entry<u32>, layer: PcbLayerId| if layer == F_CU { 0.2 } else { 1.0 };
-        assert!(obscured(&entries, board_layers(), all, F_CU, 0.5, faint).is_empty(), "a faint item above leaves the item below visible: 1.0 * 0.8 > 0.5");
+        assert!(obscured(&entries, board_layers(), all, F_CU, 0.5, faint).is_empty(), "{label}: a faint item above leaves the item below visible: 1.0 * 0.8 > 0.5");
         let hidden = Lset::of(&[F_CU]);
-        assert!(obscured(&entries, board_layers(), hidden, F_CU, 0.5, opaque).is_empty(), "a layer that is not visible hides nothing");
-    }
-
-    #[test]
-    fn a_child_of_a_visible_parent_and_a_keepout_are_not_pruned() {
+        assert!(obscured(&entries, board_layers(), hidden, F_CU, 0.5, opaque).is_empty(), "{label}: a layer that is not visible hides nothing");
+        let label = "a_child_of_a_visible_parent_and_a_keepout_are_not_pruned";
         let child = Entry { key: 2, layers: Lset::of(&[B_CU]), parent: Some(1), keepout: false };
         let parent = Entry { key: 1, layers: Lset::of(&[F_CU]), parent: None, keepout: false };
         let all = board_layers();
         let opaque = |_: &Entry<u32>, _: PcbLayerId| 1.0;
-        assert!(obscured(&[parent, child], all, all, F_CU, 0.5, opaque).is_empty());
+        assert!(obscured(&[parent, child], all, all, F_CU, 0.5, opaque).is_empty(), "{label}");
         let keepout = Entry { key: 3, layers: Lset::of(&[B_CU]), parent: None, keepout: true };
-        assert!(obscured(&[entry(1, F_CU), keepout], all, all, F_CU, 0.5, opaque).is_empty());
-    }
-
-    #[test]
-    fn the_last_candidate_is_never_removed() {
+        assert!(obscured(&[entry(1, F_CU), keepout], all, all, F_CU, 0.5, opaque).is_empty(), "{label}");
+        let label = "the_last_candidate_is_never_removed";
         let all = board_layers();
         let entries = [entry(1, F_CU), entry(2, B_CU), entry(3, B_CU)];
         let removed = obscured(&entries, all, all, F_CU, 0.5, |_, _| 1.0);
-        assert_eq!(removed, vec![2, 3]);
+        assert_eq!(removed, vec![2, 3], "{label}");
         let two = [entry(1, F_CU), entry(2, F_CU)];
-        assert!(obscured(&two, all, all, F_CU, 0.5, |_, _| 1.0).is_empty(), "everything on the active layer stays");
+        assert!(obscured(&two, all, all, F_CU, 0.5, |_, _| 1.0).is_empty(), "{label}: everything on the active layer stays");
         let below = [entry(1, B_CU), entry(2, B_CU)];
-        assert_eq!(obscured(&below, all, all, F_CU, 0.5, |_, _| 1.0), vec![2], "KiCad takes the first item as the whole stackup opacity, so its twin below the active layer goes");
+        assert_eq!(obscured(&below, all, all, F_CU, 0.5, |_, _| 1.0), vec![2], "{label}: KiCad takes the first item as the whole stackup opacity, so its twin below the active layer goes");
     }
+
 }

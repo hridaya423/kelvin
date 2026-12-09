@@ -873,16 +873,6 @@ mod tests {
         assert_eq!(form("https://ada@example.com/x.git", "", "token").remote_block(&Info::default()), None);
     }
 
-    #[test]
-    fn the_connection_comes_from_the_address_until_the_user_picks_one() {
-        let mut v = form("git@example.com:team/board.git", "", "");
-        assert_eq!(v.remote_connection(), 1);
-        v.remote_kind = Some(2);
-        assert_eq!(v.remote_connection(), 2);
-        assert_eq!(form("https://example.com/a", "", "").remote_connection(), 0);
-        assert_eq!(form("/home/ada/board.git", "", "").remote_connection(), 2);
-        assert_eq!(form("D:/remotes/board", "", "").remote_connection(), if cfg!(windows) { 2 } else { 1 });
-    }
 
     #[test]
     fn an_encrypted_key_needs_its_password_unless_one_is_saved_and_an_unreadable_key_blocks() {

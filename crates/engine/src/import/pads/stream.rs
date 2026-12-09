@@ -7,9 +7,7 @@ pub struct Iss<'a> {
     eof: bool,
 }
 
-fn is_space(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
-}
+use crate::ctext::is_c_space as is_space;
 
 impl<'a> Iss<'a> {
     pub fn new(text: &'a str) -> Iss<'a> {

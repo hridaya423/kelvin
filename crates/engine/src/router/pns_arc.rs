@@ -40,17 +40,6 @@ impl Arc {
         Arc { base: ItemBase { net, ..ItemBase::default() }, uid: 0, arc }
     }
 
-    pub fn from_parent_arc(parent_arc: &Arc, arc: ShapeArc) -> Arc {
-        let base = ItemBase {
-            net: parent_arc.base.net,
-            layers: parent_arc.base.layers,
-            marker: parent_arc.base.marker,
-            rank: parent_arc.base.rank,
-            ..ItemBase::default()
-        };
-        Arc { base, uid: 0, arc }
-    }
-
     pub fn from_line(world: &World<'_>, parent_line: &Line, arc: &ShapeArc) -> Arc {
         let base = ItemBase {
             net: parent_line.base.net,

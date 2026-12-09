@@ -452,15 +452,6 @@ impl Default for DecalItem {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct DecalPad {
-    pub pin_number: i32,
-    pub position: Point,
-    pub name: String,
-    pub stack: Vec<PadStackLayer>,
-    pub custom_stack: bool,
-}
-
-#[derive(Debug, Clone, Default)]
 pub struct Terminal {
     pub x: f64,
     pub y: f64,

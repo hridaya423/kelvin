@@ -50,9 +50,7 @@ impl RegulatorList {
     }
 }
 
-fn same_name(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
-}
+use crate::ctext::eq_ignore_case as same_name;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum DataFileError {

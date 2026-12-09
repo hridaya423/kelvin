@@ -423,10 +423,6 @@ impl ContentManager {
         self.cache.get(id).map_or(&[], |r| r.package_list.as_slice())
     }
 
-    pub fn cached_repository(&self, id: &str) -> Option<&Repository> {
-        self.cache.get(id)
-    }
-
     fn update_installed_packages_metadata(&mut self, id: &str) {
         let Some(repository) = self.cache.get(id) else { return };
         for entry in self.installed.values_mut().filter(|e| e.repository_id == id) {

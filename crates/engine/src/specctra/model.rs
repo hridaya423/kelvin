@@ -291,21 +291,6 @@ impl Boundary {
         Boundary { kind, paths: Vec::new(), rectangle: None }
     }
 
-    pub fn get_corners(&self) -> Vec<f64> {
-        let mut buffer = Vec::new();
-        if let Some(rectangle) = &self.rectangle {
-            let (origin, end) = (rectangle.point0, rectangle.point1);
-            buffer.extend([origin.x, origin.y, origin.x, end.y, end.x, end.y, end.x, origin.y]);
-        } else {
-            for path in &self.paths {
-                for point in &path.points {
-                    buffer.extend([point.x, point.y]);
-                }
-            }
-        }
-        buffer
-    }
-
     pub fn format(&self, out: &mut Out, nest_level: usize) {
         out.print(nest_level, &format!("({}\n", self.kind.text()));
         if let Some(rectangle) = &self.rectangle {

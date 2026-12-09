@@ -558,11 +558,6 @@ impl DrcRtree {
         found
     }
 
-    pub fn overlapping_point(&self, layer: PcbLayerId, point: V2, accuracy: i32) -> Vec<&ItemWithShape> {
-        let mut bbox = Box2I::from_size(point, V2::ZERO);
-        bbox.inflate_by(accuracy);
-        self.overlapping(layer, &bbox)
-    }
 }
 
 pub fn boxes_overlap(a: &Box2I, b: &Box2I) -> bool {

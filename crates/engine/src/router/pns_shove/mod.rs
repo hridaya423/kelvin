@@ -459,11 +459,6 @@ impl Shove {
         self.default_policy = policy;
     }
 
-    pub fn set_shove_policy_item(&mut self, world: &World<'_>, item: ItemId, policy: i32) {
-        let rl = self.touch_root_line_item(world.item(item).uid());
-        self.root_entries[rl].policy = policy;
-    }
-
     pub fn set_shove_policy_line(&mut self, world: &World<'_>, line: &Line, policy: i32) {
         let rl = self.touch_root_line(world, line);
         self.root_entries[rl].policy = policy;

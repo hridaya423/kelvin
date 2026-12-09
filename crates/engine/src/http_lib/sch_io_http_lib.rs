@@ -88,10 +88,6 @@ impl SchIoHttpLib {
         self.modify_hash
     }
 
-    pub fn get_error(&self) -> &str {
-        &self.last_error
-    }
-
     pub fn enumerate_symbol_lib(&mut self, library_path: &str, power_symbols_only: bool, loader: SymbolLoader) -> Result<Vec<Arc<LibSymbol>>, IoError> {
         self.ensure_settings(library_path)?;
         self.ensure_connection()?;

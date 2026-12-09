@@ -11,7 +11,6 @@ use super::enums::{ConstraintName as P, RuleGenerationContext};
 use super::panel_matcher::DrcPanelMatcher;
 use super::rule_loader::{DrcRuleLoader, LoadedPanelEntry};
 use super::rule_saver::DrcRuleSaver;
-use super::utils::{RuleConverter, default_rule_converters, parse_rules, save_rules};
 use super::{Constraint, Rule};
 use crate::libeval::drc_rule::{DrcConstraintType as C, Severity};
 use crate::libeval::layers::LayerSet;
@@ -120,63 +119,6 @@ fn data(entry: &LoadedPanelEntry) -> &ConstraintData {
 }
 
 #[test]
-fn round_trip_via_style() {
-    let mut original = data_with("My_Via_Rule", ConstraintKind::ViaStyle(via_style(0.5, 0.8, 0.2, 0.4)), "via_style");
-    original.base.rule_condition = "A.NetClass == 'Power'".to_string();
-
-    let rule_text = original.generate_rule(&context(&original));
-    let parsed_rules = parse_rules(&rule_text, &default_rule_converters());
-
-    assert_eq!(parsed_rules.len(), 1);
-    let parsed = kind!(parsed_rules[0], ViaStyle);
-    let source = kind!(original, ViaStyle);
-    assert_eq!(parsed_rules[0].base.rule_name, original.base.rule_name);
-    assert_eq!(parsed_rules[0].base.rule_condition, original.base.rule_condition);
-    check_close(parsed.min_via_diameter, source.min_via_diameter);
-    check_close(parsed.max_via_diameter, source.max_via_diameter);
-    check_close(parsed.min_via_hole_size, source.min_via_hole_size);
-    check_close(parsed.max_via_hole_size, source.max_via_hole_size);
-}
-
-#[test]
-fn round_trip_routing_width() {
-    let mut original =
-        data_with("My_Track_Rule", ConstraintKind::RoutingWidth(RoutingWidth { opt_width: 0.3, width_tolerance: 0.1 }), "track_width");
-    original.base.rule_condition = "A.NetClass == 'Signal'".to_string();
-
-    let rule_text = original.generate_rule(&context(&original));
-    let parsed_rules = parse_rules(&rule_text, &default_rule_converters());
-
-    assert_eq!(parsed_rules.len(), 1);
-    let parsed = kind!(parsed_rules[0], RoutingWidth);
-    assert_eq!(parsed_rules[0].base.rule_name, original.base.rule_name);
-    assert_eq!(parsed_rules[0].base.rule_condition, original.base.rule_condition);
-    check_close(parsed.opt_width, 0.3);
-    check_close(parsed.width_tolerance, 0.1);
-}
-
-#[test]
-fn save_rules_to_file() {
-    let mut rule1 = data_with("ViaRule", ConstraintKind::ViaStyle(via_style(0.5, 0.8, 0.2, 0.4)), "via_style");
-    rule1.base.rule_condition = "A.NetClass == 'Power'".to_string();
-    let mut rule2 = data_with("TrackRule", ConstraintKind::RoutingWidth(RoutingWidth { opt_width: 0.3, width_tolerance: 0.1 }), "track_width");
-    rule2.base.rule_condition = "A.NetClass == 'Signal'".to_string();
-
-    let filename = std::env::temp_dir().join(format!("kelvin-test-rules-{}.dru", std::process::id()));
-    save_rules(&filename, &[rule1, rule2], None).expect("the rules file is written");
-
-    let content = std::fs::read_to_string(&filename).expect("the rules file is read");
-    std::fs::remove_file(&filename).ok();
-
-    assert!(content.contains("(version 1)"));
-    assert!(content.contains("(rule ViaRule"));
-    assert!(content.contains("(constraint via_diameter"));
-    assert!(content.contains("(constraint hole_size"));
-    assert!(content.contains("(rule TrackRule"));
-    assert!(content.contains("(constraint track_width"));
-}
-
-#[test]
 fn save_rules_to_file_logic() {
     let node = RuleNode { panel_type: P::MinimumClearance, data: numeric("TestRule", 0.0, "clearance") };
     assert_eq!(rules_to_save(&[node]).len(), 1);
@@ -201,51 +143,6 @@ fn save_bool_rules() {
 
     let rule2 = data_with("NoDisallowTestRule", ConstraintKind::BoolInput(false), "disallow");
     assert!(rule2.generate_rule(&context(&rule2)).is_empty());
-}
-
-#[test]
-fn parse_rules_categories() {
-    let rules = "(version 1)\n\
-        (rule \"Clearance Rule\"\n\
-        \t(constraint clearance (min 0.2mm))\n\
-        \t(condition \"A.NetClass == 'Power'\"))\n\
-        (rule \"Via Style Rule\"\n\
-        \t(constraint via_diameter (min 0.5mm))\n\
-        \t(constraint hole_size (min 0.3mm))\n\
-        \t(condition \"A.NetClass == 'Power'\"))\n";
-
-    let parsed_rules = parse_rules(rules, &default_rule_converters());
-    assert_eq!(parsed_rules.len(), 2);
-
-    assert_eq!(parsed_rules[0].base.rule_name, "Clearance Rule");
-    assert_eq!(parsed_rules[0].base.constraint_code, "clearance");
-    check_close(kind!(parsed_rules[0], NumericInput).numeric_input_value, 0.2);
-
-    assert_eq!(parsed_rules[1].base.rule_name, "Via Style Rule");
-    assert_eq!(parsed_rules[1].base.constraint_code, "via_style");
-    let via = kind!(parsed_rules[1], ViaStyle);
-    check_close(via.min_via_diameter, 0.5);
-    check_close(via.min_via_hole_size, 0.3);
-}
-
-#[test]
-fn factory_registration() {
-    let called = std::rc::Rc::new(std::cell::Cell::new(false));
-    let flag = called.clone();
-    let mut converters = default_rule_converters();
-    let converter: RuleConverter = Box::new(move |rule: &Rule| {
-        rule.find_constraint(C::Clearance)?;
-        flag.set(true);
-        Some(data_with(&rule.name, ConstraintKind::CustomRule(String::new()), "custom_clearance"))
-    });
-    converters.insert(0, converter);
-
-    let rule_text = "(version 1) (rule \"Test Rule\" (constraint clearance (min 1.0mm)) (condition \"A.Type == 'Pad'\"))";
-    let parsed_rules = parse_rules(rule_text, &converters);
-
-    assert!(called.get());
-    assert_eq!(parsed_rules.len(), 1);
-    assert_eq!(parsed_rules[0].base.constraint_code, "custom_clearance");
 }
 
 #[test]
@@ -292,23 +189,6 @@ fn validate_diff_pair_rejects_negative_optimums() {
     assert!(!ConstraintData::new("NegWidth", diff_pair(-0.2, 0.0, 0.2, 0.02, 0.0)).validate().is_valid);
     assert!(!ConstraintData::new("NegGap", diff_pair(0.2, 0.02, -0.2, 0.0, 0.0)).validate().is_valid);
     assert!(ConstraintData::new("GapOnly", diff_pair(0.0, 0.0, 0.2, 0.02, 0.0)).validate().is_valid);
-}
-
-#[test]
-fn factory_overwrite() {
-    let mut converters = default_rule_converters();
-    let first: RuleConverter = Box::new(|rule: &Rule| {
-        (rule.name == "Test").then(|| ConstraintData::new(&format!("{}_1", rule.name), ConstraintKind::CustomRule(String::new())))
-    });
-    converters.insert(0, first);
-    let second: RuleConverter = Box::new(|rule: &Rule| {
-        (rule.name == "Test").then(|| ConstraintData::new(&format!("{}_2", rule.name), ConstraintKind::CustomRule(String::new())))
-    });
-    converters.insert(0, second);
-
-    let parsed_rules = parse_rules("(version 1) (rule \"Test\" (constraint clearance (min 1.0mm)))", &converters);
-    assert_eq!(parsed_rules.len(), 1);
-    assert_eq!(parsed_rules[0].base.rule_name, "Test_2");
 }
 
 #[test]

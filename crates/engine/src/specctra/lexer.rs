@@ -257,9 +257,7 @@ pub fn syntax(tok: T) -> &'static str {
     }
 }
 
-fn is_space(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\n' | b'\r' | b'\t' | 0)
-}
+use crate::ctext::is_dsn_space as is_space;
 
 fn is_sep(byte: u8) -> bool {
     is_space(byte) || matches!(byte, b'(' | b')' | b'|')

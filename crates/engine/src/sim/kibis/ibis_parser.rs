@@ -7,9 +7,7 @@ use super::ibis_types::*;
 mod model;
 mod package;
 
-fn is_space(c: u8) -> bool {
-    matches!(c, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
-}
+use crate::ctext::is_c_space as is_space;
 
 pub fn compare_ibis_word(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)

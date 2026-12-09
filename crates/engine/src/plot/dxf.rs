@@ -16,7 +16,7 @@ use crate::settings::color4d::Color4d;
 
 use super::dxf_colors::{DXF_COLOR_NAMES, DXF_COLOR_VALUES};
 use super::fmt::{fixed, general};
-use super::plotter::{self, FillT, HAlign, PlotData, PlotFormat, PlotTextMode, Plotter, PlotterBase, TextSpec, VAlign, clamp_to_i32};
+use super::plotter::{self, FillT, HAlign, PlotData, PlotFormat, PlotTextMode, Plotter, PlotterBase, TextSpec, VAlign};
 use super::DO_NOT_SET_LINE_WIDTH;
 
 const DXF_OBLIQUE_ANGLE: f64 = 15.0;
@@ -60,9 +60,7 @@ fn format_coord(value: f64) -> String {
     text
 }
 
-fn to_v2i(v: V2D) -> V2 {
-    V2::new(clamp_to_i32(v.x), clamp_to_i32(v.y))
-}
+use crate::ctext::to_v2i;
 
 pub fn find_nearest_legacy_color(r: i32, g: i32, b: i32) -> usize {
     let mut nearest = 0;

@@ -6,7 +6,6 @@ use std::path::Path;
 use crate::geom::V2;
 use crate::sch::common::{HAlign, KiidPath, VAlign};
 use crate::sch::field::{Field, FieldId};
-use crate::sch::format::mils_to_iu;
 use crate::sch::label::{set_spin_style, Label, LabelKind, LabelShape, SpinStyle};
 use crate::sch::screen::{SchItem, TitleBlock};
 use crate::sch::sheet::Sheet;
@@ -23,9 +22,7 @@ use super::sch_types::{PartAttribute, PartPlacement, Parameters, SchSignal};
 const PADS_SCH_TEXT_HEIGHT_SCALE: f64 = 0.50;
 const PADS_SCH_TEXT_WIDTH_SCALE: f64 = 0.46;
 
-fn mils(value: i32) -> i32 {
-    mils_to_iu(f64::from(value))
-}
+use crate::ctext::mils;
 
 fn convert_net_name(name: &str) -> String {
     if name.is_empty() {

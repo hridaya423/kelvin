@@ -9,7 +9,7 @@ pub(super) fn byte(s: &[u8], index: usize) -> u8 {
 }
 
 pub(super) fn is_space(c: u8) -> bool {
-    matches!(c, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
+    crate::ctext::is_c_space(c)
 }
 
 pub(super) fn is_digit(c: u8) -> bool {

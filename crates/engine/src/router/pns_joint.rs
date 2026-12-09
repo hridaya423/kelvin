@@ -99,39 +99,8 @@ impl Joint {
         real_items == 3 && vias == 1 && segs == 2
     }
 
-    pub fn is_stitching_via(&self, world: &World<'_>) -> bool {
-        self.links.len() == 1 && self.link_count(world, VIA_T) == 1
-    }
-
     pub fn is_trivial_endpoint(&self, world: &World<'_>) -> bool {
         self.links.len() == 1 && self.link_count(world, SEGMENT_T) == 1
-    }
-
-    pub fn is_trace_width_change(&self, world: &World<'_>) -> bool {
-        if self.link_count(world, SEGMENT_T) != 2 {
-            return false;
-        }
-        let mut seg1: Option<ItemRef<'_>> = None;
-        let mut seg2: Option<ItemRef<'_>> = None;
-        for id in &self.links {
-            let item = world.item(*id);
-            if item.is_virtual() {
-                continue;
-            }
-            if item.kind() == VIA_T {
-                return false;
-            } else if item.kind() == SEGMENT_T || item.kind() == ARC_T {
-                if seg1.is_none() {
-                    seg1 = Some(item);
-                } else {
-                    seg2 = Some(item);
-                }
-            }
-        }
-        match (seg1, seg2) {
-            (Some(seg1), Some(seg2)) => seg1.width() != seg2.width(),
-            _ => false,
-        }
     }
 
     pub fn link(&mut self, item: ItemId) {

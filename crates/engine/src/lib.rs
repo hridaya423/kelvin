@@ -11,6 +11,7 @@ pub mod command_line;
 mod clipboard_tests;
 pub mod core;
 pub mod csv;
+pub(crate) mod ctext;
 pub mod database;
 pub mod design_block;
 pub mod drawing_sheet;

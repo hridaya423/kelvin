@@ -228,9 +228,6 @@ impl LocalSettings {
         }
     }
 
-    pub fn schematic_selection_filter(&self) -> SchSelectionFilter {
-        self.get("schematic.selection_filter").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
-    }
 }
 
 #[cfg(test)]

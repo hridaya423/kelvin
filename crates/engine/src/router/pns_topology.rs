@@ -312,10 +312,6 @@ impl<'r> Topology<'r> {
         path
     }
 
-    pub fn connected_items_from_joint(&self, _start: &Joint, _kind_mask: i32) -> ItemSet {
-        ItemSet::new()
-    }
-
     pub fn connected_items(&self, _start: ItemId, _kind_mask: i32) -> ItemSet {
         ItemSet::new()
     }

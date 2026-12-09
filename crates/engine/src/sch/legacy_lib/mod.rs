@@ -17,10 +17,11 @@ use crate::geom::V2;
 use crate::pcb::overbar::convert_to_new_overbar_notation;
 use crate::sch::common::{HAlign, VAlign, unescape_string};
 use crate::sch::field::{Field, FieldId, MANDATORY_FIELDS};
-use crate::sch::format::mils_to_iu;
 use crate::sch::lib_symbol::{LibSymbol, PowerKind, SymbolLib};
 
-use helpers::{LineReader, R, first, from_utf8, is_space, parse_char, parse_int, parse_quoted_string, parse_unquoted_string, str_compare};
+use helpers::{LineReader, R, first, from_utf8, parse_char, parse_int, parse_quoted_string, parse_unquoted_string, str_compare};
+
+use crate::ctext::is_c_space as is_space;
 
 pub use helpers::LegacyLibError;
 pub use plugin::{create_library, delete_library, delete_symbol_from_library, format_part, save_library, save_symbol_to_library};
@@ -38,9 +39,7 @@ fn use_old_doc_file_format(major: i32, minor: i32) -> bool {
     lib_version(major, minor) <= lib_version(2, 4)
 }
 
-fn mils(value: i32) -> i32 {
-    mils_to_iu(f64::from(value))
-}
+use crate::ctext::mils;
 
 fn trim_end(text: &str) -> &str {
     text.trim_end_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c'])

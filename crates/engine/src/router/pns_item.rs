@@ -321,10 +321,6 @@ impl<'a> ItemRef<'a> {
         self.layers().overlaps(&other.layers())
     }
 
-    pub fn rank_local(&self) -> i32 {
-        self.base().rank
-    }
-
     pub fn marker(&self) -> i32 {
         self.base().marker
     }

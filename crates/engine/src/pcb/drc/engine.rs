@@ -527,9 +527,6 @@ impl DrcEngine {
         true
     }
 
-    pub fn clear_clearance_cache(&self) {
-        self.own_clearance_cache.clear();
-    }
 }
 
 fn min(ty: DrcConstraintType, value: i32) -> DrcConstraint<PcbExpr> {

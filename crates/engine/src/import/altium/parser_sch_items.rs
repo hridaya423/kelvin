@@ -439,8 +439,6 @@ impl AschBus {
     }
 }
 
-pub type AschWire = AschBus;
-
 #[derive(Debug, Clone, Default)]
 pub struct AschJunction {
     pub owner: AschOwner,
@@ -502,29 +500,6 @@ impl AschSheetFont {
             underline: read_bool(props, &format!("UNDERLINE{id}"), false),
             area_color: read_int(props, &format!("AREACOLOR{id}"), 0),
         }
-    }
-}
-
-pub fn asch_sheet_get_size(size: i32) -> V2 {
-    match size {
-        sheet_size::A3 => V2::new(1550, 1110),
-        sheet_size::A2 => V2::new(2230, 1570),
-        sheet_size::A1 => V2::new(3150, 2230),
-        sheet_size::A0 => V2::new(4460, 3150),
-        sheet_size::A => V2::new(950, 750),
-        sheet_size::B => V2::new(1500, 950),
-        sheet_size::C => V2::new(2000, 1500),
-        sheet_size::D => V2::new(3200, 2000),
-        sheet_size::E => V2::new(4200, 3200),
-        sheet_size::LETTER => V2::new(1100, 850),
-        sheet_size::LEGAL => V2::new(1400, 850),
-        sheet_size::TABLOID => V2::new(1700, 1100),
-        sheet_size::ORCAD_A => V2::new(990, 790),
-        sheet_size::ORCAD_B => V2::new(1540, 990),
-        sheet_size::ORCAD_C => V2::new(2060, 1560),
-        sheet_size::ORCAD_D => V2::new(3260, 2060),
-        sheet_size::ORCAD_E => V2::new(4280, 3280),
-        _ => V2::new(1150, 760),
     }
 }
 

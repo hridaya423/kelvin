@@ -305,7 +305,7 @@ fn copy_project(board: &Path, to: &Path) -> PathBuf {
 }
 
 #[test]
-#[ignore = "needs ROUTE_BOARDS: a comma list of board files"]
+#[ignore = "sweep: ROUTE_BOARDS=<comma list of board files> cargo test -p kelvin-engine --lib corpus_runs_keep_existing_copper_and_print_a_digest -- --ignored"]
 fn corpus_runs_keep_existing_copper_and_print_a_digest() {
     let count: usize = std::env::var("ROUTE_NETS").ok().and_then(|value| value.parse().ok()).unwrap_or(20);
     let mut faults = Vec::new();

@@ -531,10 +531,6 @@ impl DpMeanderPlacer {
         vec![self.origin_pair.net_p(), self.origin_pair.net_n()]
     }
 
-    pub fn meandered_line(&self) -> &MeanderedLine {
-        &self.result
-    }
-
     fn calculate_time_domain_targets(&mut self, world: &World<'_>) {
         if !self.settings.is_time_domain {
             return;

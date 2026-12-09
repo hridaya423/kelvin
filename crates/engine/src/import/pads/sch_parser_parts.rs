@@ -287,18 +287,6 @@ impl PadsSchParser {
         self.symbol_defs.iter().find(|sym| sym.name == name)
     }
 
-    pub fn get_part_placement(&self, reference: &str) -> Option<&PartPlacement> {
-        self.part_placements.iter().find(|part| part.reference == reference)
-    }
-
-    pub fn get_signal(&self, name: &str) -> Option<&SchSignal> {
-        self.signals.iter().find(|signal| signal.name == name)
-    }
-
-    pub fn get_sheet_count(&self) -> i32 {
-        self.get_sheet_numbers().last().copied().unwrap_or(1)
-    }
-
     pub fn get_sheet_numbers(&self) -> BTreeSet<i32> {
         let mut sheets = BTreeSet::new();
         for header in &self.sheet_headers {

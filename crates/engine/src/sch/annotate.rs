@@ -210,10 +210,7 @@ pub fn sub_reference(lib: Option<&LibPart>, unit: i32, add_separator: bool, sett
     sub
 }
 
-fn cmp_no_case(a: &str, b: &str) -> Ordering {
-    let lower = |c: char| c.to_lowercase().next().unwrap_or(c);
-    a.chars().map(lower).cmp(b.chars().map(lower))
-}
+use crate::ctext::cmp_no_case;
 
 fn sign(ordering: Ordering) -> i32 {
     match ordering {

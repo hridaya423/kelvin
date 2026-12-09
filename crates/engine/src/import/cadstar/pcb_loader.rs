@@ -682,9 +682,7 @@ impl CadstarPcbArchiveLoader {
     }
 }
 
-fn user(n: i32) -> PcbLayerId {
-    PcbLayerId(USER_1.0 + 2 * (n - 1))
-}
+use crate::ctext::user_layer as user;
 
 fn add_dielectric_prms(item: &mut StackupItem, index: usize) {
     item.sublayers.insert(index, DielectricPrms::default());

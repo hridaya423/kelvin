@@ -21,9 +21,7 @@ fn same_no_case(a: &str, b: &str) -> bool {
     a.chars().flat_map(char::to_lowercase).eq(b.chars().flat_map(char::to_lowercase))
 }
 
-fn has_text_vars(text: &str) -> bool {
-    text.contains("${") || text.contains("@{")
-}
+use crate::ctext::has_text_vars;
 
 fn resolve_lib_symbol_var(lib: &LibSymbol, token: &mut String, depth: i32) -> bool {
     if let Some(field) = lib.fields.iter().find(|f| f.canonical_name(FieldParent::LibSymbol).to_uppercase() == *token || same_no_case(token, &f.display_name())) {

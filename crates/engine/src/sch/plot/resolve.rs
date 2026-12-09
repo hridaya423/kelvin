@@ -60,9 +60,7 @@ pub enum FieldOwner<'a> {
 
 const RESOLVE_TEXT_RECURSION_DEPTH: i32 = 6;
 
-fn has_text_vars(text: &str) -> bool {
-    text.contains("${") || text.contains("@{")
-}
+use crate::ctext::has_text_vars;
 
 fn is_label_operating_point(token: &str) -> bool {
     let Some(rest) = token.strip_prefix("OP") else { return false };

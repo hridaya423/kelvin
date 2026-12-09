@@ -2,7 +2,7 @@
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
-use crate::pcb::layer::{B_CU, B_MASK, F_CU, F_MASK, F_PASTE, Lset};
+use crate::pcb::layer::{F_CU, F_MASK, F_PASTE, Lset};
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::padstack::PadShape;
 use crate::pcb::trigo::EdaAngle;
@@ -30,16 +30,6 @@ pub(super) fn th_pad(v_size: f64, h_size: f64, drill: f64, shape: PadShape, rot_
 
 pub(super) fn th_round_pad(size: f64, drill: f64) -> Pad {
     th_pad(size, size, drill, PadShape::Circle, 0.0)
-}
-
-pub(super) fn npth_round_pad(drill: f64) -> Pad {
-    let mut pad = new_pad();
-    pad.padstack.set_size(size_of(drill, drill), F_CU);
-    pad.padstack.copper_layer_mut(F_CU).shape.shape = PadShape::Circle;
-    pad.set_attribute(PadAttrib::Npth);
-    pad.padstack.layer_set = Lset::of(&[F_CU, B_CU, F_MASK, B_MASK]);
-    pad.padstack.drill.size = size_of(drill, drill);
-    pad
 }
 
 pub(super) fn smd_pad(v_size: f64, h_size: f64, shape: PadShape, rot_degree: f64) -> Pad {
@@ -84,10 +74,6 @@ impl PadArray {
 
     pub(super) fn set_first_pad_in_array(&mut self, number: i64) {
         self.first_pad_num = number;
-    }
-
-    pub(super) fn set_pin_names(&mut self, names: &str) {
-        self.pin_names = Some(names.to_string());
     }
 
     fn pad_at(&self, is_first_pad: bool, pos: V2) -> Pad {

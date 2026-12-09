@@ -135,7 +135,7 @@ impl UpdateCheck {
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
     use serde_json::json;
 
@@ -145,21 +145,10 @@ mod tests {
         let source = crate::test_ref::reference("kicad/demos").join(name);
         let dir = std::env::temp_dir().join(format!("kelvin-update-check-{tag}-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        copy_dir(&source, &dir);
+        crate::test_ref::copy_dir(&source, &dir);
         let mut projects: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|ext| ext == "kicad_pro")).collect();
         projects.sort();
         projects.remove(0)
-    }
-
-    fn copy_dir(from: &Path, to: &Path) {
-        std::fs::create_dir_all(to).unwrap();
-        for entry in std::fs::read_dir(from).unwrap().flatten() {
-            if entry.path().is_dir() {
-                copy_dir(&entry.path(), &to.join(entry.file_name()));
-            } else {
-                std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
-            }
-        }
     }
 
     fn engine_report(engine: &mut Engine, args: serde_json::Value) -> serde_json::Value {

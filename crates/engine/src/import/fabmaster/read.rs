@@ -12,9 +12,7 @@ pub type IoResult<T> = Result<T, String>;
 const IU_PER_MM: f64 = 1e6;
 const IU_PER_MILS: f64 = IU_PER_MM * 0.0254;
 
-fn is_c_space(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
-}
+use crate::ctext::is_c_space;
 
 fn skip_space(text: &[u8]) -> &[u8] {
     let start = text.iter().position(|&b| !is_c_space(b)).unwrap_or(text.len());

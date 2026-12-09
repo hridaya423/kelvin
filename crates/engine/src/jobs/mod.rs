@@ -165,41 +165,6 @@ impl Job {
         })
     }
 
-    pub fn registered_type(&self) -> Option<&str> {
-        Some(match self {
-            Job::PcbDrc(_) => "pcb_drc",
-            Job::SchErc(_) => "sch_erc",
-            Job::PcbRender(_) => "pcb_render",
-            Job::ExportPcbGerbers(_) => "pcb_export_gerbers",
-            Job::ExportPcbDrill(_) => "pcb_export_drill",
-            Job::ExportPcbDxf(_) => "pcb_export_dxf",
-            Job::ExportPcbPdf(_) => "pcb_export_pdf",
-            Job::ExportPcbPs(_) => "pcb_export_ps",
-            Job::ExportPcbSvg(_) => "pcb_export_svg",
-            Job::ExportPcbHpgl(_) => "pcb_export_hpgl",
-            Job::ExportPcb3d(_) => "pcb_export_3d",
-            Job::ExportPcbGencad(_) => "pcb_export_gencad",
-            Job::ExportPcbIpc2581(_) => "pcb_export_ipc2581",
-            Job::ExportPcbIpcd356(_) => "pcb_export_ipcd356",
-            Job::ExportPcbOdb(_) => "pcb_export_odb",
-            Job::ExportPcbPos(_) => "pcb_export_pos",
-            Job::ExportPcbStats(_) => "pcb_export_stats",
-            Job::ExportSchPlot(job) => match job.plot.plot_format {
-                SchPlotFormat::Pdf => "sch_export_plot_pdf",
-                SchPlotFormat::Dxf => "sch_export_plot_dxf",
-                SchPlotFormat::Svg => "sch_export_plot_svg",
-                SchPlotFormat::Post => "sch_export_plot_ps",
-                SchPlotFormat::Hpgl => "sch_export_plot_hpgl",
-            },
-            Job::ExportSchBom(_) => "sch_export_bom",
-            Job::ExportSchNetlist(_) => "sch_export_netlist",
-            Job::SpecialCopyFiles(_) => "special_copyfiles",
-            Job::SpecialExecute(_) => "special_execute",
-            Job::Unknown(job) => job.job_type.as_str(),
-            _ => return None,
-        })
-    }
-
     pub fn base(&self) -> Option<&JobBase> {
         match self {
             Job::JobsetRun(_) => None,

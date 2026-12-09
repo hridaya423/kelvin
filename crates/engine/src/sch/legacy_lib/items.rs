@@ -10,7 +10,7 @@ use crate::kiid::Kiid;
 use crate::pcb::overbar::convert_to_new_overbar_notation;
 use crate::sch::common::{Fill, FillType, HAlign, LineStyle, Stroke, VAlign};
 use crate::sch::field::{Field, FieldId};
-use crate::sch::format::{ki_round, mils_to_iu};
+use crate::sch::format::ki_round;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinShape, PinType};
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::text::Text;
@@ -18,9 +18,7 @@ use crate::sch::text::Text;
 use super::helpers::{LineReader, R, first, is_eol, parse_char, parse_int, parse_quoted_string, parse_unquoted_string, str_compare};
 use super::lib_version;
 
-fn mils(value: i32) -> i32 {
-    mils_to_iu(f64::from(value))
-}
+use crate::ctext::mils;
 
 fn parse_point<'a>(reader: &LineReader, line: &'a [u8]) -> R<(V2, &'a [u8])> {
     let (x, line) = parse_int(reader, line)?;

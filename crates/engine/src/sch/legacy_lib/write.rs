@@ -6,7 +6,6 @@ use std::fmt::Write;
 use crate::geom::eda_angle::EdaAngle;
 use crate::sch::common::{FillType, HAlign, VAlign};
 use crate::sch::field::{Field, FieldId};
-use crate::sch::format::IU_PER_MILS;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinShape, PinType, PowerKind, SymbolLib};
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::text::Text;
@@ -15,8 +14,7 @@ const LIB_VERSION_MAJOR: i32 = 2;
 const LIB_VERSION_MINOR: i32 = 4;
 
 pub(crate) fn iu_to_mils(iu: i32) -> i32 {
-    let mils = f64::from(iu) / IU_PER_MILS;
-    (if mils < 0.0 { mils - 0.5 } else { mils + 0.5 }) as i32
+    crate::ctext::iu_to_mils(iu)
 }
 
 pub(crate) fn escaped_utf8(text: &str) -> String {

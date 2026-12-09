@@ -48,9 +48,7 @@ pub struct Lexer<'a> {
     comments_are_tokens: bool,
 }
 
-fn is_space(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\n' | b'\r' | b'\t' | 0)
-}
+use crate::ctext::is_dsn_space as is_space;
 
 fn is_number(text: &[u8]) -> bool {
     let mut cp = 0;

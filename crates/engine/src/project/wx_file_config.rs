@@ -17,9 +17,7 @@ pub struct WxFileConfig {
     project_dir: String,
 }
 
-fn same_name(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
-}
+use crate::ctext::eq_ignore_case as same_name;
 
 fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r')

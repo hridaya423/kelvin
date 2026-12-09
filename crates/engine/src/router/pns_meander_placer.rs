@@ -381,9 +381,6 @@ impl MeanderPlacer {
         self.last_status
     }
 
-    pub fn meandered_line(&self) -> &MeanderedLine {
-        &self.result
-    }
 }
 
 pub(super) fn join_shapes(mut pre: ShapeLineChain, mut tuned: ShapeLineChain, mut post: ShapeLineChain, keep_endpoints: bool) -> ShapeLineChain {

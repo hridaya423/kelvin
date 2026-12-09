@@ -323,14 +323,6 @@ impl World<'_> {
         }
     }
 
-    pub fn remove_by_marker(&mut self, node: NodeId, marker: i32) {
-        let garbage: Vec<ItemId> =
-            self.node(node).index.iter().filter(|id| self.item(*id).base().marker & marker != 0).collect();
-        for id in garbage {
-            self.remove(node, id);
-        }
-    }
-
     pub fn digest(&self, node: NodeId) -> u64 {
         let mut lines: Vec<String> = self
             .node(node)

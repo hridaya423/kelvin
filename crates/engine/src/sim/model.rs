@@ -537,13 +537,6 @@ impl SimModel {
         &self.params[index]
     }
 
-    pub fn get_base_param(&self, index: usize) -> &Param {
-        match &self.base_model {
-            Some(base) => base.get_param(index),
-            None => &self.params[index],
-        }
-    }
-
     pub fn find_param_index(&self, name: &str) -> Option<usize> {
         let count = self.get_param_count();
         if let Some(found) = (0..count).find(|&ii| self.get_param(ii).matches(name)) {

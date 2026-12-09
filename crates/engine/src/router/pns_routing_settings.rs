@@ -90,10 +90,6 @@ impl RoutingSettings {
         }
     }
 
-    pub fn set_optimizer_effort(&mut self, effort: PnsOptimizationEffort) {
-        self.optimizer_effort = effort as i32;
-    }
-
     pub fn follow_mouse(&self) -> bool {
         self.follow_mouse && self.mode() != PnsMode::MarkObstacles
     }

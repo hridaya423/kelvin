@@ -74,22 +74,6 @@ impl TuningProfileParametersUserDefined {
         items.iter().map(|item| self.get_propagation_delay_with(board, item, context, delay_profile)).collect()
     }
 
-    pub fn get_propagation_delay(
-        &self,
-        board: &LengthBoard,
-        item: &LengthDelayCalculationItem<'_>,
-        context: &TuningProfileGeometryContext<'_>,
-    ) -> i64 {
-        if item.get_merge_status() == MergeStatus::MergedRetired {
-            return 0;
-        }
-        let delay_profile_name = tuning_profile_name(item.get_effective_net_class());
-        match self.get_tuning_profile(delay_profile_name) {
-            Some(delay_profile) => self.get_propagation_delay_with(board, item, context, delay_profile),
-            None => 0,
-        }
-    }
-
     fn get_propagation_delay_with(
         &self,
         board: &LengthBoard,

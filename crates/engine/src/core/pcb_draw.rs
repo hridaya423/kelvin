@@ -172,9 +172,7 @@ fn clamped_radius_end(origin: V2, end: V2) -> V2 {
     origin + V2::new(x_diff as i32, y_diff as i32)
 }
 
-fn ki_round(value: f64) -> i32 {
-    if value < 0.0 { (value - 0.5) as i32 } else { (value + 0.5) as i32 }
-}
+use crate::ctext::ki_round;
 
 pub fn line_thickness(project: Option<&Project>, layer: PcbLayerId) -> i32 {
     let (key, default_mm) = if layer == F_SILKS || layer == B_SILKS {

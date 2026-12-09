@@ -13,7 +13,7 @@ use crate::sch::common::KiidPath;
 use crate::sch::hierarchy::LoadedScreen;
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::screen::{SchItem, TitleBlock};
-use crate::sch::symbol::{Symbol, Transform};
+use crate::sch::symbol::Symbol;
 
 use super::parser_sch::{
     read_record, record, AschNoErc, AschOwner, AschPort, AschSheet, AschStorageFile, AschSymbol, AschTemplate, ALTIUM_COMPONENT_NONE,
@@ -210,10 +210,6 @@ impl<'a> SchLoader<'a> {
     pub fn relative_position(&self, position: V2, owner: i32) -> V2 {
         let symbol = self.symbol_ref(owner);
         get_relative_position(position, symbol.position, &symbol.transform)
-    }
-
-    pub fn symbol_transform(&self, owner: i32) -> Transform {
-        self.symbol_ref(owner).transform
     }
 
     pub fn should_put_item_on_sheet(&self, ownerindex: i32) -> bool {

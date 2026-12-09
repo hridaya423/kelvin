@@ -79,21 +79,6 @@ impl CostEstimator {
         self.corner_cost += CostEstimator::corner_cost(new_line);
     }
 
-    pub fn is_better(&self, other: &CostEstimator, length_tolerance: f64, corner_tolerance: f64) -> bool {
-        if other.corner_cost < self.corner_cost && other.length_cost < self.length_cost {
-            return true;
-        }
-        (other.corner_cost as f64) < self.corner_cost as f64 * corner_tolerance
-            && other.length_cost < self.length_cost * length_tolerance
-    }
-
-    pub fn get_length_cost(&self) -> f64 {
-        self.length_cost
-    }
-
-    pub fn get_corner_cost(&self) -> f64 {
-        self.corner_cost as f64
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

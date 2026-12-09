@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Instant;
 
 use serde_json::json;
@@ -10,28 +10,11 @@ use crate::sch::screen::SchItem;
 
 const JETSON: &str = "jetson-agx-thor-baseboard";
 
-fn copy_dir(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for entry in std::fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let name = entry.file_name();
-        let text = name.to_string_lossy();
-        if text.starts_with('~') || text.ends_with(".lck") {
-            continue;
-        }
-        if entry.file_type().unwrap().is_dir() {
-            copy_dir(&entry.path(), &to.join(&name));
-        } else {
-            std::fs::copy(entry.path(), to.join(&name)).unwrap();
-        }
-    }
-}
-
 fn copied(demo: &str, project: &str, tag: &str) -> (Engine, PathBuf) {
     let from = crate::test_ref::reference(&format!("kicad/demos/{demo}"));
     let dir = std::env::temp_dir().join(format!("kelvin-edit-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    copy_dir(&from, &dir);
+    crate::test_ref::copy_dir(&from, &dir);
     let mut engine = Engine::open(&dir.join(project)).unwrap();
     engine.set_ratsnest_later(true);
     (engine, dir)
@@ -129,29 +112,6 @@ fn the_uuid_index_of_find_equals_a_scan_of_every_document_after_each_edit_undo_a
 
 #[test]
 #[ignore = "times and compares edits on the jetson board, which takes minutes"]
-fn the_engine_time_of_each_edit_on_jetson() {
-    let (mut engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "speed");
-    let names = ["move", "rotate", "flip", "undo", "redo", "lock", "unlock", "delete", "undo-delete", "track-delete", "track-delete-2", "undo-track", "add-line", "undo-line", "redo-line", "undo-line-2", "undo-track-2", "move-small", "rotate-small", "undo-small", "move-track", "undo-move-track", "delete-track", "undo-delete-track"];
-    let steps = edits(&engine);
-    for round in 0..3 {
-        for (name, step) in names.iter().zip(&steps) {
-            let held = engine.design().board.as_ref().map(|(_, board)| board.clone());
-            let _ = engine.design().connectivity();
-            eprintln!("kstep {name} round {round}");
-            let start = Instant::now();
-            run(&mut engine, step);
-            eprintln!("kframe {name} {:.3}", start.elapsed().as_secs_f64() * 1000.0);
-            drop(held);
-        }
-        while engine.undo_depth() > 0 {
-            engine.undo().unwrap();
-        }
-    }
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
-#[ignore = "times and compares edits on the jetson board, which takes minutes"]
 fn the_courtyard_shades_of_a_drag_on_jetson_equal_those_of_a_fresh_cache() {
     let (engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "courtyard");
     let pcb = engine.design().pcb();
@@ -168,63 +128,6 @@ fn the_courtyard_shades_of_a_drag_on_jetson_equal_those_of_a_fresh_cache() {
         assert_eq!(*shown, engine.courtyard_conflicts(&moving, offset, true).unwrap(), "{offset:?}");
     }
     eprintln!("kdrag positions in conflict: {}", shown.iter().filter(|conflicts| !conflicts.is_empty()).count());
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
-#[ignore = "times the first drag position on the jetson board after a warm-up, which takes minutes"]
-fn the_first_drag_position_after_a_warm_up_costs_what_the_later_ones_cost() {
-    let (engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "courtyard-warm");
-    let pcb = engine.design().pcb();
-    let moving = [pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid];
-    let warm = Instant::now();
-    engine.warm_courtyards();
-    while !engine.courtyard_cache.0.lock().unwrap().as_ref().is_some_and(|cached| cached.revision == engine.revision()) {
-        assert!(warm.elapsed().as_secs() < 120, "the session is built");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    eprintln!("kwarm built in the background in {:.1} ms", warm.elapsed().as_secs_f64() * 1000.0);
-    for step in 0..6 {
-        let start = Instant::now();
-        engine.courtyard_conflicts(&moving, V2::new(step * 250_000, (step % 7) * -180_000), true).unwrap();
-        eprintln!("kdrag-warm {:.3}", start.elapsed().as_secs_f64() * 1000.0);
-    }
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
-#[ignore = "times the courtyard facts on the jetson board"]
-fn the_courtyard_facts_of_jetson_cost_a_build_once_and_a_pointer_diff_after_an_edit() {
-    let (mut engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "facts");
-    let footprint = engine.design().pcb().footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
-    let track = engine.design().pcb().tracks[0].uuid().to_string();
-    let timed = |engine: &Engine, what: &str| {
-        let start = Instant::now();
-        let facts = engine.courtyard_facts();
-        eprintln!("kfacts {what}: {:.3} ms, {} of {} rebuilt", start.elapsed().as_secs_f64() * 1000.0, facts.rebuilt, facts.courtyards().len());
-    };
-    timed(&engine, "build");
-    engine.apply_batch(&[call("item.move", json!({ "ids": [footprint], "dx": 1_000_000, "dy": 0 }))]).unwrap();
-    timed(&engine, "after a footprint move");
-    engine.apply_batch(&[call("item.move", json!({ "ids": [track], "dx": 200_000, "dy": 0 }))]).unwrap();
-    timed(&engine, "after a track move");
-    engine.undo().unwrap();
-    timed(&engine, "after undo of the track move");
-    engine.undo().unwrap();
-    timed(&engine, "after undo of the footprint move");
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
-#[ignore = "times the rebuild of the item table on the jetson board"]
-fn the_rebuild_of_the_item_table_after_an_appended_track_on_jetson() {
-    let (engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "items");
-    let board = engine.design().pcb();
-    for round in 0..5 {
-        let start = Instant::now();
-        let table = super::board_item_map(board);
-        eprintln!("kitems rebuild {round}: {:.1} ms for {} keys", start.elapsed().as_secs_f64() * 1000.0, table.keys.len());
-    }
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -288,18 +191,6 @@ fn the_parallel_cluster_search_equals_the_sequential_search_after_each_edit_undo
     }
 }
 
-#[test]
-#[ignore = "times and compares edits on the jetson board, which takes minutes"]
-fn the_parallel_cluster_search_equals_the_sequential_search_on_jetson() {
-    let (mut engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "clusters");
-    assert!(clusters_match_the_sequential_search(&engine), "opened");
-    for (at, step) in edits(&engine).iter().enumerate() {
-        run(&mut engine, step);
-        assert!(clusters_match_the_sequential_search(&engine), "step {at}");
-    }
-    let _ = std::fs::remove_dir_all(dir);
-}
-
 fn propagated_state(engine: &Engine) -> (String, Vec<crate::pcb::connectivity::UnconnectedEdge>) {
     let design = engine.design();
     (design.render(DocId::Board), design.connectivity().unwrap().unconnected_edges())
@@ -358,33 +249,3 @@ fn the_incremental_net_propagation_equals_a_full_propagation_after_each_edit_und
     }
 }
 
-#[test]
-#[ignore = "times and compares edits on the jetson board, which takes minutes"]
-fn the_incremental_net_propagation_equals_a_full_propagation_on_jetson() {
-    incremental_equals_full(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "nets-jetson");
-}
-
-#[test]
-#[ignore]
-fn the_cost_of_the_board_copy_that_an_edit_makes_while_a_snapshot_is_held_on_jetson() {
-    let (engine, dir) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "copy");
-    let board = engine.design().pcb().clone();
-    eprintln!("kcount tracks {} footprints {} zones {} drawings {}", board.tracks.len(), board.footprints.len(), board.zones.len(), board.drawings.len());
-    for round in 0..5 {
-        let start = Instant::now();
-        let whole = board.clone();
-        let whole_ms = start.elapsed().as_secs_f64() * 1000.0;
-        let start = Instant::now();
-        let tracks: Vec<_> = (*board.tracks).clone();
-        let tracks_ms = start.elapsed().as_secs_f64() * 1000.0;
-        let start = Instant::now();
-        let footprints: Vec<_> = board.footprints.iter().map(|footprint| (**footprint).clone()).collect();
-        let footprints_ms = start.elapsed().as_secs_f64() * 1000.0;
-        let start = Instant::now();
-        let zones: Vec<_> = (*board.zones).clone();
-        let zones_ms = start.elapsed().as_secs_f64() * 1000.0;
-        eprintln!("kcopy round {round} board (shared parts) {whole_ms:.3} ms, deep copies: tracks {tracks_ms:.2} ms, every footprint {footprints_ms:.2} ms, zones {zones_ms:.2} ms");
-        drop((whole, tracks, footprints, zones));
-    }
-    let _ = std::fs::remove_dir_all(dir);
-}

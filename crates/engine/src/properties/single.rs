@@ -82,11 +82,6 @@ impl Surroundings {
         self
     }
 
-    pub fn with_net_style(mut self, style: Option<NetStyle>) -> Surroundings {
-        self.net_style = style;
-        self
-    }
-
     pub fn with_component_class(mut self, name: Option<String>) -> Surroundings {
         self.component_class = name;
         self

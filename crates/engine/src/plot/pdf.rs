@@ -17,7 +17,7 @@ use super::fmt::{f6, general, write_fixed};
 use super::pdf_detached::Recording;
 use super::pdf_outline_font::PdfOutlineFontManager;
 use super::pdf_stroke_font::PdfStrokeFontManager;
-use super::plotter::{FillT, PlotData, PlotFormat, PlotImage, Plotter, PlotterBase, TextSpec, clamp_to_i32};
+use super::plotter::{FillT, PlotData, PlotFormat, PlotImage, Plotter, PlotterBase, TextSpec};
 use super::pslike::{self, PsLike};
 use super::{DO_NOT_SET_LINE_WIDTH, USE_DEFAULT_LINE_WIDTH};
 
@@ -197,9 +197,7 @@ pub fn encode_byte_string(bytes: &[u8]) -> String {
     result
 }
 
-fn to_v2i(v: V2D) -> V2 {
-    V2::new(clamp_to_i32(v.x), clamp_to_i32(v.y))
-}
+use crate::ctext::to_v2i;
 
 impl PdfPlotter {
     pub fn new() -> PdfPlotter {

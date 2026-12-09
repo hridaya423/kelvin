@@ -745,21 +745,6 @@ impl DrcEngine {
         constraint
     }
 
-    pub fn eval_clearance_batch(&self, board: &ExprBoard, a: ItemId, b: ItemId, layer: PcbLayerId) -> ClearanceBatch {
-        let min = |ty| {
-            let c = self.eval_rules(board, ty, Some(a), Some(b), layer);
-            if c.value.has_min() { c.value.min() } else { 0 }
-        };
-        use DrcConstraintType::*;
-        ClearanceBatch {
-            clearance: min(Clearance),
-            hole_clearance: min(HoleClearance),
-            hole_to_hole: min(HoleToHole),
-            edge_clearance: min(EdgeClearance),
-            physical_clearance: min(PhysicalClearance),
-        }
-    }
-
     pub fn process_assertions(&self, board: &ExprBoard, a: ItemId, mut failure: impl FnMut(&Constraint)) {
         let layer = a.layer(board.board);
         let ty = DrcConstraintType::Assertion as i32;

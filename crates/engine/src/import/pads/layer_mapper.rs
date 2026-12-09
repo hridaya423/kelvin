@@ -1,7 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/pads/pads_layer_mapper.cpp.
 
-use std::collections::BTreeMap;
-
 use crate::pcb::layer::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,31 +38,11 @@ pub const LAYER_PASTE_BOTTOM: i32 = 30;
 
 pub struct PadsLayerMapper {
     copper_layer_count: i32,
-    layer_name_map: BTreeMap<String, PadsLayerType>,
 }
 
 impl PadsLayerMapper {
     pub fn new() -> PadsLayerMapper {
-        use PadsLayerType::*;
-        let groups: [(PadsLayerType, &[&str]); 10] = [
-            (SilkscreenTop, &["silkscreen top", "silk top", "sst", "top silk", "top overlay"]),
-            (SilkscreenBottom, &["silkscreen bottom", "silk bottom", "ssb", "bottom silk", "bottom overlay"]),
-            (SoldermaskTop, &["solder mask top", "soldermask top", "smt", "top mask", "top solder mask"]),
-            (SoldermaskBottom, &["solder mask bottom", "soldermask bottom", "smb", "bottom mask", "bottom solder mask"]),
-            (PasteTop, &["paste top", "paste mask top", "solder paste top", "top paste"]),
-            (PasteBottom, &["paste bottom", "paste mask bottom", "solder paste bottom", "bottom paste"]),
-            (AssemblyTop, &["assembly top", "top assembly", "assy top", "component outline top"]),
-            (AssemblyBottom, &["assembly bottom", "bottom assembly", "assy bottom", "component outline bottom"]),
-            (BoardOutline, &["board outline", "board", "outline", "board geometry"]),
-            (Documentation, &["documentation", "doc"]),
-        ];
-        let mut layer_name_map = BTreeMap::new();
-        for (layer_type, names) in groups {
-            for name in names {
-                layer_name_map.insert(name.to_string(), layer_type);
-            }
-        }
-        PadsLayerMapper { copper_layer_count: 2, layer_name_map }
+        PadsLayerMapper { copper_layer_count: 2 }
     }
 
     pub fn set_copper_layer_count(&mut self, layer_count: i32) {
@@ -99,28 +77,6 @@ impl PadsLayerMapper {
             LAYER_PASTE_BOTTOM => PasteBottom,
             _ => Unknown,
         }
-    }
-
-    pub fn parse_layer_name(&self, layer_name: &str) -> PadsLayerType {
-        let normalized: String = layer_name.chars().map(|c| c.to_ascii_lowercase()).collect();
-
-        if let Some(layer_type) = self.layer_name_map.get(&normalized) {
-            return *layer_type;
-        }
-
-        if normalized.contains("top") || normalized.contains("layer 1") || normalized == "1" {
-            return PadsLayerType::CopperTop;
-        }
-
-        if normalized.contains("bottom") || normalized.contains("bot") {
-            return PadsLayerType::CopperBottom;
-        }
-
-        if normalized.contains("inner") || normalized.contains("mid") || normalized.contains("internal") {
-            return PadsLayerType::CopperInner;
-        }
-
-        PadsLayerType::Unknown
     }
 
     fn map_inner_copper_layer(&self, pads_layer: i32) -> PcbLayerId {

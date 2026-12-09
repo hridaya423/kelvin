@@ -40,15 +40,6 @@ impl MarkerNode {
         }
     }
 
-    pub fn with_normal_severity(mut self, normal: i32) -> MarkerNode {
-        self.normal = normal;
-        self
-    }
-
-    pub fn normal_severity(&self) -> i32 {
-        self.normal
-    }
-
     pub fn code_severity(&self) -> i32 {
         self.code_severity
     }

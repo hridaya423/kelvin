@@ -66,7 +66,9 @@ fn buffer_with_line(start: V2D, end: V2D) -> Buffer {
 }
 
 #[test]
-fn large_coordinates_are_offset_into_the_valid_range() {
+fn gfx_buffer_offset() {
+    let cases: &[(&str, fn())] = &[
+        ("large_coordinates_are_offset_into_the_valid_range", || {
     let buffer = buffer_with_line(V2D::new(2300.0, 1400.0), V2D::new(2350.0, 1450.0));
     let mut importer = LineCollector::new();
     assert_eq!(importer.import_offset_mm(), V2D::new(0.0, 0.0));
@@ -77,12 +79,19 @@ fn large_coordinates_are_offset_into_the_valid_range() {
     let max_coord = f64::from(i32::MAX) / importer.millimeter_to_iu();
     assert!(start.x + offset.x < max_coord, "Imported X coord should be within valid range");
     assert!(start.y + offset.y < max_coord, "Imported Y coord should be within valid range");
-}
-
-#[test]
-fn normal_coordinates_are_not_offset() {
+}),
+        ("normal_coordinates_are_not_offset", || {
     let buffer = buffer_with_line(V2D::new(100.0, 100.0), V2D::new(200.0, 200.0));
     let mut importer = LineCollector::new();
     buffer.import_to(&mut importer);
     assert_eq!(importer.import_offset_mm(), V2D::new(0.0, 0.0), "Normal coordinates should not trigger auto-offset");
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
+

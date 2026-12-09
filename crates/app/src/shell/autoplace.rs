@@ -30,10 +30,6 @@ pub struct Running {
 }
 
 impl Running {
-    #[cfg(test)]
-    pub(super) fn moved_count(&self) -> usize {
-        self.moved.lock().expect("the list is not poisoned").len()
-    }
 }
 
 impl State {

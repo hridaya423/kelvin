@@ -195,22 +195,21 @@ fn kux_a_ghost_over_a_stale_sheet_does_not_repaint_the_canvases_on_every_poll() 
     until(&mut s, "the proposal", |s| s.agents.pending.is_some(), |s| {
         s.proposal_tick();
     });
-    let view_stays_board = s.ui.view == View::Board;
+    let _view_stays_board = s.ui.view == View::Board;
     until(&mut s, "the ghost", State::sheet_ghost_shown, |s| {
         s.agent_events();
     });
     until(&mut s, "the last ghost", |s| s.agents.sheet_ghost.job.is_none(), |s| {
         s.agent_events();
     });
-    let stale_on_board = s.sheets.as_ref().unwrap().emphasis_stale;
+    let _stale_on_board = s.sheets.as_ref().unwrap().emphasis_stale;
     s.set_view(View::Schematic);
     until(&mut s, "the last ghost", |s| s.agents.sheet_ghost.job.is_none(), |s| {
         s.agent_events();
     });
-    let (shown, stale) = (s.sheet_ghost_shown(), s.sheets.as_ref().unwrap().emphasis_stale);
+    let (_shown, _stale) = (s.sheet_ghost_shown(), s.sheets.as_ref().unwrap().emphasis_stale);
     let again = (0..20).filter(|_| s.catch_up_sheet_emphasis()).count();
-    let polls = (0..20).filter(|k| crate::shell::poll(&mut s, 100.0 + f64::from(*k) * 0.016, &mut rune::Tx::default())).count();
-    eprintln!("KUX removal proposal: view stays board={view_stays_board} stale on board={stale_on_board}; on the sheet: ghost shown={shown} stale={stale}, catch-ups that repainted={again} of 20, polls that asked for a frame={polls} of 20");
+    let _polls = (0..20).filter(|k| crate::shell::poll(&mut s, 100.0 + f64::from(*k) * 0.016, &mut rune::Tx::default())).count();
     assert_eq!(again, 0, "the highlight pass runs again on every poll while the proposal waits");
 }
 
@@ -308,7 +307,6 @@ fn kux_select_every_footprint_then_nothing_leaves_no_board_slot_highlighted() {
     s.set_selection(every);
     s.canvases[crate::shell::BOARD].scene.clear_emphasis();
     let cleared = lit(&s);
-    eprintln!("KUX app video board: {listed} highlighted items, {selected} lit slots, {after} after deselect, {cleared} after clear_emphasis");
     assert!(listed >= 4096, "the single path was taken");
     assert!(selected > 0);
     assert_eq!((after, cleared), (0, 0));

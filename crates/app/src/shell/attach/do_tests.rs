@@ -164,7 +164,6 @@ fn attack3_an_edit_of_the_user_between_check_and_save_is_not_written() {
     let mut new = driven("c3-between", true);
     let clean = tracks(&board(&new));
     let reply = do_tool::run(&mut new, the_user_draws_between_check_and_save, json!({ "code": TITLE, "save": true }));
-    println!("{reply:?}\ntools: {:?}", new.tools);
     assert_eq!(tracks(&board(&new)), clean, "a track with an edge error, drawn after the check, is on disk: {reply:?}");
 }
 
@@ -187,7 +186,6 @@ fn attack3_the_save_of_a_do_does_not_write_a_project_it_never_checked() {
     let mut new = driven("c3-switch", true);
     let clean = tracks(&board(&new));
     let reply = do_tool::run(&mut new, the_user_opens_another_project_before_the_save, json!({ "code": TITLE, "save": true }));
-    println!("{reply:?}\ntools: {:?}", new.tools);
     let other = std::fs::read(new.dir.parent().unwrap().join("other/pic_programmer.kicad_pcb")).unwrap();
     assert_eq!(tracks(&other), clean, "project B, never checked, was written with the user's unsaved error: {reply:?}");
 }

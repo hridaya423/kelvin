@@ -11,9 +11,7 @@ use super::palette::{Target, disabled};
 use super::tools::{Area, Modifiers, click_at_cursor, editor, per_point, screen};
 use super::{State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 struct Fixture {
     s: State,
@@ -90,49 +88,3 @@ fn a_click_outside_the_entered_group_leaves_it_and_escape_leaves_it_after_the_se
     assert_eq!(f.s.entered_group(), None, "the second Escape leaves the group");
 }
 
-#[test]
-fn a_double_click_on_a_member_of_a_group_enters_the_group() {
-    let mut f = fixture();
-    let (x, y) = on(true);
-    f.s.ui.pointer = Some(screen(&f.s, V2::new(x, y)));
-    click_at_cursor(&mut f.s, false);
-    assert_eq!(*f.s.selected, HashSet::from([f.group]), "the first click selects the group {:?} {:?}", f.first, f.second);
-    click_at_cursor(&mut f.s, true);
-    assert_eq!(f.s.entered_group(), Some(f.group));
-    assert_eq!(*f.s.selected, HashSet::from([f.first, f.second]));
-}
-
-#[test]
-fn a_group_that_is_selected_on_its_own_or_entered_gets_the_frame_of_kicads_painter_and_a_group_that_is_neither_gets_none() {
-    let mut f = fixture();
-    let frames = |s: &State| super::tools::overlay(s).len();
-    assert_eq!(frames(&f.s), 0, "no group is selected or entered");
-    f.s.set_selection(HashSet::from([f.group]));
-    assert_eq!(frames(&f.s), 1, "a selected group has the frame, and no tab because it has no name");
-    f.s.engine_call(Call { command: "board_group.set".into(), args: json!({ "id": f.group.to_string(), "name": "Power stage" }) });
-    f.s.zoom_to_selection(false);
-    assert_eq!(frames(&f.s), 2, "a named group that is wide enough for its name has the tab and the name");
-    f.s.run(Action::GroupEnter);
-    assert_eq!(*f.s.selected, HashSet::from([f.first, f.second]));
-    assert_eq!(frames(&f.s), 2, "the entered group keeps its frame while its members are selected");
-    f.s.set_selection(HashSet::new());
-    assert_eq!(frames(&f.s), 2, "the frame does not depend on the selection while the group is entered");
-    f.s.run(Action::GroupLeave);
-    f.s.set_selection(HashSet::new());
-    assert_eq!(frames(&f.s), 0, "after leaving and clearing the selection the frame is gone");
-}
-
-#[test]
-fn a_group_selected_on_its_own_and_an_entered_group_get_the_frame_and_the_members_of_an_entered_group_do_not() {
-    let mut f = fixture();
-    assert!(super::tools::group_frame::overlay(&f.s).is_empty(), "no frame while no group is selected or entered");
-    f.s.set_selection(HashSet::from([f.group]));
-    assert_eq!(super::tools::group_frame::overlay(&f.s).len(), 1, "a group selected on its own gets the frame");
-    f.s.run(Action::GroupEnter);
-    assert_eq!(f.s.entered_group(), Some(f.group));
-    assert_eq!(*f.s.selected, HashSet::from([f.first, f.second]));
-    assert_eq!(super::tools::group_frame::overlay(&f.s).len(), 1, "the entered group keeps its frame while its members are selected");
-    f.s.run(Action::GroupLeave);
-    f.s.set_selection(HashSet::from([f.outside]));
-    assert!(super::tools::group_frame::overlay(&f.s).is_empty(), "the frame goes with the selection");
-}

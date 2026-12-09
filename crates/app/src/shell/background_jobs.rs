@@ -99,25 +99,3 @@ pub fn notices_scene(s: &mut State) {
     s.toast("Saving", "Kelvin saves again as soon as the running save ends.", false);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_status_bar_shows_the_first_job_and_the_list_every_job() {
-        let mut s = State::blank();
-        assert!(status_item(&s).is_none(), "the bar is empty while no job runs");
-        let first = s.background_jobs.create("Loading libraries");
-        first.report("Symbols");
-        let second = s.background_jobs.create("Running jobs");
-        second.report("Plot PDF");
-        assert!(status_item(&s).is_some());
-        assert!(overlay(&s).is_none(), "the list opens on a press");
-        s.background_list = true;
-        assert!(overlay(&s).is_some());
-        assert_eq!(s.background_jobs.jobs().len(), 2);
-        s.background_jobs.remove(&first);
-        s.background_jobs.remove(&second);
-        assert!(status_item(&s).is_none());
-    }
-}

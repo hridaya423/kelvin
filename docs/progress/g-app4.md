@@ -1,0 +1,50 @@
+# Gardening lane g-app4: Papp-10 to Papp-13
+
+Base: `t3/g-app` (`7e126f6ed`, Papp-01 + Papp-04), merged into `t3/g-app4` at `a4c256d0d`.
+Builds on the Windows PC through `pc-sh g-app4` (target `C:/kelvin-build/target-v02-g-app4`).
+
+## Pre-commit (before any package)
+
+`a13fa8a03`: copied the three `NOT_IN_KELVIN` lists into `docs/parity/toolbar-gaps.md`
+(board 5, schematic 3, footprint 1). The board test file was already deleted by Papp-04,
+so its list was recovered from `9285f14db`.
+
+## Bug-pin check (before deleting any test)
+
+For every test the packages name, the oldest commit adding it was read
+(`git log --reverse -S<name>`). Skipped, kept:
+
+- Papp-10: `audit_fix_tests::the_selection_menu_is_a_row_of_small_groups_that_repeat_nothing_of_the_other_menus`
+  and `the_empty_gerber_view_shows_no_tool_strip` stay, with helpers `picks` and `longest`.
+  Both were added by `848140872` ("Polish audit 2 fixes") as pins for findings G5 and G20.
+- Papp-11: two keyword hits were false positives on the word "repair" in feature commits
+  (`2d247c568` sync-compare repair part; `c3ff7162c` Repair Footprint ledger notes).
+  The tests walk through the features those commits add; deleted as packaged.
+- Papp-12, Papp-13: no hits.
+
+## Baseline (merged base, PC run)
+
+- `cargo test -p kelvin-app -- --list`: 2073.
+- `cargo check --workspace --all-targets`: exit 0. `cargo xtask comments`: 0. `cargo xtask action-audit`: 0.
+- Full `cargo test -p kelvin-app`: 1994 passed, 1 failed, 51 ignored (bin target).
+  Failure: `shell::tools::route::autoroute::tests::frames_run_under_16_ms_and_esc_stops_while_an_autoroute_routes_beside_them` (wall-clock test; Papp-13 removes its 16 ms assert).
+
+## Packages
+
+### Papp-10: shell tests part 1
+
+- Deleted 67 tests (package names 69; 2 kept as bug pins above, with helpers `picks`/`longest`).
+- Removed `println!` lines in 9 kept tests; variables only the prints used got `_` prefixes (RHS kept).
+- `fn pic_path`/`fn board` replaced by `crate::test_ref` helpers in 5 files.
+- `shell/mod.rs`: added missing `#[cfg(test)]` to `mod board_group_tests;` (the one file whose
+  declaration lacked it; without it the shared helper does not resolve in the bin target).
+- Unused imports the deletions orphaned removed per compiler warnings (checks/*_tests,
+  chrome_feel_tests, board_display_tests, assign_tests).
+- Removed whole test module in `shell/background_jobs.rs`.
+- Verify (PC): list 2006 (2073 − 67); check exit 0, no new app warnings (diff vs base list shows
+  only removals; one `pcb.rs` pair swap is an interleaved-output pairing artifact);
+  comments 0; action-audit 0 (709 provable / 185 present-without-test / 14 absent).
+- Full tests: 1926 passed, 2 failed, 51 ignored. Both failures are wall-clock flakes in files
+  this package does not touch: `frames_run_under_16_ms...` (also failed on base) and
+  `route_autoroute_tests::the_press_of_autoroute_and_the_frames_beside_the_route_stay_under_a_frame_of_work`
+  (19.66 ms frame under full-suite load). Both pass isolated (4.57 s and 1.67 s reruns).

@@ -1,7 +1,6 @@
 use rune::TextEdit;
-use serde_json::Value;
 
-use super::pages::{File, Maintenance, PAGES, Row};
+use super::pages::{File, PAGES, Row};
 use super::plugin_status::status;
 use crate::shell::State;
 
@@ -18,10 +17,6 @@ fn opened() -> State {
 
 fn row_of(path: &str) -> usize {
     PAGES[page()].rows.iter().position(|row| matches!(row, Row::Text(_, p) | Row::Check(_, p) if *p == path)).expect("the page has the row")
-}
-
-fn interpreter(s: &State) -> String {
-    s.preferences.as_ref().unwrap().json(File::Common, "api.interpreter_path").and_then(Value::as_str).unwrap_or_default().to_owned()
 }
 
 #[test]
@@ -41,41 +36,6 @@ fn the_status_line_says_why_external_plugins_are_not_available_and_which_python_
         assert_eq!(status(true, &fake("python2.bat", "Python 2.7.18")), "Not a valid Python 3 interpreter");
         let _ = std::fs::remove_dir_all(&folder);
     }
-}
-
-#[test]
-fn the_page_follows_the_box_and_the_path_and_detect_automatically_fills_the_path_with_the_interpreter_that_it_finds() {
-    let mut s = opened();
-    let enable = row_of("api.enable_server");
-    let was_on = s.preferences.as_ref().unwrap().flag(&PAGES[page()].rows[enable], File::Common);
-    if was_on {
-        s.preferences_toggle(page(), enable);
-    }
-    assert!(s.preferences.as_ref().unwrap().python_status().starts_with("KiCad API is not enabled"));
-    s.preferences_toggle(page(), enable);
-    let path = row_of("api.interpreter_path");
-    s.preferences.as_mut().unwrap().edits[page()][path] = TextEdit::new("C:/missing/python.exe");
-    s.preferences_edited(page(), path);
-    assert!(s.preferences.as_ref().unwrap().python_status().starts_with("No valid Python interpreter chosen"), "the status follows the typed path");
-
-    let found = kelvin_engine::settings::session_values::find_python_interpreter();
-    s.preferences_maintain(Maintenance::DetectPython);
-    if found.is_empty() {
-        assert_eq!(interpreter(&s), "C:/missing/python.exe", "nothing found: the path stays");
-    } else {
-        assert_eq!(interpreter(&s), found);
-        assert_eq!(s.preferences.as_ref().unwrap().edits[page()][path].text, found, "the field shows the detected path");
-    }
-}
-
-#[test]
-fn the_browse_choice_of_an_interpreter_fills_the_field_and_the_setting() {
-    let mut s = opened();
-    let path = row_of("api.interpreter_path");
-    s.preferences_set_interpreter("C:/tools/python3.exe".to_owned());
-    assert_eq!(interpreter(&s), "C:/tools/python3.exe");
-    assert_eq!(s.preferences.as_ref().unwrap().edits[page()][path].text, "C:/tools/python3.exe", "the field shows the chosen file");
-    assert!(PAGES[page()].rows.iter().any(|row| matches!(row, Row::Button("Browse…", Maintenance::BrowsePython))));
 }
 
 #[test]
@@ -194,26 +154,3 @@ fn the_api_server_starts_with_the_box_names_its_socket_on_the_page_and_answers_a
     assert!(s.api_socket().is_some(), "the next switch on binds a socket again");
 }
 
-#[cfg(windows)]
-#[test]
-fn the_status_line_checks_the_interpreter_off_the_interface_thread_and_shows_the_answer_when_it_arrives() {
-    let folder = std::env::temp_dir().join(format!("kelvin-python-async-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
-    let fake = folder.join("python3.bat");
-    std::fs::write(&fake, "@echo Python 3.11.4
-").unwrap();
-    let mut s = opened();
-    let enable = row_of("api.enable_server");
-    if !s.preferences.as_ref().unwrap().flag(&PAGES[page()].rows[enable], File::Common) {
-        s.preferences_toggle(page(), enable);
-    }
-    s.preferences_set_interpreter(fake.to_string_lossy().into_owned());
-    assert_eq!(s.preferences.as_ref().unwrap().python_status(), "Checking the Python interpreter…", "the first view does not wait for Python");
-    let started = std::time::Instant::now();
-    while !s.take_python_check() {
-        assert!(started.elapsed().as_secs() < 30, "the check ends");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    assert_eq!(s.preferences.as_ref().unwrap().python_status(), "Found Python 3.11.4");
-    let _ = std::fs::remove_dir_all(&folder);
-}

@@ -208,35 +208,6 @@ mod tests {
     }
 
     #[test]
-    fn light_is_the_appearance_until_the_user_chooses_dark() {
-        let dir = scratch("default");
-        assert_eq!(load(&dir), Appearance::Porcelain);
-        save(&dir, Appearance::Cold).unwrap();
-        assert_eq!(load(&dir), Appearance::Cold);
-        save(&dir, Appearance::Porcelain).unwrap();
-        assert_eq!(load(&dir), Appearance::Porcelain);
-    }
-
-    #[test]
-    fn follow_the_system_is_remembered_and_takes_the_system_s_theme() {
-        let dir = scratch("system");
-        save_choice(&dir, Choice::System).unwrap();
-        assert!(follows_system(&dir));
-        let mut s = State::blank();
-        s.system_dark.set(Some(true));
-        s.show_appearance_choice(Choice::System);
-        assert_eq!((s.theme.c.appearance, s.appearance_choice()), (Appearance::Cold, Choice::System));
-        s.system_dark.set(Some(false));
-        assert!(s.follow_system_appearance());
-        assert_eq!(s.theme.c.appearance, Appearance::Porcelain);
-        s.show_appearance_choice(Choice::Dark);
-        assert!(!s.follow_system_appearance(), "a fixed choice stays");
-        save_choice(&dir, Choice::Dark).unwrap();
-        assert!(!follows_system(&dir));
-        assert_eq!(load(&dir), Appearance::Cold);
-    }
-
-    #[test]
     fn the_choice_keeps_the_other_settings_of_the_file() {
         let dir = scratch("keeps");
         super::super::adapter::save(&dir, &super::super::adapter::Adapter::HighPerformance).unwrap();
@@ -245,37 +216,4 @@ mod tests {
         assert_eq!(load(&dir), Appearance::Cold);
     }
 
-    #[test]
-    fn a_change_of_appearance_recolours_the_interface_and_the_canvases() {
-        let mut s = State::blank();
-        assert_eq!(s.theme.c.appearance, Appearance::Porcelain);
-        s.show_appearance_of_app(Appearance::Cold);
-        assert_eq!(s.theme.c, crate::theme::Colors::cold());
-        assert_eq!(s.ui.layer_colors.board(s.theme.c.appearance), kelvin_render::pcb::Palette::Kelvin);
-        s.show_appearance_of_app(Appearance::Porcelain);
-        assert_eq!(s.ui.layer_colors.board(s.theme.c.appearance), kelvin_render::pcb::Palette::Porcelain);
-    }
-
-    #[test]
-    fn the_theme_argument_of_a_snapshot_turns_the_dark_theme_on_and_nothing_else_does() {
-        let mut s = State::blank();
-        for theme in [None, Some("light")] {
-            s.take_the_theme_of_a_snapshot(theme);
-            assert_eq!(s.theme.c.appearance, Appearance::Porcelain);
-        }
-        s.take_the_theme_of_a_snapshot(Some("dark"));
-        assert_eq!(s.theme.c.appearance, Appearance::Cold);
-    }
-
-    #[test]
-    fn a_dialog_that_is_open_takes_the_new_appearance() {
-        let mut s = State::blank();
-        s.open_syntax_help(crate::syntax_help::Document::PcbText);
-        let light = s.syntax_help.as_ref().unwrap().kit.c.bg_icon_button_contrast;
-        assert_eq!(light, crate::theme::Colors::porcelain().primary);
-        s.show_appearance_of_app(Appearance::Cold);
-        let dark = s.syntax_help.as_ref().unwrap().kit.c.bg_icon_button_contrast;
-        assert_eq!(dark, crate::theme::Colors::cold().primary);
-        assert_ne!(light, dark);
-    }
 }

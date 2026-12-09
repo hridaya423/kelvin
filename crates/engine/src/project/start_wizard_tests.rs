@@ -11,12 +11,6 @@ use crate::settings::kicad_settings::new_kicad_settings;
 
 const STOCK_SYMBOLS: &str = "C:/stock/template/sym-lib-table";
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-start-wizard-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn stock_environment(stock: &Path) -> Environment {
     let mut environment = Environment::new();
@@ -25,7 +19,7 @@ fn stock_environment(stock: &Path) -> Environment {
 }
 
 fn stock_folder(name: &str) -> PathBuf {
-    let stock = scratch(name);
+    let stock = crate::test_ref::scratch(name);
     std::fs::write(stock.join("sym-lib-table"), "(sym_lib_table (version 7))").unwrap();
     std::fs::write(stock.join("fp-lib-table"), "(fp_lib_table (version 7))").unwrap();
     stock
@@ -41,7 +35,7 @@ fn table(table_type: LibraryTableType, rows: Vec<LibraryTableRow>) -> LibraryTab
 
 #[test]
 fn the_global_tables_are_created_with_the_stock_chain_or_empty_and_then_count_as_valid() {
-    let settings = scratch("create-settings");
+    let settings = crate::test_ref::scratch("create-settings");
     let stock = stock_folder("create-stock");
     let environment = stock_environment(&stock);
     assert_eq!(invalid_global_tables(&settings), [LibraryTableType::Symbol, LibraryTableType::Footprint, LibraryTableType::DesignBlock]);
@@ -89,7 +83,7 @@ fn migrating_the_built_in_libraries_replaces_the_versioned_rows_by_one_chained_r
 
 #[test]
 fn an_existing_chained_row_is_pointed_at_the_stock_table_and_never_added_twice() {
-    let working = scratch("working-chain").join("sym-lib-table");
+    let working = crate::test_ref::scratch("working-chain").join("sym-lib-table");
     std::fs::write(&working, "(sym_lib_table (version 7))").unwrap();
     let working_uri = working.to_string_lossy().into_owned();
     let mut old = table(LibraryTableType::Symbol, vec![row("KiCad", "Table", &working_uri), row("A", "KiCad", "${KICAD9_SYMBOL_DIR}/A.kicad_sym")]);
@@ -114,42 +108,42 @@ fn an_existing_chained_row_is_pointed_at_the_stock_table_and_never_added_twice()
 fn finishing_the_libraries_page_follows_the_chosen_mode() {
     let stock = stock_folder("finish-stock");
     let environment = stock_environment(&stock);
-    let imported = scratch("finish-import");
+    let imported = crate::test_ref::scratch("finish-import");
     std::fs::write(imported.join("sym-lib-table"), table(LibraryTableType::Symbol, vec![row("Device", "KiCad", "${KICAD8_SYMBOL_DIR}/Device.kicad_sym")]).write()).unwrap();
     finish_libraries(&imported, &environment, LibrariesMode::Import, true);
     let symbols = LibraryTable::read(&imported.join("sym-lib-table"), LibraryTableType::Symbol).unwrap();
     assert_eq!((symbols.rows.len(), symbols.rows[0].nickname.as_str()), (1, "KiCad"), "the imported table is migrated");
     assert!(LibraryTable::read(&imported.join("fp-lib-table"), LibraryTableType::Footprint).unwrap().rows.is_empty(), "a table that the import did not bring is made empty");
 
-    let kept = scratch("finish-keep");
+    let kept = crate::test_ref::scratch("finish-keep");
     std::fs::write(kept.join("sym-lib-table"), table(LibraryTableType::Symbol, vec![row("Device", "KiCad", "${KICAD8_SYMBOL_DIR}/Device.kicad_sym")]).write()).unwrap();
     finish_libraries(&kept, &environment, LibrariesMode::Import, false);
     assert_eq!(LibraryTable::read(&kept.join("sym-lib-table"), LibraryTableType::Symbol).unwrap().rows[0].nickname, "Device", "without the migration the rows stay");
 
-    let blank = scratch("finish-blank");
+    let blank = crate::test_ref::scratch("finish-blank");
     finish_libraries(&blank, &environment, LibrariesMode::CreateBlank, true);
     assert!(invalid_global_tables(&blank).is_empty());
     assert!(LibraryTable::read(&blank.join("sym-lib-table"), LibraryTableType::Symbol).unwrap().rows.is_empty());
 
-    let stocked = scratch("finish-defaults");
+    let stocked = crate::test_ref::scratch("finish-defaults");
     finish_libraries(&stocked, &environment, LibrariesMode::UseDefaults, true);
     assert_eq!(LibraryTable::read(&stocked.join("sym-lib-table"), LibraryTableType::Symbol).unwrap().rows.len(), 1);
 }
 
 #[test]
 fn the_settings_page_imports_a_previous_version_or_writes_the_defaults() {
-    let fresh = scratch("settings-fresh").join("10.0");
+    let fresh = crate::test_ref::scratch("settings-fresh").join("10.0");
     assert!(settings_need_user_input(&fresh), "no settings folder asks the user");
     finish_settings(&fresh, None);
     assert!(fresh.join("kicad_common.json").is_file());
     assert!(!settings_need_user_input(&fresh));
 
-    let previous = scratch("settings-previous");
+    let previous = crate::test_ref::scratch("settings-previous");
     let mut old = new_common_settings();
     old.values.system_text_editor = "C:/old/editor.exe".to_owned();
     old.save_to_file(Some(&previous), true);
     std::fs::write(previous.join("old.hotkeys"), "x").unwrap();
-    let imported = scratch("settings-imported").join("10.0");
+    let imported = crate::test_ref::scratch("settings-imported").join("10.0");
     finish_settings(&imported, Some(&previous));
     let mut common = new_common_settings();
     common.load_from_file(Some(&imported)).unwrap();
@@ -159,7 +153,7 @@ fn the_settings_page_imports_a_previous_version_or_writes_the_defaults() {
 
 #[test]
 fn the_privacy_page_writes_the_package_choice_and_leaves_what_kicad_asks_for_itself() {
-    let settings = scratch("privacy");
+    let settings = crate::test_ref::scratch("privacy");
     finish_privacy(&settings, false);
     let mut kicad = new_kicad_settings();
     kicad.load_from_file(Some(&settings)).unwrap();
@@ -172,7 +166,7 @@ fn the_privacy_page_writes_the_package_choice_and_leaves_what_kicad_asks_for_its
 #[test]
 fn a_library_table_that_the_wizard_cannot_write_is_named() {
     let environment = stock_environment(&stock_folder("unwritable-stock"));
-    let settings = scratch("unwritable");
+    let settings = crate::test_ref::scratch("unwritable");
     let table_path = settings.join("sym-lib-table");
     let old = table(LibraryTableType::Symbol, vec![row("Device", "KiCad", "${KICAD8_SYMBOL_DIR}/Device.kicad_sym")]).write();
     std::fs::write(&table_path, &old).unwrap();

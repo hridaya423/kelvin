@@ -6,12 +6,6 @@ use super::pcm_data::{Package, PackageType};
 use super::platform::LocalTime;
 use super::zip::ZipWriter;
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-pcm-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("the scratch folder is writable");
-    dir
-}
 
 thread_local! {
     static BASE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
@@ -64,7 +58,7 @@ struct Fixture {
 }
 
 fn repository(name: &str) -> Fixture {
-    let root = scratch(name);
+    let root = crate::test_ref::scratch(name);
     let repo = root.join("repo");
     std::fs::create_dir_all(&repo).unwrap();
     let v1 = package_zip("org.example.fancy", "1.0.0", &[("footprints/Fancy.pretty/A.kicad_mod", "(footprint \"A\")"), ("footprints/user.txt", "one")]);
@@ -220,7 +214,7 @@ fn packages_install_update_keep_files_and_uninstall() {
 
 #[test]
 fn package_icons_come_from_the_resources_zip_of_the_repository_and_from_the_installed_resources_folder() {
-    let root = scratch("icons");
+    let root = crate::test_ref::scratch("icons");
     let mut pcm = ContentManager::new(root.join("3rdparty"), root.join("settings"), root.join("cache")).0;
     pcm.set_repository_list(&[("Example".into(), "file:///none".into())]);
     let id = pcm.repositories[0].0.clone();
@@ -306,7 +300,7 @@ fn search_ranks_and_versions_follow_kicad() {
 
 #[test]
 fn a_download_reports_the_bytes_that_arrived_and_the_total_from_the_length_header() {
-    let directory = scratch("progress-serve");
+    let directory = crate::test_ref::scratch("progress-serve");
     std::fs::write(directory.join("big.bin"), vec![7u8; 300_000]).unwrap();
     let (base, _) = serve(directory.clone());
     let mut calls: Vec<(u64, Option<u64>)> = Vec::new();
@@ -323,7 +317,7 @@ fn a_download_reports_the_bytes_that_arrived_and_the_total_from_the_length_heade
 
 #[test]
 fn a_repository_on_a_local_http_server_caches_installs_and_reports_a_missing_file() {
-    let listener_dir = scratch("http-serve");
+    let listener_dir = crate::test_ref::scratch("http-serve");
     let (base, served) = serve(listener_dir.clone());
     BASE.with(|slot| *slot.borrow_mut() = Some(base.clone()));
     let fixture = repository("http");
@@ -370,7 +364,7 @@ fn repository_and_package_files_are_checked_against_the_stock_schema_of_their_ve
 
 #[test]
 fn an_archive_whose_metadata_breaks_the_schema_is_refused_with_the_message_of_kicad() {
-    let root = scratch("bad-metadata");
+    let root = crate::test_ref::scratch("bad-metadata");
     let mut pcm = ContentManager::new(root.join("3rdparty"), root.join("settings"), root.join("cache")).0;
     let time = LocalTime { year: 2026, month: 11, day: 21, hour: 12, minute: 0, second: 0 };
     let mut zip = ZipWriter::new();

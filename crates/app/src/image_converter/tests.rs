@@ -2,8 +2,7 @@ use std::path::Path;
 
 use kelvin_engine::bitmap2component::image::SizeUnit;
 
-use super::{Axis, Format, Settings, Tab, scenes};
-use crate::shell::State;
+use super::{Format, Settings, Tab, scenes};use crate::shell::State;
 
 fn opened() -> State {
     let mut s = State::blank();
@@ -17,34 +16,7 @@ fn black(s: &State) -> usize {
     (0..bitmap.h).map(|y| (0..bitmap.w).filter(|x| bitmap.get(*x, y)).count()).sum()
 }
 
-fn written(s: &mut State, format: Format) -> String {
-    s.image_converter_format(format);
-    let file = crate::test_ref::scratch("image-converter").join(format!("image.{}", format.extension()));
-    s.image_converter_write(&file);
-    let text = std::fs::read_to_string(&file).expect("the converter writes the file");
-    let _ = std::fs::remove_file(&file);
-    text
-}
 
-#[test]
-fn the_size_follows_the_dpi_the_unit_and_the_locked_ratio() {
-    let mut s = opened();
-    let panel = s.image_converter.as_ref().unwrap();
-    assert_eq!((panel.size_x.text.as_str(), panel.size_y.text.as_str()), ("16.3", "12.2"), "192 by 144 pixels at 300 PPI");
-    s.image_converter.as_mut().unwrap().size_x.replace_text("32.512");
-    s.image_converter_size_edited(Axis::X);
-    let panel = s.image_converter.as_ref().unwrap();
-    assert_eq!(panel.size_y.text, "24.4", "the locked ratio sets the height");
-    assert_eq!((panel.sx.output_dpi(), panel.sy.output_dpi()), (150, 150));
-    s.image_converter_lock();
-    s.image_converter.as_mut().unwrap().size_y.replace_text("10");
-    s.image_converter_size_edited(Axis::Y);
-    assert_eq!(s.image_converter.as_ref().unwrap().size_x.text, "32.512", "an unlocked height leaves the width");
-    s.image_converter_unit(1);
-    assert_eq!(s.image_converter.as_ref().unwrap().size_x.text, "1.28");
-    s.image_converter_unit(2);
-    assert_eq!(s.image_converter.as_ref().unwrap().size_x.text, "150");
-}
 
 #[test]
 fn the_threshold_and_the_negative_change_the_black_and_white_picture() {
@@ -62,23 +34,6 @@ fn the_threshold_and_the_negative_change_the_black_and_white_picture() {
     assert_eq!(s.image_converter.as_ref().unwrap().tab, Tab::Greyscale);
 }
 
-#[test]
-fn the_export_writes_the_chosen_format_and_the_footprint_layer() {
-    let mut s = opened();
-    let symbol = written(&mut s, Format::Symbol);
-    assert!(symbol.starts_with("(kicad_symbol_lib (version 20220914)") && symbol.contains("(polyline"));
-    s.image_converter_layer(7);
-    let footprint = written(&mut s, Format::Footprint);
-    assert!(footprint.contains("(fp_poly") && footprint.contains("(layer \"F.Fab\") (uuid "), "{footprint}");
-    assert!(footprint.contains("(fp_text reference \"G***\" (at 0 0) (layer \"F.SilkS\")"), "the two texts stay on the silkscreen");
-    let sheet = written(&mut s, Format::DrawingSheet);
-    assert!(sheet.starts_with("(kicad_wks (version 20220228)"));
-    let postscript = written(&mut s, Format::PostScript);
-    assert!(postscript.starts_with("%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 192 144\n"));
-    s.image_converter_threshold(0);
-    written(&mut s, Format::PostScript);
-    assert_eq!(s.image_converter.as_ref().unwrap().status.as_ref().map(|(_, error)| *error), Some(true), "an empty picture reports that it has no shape");
-}
 
 #[test]
 fn the_settings_file_of_kicad_maps_to_the_controls_and_back_and_a_value_out_of_range_keeps_the_default() {

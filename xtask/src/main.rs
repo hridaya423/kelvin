@@ -24,6 +24,7 @@ use kelvin_engine::sexpr::{self, FormatMode};
 mod board_plot;
 mod package;
 mod comments;
+mod test_bar;
 mod kicad_cli;
 mod fp_svg;
 mod cli;
@@ -250,6 +251,7 @@ fn run() -> ExitCode {
         ["parity-without-oracle"] => parity::without_oracle(),
         ["pcm-live", folder] => pcm_live::run(folder),
         ["comments", rest @ ..] => comments::run(rest),
+["test-bar"] => test_bar::run(&[]),
         ["package", rest @ ..] => package::run(rest),
         ["package-check", folder] => package::check(folder),
         ["kicad-cli-check"] => kicad_cli::check(),

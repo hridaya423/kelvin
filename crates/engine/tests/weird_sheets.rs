@@ -180,3 +180,10 @@ fn oresat_c3_plots_of_a_sheet_named_with_a_colon_are_real_files_on_windows() {
     assert_eq!(files, [sheet, "colon.svg"]);
     assert!(std::fs::read_to_string(out.join(sheet)).unwrap().contains("colon-SIP: A.svg"));
 }
+
+#[test]
+fn zynq_som_sizes_a_current_date_text_with_the_date_while_the_sheet_loads() {
+    let svg = plot_of("loading_date");
+    let labels: Vec<&str> = svg.split("<desc>n").skip(1).map(|rest| &rest[..2]).collect();
+    assert_eq!(labels, ["00", "08", "02", "10", "04", "06", "12"]);
+}

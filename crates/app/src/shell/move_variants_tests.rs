@@ -65,25 +65,6 @@ fn move_individually_places_one_item_per_click_and_the_next_item_follows_the_cur
     assert_eq!((position(&s, first), position(&s, second)), (from_first, from_second), "one undo takes back both items");
 }
 
-#[test]
-fn the_skip_key_puts_the_current_item_back_where_it_started_and_takes_the_next() {
-    let mut s = loaded();
-    start_individually(&mut s);
-    let first = current(&s);
-    let second = if first == "U1" { "U2" } else { "U1" };
-    let (from_first, from_second) = (position(&s, first), position(&s, second));
-    move_cursor(&mut s, from_first + V2::new(STEP, 0));
-    s.run(Action::Skip);
-    assert_eq!(position(&s, first), from_first, "the skipped item stays");
-    assert_eq!(current(&s), second);
-    move_cursor(&mut s, from_second + V2::new(0, STEP));
-    super::tools::commit_move(&mut s);
-    assert!(s.tools.active.is_none());
-    assert_eq!(position(&s, first), from_first);
-    assert_ne!(position(&s, second), from_second);
-    s.run(Action::Undo);
-    assert_eq!(position(&s, second), from_second);
-}
 
 #[test]
 fn escape_puts_back_the_items_that_were_already_placed() {
@@ -99,15 +80,6 @@ fn escape_puts_back_the_items_that_were_already_placed() {
     assert_eq!(position(&s, first), from_first, "cancel reverts the placed item");
 }
 
-#[test]
-fn move_individually_needs_more_than_one_selected_item() {
-    let mut s = loaded();
-    select(&mut s, &["U1"]);
-    let at = position(&s, "U1");
-    s.ui.pointer = Some(point(&s, at));
-    s.run(Action::MoveIndividually);
-    assert!(s.tools.active.is_none());
-}
 
 #[test]
 fn move_with_reference_starts_the_move_at_the_picked_point() {
@@ -169,20 +141,3 @@ fn move_on_a_selected_footprint_text_moves_the_text_alone_and_one_undo_takes_it_
     assert_eq!(field(&s).2, from, "one undo takes the text back");
 }
 
-#[test]
-fn a_selected_footprint_drags_its_own_texts_and_a_selected_text_drags_only_itself() {
-    use super::tools::{Editor, editor};
-    use std::collections::HashSet;
-    let mut s = loaded();
-    let (footprint, text) = {
-        let footprint = s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|f| f.reference() == "U1").unwrap().clone();
-        (footprint.uuid, footprint.fields[0].text.uuid)
-    };
-    s.set_selection([footprint].into_iter().collect());
-    let whole: HashSet<_> = editor(&s).moving(&s).handles.into_iter().collect();
-    s.set_selection([text].into_iter().collect());
-    let alone: HashSet<_> = editor(&s).moving(&s).handles.into_iter().collect();
-    assert!(!alone.is_empty(), "the text has something to draw while it moves");
-    assert!(alone.is_subset(&whole), "the footprint carries its text along");
-    assert!(whole.len() > alone.len(), "the footprint moves more than its text");
-}

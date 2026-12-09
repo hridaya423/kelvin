@@ -84,6 +84,17 @@ Tests added since rule 41, each seen to fail with its code broken:
 | `net` ignored on a bare point | add_via |
 | shortfall left out of the refusal | add_via |
 
+## Gates (PC, head 25d89f543, 2026-12-08)
+
+- `cargo check --workspace --all-targets`: ok. `cargo xtask comments`: 0 forbidden.
+- `cargo te`: 3473 passed, 0 failed, 38 ignored. `cargo ti`: 139 passed, 0 failed.
+- `cargo to`: 2549 passed, 2 failed, 59 ignored. The 2 are `shell::plugins::tests::an_edited_plugin_reaches_the_open_panel`
+  and `shell::plugins::preview::tests::a_preview_of_older_parameters_or_an_older_design_is_dropped`; both fail the
+  same way on v02 6f9c07c23 without this branch.
+- `shell::tools::route::autoroute::tests::frames_run_under_16_ms_...` failed once in an earlier `cargo to` and passed
+  alone and in the last full run.
+- Not run: the ignored route safety matrix (`the_safety_matrix_of_the_default_autoroute`).
+
 ## Does not work / limits
 
 - The pair mode is a search, not a proof: a pair whose two nets cannot be placed by ripping up one leg at a time is
@@ -91,5 +102,7 @@ Tests added since rule 41, each seen to fail with its code broken:
 - The neck feedback only works when the search reports a neck. A path that the router cannot lay gives none, and
   that order is dropped.
 - The bench's agent run of task 6 was not repeated in this lane (ax-eff measures it).
+- The connector via rule is the autorouter's only: `board.route`, `board.add_via` and `board.stitch_vias` still place
+  a via where they are told or where it fits.
 - A next step for `board.route_diff_pair` is text only; no alternative is tried for pairs.
 - `near` with `side:"back"` can cut a pour off from a pad; DRC reports it and `save` is refused.

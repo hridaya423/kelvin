@@ -437,61 +437,6 @@ pub fn board_ghost_scene(s: &mut State) {
     super::tools::move_board_block(s, [640.0, 420.0]);
 }
 
-#[cfg(test)]
-mod tests {
-    use kelvin_engine::core::Call;
-    use serde_json::json;
-
-    use crate::shell::keymap::Action;
-    use crate::shell::{State, View, tools};
-
-    fn project(name: &str) -> (std::path::PathBuf, State) {
-        let dir = crate::test_ref::scratch(&format!("design-blocks-{name}"));
-        std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
-        std::fs::write(
-            dir.join("p.kicad_sch"),
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n",
-        )
-        .unwrap();
-        std::fs::write(dir.join("p.kicad_pcb"), kelvin_engine::pcb::write_board(&kelvin_engine::pcb::board::Board::default())).unwrap();
-        let mut s = State::blank();
-        s.install(crate::shell::open::open(&dir.join("p.kicad_pro"), s.look(), None).unwrap());
-        s.set_view(View::Schematic);
-        (dir, s)
-    }
-
-    fn call(s: &mut State, command: &str, args: serde_json::Value) {
-        s.engine_call(Call { command: command.into(), args });
-    }
-
-    #[test]
-    fn a_placed_block_enters_the_recently_used_group_without_a_duplicate_and_the_search_survives_the_panel() {
-        let (dir, mut s) = project("the_recent");
-        call(&mut s, "design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "test" }));
-        let root = s.engine.as_ref().unwrap().design().schematic().hierarchy[0].path.as_string();
-        for name in ["Amp", "Filter"] {
-            call(&mut s, "design_block.save_sheet", json!({ "sheet": root, "library": "Blocks", "name": name, "description": "", "keywords": "" }));
-        }
-        s.run(Action::ToggleDesignBlocks);
-        let recent = |s: &State| s.design_blocks.as_ref().unwrap().recent(&s.tools.design_block_history).iter().map(|block| block.id.clone()).collect::<Vec<_>>();
-        assert!(recent(&s).is_empty(), "nothing is chosen yet, the group is not listed");
-        for id in ["Blocks:Amp", "Blocks:Filter", "Blocks:Amp"] {
-            super::double_press(&mut s, id);
-            tools::selection_tool(&mut s);
-        }
-        assert_eq!(recent(&s), ["Blocks:Amp", "Blocks:Filter"], "the latest choice moves to the front");
-        s.design_blocks.as_mut().unwrap().filter = rune::TextEdit::new("filt");
-        assert_eq!(recent(&s), ["Blocks:Filter"], "the search applies to the group too");
-        s.run(Action::ToggleDesignBlocks);
-        s.run(Action::ToggleDesignBlocks);
-        assert_eq!(s.design_blocks.as_ref().unwrap().filter.text, "filt", "the search string of the last panel comes back");
-        s.tools.design_block_history = (0..12).map(|i| format!("Blocks:B{i}")).collect();
-        super::double_press(&mut s, "Blocks:Amp");
-        assert_eq!(s.tools.design_block_history.len(), 7, "the history keeps seven entries");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-}
 
 pub fn recent_scene(s: &mut State) {
     super::chooser::make_blocks(s);

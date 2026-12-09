@@ -209,7 +209,9 @@ mod tests {
     }
 
     #[test]
-    fn a_click_takes_the_outermost_group_that_is_not_entered() {
+    fn group_promote_cases() {
+        let cases: &[(&str, fn())] = &[
+            ("a_click_takes_the_outermost_group_that_is_not_entered", || {
         let groups = nested();
         assert_eq!(groups.promote(id(2), None), Some(id(10)));
         assert_eq!(groups.promote(id(1), None), Some(id(10)));
@@ -218,14 +220,26 @@ mod tests {
         assert_eq!(groups.promote(id(2), Some(id(10))), Some(id(11)));
         assert_eq!(groups.promote(id(1), Some(id(10))), Some(id(1)));
         assert_eq!(groups.promote(id(2), Some(id(11))), Some(id(2)));
-    }
-
-    #[test]
-    fn an_entered_group_keeps_out_what_lies_outside_it() {
+    }),
+            ("an_entered_group_keeps_out_what_lies_outside_it", || {
         let groups = nested();
         assert_eq!(groups.promote(id(4), Some(id(10))), None);
         assert_eq!(groups.promote(id(1), Some(id(11))), None);
         assert_eq!(groups.promote(id(10), Some(id(10))), None);
+    }),
+        ];
+        for (label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*case)) {
+                let message = if let Some(text) = payload.downcast_ref::<String>() {
+                    text.clone()
+                } else if let Some(text) = payload.downcast_ref::<&str>() {
+                    (*text).to_owned()
+                } else {
+                    String::new()
+                };
+                panic!("{label}: {message}");
+            }
+        }
     }
 
     #[test]

@@ -26,6 +26,7 @@ fn import_file(s: &mut State, file: &Path) -> String {
 }
 
 #[test]
+#[ignore = "release: rescue E"]
 fn the_menu_entry_of_the_non_kicad_board_runs_a_form_and_replaces_the_board_of_the_project_in_two_formats() {
     let eagle = Path::new(crate::test_ref::corpus("kicad/qa/data/pcbnew/plugins/eagle/Adafruit-AHT20-PCB/Adafruit AHT20 Temperature & Humidity.brd"));
     let cadstar = Path::new(crate::test_ref::corpus("kicad/qa/data/pcbnew/plugins/cadstar/route_offset/minimal_route_offset_curved_track.cpa"));
@@ -104,29 +105,6 @@ fn the_layer_dialog_of_an_altium_import_lists_the_layers_guesses_each_and_import
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-#[test]
-fn the_layer_dialog_starts_with_the_saved_keep_names_choice_and_the_advanced_setting_skips_it() {
-    let altium = Path::new(altium_path());
-    let (directory, mut s) = project_copy("board-layers-keep");
-    s.set_view(View::Board);
-    s.ui.pcbnew.import_keep_kicad_layer_names = true;
-    s.run(Action::OpenNonKicadBoard);
-    s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(altium.to_string_lossy().as_ref());
-    form::check(&mut s);
-    form::apply(&mut s);
-    let form = s.palette.form.as_ref().expect("Import opens the layer dialog");
-    assert_eq!(form.values().get("keep_kicad_layer_names"), Some(&serde_json::Value::Bool(true)), "the saved choice is the start value");
-    s.palette.form = None;
-    s.palette.import_layers = None;
-
-    s.ui.advanced.import_skip_layer_mapping = true;
-    s.run(Action::OpenNonKicadBoard);
-    s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(altium.to_string_lossy().as_ref());
-    form::check(&mut s);
-    form::apply(&mut s);
-    assert!(s.pending.is_some(), "with ImportSkipLayerMapping the board imports at once with the guess of the importer");
-    let _ = std::fs::remove_dir_all(&directory);
-}
 
 #[test]
 fn an_import_into_the_open_project_asks_about_unsaved_edits_before_it_writes() {

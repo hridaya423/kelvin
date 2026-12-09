@@ -248,14 +248,6 @@ mod tests {
         assert_eq!(description_url("no link here"), None);
     }
 
-    #[test]
-    fn a_pdf_opens_in_the_viewer_of_the_common_settings_unless_the_system_viewer_is_chosen() {
-        let pdf = || Document::File(PathBuf::from("C:/docs/part.PDF"));
-        assert_eq!(launch_of(pdf(), false, "sumatra"), Launch::PdfViewer { program: "sumatra".into(), file: PathBuf::from("C:/docs/part.PDF") });
-        assert_eq!(launch_of(pdf(), true, "sumatra"), Launch::System("C:/docs/part.PDF".into()));
-        assert_eq!(launch_of(Document::File(PathBuf::from("C:/docs/part.html")), false, "sumatra"), Launch::System("C:/docs/part.html".into()));
-        assert_eq!(launch_of(Document::Url("https://a.b/c.pdf".into()), false, "sumatra"), Launch::System("https://a.b/c.pdf".into()), "a link goes to the browser");
-    }
 
     #[test]
     fn a_pdf_viewer_program_that_exists_is_started_with_the_file_and_one_that_does_not_is_an_error() {

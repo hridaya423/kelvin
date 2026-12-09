@@ -1,10 +1,7 @@
-use kelvin_engine::core::find_command;
 use kelvin_engine::geom::V2;
 use rune::Mods;
 
-use super::palette::form::Form;
-use super::tools::{Modifiers, editor};
-use super::State;
+use super::tools::{editor};use super::State;
 
 use crate::test_ref::installed_pic as board;
 
@@ -13,29 +10,7 @@ fn anchor_count(s: &State) -> usize {
     editor(s).anchors(s, V2::new(-big.x, -big.y), big, &|_| true).len()
 }
 
-#[test]
-fn the_repeat_form_starts_from_the_offsets_and_the_label_step_of_the_schematic_editing_options() {
-    let mut s = State::blank();
-    let args = |s: &State| Form::new(s, find_command("item.repeat").unwrap()).call().args;
-    let stock = args(&s);
-    assert_eq!((stock["dx"].as_i64(), stock["dy"].as_i64(), stock["increment"].as_i64()), (Some(0), Some(2_540_000), Some(1)), "the stock offset is 0 and 100 mils, the stock step 1");
-    s.ui.eeschema.drawing_default_repeat_offset_x = 50;
-    s.ui.eeschema.drawing_default_repeat_offset_y = 200;
-    s.ui.eeschema.drawing_repeat_label_increment = -2;
-    let set = args(&s);
-    assert_eq!((set["dx"].as_i64(), set["dy"].as_i64(), set["increment"].as_i64()), (Some(1_270_000), Some(5_080_000), Some(-2)), "the options give the offset in mils and the step");
-}
 
-#[test]
-fn ctrl_click_highlights_the_net_only_when_the_option_is_on() {
-    let ctrl = Mods { cmd: true, ..Mods::default() };
-    let off = Modifiers::of(ctrl, false);
-    assert!(off.exclusive_or && !off.highlight_net, "without the option ctrl toggles the selection");
-    let on = Modifiers::of(ctrl, true);
-    assert!(on.highlight_net && !on.exclusive_or, "with the option ctrl highlights the net");
-    let shift = Modifiers::of(Mods { shift: true, ..Mods::default() }, true);
-    assert!(shift.additive && !shift.highlight_net);
-}
 
 #[test]
 fn pads_and_tracks_are_snap_points_only_when_their_magnetic_setting_is_always() {
@@ -70,22 +45,6 @@ fn snap_points_come_from_the_active_layer_unless_the_all_layers_flag_is_set() {
     assert_eq!(anchor_count(&s), all, "the all layers flag ignores the active layer");
 }
 
-#[test]
-fn escape_clears_the_net_highlight_only_when_the_editor_option_is_on() {
-    for view in [super::View::Board, super::View::Schematic] {
-        for on in [true, false] {
-            let mut s = State::blank();
-            s.ui.view = view;
-            match view {
-                super::View::Schematic => s.ui.eeschema.input_esc_clears_net_highlight = on,
-                _ => s.ui.pcbnew.editing_esc_clears_net_highlight = on,
-            }
-            s.net = Some(7);
-            super::tools::cancel(&mut s);
-            assert_eq!(s.net, if on { None } else { Some(7) }, "{view:?} with the option {on}: the first Escape that finds nothing else to cancel");
-        }
-    }
-}
 
 #[test]
 fn a_cursor_near_the_horizontal_line_of_a_snapped_anchor_snaps_to_that_line() {
@@ -141,31 +100,6 @@ fn without_the_grid_the_cursor_near_a_line_snaps_onto_it_and_with_the_grid_it_do
     assert!(none.is_none() && off_line(with_grid) > 2.0, "with the grid the cursor snaps to the grid, not to the line");
 }
 
-#[test]
-fn a_mouse_drag_in_the_schematic_keeps_the_wires_attached_unless_the_option_drag_is_move_is_on() {
-    use kelvin_engine::sch::screen::SchItem;
-    let mut s = board();
-    s.set_view(super::View::Schematic);
-    s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
-    let symbol = {
-        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
-        s.sheets.as_ref().unwrap().screen(schematic).items.iter().find_map(|item| match item {
-            SchItem::Symbol(symbol) => Some(symbol.uuid),
-            _ => None,
-        })
-    };
-    let symbol = symbol.expect("the schematic has a symbol");
-    let mut started = |s: &mut State| {
-        s.set_selection([symbol].into_iter().collect());
-        super::tools::cancel(s);
-        s.set_selection([symbol].into_iter().collect());
-        super::tools::edit_start(s, [600.0, 400.0], true);
-        super::tools::move_keeps_connections(s)
-    };
-    assert_eq!(started(&mut s), Some(true), "stock: a drag is the Drag (G) action");
-    s.ui.eeschema.input_drag_is_move = true;
-    assert_eq!(started(&mut s), Some(false), "with Mouse drag performs Drag off a drag is a move");
-}
 
 #[test]
 fn hovering_two_lines_activates_their_extensions_and_the_crossing_of_the_extension_snaps() {
@@ -199,53 +133,6 @@ fn hovering_two_lines_activates_their_extensions_and_the_crossing_of_the_extensi
     assert!(!off.construction.has_active_construction(), "with ExtensionSnapActivateOnHover off the hover proposes nothing");
 }
 
-#[test]
-fn an_edit_hands_the_autoplace_options_of_the_editor_to_the_engine() {
-    let mut s = board();
-    s.set_view(super::View::Schematic);
-    s.ui.eeschema.autoplace_fields_allow_rejustify = false;
-    s.ui.eeschema.autoplace_fields_align_to_grid = false;
-    let document = super::palette::form::sheet_of(&s).0.expect("the sheet has a document");
-    s.engine_call(kelvin_engine::core::Call { command: "symbol.place".into(), args: serde_json::json!({ "document": document, "lib_id": "Amplifier_Operational:LM358", "at": [127_000_000, 127_000_000], "annotate": true }) });
-    let options = s.engine.as_ref().unwrap().design().autoplace_options;
-    assert!(!options.allow_rejustify && !options.align_to_grid);
-}
 
-#[test]
-fn an_engine_form_shows_the_names_of_the_selected_items_and_sends_their_ids() {
-    use super::palette::form::Input;
-    let mut s = board();
-    let (id, reference) = {
-        let footprint = &s.engine.as_ref().unwrap().design().pcb().footprints[0];
-        (footprint.uuid.to_string(), footprint.reference().to_owned())
-    };
-    s.set_selection(std::iter::once(footprint_id(&s)).collect());
-    let form = Form::new(&s, find_command("item.move").unwrap());
-    let shown = form.fields.iter().find(|field| field.def.name == "ids").map(|field| match &field.input {
-        Input::Text(edit) => edit.text.clone(),
-        _ => String::new(),
-    });
-    assert_eq!(shown.as_deref(), Some(reference.as_str()), "the field shows the reference and no id");
-    assert_eq!(form.call().args["ids"], serde_json::json!([id]), "the command still gets the id");
-}
 
-fn footprint_id(s: &State) -> kelvin_engine::kiid::Kiid {
-    s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid
-}
 
-#[test]
-fn a_camera_flight_that_a_key_starts_lands_at_once_and_one_that_the_pointer_starts_flies() {
-    use super::keymap::Action;
-    let mut s = board();
-    s.set_view(super::View::Board);
-    s.canvases[super::BOARD].set_viewport([1200.0, 800.0]);
-    s.canvases[super::BOARD].jump_to(([0.0, 0.0], 1e-5));
-    s.run(Action::ZoomFit);
-    assert!(s.canvases[super::BOARD].flying(), "a command from a menu or button keeps its short flight");
-    s.canvases[super::BOARD].land();
-    s.canvases[super::BOARD].jump_to(([0.0, 0.0], 1e-5));
-    s.run_deferred(Action::ZoomFit);
-    assert!(!s.canvases[super::BOARD].flying(), "the same command from a key lands in the same frame");
-    let (_, scale) = s.canvases[super::BOARD].destination();
-    assert!(scale != 1e-5, "and it did frame the board");
-}

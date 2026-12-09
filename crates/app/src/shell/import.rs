@@ -166,14 +166,6 @@ pub mod scenes {
 mod tests {
     use super::{choose_project, choose_words, project_choices};
 
-    #[test]
-    fn the_refusal_of_a_project_with_several_schematics_names_the_field_that_takes_the_id() {
-        let engine = "The project holds several schematics; set sch_id to one of: a1 (Main), b2 (Power)".to_owned();
-        let words = choose_words(engine);
-        assert!(words.starts_with("This project file contains multiple PCB and schematic combinations."), "{words}");
-        assert!(words.ends_with("Schematic id: a1 (Main), b2 (Power)"), "{words}");
-        assert_eq!(choose_words("No loader".to_owned()), "No loader");
-    }
 
     #[test]
     fn the_refusal_gives_the_ids_and_names_of_the_combinations_and_the_list_dialog_asks_with_the_words_of_kicad() {

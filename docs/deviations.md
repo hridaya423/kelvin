@@ -827,3 +827,27 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Test: `preferences::common_tests::cancel_writes_the_old_colours_back_to_the_user_theme_file_and_removes_a_file_that_the_session_made` (the theme write-back); the PCM toast and report lines are verified by throwaway probes run by the lane (a folder under a regular file), not kept.
 - Outputs: every file is written as before, with the same bytes and order. A save that succeeds shows nothing new. Only the report of a failed save differs.
 - Decided: 2026-12-09, the orchestrator (pre-approved class).
+
+### Background thread that does not start: the failure is reported
+
+- Lane: gardening (slop-b)
+- Reason class: the user waits for a program that never starts
+- KiCad source: none. The agent bar, the ghost diff and the MCP attach server are Kelvin features with no KiCad counterpart, so KiCad has no behaviour to port here.
+- KiCad does: nothing, because the features do not exist in KiCad.
+- Kelvin does: a failed thread start is reported where the result was dropped before. The ghost diff sets its DRC state to `Unavailable` with "the checking thread did not start: {error}" (`crates/app/src/shell/ghost_diff.rs`), which the status line shows as "DRC near the change did not run: ...". An agent launch returns the spawn error from `Process::start` (`crates/app/src/shell/agentbar/run.rs`, after killing the child) and the agent bar shows "{agent} did not start: {error}. Check {program}." An attach connection whose thread does not start prints "kelvin: `kelvin mcp --attach` cannot serve a connection, its thread did not start: {error}" to stderr (`crates/app/src/shell/attach/wire.rs`) and the listener serves the next connection.
+- Why: the dropped result left the ghost diff in "checking" for ever, left the agent program waiting on a prompt that was never written or unread output, and left an MCP client connected to a server that never answers.
+- Test: none kept. A thread spawn failure cannot be forced in a test without a fault-injection seam, which this package does not add; the three sites were verified by reading the poll and launch paths that consumed the dropped results.
+- Outputs: no file Kelvin writes differs. A thread that starts shows nothing new. Only the report of a failed start differs.
+- Decided: 2026-12-09, the orchestrator (package `slop-ab.md`, lane B item 1).
+
+### Probe report that cannot be written: the failure is reported
+
+- Lane: gardening (slop-b)
+- Reason class: loses or corrupts work
+- KiCad source: none. The `kprobe` timing probe is Kelvin diagnostics with no KiCad counterpart.
+- KiCad does: nothing, because the probe does not exist in KiCad.
+- Kelvin does: when `KPROBE_OUT` names a file that cannot be written, the probe prints "kprobe: could not write the report to {path}: {error}" instead of "kprobe: report written" (`crates/engine/src/kprobe.rs`).
+- Why: the probe claimed the report was written when it was lost, and the measurement the user asked for was gone with no sign.
+- Test: none kept. The probe runs only under `KPROBE_REST` and `KPROBE_OUT` in a timed app run; the lane verified the branch by reading `first_full_frame`.
+- Outputs: the report bytes are unchanged on success, and the success line is unchanged. Only the report of a failed write differs.
+- Decided: 2026-12-09, the orchestrator (package `slop-ab.md`, lane B item 1).

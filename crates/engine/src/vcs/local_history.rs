@@ -149,8 +149,8 @@ impl LocalHistory {
             }
             for (name, text) in [(".gitignore", GITIGNORE), ("README.txt", README)] {
                 let file = self.history.join(name);
-                if !file.exists() {
-                    let _ = std::fs::write(file, text);
+                if !file.exists() && std::fs::write(file, text).is_err() {
+                    return false;
                 }
             }
         }

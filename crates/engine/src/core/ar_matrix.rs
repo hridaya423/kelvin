@@ -149,13 +149,11 @@ impl ArMatrix {
         row_min = 0.max(row_min.min(self.nrows - 1));
         row_max = 0.max(row_max.min(self.nrows - 1));
         let mut dx = ux1 - ux0;
-        let mut dy = uy1 - uy0;
+        let dy = uy1 - uy0;
         let angle = EdaAngle::from_vector(V2::new(dx, dy));
         let mut rotated = V2::new(dx, dy);
         rotate_point(&mut rotated, angle);
         dx = rotated.x;
-        dy = rotated.y;
-        let _ = dy;
         for col in col_min..=col_max {
             let cxr = i64::from(col) * i64::from(grid) - i64::from(ux0);
             for row in row_min..=row_max {

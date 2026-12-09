@@ -1,43 +1,26 @@
-crates/app/src/board_statistics/view.rs::silencer	1	silencer counted 2026-12-09; may only shrink
-crates/app/src/canvas/picture.rs	1	dropped error calls counted 2026-12-09; may only shrink
-crates/app/src/fields_table/export_view.rs::silencer	1	silencer counted 2026-12-09; may only shrink
-crates/app/src/fields_table/view.rs::silencer	1	silencer counted 2026-12-09; may only shrink
-crates/app/src/footprint_viewer/view.rs::silencer	1	silencer counted 2026-12-09; may only shrink
-crates/app/src/project_manager/jobset.rs	2	dropped error calls counted 2026-12-09; may only shrink
-crates/app/src/project_manager/mod.rs	1	dropped error calls counted 2026-12-09; may only shrink
-crates/app/src/project_manager/welcome.rs	1	dropped error calls counted 2026-12-09; may only shrink
-crates/app/src/shell/agentbar/run.rs	2	dropped error calls counted 2026-12-09; may only shrink
-crates/app/src/shell/attach/wire.rs	1	dropped error calls counted 2026-12-09; may only shrink
-crates/app/src/shell/chooser_columns.rs::silencer	1	silencer counted 2026-12-09; may only shrink
-crates/app/src/shell/ghost_diff.rs	1	dropped error calls counted 2026-12-09; may only shrink
-crates/app/src/shell/mod.rs	1	dropped error calls counted 2026-12-09; may only shrink
-crates/app/src/shell/net_navigator_tests.rs::silencer	1	silencer counted 2026-12-09; may only shrink
-crates/app/src/shell/tools/draw_import.rs	1	dropped error calls counted 2026-12-09; may only shrink
-crates/app/src/start_wizard/pictures.rs	1	dropped error calls counted 2026-12-09; may only shrink
-crates/engine/src/core/ar_matrix.rs::silencer	1	silencer counted 2026-12-09; may only shrink
-crates/engine/src/core/route_steps.rs	2	dropped error calls counted 2026-12-09; may only shrink
-crates/engine/src/import/kicad_legacy/board.rs::silencer	1	silencer counted 2026-12-09; may only shrink
-crates/engine/src/jobs/project_files.rs	1	dropped error calls counted 2026-12-09; may only shrink
-crates/engine/src/kprobe.rs	3	dropped error calls counted 2026-12-09; may only shrink
-crates/engine/src/parts/fetch.rs::silencer	1	silencer counted 2026-12-09; may only shrink
-crates/engine/src/pcb/export/gendrill_writer_base.rs::silencer	1	silencer counted 2026-12-09; may only shrink
-crates/engine/src/pcb/zone_fill/memo.rs	1	dropped error calls counted 2026-12-09; may only shrink
-crates/engine/src/project/embedded_sheet.rs	1	dropped error calls counted 2026-12-09; may only shrink
-crates/engine/src/project/pcm.rs	3	dropped error calls counted 2026-12-09; may only shrink
-crates/engine/src/properties/acc_board.rs::silencer	3	silencer counted 2026-12-09; may only shrink
-crates/engine/src/sim/serializer.rs::silencer	1	silencer counted 2026-12-09; may only shrink
-crates/engine/src/vcs/local_history.rs	1	dropped error calls counted 2026-12-09; may only shrink
-crates/engine/src/vcs/tests.rs::silencer	1	silencer counted 2026-12-09; may only shrink
-xtask/src/barcode.rs	3	dropped error calls counted 2026-12-09; may only shrink
-xtask/src/connectivity.rs	1	dropped error calls counted 2026-12-09; may only shrink
-xtask/src/frame_times.rs	1	dropped error calls counted 2026-12-09; may only shrink
-xtask/src/import_compare.rs	4	dropped error calls counted 2026-12-09; may only shrink
-xtask/src/import_misc.rs	1	dropped error calls counted 2026-12-09; may only shrink
-xtask/src/pcb.rs	2	dropped error calls counted 2026-12-09; may only shrink
-xtask/src/pcb_edit.rs	4	dropped error calls counted 2026-12-09; may only shrink
-xtask/src/properties_sweep.rs	2	dropped error calls counted 2026-12-09; may only shrink
-xtask/src/specctra.rs	1	dropped error calls counted 2026-12-09; may only shrink
-xtask/src/text_vars.rs	1	dropped error calls counted 2026-12-09; may only shrink
-xtask/src/weird.rs	2	dropped error calls counted 2026-12-09; may only shrink
-xtask/src/zones.rs	1	dropped error calls counted 2026-12-09; may only shrink
-xtask/src/zones_attack.rs	2	dropped error calls counted 2026-12-09; may only shrink
+crates/app/src/canvas/picture.rs	1	best-effort cache store of the first picture for the next open; nothing waits for it
+crates/app/src/project_manager/jobset.rs	2	scene staging writes
+crates/app/src/project_manager/mod.rs	1	scene staging placeholder files
+crates/app/src/project_manager/welcome.rs	1	decorative welcome plate previews; a missing plate stays a placeholder
+crates/app/src/shell/mod.rs	1	scene staging copy of the corpus project
+crates/app/src/shell/tools/draw_import.rs	1	scene staging writes
+crates/app/src/start_wizard/pictures.rs	1	decorative setup picture previews; a missing picture stays a placeholder
+crates/engine/src/core/route_steps.rs	2	background drop of the router tool; a failed spawn drops the value on this thread instead
+crates/engine/src/jobs/project_files.rs	1	default local settings file beside the project; a failed write is retried by the next job and no job result depends on it
+crates/engine/src/kprobe.rs	2	diagnostic probe trigger reports, written only under KPROBE_TRIGGER
+crates/engine/src/parts/fetch.rs::silencer	1	best-effort private cache directory; a failed create only misses the cache
+crates/engine/src/pcb/zone_fill/memo.rs	1	idle memo cleanup thread; nothing waits for it and slots also release by path
+crates/engine/src/project/embedded_sheet.rs	1	materialized temp file; the is_file check after the write turns a failure into None
+crates/engine/src/project/pcm.rs	3	PCM repository cache files; a failed write only re-fetches on the next open
+xtask/src/barcode.rs	2	diagnostic region dumps beside the case; the comparison runs in memory
+xtask/src/connectivity.rs	1	.fail record; the failure itself is returned
+xtask/src/import_compare.rs	4	diff dumps for inspection; the difference is reported either way
+xtask/src/import_misc.rs	1	kept copy of a differing svg for inspection; the difference is reported either way
+xtask/src/pcb.rs	2	env-gated diff dump files
+xtask/src/pcb_edit.rs	4	gate scratch copies and diff dumps; a failed copy fails the open below and is tallied
+xtask/src/properties_sweep.rs	2	env-gated diff dump files
+xtask/src/specctra.rs	1	env-gated dump file
+xtask/src/text_vars.rs	1	diagnostic dump file; the comparison runs in memory
+xtask/src/weird.rs	2	diagnostic differences dump files; the verdict is reported either way
+xtask/src/zones.rs	1	.fail record; the failure itself is returned
+xtask/src/zones_attack.rs	2	gate harness scratch copies and state files

@@ -722,12 +722,6 @@ fn footprint_mut<'a>(item: &'a mut ItemMut) -> &'a mut Footprint {
     }
 }
 
-fn attribute(name: &'static str, flag: i32) -> Option<Accessor> {
-    let _ = name;
-    let _ = flag;
-    None
-}
-
 const NO_FLIP: &str = "the children of the footprint: pads, drawings, zones and groups move and rotate with it (FOOTPRINT::SetPosition, SetOrientation, Flip)";
 
 fn footprint(name: &str) -> Option<Accessor> {
@@ -743,7 +737,6 @@ fn footprint(name: &str) -> Option<Accessor> {
             )
         };
     }
-    let _ = attribute;
     match name {
         "Layer" => partial(
             |_, i| Ok(Value::Enum(footprint_of(i).layer.0)),

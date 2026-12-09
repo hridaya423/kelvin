@@ -76,7 +76,7 @@ fn find_net_puts_the_net_of_the_selection_in_the_filter_and_lists_that_net_alone
 #[test]
 fn a_single_item_selected_on_the_canvas_selects_its_row_in_the_tree_and_opens_its_net_and_sheet() {
     let mut s = opened();
-    let (id, parent) = {
+    let (_id, parent) = {
         let navigator = s.net_navigator.as_ref().unwrap();
         let leaf = navigator.nets.iter().flat_map(|net| net.sheets.iter().flat_map(|sheet| sheet.leaves.iter())).find(|leaf| leaf.parent.is_some()).expect("a pin of a symbol is in the tree");
         (leaf.id, leaf.parent.unwrap())
@@ -89,7 +89,6 @@ fn a_single_item_selected_on_the_canvas_selects_its_row_in_the_tree_and_opens_it
     assert_eq!(leaf.parent.unwrap_or(leaf.id), parent, "the row belongs to the selected item");
     let shown = navigator.visible_leaf_node(0).is_some();
     assert!(shown, "the net and the sheet of the row are open");
-    let _ = id;
     s.set_selection(std::collections::HashSet::new());
     assert_eq!(s.net_navigator.as_ref().unwrap().selected, Some(chosen), "an empty selection leaves the row");
 }

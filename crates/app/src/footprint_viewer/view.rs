@@ -37,8 +37,7 @@ pub fn footprint_row_key(index: usize, name: &str) -> String {
     format!("fpv-footprint-{index}-{name}")
 }
 
-fn focus_after(s: &State, tx: &mut Tx, key: Option<String>) {
-    let _ = s;
+fn focus_after(_s: &State, tx: &mut Tx, key: Option<String>) {
     if let Some(key) = key {
         tx.focus_when_shown(key, false);
     }

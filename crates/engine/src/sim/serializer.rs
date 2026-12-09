@@ -109,7 +109,6 @@ fn field_infer_value_grammar(p: &mut P) -> Matched {
                 p.pos = end;
                 Ok(true)
             })?;
-            let _ = start;
             Ok(true)
         },
         "expected 'R', 'C', 'L', 'V', 'I' or a number",

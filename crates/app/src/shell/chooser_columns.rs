@@ -61,8 +61,7 @@ pub fn open(s: &mut State) {
 }
 
 pub fn menu(s: &mut State, at: [f32; 2]) {
-    let Some(chooser) = s.chooser.as_ref().filter(|chooser| configurable(chooser)) else { return };
-    let _ = chooser;
+    let Some(_chooser) = s.chooser.as_ref().filter(|chooser| configurable(chooser)) else { return };
     s.palette.menu = Some(Menu {
         at,
         rows: vec![Row::Item { label: "Select Columns...".to_owned(), keys: Vec::new(), pick: Pick::Run(Target::Command(Action::SelectLibTreeColumns)), disabled: None, checked: None }],

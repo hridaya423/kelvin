@@ -105,8 +105,10 @@ pub fn increment_string(text: &str, delta: i32, right_index: usize) -> Option<St
 mod tests {
     use super::increment_string;
 
-    #[test]
-    fn matches_the_kicad_cases_that_use_the_drawing_sheet_settings() {
+        #[test]
+    fn drawing_increment() {
+        let cases: &[(&str, fn())] = &[
+            ("matches_the_kicad_cases_that_use_the_drawing_sheet_settings", || {
         let cases = [
             ("", 1, None),
             ("1", 1, Some("2")),
@@ -138,10 +140,8 @@ mod tests {
         for (input, delta, expected) in cases {
             assert_eq!(increment_string(input, delta, 0).as_deref(), expected, "{input:?} {delta}");
         }
-    }
-
-    #[test]
-    fn steps_the_part_that_the_index_names() {
+    }),
+            ("steps_the_part_that_the_index_names", || {
         let cases = [
             ("", 1, 1, None),
             ("", -1, 1, None),
@@ -154,5 +154,14 @@ mod tests {
         for (input, delta, index, expected) in cases {
             assert_eq!(increment_string(input, delta, index).as_deref(), expected, "{input:?} {delta} {index}");
         }
+    }),
+        ];
+        for &(label, case) in cases {
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+                let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+                panic!("{label}: {message}");
+            }
+        }
     }
+
 }

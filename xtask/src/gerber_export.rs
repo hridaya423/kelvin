@@ -14,8 +14,19 @@ const LONG_SIDE: f64 = 3000.0;
 const TIMEOUT: Duration = Duration::from_secs(600);
 
 fn kicad_oracle(what: &str, command: &mut Command, limit: Duration, out: &Path) -> Result<(), String> {
-    command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    crate::oracle_run::run_oracle(command, limit, &[0]).map_err(|reason| format!("kicad-cli {reason} while it wrote {what}"))?;
+    let (stdout_path, stderr_path) = (out.with_extension("oracle-stdout"), out.with_extension("oracle-stderr"));
+    let capture = |path: &Path| fs::File::create(path).map_err(|error| format!("cannot create {}: {error}", path.display()));
+    command.stdin(std::process::Stdio::null()).stdout(capture(&stdout_path)?).stderr(capture(&stderr_path)?);
+    let result = crate::oracle_run::run_oracle(command, limit, &[0]);
+    let stdout = fs::read_to_string(&stdout_path).unwrap_or_default();
+    let stderr = fs::read_to_string(&stderr_path).unwrap_or_default();
+    let _ = fs::remove_file(&stdout_path);
+    let _ = fs::remove_file(&stderr_path);
+    let tail: Vec<&str> = stdout.lines().chain(stderr.lines()).filter(|line| !line.trim().is_empty()).collect();
+    let tail = tail[tail.len().saturating_sub(3)..].join("\n");
+    if let Err(reason) = result {
+        return Err(if tail.is_empty() { format!("kicad-cli {reason} while it wrote {what}") } else { format!("kicad-cli {reason} while it wrote {what}: {tail}") });
+    }
     if fs::read_dir(out).is_ok_and(|mut entries| entries.next().is_some()) { Ok(()) } else { Err(format!("kicad-cli ended with exit code 0 and wrote no file of {what}")) }
 }
 
@@ -165,6 +176,21 @@ mod tests {
         let wrote = |command: &mut Command| kicad_oracle("the plot", command, Duration::from_secs(20), &work);
         let error = wrote(&mut fakes::writes_then_exits_with(&work.join("cut.gbr"), 3)).expect_err("a run that ends with exit code 3 fails, also when it wrote a file");
         assert!(error.contains("ended with exit code 3") && error.ends_with("while it wrote the plot"), "{error}");
+        #[cfg(windows)]
+        let noisy = {
+            use std::os::windows::process::CommandExt;
+            let mut command = Command::new("cmd");
+            command.raw_arg(format!("/C echo cut>{} & echo oracle-text>&2 & exit 3", work.join("noisy.gbr").display()));
+            command
+        };
+        #[cfg(not(windows))]
+        let noisy = {
+            let mut command = Command::new("sh");
+            command.arg("-c").arg(format!("echo cut > '{}'; echo oracle-text >&2; exit 3", work.join("noisy.gbr").display()));
+            command
+        };
+        let error = kicad_oracle("the plot", &mut noisy, Duration::from_secs(20), &work).expect_err("a noisy run that ends early fails with its output");
+        assert!(error.contains("ended with exit code 3") && error.contains("oracle-text"), "{error}");
         let error = kicad_oracle("the plot", &mut fakes::never_ends(), Duration::from_millis(300), &work).expect_err("a run that does not end fails");
         assert!(error.contains("stopped at the time limit") && error.ends_with("while it wrote the plot"), "{error}");
         let empty = work.join("empty");

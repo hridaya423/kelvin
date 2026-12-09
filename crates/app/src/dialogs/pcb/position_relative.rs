@@ -8,6 +8,7 @@ use kelvin_engine::geom::vector2d::V2D;
 use kelvin_engine::kiid::Kiid;
 use serde_json::{Value, json};
 
+use super::offset_item::{changed, offset};
 use super::{ANGLE, LENGTH};
 use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_close, title_key, text};
 use crate::shell::State;
@@ -64,15 +65,6 @@ fn polar(values: &Values) -> bool {
     values.get("polar") == Some(&Value::Bool(true))
 }
 
-fn offset(values: &Values) -> (i64, i64) {
-    if polar(values) {
-        let (r, q) = (number(values, "distance"), EdaAngle::degrees(number(values, "theta")));
-        ((r * q.cos()).round() as i64, (r * q.sin()).round() as i64)
-    } else {
-        (number(values, "x").round() as i64, number(values, "y").round() as i64)
-    }
-}
-
 fn args(values: &Values, form: &Form) -> Values {
     let (dx, dy) = offset(values);
     let mut args = Values::new();
@@ -111,24 +103,6 @@ fn shown(values: &Values, name: &str) -> bool {
 
 fn check(values: &Values) -> Option<(&'static str, String)> {
     (text(values, "reference") == "item" && text(values, "reference_item").is_empty()).then(|| ("reference_item", "Choose the reference item.".to_owned()))
-}
-
-fn changed(form: &mut Form, name: &str) {
-    if name != "polar" {
-        return;
-    }
-    let values = form.values();
-    if polar(&values) {
-        let (x, y) = (number(&values, "x"), number(&values, "y"));
-        let r = x.hypot(y);
-        let q = if r != 0.0 { EdaAngle::from_vector_d(V2D::new(x, y)).as_degrees() } else { 0.0 };
-        form.fill_length("distance", r.round() as i64);
-        form.fill_number("theta", q);
-    } else {
-        let (x, y) = offset(&values);
-        form.fill_length("x", x);
-        form.fill_length("y", y);
-    }
 }
 
 fn load(s: &State, form: &mut Form) {

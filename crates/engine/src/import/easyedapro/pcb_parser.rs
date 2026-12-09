@@ -19,7 +19,7 @@ use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
 use crate::import::easyeda::common::{footprint_is_on_layer, footprint_layer_bbox, line_chain, set_poly_shape};
-use crate::import::easyeda::pcb_parser::{connect_drawing_shapes, smd_mask};
+use crate::import::easyeda::pcb_parser::{add_hidden_user_field, connect_drawing_shapes, smd_mask};
 use crate::import::easyeda::IoError;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
@@ -510,15 +510,6 @@ fn size_of(json: &Value) -> usize {
 
 fn has_field(footprint: &Footprint, name: &str) -> bool {
     footprint.fields.iter().any(|field| field.id == FieldId::User && field.name == name)
-}
-
-fn add_hidden_user_field(footprint: &mut Footprint, name: &str, value: &str) {
-    let mut text = Text::new_in_footprint(footprint.pos, footprint.layer);
-    text.layer = CMTS_USER;
-    text.base.visible = false;
-    text.base.text = value.to_string();
-    let ordinal = footprint.next_field_ordinal();
-    footprint.fields.push(Field { text, id: FieldId::User, ordinal, name: name.to_string() });
 }
 
 fn iu_to_mm(value: f64) -> f64 {

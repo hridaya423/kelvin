@@ -115,7 +115,7 @@ pub(super) const SYMBOL_FIELDS: QueryDef = QueryDef {
 
 const ATTRIBUTES: [&str; 5] = ["${DNP}", "${EXCLUDE_FROM_BOARD}", "${EXCLUDE_FROM_BOM}", "${EXCLUDE_FROM_POS_FILES}", "${EXCLUDE_FROM_SIM}"];
 
-fn symbol_list(design: &Design) -> Vec<Reference> {
+pub(crate) fn symbol_list(design: &Design) -> Vec<Reference> {
     let schematic = design.schematic();
     let mut list = Vec::new();
     for sheet in &schematic.hierarchy {

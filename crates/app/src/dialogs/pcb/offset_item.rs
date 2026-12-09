@@ -52,7 +52,7 @@ fn polar(values: &Values) -> bool {
     values.get("polar") == Some(&Value::Bool(true))
 }
 
-fn offset(values: &Values) -> (i64, i64) {
+pub(super) fn offset(values: &Values) -> (i64, i64) {
     if polar(values) {
         let (r, q) = (number(values, "distance"), EdaAngle::degrees(number(values, "theta")));
         ((r * q.cos()).round() as i64, (r * q.sin()).round() as i64)
@@ -95,7 +95,7 @@ fn load(s: &State, form: &mut Form) {
     fill(form, i64::from(vector.x), i64::from(vector.y));
 }
 
-fn changed(form: &mut Form, name: &str) {
+pub(super) fn changed(form: &mut Form, name: &str) {
     if name != "polar" {
         return;
     }

@@ -11,7 +11,7 @@ use crate::sch::connectivity::graph::{ConnectionGraph, Priority};
 use crate::sch::connectivity::items::{ItemId, ItemType};
 use crate::sch::hierarchy::Schematic;
 use crate::sch::screen::SchItem;
-use crate::sch::label::{set_spin_style, Label, LabelKind, SpinStyle};
+use crate::sch::label::{rotate_ccw, set_spin_style, Label, LabelKind, SpinStyle};
 use crate::sch::transform::{spin_mirror_x, spin_mirror_y};
 use crate::sch::lib_symbol::{LibItem, PinOrientation};
 use crate::sch::symbol::{Symbol, SYM_MIRROR_X, SYM_MIRROR_Y, SYM_ORIENT_0, SYM_ORIENT_180, SYM_ORIENT_270, SYM_ORIENT_90};
@@ -42,15 +42,6 @@ pub(super) struct Nets<'a> {
     pub schematic: &'a Schematic,
     pub resolver: &'a Resolver<'a>,
     pub text_size: i32,
-}
-
-fn rotate_ccw(spin: SpinStyle) -> SpinStyle {
-    match spin {
-        SpinStyle::Left => SpinStyle::Bottom,
-        SpinStyle::Bottom => SpinStyle::Right,
-        SpinStyle::Right => SpinStyle::Up,
-        SpinStyle::Up => SpinStyle::Left,
-    }
 }
 
 const ORIENTATIONS: [(i32, u32, bool, bool); 12] = [

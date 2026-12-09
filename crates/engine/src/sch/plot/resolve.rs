@@ -62,17 +62,6 @@ const RESOLVE_TEXT_RECURSION_DEPTH: i32 = 6;
 
 use crate::ctext::has_text_vars;
 
-fn is_label_operating_point(token: &str) -> bool {
-    let Some(rest) = token.strip_prefix("OP") else { return false };
-    let mut chars = rest.chars();
-    if chars.next().is_none() {
-        return true;
-    }
-    let rest = chars.as_str();
-    let rest = rest.strip_prefix(|c: char| c.is_ascii_digit()).unwrap_or(rest);
-    rest.chars().all(|c| c.is_ascii_alphabetic())
-}
-
 fn operating_point(net_name: &str) -> String {
     let spice_net_name = convert_to_spice_markup(&net_name.to_lowercase());
     if spice_net_name == "gnd" || spice_net_name == "0" { String::new() } else { "--".to_string() }
@@ -437,7 +426,7 @@ impl PlotContext<'_> {
             return true;
         }
         let connection = self.net(label.uuid).filter(|info| info.net.is_some());
-        if is_label_operating_point(token) {
+        if crate::sch::erc::is_operating_point(token) {
             *token = connection.and_then(|info| info.net.as_deref()).map_or_else(|| "?".to_string(), operating_point);
             return true;
         }

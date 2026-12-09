@@ -25,7 +25,7 @@ fn top_level() -> PathBuf {
     PathBuf::from(String::from_utf8(shown.stdout).expect("git prints a UTF-8 path").trim_end())
 }
 
-fn listed_sources(root: &PathBuf) -> Vec<(String, String)> {
+pub(crate) fn listed_sources(root: &PathBuf) -> Vec<(String, String)> {
     let shown = Command::new("git")
         .current_dir(root)
         .args(["ls-files", "--cached", "--others", "--exclude-standard", "--", "*.rs"])

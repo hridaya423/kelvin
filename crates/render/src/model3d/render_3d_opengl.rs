@@ -455,16 +455,6 @@ fn get_3d_models<'a>(lists: &'a SceneLists, adapter: &BoardAdapter, render_trans
     list
 }
 
-fn sort_by_less<T>(items: &mut [T], less: impl Fn(&T, &T) -> bool) {
-    for i in 1..items.len() {
-        let mut j = i;
-        while j > 0 && less(&items[j], &items[j - 1]) {
-            items.swap(j, j - 1);
-            j -= 1;
-        }
-    }
-}
-
 fn world_center(world: &Mat4, bbox: &Bbox3d) -> [f32; 3] {
     let center = bbox_center(bbox);
     let p = glm::mul_vec4(world, [center[0], center[1], center[2], 1.0]);
@@ -487,7 +477,7 @@ impl Recorder<'_> {
             for (_, mat, distance) in &mut materials {
                 *distance = glm::length(glm::sub(camera, world_center(&mtr.model_world_mat, &mat.bbox)));
             }
-            sort_by_less(&mut materials, |a, b| {
+            kelvin_engine::geom::stl_sort::stable_sort_by_less(&mut materials, |a, b| {
                 let (a_inside_b, b_inside_a) = (bbox_inside(&a.1.bbox, &b.1.bbox), bbox_inside(&b.1.bbox, &a.1.bbox));
                 if a_inside_b != b_inside_a {
                     return b_inside_a;
@@ -552,7 +542,7 @@ fn render_transparent_models(recorder: &mut Recorder, adapter: &BoardAdapter, ca
         .enumerate()
         .map(|(i, mtr)| (i, mtr, glm::length(glm::sub(camera_pos, world_center(&mtr.model_world_mat, &mtr.model.model_bbox)))))
         .collect();
-    sort_by_less(&mut sorted, |a, b| if a.2 != b.2 { a.2 > b.2 } else { a.0 > b.0 });
+    kelvin_engine::geom::stl_sort::stable_sort_by_less(&mut sorted, |a, b| if a.2 != b.2 { a.2 > b.2 } else { a.0 > b.0 });
     for (_, mtr, _) in sorted {
         recorder.render_model(mtr, Some(camera_pos), adapter.cfg.render_opengl_show_model_bbox, selection);
     }

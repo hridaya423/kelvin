@@ -14,7 +14,7 @@ fn pcb_style(style: PcbStyle) -> i32 {
     if style == PcbStyle::Default { PcbStyle::Solid as i32 } else { style as i32 }
 }
 
-fn sch_style(style: SchStyle) -> i32 {
+pub(super) fn sch_style(style: SchStyle) -> i32 {
     match style {
         SchStyle::Default | SchStyle::Solid => 0,
         SchStyle::Dash => 1,
@@ -24,7 +24,7 @@ fn sch_style(style: SchStyle) -> i32 {
     }
 }
 
-fn pcb_style_from(value: i32) -> PcbStyle {
+pub(super) fn pcb_style_from(value: i32) -> PcbStyle {
     match value {
         1 => PcbStyle::Dash,
         2 => PcbStyle::Dot,
@@ -34,7 +34,7 @@ fn pcb_style_from(value: i32) -> PcbStyle {
     }
 }
 
-fn sch_style_from(value: i32) -> SchStyle {
+pub(super) fn sch_style_from(value: i32) -> SchStyle {
     match value {
         1 => SchStyle::Dash,
         2 => SchStyle::Dot,

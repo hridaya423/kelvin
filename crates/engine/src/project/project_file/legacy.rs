@@ -271,12 +271,12 @@ impl ProjectFile {
             }
         }
         if let Some(Value::Array(widths)) = self.get(&format!("{BP}track_widths")).cloned() {
-            let widths = widths.iter().filter(|width| !is_empty(width)).map(round_trip).collect();
+            let widths = widths.iter().filter(|width| !crate::http_lib::connection::json_empty(width)).map(round_trip).collect();
             self.set(&format!("{BP}track_widths"), Value::Array(widths));
         }
         for (list, keys) in [("via_dimensions", &["diameter", "drill"][..]), ("diff_pair_dimensions", &["width", "gap", "via_gap"][..])] {
             let Some(Value::Array(entries)) = self.get(&format!("{BP}{list}")).cloned() else { continue };
-            let kept = entries.iter().filter(|entry| !is_empty(entry) && entry.is_object() && keys.iter().all(|key| entry.get(*key).is_some()));
+            let kept = entries.iter().filter(|entry| !crate::http_lib::connection::json_empty(entry) && entry.is_object() && keys.iter().all(|key| entry.get(*key).is_some()));
             let entries = kept.map(|entry| Value::Object(keys.iter().map(|key| (key.to_string(), round_trip(&entry[*key]))).collect())).collect();
             self.set(&format!("{BP}{list}"), Value::Array(entries));
         }
@@ -296,15 +296,6 @@ impl ProjectFile {
             }
             self.set(&format!("{BP}drc_exclusions"), Value::Array(exclusions.into_iter().map(|(entry, comment)| json!([entry, comment])).collect()));
         }
-    }
-}
-
-fn is_empty(value: &Value) -> bool {
-    match value {
-        Value::Null => true,
-        Value::Array(items) => items.is_empty(),
-        Value::Object(members) => members.is_empty(),
-        _ => false,
     }
 }
 

@@ -19,7 +19,7 @@ use crate::sch::common::{EdaText, Fill, FillType, HAlign, KiidPath, LibId, LineS
 use crate::sch::field::{Field, FieldId};
 use crate::sch::format::IU_PER_MILS;
 use crate::sch::items::{base64_decode, Junction, Line, LineLayer, NoConnect};
-use crate::sch::label::{set_spin_style, Label, LabelKind, LabelShape, SpinStyle};
+use crate::sch::label::{rotate_ccw, set_spin_style, Label, LabelKind, LabelShape, SpinStyle};
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinType, PowerKind};
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::shape::{Shape, ShapeKind};
@@ -873,15 +873,6 @@ pub fn lib_params(arr: &[String], names_counter: &mut BTreeMap<String, i32>) -> 
     *serial += 1;
     params.insert("spiceSymbolName".to_string(), symbol_name.clone());
     (symbol_name, params)
-}
-
-fn rotate_ccw(spin: SpinStyle) -> SpinStyle {
-    match spin {
-        SpinStyle::Left => SpinStyle::Bottom,
-        SpinStyle::Bottom => SpinStyle::Right,
-        SpinStyle::Right => SpinStyle::Up,
-        SpinStyle::Up => SpinStyle::Left,
-    }
 }
 
 fn set_symbol_position(symbol: &mut Symbol, position: V2) {

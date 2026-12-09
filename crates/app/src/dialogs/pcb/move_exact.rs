@@ -6,6 +6,7 @@ use kelvin_engine::geom::eda_angle::EdaAngle;
 use kelvin_engine::geom::vector2d::V2D;
 use serde_json::{Value, json};
 
+use super::offset_item::offset;
 use super::{ANGLE, LENGTH};
 use crate::dialogs::{Control, Dialog, Values, no_check, no_close};
 use crate::shell::State;
@@ -51,15 +52,6 @@ fn number(values: &Values, name: &str) -> f64 {
 
 fn polar(values: &Values) -> bool {
     values.get("polar") == Some(&Value::Bool(true))
-}
-
-fn offset(values: &Values) -> (i64, i64) {
-    if polar(values) {
-        let (r, q) = (number(values, "distance"), EdaAngle::degrees(number(values, "theta")));
-        ((r * q.cos()).round() as i64, (r * q.sin()).round() as i64)
-    } else {
-        (number(values, "x").round() as i64, number(values, "y").round() as i64)
-    }
 }
 
 fn args(values: &Values, form: &Form) -> Values {

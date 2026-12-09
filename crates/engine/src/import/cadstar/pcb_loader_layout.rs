@@ -590,7 +590,7 @@ impl CadstarPcbArchiveLoader {
             intersecting_ids.extend(losers.iter().cloned());
         }
         let mut sorted_ids: Vec<String> = intersecting_ids.into_iter().collect();
-        stable_sort_by_less(&mut sorted_ids, |a, b| is_lower_priority(a, b));
+        crate::geom::stl_sort::stable_sort_by_less(&mut sorted_ids, |a, b| is_lower_priority(a, b));
         let mut prev_id = String::new();
         for id in &sorted_ids {
             if prev_id.is_empty() {
@@ -616,12 +616,3 @@ impl CadstarPcbArchiveLoader {
     }
 }
 
-fn stable_sort_by_less<T>(items: &mut [T], less: impl Fn(&T, &T) -> bool) {
-    for i in 1..items.len() {
-        let mut j = i;
-        while j > 0 && less(&items[j], &items[j - 1]) {
-            items.swap(j, j - 1);
-            j -= 1;
-        }
-    }
-}

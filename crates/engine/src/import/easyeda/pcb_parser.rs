@@ -710,7 +710,7 @@ pub(super) fn value_field(footprint: &mut Footprint) -> &mut Field {
     footprint.fields.iter_mut().find(|f| f.id == FieldId::Value).expect("mandatory fields exist")
 }
 
-pub(super) fn add_hidden_user_field(footprint: &mut Footprint, name: &str, value: &str) {
+pub(crate) fn add_hidden_user_field(footprint: &mut Footprint, name: &str, value: &str) {
     let mut text = Text::new_in_footprint(footprint.pos, footprint.layer);
     text.layer = CMTS_USER;
     text.base.visible = false;

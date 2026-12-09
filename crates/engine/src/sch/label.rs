@@ -37,6 +37,15 @@ pub enum SpinStyle {
     Bottom,
 }
 
+pub fn rotate_ccw(spin: SpinStyle) -> SpinStyle {
+    match spin {
+        SpinStyle::Left => SpinStyle::Bottom,
+        SpinStyle::Bottom => SpinStyle::Right,
+        SpinStyle::Right => SpinStyle::Up,
+        SpinStyle::Up => SpinStyle::Left,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Label {
     pub kind: LabelKind,

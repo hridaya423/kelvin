@@ -23,7 +23,7 @@ use super::super::units::ki_round;
 use super::super::zone::ZoneFillMode;
 use super::Filler;
 
-fn clamp(value: i32, low: i32, high: i32) -> i32 {
+pub(crate) fn clamp(value: i32, low: i32, high: i32) -> i32 {
     if value < low {
         low
     } else if high < value {

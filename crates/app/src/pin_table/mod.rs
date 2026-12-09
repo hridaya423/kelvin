@@ -120,15 +120,19 @@ pub fn row_key(t: &PinTable, at: usize) -> String {
     format!("pins-row-{}", t.layout.get(at).and_then(|row| row.first()).copied().unwrap_or(usize::MAX))
 }
 
+pub(crate) fn collect_numbers<'a>(cells: impl Iterator<Item = &'a String>) -> PinNumbers {
+    let mut numbers = PinNumbers::default();
+    for cell in cells {
+        if !cell.is_empty() {
+            numbers.insert(cell);
+        }
+    }
+    numbers
+}
+
 impl PinTable {
     pub fn numbers(&self) -> PinNumbers {
-        let mut numbers = PinNumbers::default();
-        for draft in &self.rows {
-            if !draft.cells[NUMBER].is_empty() {
-                numbers.insert(&draft.cells[NUMBER]);
-            }
-        }
-        numbers
+        collect_numbers(self.rows.iter().map(|draft| &draft.cells[NUMBER]))
     }
 
     pub fn is_duplicate(&self, at: usize) -> bool {

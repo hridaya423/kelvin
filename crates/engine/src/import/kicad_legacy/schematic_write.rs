@@ -299,23 +299,12 @@ fn save_bus_entry(out: &mut String, entry: &BusEntry) {
     );
 }
 
-fn line_style_token(style: LineStyle) -> &'static str {
-    match style {
-        LineStyle::Dash => "dash",
-        LineStyle::Dot => "dot",
-        LineStyle::DashDot => "dash_dot",
-        LineStyle::DashDotDot => "dash_dot_dot",
-        LineStyle::Solid => "solid",
-        LineStyle::Default => "default",
-    }
-}
-
 fn stroke_suffix(stroke: &Stroke) -> String {
     let mut suffix = String::new();
     if stroke.width != 0 {
         let _ = write!(suffix, " width {}", iu_to_mils(stroke.width));
     }
-    let _ = write!(suffix, " style {}", line_style_token(stroke.style));
+    let _ = write!(suffix, " style {}", crate::sch::line_style_token(stroke.style));
     let color = stroke.color;
     if (color.r, color.g, color.b, color.a) != (0.0, 0.0, 0.0, 0.0) {
         let _ = write!(suffix, " {}", Color4d::new(color.r, color.g, color.b, color.a).to_css_string());

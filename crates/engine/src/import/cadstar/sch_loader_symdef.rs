@@ -14,7 +14,7 @@ use crate::sch::bounding_box::{text_bbox, text_item, text_offset, DrawingSetting
 use crate::sch::common::{unescape_string, EdaText, FillType, HAlign, LineStyle, Stroke, VAlign};
 use crate::sch::field::{Field, FieldId};
 use crate::sch::format::IU_PER_MM;
-use crate::sch::label::{set_spin_style, SpinStyle};
+use crate::sch::label::{rotate_ccw, set_spin_style, SpinStyle};
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinShape, PinType};
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::text::Text;
@@ -334,15 +334,6 @@ pub(super) fn spin_style_of(orientation: EdaAngle) -> SpinStyle {
         SpinStyle::Left
     } else {
         SpinStyle::Bottom
-    }
-}
-
-fn rotate_ccw(spin_style: SpinStyle) -> SpinStyle {
-    match spin_style {
-        SpinStyle::Left => SpinStyle::Bottom,
-        SpinStyle::Bottom => SpinStyle::Right,
-        SpinStyle::Right => SpinStyle::Up,
-        SpinStyle::Up => SpinStyle::Left,
     }
 }
 

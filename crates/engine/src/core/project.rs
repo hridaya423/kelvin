@@ -259,7 +259,7 @@ fn existing_project(args: &Args) -> Result<PathBuf, CommandError> {
     Ok(path)
 }
 
-fn reports(list: Vec<Report>) -> Value {
+pub(crate) fn reports(list: Vec<Report>) -> Value {
     Value::Array(
         list.into_iter()
             .map(|r| match r {

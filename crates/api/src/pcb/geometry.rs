@@ -15,7 +15,8 @@ use kelvin_engine::pcb::layer::Lset;
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::polyline::file_poly;
 
-use super::{board, validate_document_internal, PcbHandler};
+use super::info::validate_document;
+use super::{board, PcbHandler};
 use crate::enums::{layer_from_proto, layer_to_proto};
 use crate::kiapi::board::commands as bc;
 use crate::kiapi::common::commands as cmd;
@@ -32,18 +33,6 @@ pub(super) fn with_expr_board<R>(engine: &Engine, look: impl FnOnce(&ExprBoard, 
     let connectivity = engine.design().connectivity().ok_or_else(|| bad_request("the board has no connectivity data"))?;
     let expr = ExprBoard::new(board, &settings, &net_settings, connectivity);
     Ok(look(&expr, &settings))
-}
-
-fn document_is_open(engine: &Engine, document: Option<&ct::DocumentSpecifier>) -> Result<(), ApiResponseStatus> {
-    let document = document.cloned().unwrap_or_default();
-    if validate_document_internal(engine, &document) {
-        return Ok(());
-    }
-    let name = match &document.identifier {
-        Some(ct::document_specifier::Identifier::BoardFilename(name)) => name.clone(),
-        _ => String::new(),
-    };
-    Err(bad_request(format!("the requested document {name} is not open")))
 }
 
 impl PcbHandler {
@@ -115,7 +104,7 @@ impl PcbHandler {
     }
 
     pub(super) fn handle_get_pad_shape_as_polygon(&self, engine: &Engine, request: &bc::GetPadShapeAsPolygon) -> Result<bc::PadShapeAsPolygonResponse, ApiResponseStatus> {
-        document_is_open(engine, request.board.as_ref())?;
+        validate_document(engine, request.board.as_ref())?;
         let layer = layer_from_proto(request.layer);
         with_expr_board(engine, |expr, settings| {
             let mut response = bc::PadShapeAsPolygonResponse::default();
@@ -138,7 +127,7 @@ impl PcbHandler {
         engine: &Engine,
         request: &bc::CheckPadstackPresenceOnLayers,
     ) -> Result<bc::PadstackPresenceResponse, ApiResponseStatus> {
-        document_is_open(engine, request.board.as_ref())?;
+        validate_document(engine, request.board.as_ref())?;
         let mut layers = Lset::default();
         for &layer in &request.layers {
             layers.set(layer_from_proto(layer));

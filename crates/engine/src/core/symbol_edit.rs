@@ -5,6 +5,8 @@
 
 mod clipboard;
 mod draw;
+
+pub use draw::orientation_name;
 mod edit;
 mod export;
 mod fields_table;

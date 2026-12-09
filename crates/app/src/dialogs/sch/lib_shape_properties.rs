@@ -2,7 +2,7 @@
 
 use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::sch::common::{FillType, LineStyle};
+use kelvin_engine::sch::common::FillType;
 use kelvin_engine::sch::lib_symbol::LibItem;
 use serde_json::{Value, json};
 
@@ -57,17 +57,6 @@ fn shown(values: &Values, name: &str) -> bool {
     }
 }
 
-fn style_token(style: LineStyle) -> &'static str {
-    match style {
-        LineStyle::Default => "default",
-        LineStyle::Solid => "solid",
-        LineStyle::Dash => "dash",
-        LineStyle::Dot => "dot",
-        LineStyle::DashDot => "dash_dot",
-        LineStyle::DashDotDot => "dash_dot_dot",
-    }
-}
-
 fn fill_token(kind: FillType) -> &'static str {
     match kind {
         FillType::Outline => "outline",
@@ -105,7 +94,7 @@ fn load(s: &State, form: &mut Form) {
     if shape.stroke.width > 0 {
         form.fill_length("stroke_width", i64::from(shape.stroke.width) * 100);
     }
-    form.choose("line_style", style_token(shape.stroke.style));
+    form.choose("line_style", kelvin_engine::sch::line_style_token(shape.stroke.style));
     form.fill("line_color", &color_text(shape.stroke.color));
     form.choose("fill", fill_token(shape.fill.kind));
     form.fill("fill_color", &color_text(shape.fill.color));

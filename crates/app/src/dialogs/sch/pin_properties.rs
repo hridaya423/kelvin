@@ -1,8 +1,9 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_pin_properties.cpp (TransferDataToWindow and TransferDataFromWindow of a pin of the symbol editor: name, number, position, length, orientation, electrical type, graphic style, text sizes, visibility, common to all units and body styles).
 
 use kelvin_engine::core::{ArgDef, ArgKind};
-use kelvin_engine::library::symbol::pin_type_name;
-use kelvin_engine::sch::lib_symbol::{LibItem, Pin, PinOrientation, PinShape};
+use kelvin_engine::core::symbol_edit::orientation_name;
+use kelvin_engine::sch::{pin_shape_token, pin_type_token};
+use kelvin_engine::sch::lib_symbol::{LibItem, Pin};
 use serde_json::{Value, json};
 
 use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key};
@@ -105,29 +106,6 @@ pub fn open(s: &mut State) -> bool {
     true
 }
 
-fn orientation_token(orientation: PinOrientation) -> &'static str {
-    match orientation {
-        PinOrientation::Right => "right",
-        PinOrientation::Left => "left",
-        PinOrientation::Up => "up",
-        PinOrientation::Down => "down",
-    }
-}
-
-fn shape_token(shape: PinShape) -> &'static str {
-    match shape {
-        PinShape::Line => "line",
-        PinShape::Inverted => "inverted",
-        PinShape::Clock => "clock",
-        PinShape::InvertedClock => "inverted_clock",
-        PinShape::InputLow => "input_low",
-        PinShape::ClockLow => "clock_low",
-        PinShape::OutputLow => "output_low",
-        PinShape::FallingEdgeClock => "edge_clock_high",
-        PinShape::NonLogic => "non_logic",
-    }
-}
-
 fn load(s: &State, form: &mut Form) {
     let Some((library, symbol, pin)) = selected_pin(s) else { return };
     let editor = &s.symbol_editor;
@@ -136,11 +114,11 @@ fn load(s: &State, form: &mut Form) {
     form.pool = vec![library, symbol, unit.to_string(), body_style.to_string()];
     form.fill("name", &pin.name);
     form.fill("number", &pin.number);
-    form.choose("type", pin_type_name(pin.kind));
-    form.choose("shape", shape_token(pin.shape));
+    form.choose("type", pin_type_token(pin.kind));
+    form.choose("shape", pin_shape_token(pin.shape));
     form.fill_length("x", i64::from(pin.position.x) * 100);
     form.fill_length("y", i64::from(pin.position.y) * 100);
-    form.choose("orientation", orientation_token(pin.orientation));
+    form.choose("orientation", orientation_name(pin.orientation));
     form.fill_length("length", i64::from(pin.length) * 100);
     form.fill_length("name_size", i64::from(pin.name_text_size) * 100);
     form.fill_length("number_size", i64::from(pin.number_text_size) * 100);
@@ -150,7 +128,7 @@ fn load(s: &State, form: &mut Form) {
     let (multi_unit, multi_body) = s.symbol_view(&form.pool[0], &form.pool[1]).map_or((false, false), |view| (view.unit_count > 1, view.is_multi_body_style()));
     form.toggle("multi_unit", multi_unit);
     form.toggle("multi_body", multi_body);
-    let rows = pin.alternates.values().map(|alternate| Alternate { name: alternate.name.clone(), kind: pin_type_name(alternate.kind).to_owned(), shape: shape_token(alternate.shape).to_owned() }).collect();
+    let rows = pin.alternates.values().map(|alternate| Alternate { name: alternate.name.clone(), kind: pin_type_token(alternate.kind).to_owned(), shape: pin_shape_token(alternate.shape).to_owned() }).collect();
     form.alternates = Some(Box::new(AlternatesDraft { enabled: !multi_body, rows, selected: None }));
 }
 

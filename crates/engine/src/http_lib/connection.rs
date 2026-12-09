@@ -76,7 +76,7 @@ fn json_str<'a>(json: &'a Value, key: &str) -> Result<&'a str, String> {
     }
 }
 
-fn json_empty(value: &Value) -> bool {
+pub(crate) fn json_empty(value: &Value) -> bool {
     match value {
         Value::Null => true,
         Value::Array(items) => items.is_empty(),

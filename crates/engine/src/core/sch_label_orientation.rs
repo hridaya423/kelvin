@@ -19,7 +19,7 @@ fn degrees(from: V2, to: V2) -> f64 {
     f64::from(to.y - from.y).atan2(f64::from(to.x - from.x)).to_degrees()
 }
 
-fn normalize90(mut angle: f64) -> f64 {
+pub fn normalize90(mut angle: f64) -> f64 {
     while angle < -90.0 {
         angle += 180.0;
     }

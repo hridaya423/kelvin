@@ -8,7 +8,7 @@ mod flashing;
 mod hatch;
 mod memo;
 pub(crate) mod items;
-mod spokes;
+pub(crate) mod spokes;
 #[cfg(test)]
 mod tests;
 mod zone_geom;

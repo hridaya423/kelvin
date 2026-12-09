@@ -27,7 +27,7 @@ impl Parts {
     }
 }
 
-fn read(dir: &Path) -> Result<Value, String> {
+pub(super) fn read(dir: &Path) -> Result<Value, String> {
     let path = dir.join(FILE);
     match std::fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str(&text).map_err(|error| format!("{} is not valid JSON ({error}); fix or delete it", path.display())),

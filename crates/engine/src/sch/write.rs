@@ -29,12 +29,6 @@ fn color(w: &mut Writer, color: Color) {
     w.sym(&format_double(color.a));
 }
 
-pub fn write_color(w: &mut Writer, value: Color) {
-    w.open("color");
-    color(w, value);
-    w.close();
-}
-
 pub fn line_style_token(style: LineStyle) -> &'static str {
     match style {
         LineStyle::Default => "default",
@@ -44,6 +38,12 @@ pub fn line_style_token(style: LineStyle) -> &'static str {
         LineStyle::DashDot => "dash_dot",
         LineStyle::DashDotDot => "dash_dot_dot",
     }
+}
+
+pub fn write_color(w: &mut Writer, value: Color) {
+    w.open("color");
+    color(w, value);
+    w.close();
 }
 
 pub fn write_stroke(w: &mut Writer, stroke: &Stroke) {

@@ -167,7 +167,7 @@ fn test_attr_at(source: &str, from: usize) -> Option<usize> {
                 at = past_string(source, at);
             }
             b'\'' => {
-                at = past_quote(source, at);
+                at = crate::comments::quote_end(source, at);
             }
             b'#' if source[at..].starts_with("#[test]") => return Some(at),
             byte if byte.is_ascii_alphabetic() || byte == b'_' => {
@@ -259,7 +259,7 @@ fn matching_brace(source: &str, open: usize) -> Option<usize> {
                 at = past_string(source, at);
             }
             b'\'' => {
-                at = past_quote(source, at);
+                at = crate::comments::quote_end(source, at);
             }
             b'{' => {
                 depth += 1;
@@ -335,16 +335,6 @@ fn past_raw_string(source: &str, _start: usize, after_prefix: usize) -> Option<u
         at += 1;
     }
     Some(source.len())
-}
-
-fn past_quote(source: &str, start: usize) -> usize {
-    let bytes = source.as_bytes();
-    if bytes.get(start + 1) == Some(&b'\\') {
-        return source[start + 3..].find('\'').map_or(source.len(), |close| start + 3 + close + 1);
-    }
-    let Some(inner) = source[start + 1..].chars().next() else { return source.len() };
-    let close = start + 1 + inner.len_utf8();
-    if bytes.get(close) == Some(&b'\'') { close + 1 } else { start + 1 }
 }
 
 fn all_functions(source: &str) -> Vec<(String, String)> {

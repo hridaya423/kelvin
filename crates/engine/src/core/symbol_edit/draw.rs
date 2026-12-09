@@ -65,7 +65,7 @@ pub(super) fn pin_shape_name(shape: PinShape) -> &'static str {
     pin_shape_token(shape)
 }
 
-pub(super) fn orientation_name(orientation: PinOrientation) -> &'static str {
+pub fn orientation_name(orientation: PinOrientation) -> &'static str {
     match orientation {
         PinOrientation::Right => "right",
         PinOrientation::Left => "left",
@@ -444,23 +444,12 @@ fn lib_pin_repeat(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     Ok(())
 }
 
-fn line_style(name: &str) -> LineStyle {
-    match name {
-        "solid" => LineStyle::Solid,
-        "dash" => LineStyle::Dash,
-        "dot" => LineStyle::Dot,
-        "dash_dot" => LineStyle::DashDot,
-        "dash_dot_dot" => LineStyle::DashDotDot,
-        _ => LineStyle::Default,
-    }
-}
-
 fn stroke(args: &Args) -> Result<Stroke, CommandError> {
     let width = match args.int("stroke_width") {
         width if width < 0 => return Err(CommandError::argument("stroke_width", "the width is negative".to_string())),
         width => to_iu("stroke_width", width)?,
     };
-    Ok(Stroke::new(width, line_style(args.text("line_style"))))
+    Ok(Stroke::new(width, crate::core::sch_draw::line_style(args.text("line_style"))))
 }
 
 fn fill(args: &Args) -> FillType {
@@ -533,7 +522,7 @@ fn lib_shape_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         shape.stroke.width = to_iu("stroke_width", width)?;
     }
     if let Some(style) = args.opt_text("line_style") {
-        shape.stroke.style = line_style(style);
+        shape.stroke.style = crate::core::sch_draw::line_style(style);
     }
     if let Some(color) = crate::core::sch_global_edit::parse_color(args, "line_color")? {
         shape.stroke.color = color;

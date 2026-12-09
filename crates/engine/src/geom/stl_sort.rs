@@ -9,6 +9,16 @@ pub fn sort_by<T: Clone>(v: &mut [T], mut less: impl FnMut(&T, &T) -> bool) {
     sort_unchecked(v, 0, n, n as isize, &mut less);
 }
 
+pub fn stable_sort_by_less<T>(items: &mut [T], less: impl Fn(&T, &T) -> bool) {
+    for i in 1..items.len() {
+        let mut j = i;
+        while j > 0 && less(&items[j], &items[j - 1]) {
+            items.swap(j, j - 1);
+            j -= 1;
+        }
+    }
+}
+
 pub fn sort<T: Clone + PartialOrd>(v: &mut [T]) {
     sort_by(v, |a, b| a < b);
 }

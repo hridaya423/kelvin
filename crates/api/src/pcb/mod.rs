@@ -46,6 +46,7 @@ use crate::kiapi::common::{ApiRequest, ApiResponseStatus};
 use crate::server::{bad_request, run, unhandled, ApiResult};
 
 pub use commit::type_name_from_any;
+pub use info::connected_item;
 pub use items::{drawing_type, resolve_item, ItemRef};
 
 pub struct PcbHandler {

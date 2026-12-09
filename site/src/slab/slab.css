@@ -1,0 +1,34 @@
+canvas.slab.is-off {
+  visibility: hidden;
+}
+.is-armed .mult {
+  opacity: 0;
+  transform: translateY(var(--ty, 0)) scale(0.96);
+  transition: opacity 200ms var(--ease), transform 280ms var(--ease);
+}
+.is-armed .mult.is-on {
+  opacity: 1;
+  transform: translateY(var(--ty, 0));
+}
+.key.is-pressed {
+  background: var(--ink);
+  color: #fff;
+  transform: scale(0.96);
+}
+.key {
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+@media (max-width: 899px), (orientation: portrait) {
+  #top .slab,
+  #speed .slab,
+  #views .slab,
+  #agent-cursor {
+    display: none;
+  }
+}
+
+@media (max-width: 899px), (orientation: portrait) {
+  #palette .slab {
+    display: none;
+  }
+}

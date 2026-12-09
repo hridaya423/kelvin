@@ -177,14 +177,14 @@ mod tests {
         let error = wrote(&mut fakes::writes_then_exits_with(&work.join("cut.gbr"), 3)).expect_err("a run that ends with exit code 3 fails, also when it wrote a file");
         assert!(error.contains("ended with exit code 3") && error.ends_with("while it wrote the plot"), "{error}");
         #[cfg(windows)]
-        let noisy = {
+        let mut noisy = {
             use std::os::windows::process::CommandExt;
             let mut command = Command::new("cmd");
             command.raw_arg(format!("/C echo cut>{} & echo oracle-text>&2 & exit 3", work.join("noisy.gbr").display()));
             command
         };
         #[cfg(not(windows))]
-        let noisy = {
+        let mut noisy = {
             let mut command = Command::new("sh");
             command.arg("-c").arg(format!("echo cut > '{}'; echo oracle-text >&2; exit 3", work.join("noisy.gbr").display()));
             command

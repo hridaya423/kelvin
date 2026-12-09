@@ -131,3 +131,20 @@ the `bounding_boxes` never-used warning gone, nothing new); count stays 1586;
 comments 0; action-audit exit 0. Full test: all targets pass
 (bin 1509 passed, 0 failed, 51 ignored).
 
+## canvas_spike (item 4)
+
+Deleted `crates/app/src/bin/canvas_spike.rs` (311 lines, a development spike no
+user reaches) and its `[[bin]]` entry in `crates/app/Cargo.toml` — the one
+Cargo.toml change in this lane, for this item only. `git grep canvas_spike`
+afterwards finds no code, script or manifest reference. Docs that named it were
+updated in place, keeping their historical text and adding the deletion:
+`docs/progress/canvas.md` (the build and headless-run commands it gave are
+replaced by a deletion note), `docs/polish/audit-2.md`,
+`docs/progress/lane-checks.md`, `docs/progress/v02-orchestrator.md` and
+`progress.md`.
+
+Verify (PC): check exit 0 with warnings identical to item 3; test count stays
+1586 (the spike bin carried no tests); comments 0; action-audit exit 0.
+Full test: all targets pass (bin 1509 passed, 0 failed, 51 ignored; the spike
+bin's empty test target is gone from the run).
+

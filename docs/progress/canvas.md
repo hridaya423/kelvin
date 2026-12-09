@@ -10,7 +10,7 @@ Task: Phase 0, Task 0.3 of `docs/plans/2026-11-16-agent-native-eda.md`, plus the
 - Headless gallery: `cargo run -p kelvin-render --example gallery -j 4 -- D:/kelvin/snaps/canvas` writes every primitive kind at 1x, 2x, close up, and at (1.9e9, -1.9e9) nm.
 - Polygon edge bug found by eye and fixed. Two unit tests pin it (`crates/render/src/encode.rs`).
 - `crates/app/src/canvas/`: `Canvas` state (scene, camera, inertia), `slot()` element with live-only wheel, drag, and pinch handlers, `CanvasCompositor` with GPU timestamps.
-- `crates/app/src/bin/canvas_spike.rs`: 1,000,000 segments plus arcs, vias, pads, zones, and silkscreen over 10 layers, with one floating panel. Modes: window, Rune headless (`--snap`, `--script`), `--png PATH [WxH]` through `render_png`, and `KELVIN_BENCH_SECONDS=N` for a windowed autopilot benchmark.
+- `crates/app/src/bin/canvas_spike.rs`: 1,000,000 segments plus arcs, vias, pads, zones, and silkscreen over 10 layers, with one floating panel. Modes: window, Rune headless (`--snap`, `--script`), `--png PATH [WxH]` through `render_png`, and `KELVIN_BENCH_SECONDS=N` for a windowed autopilot benchmark. Deleted in gardening lane g-app5: no user reaches the spike.
 - Benchmark script: `crates/app/src/canvas/scripts/pan_zoom.json` (drag pan with inertia, wheel zoom in, drag, pinch, wheel zoom out, drag; 7.4 s). `scripts/zoom_detail.json` zooms 55x for close-up snapshots.
 - Gate results: measurements per GPU, window and headless comparison, and eye gate, all below.
 
@@ -30,7 +30,7 @@ Task: Phase 0, Task 0.3 of `docs/plans/2026-11-16-agent-native-eda.md`, plus the
 - Rotated rectangles far from the camera use f32 for the centre offset (error about size × 6e-8 px); axis-aligned ones are exact.
 - The coverage fade of discs and rects smaller than a pixel is approximate.
 - The window cannot show 120 fps on this 60 Hz display, and Rune's present mode is hard-coded to `AutoVsync`, so the window numbers measure the GPU at its lowest clock (see the window table).
-- `D:/kelvin/target-canvas/debug/canvas_spike.exe` is from the reverted non-instanced experiment. The perf binary matches commit ff553bd and later.
+- `D:/kelvin/target-canvas/debug/canvas_spike.exe` is from the reverted non-instanced experiment. The perf binary matches commit ff553bd and later. The spike source was deleted in gardening lane g-app5.
 
 ## Public API of `kelvin-render`
 
@@ -94,13 +94,7 @@ This machine has an NVIDIA GeForce RTX 4070 Ti (discrete, drives the 1920x1080 6
 
 ### Method
 
-Build: `CARGO_TARGET_DIR=D:/kelvin/target-canvas cargo build --profile perf -p kelvin-app --bin canvas_spike -j 4`.
-
-Headless run (reproducible, virtual clock at 120 Hz):
-
-```
-canvas_spike.exe --script crates/app/src/canvas/scripts/pan_zoom.json --fps 120 --frames 888 --size 1280x800 --scale 1
-```
+The spike binary was deleted in gardening lane g-app5 (its `[[bin]]` entry went with it); the build and headless-run commands that stood here no longer run.
 
 The script drags with inertia, zooms in 20 wheel steps, drags, pinches, zooms out 16 steps, and drags again over 7.4 s. The canvas compositor writes three GPU timestamps per frame: before its coverage passes, after them, and after Rune's `draw_with` (the UI pass that contains the effect slot and the composite draw). It reads them back without stalling, so about one frame in three has a reading. "scene gpu" is the coverage passes. "ui+composite gpu" is Rune's whole UI pass, including the composite. Rune itself prints the CPU time per frame. All times are ms.
 

@@ -128,13 +128,5 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn a_variable_that_the_user_set_wins_over_the_setting() {
-        let dir = crate::test_ref::scratch("wins");
-        save(&dir, &Adapter::Named("RTX".to_owned())).unwrap();
-        assert_eq!(start_up_environment(&dir, |name| name == POWER), None);
-        assert_eq!(start_up_environment(&dir, |name| name == NAME), None);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
 }

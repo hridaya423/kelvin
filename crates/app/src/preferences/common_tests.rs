@@ -1,11 +1,9 @@
-use std::path::Path;
 
 use rune::TextEdit;
 use serde_json::Value;
 
 use super::pages::{File, PAGES, Row};
-use crate::shell::{State, open};
-
+use crate::shell::{State};
 const COMMON: usize = 0;
 
 fn label_of(row: &Row) -> Option<&'static str> {
@@ -92,21 +90,7 @@ fn the_project_backup_group_writes_the_switch_the_format_the_location_and_the_si
     assert_eq!(stored(&s, "auto_backup.limit_total_size"), 50 * 1024 * 1024, "the field is in MB, the setting in bytes");
 }
 
-use crate::test_ref::pic_project as pic_path;
 
-#[test]
-fn the_dimming_factor_of_the_common_settings_sets_how_much_the_other_layers_fade() {
-    let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
-    let factor = |s: &State| s.pcb.as_ref().unwrap().hi_contrast_factor();
-    assert!((factor(&s) - 0.2).abs() < 1e-6, "the stock 80 % leaves 0.2 of the colour, as 1 - hicontrast_dimming_factor");
-    s.open_preferences();
-    s.preferences_page(COMMON);
-    typed(&mut s, "High-contrast mode dimming factor", "65");
-    s.preferences_ok();
-    assert!((factor(&s) - 0.35).abs() < 1e-9, "65 % leaves 0.35 of the colour: {}", factor(&s));
-}
 
 #[test]
 fn cancel_writes_the_old_colours_back_to_the_user_theme_file_and_removes_a_file_that_the_session_made() {

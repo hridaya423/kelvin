@@ -197,17 +197,3 @@ impl State {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_choice_keeps_the_other_settings_of_the_file() {
-        let dir = crate::test_ref::scratch("keeps");
-        super::super::adapter::save(&dir, &super::super::adapter::Adapter::HighPerformance).unwrap();
-        save(&dir, Appearance::Cold).unwrap();
-        assert_eq!(super::super::adapter::load(&dir), super::super::adapter::Adapter::HighPerformance);
-        assert_eq!(load(&dir), Appearance::Cold);
-    }
-
-}

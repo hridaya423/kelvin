@@ -307,3 +307,94 @@ impl AelBlocks {
         Some(blk.edges[blo - 1])
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::clipper::lower_stripe_thresholds_on_this_thread;
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn below(&mut self, bound: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 % bound.max(1) as u64) as usize
+        }
+    }
+
+    fn check(blocks: &AelBlocks, model: &[u32], rng: &mut Rng) {
+        let keys: Vec<u32> = model.iter().map(|&e| blocks.order_key(e)).collect();
+        assert!(keys.windows(2).all(|pair| pair[0] < pair[1]), "order keys do not follow the list");
+        if model.is_empty() {
+            assert_eq!(blocks.find_last_lt(0, |_| 0), None);
+            return;
+        }
+        let at = rng.below(model.len());
+        assert_eq!(blocks.rank(model[at]), at);
+        let position: std::collections::HashMap<u32, i64> = model.iter().enumerate().map(|(i, &e)| (e, (i / 3) as i64)).collect();
+        let target = rng.below(model.len() / 3 + 3) as i64 - 1;
+        let expected = model.iter().rev().find(|&&e| position[&e] < target).copied();
+        assert_eq!(blocks.find_last_lt(target, |e| position[&e]), expected);
+    }
+
+    fn follow_a_vec(lowered: bool, steps: usize, grow: usize) -> u64 {
+        lower_stripe_thresholds_on_this_thread(lowered);
+        take_ael_block_splits_on_this_thread();
+        let mut rng = Rng(0x1234_5678_9ABC_DEF1);
+        let (mut blocks, mut model, mut next) = (AelBlocks::default(), Vec::<u32>::new(), 0u32);
+        for step in 0..steps {
+            let op = if (step / grow) % 2 == 0 { rng.below(8) } else { 4 + rng.below(4) };
+            match op {
+                0 | 4 if !model.is_empty() => {
+                    let at = rng.below(model.len());
+                    blocks.insert_after(model[at], next);
+                    model.insert(at + 1, next);
+                    next += 1;
+                }
+                1 if !model.is_empty() => {
+                    let at = rng.below(model.len());
+                    blocks.insert_pair_after(model[at], next, next + 1);
+                    model.splice(at + 1..at + 1, [next, next + 1]);
+                    next += 2;
+                }
+                2 => {
+                    blocks.insert_front(next);
+                    model.insert(0, next);
+                    next += 1;
+                }
+                3 => {
+                    blocks.insert_pair_front(next, next + 1);
+                    model.splice(0..0, [next, next + 1]);
+                    next += 2;
+                }
+                5 | 6 if !model.is_empty() => {
+                    let at = rng.below(model.len());
+                    blocks.remove(model.remove(at));
+                }
+                7 if model.len() > 1 => {
+                    let (a, b) = (rng.below(model.len()), rng.below(model.len()));
+                    if a != b {
+                        blocks.swap(model[a], model[b]);
+                        model.swap(a, b);
+                    }
+                }
+                _ => {}
+            }
+            check(&blocks, &model, &mut rng);
+        }
+        lower_stripe_thresholds_on_this_thread(false);
+        take_ael_block_splits_on_this_thread()
+    }
+
+    #[test]
+    fn the_block_list_follows_a_vec_with_blocks_of_four() {
+        assert!(follow_a_vec(true, 20_000, 1500) > 500);
+    }
+
+    #[test]
+    fn the_block_list_follows_a_vec_with_the_shipped_block_size() {
+        assert!(follow_a_vec(false, 12_000, 3000) > 10);
+    }
+}

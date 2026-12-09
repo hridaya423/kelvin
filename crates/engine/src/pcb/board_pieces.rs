@@ -539,4 +539,10 @@ mod tests {
         assert!(fast * 10 > numbers * 7, "the fast parser took {fast} of {numbers}");
     }
 
+    #[test]
+    fn piece_parse_runs_in_a_scoped_thread_of_a_rayon_task() {
+        let text = read(&corpus_boards()[0]);
+        let (board, _) = rayon::join(|| std::thread::scope(|scope| scope.spawn(|| parse_board_from(&text, Board::default(), 4096)).join().expect("the parse thread ends")), || ());
+        assert!(board.is_ok());
+    }
 }

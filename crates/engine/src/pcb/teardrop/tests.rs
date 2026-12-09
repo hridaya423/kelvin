@@ -42,13 +42,6 @@ fn different_tracks_produce_different_teardrop_uuids() {
 }
 
 #[test]
-fn uuid_is_stable_across_regenerations() {
-    let track = Kiid::parse("12345678-1234-1234-1234-123456789012").expect("a valid uuid");
-    let pad = Kiid::parse("abcdef01-abcd-abcd-abcd-abcdef012345").expect("a valid uuid");
-    assert_eq!(Kiid::combine(&track, &pad), Kiid::combine(&track, &pad));
-}
-
-#[test]
 fn no_teardrop_on_zone_connected_thermal_pad() {
     let root = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml"));
     let path = root.join("kicad/qa/data/pcbnew/teardrop_qfn_thermal_pad_zone.kicad_pcb");

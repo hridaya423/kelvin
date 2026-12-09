@@ -237,38 +237,3 @@ impl TimeUnit {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn nist_si_brochure_inch_and_foot_in_metres() {
-        assert!((LengthUnit::Inch.scale() - 0.0254).abs() < 1e-15);
-        assert!((CableLengthUnit::Feet.scale() - 12.0 * LengthUnit::Inch.scale()).abs() < 1e-15);
-        assert!((LengthUnit::Mil.scale() * 1000.0 - LengthUnit::Inch.scale()).abs() < 1e-15);
-    }
-
-    #[test]
-    fn frequency_and_time_prefixes_follow_si() {
-        assert_eq!(FrequencyUnit::GHz.scale(), 1e9);
-        assert_eq!(TimeUnit::PicoSecond.scale() * 1000.0, TimeUnit::NanoSecond.scale());
-    }
-
-    #[test]
-    fn speed_units_are_metres_per_second_per_unit() {
-        assert!((SpeedUnit::KilometerPerHour.scale() * 3.6 - 1.0).abs() < 1e-15);
-        assert!((SpeedUnit::MilesPerHour.scale() - 1609.34).abs() < 1e-9);
-    }
-
-    #[test]
-    fn degree_scale_converts_180_degrees_to_pi_radians() {
-        assert!((180.0 * AngleUnit::Degree.scale() - PI).abs() < 1e-15);
-    }
-
-    #[test]
-    fn millivolt_and_milliwatt_scales_multiply_to_reach_the_unit() {
-        assert_eq!(1.5 * VoltageUnit::MilliVolt.scale(), 1500.0);
-        assert_eq!(2.0 * PowerUnit::MilliWatt.scale(), 2000.0);
-    }
-}

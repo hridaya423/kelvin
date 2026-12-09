@@ -459,12 +459,6 @@ mod tests {
     use crate::action::table::ACTIONS;
 
     #[test]
-    fn keycode_serialization() {
-        let code = MD_CTRL + 'M' as i32;
-        assert_eq!(key_code_from_key_name(&key_name_from_key_code(code)), code);
-    }
-
-    #[test]
     fn key_names() {
         assert_eq!(key_name_from_key_code(MD_CTRL + MD_SHIFT + 'S' as i32), format!("{MODIFIER_CTRL}Shift+S"));
         assert_eq!(key_name_from_key_code(MD_ALT + WXK_F3), format!("{MODIFIER_ALT}F3"));

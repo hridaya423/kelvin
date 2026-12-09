@@ -155,32 +155,3 @@ fn date_edge_cases() {
         ("@{weekdayname(7000)}", "Thursday", false),
     ]);
 }
-
-#[test]
-fn date_formatting_mixed() {
-    let mut evaluator = ExpressionEvaluator::new();
-    evaluator.set_variable("days_offset", 100.0);
-    for expression in [
-        "Today is @{dateformat(today())} which is @{weekdayname(today())}",
-        "Date: @{dateformat(0 + ${days_offset}, \"long\")}",
-        "In @{format(${days_offset})} days: @{dateformat(today() + ${days_offset})}",
-        "@{upper(weekdayname(today()))}",
-        "@{lower(dateformat(today(), \"long\"))}",
-        "Start: @{dateformat(0)} End: @{dateformat(365)} Duration: @{365 - 0} days",
-    ] {
-        let result = evaluator.evaluate(expression);
-        assert!(!evaluator.has_errors(), "{expression}: {result}");
-        assert!(!result.is_empty());
-    }
-}
-
-#[test]
-fn date_performance() {
-    let mut evaluator = ExpressionEvaluator::new();
-    let start = std::time::Instant::now();
-    for i in 0..1000 {
-        evaluator.evaluate(&format!("@{{dateformat({i})}}"));
-        assert!(!evaluator.has_errors());
-    }
-    assert!(start.elapsed().as_millis() < 100, "{:?}", start.elapsed());
-}

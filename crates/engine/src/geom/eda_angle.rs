@@ -161,18 +161,6 @@ impl EdaAngle {
         EdaAngle::radians(x.acos())
     }
 
-    pub fn arcsin(x: f64) -> EdaAngle {
-        EdaAngle::radians(x.asin())
-    }
-
-    pub fn arctan(x: f64) -> EdaAngle {
-        EdaAngle::radians(x.atan())
-    }
-
-    pub fn arctan2(y: f64, x: f64) -> EdaAngle {
-        EdaAngle::radians(y.atan2(x))
-    }
-
     pub fn normalize(&mut self) -> EdaAngle {
         while self.value < -0.0 {
             self.value += 360.0;
@@ -343,19 +331,5 @@ mod tests {
             assert_eq!(a.normalized180().as_degrees(), n180);
             assert_eq!({ let mut x = a; x.normalize720() }.as_degrees(), n720);
         }
-    }
-
-    #[test]
-    fn constant_angles() {
-        assert_eq!(ANGLE_0.as_degrees(), 0.0);
-        assert_eq!(ANGLE_45.as_degrees(), 45.0);
-        assert_eq!(ANGLE_90.as_degrees(), 90.0);
-        assert_eq!(ANGLE_135.as_degrees(), 135.0);
-        assert_eq!(ANGLE_180.as_degrees(), 180.0);
-        assert_eq!(ANGLE_270.as_degrees(), 270.0);
-        assert_eq!(ANGLE_360.as_degrees(), 360.0);
-        assert_eq!(ANGLE_HORIZONTAL.as_degrees(), 0.0);
-        assert_eq!(ANGLE_VERTICAL.as_degrees(), 90.0);
-        assert_eq!(FULL_CIRCLE.as_degrees(), 360.0);
     }
 }

@@ -258,10 +258,6 @@ impl ShapePolySet {
         Ok(self.polys[index.polygon as usize][index.contour as usize].cpoint(index.vertex))
     }
 
-    pub fn cvertex_index(&self, index: VertexIndex) -> V2 {
-        self.cvertex(index.vertex, index.polygon, index.contour - 1)
-    }
-
     pub fn get_neighbour_indexes(&self, global_index: i32) -> Option<(i32, i32)> {
         let mut index = self.get_relative_indices(global_index)?;
         let mut inext = index;

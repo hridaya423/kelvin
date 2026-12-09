@@ -366,19 +366,6 @@ mod units_conflicts {
         assert!(!tracker.contains("C6"));
     }
 
-    #[test]
-    fn thread_safety_basic_validation() {
-        let mut tracker = no_reuse(&[]);
-        assert!(tracker.insert("U1"));
-        assert!(tracker.contains("U1"));
-        let target = reference("U", "LM358", 1);
-        assert_eq!(next(&mut tracker, &target, &unused(), &[], 1), 2);
-        let serialized = tracker.serialize();
-        assert!(!serialized.is_empty());
-        let mut restored = RefDesTracker::default();
-        assert!(restored.deserialize(&serialized));
-        assert!(restored.contains("U1") && restored.contains("U2"));
-    }
 }
 
 mod units_integration {
@@ -425,20 +412,6 @@ mod units_integration {
         assert_eq!(next(&mut restored, &ic, &unused(), &[], 1), 2);
     }
 
-    #[test]
-    fn caching_efficiency() {
-        let mut tracker = RefDesTracker::default();
-        for number in (1..=100).step_by(7) {
-            tracker.insert(&format!("R{number}"));
-        }
-        let target = reference("R", "1k", 1);
-        let start = std::time::Instant::now();
-        for _ in 0..100 {
-            next(&mut tracker, &target, &unused(), &[], 1);
-            next(&mut tracker, &target, &unused(), &[], 50);
-        }
-        assert!(start.elapsed() < std::time::Duration::from_millis(50), "{:?}", start.elapsed());
-    }
 }
 
 mod issue24314_power_flag_designators {

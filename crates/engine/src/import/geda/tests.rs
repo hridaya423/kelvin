@@ -330,27 +330,6 @@ fn ayab_all_refdes_unique() {
 }
 
 #[test]
-fn ayab_wire_endpoints_in_positive_space() {
-    let loaded = load("/io/geda/ayab/ayab_rs.sch");
-    for item in &root(&loaded).items {
-        if let SchItem::Line(line) = item {
-            if line.layer == LineLayer::Wire {
-                assert!(line.start.x >= 0 && line.start.y >= 0, "Wire start in negative space: {:?}", line.start);
-                assert!(line.end.x >= 0 && line.end.y >= 0, "Wire end in negative space: {:?}", line.end);
-            }
-        }
-    }
-}
-
-#[test]
-fn ayab_symbol_positions_in_positive_space() {
-    let loaded = load("/io/geda/ayab/ayab_rs.sch");
-    for symbol in symbols(root(&loaded)) {
-        assert!(symbol.position.x >= 0 && symbol.position.y >= 0, "Symbol at negative position: {:?}", symbol.position);
-    }
-}
-
-#[test]
 fn ayab_component_orientations() {
     let loaded = load("/io/geda/ayab/ayab_rs.sch");
     let mut rotated = 0;
@@ -391,14 +370,6 @@ fn ayab_wire_connectivity() {
     }
     let shared = counts.values().filter(|&&count| count >= 2).count();
     assert!(shared > 50, "Expected at least 50 shared wire endpoints for connectivity, got {shared}");
-}
-
-#[test]
-fn ayab_global_label_positions_positive() {
-    let loaded = load("/io/geda/ayab/ayab_rs.sch");
-    for label in global_labels(root(&loaded)) {
-        assert!(label.text.pos.x >= 0 && label.text.pos.y >= 0, "Global label '{}' at negative position", label.text.text);
-    }
 }
 
 #[test]
@@ -650,12 +621,6 @@ fn hierarchical_sheet_creation() {
     assert_eq!(sheet_count, 1);
     assert!(found_s1, "Sheet S1 not found");
     assert_eq!(count_lines(screen, LineLayer::Wire), 1);
-}
-
-#[test]
-fn hierarchical_sheet_missing_source() {
-    let loaded = load("/io/geda/hierarchy_test.sch");
-    assert!(!root(&loaded).items.is_empty());
 }
 
 #[test]

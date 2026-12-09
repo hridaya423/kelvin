@@ -39,9 +39,6 @@ impl Anchor {
         V2D::new(f64::from(p.x) - f64::from(self.pos.x), f64::from(p.y) - f64::from(self.pos.y)).euclidean_norm()
     }
 
-    pub fn involves_item(&self, item: Kiid) -> bool {
-        self.items.contains(&item)
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -86,10 +83,6 @@ impl GridHelper {
         V2::new(ki_round(self.manual_grid.x), ki_round(self.manual_grid.y))
     }
 
-    pub fn get_visible_grid(&self) -> V2D {
-        self.manual_visible_grid
-    }
-
     pub fn get_origin(&self) -> V2 {
         self.manual_origin
     }
@@ -129,10 +122,6 @@ impl GridHelper {
         }
     }
 
-    pub fn clear_anchors(&mut self) {
-        self.anchors.clear();
-    }
-
     pub fn can_use_grid(&self) -> bool {
         self.enable_grid && self.manual_grid_snapping
     }
@@ -147,10 +136,6 @@ impl GridHelper {
 
     pub fn align(&self, point: V2) -> V2 {
         self.align_with(point, self.get_grid_size(GridHelperGrids::Current), V2D::from(self.get_origin()))
-    }
-
-    pub fn align_for(&self, point: V2, grid: GridHelperGrids) -> V2 {
-        self.align_with(point, self.get_grid_size(grid), V2D::from(self.get_origin()))
     }
 
     pub fn align_with(&self, point: V2, grid: V2D, offset: V2D) -> V2 {
@@ -295,17 +280,6 @@ mod tests {
     }
 
     #[test]
-    fn default_constructor() {
-        let mut helper = GridHelper::default();
-        assert!(helper.enable_snap);
-        assert!(helper.enable_grid);
-        helper.manual_grid = V2D::new(100.0, 100.0);
-        helper.manual_origin = V2::new(50, 50);
-        assert_eq!(helper.get_grid(), V2::new(100, 100));
-        assert_eq!(helper.get_origin(), V2::new(50, 50));
-    }
-
-    #[test]
     fn align_basic() {
         let helper = helper(100.0, V2::ZERO);
         assert_eq!(helper.align(V2::new(149, 251)), V2::new(100, 300));
@@ -362,21 +336,6 @@ mod tests {
     }
 
     #[test]
-    fn snap_flags() {
-        let mut helper = GridHelper::default();
-        assert!(helper.enable_snap);
-        helper.enable_snap = false;
-        assert!(!helper.enable_snap);
-        helper.enable_snap = true;
-        assert!(helper.enable_snap);
-        assert!(helper.enable_grid);
-        helper.enable_grid = false;
-        assert!(!helper.enable_grid);
-        helper.enable_grid = true;
-        assert!(helper.enable_grid);
-    }
-
-    #[test]
     fn mask_operations_keep_the_anchors_that_fit_the_mask() {
         let mut helper = GridHelper::default();
         helper.mask_types = CORNER | OUTLINE;
@@ -398,13 +357,6 @@ mod tests {
     }
 
     #[test]
-    fn grid_type_alignment() {
-        let helper = helper(100.0, V2::ZERO);
-        assert_eq!(helper.align_for(V2::new(149, 251), GridHelperGrids::Current), V2::new(100, 300));
-        assert_eq!(helper.align_grid(V2::new(149, 251)), V2::new(100, 300));
-    }
-
-    #[test]
     fn edge_cases() {
         let mut helper = helper(1.0, V2::ZERO);
         assert_eq!(helper.align(V2::new(5, 5)), V2::new(5, 5));
@@ -414,26 +366,8 @@ mod tests {
     }
 
     #[test]
-    fn get_grid_size_is_the_same_for_every_grid_type() {
-        let mut helper = GridHelper::default();
-        helper.manual_grid = V2D::new(50.0, 75.0);
-        for grid in [GridHelperGrids::Current, GridHelperGrids::Connectable] {
-            assert_eq!(helper.get_grid_size(grid), V2D::new(50.0, 75.0));
-        }
-    }
-
-    #[test]
-    fn visible_grid() {
-        let mut helper = GridHelper::default();
-        helper.manual_visible_grid = V2D::new(25.0, 35.0);
-        assert_eq!(helper.get_visible_grid(), V2D::new(25.0, 35.0));
-    }
-
-    #[test]
     fn snap_point_management() {
         let mut helper = GridHelper::default();
-        assert_eq!(helper.get_snapped_point(), None);
-        helper.clear_anchors();
         assert_eq!(helper.get_snapped_point(), None);
         helper.snap_item = Some(Anchor { pos: V2::new(3, 4), flags: SNAPPABLE, point_types: 0, items: Vec::new() });
         assert_eq!(helper.get_snapped_point(), Some(V2::new(3, 4)));

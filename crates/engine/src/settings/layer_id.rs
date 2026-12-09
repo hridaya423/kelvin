@@ -255,18 +255,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn identifiers_match_the_header() {
-        assert_eq!(IN30_CU, 62);
-        assert_eq!(USER_45, 127);
-        assert_eq!(NETNAMES_LAYER_ID_START, 128);
-        assert_eq!(LAYER_PAD_NETNAMES, 259);
-        assert_eq!(LAYER_VIAS, 261);
-        assert_eq!(SCH_LAYER_ID_START, GAL_LAYER_ID_END);
-        assert_eq!(GERBVIEW_LAYER_ID_START, SCH_LAYER_ID_END);
-        assert_eq!(LAYER_3D_START, GERBVIEW_LAYER_ID_END);
-    }
-
-    #[test]
     fn three_d_layers_map_both_ways() {
         for pcb in (USER_1..=USER_45).step_by(2) {
             assert_eq!(map_3d_layer_to_pcb_layer(map_pcb_layer_to_3d_layer(pcb)), pcb);

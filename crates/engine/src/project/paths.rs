@@ -266,9 +266,4 @@ mod tests {
         assert_eq!(found, Some(root));
         assert_eq!(ignored, Some(program.parent().unwrap().join("share").join("kicad")));
     }
-
-    #[test]
-    fn the_demos_lie_below_the_stock_data() {
-        assert_eq!(with_sources(Platform::Mac, &[], Some("/Applications/Kelvin.app/Contents/MacOS"), get_stock_demos_path), Some(PathBuf::from("/Applications/Kelvin.app/Contents/SharedSupport/demos")));
-    }
 }

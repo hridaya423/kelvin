@@ -39,18 +39,6 @@ impl RoundRect {
         rr
     }
 
-    pub fn outset_from(rect: &ShapeRect, outset: i32) -> RoundRect {
-        RoundRect::new(rect.get_inflated(outset), outset, false)
-    }
-
-    pub fn get_round_radius(&self) -> i32 {
-        self.radius
-    }
-
-    pub fn get_rect(&self) -> &ShapeRect {
-        &self.rect
-    }
-
     pub fn width(&self) -> i32 {
         self.rect.width()
     }

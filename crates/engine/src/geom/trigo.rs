@@ -286,10 +286,6 @@ pub fn deg2rad(deg: f64) -> f64 {
     deg * PI / 180.0
 }
 
-pub fn rad2deg(rad: f64) -> f64 {
-    rad * 180.0 / PI
-}
-
 pub fn intercepts_positive_x(start_angle: f64, end_angle: f64) -> bool {
     let mut end = end_angle;
     if start_angle > end_angle {

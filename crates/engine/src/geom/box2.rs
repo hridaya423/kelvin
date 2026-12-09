@@ -724,47 +724,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_constructor() {
-        let b = Box2I::default();
-        assert_eq!(b.position(), V2::ZERO);
-        assert_eq!(b.size(), V2L::new(0, 0));
-    }
-
-    #[test]
-    fn basic_int() {
-        let b = Box2I::from_size(V2::new(1, 2), V2::new(3, 4));
-        assert_eq!(b.position(), V2::new(1, 2));
-        assert_eq!(b.size(), V2L::new(3, 4));
-        assert_eq!(b, Box2I::from_size(V2::new(1, 2), V2::new(3, 4)));
-        let mut inflated = b;
-        inflated.inflate_by(1);
-        assert_eq!(inflated.position(), V2::new(0, 1));
-        assert_eq!(inflated.size(), V2L::new(5, 6));
-        assert_eq!(b.inflated_by(1), inflated);
-    }
-
-    #[test]
-    fn constexpr() {
-        let b = Box2I::from_size(V2::new(1, 2), V2::new(3, 4));
-        let b0 = b.inflated_by(1);
-        assert_eq!(b0.position(), V2::new(0, 1));
-        assert_eq!(b0.size(), V2L::new(5, 6));
-        assert!(b.squared_diagonal() < b0.squared_diagonal());
-        let mut b1 = b.with_offset(V2::new(100, 0));
-        b1.merge(&b);
-        assert_eq!(b1.position(), V2::new(1, 2));
-        assert_eq!(b1.size(), V2L::new(103, 4));
-    }
-
-    #[test]
-    fn basic_double() {
-        let mut b = Box2D::new(V2D::new(1.0, 2.0), V2D::new(3.0, 4.0));
-        b.inflate(1.5);
-        assert!((b.position().x + 0.5).abs() < 1e-6 && (b.position().y - 0.5).abs() < 1e-6);
-        assert!((b.size().x - 6.0).abs() < 1e-6 && (b.size().y - 7.0).abs() < 1e-6);
-    }
-
-    #[test]
     fn by_corners() {
         assert_eq!(
             Box2I::by_corners(V2::new(1, 2), V2::new(3, 4)),

@@ -19,10 +19,6 @@ impl PolyIterator {
             == poly.cpolygon(self.current_polygon)[self.current_contour as usize].point_count()
     }
 
-    pub fn is_last_polygon(&self) -> bool {
-        self.current_polygon == self.last_polygon
-    }
-
     pub fn valid(&self, poly: &ShapePolySet) -> bool {
         if self.current_polygon < self.last_polygon {
             return true;
@@ -74,10 +70,6 @@ pub struct SegmentIterator {
 }
 
 impl SegmentIterator {
-    pub fn is_last_polygon(&self) -> bool {
-        self.current_polygon == self.last_polygon
-    }
-
     pub fn valid(&self) -> bool {
         self.current_polygon <= self.last_polygon
     }
@@ -112,14 +104,6 @@ impl SegmentIterator {
         VertexIndex { polygon: self.current_polygon, contour: self.current_contour, vertex: self.current_segment }
     }
 
-    pub fn is_adjacent(&self, other: &SegmentIterator, poly: &ShapePolySet) -> bool {
-        if self.current_polygon == other.current_polygon && self.current_contour == other.current_contour {
-            let num_seg = poly.cpolygon(self.current_polygon)[self.current_contour as usize].segment_count();
-            let index_diff = (self.current_segment - other.current_segment).abs();
-            return index_diff == 1 || index_diff == num_seg - 1;
-        }
-        false
-    }
 }
 
 impl ShapePolySet {
@@ -133,29 +117,8 @@ impl ShapePolySet {
         }
     }
 
-    pub fn citerate_outline(&self, outline: i32) -> PolyIterator {
-        self.citerate_range(outline, outline, false)
-    }
-
-    pub fn citerate_with_holes_outline(&self, outline: i32) -> PolyIterator {
-        self.citerate_range(outline, outline, true)
-    }
-
-    pub fn citerate(&self) -> PolyIterator {
-        self.citerate_range(0, self.outline_count() - 1, false)
-    }
-
     pub fn citerate_with_holes(&self) -> PolyIterator {
         self.citerate_range(0, self.outline_count() - 1, true)
-    }
-
-    pub fn iterate_from_vertex_with_holes(&self, global_idx: i32) -> Option<PolyIterator> {
-        let mut iter = self.citerate_with_holes();
-        let indices = self.get_relative_indices(global_idx)?;
-        iter.current_polygon = indices.polygon;
-        iter.current_contour = indices.contour;
-        iter.current_vertex = indices.vertex;
-        Some(iter)
     }
 
     pub fn citerate_segments_range(&self, first: i32, last: i32, iterate_holes: bool) -> SegmentIterator {
@@ -166,10 +129,6 @@ impl ShapePolySet {
             current_segment: 0,
             iterate_holes,
         }
-    }
-
-    pub fn citerate_segments_outline(&self, polygon_idx: i32) -> SegmentIterator {
-        self.citerate_segments_range(polygon_idx, polygon_idx, false)
     }
 
     pub fn citerate_segments(&self) -> SegmentIterator {

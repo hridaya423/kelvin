@@ -52,10 +52,6 @@ impl ShapeRect {
         V2::new(self.w, self.h).euclidean_norm()
     }
 
-    pub fn major_dimension(&self) -> i32 {
-        self.w.max(self.h)
-    }
-
     pub fn minor_dimension(&self) -> i32 {
         self.w.min(self.h)
     }

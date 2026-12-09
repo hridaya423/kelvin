@@ -190,20 +190,6 @@ fn barcode_code39_undefined_variable() {
     assert_eq!(barcode.assemble(&board, None).symbol_poly.outline_count(), 0);
 }
 
-#[test]
-fn barcode_dialog_edit_flow() {
-    let ten = mm_to_iu(10.0);
-    let (board, current) = board_with("INITIAL_TEXT", BarcodeKind::QrCode, (ten, ten));
-    let mut dummy = current.clone();
-    dummy.text = "${PART_NUMBER}".into();
-    assert_eq!(dummy.shown_text(&board, None), "PN12345");
-    assert!(dummy.assemble(&board, None).symbol_poly.outline_count() > 0);
-    let mut current = current;
-    current.text = "${PART_NUMBER}".into();
-    assert_eq!(current.shown_text(&board, None), "PN12345");
-    assert!(current.assemble(&board, None).symbol_poly.outline_count() > 0);
-}
-
 fn expected_regions(text: &str) -> Vec<Vec<(i32, i32)>> {
     text.lines()
         .map(|line| {

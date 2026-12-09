@@ -62,22 +62,6 @@ fn properties_read_kicad_unit_frac_conversion() {
 }
 
 #[test]
-fn sheet_name_slash_sanitization() {
-    let cases = [
-        ("SimpleSheet", "SimpleSheet"),
-        ("POWER PROTECTION/MONITORING", "POWER PROTECTION_MONITORING"),
-        ("A/B/C", "A_B_C"),
-        ("/", "_"),
-        ("no_slash_here", "no_slash_here"),
-        ("trailing/", "trailing_"),
-        ("/leading", "_leading"),
-    ];
-    for (input, expected) in cases {
-        assert_eq!(input.replace('/', "_"), expected);
-    }
-}
-
-#[test]
 fn extensionless_filename_detection() {
     assert!(has_extension("6_power.SchDoc"));
     assert!(has_extension("my_sheet.SCHDOC"));

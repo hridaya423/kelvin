@@ -145,10 +145,6 @@ impl Direction45 {
         (self.dir as i32) % 2 == 1
     }
 
-    pub fn is_defined(&self) -> bool {
-        self.dir != Directions::Undefined
-    }
-
     pub fn right(&self) -> Direction45 {
         let mut r = Direction45::default();
         if self.dir != Directions::Undefined {

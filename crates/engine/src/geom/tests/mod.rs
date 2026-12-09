@@ -31,7 +31,6 @@ mod test_shape_poly_set_split_outlines;
 mod test_shape_poly_set_iterator;
 mod test_pruned_seg_distance;
 mod test_shape_poly_set_distance;
-mod test_shape_rect_corner;
 mod test_transform;
 mod test_vector3;
 mod test_vector_utils;

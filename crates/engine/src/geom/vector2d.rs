@@ -106,20 +106,12 @@ impl V2 {
         V2D { x: self.x as f64, y: self.y as f64 }
     }
 
-    pub fn add_scalar(self, s: i32) -> V2 {
-        V2::new(self.x.wrapping_add(s), self.y.wrapping_add(s))
-    }
-
     pub fn sub_scalar(self, s: i32) -> V2 {
         V2::new(self.x.wrapping_sub(s), self.y.wrapping_sub(s))
     }
 
     pub fn sub_scalar_f(self, s: f64) -> V2 {
         V2::new(ki_round(self.x as f64 - s), ki_round(self.y as f64 - s))
-    }
-
-    pub fn add_scalar_f(self, s: f64) -> V2 {
-        V2::new(ki_round(self.x as f64 + s), ki_round(self.y as f64 + s))
     }
 
     pub fn norm_less(self, v: V2) -> bool {
@@ -422,17 +414,6 @@ pub fn lexicographical_compare(a: V2, b: V2) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn constexpr() {
-        let vi_1_2 = V2::new(1, 2);
-        let vi_3_5 = vi_1_2 + V2::new(3, 4) - V2::new(1, 1);
-        assert_eq!(vi_3_5, V2::new(3, 5));
-        assert_eq!(vi_3_5.squared_euclidean_norm(), 9 + 25);
-        assert!(vi_1_2.norm_less(vi_3_5));
-        assert_eq!(vi_1_2.squared_distance(vi_3_5), 4 + 9);
-        assert!(lexicographical_compare(vi_1_2, vi_3_5) < 0);
-    }
 
     #[test]
     fn test_cross_product() {

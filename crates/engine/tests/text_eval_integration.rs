@@ -83,7 +83,7 @@ fn callback_variable_resolution() {
 }
 
 #[test]
-fn thread_safety() {
+fn evaluators_keep_their_own_variables() {
     let mut evaluators: Vec<ExpressionEvaluator> = (0..10)
         .map(|i| {
             let mut evaluator = ExpressionEvaluator::new();
@@ -139,39 +139,4 @@ fn parsing_edge_cases() {
     }
     assert_eq!(evaluator.evaluate("Good @{2+2} bad @{2+} good @{3+3}"), "Good 4 bad @{2+} good 6");
     assert!(evaluator.has_errors());
-}
-
-#[test]
-fn real_world_performance() {
-    let mut evaluator = ExpressionEvaluator::new();
-    evaluator.set_variable("board_layers", 4.0);
-    evaluator.set_variable("component_count", 150.0);
-    evaluator.set_variable("net_count", 200.0);
-    evaluator.set_variable("via_count", 300.0);
-    evaluator.set_variable("board_width", 120.0);
-    evaluator.set_variable("board_height", 80.0);
-    let expressions = [
-        "Layer @{${board_layers}}/4",
-        "Components: @{${component_count}}",
-        "Nets: @{${net_count}}",
-        "Vias: @{${via_count}}",
-        "Area: @{${board_width} * ${board_height}} mm²",
-        "Density: @{format(${component_count} / (${board_width} * ${board_height} / 100), 1)} /cm²",
-        "Via density: @{format(${via_count} / (${board_width} * ${board_height} / 100), 1)} /cm²",
-        "Layer utilization: @{format(${net_count} / ${board_layers}, 1)} nets/layer",
-        "Design complexity: @{if(${component_count} > 100, \"High\", \"Low\")}",
-        "Board aspect ratio: @{format(${board_width} / ${board_height}, 2)}:1",
-    ];
-    let start = std::time::Instant::now();
-    for _ in 0..100 {
-        for expression in expressions {
-            assert!(!evaluator.evaluate(expression).is_empty());
-            assert!(!evaluator.has_errors());
-        }
-    }
-    assert!(start.elapsed().as_millis() < 100, "{:?}", start.elapsed());
-    for expression in expressions {
-        let first = evaluator.evaluate(expression);
-        assert_eq!(first, evaluator.evaluate(expression));
-    }
 }

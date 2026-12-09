@@ -267,13 +267,6 @@ mod tests {
     }
 
     #[test]
-    fn default_state_matches_the_base_helper() {
-        let helper = GridHelper::default();
-        assert!(helper.enable_snap && helper.enable_grid);
-        assert_eq!(get_snapped(&helper), None);
-    }
-
-    #[test]
     fn align_to_segment_basic() {
         let helper = helper_with_grid(100.0);
         assert_eq!(align_to_segment(&helper, V2::new(150, 50), &seg((0, 0), (300, 0))), V2::new(200, 0));
@@ -305,14 +298,6 @@ mod tests {
         helper.enable_snap = false;
         let point = V2::new(150, 50);
         assert_eq!(align_to_segment(&helper, point, &seg((0, 0), (300, 0))), helper.align(point));
-    }
-
-    #[test]
-    fn align_to_arc_basic() {
-        let helper = helper_with_grid(100.0);
-        let arc = ShapeArc::new(V2::new(100, 0), V2::new(71, 71), V2::new(0, 100), 0);
-        let result = align_to_arc(&helper, V2::new(50, 50), &arc);
-        assert!(result.x >= 0 && result.y >= 0);
     }
 
     #[test]

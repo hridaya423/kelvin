@@ -13,14 +13,7 @@ use super::shape_line_chain::ShapeLineChain;
 use super::shape_poly_set::ShapePolySet;
 use super::shape_rect::ShapeRect;
 use super::trigo::get_rotated;
-use super::vector2d::{V2, V2D, lexicographical_compare};
-
-pub fn normalised_seg(seg: &Seg) -> Seg {
-    if lexicographical_compare(seg.a, seg.b) <= 0 {
-        return *seg;
-    }
-    seg.reversed()
-}
+use super::vector2d::{V2, V2D};
 
 pub fn get_other_end(seg: &Seg, p: V2) -> V2 {
     if seg.a == p { seg.b } else { seg.a }
@@ -52,15 +45,6 @@ pub fn box_to_segs(b: &Box2I) -> [Seg; 4] {
 
 pub fn collect_box_corners(b: &Box2I, corners: &mut Vec<V2>) {
     corners.extend_from_slice(&box_corners(b));
-}
-
-pub fn box_to_line_chain(b: &Box2I) -> ShapeLineChain {
-    let mut result = ShapeLineChain::new();
-    for c in box_corners(b) {
-        result.append(c, false);
-    }
-    result.set_closed(true);
-    result
 }
 
 pub fn get_segs_in_direction(b: &Box2I, dir: Directions) -> Vec<Seg> {

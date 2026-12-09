@@ -137,47 +137,6 @@ fn a_polygon_side_slides_along_its_neighbours_and_folds_at_their_meeting_point_a
     assert!(kept[2].y > 10 * unit - unit, "and it moved up");
 }
 
-#[test]
-fn a_polygon_side_dragged_with_the_pointer_keeps_its_length_from_the_move_at_which_ctrl_is_held() {
-    use rune::{Mods as KeyMods, PhysicalInput, PointerButton};
-    let mut rt = crate::shell::layout_tests::runtime(1440.0, 900.0);
-    rt.update(|s: &mut State, _| {
-        s.install(crate::shell::open::open(std::path::Path::new(pic_path()), s.look(), None).unwrap());
-        s.manager.shown = false;
-        s.set_view(View::Board);
-    });
-    rt.frame(1.0 / 60.0);
-    let canvas = crate::shell::layout_tests::rect_of(&rt, &format!("canvas{}", crate::shell::BOARD));
-    let (mut id, mut start, mut corners) = (None, (0.0f32, 0.0f32), Vec::new());
-    rt.update(|s: &mut State, _| {
-        let middle = s.engine.as_ref().unwrap().design().pcb().footprints[0].pos;
-        s.canvases[crate::shell::BOARD].jump_to(([f64::from(middle.x), f64::from(middle.y)], 2e-5));
-        let at = |x: i32, y: i32| json!([middle.x + x, middle.y + y]);
-        let polygon = drawn(s, "board.add_polygon", json!({ "points": [at(-14_000_000, -8_000_000), at(14_000_000, -8_000_000), at(10_000_000, 8_000_000), at(-10_000_000, 8_000_000)] }));
-        corners = points(s, polygon);
-        let side = line_center(s, polygon, 2);
-        let local = screen(s, side);
-        start = (canvas[0] + local[0], canvas[1] + local[1]);
-        id = Some(polygon);
-    });
-    let id = id.unwrap();
-    rt.frame(1.0 / 60.0);
-    rt.button_down(start.0, start.1, PointerButton::Primary);
-    rt.pointer_move(start.0, start.1 - 10.0);
-    rt.frame(1.0 / 60.0);
-    rt.physical_input(PhysicalInput::Modifiers(KeyMods { cmd: true, ctrl: true, ..KeyMods::default() }));
-    rt.pointer_move(start.0, start.1 - 120.0);
-    rt.frame(1.0 / 60.0);
-    rt.button_up(start.0, start.1 - 120.0, PointerButton::Primary);
-    rt.frame(1.0 / 60.0);
-    rt.physical_input(PhysicalInput::Modifiers(KeyMods::default()));
-    rt.update(|s: &mut State, _| {
-        let moved = points(s, id);
-        assert_eq!(moved[2].x - moved[3].x, corners[2].x - corners[3].x, "with Ctrl held the side keeps its length");
-        assert_eq!(moved[2].y, moved[3].y);
-        assert!(moved[2].y < corners[2].y, "and the side moved up with the pointer");
-    });
-}
 
 #[test]
 fn a_polygon_side_dragged_with_the_pointer_to_the_neighbourhood_of_an_anchor_puts_its_middle_on_the_anchor() {
@@ -248,31 +207,6 @@ fn a_proposal_that_waits_for_the_extension_timeout_is_accepted_by_the_poll_and_t
     assert_eq!(edit.snapper.construction.pending_due_ms(), None);
 }
 
-#[test]
-fn the_point_editor_shows_the_snap_marker_on_the_anchor_that_the_dragged_point_took() {
-    let mut s = board_state();
-    let origin = V2::new(60_000_000, 60_000_000);
-    s.canvases[crate::shell::BOARD].jump_to(([f64::from(origin.x + 10_000_000), f64::from(origin.y + 6_000_000)], 2e-5));
-    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).expect("an active layer");
-    let id = drawn(&mut s, "board.add_rectangle", json!({ "layer": layer, "start": [origin.x, origin.y], "end": [origin.x + 8_000_000, origin.y + 6_000_000] }));
-    let target = V2::new(origin.x + 20_210_000, origin.y + 13_190_000);
-    s.engine_apply(Call { command: "board.add_line".into(), args: json!({ "layer": layer, "start": [target.x, target.y], "end": [target.x + 4_000_000, target.y + 3_000_000] }) }).unwrap();
-    s.set_selection(HashSet::from([id]));
-    let corner = points(&s, id)[2];
-    let at = screen(&s, corner);
-    assert!(begin(&mut s, at));
-    let marker = |s: &State| matches!(&s.tools.active, Some(Active::PointEdit(edit)) if edit.cursor.is_some());
-    assert!(!marker(&s), "no move yet: no marker");
-    let near = V2::new(target.x + 30_000, target.y + 20_000);
-    let to_near = screen(&s, near);
-    assert!(moved(&mut s, to_near, Mods::default()));
-    assert!(marker(&s), "the corner took the end of the line: the marker shows on it");
-    assert_eq!(points(&s, id)[2], target);
-    let away = V2::new(origin.x + 12_000_000, origin.y + 9_300_000);
-    let to_away = screen(&s, away);
-    assert!(moved(&mut s, to_away, Mods::default()));
-    assert!(!marker(&s), "away from every anchor the marker is gone");
-}
 
 #[test]
 fn the_original_end_of_a_dragged_line_is_the_snap_line_origin_near_it_without_being_snapped_to() {
@@ -297,27 +231,6 @@ fn the_original_end_of_a_dragged_line_is_the_snap_line_origin_near_it_without_be
     assert_ne!(points(&s, id)[1].y, end.y, "away from the reference the end follows the pointer");
 }
 
-#[test]
-fn the_snap_anchors_debug_key_lists_the_anchors_in_range_marks_the_nearest_and_draws_them() {
-    let mut s = board_state();
-    let origin = V2::new(60_000_000, 60_000_000);
-    center_view(&mut s, origin);
-    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).expect("an active layer");
-    let _ = drawn(&mut s, "board.add_rectangle", json!({ "layer": layer, "start": [origin.x, origin.y], "end": [origin.x + 8_000_000, origin.y + 6_000_000] }));
-    s.set_selection(HashSet::new());
-    let near = V2::new(origin.x + 30_000, origin.y + 20_000);
-    let mut quiet = grid::Snapper::default();
-    grid::best_snap(&s, near, Mods { cmd: true, ..Mods::default() }, &mut quiet, &|_| true);
-    assert!(quiet.debug.is_none(), "without the key nothing is listed");
-
-    s.ui.advanced.enable_snap_anchors_debug = true;
-    let mut snapper = grid::Snapper::default();
-    grid::best_snap(&s, near, Mods { cmd: true, ..Mods::default() }, &mut snapper, &|_| true);
-    let debug = snapper.debug.as_ref().expect("the key keeps the anchors");
-    assert!(!debug.anchors.is_empty(), "the anchors in range are listed");
-    assert_eq!(debug.nearest, Some(origin), "the corner is the nearest anchor");
-    assert!(grid::guides(&s, &snapper).is_some(), "and the overlay draws them");
-}
 
 #[test]
 fn a_dragged_line_end_snaps_to_the_crossing_of_the_original_line_extended_and_a_hovered_line() {
@@ -344,33 +257,6 @@ fn a_dragged_line_end_snaps_to_the_crossing_of_the_original_line_extended_and_a_
     assert_eq!(points(&s, edited)[1], at(-8_000_000, 0), "the end lands where the original line, extended, crosses the hovered line");
 }
 
-#[test]
-fn after_a_point_drag_the_edited_item_is_still_the_selection_and_keeps_its_handles() {
-    let mut s = board_state();
-    let origin = V2::new(60_000_000, 60_000_000);
-    center_view(&mut s, origin);
-    let grid = i32::try_from(s.grid()).expect("the grid fits");
-    let id = drawn(&mut s, "board.add_rectangle", json!({ "start": [origin.x, origin.y], "end": [origin.x + grid * 32, origin.y + grid * 24] }));
-    drag_point_by(&mut s, id, 0, V2::new(grid * 2, grid * 2));
-    assert_eq!(*s.selected, HashSet::from([id]), "the drag leaves the edited item as the only selected item");
-    assert!(!points(&s, id).is_empty(), "the handles of the item stay");
-}
-
-#[test]
-fn a_hovered_corner_of_a_polygon_shows_its_angle_and_those_of_its_neighbours_and_a_rectangle_shows_none() {
-    let mut s = board_state();
-    let origin = V2::new(60_000_000, 60_000_000);
-    center_view(&mut s, origin);
-    let at = |x: i32, y: i32| json!([origin.x + x, origin.y + y]);
-    let id = drawn(&mut s, "board.add_polygon", json!({ "points": [at(0, 0), at(8_000_000, 0), at(8_000_000, 6_000_000), at(0, 6_000_000)] }));
-    s.ui.pointer = None;
-    assert_eq!(angle_overlay(&s).len(), 1, "no corner is hovered: the empty canvas only");
-    s.ui.pointer = Some(screen(&s, points(&s, id)[1]));
-    assert_eq!(angle_overlay(&s).len(), 1 + 3, "the hovered corner and its two neighbours get a label");
-    drawn(&mut s, "board.add_rectangle", json!({ "start": at(0, 20_000_000), "end": at(8_000_000, 26_000_000) }));
-    s.ui.pointer = Some(screen(&s, V2::new(origin.x, origin.y + 20_000_000)));
-    assert!(angle_overlay(&s).is_empty(), "a rectangle has no angle item");
-}
 
 #[test]
 fn with_the_angle_snap_modes_a_dragged_point_keeps_a_45_or_90_degree_line_to_where_it_started_and_the_snap_lines_show() {

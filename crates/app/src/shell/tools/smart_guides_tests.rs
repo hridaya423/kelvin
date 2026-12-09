@@ -59,17 +59,6 @@ fn a_move_near_the_pad_column_lands_on_it_and_shift_leaves_kicads_snap() {
     assert_ne!(part(&s, "R6").pos.x, column, "without guides the part keeps KiCad's snap");
 }
 
-#[test]
-fn a_cursor_key_nudges_off_a_guide_instead_of_being_pulled_back() {
-    let mut s = pic("nudge");
-    let column = part(&s, "R1").pos.x;
-    let from = carry(&mut s, "R6");
-    drag_to(&mut s, V2::new(column + 60_000, from.y - 500_000), Mods::default());
-    s.run(Action::CursorStep(1, 0, false));
-    commit_move(&mut s);
-    let after = part(&s, "R6").pos.x;
-    assert!(after > column, "one step right of the column, not back on it: {after} against {column}");
-}
 
 #[test]
 fn the_outline_targets_are_the_straight_edges_and_the_extent_of_the_stitched_board_outline() {

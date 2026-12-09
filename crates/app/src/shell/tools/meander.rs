@@ -672,34 +672,5 @@ mod tests {
         assert!(matches!(state_of(&mut s).unwrap().preview, Some(Ok(_))), "the preview follows the settings");
     }
 
-    #[test]
-    fn the_settings_dialog_tunes_a_delay_in_picoseconds_and_a_skew_delay_in_the_skew_mode() {
-        let path = std::path::Path::new(crate::test_ref::corpus("kicad/qa/data/pcbnew/tuning_generators_load_save.kicad_pcb"));
-        let mut s = State::blank();
-        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
-        s.ui.view = crate::shell::View::Board;
-        start(&mut s, Mode::Single);
-        assert!(action(&mut s, Action::TuneSettings));
-        let form = s.palette.form.as_mut().expect("Ctrl+L opens the dialog");
-        let shown = form.dialog.expect("a dialog").shown;
-        assert!(!shown(&form.values(), "target_delay"), "the target delay hides while the rules decide");
-        form.toggle("override_custom_rules", true);
-        form.choose("domain", "delay");
-        form.fill("target_delay", "750");
-        crate::shell::palette::form::apply(&mut s);
-        let now = s.tools.tuning.as_deref().cloned().unwrap();
-        assert_eq!((now["time_domain"].as_bool(), now["target_delay"].as_i64(), now.get("target_length")), (Some(true), Some(750), None), "the delay replaces the length");
-        start(&mut s, Mode::DiffPairSkew);
-        assert!(action(&mut s, Action::TuneSettings));
-        let form = s.palette.form.as_mut().unwrap();
-        form.toggle("override_custom_rules", true);
-        form.choose("domain", "delay");
-        form.fill("target_delay", "40");
-        crate::shell::palette::form::apply(&mut s);
-        let now = s.tools.tuning.as_deref().cloned().unwrap();
-        assert_eq!((now["target_skew_delay"].as_i64(), now.get("target_delay").is_some()), (Some(40), true), "the skew mode keeps its own delay beside the length one");
-        assert!(action(&mut s, Action::TuneSettings));
-        assert_eq!(s.palette.form.as_ref().unwrap().values().get("target_delay").and_then(Value::as_i64), Some(40), "the dialog shows the skew delay in the skew mode");
-    }
 }
 

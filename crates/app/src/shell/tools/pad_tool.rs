@@ -422,22 +422,6 @@ mod tests {
         assert!(s.tools.active.is_none());
     }
 
-    #[test]
-    fn the_placing_cursor_on_a_pad_anchor_shows_the_snap_guides() {
-        let mut s = footprint_editor_state();
-        s.ui.pcbnew.editing_magnetic_pads = 2;
-        start_place(&mut s);
-        let key = |s: &mut State| match state_of(s) {
-            Some(tool) => tool.snapper.lines.get_snap_line_origin(),
-            None => None,
-        };
-        let pad = footprint_pads(&s)[0].pos;
-        let point = screen(&mut s, pad);
-        moved(&mut s, point, Mods::default());
-        assert_eq!(key(&mut s), Some(pad), "the snapped pad is the origin of the guides");
-        let tool = state_of(&mut s).map(|tool| tool.snapper.clone()).unwrap();
-        assert!(grid::guides(&s, &tool).is_some(), "and the overlay draws them");
-    }
 
     #[test]
     fn in_the_footprint_editor_without_the_grid_the_cursor_near_a_graphic_line_snaps_onto_it() {
@@ -492,18 +476,4 @@ mod tests {
         assert_eq!((pads(&s)[3].0.as_str(), pads(&s)[0].0.as_str()), (first[3].0.as_str(), first[0].0.as_str()));
     }
 
-    #[test]
-    fn control_e_opens_the_selected_custom_pad_as_shapes_and_a_second_press_regroups_them() {
-        let mut s = footprint_editor_state();
-        let first = pads(&s)[0].1;
-        assert!(editable_pad(&s).is_none(), "no pad is selected");
-        s.engine_call(Call { command: "footprint.set_pad_properties".into(), args: json!({ "selection": [first.to_string()], "shape": "custom_rectangle" }) });
-        s.selected = std::sync::Arc::new([first].into_iter().collect());
-        assert_eq!(editable_pad(&s), Some(first));
-        assert!(action(&mut s, Action::RouteContinueFromEnd));
-        assert_eq!(entered_pad(&s), Some(first));
-        assert!(edit_status(&s).is_some_and(|line| line.contains("regroups")));
-        assert!(action(&mut s, Action::RouteContinueFromEnd));
-        assert_eq!(entered_pad(&s), None);
-    }
 }

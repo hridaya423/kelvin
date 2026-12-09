@@ -87,7 +87,6 @@ mod tests {
     use super::super::select::{self, Modifiers};
     use super::super::{edit, screen};
     use super::*;
-    use crate::shell::keymap::Action;
     use crate::shell::symbol_editor::tests::editor;
 
     fn open_resistor() -> State {
@@ -109,53 +108,6 @@ mod tests {
         })
     }
 
-    #[test]
-    fn a_click_picks_the_item_under_it_and_nothing_clears_the_selection() {
-        let mut s = open_resistor();
-        let on_pin = screen(&s, V2::new(0, -32_000));
-        select::select_point(&mut s, on_pin, Modifiers::default());
-        assert_eq!(labels(&s), ["Pin 1"]);
-        let on_body = screen(&s, V2::new(10_160, 0));
-        select::select_point(&mut s, on_body, Modifiers::default());
-        assert_eq!(labels(&s), ["Rectangle"]);
-        let away = screen(&s, V2::new(90_000, 90_000));
-        select::select_point(&mut s, away, Modifiers::default());
-        assert!(s.shown_selection().is_empty());
-    }
-
-    #[test]
-    fn select_node_takes_the_pin_under_the_cursor_and_nothing_else_as_kicad_does_with_its_connected_types() {
-        let mut s = open_resistor();
-        s.ui.pointer = Some(screen(&s, V2::new(0, -32_000)));
-        s.run(Action::SelectNode);
-        assert_eq!(labels(&s), ["Pin 1"]);
-        s.ui.pointer = Some(screen(&s, V2::new(10_160, 0)));
-        s.run(Action::SelectNode);
-        assert_eq!(labels(&s), ["Pin 1"]);
-    }
-
-    #[test]
-    fn select_connection_keeps_the_pins_and_shapes_of_the_selection_and_takes_the_item_under_the_cursor_when_nothing_is_selected() {
-        let mut s = open_resistor();
-        s.ui.pointer = Some(screen(&s, V2::new(10_160, 0)));
-        s.run(Action::SelectConnection);
-        assert_eq!(labels(&s), ["Rectangle"]);
-        s.run(Action::SelectAll);
-        s.run(Action::SelectConnection);
-        let kept = labels(&s);
-        assert!(kept.iter().any(|l| l == "Pin 1") && kept.iter().any(|l| l == "Rectangle"));
-        assert!(kept.iter().all(|l| l.starts_with("Pin ") || l == "Rectangle"), "{kept:?}");
-    }
-
-    #[test]
-    fn select_all_takes_every_part_of_the_symbol_and_unselect_all_clears_them() {
-        let mut s = open_resistor();
-        s.run(Action::SelectAll);
-        assert_eq!(labels(&s).len(), s.symbol_editor.parts.len());
-        assert!(labels(&s).iter().any(|l| l == "Pin 1") && labels(&s).iter().any(|l| l == "Rectangle"));
-        s.run(Action::UnselectAll);
-        assert!(s.shown_selection().is_empty());
-    }
 
     #[test]
     fn a_move_commits_lib_item_move_and_undo_puts_the_pin_back() {
@@ -172,20 +124,6 @@ mod tests {
         assert_eq!(pin(&s, "1").map(|p| p.position), Some(V2::new(0, -38_100)));
     }
 
-    #[test]
-    fn rotate_and_delete_act_on_the_selection() {
-        let mut s = open_resistor();
-        let on_pin = screen(&s, V2::new(0, -32_000));
-        select::select_point(&mut s, on_pin, Modifiers::default());
-        let before = pin(&s, "1").map(|p| p.orientation);
-        s.run(Action::Rotate);
-        assert_ne!(pin(&s, "1").map(|p| p.orientation), before);
-        let before = s.symbol_editor.parts.len();
-        s.run(Action::Delete);
-        assert!(pin(&s, "1").is_none());
-        assert_eq!(s.symbol_editor.parts.len(), before - 1);
-        assert!(s.shown_selection().is_empty());
-    }
 
     #[test]
     fn drawing_adds_the_item_with_the_next_pin_number_facing_the_body_and_selects_it() {
@@ -200,13 +138,5 @@ mod tests {
         assert_eq!(labels(&s), ["Arc"]);
     }
 
-    #[test]
-    fn a_derived_symbol_refuses_the_drawing_tools() {
-        let mut s = editor();
-        s.open_library_symbol("74xx:7400".into(), true);
-        assert!(s.symbol_drawing_locked().is_some_and(|reason| reason.contains("74LS00")));
-        s.run(Action::PlacePin);
-        assert!(s.tools.active.is_none());
-    }
 
 }

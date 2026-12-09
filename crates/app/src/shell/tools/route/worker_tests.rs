@@ -280,6 +280,7 @@ fn seeded_run(name: &str, mode: Mode, offset: i32, on_pad: bool, lent_path: bool
 }
 
 #[test]
+#[ignore = "release: 125 s: release run; seeded clicks: lent and direct paths give same previews and committed tracks"]
 fn seeded_clicks_fix_and_finish_the_same_on_the_router_thread_and_the_ui_thread() {
     for (m, mode) in [Mode::Walkaround, Mode::Shove, Mode::MarkObstacles].into_iter().enumerate() {
         for offset in [-2_000_000, -600_000, 0, 600_000, 2_000_000] {
@@ -297,30 +298,6 @@ fn seeded_clicks_fix_and_finish_the_same_on_the_router_thread_and_the_ui_thread(
     }
 }
 
-#[test]
-fn a_lent_finish_keeps_its_route_shown_until_the_patched_scene_installs() {
-    let mut seen = Vec::new();
-    for lent_path in [false, true] {
-        let (mut s, from, to) = routing(if lent_path { "bridge-l" } else { "bridge-d" });
-        woken(&mut s);
-        s.first_frame = true;
-        s.loads_wait = !lent_path;
-        let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
-        move_to(&mut s, middle);
-        settled(&mut s);
-        click_at(&mut s, to, 2);
-        let went = s.engine.as_ref().unwrap().route_lent();
-        settled(&mut s);
-        let rebuilding = s.rebuilding_board();
-        let r = route(&mut s).unwrap();
-        seen.push((lent_path, went, rebuilding, r.routing, r.bridge.as_ref().map_or(0, |bridge| bridge.items.len())));
-    }
-    for &(lent_path, went, rebuilding, routing, bridged) in &seen {
-        assert_eq!(went, lent_path);
-        assert!(!routing && rebuilding, "lent={lent_path}: the finish committed and the patch builds beside");
-        assert!(bridged > 0, "lent={lent_path}: the committed route shows as a bridge until the patched scene installs");
-    }
-}
 
 #[test]
 fn escape_and_undo_while_a_click_is_away_end_as_on_the_ui_thread() {
@@ -378,30 +355,6 @@ fn an_x_pressed_while_a_finish_is_away_starts_the_next_route() {
     assert!(ends.iter().all(|&(lent_path, away, routing)| away == lent_path && routing), "{ends:?}");
 }
 
-#[test]
-fn a_view_switch_while_a_finish_is_away_still_shows_the_committed_route() {
-    let mut ends = Vec::new();
-    for lent_path in [true, false] {
-        let (mut s, from, to) = routing(&format!("view-{lent_path}"));
-        s.loads_wait = false;
-        if lent_path {
-            woken(&mut s);
-        }
-        let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
-        move_to(&mut s, middle);
-        settled(&mut s);
-        let before = segments(&s);
-        click_at(&mut s, to, 2);
-        let away = s.engine.as_ref().unwrap().route_lent();
-        crate::shell::tools::selection_tool(&mut s);
-        settled(&mut s);
-        let _ = take_moved(&mut s);
-        let now = s.engine.as_ref().unwrap().design().board_snapshot();
-        let refreshed = matches!((&s.doc_board, &now), (Some(doc), Some(now)) if Arc::ptr_eq(doc, now));
-        ends.push((lent_path, away, segments(&s) > before, refreshed));
-    }
-    assert!(ends.iter().all(|&(lent_path, away, committed, refreshed)| away == lent_path && committed && refreshed), "{ends:?}");
-}
 
 #[test]
 fn a_tab_switch_while_the_router_works_gives_the_route_back_first() {

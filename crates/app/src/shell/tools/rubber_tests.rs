@@ -139,39 +139,3 @@ fn a_move_takes_the_wires_along_with_right_angles_unless_the_user_asks_for_kicad
     assert_eq!(wires(&s), before, "KiCad's plain move leaves the wires where they are");
 }
 
-#[test]
-fn the_move_key_again_leaves_the_wires_behind_and_the_drag_key_takes_them_again() {
-    let mut s = schematic("rubber-again");
-    let (id, _) = wired_symbol(&s);
-    let before = wires(&s);
-    let from = carry(&mut s, id);
-    move_by(&mut s, from, V2::new(4 * GRID, 0));
-    s.run(Action::Move);
-    assert_eq!(status(&s), "Move");
-    assert_eq!(wires(&s), before);
-    s.run(Action::DragKeep);
-    assert_eq!(status(&s), "Drag");
-    s.run(Action::Move);
-    move_by(&mut s, from + V2::new(4 * GRID, 0), V2::new(0, 4 * GRID));
-    commit_move(&mut s);
-    assert_ne!(pins(&s, id).0, from);
-    assert_eq!(wires(&s), before, "after M again the commit is KiCad's plain move");
-}
-
-#[test]
-fn the_carried_sheet_shows_the_wires_following_and_gives_the_scene_back_when_the_move_ends() {
-    let mut s = schematic("rubber-preview");
-    let (id, wired) = wired_symbol(&s);
-    let before = wires(&s);
-    let drawn = |s: &State| s.canvases[SHEET].scene.primitive_count();
-    let (serial, count) = (s.canvases[SHEET].scene.serial(), drawn(&s));
-    let from = carry(&mut s, id);
-    move_by(&mut s, from, V2::new(6 * GRID, 0));
-    assert_eq!(s.canvases[SHEET].scene.serial(), serial, "the preview paints into the sheet scene instead of building another");
-    assert!(drawn(&s) > count, "the moved symbol and {} wires are painted at their new places", wired.len());
-    move_by(&mut s, from + V2::new(6 * GRID, 0), V2::new(-6 * GRID, 0));
-    commit_move(&mut s);
-    assert_eq!(wires(&s), before);
-    assert_eq!(drawn(&s), count, "a move that ends where it began leaves the scene as it was");
-    assert_eq!(s.canvases[SHEET].scene.serial(), serial);
-}

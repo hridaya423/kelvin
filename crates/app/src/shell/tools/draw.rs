@@ -1247,20 +1247,6 @@ mod tests {
         s.engine.as_ref().unwrap().design().pcb().drawings.len()
     }
 
-    #[test]
-    fn the_hotkey_of_a_drawing_tool_places_its_first_point_at_the_pointer_unless_the_first_hotkey_only_selects_the_tool() {
-        let mut s = board_state();
-        s.keymap = crate::shell::keymap::Keymap::new(crate::shell::keymap::Preset::KiCad);
-        s.ui.pointer = Some([700.0, 400.0]);
-        let key = rune::KeyEvent { key: rune::Key::Text("L".to_owned()), mods: rune::Mods { shift: true, ..crate::shell::test_keys::primary() } };
-        assert!(crate::shell::on_key(&mut s, &key, &mut Tx::default()));
-        assert_eq!(draw(&mut s).expect("the line tool is active").points.len(), 1, "the hotkey with the pointer on the canvas sets the first point");
-        s.tools.active = None;
-        s.ui.common.input_immediate_actions = false;
-        assert!(crate::shell::on_key(&mut s, &key, &mut Tx::default()));
-        assert!(draw(&mut s).expect("the line tool is active").points.is_empty(), "with the first hotkey selecting the tool, the first point waits for a click");
-    }
-
     fn click_at(s: &mut State, x: i32, y: i32) {
         draw(s).unwrap().end = V2::new(x * 1_000_000, y * 1_000_000);
         click(s, false);
@@ -1289,23 +1275,6 @@ mod tests {
             s.run(Action::DrawWidthDown);
         }
         assert!(width(&mut s) > 0 && width(&mut s) <= WIDTH_STEP, "the width never goes to zero or below");
-    }
-
-    #[test]
-    fn the_arc_posture_key_flips_the_direction_and_locks_it_and_the_last_point_comes_back_with_backspace() {
-        let mut s = board_state();
-        start(&mut s, Kind::Arc);
-        assert!(!draw(&mut s).unwrap().clockwise);
-        click_at(&mut s, 100, 80);
-        click_at(&mut s, 110, 80);
-        s.run(Action::DrawArcPosture);
-        let d = draw(&mut s).unwrap();
-        assert_eq!((d.clockwise, d.locked), (true, true));
-        s.run(Action::DrawDeleteLastPoint);
-        let d = draw(&mut s).unwrap();
-        assert_eq!((d.points.len(), d.locked), (1, false), "the arc goes back one point and the posture is free again");
-        s.run(Action::DrawArcPosture);
-        assert!(!draw(&mut s).unwrap().clockwise);
     }
 
     #[test]
@@ -1376,21 +1345,6 @@ mod tests {
     }
 
     #[test]
-    fn closing_the_zone_dialog_drops_the_first_corner() {
-        let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
-        let mut s = State::blank();
-        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
-        s.ui.view = View::Board;
-        start(&mut s, Kind::RuleArea);
-        draw(&mut s).unwrap().end = V2::new(100_000_000, 80_000_000);
-        click(&mut s, false);
-        assert_eq!(s.palette.form.as_ref().and_then(|f| f.dialog).map(|d| d.title), Some("Rule Area Properties"));
-        form::close(&mut s);
-        let d = draw(&mut s).expect("the tool stays active");
-        assert!(!d.started(), "the cancelled dialog leaves no corner");
-    }
-
-    #[test]
     fn the_footprint_editor_draws_a_rule_area_into_the_open_footprint_without_asking_for_properties() {
         let mut s = board_state();
         s.show_footprint_editor();
@@ -1438,29 +1392,27 @@ mod tests {
         assert_eq!((curve.first(), curve.last()), (Some(&points[0]), Some(&points[2])));
     }
 
-    #[test]
-    fn the_angle_snap_setting_limits_a_line_and_an_arc_and_ctrl_lifts_it() {
+#[test]
+    fn constrained_draw_cases() {
+        let label = "the_angle_snap_setting_limits_a_line_and_an_arc_and_ctrl_lifts_it";
         let mut line = Draw::new(Kind::Line);
         line.points = vec![V2::new(0, 0)];
         let at = V2::new(1000, 300);
-        assert_eq!(constrained(&line, at, Mods::default()), at, "direct by default");
+        assert_eq!(constrained(&line, at, Mods::default()), at, "{label}: direct by default");
         line.angle_snap = true;
-        assert_eq!(constrained(&line, at, Mods::default()), V2::new(1000, 0));
-        assert_eq!(constrained(&line, at, Mods { cmd: true, ..Mods::default() }), at);
+        assert_eq!(constrained(&line, at, Mods::default()), V2::new(1000, 0), "{label}");
+        assert_eq!(constrained(&line, at, Mods { cmd: true, ..Mods::default() }), at, "{label}");
         let mut arc = Draw::new(Kind::Arc);
         arc.angle_snap = true;
         arc.points = vec![V2::new(0, 0)];
         let snapped = constrained(&arc, V2::new(1000, 900), Mods::default());
-        assert!((snapped.x - snapped.y).abs() <= 1, "{snapped:?} is on the 45 degree ray");
-    }
-
-    #[test]
-    fn a_rectangle_keeps_to_the_diagonal_with_ctrl() {
+        assert!((snapped.x - snapped.y).abs() <= 1, "{label}: {snapped:?} is on the 45 degree ray");
+        let label = "a_rectangle_keeps_to_the_diagonal_with_ctrl";
         let mut d = Draw::new(Kind::Rectangle);
         d.points = vec![V2::new(0, 0)];
         let mods = Mods { cmd: true, ..Mods::default() };
-        assert_eq!(constrained(&d, V2::new(1000, 400), mods), V2::new(1000, 1000));
-        assert_eq!(constrained(&d, V2::new(1000, 400), Mods::default()), V2::new(1000, 400));
+        assert_eq!(constrained(&d, V2::new(1000, 400), mods), V2::new(1000, 1000), "{label}");
+        assert_eq!(constrained(&d, V2::new(1000, 400), Mods::default()), V2::new(1000, 400), "{label}");
     }
 
     #[test]

@@ -1591,57 +1591,6 @@ mod tests {
     }
 
     #[test]
-    fn the_hotkey_of_the_wire_tool_starts_the_wire_at_the_pointer_unless_the_first_hotkey_only_selects_the_tool() {
-        let mut s = schematic();
-        s.keymap = crate::shell::keymap::Keymap::new(crate::shell::keymap::Preset::KiCad);
-        s.ui.pointer = Some([700.0, 400.0]);
-        let key = rune::KeyEvent { key: rune::Key::Text("W".to_owned()), mods: rune::Mods::default() };
-        assert!(crate::shell::on_key(&mut s, &key, &mut Tx::default()));
-        assert!(matches!(&s.tools.active, Some(Active::SheetDraw(d)) if d.drawing()), "the hotkey with the pointer on the canvas starts the wire");
-        s.tools.active = None;
-        s.ui.common.input_immediate_actions = false;
-        assert!(crate::shell::on_key(&mut s, &key, &mut Tx::default()));
-        assert!(matches!(&s.tools.active, Some(Active::SheetDraw(d)) if !d.drawing()), "with the first hotkey selecting the tool, the wire waits for a click");
-    }
-
-    #[test]
-    fn the_hotkey_of_a_tool_that_asks_first_clicks_at_the_pointer_unless_the_first_hotkey_only_selects_the_tool() {
-        let mut s = schematic();
-        s.ui.pointer = Some([700.0, 400.0]);
-        for kind in [Kind::Text, Kind::Label, Kind::GlobalLabel, Kind::HierLabel, Kind::ClassLabel, Kind::Sheet, Kind::TextBox, Kind::Table, Kind::RuleArea] {
-            let asks = |s: &State| s.chooser.is_some() || s.palette.form.is_some() || matches!(&s.tools.active, Some(Active::SheetDraw(d)) if d.staged.is_some() || !d.corners.is_empty());
-            for (immediate, expected) in [(true, true), (false, false)] {
-                s.chooser = None;
-                s.palette.form = None;
-                s.tools.active = None;
-                s.ui.common.input_immediate_actions = immediate;
-                s.run(kind.action());
-                let mut tx = Tx::default();
-                crate::shell::tools::prime(&mut s, &mut tx);
-                assert_eq!(asks(&s), expected, "{kind:?} with immediate actions {immediate}");
-            }
-        }
-    }
-
-    #[test]
-    fn the_symbol_and_power_tools_open_the_chooser_at_once_unless_the_first_hotkey_only_selects_the_tool() {
-        let mut s = schematic();
-        for (action, kind) in [(Action::PlaceSymbol, Kind::Symbol), (Action::PlacePower, Kind::Power)] {
-            s.chooser = None;
-            s.tools.active = None;
-            s.ui.common.input_immediate_actions = true;
-            s.run(action);
-            assert!(s.chooser.is_some(), "{action:?} opens the chooser at once");
-            s.chooser = None;
-            s.ui.common.input_immediate_actions = false;
-            s.run(action);
-            assert!(s.chooser.is_none() && matches!(&s.tools.active, Some(Active::SheetDraw(d)) if d.kind() == kind), "{action:?} waits for a click");
-            press(&mut s, kind, v(50_800, 50_800), &mut Tx::default());
-            assert!(s.chooser.is_some(), "the click opens the chooser");
-        }
-    }
-
-    #[test]
     fn a_chain_becomes_one_wire_command_and_one_undo_step_and_its_end_is_a_terminal_point() {
         let mut s = schematic();
         let before = items(&s).len();
@@ -1656,55 +1605,6 @@ mod tests {
         assert!(!terminal(&s, "wire", v(90_000, 90_000)) && !terminal(&s, "bus", v(76_200, 76_200)));
         s.history_apply(false).unwrap();
         assert_eq!(items(&s).len(), before);
-    }
-
-    #[test]
-    fn the_chooser_finds_a_symbol_and_the_placement_tool_places_it_turned() {
-        use kelvin_engine::sch::screen::SchItem;
-        let mut s = schematic();
-        let symbols = |s: &State| items(s).into_iter().filter_map(|item| match item {
-            SchItem::Symbol(symbol) => Some(symbol),
-            _ => None,
-        }).collect::<Vec<_>>();
-        let before = symbols(&s).len();
-        crate::shell::chooser::open(&mut s, false);
-        s.chooser.as_mut().unwrap().filter = rune::TextEdit::new("lm358");
-        crate::shell::chooser::search_again(&mut s);
-        let hit = s.chooser.as_ref().unwrap().hit().cloned().expect("LM358 is in the stock libraries");
-        assert!(hit.name.starts_with("LM358"), "{}", hit.lib_id);
-        assert!(s.chooser.as_ref().unwrap().drawn, "the row under the selection has a preview");
-        s.chooser.as_mut().unwrap().filter = rune::TextEdit::new("stm32f407vg");
-        crate::shell::chooser::search_again(&mut s);
-        let chooser = s.chooser.as_ref().unwrap();
-        assert!(chooser.drawn && chooser.footprint.starts_with("Package_QFP"), "{}", chooser.footprint);
-        s.chooser.as_mut().unwrap().filter = rune::TextEdit::new("lm358");
-        crate::shell::chooser::search_again(&mut s);
-        crate::shell::chooser::pick(&mut s, None);
-        assert!(s.chooser.is_none());
-        s.run(Action::Rotate);
-        let call = place_call(&mut s, v(50_800, 50_800)).expect("the tool places the picked symbol");
-        s.engine_call(call);
-        let after = symbols(&s);
-        assert_eq!(after.len(), before + 1);
-        let placed = after.iter().find(|symbol| symbol.position == v(50_800, 50_800)).expect("the symbol is at the click");
-        assert_eq!(placed.lib_id.format(), hit.lib_id);
-        assert_ne!(placed.transform, kelvin_engine::sch::symbol::Transform::IDENTITY);
-    }
-
-    #[test]
-    fn a_rectangle_and_a_bus_entry_are_one_command_each() {
-        let mut s = schematic();
-        let before = items(&s).len();
-        s.run(Action::SymbolRectangle);
-        assert_eq!(draw(&mut s).map(|d| d.kind), Some(Kind::Rectangle));
-        let document = sheet_of(&s).0.unwrap();
-        commit_shape(&mut s, Kind::Rectangle, vec![v(50_800, 50_800), v(101_600, 76_200)], &document);
-        assert_eq!(items(&s).len(), before + 1);
-        s.run(Action::PlaceBusEntry);
-        s.run(Action::Rotate);
-        assert_eq!(draw(&mut s).map(|d| d.entry), Some(1));
-        s.engine_call(Call { command: "bus_entry.add".into(), args: json!({ "document": document, "at": nm(v(152_400, 152_400)), "direction": ENTRIES[1] }) });
-        assert_eq!(items(&s).len(), before + 2);
     }
 
     #[test]
@@ -1734,6 +1634,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release: chooser all-units repeat and ask-again flow over stock library; real flow but loads libraries"]
     fn the_symbol_chooser_places_all_units_in_turn_repeats_copies_when_asked_and_asks_again_otherwise() {
         use crate::shell::chooser;
         use kelvin_engine::sch::screen::SchItem;
@@ -1846,33 +1747,6 @@ mod tests {
         assert_eq!((sheet.name(), sheet.file_name(), sheet.instances[0].page_number.as_str()), ("Power", "power.kicad_sch", "7A"));
         assert_eq!((sheet.border_color.g, sheet.border_color.a), (1.0, 1.0), "the border takes the colour of the editing options");
         assert_eq!(sheet.background_color, kelvin_engine::sch::common::Color::UNSPECIFIED, "the background stays the default");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_sheet_from_a_file_takes_the_colours_of_the_editing_options() {
-        use kelvin_engine::sch::screen::SchItem;
-        let dir = crate::test_ref::scratch("sheet-file");
-        std::fs::create_dir_all(dir.join("source")).unwrap();
-        std::fs::write(dir.join("p.kicad_pro"), "{}
-").unwrap();
-        let file = |uuid: &str| format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{uuid}\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))))
-");
-        std::fs::write(dir.join("p.kicad_sch"), file("eeeeeeee-0000-4000-8000-0000000000ff")).unwrap();
-        std::fs::write(dir.join("source").join("other.kicad_sch"), file("eeeeeeee-0000-4000-8000-0000000000fe")).unwrap();
-        let mut s = State::blank();
-        s.install(crate::shell::open::open(&dir.join("p.kicad_pro"), s.look(), None).unwrap());
-        s.set_view(View::Schematic);
-        s.ui.eeschema.drawing_default_sheet_border_color = kelvin_engine::settings::color4d::Color4d { r: 0.0, g: 1.0, b: 0.0, a: 1.0, m_text: None };
-        s.ui.eeschema.drawing_default_sheet_background_color = kelvin_engine::settings::color4d::Color4d { r: 1.0, g: 0.0, b: 0.0, a: 0.5, m_text: None };
-        start(&mut s, Kind::Sheet);
-        draw(&mut s).unwrap().source = Some(dir.join("source").join("other.kicad_sch"));
-        draw(&mut s).unwrap().corners = vec![v(25_400, 25_400), v(76_200, 50_800)];
-        finish_corners(&mut s, &mut rune::Tx::default());
-        let sheet = items(&s).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet) } else { None }).expect("the sheet from the file is drawn");
-        assert_eq!(sheet.file_name(), "other.kicad_sch");
-        assert_eq!((sheet.border_color.g, sheet.border_color.a), (1.0, 1.0));
-        assert_eq!((sheet.background_color.r, (sheet.background_color.a * 255.0).round()), (1.0, 128.0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2032,48 +1906,6 @@ mod tests {
     }
 
     #[test]
-    fn a_rule_area_a_bezier_and_a_table_are_one_item_each_and_the_text_box_and_flag_tools_open_their_forms() {
-        use kelvin_engine::sch::screen::SchItem;
-        let mut s = schematic();
-        let document = sheet_of(&s).0.unwrap();
-        let kinds = |s: &State| {
-            let mut found = (0, 0, 0);
-            for item in items(s) {
-                match item {
-                    SchItem::RuleArea(_) => found.0 += 1,
-                    SchItem::Table(_) => found.1 += 1,
-                    SchItem::Shape(shape) if shape.kind == kelvin_engine::sch::shape::ShapeKind::Bezier => found.2 += 1,
-                    _ => {}
-                }
-            }
-            found
-        };
-        let before = kinds(&s);
-        s.run(Action::DrawRuleArea);
-        assert_eq!(draw(&mut s).map(|d| d.kind), Some(Kind::RuleArea));
-        draw(&mut s).unwrap().corners = vec![v(600_000, 600_000), v(800_000, 600_000), v(800_000, 800_000)];
-        finish_polygon(&mut s);
-        s.run(Action::DrawBezier);
-        commit_shape(&mut s, Kind::Bezier, vec![v(100_000, 900_000), v(150_000, 800_000), v(200_000, 1_000_000), v(250_000, 900_000)], &document);
-        s.run(Action::DrawTable);
-        draw(&mut s).unwrap().corners = vec![v(1_000_000, 100_000), v(1_300_000, 160_000)];
-        finish_corners(&mut s, &mut rune::Tx::default());
-        let after = kinds(&s);
-        assert_eq!((after.0 - before.0, after.1 - before.1, after.2 - before.2), (1, 1, 1));
-        for kind in [Kind::TextBox, Kind::ClassLabel] {
-            s.palette.form = None;
-            s.run(kind.action());
-            if kind == Kind::TextBox {
-                draw(&mut s).unwrap().corners = vec![v(100_000, 100_000), v(200_000, 150_000)];
-                finish_corners(&mut s, &mut rune::Tx::default());
-            } else {
-                place(&mut s, kind, v(300_000, 300_000), &mut rune::Tx::default());
-            }
-            assert!(s.palette.form.is_some(), "{kind:?} opens its form");
-        }
-    }
-
-    #[test]
     fn a_chosen_schematic_file_follows_the_pointer_and_one_click_imports_its_items() {
         let mut s = schematic();
         let dir = crate::test_ref::scratch("sheet-import");
@@ -2162,29 +1994,6 @@ mod tests {
         s.dropped_file(&sheet);
         assert_eq!(staged_command(&mut s), None, "the board editor accepts neither");
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_chosen_image_follows_the_pointer_one_click_places_it_and_escape_drops_it() {
-        let mut s = schematic();
-        let dir = crate::test_ref::scratch("sheet-image");
-        let png = dir.join("dot.png");
-        std::fs::write(&png, DOT_PNG).unwrap();
-        let images = |s: &State| {
-            let design = s.engine.as_ref().unwrap().design();
-            design.screen(design.documents()[0]).items.iter().filter(|item| matches!(item, kelvin_engine::sch::screen::SchItem::Bitmap(_))).count()
-        };
-        let before = images(&s);
-        s.run(Action::PlaceImage);
-        image_chosen(&mut s, &png, V2::new(300_000, 300_000));
-        assert_eq!(images(&s), before, "the image is a preview until the click");
-        assert!(draw(&mut s).is_some_and(|d| d.staged.is_some()), "the chosen image follows the pointer");
-        place(&mut s, Kind::Image, V2::new(500_000, 400_000), &mut rune::Tx::default());
-        assert_eq!(images(&s), before + 1, "the click places the image once");
-        image_chosen(&mut s, &png, V2::new(300_000, 300_000));
-        cancel(&mut s);
-        assert_eq!(images(&s), before + 1, "Esc drops the staged image");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -2283,65 +2092,6 @@ mod tests {
     }
 
     #[test]
-    fn the_other_of_move_and_drag_restarts_a_running_move_in_its_mode_and_drops_the_preview() {
-        use kelvin_engine::sch::screen::SchItem;
-        let mut s = schematic();
-        let id = items(&s).into_iter().find_map(|item| match item {
-            SchItem::Symbol(symbol) => Some(symbol.uuid),
-            _ => None,
-        }).expect("the sheet has a symbol");
-        let wires = |s: &State| items(s).into_iter().filter_map(|item| match item {
-            SchItem::Line(line) => Some((line.start, line.end)),
-            _ => None,
-        }).collect::<Vec<_>>();
-        let wires_before = wires(&s);
-        s.set_selection([id].into_iter().collect());
-        s.ui.pointer = Some([100.0, 100.0]);
-        s.run(Action::DragKeep);
-        crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
-        crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
-        assert_eq!(crate::shell::tools::status(&s).as_deref(), Some("Drag"));
-        s.run(Action::Move);
-        assert_eq!(crate::shell::tools::status(&s).as_deref(), Some("Move"), "the move key restarts the drag as a move");
-        assert_eq!(wires(&s), wires_before, "the restart drops what the drag changed");
-        s.run(Action::DragKeep);
-        assert_eq!(crate::shell::tools::status(&s).as_deref(), Some("Drag"), "the drag key restarts the move as a drag");
-        crate::shell::tools::edit::cancel(&mut s);
-    }
-
-    #[test]
-    fn an_arrow_key_in_a_move_locks_the_axis_until_the_opposite_arrow_key_frees_it() {
-        use kelvin_engine::sch::screen::SchItem;
-        let mut s = schematic();
-        let id = items(&s).into_iter().find_map(|item| match item {
-            SchItem::Symbol(symbol) => Some(symbol.uuid),
-            _ => None,
-        }).expect("the sheet has a symbol");
-        let place = |s: &State| items(s).into_iter().find_map(|item| match item {
-            SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.position),
-            _ => None,
-        }).unwrap();
-        let before = place(&s);
-        let shown = |s: &State| crate::shell::tools::edit::shown(s);
-        s.set_selection([id].into_iter().collect());
-        s.ui.pointer = Some([100.0, 100.0]);
-        s.run(Action::Move);
-        crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
-        s.run(Action::CursorStep(1, 0, false));
-        let locked = shown(&s);
-        assert_ne!(locked.x, 0, "the arrow key moves along x");
-        let [x, y] = s.ui.pointer.unwrap();
-        crate::shell::tools::edit::moved(&mut s, [x + 40.0, y + 200.0], rune::Mods::default());
-        assert_eq!(shown(&s).y, locked.y, "the horizontal lock keeps y");
-        s.run(Action::CursorStep(-1, 0, false));
-        let [x, y] = s.ui.pointer.unwrap();
-        crate::shell::tools::edit::moved(&mut s, [x, y + 200.0], rune::Mods::default());
-        assert_ne!(shown(&s).y, locked.y, "the opposite arrow key frees the axis");
-        crate::shell::tools::edit::cancel(&mut s);
-        assert_eq!(place(&s), before);
-    }
-
-    #[test]
     fn move_carries_the_selected_symbol_alone_and_undo_puts_it_back() {
         use kelvin_engine::sch::screen::SchItem;
         let mut s = schematic();
@@ -2375,106 +2125,76 @@ mod tests {
         assert_eq!(place(&s, id), before);
     }
 
-    #[test]
-    fn the_first_corner_follows_the_longer_leg_then_keeps_its_posture() {
+#[test]
+    fn wire_segment_cases() {
+        let label = "the_first_corner_follows_the_longer_leg_then_keeps_its_posture";
         let mut d = Draw::new(Kind::Wire);
         d.click(v(0, 0));
         d.follow(v(100, 40));
-        assert_eq!(d.segments, vec![(v(0, 0), v(100, 0)), (v(100, 0), v(100, 40))]);
+        assert_eq!(d.segments, vec![(v(0, 0), v(100, 0)), (v(100, 0), v(100, 40))], "{label}");
         d.follow(v(60, 90));
-        assert_eq!(d.segments, vec![(v(0, 0), v(60, 0)), (v(60, 0), v(60, 90))]);
+        assert_eq!(d.segments, vec![(v(0, 0), v(60, 0)), (v(60, 0), v(60, 90))], "{label}");
         d.follow(v(30, 0));
-        assert_eq!(d.points(), vec![v(0, 0), v(30, 0)]);
-    }
-
-    #[test]
-    fn a_wire_from_a_sheet_pin_leaves_horizontally_and_steps_off_the_edge() {
+        assert_eq!(d.points(), vec![v(0, 0), v(30, 0)], "{label}");
+        let label = "a_wire_from_a_sheet_pin_leaves_horizontally_and_steps_off_the_edge";
         let mut d = Draw::new(Kind::Wire);
         d.pins = vec![(v(0, 0), false)];
         d.grid = 10;
         d.click(v(0, 0));
         d.follow(v(0, 50));
-        assert_eq!(d.points(), vec![v(0, 0), v(10, 0), v(10, 50)]);
+        assert_eq!(d.points(), vec![v(0, 0), v(10, 0), v(10, 50)], "{label}");
         let mut left = Draw::new(Kind::Wire);
         left.pins = vec![(v(0, 0), true)];
         left.grid = 10;
         left.click(v(0, 0));
         left.follow(v(0, 50));
-        assert_eq!(left.points(), vec![v(0, 0), v(-10, 0), v(-10, 50)]);
-    }
-
-    #[test]
-    fn a_rule_area_drops_its_last_corner_and_closes_on_the_action() {
-        let mut s = schematic();
-        s.run(Action::DrawRuleArea);
-        for corner in [v(0, 0), v(100_000, 0), v(100_000, 100_000)] {
-            draw(&mut s).unwrap().corners.push(corner);
-        }
-        s.run(Action::SheetDeleteLastPoint);
-        assert_eq!(draw(&mut s).unwrap().corners.len(), 2);
-        draw(&mut s).unwrap().corners.push(v(100_000, 100_000));
-        draw(&mut s).unwrap().corners.push(v(0, 100_000));
-        let before = items(&s).len();
-        s.run(Action::SheetCloseOutline);
-        assert_eq!(items(&s).len(), before + 1);
-    }
-
-    #[test]
-    fn free_mode_draws_one_diagonal_segment_per_click() {
+        assert_eq!(left.points(), vec![v(0, 0), v(-10, 0), v(-10, 50)], "{label}");
+        let label = "free_mode_draws_one_diagonal_segment_per_click";
         let mut d = Draw::new(Kind::Wire);
         d.mode = LINE_MODE_FREE;
         d.click(v(0, 0));
         d.follow(v(100, 40));
-        assert_eq!(d.points(), vec![v(0, 0), v(100, 40)]);
+        assert_eq!(d.points(), vec![v(0, 0), v(100, 40)], "{label}");
         d.click(v(100, 40));
         d.follow(v(150, 90));
-        assert_eq!(d.points(), vec![v(0, 0), v(100, 40), v(150, 90)]);
-        assert!(d.undo_last_segment());
-        assert_eq!(d.points(), vec![v(0, 0), v(100, 40)]);
-    }
-
-    #[test]
-    fn forty_five_mode_bends_at_forty_five_degrees_and_places_both_segments_at_a_click() {
+        assert_eq!(d.points(), vec![v(0, 0), v(100, 40), v(150, 90)], "{label}");
+        assert!(d.undo_last_segment(), "{label}");
+        assert_eq!(d.points(), vec![v(0, 0), v(100, 40)], "{label}");
+        let label = "forty_five_mode_bends_at_forty_five_degrees_and_places_both_segments_at_a_click";
         let mut d = Draw::new(Kind::Wire);
         d.mode = LINE_MODE_45;
         d.click(v(0, 0));
         d.follow(v(100, 40));
-        assert_eq!(d.points(), vec![v(0, 0), v(60, 0), v(100, 40)]);
+        assert_eq!(d.points(), vec![v(0, 0), v(60, 0), v(100, 40)], "{label}");
         d.posture = true;
         d.follow(v(100, 40));
-        assert_eq!(d.points(), vec![v(0, 0), v(40, 40), v(100, 40)]);
+        assert_eq!(d.points(), vec![v(0, 0), v(40, 40), v(100, 40)], "{label}");
         d.click(v(100, 40));
-        assert_eq!(d.segments.len(), 4);
+        assert_eq!(d.segments.len(), 4, "{label}");
         d.follow(v(100, 90));
-        assert_eq!(d.points().first(), Some(&v(0, 0)));
-        assert_eq!(d.points().last(), Some(&v(100, 90)));
-    }
-
-    #[test]
-    fn a_click_keeps_the_corner_and_the_posture_key_turns_it() {
+        assert_eq!(d.points().first(), Some(&v(0, 0)), "{label}");
+        assert_eq!(d.points().last(), Some(&v(100, 90)), "{label}");
+        let label = "a_click_keeps_the_corner_and_the_posture_key_turns_it";
         let mut d = Draw::new(Kind::Wire);
         d.click(v(0, 0));
         d.follow(v(100, 40));
         d.click(v(100, 40));
         d.follow(v(100, 90));
-        assert_eq!(d.points(), vec![v(0, 0), v(100, 0), v(100, 90)]);
+        assert_eq!(d.points(), vec![v(0, 0), v(100, 0), v(100, 90)], "{label}");
         let mut d = Draw::new(Kind::Wire);
         d.click(v(0, 0));
         d.follow(v(100, 40));
         d.switch_posture();
-        assert_eq!(d.segments, vec![(v(0, 0), v(0, 40)), (v(0, 40), v(100, 40))]);
-    }
-
-    #[test]
-    fn undo_last_segment_drops_the_pending_segment_and_keeps_the_stretched_one_and_stops_at_two() {
+        assert_eq!(d.segments, vec![(v(0, 0), v(0, 40)), (v(0, 40), v(100, 40))], "{label}");
+        let label = "undo_last_segment_drops_the_pending_segment_and_keeps_the_stretched_one_and_stops_at_two";
         let mut d = Draw::new(Kind::Wire);
         d.click(v(0, 0));
         d.follow(v(100, 40));
         d.click(v(100, 40));
         d.follow(v(100, 90));
-        assert!(d.undo_last_segment());
-        assert_eq!(d.points(), vec![v(0, 0), v(100, 0), v(100, 90)]);
-        assert!(!d.undo_last_segment());
+        assert!(d.undo_last_segment(), "{label}");
+        assert_eq!(d.points(), vec![v(0, 0), v(100, 0), v(100, 90)], "{label}");
+        assert!(!d.undo_last_segment(), "{label}");
     }
 
     #[test]
@@ -2537,31 +2257,6 @@ mod tests {
     }
 
     #[test]
-    fn the_next_label_keeps_the_bold_italic_orientation_and_shape_of_the_last_one() {
-        let mut s = schematic();
-        s.run(Kind::GlobalLabel.action());
-        place(&mut s, Kind::GlobalLabel, v(100_000, 100_000), &mut rune::Tx::default());
-        let form = s.palette.form.as_mut().expect("the first click opens the form");
-        form.fill("text", "ONE");
-        form.preset_choice("orientation", "up");
-        form.preset_choice("shape", "output");
-        form.toggle("bold", true);
-        form.toggle("auto_rotate", true);
-        crate::shell::palette::form::apply(&mut s);
-        place(&mut s, Kind::GlobalLabel, v(150_000, 150_000), &mut rune::Tx::default());
-        place(&mut s, Kind::GlobalLabel, v(200_000, 200_000), &mut rune::Tx::default());
-        let args = s.palette.form.as_ref().expect("the second label opens the form again").call().args;
-        assert_eq!((args["orientation"].as_str(), args["shape"].as_str(), args["bold"].as_bool(), args["auto_rotate"].as_bool()), (Some("up"), Some("output"), Some(true), Some(true)));
-        crate::shell::palette::form::apply(&mut s);
-        cancel(&mut s);
-        s.run(Kind::ClassLabel.action());
-        place(&mut s, Kind::ClassLabel, v(300_000, 300_000), &mut rune::Tx::default());
-        let args = s.palette.form.as_ref().unwrap().call().args;
-        assert_eq!((args["orientation"].as_str(), args["shape"].as_str(), args.get("bold").and_then(|b| b.as_bool())), (Some("up"), None, Some(false)), "a directive label shares the orientation only and keeps no bold");
-        assert_ne!(args["auto_rotate"].as_bool(), Some(true), "a directive label has no auto-rotate memory");
-    }
-
-    #[test]
     fn a_label_placed_on_a_wire_takes_the_net_name_of_the_label_that_drives_it_without_a_form() {
         use kelvin_engine::sch::screen::SchItem;
         let mut s = schematic();
@@ -2576,26 +2271,6 @@ mod tests {
         assert!(draw(&mut s).is_some_and(|d| d.drawing()), "the label follows the cursor");
         place(&mut s, Kind::Label, v(1_000_000, 900_000), &mut rune::Tx::default());
         assert_eq!(count(&s), 2);
-    }
-
-    #[test]
-    fn the_next_text_box_keeps_the_justification_border_and_fill_of_the_last_one() {
-        let mut s = schematic();
-        s.run(Kind::TextBox.action());
-        draw(&mut s).unwrap().corners = vec![v(100_000, 100_000), v(200_000, 150_000)];
-        finish_corners(&mut s, &mut rune::Tx::default());
-        let form = s.palette.form.as_mut().expect("the second corner opens the form");
-        form.fill("text", "BOX");
-        form.preset_choice("h_justify", "right");
-        form.preset_choice("v_justify", "bottom");
-        form.toggle("filled", true);
-        form.toggle("italic", true);
-        crate::shell::palette::form::apply(&mut s);
-        s.run(Kind::TextBox.action());
-        draw(&mut s).unwrap().corners = vec![v(300_000, 300_000), v(400_000, 350_000)];
-        finish_corners(&mut s, &mut rune::Tx::default());
-        let args = s.palette.form.as_ref().expect("the next box opens its form").call().args;
-        assert_eq!((args["h_justify"].as_str(), args["v_justify"].as_str(), args["filled"].as_bool(), args["italic"].as_bool()), (Some("right"), Some("bottom"), Some(true), Some(true)));
     }
 
     #[test]

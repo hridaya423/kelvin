@@ -99,41 +99,39 @@ fn pin_wire(s: &mut State, pin: Kiid) {
 }
 
 #[test]
-fn pin_wire_starts_the_drag_of_the_new_wire_end_and_a_click_ends_it_in_one_undo_step() {
+    fn pin_wire_drag_place_and_cancel() {
+        let label = "pin_wire_starts_the_drag_of_the_new_wire_end_and_a_click_ends_it_in_one_undo_step";
     let mut s = opened();
     let (pin, at) = unconnected_pin(&mut s).expect("a symbol pin with nothing on it");
     s.canvases[SHEET].set_viewport([1200.0, 800.0]);
     let before = lines(&s);
     pin_wire(&mut s, pin);
     let stub = lines(&s).into_iter().find(|line| !before.contains(line)).expect("the wire stub is added");
-    assert_eq!(stub.0, at, "the stub starts on the pin");
-    assert!(matches!(&s.tools.active, Some(super::Active::Move(m)) if m.pin_wiring() && m.keeps_connections()), "the drag tool runs on the new wire");
-    assert_eq!(s.shown_selection().len(), 1, "the new wire is the selection");
+    assert_eq!(stub.0, at, "{label}: the stub starts on the pin");
+    assert!(matches!(&s.tools.active, Some(super::Active::Move(m)) if m.pin_wiring() && m.keeps_connections()), "{label}: the drag tool runs on the new wire");
+    assert_eq!(s.shown_selection().len(), 1, "{label}: the new wire is the selection");
 
     let target = stub.1 + V2::new(0, 25_400) + V2::new(25_400, 0);
     let point = super::screen(&s, target);
     super::edit::moved(&mut s, point, rune::Mods::default());
     super::edit::commit(&mut s);
-    assert!(s.tools.active.is_none());
+    assert!(s.tools.active.is_none(), "{label}");
     let after = lines(&s);
-    assert!(after.iter().any(|line| line.0 == at || line.1 == at), "the start stays on the pin");
-    assert!(after.iter().any(|line| line.0 == target || line.1 == target), "the end of the wire is where the click was: {after:?}");
-    assert!(s.history_apply(false).is_ok());
-    assert_eq!(lines(&s), before, "one undo takes the wires away");
-}
-
-#[test]
-fn escape_during_pin_wire_removes_the_new_wires() {
+    assert!(after.iter().any(|line| line.0 == at || line.1 == at), "{label}: the start stays on the pin");
+    assert!(after.iter().any(|line| line.0 == target || line.1 == target), "{label}: the end of the wire is where the click was: {after:?}");
+    assert!(s.history_apply(false).is_ok(), "{label}");
+    assert_eq!(lines(&s), before, "{label}: one undo takes the wires away");
+        let label = "escape_during_pin_wire_removes_the_new_wires";
     let mut s = opened();
     let (pin, _) = unconnected_pin(&mut s).expect("a symbol pin with nothing on it");
     s.canvases[SHEET].set_viewport([1200.0, 800.0]);
     let before = lines(&s);
     pin_wire(&mut s, pin);
-    assert_eq!(lines(&s).len(), before.len() + 1);
+    assert_eq!(lines(&s).len(), before.len() + 1, "{label}");
     super::cancel(&mut s);
-    assert!(s.tools.active.is_none());
-    assert_eq!(lines(&s), before, "cancel removes the wire stub");
-}
+    assert!(s.tools.active.is_none(), "{label}");
+    assert_eq!(lines(&s), before, "{label}: cancel removes the wire stub");
+    }
 
 fn symbol_field(s: &State, symbol: Kiid, index: usize) -> kelvin_engine::sch::field::Field {
     let screen = s.sheets.as_ref().unwrap().screen(s.engine.as_ref().unwrap().design().schematic());

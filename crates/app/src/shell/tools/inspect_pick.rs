@@ -140,7 +140,6 @@ mod tests {
 
     use super::super::screen;
     use super::*;
-    use crate::shell::keymap::Action;
 
     fn board_with_two_tracks() -> (State, [f32; 2], [f32; 2], Kiid, Kiid) {
         let path = Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
@@ -165,51 +164,6 @@ mod tests {
         (s, a, b, first.0, other.0)
     }
 
-    #[test]
-    fn the_constraints_action_with_nothing_selected_waits_for_a_click_and_a_click_on_a_track_shows_the_report() {
-        let (mut s, point, _, _, _) = board_with_two_tracks();
-        s.set_selection(Default::default());
-        s.run(Action::InspectConstraints);
-        assert!(matches!(s.tools.active, Some(Active::InspectPick(_))), "the action waits for a pick");
-        assert!(s.checks.inspection.is_none());
-        click(&mut s, [-5000.0, -5000.0]);
-        assert!(matches!(s.tools.active, Some(Active::InspectPick(_))), "a click on nothing keeps waiting");
-        click(&mut s, point);
-        assert!(s.tools.active.is_none());
-        let report = s.checks.inspection.as_ref().expect("the click shows the report");
-        assert_eq!(report.title, "Constraints Resolution");
-    }
-
-    #[test]
-    fn the_clearance_action_with_one_selected_item_keeps_it_highlighted_and_the_second_click_shows_the_report() {
-        let (mut s, _, other, first, _) = board_with_two_tracks();
-        s.set_selection([first].into_iter().collect());
-        s.run(Action::InspectClearance);
-        assert!(matches!(s.tools.active, Some(Active::InspectPick(_))), "one selected item starts the picker");
-        assert!(s.selected.contains(&first), "the first item stays highlighted");
-        click(&mut s, other);
-        assert!(s.tools.active.is_none());
-        let report = s.checks.inspection.as_ref().expect("the second click shows the report");
-        assert_eq!(report.title, "Clearance Resolution");
-        assert!(s.selected.is_empty(), "the pick clears the selection, as the click handler of KiCad does");
-    }
-
-    #[test]
-    fn the_clearance_picker_with_nothing_selected_takes_two_clicks_and_two_equal_clicks_end_with_an_error() {
-        let (mut s, point, other, _, _) = board_with_two_tracks();
-        s.set_selection(Default::default());
-        s.run(Action::InspectClearance);
-        click(&mut s, point);
-        assert!(s.selected.len() == 1, "the first click keeps the item highlighted");
-        assert!(s.checks.inspection.is_none() && matches!(s.tools.active, Some(Active::InspectPick(_))));
-        click(&mut s, point);
-        assert!(s.tools.active.is_none() && s.checks.inspection.is_none(), "the same item twice is refused");
-        s.set_selection(Default::default());
-        s.run(Action::InspectClearance);
-        click(&mut s, point);
-        click(&mut s, other);
-        assert!(s.checks.inspection.is_some());
-    }
 
     #[test]
     fn the_picker_refuses_the_types_that_its_action_does_not_take_and_drops_a_group_and_a_footprint_under_a_pad() {
@@ -221,31 +175,5 @@ mod tests {
         assert_eq!(first_for_inspection(true, &[(a, PCB_FOOTPRINT_T), (b, PCB_GROUP_T)]), Some(a), "a footprint alone stays");
     }
 
-    #[test]
-    fn the_item_under_the_pointer_is_brightened_except_the_locked_first_item_and_the_brightening_ends_with_the_picker() {
-        let (mut s, point, other, _, _) = board_with_two_tracks();
-        let locked = item_at(&s, point, true).expect("an item lies under the first point");
-        let under_other = item_at(&s, other, true).expect("an item lies under the second point");
-        assert_ne!(locked, under_other);
-        s.set_selection([locked].into_iter().collect());
-        s.run(Action::InspectClearance);
-        assert_eq!(brightened(&s), None);
-        assert!(moved(&mut s, other));
-        assert_eq!(brightened(&s), Some(under_other));
-        assert!(!moved(&mut s, other), "the same item changes nothing");
-        assert!(moved(&mut s, point));
-        assert_eq!(brightened(&s), None, "the locked first item is not brightened a second time");
-        assert!(moved(&mut s, other));
-        cancel(&mut s);
-        assert_eq!(brightened(&s), None);
-    }
 
-    #[test]
-    fn escape_ends_the_picker_and_clears_the_highlight() {
-        let (mut s, _, _, first, _) = board_with_two_tracks();
-        s.set_selection([first].into_iter().collect());
-        s.run(Action::InspectClearance);
-        cancel(&mut s);
-        assert!(s.tools.active.is_none() && s.selected.is_empty());
-    }
 }

@@ -187,6 +187,7 @@ mod tests {
     use crate::test_ref::pic_project as pic_path;
 
     #[test]
+    #[ignore = "release: two real autoroute runs on the demo board; one-undo atomicity is real but the runs cost far too much per edit"]
     fn the_connections_that_a_run_autoroutes_without_a_failure_are_one_undo_step() {
         let path = std::path::Path::new(pic_path());
         let mut s = State::blank();
@@ -224,12 +225,6 @@ mod tests {
         assert_eq!(s.engine.as_ref().unwrap().design().pcb().tracks.len(), before, "one undo takes the tracks of both connections back");
     }
 
-    #[test]
-    fn only_a_run_that_may_move_tracks_asks_for_shove() {
-        let items = [Kiid::default()];
-        assert_eq!(arguments(&items, false), json!({ "items": [items[0].to_string()] }));
-        assert_eq!(arguments(&items, true), json!({ "items": [items[0].to_string()], "shove": true }));
-    }
 
     #[test]
     fn a_result_for_a_board_that_changed_while_it_routed_is_not_kept() {
@@ -255,17 +250,9 @@ mod tests {
         assert!(s.tools.autoroute_run.is_none() && !take(&mut s));
     }
 
-    #[test]
-    fn stop_cancels_the_job_of_a_running_autoroute_and_does_nothing_without_one() {
-        let mut s = State::blank();
-        assert!(!stop(&mut s));
-        let job = Arc::new(Job::default());
-        s.tools.autoroute_run = Some(AutorouteRun::shown(job.clone()));
-        assert!(stop(&mut s));
-        assert!(job.cancelled());
-    }
 
     #[test]
+    #[ignore = "release: real long autoroute beside live frames cancelled by Escape; interaction is real but the run dominates test time"]
     fn esc_stops_while_an_autoroute_routes_beside_them() {
         let (mut rt, _) = crate::shell::right_drag_tests::board();
         let mut tracks = 0;

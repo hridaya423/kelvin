@@ -1,10 +1,19 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub fn reference(relative: &str) -> PathBuf {
     let root = std::env::var_os("KELVIN_REF").expect("KELVIN_REF names the KiCad reference directory");
     let path = PathBuf::from(root).join(relative);
     assert!(path.exists(), "the reference {} is missing", path.display());
     path
+}
+
+pub fn scratch(name: &str) -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let folder = std::env::temp_dir().join(format!("kelvin-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
 }
 
 pub fn copy_dir(from: &Path, to: &Path) {

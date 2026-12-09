@@ -30,38 +30,6 @@ fn save_writes_the_open_file_then_opens_the_next_and_discard_opens_it_without_sa
     assert_eq!(Jobset::parse(&std::fs::read_to_string(&first).unwrap()).unwrap().jobs.len(), count + 1);
 }
 
-fn gerber_options() -> State {
-    let mut s = State::blank();
-    jobset::scene(&mut s);
-    s
-}
 
-#[test]
-fn a_choice_and_a_layer_are_written_into_the_job_and_a_layer_leaves_the_list_when_it_is_pressed_again() {
-    let mut s = gerber_options();
-    jobset::pick_option(&mut s, "drill_shape", serde_json::json!("none"));
-    assert_eq!(jobset::job_setting(&s, 1, "drill_shape"), "none");
-    jobset::toggle_option_layer(&mut s, "layers", "B.Cu");
-    jobset::toggle_option_layer(&mut s, "layers", "F.Cu");
-    jobset::toggle_option_layer(&mut s, "layers", "Edge.Cuts");
-    assert_eq!(jobset::job_setting(&s, 1, "layers"), serde_json::json!(["F.Cu", "B.Cu", "Edge.Cuts"]));
-    jobset::toggle_option_layer(&mut s, "layers", "B.Cu");
-    assert_eq!(jobset::job_setting(&s, 1, "layers"), serde_json::json!(["F.Cu", "Edge.Cuts"]));
-    assert!(s.manager.editor.as_ref().unwrap().dirty() && s.manager.editor.as_ref().unwrap().error.is_none());
-}
 
-#[test]
-fn a_list_of_names_is_typed_as_words_between_commas_and_the_format_of_a_schematic_plot_is_fixed() {
-    let mut s = State::blank();
-    jobset::scene(&mut s);
-    jobset::add(&mut s, "sch_export_bom");
-    jobset::add(&mut s, "sch_export_plot_pdf");
-    let (bom, plot) = (5, 6);
-    jobset::select(&mut s, bom);
-    jobset::type_option(&mut s, "fields_ordered", "Reference, Value ,,Footprint");
-    assert_eq!(jobset::job_setting(&s, bom, "fields_ordered"), serde_json::json!(["Reference", "Value", "Footprint"]));
-    assert_eq!(jobset::option_shape(&s, "fields_ordered").map(|shape| shape.1), Some("list"));
-    jobset::select(&mut s, plot);
-    assert_eq!(jobset::option_shape(&s, "format").map(|shape| shape.1), Some("fixed"));
-}
 

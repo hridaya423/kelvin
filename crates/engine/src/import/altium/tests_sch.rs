@@ -83,7 +83,9 @@ fn extensionless_base_name_matching() {
 }
 
 #[test]
-fn sheet_name_derivation_from_filename() {
+fn sheet_name_derivation() {
+    let cases: &[(&str, fn())] = &[
+        ("sheet_name_derivation_from_filename", || {
     let none = BTreeSet::new();
     assert_eq!(altium_derive_sheet_name("6_power.SchDoc", &none), "6_power");
     assert_eq!(altium_derive_sheet_name("POWER.SchDoc", &none), "POWER");
@@ -91,6 +93,26 @@ fn sheet_name_derivation_from_filename() {
     assert_eq!(altium_derive_sheet_name("6_power.SchDoc", &existing), "6_power_1");
     existing.insert("6_power_1".to_string());
     assert_eq!(altium_derive_sheet_name("6_power.SchDoc", &existing), "6_power_2");
+}),
+        ("sheet_name_derivation", || {
+    let none = BTreeSet::new();
+    assert_eq!(altium_derive_sheet_name("power.SchDoc", &none), "power");
+    assert_eq!(altium_derive_sheet_name("my_sheet.SchDoc", &none), "my_sheet");
+    assert_eq!(altium_derive_sheet_name("", &none), "Sheet");
+    let mut existing: BTreeSet<String> = ["power".to_string()].into_iter().collect();
+    assert_eq!(altium_derive_sheet_name("power.SchDoc", &existing), "power_1");
+    existing.insert("power_1".to_string());
+    assert_eq!(altium_derive_sheet_name("power.SchDoc", &existing), "power_2");
+    let sheet: BTreeSet<String> = ["Sheet".to_string()].into_iter().collect();
+    assert_eq!(altium_derive_sheet_name("", &sheet), "Sheet_1");
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 fn test_symbol(orientation: i32, mirrored: bool) -> AschSymbol {
@@ -173,20 +195,6 @@ fn bus_label_wrapping() {
         let (_, members) = parse_bus_group(&wrapped).expect("the wrapped label is a bus group");
         assert_eq!(members.len(), 1, "{wrapped}");
     }
-}
-
-#[test]
-fn sheet_name_derivation() {
-    let none = BTreeSet::new();
-    assert_eq!(altium_derive_sheet_name("power.SchDoc", &none), "power");
-    assert_eq!(altium_derive_sheet_name("my_sheet.SchDoc", &none), "my_sheet");
-    assert_eq!(altium_derive_sheet_name("", &none), "Sheet");
-    let mut existing: BTreeSet<String> = ["power".to_string()].into_iter().collect();
-    assert_eq!(altium_derive_sheet_name("power.SchDoc", &existing), "power_1");
-    existing.insert("power_1".to_string());
-    assert_eq!(altium_derive_sheet_name("power.SchDoc", &existing), "power_2");
-    let sheet: BTreeSet<String> = ["Sheet".to_string()].into_iter().collect();
-    assert_eq!(altium_derive_sheet_name("", &sheet), "Sheet_1");
 }
 
 #[test]

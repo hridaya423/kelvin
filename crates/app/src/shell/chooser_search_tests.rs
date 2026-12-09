@@ -50,7 +50,7 @@ fn report(name: &str, rounds: Vec<(f64, Vec<f64>)>) {
 }
 
 #[test]
-#[ignore = "a measurement: run with --ignored --nocapture"]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app the_time_from_the_key_to_the_open_chooser_and_from_each_letter_to_the_list -- --ignored: a measurement: run with --ignored --nocapture"]
 fn the_time_from_the_key_to_the_open_chooser_and_from_each_letter_to_the_list() {
     let (mut rt, at) = board();
     rt.pointer_move(at.0, at.1);
@@ -103,7 +103,7 @@ pub(super) fn state() -> State {
 }
 
 #[test]
-#[ignore = "a listing: run with --ignored --nocapture"]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app list_the_first_rows_of_the_chooser_for_each_ranking_query -- --ignored: a listing: run with --ignored --nocapture"]
 fn list_the_first_rows_of_the_chooser_for_each_ranking_query() {
     let mut s = state();
     for (footprints, queries) in [(false, &SYMBOL_QUERIES[..]), (true, &FOOTPRINT_QUERIES[..])] {

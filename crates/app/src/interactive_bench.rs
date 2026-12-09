@@ -66,7 +66,7 @@ fn open_window(app: &str, project: Option<&PathBuf>, adapter: &str) -> Opened {
 }
 
 #[test]
-#[ignore = "opens kelvin-app windows on the desktop: run from the user's session (run-interactive-tests.cmd one interactive_bench)"]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app interactive_bench_first_presented_frame_on_both_adapters -- --ignored: opens kelvin-app windows on the desktop: run from the user's session (run-interactive-tests.cmd one interactive_bench)"]
 fn interactive_bench_first_presented_frame_on_both_adapters() {
     let app = std::env::var("KELVIN_BENCH_APP").unwrap_or_else(|_| DEFAULT_APP.to_owned());
     let board = std::env::var_os("KELVIN_BENCH_BOARD").map_or_else(|| PathBuf::from(crate::test_ref::demo("jetson-agx-thor-baseboard")), PathBuf::from);

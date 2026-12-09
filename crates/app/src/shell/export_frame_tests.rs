@@ -249,7 +249,7 @@ fn the_archive_of_a_project_is_written_beside_the_frame_with_the_bytes_of_the_co
 }
 
 #[test]
-#[ignore = "writes the files of each export for a byte comparison: run it by name with KELVIN_EXPORT_OUT"]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app the_files_of_each_export_for_a_byte_comparison -- --ignored: writes the files of each export for a byte comparison: run it by name with KELVIN_EXPORT_OUT"]
 fn the_files_of_each_export_for_a_byte_comparison() {
     let out = PathBuf::from(std::env::var("KELVIN_EXPORT_OUT").expect("KELVIN_EXPORT_OUT names the output folder"));
     let _ = std::fs::remove_dir_all(&out);
@@ -381,7 +381,7 @@ pub(super) fn open_in_runtime(project: &str) -> rune::Runtime<State> {
 }
 
 #[test]
-#[ignore = "opens the jetson board: run it by name"]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app frames_keep_arriving_while_the_jetson_board_is_exported_as_vrml -- --ignored: opens the jetson board: run it by name"]
 fn frames_keep_arriving_while_the_jetson_board_is_exported_as_vrml() {
     let directory = crate::test_ref::scratch("jetson-vrml");
     let mut rt = open_in_runtime(crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro"));
@@ -394,7 +394,7 @@ fn frames_keep_arriving_while_the_jetson_board_is_exported_as_vrml() {
 }
 
 #[test]
-#[ignore = "opens the jetson board: run it by name"]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app what_an_edit_costs_while_the_jetson_board_is_exported -- --ignored: opens the jetson board: run it by name"]
 fn what_an_edit_costs_while_the_jetson_board_is_exported() {
     let directory = crate::test_ref::scratch("jetson-edit");
     let mut rt = open_in_runtime(crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro"));
@@ -406,7 +406,7 @@ fn what_an_edit_costs_while_the_jetson_board_is_exported() {
 }
 
 #[test]
-#[ignore = "opens the jetson board: run it by name"]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app what_the_frame_waits_for_during_each_export_on_the_jetson_board -- --ignored: opens the jetson board: run it by name"]
 fn what_the_frame_waits_for_during_each_export_on_the_jetson_board() {
     let directory = crate::test_ref::scratch("jetson-all");
     let mut rt = open_in_runtime(crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro"));

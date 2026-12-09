@@ -38,7 +38,7 @@ fn pct(mut v: Vec<f64>, q: f64) -> f64 {
 }
 
 #[test]
-#[ignore = "opens the jetson project; prints the parts of a drag frame"]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app the_parts_of_a_drag_frame_on_jetson -- --ignored: opens the jetson project; prints the parts of a drag frame"]
 fn the_parts_of_a_drag_frame_on_jetson() {
     let mut s = dragging(jetson_path());
     let n = 240;
@@ -198,7 +198,7 @@ fn positions(n: usize) -> Vec<[f32; 2]> {
 }
 
 #[test]
-#[ignore = "opens five corpus projects, jetson among them"]
+#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app the_snap_of_a_drag_with_the_part_boxes_equals_the_snap_of_the_start_commit_on_real_boards -- --ignored: opens five corpus projects, jetson among them"]
 fn the_snap_of_a_drag_with_the_part_boxes_equals_the_snap_of_the_start_commit_on_real_boards() {
     let mut checked = 0;
     for path in boards_path() {

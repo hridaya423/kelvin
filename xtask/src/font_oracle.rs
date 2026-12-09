@@ -1,10 +1,25 @@
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::ExitCode;
 
 use kelvin_engine::font::strings::unescape_string;
 use kelvin_engine::font::{Angle, HAlign, Metrics, TextAttributes, TextItem, VAlign};
 use kelvin_engine::geom::V2;
+
+pub fn run(args: &[&str]) -> ExitCode {
+    let wanted = |name: &str| args.first().is_none_or(|filter| filter.contains(name));
+    let mut passed = true;
+    if wanted("stroke") {
+        passed &= stroke_board();
+    }
+    if wanted("schematic") {
+        passed &= stroke_schematic();
+    }
+    if wanted("outline") {
+        passed &= outline_board();
+    }
+    if passed { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
 
 const CELL_NM: i64 = 100_000_000;
 
@@ -237,8 +252,10 @@ fn item_for(case: &Case, index: usize, scale: f64) -> TextItem {
 }
 
 fn work_dir(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
+    let dir = std::env::temp_dir().join("kelvin-font-oracle").join(name);
+    if dir.exists() {
+        fs::remove_dir_all(&dir).expect("clear work directory");
+    }
     fs::create_dir_all(&dir).expect("create work directory");
     dir
 }
@@ -274,34 +291,44 @@ fn compare(cases: &[Case], by_cell: &[Vec<Segment>], ours: impl Fn(&Case, usize)
     outcome
 }
 
-fn report(name: &str, unit: &str, outcome: &Outcome) {
-    eprintln!("{name}: {} segments compared, maximum coordinate difference {} {unit}", outcome.compared, outcome.max_difference);
+fn report(name: &str, unit: &str, outcome: &Outcome) -> bool {
+    println!("{name}: {} segments compared, maximum coordinate difference {} {unit}", outcome.compared, outcome.max_difference);
     for failure in &outcome.failures {
-        eprintln!("FAIL {failure}");
+        println!("FAIL {failure}");
     }
-    assert!(outcome.failures.is_empty(), "{} cases differ", outcome.failures.len());
+    if outcome.failures.is_empty() {
+        true
+    } else {
+        println!("{} cases differ", outcome.failures.len());
+        false
+    }
 }
 
-fn run_kicad_cli(args: &[&str], paths: &[&std::path::Path]) -> Option<()> {
-    let cli = std::env::var("KICAD_CLI").ok()?;
-    let private = std::env::var("KELVIN_KICAD_CONFIG").expect("KELVIN_KICAD_CONFIG is set in .cargo/config.toml");
-    let cache = std::path::Path::new(&private).with_file_name("kicad-cache");
-    let output = Command::new(cli).args(args).args(paths).env("KICAD_CACHE_HOME", cache).env("KICAD_CONFIG_HOME", private).output().expect("run kicad-cli");
-    assert!(output.status.success(), "kicad-cli failed: {}", String::from_utf8_lossy(&output.stderr));
-    Some(())
+fn run_kicad_cli(args: &[&str], paths: &[&std::path::Path]) -> bool {
+    let output = match crate::kicad_cli::command().args(args).args(paths).output() {
+        Ok(output) => output,
+        Err(error) => {
+            println!("FAIL run kicad-cli: {error}");
+            return false;
+        }
+    };
+    if output.status.success() {
+        true
+    } else {
+        println!("FAIL kicad-cli failed: {}", String::from_utf8_lossy(&output.stderr));
+        false
+    }
 }
 
-#[test]
-fn stroke_font_matches_kicad_gerber() {
+fn stroke_board() -> bool {
     let cases = cases();
     let dir = work_dir("stroke");
     let board_path = dir.join("test.kicad_pcb");
     fs::write(&board_path, board_for(&cases)).expect("write board");
     let gerber_dir = dir.join("gerber");
     let args = ["pcb", "export", "gerbers", "--layers", "F.SilkS", "--no-protel-ext", "--no-x2", "--output"];
-    if run_kicad_cli(&args, &[&gerber_dir, &board_path]).is_none() {
-        eprintln!("KICAD_CLI is not set: skipping");
-        return;
+    if !run_kicad_cli(&args, &[&gerber_dir, &board_path]) {
+        return false;
     }
     let gerber = fs::read_to_string(gerber_dir.join("test-F_Silkscreen.gbr")).expect("read gerber");
     let mut by_cell: Vec<Vec<Segment>> = vec![Vec::new(); cases.len()];
@@ -316,7 +343,7 @@ fn stroke_font_matches_kicad_gerber() {
             .map(|s| ((s.start.x as i64, -(s.start.y as i64)), (s.end.x as i64, -(s.end.y as i64))))
             .collect()
     });
-    report("stroke font, board gerber", "nm", &outcome);
+    report("stroke font, board gerber", "nm", &outcome)
 }
 
 const SCH_HEAD: &str = r#"(kicad_sch
@@ -375,17 +402,15 @@ fn parse_svg_strokes(svg: &str) -> Vec<Segment> {
     segments
 }
 
-#[test]
-fn stroke_font_matches_kicad_schematic_svg() {
+fn stroke_schematic() -> bool {
     let cases: Vec<Case> = cases().into_iter().filter(|case| !case.mirror && (case.angle == 0.0 || case.angle == 90.0)).collect();
     let dir = work_dir("schematic");
     let path = dir.join("test.kicad_sch");
     fs::write(&path, schematic_for(&cases)).expect("write schematic");
     let svg_dir = dir.join("svg");
     let args = ["sch", "export", "svg", "--no-background-color", "--exclude-drawing-sheet", "--output"];
-    if run_kicad_cli(&args, &[&svg_dir, &path]).is_none() {
-        eprintln!("KICAD_CLI is not set: skipping");
-        return;
+    if !run_kicad_cli(&args, &[&svg_dir, &path]) {
+        return false;
     }
     let svg = fs::read_to_string(svg_dir.join("test.svg")).expect("read svg");
     let mut by_cell: Vec<Vec<Segment>> = vec![Vec::new(); cases.len()];
@@ -402,7 +427,7 @@ fn stroke_font_matches_kicad_schematic_svg() {
             .map(|s| ((s.start.x as i64, s.start.y as i64), (s.end.x as i64, s.end.y as i64)))
             .collect()
     });
-    report("stroke font, schematic svg", "x100 nm", &outcome);
+    report("stroke font, schematic svg", "x100 nm", &outcome)
 }
 
 type Ring = Vec<(i64, i64)>;
@@ -501,17 +526,15 @@ fn our_rings(case: &Case, index: usize) -> Vec<Ring> {
     rings
 }
 
-#[test]
-fn outline_font_matches_kicad_gerber() {
+fn outline_board() -> bool {
     let cases = outline_cases();
     let dir = work_dir("outline");
     let board_path = dir.join("test.kicad_pcb");
     fs::write(&board_path, board_for(&cases)).expect("write board");
     let gerber_dir = dir.join("gerber");
     let args = ["pcb", "export", "gerbers", "--layers", "F.SilkS", "--no-protel-ext", "--no-x2", "--output"];
-    if run_kicad_cli(&args, &[&gerber_dir, &board_path]).is_none() {
-        eprintln!("KICAD_CLI is not set: skipping");
-        return;
+    if !run_kicad_cli(&args, &[&gerber_dir, &board_path]) {
+        return false;
     }
     let gerber = fs::read_to_string(gerber_dir.join("test-F_Silkscreen.gbr")).expect("read gerber");
     let mut by_cell: Vec<Vec<Ring>> = vec![Vec::new(); cases.len()];
@@ -526,7 +549,7 @@ fn outline_font_matches_kicad_gerber() {
         let kicad_to_ours = farthest(theirs, &ours);
         let ours_to_kicad = farthest(&ours, theirs);
         worst = worst.max(kicad_to_ours).max(ours_to_kicad);
-        eprintln!(
+        println!(
             "{:<18} {:<28} rings {:>3}/{:>3}  KiCad-to-ours {:>8.0} nm  ours-to-KiCad {:>8.0} nm  edges {:?}",
             case.face,
             format!("{:?}", case.text.chars().take(24).collect::<String>()),
@@ -537,6 +560,11 @@ fn outline_font_matches_kicad_gerber() {
             [ob[0] - tb[0], ob[1] - tb[1], ob[2] - tb[2], ob[3] - tb[3]]
         );
     }
-    eprintln!("outline fonts: worst boundary distance {worst:.0} nm");
-    assert!(worst < 25_000.0, "outline difference above 25 um");
+    println!("outline fonts: worst boundary distance {worst:.0} nm");
+    if worst < 25_000.0 {
+        true
+    } else {
+        println!("FAIL outline difference above 25 um");
+        false
+    }
 }

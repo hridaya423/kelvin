@@ -119,7 +119,7 @@ fn a_remote_with_a_password_or_key_checks_its_sign_in_before_it_changes_anything
 }
 
 fn missing_source() -> String {
-    crate::test_ref::scratch("vcs-no-such-repository").join("no-such-repository.git").to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")
+    std::env::temp_dir().join("vcs").join("no-such-repository.git").to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")
 }
 
 fn clone_args(user: &str, password: &str, target: &std::path::Path) -> Value {

@@ -99,3 +99,5 @@ Fixes found by the first full test run (commits `974283b56`, `54dd0b28b`, `2c482
 - Final head after the three fix commits and this file: see `git log` on
   `t3/garden-scaffold-engine-tests` (base `14eb8c1c5`). `core/design.rs` untouched
   (g-eng4 splits it in parallel).
+
+- Review fixes (orchestrator): `core/vcs_tests.rs` `missing_source` back to its fixed path (one URL per test, so the credential asserts bind again); five unused `PathBuf` imports removed; `scratch(&format!("settings-{}", "x"))` written as `scratch("settings-x")`.

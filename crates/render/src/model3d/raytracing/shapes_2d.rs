@@ -291,27 +291,6 @@ impl Object2dTraced {
         }
     }
 
-    pub fn is_bbox_inside(&self, bbox: &BoundingBox2d) -> IntersectionResult {
-        match &self.shape {
-            Shape2d::FilledCircle { center, radius_squared, .. } => {
-                if !self.bbox.intersects(bbox) {
-                    return IntersectionResult::Misses;
-                }
-                let v = [sub(bbox.min, *center), sub(bbox.max, *center), sub([bbox.min[0], bbox.max[1]], *center), sub([bbox.max[0], bbox.min[1]], *center)];
-                let inside = v.map(|corner| corner[0] * corner[0] + corner[1] * corner[1] <= *radius_squared);
-                classify(inside)
-            }
-            Shape2d::Ring { .. } | Shape2d::Polygon4pt { .. } | Shape2d::Triangle { .. } | Shape2d::Polygon(_) | Shape2d::DummyBlock => IntersectionResult::Misses,
-            Shape2d::RoundSegment(_) => {
-                if !self.bbox.intersects(bbox) {
-                    return IntersectionResult::Misses;
-                }
-                let corners = [bbox.min, bbox.max, [bbox.min[0], bbox.max[1]], [bbox.max[0], bbox.min[1]]];
-                classify(corners.map(|corner| self.is_point_inside(corner)))
-            }
-        }
-    }
-
     pub fn intersect(&self, seg: &RaySeg2d) -> Option<(f32, Vec2)> {
         match &self.shape {
             Shape2d::FilledCircle { center, radius, radius_squared } => {
@@ -444,16 +423,6 @@ impl Object2dTraced {
     }
 }
 
-fn classify(inside: [bool; 4]) -> IntersectionResult {
-    if inside.iter().all(|corner| *corner) {
-        IntersectionResult::FullInside
-    } else if inside.iter().any(|corner| *corner) {
-        IntersectionResult::Intersects
-    } else {
-        IntersectionResult::Misses
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -498,7 +467,6 @@ mod tests {
         assert!(capsule.intersect(&RaySeg2d::new([1.0, 0.0], [3.0, 0.0])).is_none());
         assert!(capsule.is_point_inside([4.5, 0.0]));
         assert!(!capsule.is_point_inside([5.5, 0.0]));
-        assert_eq!(capsule.is_bbox_inside(&BoundingBox2d::new([1.0, -0.5], [2.0, 0.5])), IntersectionResult::FullInside);
     }
 
     #[test]

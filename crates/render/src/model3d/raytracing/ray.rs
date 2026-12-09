@@ -163,25 +163,6 @@ impl Ray {
         [self.origin[0] + self.dir[0] * t, self.origin[1] + self.dir[1] * t, self.origin[2] + self.dir[2] * t]
     }
 
-    pub fn at_2d(&self, t: f32) -> [f32; 2] {
-        [self.origin[0] + self.dir[0] * t, self.origin[1] + self.dir[1] * t]
-    }
-
-    pub fn intersect_sphere(&self, center: Vec3, radius: f32) -> Option<(f32, f32)> {
-        let oc = sub(center, self.origin);
-        let p_dot_d = dot(oc, self.dir);
-        if p_dot_d < 0.0 {
-            return None;
-        }
-        let p_dot_p = dot(oc, oc);
-        let discriminant = p_dot_p - p_dot_d * p_dot_d;
-        if discriminant > radius * radius {
-            return None;
-        }
-        let discriminant = (radius * radius - discriminant).sqrt();
-        let (t0, t1) = (p_dot_d - discriminant, p_dot_d + discriminant);
-        Some(if t0 > t1 { (t1, t0) } else { (t0, t1) })
-    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -231,14 +212,6 @@ mod tests {
         assert_eq!(Ray::init([0.0; 3], [0.0, 0.0, 1.0]).classification, RayClassification::Oop);
         assert_eq!(Ray::init([0.0; 3], [-1.0, 0.0, -1.0]).classification, RayClassification::Mom);
         assert_eq!(Ray::init([0.0; 3], [0.0, 1.0, -1.0]).classification, RayClassification::Opm);
-    }
-
-    #[test]
-    fn the_sphere_test_orders_the_two_distances_and_misses_spheres_behind_the_origin() {
-        let ray = Ray::init([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
-        assert_eq!(ray.intersect_sphere([5.0, 0.0, 0.0], 1.0), Some((4.0, 6.0)));
-        assert_eq!(ray.intersect_sphere([-5.0, 0.0, 0.0], 1.0), None);
-        assert_eq!(ray.intersect_sphere([5.0, 2.0, 0.0], 1.0), None);
     }
 
     #[test]

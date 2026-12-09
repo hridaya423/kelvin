@@ -90,11 +90,6 @@ impl BoundingBox2d {
         self.max = self.max.map(next_float_up);
     }
 
-    pub fn scale_next_down(&mut self) {
-        self.min = self.min.map(next_float_up);
-        self.max = self.max.map(next_float_down);
-    }
-
     pub fn intersects_circle(&self, center: [f32; 2], radius_squared: f32) -> bool {
         let mut dist_sq = 0.0;
         for axis in 0..2 {
@@ -140,12 +135,6 @@ impl BoundingBox2d {
         (tmin, tmax)
     }
 
-    pub fn intersect_ray(&self, ray: &Ray2d) -> Option<f32> {
-        let (tmin, tmax) = self.slab(ray.origin, ray.inv_dir);
-        let t = if tmin > 0.0 { tmin } else { tmax };
-        (tmax >= 0.0 && tmax >= tmin).then_some(t)
-    }
-
     pub fn intersect_ray_seg(&self, ray_seg: &RaySeg2d) -> bool {
         let (tmin, tmax) = self.slab(ray_seg.start, ray_seg.inv_dir);
         if tmax >= 0.0 && tmax >= tmin {
@@ -174,11 +163,8 @@ mod tests {
     }
 
     #[test]
-    fn a_ray_gives_the_entry_distance_or_the_exit_distance_from_inside() {
+    fn a_ray_segment_reports_whether_it_reaches_the_box() {
         let bounds = BoundingBox2d::new([1.0, 1.0], [3.0, 3.0]);
-        assert_eq!(bounds.intersect_ray(&Ray2d::new([0.0, 2.0], [1.0, 0.0])), Some(1.0));
-        assert_eq!(bounds.intersect_ray(&Ray2d::new([2.0, 2.0], [1.0, 0.0])), Some(1.0));
-        assert_eq!(bounds.intersect_ray(&Ray2d::new([0.0, 5.0], [1.0, 0.0])), None);
         let segment = RaySeg2d::new([0.0, 2.0], [0.5, 2.0]);
         assert!(!bounds.intersect_ray_seg(&segment));
         assert!(bounds.intersect_ray_seg(&RaySeg2d::new([0.0, 2.0], [1.5, 2.0])));

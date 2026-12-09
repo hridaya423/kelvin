@@ -652,7 +652,7 @@ fn set_layer_material(recorder: &mut Recorder, adapter: &BoardAdapter, layer: Pc
     recorder.set_material(material);
 }
 
-fn spherical_to_cartesian(inclination: f32, azimuth: f32) -> [f32; 3] {
+pub(crate) fn spherical_to_cartesian(inclination: f32, azimuth: f32) -> [f32; 3] {
     let sin_inc = inclination.sin();
     [sin_inc * azimuth.cos(), sin_inc * azimuth.sin(), inclination.cos()]
 }

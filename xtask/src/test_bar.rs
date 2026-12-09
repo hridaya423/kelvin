@@ -127,11 +127,29 @@ fn tests_of(source: &str) -> Vec<TestCase> {
     let mut cursor = 0;
     while let Some(at) = test_attr_at(source, cursor) {
         let Some((name, attrs, body)) = function_after(source, at) else { break };
-        let compact: String = attrs.chars().filter(|c| !c.is_whitespace()).collect();
-        found.push(TestCase { name, body, should_panic: compact.contains("#[should_panic]"), bare_ignore: compact.contains("#[ignore]") });
+        let above = attribute_lines_above(source, at);
+        let compact: String = format!("{above}{attrs}").chars().filter(|c| !c.is_whitespace()).collect();
+        let should_panic = compact.contains("#[should_panic]") || compact.contains("#[should_panic(");
+        found.push(TestCase { name, body, should_panic, bare_ignore: compact.contains("#[ignore]") });
         cursor = at + 6;
     }
     found
+}
+
+fn attribute_lines_above(source: &str, at: usize) -> String {
+    let mut start = at;
+    loop {
+        let line_start = source[..start].rfind('\n').map_or(0, |newline| newline + 1);
+        if line_start == 0 {
+            return source[line_start..start].to_string();
+        }
+        let previous_end = line_start - 1;
+        let previous_start = source[..previous_end].rfind('\n').map_or(0, |newline| newline + 1);
+        if !source[previous_start..previous_end].trim_start().starts_with("#[") {
+            return source[start..at].to_string();
+        }
+        start = previous_start;
+    }
 }
 
 fn test_attr_at(source: &str, from: usize) -> Option<usize> {
@@ -461,6 +479,19 @@ mod tests {
         assert_eq!(faults.len(), 1);
         assert!(faults[0].kind.contains("#[ignore]"));
         assert!(check_one("#[test]\n#[ignore = \"slow\"]\nfn skipped() { assert!(true); }\n").is_empty());
+    }
+
+    #[test]
+    fn a_bare_ignore_above_the_test_attribute_fails() {
+        let faults = check_one("#[ignore]\n#[test]\nfn skipped() { assert!(true); }\n");
+        assert_eq!(faults.len(), 1);
+        assert!(faults[0].kind.contains("#[ignore]"));
+    }
+
+    #[test]
+    fn a_should_panic_above_or_with_an_expected_message_passes() {
+        assert!(check_one("#[should_panic]\n#[test]\nfn panicking() { }\n").is_empty());
+        assert!(check_one("#[test]\n#[should_panic(expected = \"boom\")]\nfn panicking() { }\n").is_empty());
     }
 
     #[test]

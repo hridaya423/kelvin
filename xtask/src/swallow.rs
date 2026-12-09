@@ -195,11 +195,25 @@ fn dropped_call_count(cleaned: &str) -> usize {
     let mut total = 0;
     for line in outside_test_lines(cleaned) {
         let squeezed: String = line.chars().filter(|c| *c != ' ' && *c != '\t').collect();
-        if (squeezed.contains("let_=") || line.contains(".ok();")) && CALLS.iter().any(|call| line.contains(call)) {
+        if (squeezed.contains("let_=") || line.contains(".ok();")) && CALLS.iter().any(|call| calls_word(line, call)) {
             total += 1;
         }
     }
     total
+}
+
+fn calls_word(line: &str, call: &str) -> bool {
+    let bytes = line.as_bytes();
+    let mut from = 0;
+    while let Some(at) = line[from..].find(call).map(|offset| from + offset) {
+        let before_ok = at == 0 || !(bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_');
+        let after = line[at + call.len()..].trim_start_matches([' ', '\t']);
+        if before_ok && after.starts_with('(') {
+            return true;
+        }
+        from = at + call.len();
+    }
+    false
 }
 
 fn outside_test_lines(text: &str) -> Vec<&str> {
@@ -403,6 +417,15 @@ mod tests {
         assert!(problems[0].contains("dropped calls"));
         let ok_form = problems_for("fn f() { std::fs::copy(\"x\", \"y\").ok(); }\n");
         assert_eq!(ok_form.len(), 1);
+    }
+
+    #[test]
+    fn a_call_name_inside_a_longer_word_does_not_count() {
+        assert!(problems_for("fn f() { let _ = saved(\"x\"); }\n").is_empty());
+        assert!(problems_for("fn f() { let _ = std::fs::create_dir_all(\"x\"); }\n").is_empty());
+        let problems = problems_for("fn f() { let _ = thing.save(\"x\"); }\n");
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains("dropped calls"));
     }
 
     #[test]

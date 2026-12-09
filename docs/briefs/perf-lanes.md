@@ -99,7 +99,7 @@ The thousand-times targets were a stretch, not a finish line: "1000x was just fo
 - A gate script stops when its build fails (`set -e`, or test the build's exit code before the next step). On 2026-12-08 a build refused at the disk floor let a script go on with the previous build's `xtask.exe`; its numbers belonged to the old code (pf-fill caught it).
 - No lane runs `cargo check --workspace --all-targets`, in a gate batch or alone: the orchestrator's merge check runs it once on each merge for every lane. A lane builds the packages its change touches.
 
-- Frame-touch census (since 2026-12-07, merge of pf-ux): app-side code that reads or writes a file, takes a lock, waits, starts a process or walks the whole design on the frame path fails the app suite (`theme/frame_touch_budget.txt`). Move such work off the frame; a budget line needs the orchestrator's word.
+- Frame-touch census (since 2026-12-07, merge of pf-ux): app-side code that reads or writes a file, takes a lock, waits, starts a process or walks the whole design on the frame path fails `cargo xtask theme-check` (`theme/frame_touch_budget.txt`). Move such work off the frame; a budget line needs the orchestrator's word.
 
 ## Report
 

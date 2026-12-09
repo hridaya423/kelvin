@@ -39,16 +39,20 @@ fn listed_sources(root: &PathBuf) -> Vec<(String, String)> {
     found
 }
 
-fn listed_keys(root: &PathBuf) -> Vec<String> {
+fn listed_keys(root: &PathBuf) -> Vec<(String, Option<usize>)> {
     let path = root.join("xtask/checks/dead-pub.txt");
     let Ok(text) = std::fs::read_to_string(&path) else { return Vec::new() };
-    text.lines()
-        .filter(|line| !line.is_empty())
-        .map(|line| line.split('\t').next().unwrap_or(line).to_string())
-        .collect()
+    let mut entries = Vec::new();
+    for line in text.lines().filter(|line| !line.is_empty()) {
+        let mut fields = line.split('\t');
+        let key = fields.next().unwrap_or(line).to_string();
+        let count = fields.next().and_then(|field| field.parse::<usize>().ok());
+        entries.push((key, count));
+    }
+    entries
 }
 
-fn evaluate(files: &[(String, String)], entries: &[String]) -> Vec<String> {
+fn evaluate(files: &[(String, String)], entries: &[(String, Option<usize>)]) -> Vec<String> {
     let mut words: HashMap<String, usize> = HashMap::new();
     let mut stripped: Vec<(&String, String)> = Vec::new();
     for (path, source) in files {
@@ -73,13 +77,14 @@ fn evaluate(files: &[(String, String)], entries: &[String]) -> Vec<String> {
     }
     let dead_allow = ["allow(dead", "_code"].concat();
     let unused_allow = ["#![allow(un", "used"].concat();
+    let mut allow_counts: HashMap<String, usize> = HashMap::new();
     for (path, source) in files {
         for line in source.lines() {
             if line.contains(&dead_allow) {
-                faults.push(format!("{path}::allow_dead_code"));
+                *allow_counts.entry(format!("{path}::allow_dead_code")).or_default() += 1;
             }
             if line.contains(&unused_allow) {
-                faults.push(format!("{path}::allow_unused"));
+                *allow_counts.entry(format!("{path}::allow_unused")).or_default() += 1;
             }
         }
     }
@@ -88,12 +93,24 @@ fn evaluate(files: &[(String, String)], entries: &[String]) -> Vec<String> {
     let mut problems = Vec::new();
     let mut matched = vec![false; entries.len()];
     for fault in &faults {
-        match entries.iter().position(|key| key == fault || fault.starts_with(&format!("{key}::"))) {
+        match entries.iter().position(|(key, _)| key == fault || fault.starts_with(&format!("{key}::"))) {
             Some(index) => matched[index] = true,
             None => problems.push(format!("{fault}: a pub item with no use outside test code, not in xtask/checks/dead-pub.txt")),
         }
     }
-    for (index, key) in entries.iter().enumerate() {
+    for (key, present) in &allow_counts {
+        match entries.iter().position(|(entry, _)| entry == key) {
+            Some(index) => {
+                matched[index] = true;
+                let listed = entries[index].1;
+                if listed != Some(*present) {
+                    problems.push(format!("{key}: {present} allow attributes in the file but the entry covers {}; an entry covers exactly the number listed for its file", listed.map_or("none".to_string(), |count| count.to_string())));
+                }
+            }
+            None => problems.push(format!("{key}: {present} allow attributes in the file, not listed in xtask/checks/dead-pub.txt; an entry covers exactly the number listed for its file")),
+        }
+    }
+    for (index, (key, _)) in entries.iter().enumerate() {
         if !matched[index] {
             problems.push(format!("{key}: remove the stale entry"));
         }
@@ -279,13 +296,18 @@ mod tests {
         let problems = evaluate_one(source);
         assert_eq!(problems.len(), 1);
         assert!(problems[0].contains("allow_dead_code"));
-        let entries = vec!["fixture.rs::allow_dead_code".to_string()];
+        assert!(problems[0].contains("covers exactly"));
+        let entries = vec![("fixture.rs::allow_dead_code".to_string(), Some(1))];
         assert!(evaluate(&[("fixture.rs".to_string(), source.to_string())], &entries).is_empty());
+        let wrong_count = vec![("fixture.rs::allow_dead_code".to_string(), Some(2))];
+        let problems = evaluate(&[("fixture.rs".to_string(), source.to_string())], &wrong_count);
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains("covers exactly"));
     }
 
     #[test]
     fn a_stale_entry_fails() {
-        let entries = vec!["fixture.rs::gone".to_string()];
+        let entries = vec![("fixture.rs::gone".to_string(), None)];
         let problems = evaluate(&[("fixture.rs".to_string(), "fn f() {}\n".to_string())], &entries);
         assert_eq!(problems.len(), 1);
         assert!(problems[0].contains("remove the stale entry"));

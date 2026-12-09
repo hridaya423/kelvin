@@ -155,7 +155,9 @@ fn format(board: &Board, board_uuid: Kiid, arguments: &Arguments) -> Result<Valu
     if footprint.layer != F_CU {
         flip_footprint(board, &mut footprint);
     }
-    if let Some(base) = Some(arguments.text("origin")).filter(|text| !text.is_empty()).and_then(|text| parse_footprint(text).ok()) {
+    let origin = arguments.text("origin");
+    if !origin.is_empty() {
+        let base = parse_footprint(origin).map_err(|error| bad_request(format!("the origin footprint does not parse: {error}")))?;
         restore_what_the_message_cannot_carry(&BoardCtx::new(board, board_uuid), &mut footprint, &base);
     }
     Ok(json!({ "text": write_footprint(&footprint) }))
@@ -209,6 +211,20 @@ mod tests {
         let formatted = format(&board, Kiid::random(), &Arguments(json!({ "footprint": hex }))).expect("the footprint formats");
         let expected = write_footprint(&parse_footprint(FOOTPRINT).expect("the footprint parses"));
         assert_eq!(without_uuids(formatted["text"].as_str().expect("text")), without_uuids(&expected));
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_bad_origin_argument_is_a_bad_request() {
+        let directory = crate::tests::scratch("library-query-origin");
+        fs::write(directory.join("R_Test.kicad_mod"), FOOTPRINT).expect("the footprint is written");
+        let board = Board::default();
+        let path = directory.to_string_lossy().into_owned();
+        let loaded = load(&board, Kiid::random(), &Arguments(json!({ "path": path, "item": "R_Test" })));
+        let hex = loaded["footprint"].as_str().expect("the footprint loads").to_string();
+        let error = format(&board, Kiid::random(), &Arguments(json!({ "footprint": hex, "origin": "not a footprint" }))).expect_err("a bad origin is an error, not a silent skip");
+        assert_eq!(error.status, crate::kiapi::common::ApiStatusCode::AsBadRequest as i32);
+        assert!(error.error_message.starts_with("the origin footprint does not parse: "), "{}", error.error_message);
         let _ = fs::remove_dir_all(&directory);
     }
 

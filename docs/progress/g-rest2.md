@@ -47,6 +47,15 @@ Verified on PC (~/kelvin-build/pc-sh g-rest2):
   - Moved-aside pre-existing cache entries deleted after the regenerated ones verified (done present); shared cache left with fresh entries for the 3 cases.
 - Gates after Prest-05: roundtrip 767 identical / 351 legacy / 1 failed; comments 0; kicad-cli-check same single pre-existing tools/release/macos.sh:32 (count unchanged, so the split adds no naming place); network-check 0 attempts, guard active.
 
-## Prest-08, Prest-06
+## Prest-08 (verified on PC)
+
+- pcb_oracle loop in xtask/src/text_vars.rs: a failed create_dir_all, source copy, or .status write now prints "{rel}: cannot create/copy/write {path}: {error}" and stops that board with no .done written. The parse-failure branch (.status "parse") follows the same rule, and a failed .done write also prints its error. Success paths write the same files in the same order (.status then .done) with the same stdout.
+- Verify: cargo test -p xtask 51 passed. Text-vars gate on demos/cm5_minima/CM5_MINIMA_3 (work dir backed up to TMP first):
+  - Baseline and after every step: "text-vars pcb: 1 files, 0 failed (0 not known); 237 KiCad texts, 237 Kelvin texts, 237 matched, 0 KiCad only, 0 Kelvin only", exit 0. Totals unchanged.
+  - Cached: pcb-oracle with .done present prints no board line (skip), exit 0.
+  - Invalidation: removed .done -> pcb-oracle reran KiCad ("{rel}: 0"), rewrote .status (0) and .done; pcb totals identical.
+  - Failure: .status replaced by a directory -> pcb-oracle printed "{rel}: 0" then "{rel}: cannot write D:/kelvin/oracle/text-vars\\pcb\\demos/cm5_minima/CM5_MINIMA_3\\.status: Access is denied. (os error 5)" and wrote no .done (verified absent). Board then restored from the backup copy and totals re-verified identical; shared oracle left as found.
+
+## Prest-06
 
 Not started.

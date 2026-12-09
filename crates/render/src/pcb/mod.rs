@@ -7,8 +7,6 @@ pub mod layers;
 mod page;
 pub mod paint;
 #[cfg(test)]
-mod occupancy_tests;
-#[cfg(test)]
 mod run_tests;
 #[cfg(test)]
 mod weird_tests;

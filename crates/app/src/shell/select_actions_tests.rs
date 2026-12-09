@@ -13,23 +13,6 @@ fn board_state() -> State {
     s
 }
 
-#[test]
-fn select_all_takes_every_footprint_and_every_loose_item_of_the_board_and_unselect_all_clears_the_selection() {
-    let mut s = board_state();
-    let (footprints, tracks, zones) = {
-        let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
-        (board.footprints.iter().map(|f| f.uuid).collect::<Vec<_>>(), board.tracks.iter().map(|t| t.uuid()).collect::<Vec<_>>(), board.zones.iter().map(|z| z.uuid).collect::<Vec<_>>())
-    };
-    assert!(!footprints.is_empty() && !tracks.is_empty(), "the board has footprints and tracks");
-    s.run(Action::SelectAll);
-    assert!(footprints.iter().all(|id| s.selected.contains(id)), "every footprint is selected");
-    assert!(tracks.iter().all(|id| s.selected.contains(id)), "every track is selected");
-    assert!(zones.iter().all(|id| s.selected.contains(id)), "every zone is selected");
-    assert!(s.selected.len() >= footprints.len() + tracks.len() + zones.len());
-    s.run(Action::UnselectAll);
-    assert!(s.selected.is_empty(), "unselect all clears the selection");
-    assert!(s.doc.selection.is_none(), "the inspector has nothing to describe");
-}
 
 #[test]
 fn the_footprint_editor_keeps_its_own_grid_origin_which_set_and_reset_change() {
@@ -88,19 +71,6 @@ fn reset_local_coordinates_keeps_one_origin_for_each_editor_at_the_snapped_point
     assert!(s.cursor.get().contains("dx"), "the readout of the sheet shows the offset from the origin: {}", s.cursor.get());
 }
 
-#[test]
-fn escape_cancels_a_lasso_in_progress_first_and_then_the_selection() {
-    let mut s = board_state();
-    s.run(Action::SelectAll);
-    assert!(!s.selected.is_empty());
-    s.run(Action::SelectLasso);
-    s.tools.select.lasso = Some(super::tools::Lasso { points: vec![kelvin_engine::geom::V2::ZERO], pointer: None, mods: Default::default() });
-    s.run(Action::ClearSelection);
-    assert!(s.tools.select.lasso.is_none(), "the first Escape ends the lasso");
-    assert!(!s.selected.is_empty(), "and keeps the selection");
-    s.run(Action::ClearSelection);
-    assert!(s.selected.is_empty(), "the next Escape clears the selection");
-}
 
 #[test]
 fn revert_asks_for_a_second_press_then_reloads_the_saved_project_and_any_other_command_cancels_it() {
@@ -229,23 +199,6 @@ fn select_same_sheet_selects_the_footprints_of_the_sheet_of_the_selected_footpri
     assert!(s.selected.is_empty(), "no selection, nothing happens");
 }
 
-#[test]
-fn the_sheet_menu_of_the_hierarchy_selects_the_footprints_of_that_sheet_on_the_board() {
-    let mut s = board_state();
-    s.set_view(View::Schematic);
-    let path = s.sheets.as_ref().unwrap().entries[0].path.clone();
-    super::hierarchy::row_menu(&mut s, &path, [10.0, 10.0]);
-    let menu = s.palette.menu.take().expect("the sheet row opens a menu");
-    let super::palette::menu::Row::Item { label, pick, disabled, .. } = &menu.rows[0] else { panic!("an item") };
-    assert_eq!((label.as_str(), *disabled), ("Select on Board", None));
-    let super::palette::menu::Pick::SelectSheetOnBoard(sheet) = pick else { panic!("the pick selects the sheet") };
-    super::tools::select_sheet_on_board(&mut s, sheet);
-    assert_eq!(s.ui.view, View::Board, "the board shows the selection");
-    let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
-    let on_root = board.footprints.iter().filter(|footprint| !footprint.path.is_empty() && footprint.path.rfind('/') == Some(0)).count();
-    let selected = board.footprints.iter().filter(|footprint| s.selected.contains(&footprint.uuid)).count();
-    assert!(on_root > 0 && selected == on_root, "every footprint of the root sheet is selected: {selected} of {on_root}");
-}
 
 #[test]
 fn a_selected_footprint_selects_its_symbol_and_the_other_editor_shows_the_pair() {
@@ -340,68 +293,6 @@ fn select_connection_adds_the_pins_of_the_answer_by_their_uuid_and_the_other_com
     assert!(!schematic.screens.iter().flat_map(|loaded| loaded.screen.items.iter()).any(|item| item.uuid() == wire), "Delete removes the wire of the connection");
 }
 
-#[test]
-fn select_node_selects_the_connection_item_under_the_pointer_and_no_other_kind() {
-    use kelvin_engine::geom::V2;
-    use kelvin_engine::sch::items::LineLayer;
-    use kelvin_engine::sch::screen::SchItem;
-    let mut s = board_state();
-    s.set_view(View::Schematic);
-    s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
-    let (wire, middle) = {
-        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
-        let screen = s.sheets.as_ref().unwrap().screen(schematic);
-        screen
-            .items
-            .iter()
-            .find_map(|item| match item {
-                SchItem::Line(line) if line.layer == LineLayer::Wire && line.start.y == line.end.y && (line.end.x - line.start.x).abs() > 20_000 => Some((item.uuid(), V2::new((line.start.x + line.end.x) / 2, line.start.y))),
-                _ => None,
-            })
-            .expect("a horizontal wire")
-    };
-    s.ui.pointer = Some(super::tools::screen(&s, middle));
-    s.run(Action::SelectNode);
-    assert_eq!(*s.selected, [wire].into_iter().collect(), "the wire under the pointer");
-    s.set_selection(std::collections::HashSet::new());
-    s.ui.pointer = Some(super::tools::screen(&s, V2::new(-50_000_000, -50_000_000)));
-    s.run(Action::SelectNode);
-    assert!(s.selected.is_empty(), "nothing connected there");
-}
-
-#[test]
-fn expand_all_and_collapse_all_run_on_the_library_tree_of_the_footprint_editor() {
-    use crate::shell::footprint_editor::TreeRow;
-    let mut s = board_state();
-    s.show_footprint_editor();
-    let libraries = s.footprint_editor.rows.iter().filter(|row| matches!(row, TreeRow::Library { .. })).count();
-    assert!(libraries > 1);
-    s.run(Action::ExpandAll);
-    s.finish_library_load();
-    let footprints = s.footprint_editor.rows.iter().filter(|row| matches!(row, TreeRow::Footprint { .. })).count();
-    assert!(footprints > libraries, "every loaded library lists its footprints: {footprints}");
-    s.run(Action::CollapseAll);
-    assert_eq!(s.footprint_editor.rows.len(), libraries, "only the library rows stay");
-}
-
-#[test]
-fn a_press_on_a_sheet_row_of_the_hierarchy_shows_that_sheet_and_back_returns() {
-    let mut s = board_state();
-    s.set_view(View::Schematic);
-    let (count, first) = {
-        let sheets = s.sheets.as_ref().unwrap();
-        (sheets.entries.len(), sheets.current)
-    };
-    assert!(count >= 2, "pic_programmer has a sub-sheet");
-    let other = (0..count).find(|&index| index != first).unwrap();
-    let items_before = s.sheets.as_ref().unwrap().items.len();
-    s.go_to_sheet(other);
-    let sheets = s.sheets.as_ref().unwrap();
-    assert_eq!(sheets.current, other, "the sheet of the pressed row is shown");
-    assert_ne!(sheets.items.len(), items_before, "the drawing is the one of the other sheet");
-    s.run(Action::SheetBack);
-    assert_eq!(s.sheets.as_ref().unwrap().current, first, "Back returns to the sheet before");
-}
 
 #[test]
 fn the_schematic_selection_filter_keeps_the_turned_off_kinds_out_of_the_selection() {

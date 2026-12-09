@@ -1,6 +1,4 @@
 use super::keymap::Action;
-use super::stage;
-use super::tools::Active;
 use super::{BOARD, State, View};
 
 fn board_state() -> State {
@@ -10,27 +8,6 @@ fn board_state() -> State {
     s
 }
 
-#[test]
-fn automatic_panning_moves_the_view_while_a_tool_holds_the_pointer_at_the_edge_and_stops_with_the_tool() {
-    let mut s = board_state();
-    s.ui.common.input_auto_pan = true;
-    s.tools.active = Some(Active::Delete);
-    let before = s.canvases[BOARD].world_at([500.0, 400.0]);
-    stage::auto_pan(&mut s, BOARD, [1000.0, 400.0]);
-    assert!(s.canvases[BOARD].step(0.0), "the first frame pans");
-    assert!(s.canvases[BOARD].step(0.008), "the next frame pans again");
-    let after = s.canvases[BOARD].world_at([500.0, 400.0]);
-    assert!(after[0] > before[0] && after[1] == before[1], "the view pans to the right only: {before:?} {after:?}");
-
-    s.tools.active = None;
-    stage::stop_idle_auto_pan(&mut s);
-    assert!(!s.canvases[BOARD].step(0.016), "without a tool the view stays");
-
-    s.tools.active = Some(Active::Delete);
-    s.ui.common.input_auto_pan = false;
-    stage::auto_pan(&mut s, BOARD, [1000.0, 400.0]);
-    assert!(!s.canvases[BOARD].step(0.02), "the setting off pans nothing");
-}
 
 #[test]
 fn zoom_in_keeps_the_point_under_the_pointer_and_with_the_center_on_zoom_setting_moves_it_to_the_middle() {

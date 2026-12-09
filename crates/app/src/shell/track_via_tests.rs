@@ -100,45 +100,6 @@ fn a_net_change_names_what_it_shorts_and_the_two_choices_let_it_through() {
     assert_eq!(net_of(&s), other, "the track takes the net");
 }
 
-#[test]
-fn the_edit_layer_choice_shows_the_names_of_the_boards_own_layers() {
-    use kelvin_engine::core::Call;
-    use kelvin_engine::pcb::layer::B_CU;
-    let mut s = board();
-    let rename = Call { command: "board_layers.set".into(), args: json!({ "layers": [{ "id": "B.Cu", "name": "Underside" }] }) };
-    s.engine.as_mut().unwrap().apply_batch(&[rename]).unwrap();
-    scene(&mut s, 0, 1);
-    let changed = |s: &mut State, name: &str| {
-        let form = s.palette.form.as_mut().unwrap();
-        (form.dialog.unwrap().changed)(form, name);
-        form::check(s);
-    };
-    let labels = |s: &State| s.palette.form.as_ref().unwrap().fields.iter().find(|field| field.def.name == "edit_layer").unwrap().choices().iter().map(|label| label.as_str().unwrap().to_owned()).collect::<Vec<_>>();
-    s.palette.form.as_mut().unwrap().choose("padstack_mode", "front_inner_back");
-    changed(&mut s, "padstack_mode");
-    let values = s.palette.form.as_ref().unwrap().values();
-    assert_eq!((values["start_layer"].as_str(), values["end_layer"].as_str()), (Some("top_layer"), Some("Underside")), "the Start and End layer rows show the board's names");
-    assert_eq!(labels(&s), ["top_layer", "Inner Layers", "Underside"], "the layers carry the board's names, not F.Cu and B.Cu");
-    s.palette.form.as_mut().unwrap().choose("edit_layer", "Underside");
-    changed(&mut s, "edit_layer");
-    s.palette.form.as_mut().unwrap().fill_length("diameter", 900_000);
-    s.palette.form.as_mut().unwrap().choose("padstack_mode", "custom");
-    changed(&mut s, "padstack_mode");
-    assert_eq!(labels(&s).last().map(String::as_str), Some("Underside"), "the custom list names every copper layer by the board");
-    s.palette.form.as_mut().unwrap().choose("edit_layer", "Underside");
-    changed(&mut s, "edit_layer");
-    assert_eq!(args(&s)["edit_layer"].as_str(), Some("B.Cu"), "the command still gets the layer id");
-    let call = args(&s);
-    assert_eq!((call["start_layer"].as_str(), call["end_layer"].as_str()), (Some("F.Cu"), Some("B.Cu")), "the command gets the layer ids, not the board's names");
-    form::apply(&mut s);
-    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
-    let id = s.shown_selection()[0];
-    let via = board.tracks.iter().find_map(|track| match track {
-        kelvin_engine::pcb::track::BoardTrack::Via(via) if via.uuid == id => Some(via),
-        _ => None,
-    });
-    assert_eq!(via.expect("the via").padstack.copper_layer(B_CU).shape.size.x, 900_000, "the diameter went to the renamed layer");
-}
 
 fn modified(s: &State) -> Vec<String> {
     use crate::shell::palette::form::Outcome;

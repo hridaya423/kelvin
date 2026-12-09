@@ -15,38 +15,37 @@ fn opened(path: &str) -> State {
 }
 
 #[test]
-fn a_sheet_with_a_named_group_draws_again_when_the_zoom_changes_by_a_step_and_not_for_a_small_change() {
+    fn sheet_zoom_repaint() {
+        let label = "a_sheet_with_a_named_group_draws_again_when_the_zoom_changes_by_a_step_and_not_for_a_small_change";
     let mut s = opened(groups_path());
     let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
-    assert!(s.sheets.as_ref().unwrap().zoom_dependent(schematic), "the sheet holds a group with a name");
+    assert!(s.sheets.as_ref().unwrap().zoom_dependent(schematic), "{label}: the sheet holds a group with a name");
     let zoom = s.canvases[SHEET].points_per_nm;
     s.rebuild_sheet();
-    assert_eq!(s.sheets.as_ref().unwrap().zoom, zoom, "the scene is built for the zoom of the canvas");
-    assert!(!s.repaint_sheet_detail());
+    assert_eq!(s.sheets.as_ref().unwrap().zoom, zoom, "{label}: the scene is built for the zoom of the canvas");
+    assert!(!s.repaint_sheet_detail(), "{label}");
     s.canvases[SHEET].points_per_nm = zoom * 1.02;
-    assert!(!s.repaint_sheet_detail(), "a change of 2 percent keeps the scene");
+    assert!(!s.repaint_sheet_detail(), "{label}: a change of 2 percent keeps the scene");
     s.canvases[SHEET].points_per_nm = zoom * 2.0;
     s.ui.now = 10.0;
-    assert!(s.repaint_sheet_detail(), "a change of a factor of 2 waits for the zoom to settle");
-    assert_eq!(s.sheets.as_ref().unwrap().zoom, zoom, "the zoom step itself changes the camera only");
+    assert!(s.repaint_sheet_detail(), "{label}: a change of a factor of 2 waits for the zoom to settle");
+    assert_eq!(s.sheets.as_ref().unwrap().zoom, zoom, "{label}: the zoom step itself changes the camera only");
     s.ui.now = 10.0 + super::sheets::ZOOM_SETTLE / 2.0;
-    assert!(s.repaint_sheet_detail());
-    assert_eq!(s.sheets.as_ref().unwrap().zoom, zoom, "a zoom that still moves keeps the scene");
+    assert!(s.repaint_sheet_detail(), "{label}");
+    assert_eq!(s.sheets.as_ref().unwrap().zoom, zoom, "{label}: a zoom that still moves keeps the scene");
     s.canvases[SHEET].points_per_nm = zoom * 2.1;
     s.ui.now = 10.0 + super::sheets::ZOOM_SETTLE;
-    assert!(s.repaint_sheet_detail());
-    assert_eq!(s.sheets.as_ref().unwrap().zoom, zoom, "each move of the zoom restarts the wait");
+    assert!(s.repaint_sheet_detail(), "{label}");
+    assert_eq!(s.sheets.as_ref().unwrap().zoom, zoom, "{label}: each move of the zoom restarts the wait");
     s.ui.now = 10.0 + 3.0 * super::sheets::ZOOM_SETTLE;
-    assert!(s.repaint_sheet_detail(), "once the zoom has rested the tab text is drawn again");
-    assert_eq!(s.sheets.as_ref().unwrap().zoom, zoom * 2.1);
-    assert!(!s.repaint_sheet_detail());
-}
-
-#[test]
-fn a_sheet_without_a_named_group_or_an_operating_point_keeps_its_scene_at_any_zoom() {
+    assert!(s.repaint_sheet_detail(), "{label}: once the zoom has rested the tab text is drawn again");
+    assert_eq!(s.sheets.as_ref().unwrap().zoom, zoom * 2.1, "{label}");
+    assert!(!s.repaint_sheet_detail(), "{label}");
+        let label = "a_sheet_without_a_named_group_or_an_operating_point_keeps_its_scene_at_any_zoom";
     let mut s = opened(pic_path());
     s.rebuild_sheet();
     let zoom = s.canvases[SHEET].points_per_nm;
     s.canvases[SHEET].points_per_nm = zoom * 4.0;
-    assert!(!s.repaint_sheet_detail());
-}
+    assert!(!s.repaint_sheet_detail(), "{label}");
+    }
+

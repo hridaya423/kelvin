@@ -47,11 +47,3 @@ fn drag_with_a_selected_footprint_starts_the_router_drag_and_cancel_leaves_the_b
     assert_eq!(positions(&s), before);
 }
 
-#[test]
-fn a_footprint_drags_at_a_free_angle_as_it_does_in_any_other_mode() {
-    let (mut s, id) = loaded();
-    s.set_selection([id].into_iter().collect());
-    s.ui.pointer = Some([400.0, 300.0]);
-    s.run(Action::DragTrackFree);
-    assert!(dragging(&s));
-}

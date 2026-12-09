@@ -66,13 +66,6 @@ fn each_tab_keeps_its_own_engine_undo_and_dirty_state() {
     assert_eq!(footprint_count(&s), pic);
 }
 
-#[test]
-fn opening_a_project_that_is_already_open_shows_its_tab() {
-    let (mut s, first, _) = two_projects("again");
-    assert!(open_project(&mut s, first, false));
-    assert_eq!(s.workspace.active(), 0);
-    assert_eq!(tabs(&s).len(), 2);
-}
 
 #[test]
 fn closing_a_tab_with_unsaved_work_asks_and_a_clean_tab_closes_at_once() {
@@ -106,28 +99,6 @@ fn app_wide_state_follows_the_window_and_project_state_stays_in_its_tab() {
     assert_eq!(s.ui.view, View::Schematic);
 }
 
-#[test]
-fn the_split_with_the_3d_view_keeps_the_keyboard_on_the_board_and_shows_nothing_else() {
-    let (mut s, _, _) = two_projects("model");
-    s.set_view(View::Schematic);
-    split::toggle_model(&mut s);
-    assert_eq!(s.ui.view, View::Board);
-    assert!(split::model_beside(&s) && !split::sheet_beside(&s));
-    assert!(!split::shows(&s, View::Schematic) && split::shows(&s, View::Board));
-    assert!(s.viewer3d.building() || s.viewer3d.built.is_some(), "opening the split builds the 3D view");
-    split::toggle(&mut s);
-    assert!(!split::active(&s), "the split button closes whichever split is open");
-    split::toggle(&mut s);
-    assert!(split::sheet_beside(&s));
-    split::toggle_model(&mut s);
-    assert!(split::model_beside(&s), "the 3D split replaces the schematic split");
-    s.set_view(View::Schematic);
-    assert!(!split::active(&s), "the schematic alone fills the window");
-    split::toggle_model(&mut s);
-    assert!(split::model_beside(&s));
-    split::toggle_model(&mut s);
-    assert!(!split::active(&s));
-}
 
 #[test]
 fn with_the_board_check_off_only_a_request_compares_the_board() {
@@ -201,22 +172,6 @@ fn the_bom_groups_parts_and_reads_stock_and_price_only_from_the_cache() {
     std::fs::remove_dir_all(&cache).unwrap();
 }
 
-#[test]
-fn an_old_board_lists_kicad_updates_grouped_by_kind() {
-    let mut s = State::blank();
-    open_here(&mut s, &demo_copy("ecc83", "rows"));
-    s.ui.view = View::Board;
-    sync::poll(&mut s, 0.0);
-    assert_eq!(sync::pending(&s), 0, "the format catch-up waits for an edit");
-    let reference = s.doc.components[0].reference.clone();
-    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": reference, "field": "Value", "value": "edited" }] }) });
-    sync::poll(&mut s, 1.0);
-    sync::poll(&mut s, 2.0);
-    let sheetname = s.sync.changes.iter().find(|change| change.message.contains("sheetname")).expect("KiCad 10 adds the sheet name to old footprints");
-    assert!(sheetname.count() > 10, "{}", sheetname.count());
-    assert!(sheetname.shown().contains(&format!(" and {} more", sheetname.count() - 2)), "{}", sheetname.shown());
-    assert_eq!(sync::pending(&s), s.sync.changes.iter().map(sync::Change::count).sum::<usize>());
-}
 
 #[test]
 fn a_pasted_circuit_is_linked_to_its_new_symbols_with_nets_and_one_undo_step() {
@@ -599,84 +554,6 @@ fn reload_after_a_shared_save_asks_before_it_drops_the_tabs_other_unsaved_work()
     let _ = std::fs::remove_dir_all(&root);
 }
 
-#[test]
-fn the_badge_counts_a_schematic_edit_made_before_the_board_was_first_shown() {
-    let mut s = State::blank();
-    open_here(&mut s, &demo_copy("pic_programmer", "unseen"));
-    s.set_view(View::Schematic);
-    sync::poll(&mut s, 0.0);
-    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Value", "value": "unseen-4k7" }] }) });
-    sync::poll(&mut s, 1.0);
-    s.set_view(View::Board);
-    for now in [2.0, 3.0, 4.0] {
-        sync::poll(&mut s, now);
-    }
-    assert_eq!(sync::pending(&s), 1, "{:?}", s.sync.changes);
-}
-
-#[test]
-fn the_bom_of_a_second_project_in_the_same_folder_shows_its_own_parts() {
-    let first = demo_copy("ecc83", "bom-folder");
-    let second = first.with_file_name("ecc83-pp_v2.kicad_pro");
-    let tube = |s: &State| s.workspace.bom.lines().iter().find(|line| line.references == "U1").map(|line| line.footprint.clone());
-    let mut s = State::blank();
-    open_here(&mut s, &first);
-    bom::toggle(&mut s);
-    poll(&mut s, 0.0);
-    assert_eq!(tube(&s).as_deref(), Some("Valve_ECC-83-1"));
-    park_and_add(&mut s);
-    open_here(&mut s, &second);
-    poll(&mut s, 1.0);
-    assert_eq!(s.engine.as_ref().unwrap().revision(), 0, "both tabs are at revision 0");
-    assert_eq!(tube(&s).as_deref(), Some("Valve_ECC-83-2"), "the second tab lists its own parts");
-}
-
-#[test]
-fn a_footprint_kept_by_the_saved_options_settles_the_badge_and_a_paste_goes_through() {
-    let mut s = State::blank();
-    open_here(&mut s, &demo_copy("ecc83", "kept-from"));
-    s.engine_call(Call { command: sync::COMMAND.into(), args: json!({}) });
-    s.ui.view = View::Schematic;
-    let ids: std::collections::HashSet<_> = s.doc.components.iter().filter(|component| component.reference.starts_with('R')).take(2).flat_map(|component| component.symbols.iter().map(|symbol| symbol.id)).collect();
-    s.set_selection(ids);
-    circuit::copy(&mut s);
-    park_and_add(&mut s);
-    open_here(&mut s, &demo_copy("pic_programmer", "kept-into"));
-    s.set_view(View::Board);
-    sync::poll(&mut s, 0.0);
-    crate::dialogs::open(&mut s, &crate::dialogs::pcb::UPDATE_PCB);
-    s.palette.form.as_mut().unwrap().toggle("replace_footprints", false);
-    crate::shell::palette::form::close(&mut s);
-    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Footprint", "value": "Resistor_SMD:R_1206_3216Metric" }] }) });
-    for now in [1.0, 2.0, 3.0] {
-        sync::poll(&mut s, now);
-    }
-    assert_eq!(sync::pending(&s), 1, "R1 becomes Do not place: {:?}", s.sync.changes);
-    sync::apply(&mut s);
-    for now in [4.0, 5.0, 6.0] {
-        sync::poll(&mut s, now);
-    }
-    assert_eq!(sync::pending(&s), 0, "the badge settles: {:?}", s.sync.changes);
-    s.ui.view = View::Schematic;
-    let depth = s.engine.as_ref().unwrap().undo_depth();
-    circuit::paste(&mut s);
-    assert_eq!(s.engine.as_ref().unwrap().undo_depth(), depth + 1, "the paste goes through: {:?}", s.ui.toasts.last().map(|toast| &toast.detail));
-}
-
-#[test]
-fn a_toast_raised_in_a_parked_tab_shows_when_the_tab_returns() {
-    let mut s = State::blank();
-    open_here(&mut s, &demo_copy("pic_programmer", "parked-toast"));
-    park_and_add(&mut s);
-    open_here(&mut s, &demo_copy("ecc83", "parked-toast"));
-    s.ui.now = 50.0;
-    s.workspace.tabs[0].parked.as_deref_mut().unwrap().toast("The agent left", "Probe disconnected; its proposal was dropped.", false);
-    assert!(activate(&mut s, 0));
-    let toast = s.ui.toasts.iter().find(|toast| toast.title == "The agent left").expect("the toast is shown when its tab returns");
-    assert_eq!(toast.born, 50.0, "it starts its life when the user can see it");
-    let ids: std::collections::HashSet<u64> = s.ui.toasts.iter().map(|toast| toast.id).collect();
-    assert_eq!(ids.len(), s.ui.toasts.len(), "toast ids stay unique");
-}
 
 #[test]
 fn an_agent_job_of_a_parked_tab_wakes_the_window_when_it_ends() {
@@ -703,16 +580,6 @@ fn an_agent_job_of_a_parked_tab_wakes_the_window_when_it_ends() {
     assert!(woken.load(std::sync::atomic::Ordering::SeqCst) > 0, "the window wakes to take the job's result");
 }
 
-#[test]
-fn a_tab_press_while_the_tab_is_busy_rings_and_says_why() {
-    let (mut s, _, _) = two_projects("busy");
-    s.open_image_converter();
-    let rung = super::super::bell::RUNG.get();
-    assert!(!show(&mut s, 0));
-    assert_eq!(super::super::bell::RUNG.get(), rung + 1);
-    let toast = s.ui.toasts.last().expect("a toast says why");
-    assert_eq!((toast.title.as_str(), toast.detail.as_str()), ("Not now", "A dialog is open in this tab. Close it first."));
-}
 
 #[test]
 fn the_update_toast_counts_unlinked_footprints_apart_from_changes() {

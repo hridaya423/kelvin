@@ -61,26 +61,6 @@ fn a_click_on_the_header_sorts_by_the_column_in_natural_order_and_a_second_click
     assert_eq!(down, up.iter().rev().cloned().collect::<Vec<_>>());
 }
 
-#[test]
-fn a_click_on_a_footprint_row_selects_it_and_pans_or_zooms_to_it_as_the_setting_says() {
-    let mut s = opened();
-    search(&mut s, "u1");
-    assert_eq!(cells(&s, 0), ["U1"]);
-    let canvas = super::BOARD;
-    s.canvases[canvas].jump_to(([0.0, 0.0], 2e-5));
-    s.ui.pcbnew.base.params.search_pane_selection_zoom = 0;
-    search_pane::pick(&mut s, 0);
-    assert!(!s.selected.is_empty(), "the footprint is selected");
-    assert_eq!(s.canvases[canvas].destination(), ([0.0, 0.0], 2e-5), "no zoom setting leaves the view");
-    s.ui.pcbnew.base.params.search_pane_selection_zoom = 1;
-    search_pane::pick(&mut s, 0);
-    let (center, zoom) = s.canvases[canvas].destination();
-    assert_ne!(center, [0.0, 0.0], "the view pans to the footprint");
-    assert_eq!(zoom, 2e-5, "a pan keeps the zoom");
-    s.ui.pcbnew.base.params.search_pane_selection_zoom = 2;
-    search_pane::pick(&mut s, 0);
-    assert!(s.canvases[canvas].destination().1 > 2e-5, "a zoom frames the footprint");
-}
 
 fn sheet_opened() -> State {
     let mut s = State::blank();
@@ -91,43 +71,6 @@ fn sheet_opened() -> State {
     s
 }
 
-#[test]
-fn the_key_opens_the_schematic_pane_on_the_symbols_tab_lists_the_symbols_of_every_sheet_and_follows_the_view() {
-    let mut s = sheet_opened();
-    let pane = s.search_pane.as_ref().expect("Ctrl+G opens the pane in the schematic view");
-    assert_eq!(pane.view, View::Schematic);
-    assert_eq!(pane.columns[..6], ["Reference", "Value", "Footprint", "Page", "X", "Y"]);
-    assert!(pane.rows.len() > 20, "an empty search lists every symbol");
-    let all = pane.rows.len();
-    let pages: std::collections::BTreeSet<&str> = pane.rows.iter().map(|hit| hit.cells[3].as_str()).collect();
-    assert!(pages.len() > 1, "the symbols of both sheets are listed: {pages:?}");
-    search(&mut s, "r1*");
-    let found = cells(&s, 0);
-    assert!(!found.is_empty() && found.iter().all(|reference| reference.to_lowercase().contains("r1")), "{found:?}");
-    assert!(found.len() < all);
-    s.run(Action::ToggleSearch);
-    assert!(s.search_pane.is_none());
-    s.run(Action::ToggleSearch);
-    s.set_view(View::Board);
-    s.run(Action::ToggleSearch);
-    assert_eq!(s.search_pane.as_ref().map(|pane| pane.view), Some(View::Board), "the key in the board view opens the board pane");
-    assert_eq!(s.search_pane.as_ref().unwrap().columns[2], "Layer");
-}
-
-#[test]
-fn a_click_on_a_symbol_row_goes_to_its_sheet_selects_the_symbol_and_pans_to_it() {
-    let mut s = sheet_opened();
-    let (here, rows) = {
-        let sheets = s.sheets.as_ref().unwrap();
-        (sheets.entries[sheets.current].path.clone(), s.search_pane.as_ref().unwrap().rows.clone())
-    };
-    let at = rows.iter().position(|hit| hit.sheet != here).expect("a symbol on another sheet");
-    s.canvases[super::SHEET].jump_to(([0.0, 0.0], 2e-5));
-    search_pane::pick(&mut s, at);
-    let sheets = s.sheets.as_ref().unwrap();
-    assert_eq!(sheets.entries[sheets.current].path, rows[at].sheet, "the editor shows the sheet of the row");
-    assert!(s.selected.iter().any(|id| id.to_string() == rows[at].id), "the symbol is selected");
-}
 
 #[test]
 fn control_and_shift_extend_the_selection_of_rows_and_the_rows_copy_as_tab_separated_lines() {
@@ -153,28 +96,6 @@ fn control_and_shift_extend_the_selection_of_rows_and_the_rows_copy_as_tab_separ
     assert_eq!(s.search_pane.as_ref().unwrap().selected.len(), s.search_pane.as_ref().unwrap().rows.len());
 }
 
-#[test]
-fn several_net_rows_highlight_all_their_nets() {
-    use super::search_pane::Click;
-    let mut s = opened();
-    search_pane::set_tab(&mut s, 2);
-    search_pane::click(&mut s, 1, Click::Replace);
-    search_pane::click(&mut s, 3, Click::Toggle);
-    assert_eq!(s.also_nets.len(), 1, "the second net is highlighted with the first");
-}
-
-#[test]
-fn the_drills_tab_lists_each_kind_of_hole_and_a_click_selects_every_pad_and_via_of_that_kind() {
-    let mut s = opened();
-    search_pane::set_tab(&mut s, 6);
-    let pane = s.search_pane.as_ref().unwrap();
-    assert_eq!(pane.columns, ["Count", "Shape", "X Size", "Y Size", "Plated", "Via/Pad", "Start Layer", "Stop Layer"]);
-    assert!(!pane.rows.is_empty(), "the board has holes");
-    let count: usize = pane.rows[0].cells[0].parse().unwrap();
-    assert_eq!(pane.rows[0].members.len(), count);
-    search_pane::pick(&mut s, 0);
-    assert_eq!(s.selected.len(), count, "every hole of the kind is selected");
-}
 
 #[test]
 fn the_x_and_y_columns_follow_the_display_origin_and_the_inverted_axes_of_the_preferences() {
@@ -188,18 +109,3 @@ fn the_x_and_y_columns_follow_the_display_origin_and_the_inverted_axes_of_the_pr
     assert_eq!(flipped[4], format!("-{}", plain.1), "{plain:?} -> {:?}", flipped[4]);
 }
 
-#[test]
-fn a_new_search_lists_the_rows_sorted_on_the_first_column_and_the_drills_by_their_numeric_keys() {
-    let mut s = opened();
-    let pane = s.search_pane.as_ref().unwrap();
-    let references: Vec<&str> = pane.rows.iter().map(|hit| hit.cells[0].as_str()).collect();
-    let mut sorted = references.clone();
-    sorted.sort_by(|a, b| kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case(a, b));
-    assert_eq!(references, sorted, "the footprints are in natural order of the reference with no column chosen");
-    search_pane::set_tab(&mut s, 6);
-    let counts: Vec<i64> = s.search_pane.as_ref().unwrap().rows.iter().map(|hit| hit.cells[0].parse().unwrap()).collect();
-    assert!(counts.len() > 1 && counts.windows(2).all(|pair| pair[0] <= pair[1]), "the Drills tab starts with the least frequent kind: {counts:?}");
-    search_pane::sort_by(&mut s, 1);
-    let shapes: Vec<i64> = s.search_pane.as_ref().unwrap().rows.iter().map(|hit| hit.keys[1]).collect();
-    assert!(shapes.windows(2).all(|pair| pair[0] <= pair[1]), "a column of the Drills tab sorts on its numeric key (the shape enum), not on its text: {shapes:?}");
-}

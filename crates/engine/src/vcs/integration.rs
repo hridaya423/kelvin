@@ -46,9 +46,7 @@ mod tests {
 
     #[test]
     fn the_preference_is_stored_in_the_local_settings_and_nothing_else_changes() {
-        let dir = std::env::temp_dir().join(format!("kelvin-git-integration-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_ref::scratch("git-integration");
         assert!(!integration_disabled(&dir, "demo"), "a project with no local settings has the integration on");
         set_integration_disabled(&dir, "demo", true).unwrap();
         assert!(integration_disabled(&dir, "demo"));

@@ -12,6 +12,7 @@ use crate::sch::connectivity::items::{ItemId, ItemType};
 use crate::sch::hierarchy::Schematic;
 use crate::sch::screen::SchItem;
 use crate::sch::label::{set_spin_style, Label, LabelKind, SpinStyle};
+use crate::sch::transform::{spin_mirror_x, spin_mirror_y};
 use crate::sch::lib_symbol::{LibItem, PinOrientation};
 use crate::sch::symbol::{Symbol, SYM_MIRROR_X, SYM_MIRROR_Y, SYM_ORIENT_0, SYM_ORIENT_180, SYM_ORIENT_270, SYM_ORIENT_90};
 
@@ -52,22 +53,6 @@ fn rotate_ccw(spin: SpinStyle) -> SpinStyle {
     }
 }
 
-fn mirror_x(spin: SpinStyle) -> SpinStyle {
-    match spin {
-        SpinStyle::Up => SpinStyle::Bottom,
-        SpinStyle::Bottom => SpinStyle::Up,
-        other => other,
-    }
-}
-
-fn mirror_y(spin: SpinStyle) -> SpinStyle {
-    match spin {
-        SpinStyle::Left => SpinStyle::Right,
-        SpinStyle::Right => SpinStyle::Left,
-        other => other,
-    }
-}
-
 const ORIENTATIONS: [(i32, u32, bool, bool); 12] = [
     (SYM_ORIENT_0, 0, false, false),
     (SYM_ORIENT_90, 1, false, false),
@@ -95,10 +80,10 @@ fn orient_label(orientation: PinOrientation, symbol_orientation: i32) -> SpinSty
         spin = rotate_ccw(spin);
     }
     if mirrored_x {
-        spin = mirror_x(spin);
+        spin = spin_mirror_x(spin);
     }
     if mirrored_y {
-        spin = mirror_y(spin);
+        spin = spin_mirror_y(spin);
     }
     spin
 }

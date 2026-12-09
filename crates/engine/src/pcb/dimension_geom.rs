@@ -33,7 +33,7 @@ pub enum DimShape {
     Circle(V2, i32),
 }
 
-fn squared_distance(a: V2, b: V2) -> i64 {
+pub(crate) fn squared_distance(a: V2, b: V2) -> i64 {
     let (dx, dy) = (a.x as i64 - b.x as i64, a.y as i64 - b.y as i64);
     dx * dx + dy * dy
 }

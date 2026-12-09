@@ -1,7 +1,5 @@
 // Port of KiCad 10.0.8 FormatDouble2Str in common/string_utils.cpp.
 
-use std::fmt::Write;
-
 pub fn format_double(value: f64) -> String {
     if value != 0.0 && value.abs() <= 0.0001 {
         let mut text = format!("{value:.16}");
@@ -17,28 +15,7 @@ pub fn format_double(value: f64) -> String {
 }
 
 fn general_format(value: f64, precision: usize) -> String {
-    if value == 0.0 {
-        return if value.is_sign_negative() { "-0".into() } else { "0".into() };
-    }
-    if !value.is_finite() {
-        return if value.is_nan() { "nan".into() } else if value < 0.0 { "-inf".into() } else { "inf".into() };
-    }
-    let scientific = format!("{:.*e}", precision - 1, value);
-    let (mantissa, exponent) = scientific.split_once('e').expect("{:e} writes an exponent");
-    let exponent: i32 = exponent.parse().expect("an integer exponent");
-    if exponent < -4 || exponent >= precision as i32 {
-        let mantissa = strip_zeros(mantissa);
-        let mut text = mantissa.to_string();
-        write!(text, "e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs()).expect("writing to a String");
-        text
-    } else {
-        let decimals = (precision as i32 - 1 - exponent).max(0) as usize;
-        strip_zeros(&format!("{value:.decimals$}")).to_string()
-    }
-}
-
-fn strip_zeros(text: &str) -> &str {
-    if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.') } else { text }
+    crate::plot::fmt::general(value, precision)
 }
 
 #[cfg(test)]

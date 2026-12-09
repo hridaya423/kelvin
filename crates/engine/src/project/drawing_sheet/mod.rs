@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 common/drawing_sheet/ds_data_model.cpp and ds_data_item.cpp (the data side).
 
-mod base64;
+pub(crate) mod base64;
 mod default;
 mod format_double;
 mod reader;

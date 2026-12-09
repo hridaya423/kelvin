@@ -23,7 +23,7 @@ use super::design::{DocId, Item};
 use super::footprint_edit::{row, set_row};
 use super::pcb_item::BoardItem;
 use super::queries::QueryDef;
-use super::{CommandError, Engine};
+use super::{CommandError, Engine, bad_rows};
 
 const FIRST_USER_ORDINAL: i32 = 42;
 
@@ -77,12 +77,8 @@ fn footprint_field_table(engine: &Engine, args: &Args) -> Result<Value, CommandE
     Ok(json!({ "footprint": id.to_string(), "fields": fields }))
 }
 
-fn bad(reason: impl Into<String>) -> CommandError {
-    CommandError::argument("rows", reason.into())
-}
-
 fn size(row: &Value, key: &str) -> Result<i32, CommandError> {
-    row[key].as_i64().and_then(|value| i32::try_from(value).ok()).ok_or_else(|| bad(format!("`{key}` is not a length in nanometres")))
+    row[key].as_i64().and_then(|value| i32::try_from(value).ok()).ok_or_else(|| bad_rows(format!("`{key}` is not a length in nanometres")))
 }
 
 fn shown(value: i32) -> String {
@@ -112,7 +108,7 @@ fn validate_row(row: &Value) -> Result<(), CommandError> {
 
 fn edit_footprint_fields(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("footprint");
-    let rows = args.json("rows").as_array().ok_or_else(|| bad("expected an array of rows"))?;
+    let rows = args.json("rows").as_array().ok_or_else(|| bad_rows("expected an array of rows"))?;
     let board = commit.design().pcb();
     let held = board.footprints.iter().find(|footprint| footprint.uuid == id).ok_or(CommandError::UnknownItem(id))?.clone();
     let variant = board.current_variant.clone();

@@ -9,7 +9,7 @@ use crate::pcb::layer::*;
 use crate::pcb::pad::Pad;
 use crate::pcb::padstack::PadShape;
 use crate::pcb::setup::{is_prm_specified, StackupItemType};
-use crate::pcb::track::{BoardTrack, Track, Via};
+use crate::pcb::track::{BoardTrack, Track, Via, via_layer_set};
 use crate::pcb::trigo::calc_arc_center;
 use crate::pcb::units::format_g;
 use crate::pcb::zone::Zone;
@@ -55,10 +55,6 @@ impl HyperlynxPadStack {
     fn same(&self, other: &HyperlynxPadStack) -> bool {
         self.shape == other.shape && self.drill == other.drill && self.sx == other.sx && self.sy == other.sy && self.layers == other.layers && self.angle == other.angle
     }
-}
-
-fn via_layer_set(board: &Board, via: &Via) -> Lset {
-    via.layer_set(board.copper_layer_count, board.design.tent_vias_front, board.design.tent_vias_back)
 }
 
 fn format_pad_shape(stack: &HyperlynxPadStack) -> String {

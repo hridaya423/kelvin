@@ -20,33 +20,7 @@ pub fn mils_to_iu(mils: f64) -> i32 {
 }
 
 pub fn format_g(value: f64, precision: usize) -> String {
-    if value.is_nan() {
-        return "nan".into();
-    }
-    if value.is_infinite() {
-        return if value < 0.0 { "-inf".into() } else { "inf".into() };
-    }
-    if value == 0.0 {
-        return if value.is_sign_negative() { "-0".into() } else { "0".into() };
-    }
-    let p = precision.max(1);
-    let scientific = format!("{:.*e}", p - 1, value);
-    let (mantissa, exponent) = scientific.split_once('e').expect("an exponent");
-    let exponent: i32 = exponent.parse().expect("an integer exponent");
-    if exponent < -4 || exponent >= p as i32 {
-        let mantissa = strip_fraction_zeros(mantissa);
-        let sign = if exponent < 0 { '-' } else { '+' };
-        format!("{mantissa}e{sign}{:02}", exponent.abs())
-    } else {
-        strip_fraction_zeros(&format!("{:.*}", (p as i32 - 1 - exponent) as usize, value)).to_string()
-    }
-}
-
-fn strip_fraction_zeros(text: &str) -> &str {
-    if !text.contains('.') {
-        return text;
-    }
-    text.trim_end_matches('0').trim_end_matches('.')
+    crate::plot::fmt::general(value, precision)
 }
 
 fn format_fixed_trimmed(value: f64, digits: usize) -> String {

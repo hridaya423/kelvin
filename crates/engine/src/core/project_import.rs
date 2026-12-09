@@ -22,13 +22,9 @@ use super::project_import_board::import_board;
 use super::project_import_geda::geda_project_handler;
 use super::project_import_libs::{add_local_libraries, source_library_nicknames};
 use super::project_import_sch::{SchematicFormat, import_schematic, is_altium_project};
-use super::CommandError;
+use super::{CommandError, refused};
 
 pub(super) const IMPORT_CACHE_OPTION: &str = "kicad_import_cache=1";
-
-pub(super) fn refused(error: impl std::fmt::Display) -> CommandError {
-    CommandError::Refused(error.to_string())
-}
 
 pub(super) fn write_text(path: &Path, text: &str) -> Result<(), CommandError> {
     crate::atomic_file::write_text(path, text).map_err(|_| CommandError::Refused(format!("Cannot write file '{}'.", path.display())))

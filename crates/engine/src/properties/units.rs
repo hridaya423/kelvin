@@ -94,10 +94,7 @@ pub fn string_from_value(scale: &IuScale, units: EdaUnits, value: f64, add_units
 }
 
 fn format_exponent3(value: f64) -> String {
-    let text = format!("{value:.3e}");
-    let (mantissa, exponent) = text.split_once('e').expect("an exponent");
-    let exponent: i32 = exponent.parse().expect("an integer exponent");
-    format!("{mantissa}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
+    crate::plot::fmt::exponent(value, 3)
 }
 
 pub fn message_text_from_value(scale: &IuScale, units: EdaUnits, value: f64, add_units_text: bool, data_type: EdaDataType) -> String {

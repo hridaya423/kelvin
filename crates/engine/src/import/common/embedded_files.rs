@@ -11,8 +11,6 @@ use crate::sch::items::base64_decode;
 
 const EMBEDDED_FILES_SEED: u32 = 0xABBA2345;
 const ZSTD_LEVEL: i32 = 15;
-const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
 const MAX_DECOMPRESSED_SIZE: u64 = 1_000_000_000;
 const SHA256_HEX_LENGTH: usize = 64;
 
@@ -73,19 +71,7 @@ pub fn register_font_files<'a>(fonts: impl Iterator<Item = (&'a str, &'a str, &'
 }
 
 fn base64_encode(data: &[u8]) -> String {
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for chunk in data.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
-        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(BASE64[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
+    crate::project::drawing_sheet::base64::encode(data)
 }
 
 #[cfg(test)]

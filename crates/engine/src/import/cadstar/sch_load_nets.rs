@@ -14,7 +14,7 @@ use crate::sch::common::{unescape_string, LineStyle, Stroke};
 use crate::sch::field::FieldId;
 use crate::sch::format::IU_PER_MM;
 use crate::sch::items::{BusEntry, Junction, Line, LineLayer};
-use crate::sch::label::{set_spin_style, Label, LabelKind, SpinStyle};
+use crate::sch::label::{set_spin_style, Label, LabelKind};
 use crate::sch::screen::SchItem;
 use crate::sch::transform::label_autoplace_fields;
 
@@ -25,6 +25,7 @@ use super::sch_load::{ItemRef, PinRef, SchLoad};
 use super::sch_load_symbols::{field_index, get_component_orientation, set_label_position};
 use super::sch_loader_symdef::{spin_style_of, TextKind, ARC_ACCURACY};
 use super::sch_schematic::NetSch;
+use crate::sch::transform::{spin_mirror_x, spin_mirror_y};
 
 const SMALL_LABEL_SIZE: i32 = (IU_PER_MM * 0.4 + 0.5) as i32;
 
@@ -285,10 +286,10 @@ impl SchLoad<'_> {
     fn fix_net_labels_and_sheet_pins(&mut self, net: &NetSch, wire_angle: EdaAngle, net_ele_id: &str, netlabels: &BTreeMap<String, ItemRef>) -> Result<()> {
         let spin = spin_style_of(wire_angle);
         if let Some(&at) = netlabels.get(net_ele_id) {
-            set_spin_style(&mut self.label_mut(at).text, mirror_y(spin), false);
+            set_spin_style(&mut self.label_mut(at).text, spin_mirror_y(spin), false);
         }
         if let Some(pin) = self.get_hierarchical_label(net, net_ele_id)? {
-            set_spin_style(self.pin_text_mut(pin), mirror_x(spin), true);
+            set_spin_style(self.pin_text_mut(pin), spin_mirror_x(spin), true);
         }
         Ok(())
     }
@@ -389,20 +390,4 @@ impl SchLoad<'_> {
 
 fn get_net_name(net: &NetSch) -> String {
     if net.base.name.is_empty() { format!("${}", net.base.signal_num) } else { net.base.name.clone() }
-}
-
-fn mirror_x(spin: SpinStyle) -> SpinStyle {
-    match spin {
-        SpinStyle::Up => SpinStyle::Bottom,
-        SpinStyle::Bottom => SpinStyle::Up,
-        other => other,
-    }
-}
-
-fn mirror_y(spin: SpinStyle) -> SpinStyle {
-    match spin {
-        SpinStyle::Left => SpinStyle::Right,
-        SpinStyle::Right => SpinStyle::Left,
-        other => other,
-    }
 }

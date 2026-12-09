@@ -18,7 +18,7 @@ use crate::pcb::item_hit::{pad_hit_point, shape_hit_point, zone_hit_point};
 use crate::pcb::item_polygons::pad_effective_polygon;
 use crate::pcb::layer::{Lset, PcbLayerId};
 use crate::pcb::net_settings::NetSettings;
-use crate::pcb::track::{BoardTrack, Track, Via};
+use crate::pcb::track::{BoardTrack, Track};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -26,6 +26,8 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
 use super::pcb_property::layer_by_name;
+use crate::pcb::track::via_layer_set;
+
 use super::CommandError;
 
 pub(super) const CLEANUP_TRACKS_AND_VIAS: CommandDef = CommandDef {
@@ -133,10 +135,6 @@ fn is_locked(track: &BoardTrack) -> bool {
         BoardTrack::Track(track) => track.locked,
         BoardTrack::Via(via) => via.locked,
     }
-}
-
-fn via_layer_set(board: &Board, via: &Via) -> Lset {
-    via.layer_set(board.copper_layer_count, board.design.tent_vias_front, board.design.tent_vias_back)
 }
 
 impl Cleaner<'_> {

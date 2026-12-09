@@ -15,7 +15,7 @@ use super::commands::{CommandDef, merge_filled};
 use super::commit::Commit;
 use super::pcb_property::layer_by_name;
 use super::setup::{GlobalTargets, global_targets, pad_defaults, set_global_targets};
-use super::CommandError;
+use super::{CommandError, bad};
 
 const EMPTY: &str = "Without it the value of each teardrop stays.";
 
@@ -82,10 +82,6 @@ struct Specified {
     width_ratio: Option<f64>,
     max_width: Option<i32>,
     curved_edges: Option<bool>,
-}
-
-fn bad(name: &str, reason: &str) -> CommandError {
-    CommandError::argument(name, reason.to_string())
 }
 
 fn length(args: &Args, name: &str) -> Result<Option<i32>, CommandError> {

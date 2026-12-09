@@ -15,9 +15,9 @@ use crate::pcb::layer::EDGE_CUTS;
 use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::{NetClassPattern, ProjectFile};
 
-use super::project_import::{refused, write};
+use super::project_import::write;
 use super::setup::net_classes::project_net_class;
-use super::CommandError;
+use super::{CommandError, refused};
 
 const NM_PER_MM: f64 = 1e6;
 

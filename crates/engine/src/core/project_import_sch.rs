@@ -31,8 +31,8 @@ use crate::sch::{SymbolLib, write_screen, write_symbol_lib};
 
 use super::commit::Commit;
 use super::design::{Design, DocId};
-use super::project_import::{kicad_row, project_table, refused, write, write_text};
-use super::{CommandError, sch_wire};
+use super::project_import::{kicad_row, project_table, write, write_text};
+use super::{CommandError, refused, sch_wire};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum SchematicFormat {

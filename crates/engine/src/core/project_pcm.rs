@@ -9,12 +9,8 @@ use crate::project::pcm::{ContentManager, repository_id, search_rank, third_part
 use crate::project::pcm_data::Package;
 use crate::project::user_settings_dir;
 
-use super::CommandError;
+use super::{CommandError, refused};
 use super::args::Args;
-
-fn refused(error: impl std::fmt::Display) -> CommandError {
-    CommandError::Refused(error.to_string())
-}
 
 fn repository_list() -> Vec<(String, String)> {
     let settings = ManagerSettings::load();

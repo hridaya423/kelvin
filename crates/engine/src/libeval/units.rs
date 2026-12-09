@@ -278,25 +278,7 @@ fn wild_match<T: Copy + PartialEq>(wild: &[T], text: &[T], many: T, one: T, fold
 }
 
 pub fn format_g(value: f64, precision: usize) -> String {
-    if value == 0.0 {
-        return if value.is_sign_negative() { "-0".into() } else { "0".into() };
-    }
-    if !value.is_finite() {
-        return if value.is_nan() { "nan".into() } else if value < 0.0 { "-inf".into() } else { "inf".into() };
-    }
-    let precision = precision.max(1);
-    let scientific = format!("{:.*e}", precision - 1, value);
-    let (mantissa, exponent) = scientific.split_once('e').expect("exponent marker");
-    let exponent: i32 = exponent.parse().expect("exponent digits");
-    let strip = |s: &str| -> String {
-        if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s.to_string() }
-    };
-    if exponent < -4 || exponent >= precision as i32 {
-        let sign = if exponent < 0 { '-' } else { '+' };
-        format!("{}e{}{:02}", strip(mantissa), sign, exponent.abs())
-    } else {
-        strip(&format!("{:.*}", (precision as i32 - 1 - exponent).max(0) as usize, value))
-    }
+    crate::plot::fmt::general(value, precision)
 }
 
 pub fn ui_double_2_str(value: f64) -> String {

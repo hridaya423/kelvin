@@ -9,7 +9,7 @@ use crate::calc::{
 };
 
 use super::args::{ArgDef, ArgKind, Args};
-use super::{CommandError, Engine};
+use super::{CommandError, Engine, refused};
 
 pub const INPUTS: &[ArgDef] = &[ArgDef::new(
     "inputs",
@@ -58,10 +58,6 @@ pub const BANDS: &[ArgDef] = &[ArgDef::new(
      NoBand. Four, five, or six bands.",
 )
 .required()];
-
-fn refused(error: impl std::fmt::Display) -> CommandError {
-    CommandError::Refused(error.to_string())
-}
 
 fn json_of(value: impl Serialize) -> Value {
     serde_json::to_value(value).expect("a calculator result serializes")

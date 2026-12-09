@@ -21,10 +21,7 @@ pub fn double_to_string(number: f64) -> String {
     if number.is_infinite() {
         return if number < 0.0 { "-inf" } else { "inf" }.to_string();
     }
-    let text = format!("{number:.6e}");
-    let (mantissa, exponent) = text.split_once('e').expect("a scientific number has an exponent");
-    let exponent: i32 = exponent.parse().expect("an exponent is a number");
-    format!("{mantissa}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
+    crate::plot::fmt::exponent(number, 6)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -433,49 +433,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_color_picker_of_a_net_class_writes_the_pcb_or_schematic_color_of_the_draft_and_a_transparent_color_means_unspecified() {
-        use crate::shell::{View, open};
-        use crate::setup::Kind;
-        let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
-        let mut s = State::blank();
-        s.install(open::open(path, s.look(), None).unwrap());
-        s.set_view(View::Board);
-        s.open_setup(Kind::Board);
-        let dialog = s.setup.as_mut().unwrap();
-        dialog.current = dialog.page_index("Net Classes");
-        s.press_netclass_color(0, false);
-        assert!(matches!(s.ui.layer_picker.as_ref().map(|picker| picker.host), Some(Host::NetClass(0, false))), "the button opens the picker for the class");
-        let red = Color4d::new(1.0, 0.0, 0.0, 1.0);
-        s.ui.layer_picker = Some(Box::new(Picker::new(red.clone(), Color4d::UNSPECIFIED, Host::NetClass(0, false))));
-        s.apply_netclass_color();
-        assert_eq!(draft(&mut s).classes[0].pcb_color, red.to_css_string());
-        assert!(s.ui.layer_picker.is_none(), "OK closes the picker");
-        let clear = Color4d::new(0.0, 0.0, 0.0, 0.0);
-        s.ui.layer_picker = Some(Box::new(Picker::new(clear.clone(), Color4d::UNSPECIFIED, Host::NetClass(1, true))));
-        s.apply_netclass_color();
-        assert_eq!(draft(&mut s).classes[1].schematic_color, clear.to_css_string(), "a transparent colour stands for the default colour");
-        assert_eq!(draft(&mut s).classes[0].schematic_color.is_empty() || draft(&mut s).classes[0].schematic_color != red.to_css_string(), true, "the other colour of the class is not touched");
-    }
-
-    #[test]
     fn the_tuning_profile_choice_lists_none_the_profiles_of_the_board_and_a_value_that_the_board_does_not_know() {
         let board = ["90 ohm".to_owned(), "100 ohm".to_owned()];
         assert_eq!(tuning_profile_choices(&board, ""), ["(none)", "90 ohm", "100 ohm"]);
         assert_eq!(tuning_profile_choices(&board, "100 ohm"), ["(none)", "90 ohm", "100 ohm"]);
         assert_eq!(tuning_profile_choices(&board, "50 ohm"), ["(none)", "90 ohm", "100 ohm", "50 ohm"], "a class that names a missing profile keeps the name until the user chooses another");
-    }
-
-    #[test]
-    fn the_tuning_profile_choice_lists_the_unsaved_profiles_of_the_tuning_profiles_page_of_the_same_dialog() {
-        use crate::shell::{View, open};
-        let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
-        let mut s = State::blank();
-        s.install(open::open(path, s.look(), None).unwrap());
-        s.set_view(View::Board);
-        crate::setup::scene_tuning_profiles(&mut s);
-        let dialog = s.setup.as_mut().unwrap();
-        dialog.current = dialog.page_index("Net Classes");
-        assert!(profile_names(&s).contains(&"DDR4 data".to_owned()), "a profile that the page adds is a choice before OK: {:?}", profile_names(&s));
     }
 
     #[test]

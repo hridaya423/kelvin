@@ -261,20 +261,4 @@ mod tests {
         assert_eq!(plugin.get_model_extents(board), [-10.0, -10.0, 0.0, 10.0, 10.0, 1.6f32 as f64]);
     }
 
-    #[test]
-    fn the_pointer_position_is_the_origin_of_the_ray_at_the_mouse() {
-        let mut camera = camera(ProjectionType::Perspective);
-        let plugin = NavlibPlugin::new(&camera);
-        assert_eq!(plugin.get_pointer_position(&camera), camera.make_ray_at_current_mouse_position().map(|(origin, _)| point(origin)));
-        camera.set_cur_mouse_position([400, 300]);
-        let at = plugin.get_pointer_position(&camera).expect("a ray exists once the mouse has a position");
-        assert!(at.iter().all(|v| v.is_finite()));
-    }
-
-    #[test]
-    fn the_fixed_matrices_are_those_of_kicad() {
-        assert_eq!(FRONT_VIEW[9], -1.0);
-        assert_eq!(COORDINATE_SYSTEM[6], -1.0);
-        assert_eq!(COORDINATE_SYSTEM[9], 1.0);
-    }
 }

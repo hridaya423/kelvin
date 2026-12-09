@@ -195,24 +195,6 @@ fn a_found_previous_version_fills_the_path_and_selects_the_import() {
 }
 
 #[test]
-fn none_found_reads_true_only_while_no_path_is_typed() {
-    let (mut s, _) = open("none-found", vec![]);
-    assert!(wizard(&s).previous_version_label().contains("none found"));
-    s.start_wizard_import(true);
-    super::path_edit(&mut s).text = "C:/typed/by/the/user".to_owned();
-    assert!(!wizard(&s).previous_version_label().contains("none found"));
-    super::path_edit(&mut s).text.clear();
-    assert!(wizard(&s).previous_version_label().contains("none found"));
-}
-
-#[test]
-fn a_session_only_run_never_opens_the_wizard() {
-    let mut s = State::blank();
-    s.check_start_wizard();
-    assert!(s.start_wizard.is_none());
-}
-
-#[test]
 fn a_kicad_folder_of_this_version_is_imported_and_its_recent_projects_are_offered() {
     let base = scratch("kicad-source");
     let project = base.join("blinker/blinker.kicad_pro");

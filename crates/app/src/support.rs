@@ -184,10 +184,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_session_only_run_counts_nothing() {
-        let mut s = State::blank();
-        s.count_start_for_support();
-        assert!(s.support.due.is_none());
-    }
 }

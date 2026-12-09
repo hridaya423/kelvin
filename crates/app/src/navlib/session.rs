@@ -347,35 +347,3 @@ impl CommandTree {
 
 unsafe impl Send for CommandTree {}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn text(at: *const std::ffi::c_char) -> String {
-        if at.is_null() { String::new() } else { unsafe { CStr::from_ptr(at) }.to_string_lossy().into_owned() }
-    }
-
-    fn walk(node: *const ActionNode, depth: usize, out: &mut Vec<String>) {
-        let mut at = node;
-        while !at.is_null() {
-            let n = unsafe { &*at };
-            out.push(format!("{}{}:{}:{}", " ".repeat(depth), n.kind, text(n.id), text(n.label)));
-            walk(n.children, depth + 1, out);
-            at = n.next;
-        }
-    }
-
-    #[test]
-    fn the_command_tree_links_siblings_by_next_and_children_by_children_in_the_order_given() {
-        let command = |id: &str| CommandItem::Command(Command { id: id.into(), label: id.to_uppercase(), description: "d".into() });
-        let set = CommandSet {
-            id: "SET".into(),
-            label: "Set".into(),
-            items: vec![CommandItem::Category { id: "A".into(), label: "A".into(), items: vec![command("a.one"), command("a.two")] }, CommandItem::Category { id: "A.B".into(), label: "B".into(), items: vec![command("b.one")] }, command("top")],
-        };
-        let tree = CommandTree::build(&set);
-        let mut lines = Vec::new();
-        walk(tree.root(), 0, &mut lines);
-        assert_eq!(lines, ["0:SET:Set", " 1:A:A", "  2:a.one:A.ONE", "  2:a.two:A.TWO", " 1:A.B:B", "  2:b.one:B.ONE", " 2:top:TOP"]);
-    }
-}

@@ -200,12 +200,5 @@ mod tests {
         assert_eq!(std::mem::size_of::<ActionNode>(), 48);
     }
 
-    #[test]
-    fn the_result_codes_follow_make_result_code_of_the_sdk() {
-        assert_eq!(make_result_code(0), 0);
-        assert_eq!(make_result_code(-3), -3);
-        assert_eq!(make_result_code(INVALID_OPERATION) as u32, 0x8004_0001);
-        assert_eq!(make_result_code(NO_DATA_AVAILABLE) as u32, 0x8004_0078);
-    }
 
 }

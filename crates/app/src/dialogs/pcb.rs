@@ -92,9 +92,6 @@ pub use unused_pads::UNUSED_PADS;
 pub use update_pcb::{UPDATE_PCB, changed_options};
 pub use zone_manager::{ZONE_MANAGER, pick as zone_manager_pick};
 pub use zone_properties::{CONVERT_TO_COPPER_ZONE, CONVERT_TO_NON_COPPER_ZONE, COPPER_ZONE_PROPERTIES, LEGACY_TEARDROP_PROPERTIES, NON_COPPER_ZONE_PROPERTIES, open_convert_to_zone, open_zone_properties};
-#[cfg(test)]
-pub use zone_properties::properties_of;
-
 pub static DIALOGS: &[&Dialog] = &[
     &GRID_ORIGIN,
     &DESIGN_BLOCK_PROPERTIES,

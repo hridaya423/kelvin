@@ -14,7 +14,7 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 rustybuzz.workspace = true
 fontdb.workspace = true
 skrifa.workspace = true
-miniz_oxide = "0.8"
+miniz_oxide.workspace = true
 regex.workspace = true
 flate2 = "1"
 self_cell = "1.2"
@@ -23,20 +23,20 @@ truck-stepio = "=0.3.0"
 truck-meshalgo = "=0.4.0"
 truck-topology = "=0.6.0"
 native-tls = "0.2"
-getrandom = "0.3"
+getrandom.workspace = true
 rusqlite = { version = "0.43", features = ["bundled", "column_decltype"] }
 libloading = "0.8"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp"] }
+image = { workspace = true, features = ["png", "jpeg", "gif", "bmp"] }
 png.workspace = true
 mozjpeg = { version = "0.10", default-features = false }
 libz-sys = { version = "1", default-features = false, features = ["static"] }
-rayon = "1"
+rayon.workspace = true
 pdf-extract = "0.12.1"
-rustc-hash = "2"
+rustc-hash.workspace = true
 blake3 = { version = "1.8.7", features = ["rayon"] }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Globalization", "Win32_Graphics_Printing", "Win32_Security_Credentials", "Win32_Foundation", "Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+windows-sys = { workspace = true, features = ["Win32_Globalization", "Win32_Graphics_Printing", "Win32_Security_Credentials", "Win32_Foundation", "Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_Threading"] }

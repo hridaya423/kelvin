@@ -383,9 +383,7 @@ mod tests {
     use super::super::declared;
     use super::*;
 
-    fn pic_path() -> &'static str {
-        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-    }
+    use crate::test_ref::pic_project as pic_path;
 
     fn menu_of(s: &State) -> String {
         declared(s, &super::super::board_menu()).join(" ")
@@ -496,25 +494,4 @@ mod tests {
         assert_eq!(checked, ["track", "via", "pad", "footprint", "zone", "text", "shape", "two texts", "three texts", "nothing selected"]);
     }
 
-    #[test]
-    fn the_context_menu_of_the_board_shows_the_entries_of_kicad_on_each_board_of_the_corpus() {
-        let projects = std::fs::read_dir(crate::test_ref::reference("kicad/demos")).expect("the demos are read");
-        let mut boards = 0;
-        let mut kinds = std::collections::BTreeSet::new();
-        for project in projects.flatten() {
-            if !project.path().is_dir() {
-                continue;
-            }
-            let copy = crate::test_ref::demo(&project.file_name().to_string_lossy());
-            let files = std::fs::read_dir(copy).expect("the copy of the demo is read");
-            for file in files.flatten().filter(|file| file.path().extension().is_some_and(|extension| extension == "kicad_pro")) {
-                if file.path().with_extension("kicad_pcb").is_file() {
-                    kinds.extend(check_kinds_of(&file.path()));
-                    boards += 1;
-                }
-            }
-        }
-        assert!(boards >= 10, "{boards} boards");
-        assert_eq!(kinds.len(), 10, "{kinds:?}");
-    }
 }

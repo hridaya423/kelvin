@@ -6,9 +6,7 @@ use super::keymap::Action;
 use super::net_inspector::{self, Column};
 use super::{State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn opened() -> State {
     let mut s = State::blank();
@@ -79,24 +77,3 @@ fn grouping_by_net_class_adds_a_line_for_each_class_and_a_click_on_it_folds_the_
     assert!(folded < nets + groups, "the members of the first class are hidden");
 }
 
-#[test]
-fn a_click_on_a_net_highlights_it_on_the_board() {
-    let mut s = opened();
-    let (code, line) = {
-        let inspector = s.net_inspector.as_ref().unwrap();
-        let line = 3;
-        (inspector.line_net(line).expect("the fourth line is a net").code, line)
-    };
-    net_inspector::pick(&mut s, line);
-    assert_eq!(s.net, Some(code));
-}
-
-#[test]
-fn delay_replaces_the_lengths_with_the_delays_of_the_net() {
-    let mut s = opened();
-    s.net_inspector.as_mut().unwrap().delay = true;
-    net_inspector::refresh(&mut s);
-    let inspector = s.net_inspector.as_ref().unwrap();
-    assert!(inspector.delay);
-    assert!(inspector.rows.iter().any(|net| net.total >= 0));
-}

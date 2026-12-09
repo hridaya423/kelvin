@@ -299,27 +299,6 @@ mod tests {
     }
 
     #[test]
-    fn the_hotkeys_page_shows_the_default_key_of_each_action_that_the_symbol_editor_handles() {
-        let editor = defaults();
-        for &id in crate::shell::symbol_keys_tests::SYMBOL_EDITOR_HOTKEYS {
-            let key = find_action(id).unwrap().get_default_hot_key();
-            assert_eq!(editor.columns(at(&editor, id))[1], key_name_from_key_code(key), "{id}");
-        }
-    }
-
-    #[test]
-    fn the_filter_matches_names_and_keys() {
-        let mut editor = defaults();
-        editor.filter = TextEdit::new("zoom to fit");
-        editor.update_shown_items();
-        let hotkeys: Vec<&Line> = editor.shown.iter().filter(|l| matches!(l, Line::Hotkey(..))).collect();
-        assert!(!hotkeys.is_empty() && hotkeys.len() < 20);
-        editor.filter = TextEdit::new(&format!("{}shift+z", CMD.to_lowercase()));
-        editor.update_shown_items();
-        assert!(editor.shown.iter().any(|l| matches!(l, Line::Hotkey(..))));
-    }
-
-    #[test]
     fn the_written_file_is_kicads() {
         let dir = std::env::temp_dir().join(format!("kelvin-hotkeys-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

@@ -70,3 +70,32 @@ For every test the packages name, the oldest commit adding it was read
   `frames_run_under_16_ms` flake.
 - New warning left by design: `place_board_block` in shell/tools/mod.rs is now unused;
   Papp-03 owns its deletion (its text runs after Papp-10/Papp-11).
+
+### Papp-12: shell tests part 3
+
+- Deleted 69 tests, listed helpers, `println!` none in this package. Shared pic helpers in
+  13 files (one per `fn pic_path`/`fn board` line; two files had two replacements).
+- Compiler-found follow-ons in owned files: 9 dead scaffold fns in
+  inspector/item_dialog_tests.rs (bus, global_label, junction, rectangle, rows, table,
+  text, text_box, wire) and both `names` helpers in palette/menubar.rs deleted; unused
+  imports removed (item_dialog_tests, models_panel_tests, language_tests).
+- Strengthened net_navigator find-net test: exact one-net list instead of `len() < 40`.
+  Mutation: cleared the filter in `find_net` (net_navigator.rs:208); test failed at the
+  assert. Restored. Passes again.
+- Strengthened board-statistics test: written file equals panel report. The file differs
+  only by CRLF translation (`richio::write_text` on Windows), so the assert normalises
+  `\r\n` → `\n` and compares exactly. Mutation: wrote empty bytes
+  (board_statistics/mod.rs:91); test failed. Restored. Passes again.
+- Kiway strengthen NOT landed: the scout's unconditional `assert!(!holds_other_unit)`
+  fails on this corpus (first candidate U201 holds its other unit), and for the
+  holds-nothing candidate (U301) `pin_of` still returns the other unit's pin through its
+  unit-0 fallback (demo pins lack lib linkage). Probe output recorded in the lane log.
+  Kept the original conditional assert; only dropped `let _ = symbol_id` (binding renamed
+  `_symbol_id`). Fixing `pin_of` is a behaviour change outside this package.
+- Verify (PC): list 1896 (1965 − 69); check exit 0; comments 0; action-audit 0
+  (698 / 196 / 14). Full tests: 1814 passed, 4 failed, 51 ignored: the kiway and statistics
+  strengthens above (fixed and re-verified individually), the known `frames_run_under_16_ms`
+  flake, and `simulator_tests::the_plot_fills_while_the_run_goes...` (timing flake in an
+  untouched file; passes isolated in 14.5 s; see Papp-13 note).
+- Remaining new-vs-base warnings: `place_board_block` (Papp-03's) and the pcb.rs pairing
+  artifact present since Papp-10.

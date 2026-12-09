@@ -190,22 +190,10 @@ fn pcbnew_inspectiontool_showboardstatistics_opens_the_report_and_writes_it_to_t
     assert!(panel.report.starts_with("PCB statistics report") && panel.report.contains("- Width:"), "{}", &panel.report[..panel.report.len().min(200)]);
     let file = out(&directory, "stats.txt");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let report = panel.report.clone();
     s.board_statistics.as_mut().unwrap().output = TextEdit::new(file.to_string_lossy().as_ref());
     s.board_statistics_write();
-    assert!(std::fs::read_to_string(&file).is_ok_and(|text| !text.is_empty()), "the report is written");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn common_control_plot_opens_the_plot_dialog_of_the_board_and_of_the_schematic() {
-    let (directory, mut s) = board_copy("act-plot");
-    assert_eq!(row_of(&s, Action::Plot), ("common.Control.plot", Scope::Everywhere));
-    s.run(Action::Plot);
-    assert!(s.palette.form.as_ref().is_some_and(|form| form.values().get("format").is_some() && form.values().get("layers").is_some()), "the board plot dialog has a format and layers");
-    s.palette.form = None;
-    s.set_view(super::View::Schematic);
-    s.run(Action::Plot);
-    assert!(s.palette.form.as_ref().is_some_and(|form| form.export.is_some()), "the schematic plot dialog opens");
+    assert_eq!(std::fs::read_to_string(&file).expect("the report is written").replace("\r\n", "\n"), report);
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -224,32 +212,6 @@ fn eeschema_editorcontrol_generatebom_writes_the_bill_of_materials_of_the_schema
 }
 
 #[test]
-fn eeschema_editorcontrol_generatebomlegacy_opens_the_generator_dialog() {
-    let (directory, mut s) = board_copy("act-legacybom");
-    assert_eq!(row_of(&s, Action::GenerateBomLegacy), ("eeschema.EditorControl.generateBOMLegacy", Scope::Schematic));
-    s.set_view(super::View::Schematic);
-    s.run(Action::GenerateBomLegacy);
-    assert!(s.bom_dialog.is_some(), "the legacy generator dialog opens");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn pcbnew_editorcontrol_rescueautosave_stays_an_inert_entry_of_the_file_menu_as_in_kicad() {
-    let mut s = State::blank();
-    s.set_view(super::View::Board);
-    let hits: Vec<_> = super::palette::menubar::groups(&s, "Rescue").into_iter().flat_map(|group| group.hits).collect();
-    assert!(hits.iter().any(|hit| matches!(hit.target, super::palette::Target::Menu("pcbnew.EditorControl.rescueAutosave"))), "the File menu lists Rescue and no command runs it: {hits:?}");
-    assert!(s.keymap.binds.iter().all(|bind| bind.id != "pcbnew.EditorControl.rescueAutosave"));
-}
-
-#[test]
-fn eeschema_editorcontrol_generatebomexternal_has_no_entry_because_kicad_binds_it_to_nothing() {
-    assert!(kelvin_engine::action::find_action("eeschema.EditorControl.generateBOMExternal").is_some());
-    let s = State::blank();
-    assert!(s.keymap.binds.iter().all(|bind| bind.id != "eeschema.EditorControl.generateBOMExternal"));
-}
-
-#[test]
 fn pcbnew_editorcontrol_exportspecctradsn_opens_its_file_dialog_and_writes_the_dsn_file() {
     let (directory, mut s) = board_copy("act-dsn");
     assert_eq!(row_of(&s, Action::ExportSpecctraDsn), ("pcbnew.EditorControl.exportSpecctraDSN", Scope::Board));
@@ -264,35 +226,6 @@ fn pcbnew_editorcontrol_exportspecctradsn_opens_its_file_dialog_and_writes_the_d
     let text = std::fs::read_to_string(&file).expect("the DSN file is written");
     assert!(text.starts_with("(pcb ") && text.contains("(place "), "{}", &text[..text.len().min(200)]);
     let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn common_control_print_opens_the_plot_dialog_on_the_pdf_format_in_the_board_and_the_schematic_editor() {
-    let (directory, mut s) = board_copy("act-print");
-    assert_eq!(row_of(&s, Action::Print), ("common.Control.print", Scope::Everywhere));
-    s.set_view(super::View::Board);
-    s.run(Action::Print);
-    let form = s.palette.form.as_ref().expect("the board dialog opens");
-    assert_eq!(form.values().get("format").and_then(|value| value.as_str()), Some("pdf"));
-    assert!(form.values().get("layers").is_some());
-    s.palette.form = None;
-    s.set_view(super::View::Schematic);
-    s.run(Action::Print);
-    let form = s.palette.form.as_ref().expect("the schematic dialog opens");
-    assert!(form.export.is_some());
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn print_is_an_enabled_entry_of_the_file_menu_in_the_gerber_viewer_and_in_the_board_editor() {
-    let mut s = State::blank();
-    s.set_view(super::View::Gerber);
-    let hits: Vec<_> = super::palette::menubar::groups(&s, "Print").into_iter().flat_map(|group| group.hits).collect();
-    let print = hits.iter().find(|hit| matches!(hit.target, super::palette::Target::Command(Action::Print))).expect("the File menu lists Print");
-    assert_eq!(print.disabled, None);
-    s.set_view(super::View::Board);
-    let hits: Vec<_> = super::palette::menubar::groups(&s, "Print").into_iter().flat_map(|group| group.hits).collect();
-    assert!(hits.iter().any(|hit| matches!(hit.target, super::palette::Target::Command(Action::Print)) && hit.disabled.is_none()));
 }
 
 #[test]

@@ -1,45 +1,10 @@
 use std::path::Path;
 
-use super::keymap::Action;
-use super::{State, open};
+use super::State;
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
-fn board() -> State {
-    let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
-    s
-}
-
-#[test]
-fn the_3d_models_panel_edits_the_models_of_the_footprint_and_ok_replaces_them_in_one_step() {
-    use crate::shell::viewer3d::models_panel::Browse;
-    let mut s = board();
-    super::inspector::scene(&mut s, "footprint", false);
-    s.item_action(super::model::ItemAction::FootprintProperties);
-    let ids = s.palette.form.as_ref().expect("the footprint form is open").ids.clone();
-    s.open_footprint_models(&ids);
-    assert!(s.palette.form.is_none(), "the panel takes the place of the form");
-    s.footprint_models_chosen(Browse::Add, "${KICAD10_3DMODEL_DIR}/Resistor_THT.3dshapes/R_Axial_DIN0207.wrl");
-    let panel = s.viewer3d.models_panel.as_mut().expect("the panel is open");
-    let last = panel.rows.len() - 1;
-    panel.rows[last].scale[0] = rune::TextEdit::new("2".to_owned());
-    panel.rows[last].show = false;
-    let id = ids[0].clone();
-    let models_of = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.uuid.to_string() == id).unwrap().models.clone();
-    let before = models_of(&s).len();
-    s.footprint_models_ok();
-    assert!(s.viewer3d.models_panel.is_none());
-    let models = models_of(&s);
-    assert_eq!(models.len(), before + 1, "the new model joins the list");
-    let added = models.last().unwrap();
-    assert_eq!((added.filename.as_str(), added.scale, added.show), ("${KICAD10_3DMODEL_DIR}/Resistor_THT.3dshapes/R_Axial_DIN0207.wrl", [2.0, 1.0, 1.0], false));
-    s.run(Action::Undo);
-    assert_eq!(models_of(&s).len(), before, "one undo step gives the old list back");
-}
+use crate::test_ref::installed_pic as board;
 
 fn wait_for_preview(s: &mut State) {
     let started = std::time::Instant::now();
@@ -85,27 +50,6 @@ fn a_model_file_that_the_chooser_returns_is_shortened_with_the_path_variables_as
     let (outside, shortened) = if cfg!(windows) { (r"Z:\elsewhere\part.wrl", "Z:/elsewhere/part.wrl") } else { ("/Volumes/elsewhere/part.wrl", "/Volumes/elsewhere/part.wrl") };
     assert_eq!(s.shorten_model_path(outside), shortened, "a file outside every search path stays as it is, with forward slashes");
     assert_eq!(s.shorten_model_path("${KICAD10_3DMODEL_DIR}/a.wrl"), "${KICAD10_3DMODEL_DIR}/a.wrl");
-}
-
-#[test]
-fn the_available_paths_list_the_project_folder_first_and_choosing_one_sets_the_folder_of_the_chooser() {
-    let mut s = board();
-    super::inspector::scene(&mut s, "footprint", false);
-    s.item_action(super::model::ItemAction::FootprintProperties);
-    let ids = s.palette.form.as_ref().expect("the footprint form is open").ids.clone();
-    s.open_footprint_models(&ids);
-    let directories = s.available_model_directories();
-    let project_dir = Path::new(pic_path()).parent().unwrap().to_string_lossy().replace('\\', "/");
-    assert_eq!(directories.first().map(|directory| directory.replace('\\', "/")), Some(project_dir), "the project folder comes first");
-    assert!(directories.len() > 1, "the stock model folder follows: {directories:?}");
-    let mut sorted = directories[1..].to_vec();
-    sorted.sort();
-    assert_eq!(sorted, directories[1..], "the others are in the order of their names");
-    s.viewer3d.models_panel.as_mut().unwrap().set_directory(&directories[1]);
-    assert_eq!(s.viewer3d.models_panel.as_ref().unwrap().directory(), directories[1]);
-    assert!(s.configure_paths.is_none());
-    s.open_configure_paths();
-    assert!(s.configure_paths.is_some(), "Configure Paths opens above the panel");
 }
 
 #[test]

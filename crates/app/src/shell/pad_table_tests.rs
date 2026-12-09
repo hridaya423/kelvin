@@ -5,9 +5,7 @@ use rune::Tx;
 use super::keymap::Action;
 use super::{State, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn footprint_editor() -> State {
     let path = Path::new(pic_path());
@@ -124,22 +122,6 @@ fn control_x_and_control_c_reach_the_cell_and_control_v_asks_for_the_clipboard()
     assert!(crate::pad_table::view::cell_keys(&mut s, &ctrl("v"), &mut tx), "Ctrl+V is taken");
     assert!(crate::pad_table::view::cell_keys(&mut s, &ctrl("x"), &mut tx));
     assert_eq!(s.pad_table.as_ref().unwrap().rows[1].cells[7], "", "Ctrl+X cuts the cell");
-}
-
-#[test]
-fn the_pad_of_the_active_row_is_brightened_on_the_canvas_and_the_brightening_ends_with_the_table() {
-    let mut s = footprint_editor();
-    let lit = |s: &State| s.footprint_editor.pcb.as_ref().unwrap().highlighted_count();
-    assert_eq!(lit(&s), 0);
-    s.run(Action::PadTable);
-    assert_eq!(lit(&s), 1, "the first row brightens its pad");
-    let mut tx = Tx::default();
-    s.pad_table_step(1, 0, &mut tx);
-    assert_eq!(lit(&s), 1, "one pad at a time");
-    s.pad_table_activate(2, 0, &mut tx);
-    assert_eq!(lit(&s), 1);
-    s.close_pad_table();
-    assert_eq!(lit(&s), 0, "closing the table clears it");
 }
 
 #[test]

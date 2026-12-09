@@ -75,11 +75,3 @@ fn an_engine_command_stays_reachable_after_the_human_commands_and_names_no_engin
     assert!(hits.iter().all(|hit| !hit.meta.contains("symbol.") && !hit.meta.contains("eeschema.")), "{:?}", hits.iter().map(|hit| &hit.meta).collect::<Vec<_>>());
 }
 
-#[test]
-fn the_menu_search_lists_no_command_that_kelvin_does_not_have() {
-    let mut s = State::blank();
-    s.set_view(View::Board);
-    s.ui.palette_open = true;
-    s.ui.query = TextEdit::new("/rescue");
-    assert!(palette::hits(&s).iter().all(|hit| !matches!(hit.target, Target::Menu(_))));
-}

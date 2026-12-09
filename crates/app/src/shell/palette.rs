@@ -1220,23 +1220,6 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_tree_keeps_kicads_bar_and_runs_what_is_handled() {
-        let mut s = State::blank();
-        s.ui.query = TextEdit::new("/");
-        for (view, bar) in [(View::Board, ["File", "Edit", "View", "Place", "Route", "Inspect", "Tools", "Preferences", "Help"].as_slice()), (View::Schematic, &["File", "Edit", "View", "Place", "Inspect", "Tools", "Preferences", "Help"])] {
-            s.ui.view = view;
-            let groups = super::search(&s);
-            assert_eq!(groups.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), bar);
-            assert!(groups[1].hits.iter().any(|h| h.label == "Undo" && h.target == Target::Command(Action::Undo)));
-            assert!(groups.iter().flat_map(|g| &g.hits).any(|h| h.target == Target::Command(Action::Hotkeys)));
-        }
-        s.ui.query = TextEdit::new("/export step");
-        s.ui.view = View::Board;
-        let found: Vec<String> = hits(&s).into_iter().map(|h| h.label).collect();
-        assert_eq!(found.first().map(String::as_str), Some("Export \u{203a} STEP/GLB/BREP/XAO/PLY/STL\u{2026}"));
-    }
-
-    #[test]
     #[ignore = "a wall-clock bound for an idle machine: run it alone"]
     fn every_typed_letter_on_the_largest_bench_board_finds_its_rows_well_inside_a_frame() {
         let source = crate::test_ref::reference("kicad/demos/jetson-agx-thor-baseboard");

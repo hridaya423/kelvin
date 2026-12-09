@@ -721,3 +721,4 @@ Wave 1 (2026-12-05): p001, p002, p003, p004, p005, p011. Task ids in `~/kelvin-b
 - 2026-12-09 13:28 g-eng4 merged (Pengine-14 split; orchestrator verified pure move by sorted-line diff in place of a Sonnet review; open-save gates equal); cargo check on the merge exit 0.
 - 2026-12-09 13:39 g-rest4 merged (Prest-13; orchestrator read every merged pair: bodies identical, transform_coordinate twins identical; Vec3 raytracing conversion kept apart; gates equal); cargo check on the merge exit 0.
 - 2026-12-09 14:12 g-scaf-rest done (ed1cd9fc5; 146 files, temp_dir in app 213 to 42; test counts unchanged in all 7 crates; engine lib twice 3304/0/30, stacked_and_derived passed both). Sonnet review started.
+- 2026-12-09 14:14 g-scaf-eng done (2c8bd7a5f; 168 files, engine temp_dir 248 to 24, 3472 tests unchanged; roundtrip and netlists equal). Sonnet review started. g-checks started (Ember; builds the checks now, seeds allow lists after the scaffold merges).

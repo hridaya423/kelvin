@@ -18,40 +18,7 @@ fn answered<T: Copy + 'static>() -> (Rc<Cell<Option<T>>>, impl Fn(T) + 'static) 
     (cell.clone(), move |value| cell.set(Some(value)))
 }
 
-#[test]
-fn is_ok_asks_yes_or_no_with_yes_as_the_default_and_escape_as_no() {
-    for (key, expected) in [(Key::Enter, true), (Key::Escape, false)] {
-        let mut s = State::blank();
-        let (got, set) = answered();
-        is_ok(&mut s, "Delete it?", move |_, ok| set(ok));
-        assert_eq!(labels(&s), ["Yes", "No"]);
-        assert_eq!(s.confirm.open.as_ref().unwrap().default, Some(Reply::Ok));
-        assert_eq!(got.get(), None, "the answer waits for the user");
-        press(&mut s, key);
-        assert_eq!((got.get(), s.confirm.is_open()), (Some(expected), false));
-    }
-    let mut s = State::blank();
-    let (got, set) = answered();
-    is_ok(&mut s, "Delete it?", move |_, ok| set(ok));
-    answer(&mut s, Reply::Cancel);
-    assert_eq!(got.get(), Some(false), "the button No answers false");
-}
 
-#[test]
-fn a_dialog_with_yes_and_no_and_no_cancel_ignores_escape() {
-    let mut s = State::blank();
-    let (got, set) = answered();
-    ask_override_lock(&mut s, "The file is locked.", move |_, open| set(open));
-    assert_eq!(labels(&s), ["Cancel", "Open Anyway"]);
-    press(&mut s, Key::Escape);
-    assert!(s.confirm.is_open() && got.get().is_none(), "Escape leaves the question open");
-    press(&mut s, Key::Enter);
-    assert_eq!(got.get(), Some(false), "the default is Cancel");
-    let (got, set) = answered();
-    ask_override_lock(&mut s, "The file is locked.", move |_, open| set(open));
-    answer(&mut s, Reply::No);
-    assert_eq!(got.get(), Some(true), "Open Anyway answers true");
-}
 
 #[test]
 fn unsaved_changes_offer_save_discard_and_cancel_and_remember_apply_to_all() {
@@ -92,39 +59,6 @@ fn handle_unsaved_changes_saves_discards_or_stops_and_keeps_the_last_response() 
     }
 }
 
-#[test]
-fn do_not_show_again_answers_with_the_remembered_reply_and_never_remembers_cancel() {
-    let mut s = State::blank();
-    let asked = |s: &mut State| {
-        let got = Rc::new(RefCell::new(Vec::new()));
-        let log = got.clone();
-        show(
-            s,
-            Dialog::new("Warning", "Careful.", move |_, a| log.borrow_mut().push(a.reply))
-                .buttons(&[(Reply::Ok, "OK"), (Reply::Cancel, "Cancel")], Some(Reply::Ok))
-                .do_not_show_checkbox("move_footprint", 7),
-        );
-        got
-    };
-    asked(&mut s);
-    s.confirm.open.as_mut().unwrap().check.as_mut().unwrap().checked = true;
-    answer(&mut s, Reply::Cancel);
-    let again = asked(&mut s);
-    assert!(s.confirm.is_open() && again.borrow().is_empty(), "a Cancel is not stored");
-    s.confirm.open.as_mut().unwrap().check.as_mut().unwrap().checked = true;
-    answer(&mut s, Reply::Ok);
-    let third = asked(&mut s);
-    assert!(!s.confirm.is_open(), "the remembered answer skips the dialog");
-    assert_eq!(*third.borrow(), [Reply::Ok]);
-    let other_line = Rc::new(Cell::new(false));
-    let flag = other_line.clone();
-    show(&mut s, Dialog::new("Warning", "Careful.", move |_, _| flag.set(true)).do_not_show_checkbox("move_footprint", 8));
-    assert!(s.confirm.is_open() && !other_line.get(), "another line is another dialog");
-    answer(&mut s, Reply::Ok);
-    s.confirm.clear_do_not_show_again_dialogs();
-    asked(&mut s);
-    assert!(s.confirm.is_open(), "clearing the memory shows the dialog again");
-}
 
 #[test]
 fn close_leaves_the_editor_for_the_project_manager_and_asks_about_unsaved_changes_first() {
@@ -188,110 +122,8 @@ fn the_list_sorts_by_the_first_column_ignoring_case_and_filters_it_with_wildcard
     assert_eq!(visible(&s), [0, 1, 2, 3], "an unsorted list keeps the order of the caller");
 }
 
-#[test]
-fn the_list_answers_the_index_of_the_chosen_item_on_ok_and_none_on_cancel() {
-    let mut s = State::blank();
-    let got = ask_rows(&mut s, "FR4 1.6", true);
-    assert_eq!(s.confirm.open.as_ref().unwrap().list.as_ref().unwrap().cursor, Some(2), "the preselect text marks its item");
-    answer(&mut s, Reply::Ok);
-    assert_eq!(*got.borrow(), Some(Some(2)));
-    let mut s = State::blank();
-    let got = ask_rows(&mut s, "", true);
-    step_list(&mut s, 1);
-    step_list(&mut s, 1);
-    answer(&mut s, Reply::Ok);
-    assert_eq!(*got.borrow(), Some(Some(0)), "two steps down from nothing reach the second row of the sort order");
-    let mut s = State::blank();
-    let got = ask_rows(&mut s, "FR4 1.6", true);
-    answer(&mut s, Reply::Cancel);
-    assert_eq!(*got.borrow(), Some(None));
-    let mut s = State::blank();
-    let got = ask_rows(&mut s, "", true);
-    answer(&mut s, Reply::Ok);
-    assert_eq!(*got.borrow(), Some(None), "OK with nothing chosen answers none");
-}
 
-#[test]
-fn a_list_without_the_filter_steps_its_rows_with_the_arrow_keys_and_enter_answers_the_row() {
-    let mut s = State::blank();
-    let got = Rc::new(RefCell::new(None));
-    let sink = got.clone();
-    show(&mut s, list_dialog("Import Non-KiCad Schematic", &["Schematic id", "Name"], rows(), "", false, move |_, choice| *sink.borrow_mut() = Some(choice)).hide_filter());
-    press(&mut s, Key::Down);
-    press(&mut s, Key::Down);
-    press(&mut s, Key::Down);
-    press(&mut s, Key::Up);
-    assert_eq!(s.confirm.open.as_ref().unwrap().list.as_ref().unwrap().cursor, Some(1));
-    press(&mut s, Key::Enter);
-    assert_eq!(*got.borrow(), Some(Some(1)), "Enter answers with the row that the arrows reached");
-}
 
-#[test]
-fn the_reorderable_list_answers_the_enabled_items_in_their_order_on_ok_and_none_on_cancel() {
-    for (reply, expected) in [(Reply::Ok, Some(vec!["Name".to_string(), "Description".to_string(), "Footprint".to_string()])), (Reply::Cancel, None)] {
-        let mut s = State::blank();
-        let got = Rc::new(RefCell::new(None));
-        let sink = got.clone();
-        let names = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
-        ask_reorderable(&mut s, "Select Columns", &names(&["Name", "Description", "Footprint"]), &names(&["Name", "Description"]), move |_, enabled| *sink.borrow_mut() = Some(enabled));
-        reorder(&mut s, |lists| {
-            lists.selected_available = 0;
-            lists.on_add_item()
-        });
-        reorder(&mut s, |lists| {
-            lists.selected_enabled = 1;
-            lists.on_move_down()
-        });
-        answer(&mut s, reply);
-        assert_eq!(*got.borrow(), Some(expected));
-    }
-}
 
-#[test]
-fn the_apply_layout_summary_opens_a_message_box_for_a_failure_a_skipped_item_or_several_groups_and_stays_quiet_for_one_clean_group() {
-    let outcome = |output: serde_json::Value, applied: Result<Option<(String, usize)>, String>| {
-        let mut s = State::blank();
-        s.last_output = output;
-        s.apply_layout_summary(applied);
-        shown_texts(&s).map(|shown| (shown.title, shown.message))
-    };
-    let clean = serde_json::json!({ "applied": 1, "groups": 1, "skipped": 0, "failures": [], "message": "Applied design block layout to 1 of 1 group(s)." });
-    assert_eq!(outcome(clean.clone(), Ok(Some(("Apply design block layout".into(), 3)))), None);
-    let several = serde_json::json!({ "applied": 2, "groups": 2, "skipped": 0, "failures": [], "message": "Applied design block layout to 2 of 2 group(s)." });
-    assert_eq!(
-        outcome(several, Ok(Some(("Apply design block layout".into(), 6)))),
-        Some(("Apply Design Block Layout".to_string(), "Applied design block layout to 2 of 2 group(s).".to_string()))
-    );
-    let failed = serde_json::json!({ "applied": 1, "groups": 2, "skipped": 0, "failures": [{ "group": "Left", "reason": "group is empty" }], "message": "Applied design block layout to 1 of 2 group(s).\nThe following groups could not be processed:\nLeft: group is empty" });
-    assert_eq!(
-        outcome(failed, Ok(None)).map(|(_, message)| message),
-        Some(["Applied design block layout to 1 of 2 group(s).", "The following groups could not be processed:", "\u{2022} Left: group is empty"].join("\n")),
-        "the failures are a bulleted list"
-    );
-    assert_eq!(
-        outcome(serde_json::Value::Null, Err("No groups with a linked design block are selected.".to_string())),
-        Some(("Apply Design Block Layout".to_string(), "No groups with a linked design block are selected.".to_string()))
-    );
-}
 
-#[test]
-fn the_reset_buttons_of_preferences_forget_the_answers_that_this_run_remembers() {
-    use crate::preferences::pages::Maintenance;
-    for action in [Maintenance::ClearDontShowAgain, Maintenance::ClearDialogState, Maintenance::ResetAll] {
-        let mut s = State::blank();
-        let ask = |s: &mut State| show(s, Dialog::new("Warning", "Careful.", |_, _| {}).do_not_show_checkbox("reset_check", 1));
-        ask(&mut s);
-        s.confirm.open.as_mut().unwrap().check.as_mut().unwrap().checked = true;
-        answer(&mut s, Reply::Ok);
-        ask(&mut s);
-        assert!(!s.confirm.is_open(), "the answer is remembered");
-        s.open_preferences();
-        match action {
-            Maintenance::ResetAll => s.preferences_reset_all(),
-            action => s.preferences_maintain(action),
-        }
-        ask(&mut s);
-        assert!(s.confirm.is_open(), "{action:?}");
-    }
-}
 

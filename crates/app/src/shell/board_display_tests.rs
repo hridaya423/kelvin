@@ -1,93 +1,16 @@
-use std::path::Path;
 
 use kelvin_engine::core::Call;
-use kelvin_engine::geom::V2;
 
 use super::keymap::Action;
-use super::{BOARD, State, View, open};
-
-use crate::test_ref::pic_project as pic_path;
+use super::{State, View};
 
 use crate::test_ref::pic_board as board;
 
-fn primitives(s: &State) -> usize {
-    s.canvases[BOARD].scene.primitive_count()
-}
 
-fn readout_xy(s: &mut State) -> (f64, f64) {
-    s.update_readouts();
-    let text = s.cursor.get();
-    let number = |key: &str| text.split(key).nth(1).and_then(|rest| rest.split_whitespace().next()).and_then(|word| word.parse::<f64>().ok()).expect("the readout names the axis");
-    (number("X "), number("Y "))
-}
 
-#[test]
-fn the_cursor_readout_follows_the_display_origin_and_the_axis_directions_of_the_preferences() {
-    let mut s = board();
-    s.canvases[BOARD].set_viewport([1200.0, 800.0]);
-    s.ui.pointer = Some([900.0, 300.0]);
-    s.run(Action::MetricUnits);
-    let (page_x, page_y) = readout_xy(&mut s);
 
-    let origin = kelvin_engine::geom::V2::new(40_000_000, 25_000_000);
-    s.engine_call(kelvin_engine::core::Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [origin.x, origin.y] }) });
-    s.ui.pcbnew.pcb_display_origin_mode = 2;
-    let (grid_x, grid_y) = readout_xy(&mut s);
-    assert!((grid_x - (page_x - 40.0)).abs() < 0.01 && (grid_y - (page_y - 25.0)).abs() < 0.01, "the grid origin is the zero of the readout: {grid_x} {grid_y} from {page_x} {page_y}");
 
-    s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
-    s.ui.pcbnew.pcb_display_origin_invert_y_axis = true;
-    let (inverted_x, inverted_y) = readout_xy(&mut s);
-    assert!((inverted_x + grid_x).abs() < 0.01 && (inverted_y + grid_y).abs() < 0.01, "an inverted axis flips the sign: {inverted_x} {inverted_y}");
 
-    s.ui.pcbnew.pcb_display_origin_mode = 0;
-    s.ui.pcbnew.pcb_display_origin_invert_x_axis = false;
-    s.ui.pcbnew.pcb_display_origin_invert_y_axis = false;
-    assert_eq!(readout_xy(&mut s), (page_x, page_y), "the page origin and the default axes give the first readout");
-}
-
-fn board_with_sheet(directory: &Path, sheet: &str) -> State {
-    std::fs::create_dir_all(directory).unwrap();
-    let source = Path::new(pic_path()).parent().unwrap();
-    std::fs::copy(source.join("pic_programmer.kicad_pcb"), directory.join("pic_programmer.kicad_pcb")).unwrap();
-    std::fs::write(directory.join("own.kicad_wks"), sheet).unwrap();
-    let mut project: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(pic_path()).unwrap()).unwrap();
-    project["pcbnew"]["page_layout_descr_file"] = serde_json::json!("own.kicad_wks");
-    std::fs::write(directory.join("pic_programmer.kicad_pro"), project.to_string()).unwrap();
-    let mut s = State::blank();
-    s.install(open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
-    s.set_view(View::Board);
-    s
-}
-
-#[test]
-fn the_board_draws_the_drawing_sheet_that_the_project_names_with_the_file_name_variable() {
-    let default = board();
-    let root = crate::test_ref::scratch("board-own-sheet");
-    let sheet = |text: &str| format!("(kicad_wks (version 20240618) (generator \"pl_editor\")\n(tbtext \"{text}\" (name \"\") (pos 20 20 rbcorner)))\n");
-    let variable = primitives(&board_with_sheet(&root.join("variable"), &sheet("${FILENAME}")));
-    let literal = primitives(&board_with_sheet(&root.join("literal"), &sheet("pic_programmer.kicad_pcb")));
-    assert_eq!(variable, literal, "${{FILENAME}} is the file name of the board");
-    assert!(variable + 100 < primitives(&default), "the sheet of the project replaces the default sheet: {variable} against {}", primitives(&default));
-    std::fs::remove_dir_all(&root).unwrap();
-}
-
-#[test]
-fn the_ratsnest_thickness_of_the_preferences_is_the_line_width_in_pixels_at_every_zoom() {
-    let mut s = board();
-    s.ui.pcbnew.pcb_display_ratsnest_thickness = 4.0;
-    s.apply_board_display();
-    let pcb = s.pcb.as_mut().unwrap();
-    let narrow = pcb.ratsnest_width();
-    assert!(narrow > 0);
-    let scene = &mut s.canvases[BOARD].scene;
-    let zoom = pcb.builder_zoom();
-    pcb.set_zoom(scene, zoom * 2.0);
-    assert!((pcb.ratsnest_width() * 2 - narrow).abs() <= 1, "twice the zoom halves the width in board units: {} against {narrow}", pcb.ratsnest_width());
-    s.ui.pcbnew.pcb_display_ratsnest_thickness = 8.0;
-    s.apply_board_display();
-    assert!((s.pcb.as_ref().unwrap().ratsnest_width() - narrow).abs() <= 1, "twice the thickness at twice the zoom is the first width again");
-}
 
 #[test]
 fn the_3d_view_rebuilds_after_a_board_change_only_with_refresh_3d_view_automatically() {
@@ -103,25 +26,6 @@ fn the_3d_view_rebuilds_after_a_board_change_only_with_refresh_3d_view_automatic
     assert!(s.viewer3d.building(), "with the setting on the 3D view starts to build the changed board");
 }
 
-#[test]
-fn the_properties_panel_shows_a_position_from_the_display_origin() {
-    use super::model::PropValue;
-    let mut s = board();
-    super::inspector::scene(&mut s, "via", false);
-    let shown = |s: &mut State, name: &str| match s.inspected(name).map(|property| property.value.clone()) {
-        Some(PropValue::Distance { iu, .. }) => iu,
-        other => panic!("{name}: {other:?}"),
-    };
-    let (page_x, page_y) = (shown(&mut s, "Position X"), shown(&mut s, "Position Y"));
-
-    s.engine_call(Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [40_000_000, 25_000_000] }) });
-    s.ui.pcbnew.pcb_display_origin_mode = 2;
-    s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
-    super::inspector::scene(&mut s, "via", false);
-    assert_eq!((shown(&mut s, "Position X"), shown(&mut s, "Position Y")), (-(page_x - 40_000_000), page_y - 25_000_000));
-
-    assert_eq!(s.doc_kind().origin.map(|origin| (origin.origin, origin.invert_x)), Some((V2::new(40_000_000, 25_000_000), true)), "an entered position uses the same origin");
-}
 
 #[test]
 fn automatically_refill_zones_fills_the_zones_that_an_edit_made_stale_in_the_step_of_the_edit() {

@@ -45,17 +45,17 @@ fn on(first: bool) -> (i32, i32) {
 }
 
 #[test]
-fn a_click_on_a_member_of_a_group_selects_the_group_and_a_box_takes_the_group_in_place_of_its_members() {
+fn group_selection_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("a_click_on_a_member_of_a_group_selects_the_group_and_a_box_takes_the_group_in_place_of_its_members", || {
     let f = fixture();
     let (x, y) = on(true);
     assert_eq!(picked(&f.s, x, y), [f.group], "the click on a member takes the group");
     assert_eq!(picked(&f.s, 155_000_000, 110_000_000), [f.outside], "a track of no group stays itself");
     let area = Area::Rect { lo: V2::new(149_000_000, 89_000_000), hi: V2::new(161_000_000, 94_000_000), touching: false };
     assert_eq!(editor(&f.s).area(&f.s, &area), [f.group], "the box takes the group once");
-}
-
-#[test]
-fn enter_group_selects_the_members_and_leave_group_selects_the_group_again() {
+}),
+        ("enter_group_selects_the_members_and_leave_group_selects_the_group_again", || {
     let mut f = fixture();
     f.s.set_selection(HashSet::from([f.group]));
     assert!(disabled(&f.s, &Target::Command(Action::GroupEnter)).is_none(), "one selected group can be entered");
@@ -69,10 +69,8 @@ fn enter_group_selects_the_members_and_leave_group_selects_the_group_again() {
     f.s.run(Action::GroupLeave);
     assert_eq!(f.s.entered_group(), None);
     assert_eq!(*f.s.selected, HashSet::from([f.group]), "leaving selects the group");
-}
-
-#[test]
-fn a_click_outside_the_entered_group_leaves_it_and_escape_leaves_it_after_the_selection_is_cleared() {
+}),
+        ("a_click_outside_the_entered_group_leaves_it_and_escape_leaves_it_after_the_selection_is_cleared", || {
     let mut f = fixture();
     f.s.set_selection(HashSet::from([f.group]));
     f.s.run(Action::GroupEnter);
@@ -86,5 +84,20 @@ fn a_click_outside_the_entered_group_leaves_it_and_escape_leaves_it_after_the_se
     assert!(f.s.selected.is_empty() && f.s.entered_group().is_some(), "the first Escape clears the selection");
     super::tools::cancel(&mut f.s);
     assert_eq!(f.s.entered_group(), None, "the second Escape leaves the group");
+}),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*case)) {
+            let message = if let Some(text) = payload.downcast_ref::<String>() {
+                text.clone()
+            } else if let Some(text) = payload.downcast_ref::<&str>() {
+                (*text).to_owned()
+            } else {
+                String::new()
+            };
+            panic!("{label}: {message}");
+        }
+    }
 }
+
 

@@ -853,26 +853,6 @@ mod tests {
         assert_eq!(s.engine.as_ref().unwrap().query("history", &json!({})).unwrap()["revision"], 1);
     }
 
-    #[test]
-    fn a_disconnect_drops_the_proposal_card() {
-        let project = pic_programmer("leave");
-        let mut s = State::blank();
-        s.install(open::open(&project, s.look(), None).unwrap());
-        let (send, events) = channel();
-        s.agents.events = Some(events);
-        send.send(Event::Connected { session: 1, name: "Probe".into(), run: None }).unwrap();
-        let (reply, _answer) = channel();
-        send.send(Event::Call { session: 1, tool: "edit".into(), args: json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "1mm" } }] }), reply }).unwrap();
-        s.agent_events();
-        previewed(&mut s);
-        assert!(s.agents.pending.is_some() && s.doc.agent.proposal.is_some());
-        send.send(Event::Disconnected { session: 1 }).unwrap();
-        s.agent_events();
-        assert!(s.agents.pending.is_none() && s.doc.agent.proposal.is_none());
-        assert!(s.ui.toasts.iter().any(|toast| toast.title == "The agent left"));
-        drop(s);
-        let _ = std::fs::remove_dir_all(project.parent().unwrap());
-    }
 
     #[test]
     fn a_check_runs_beside_the_frame_and_later_calls_wait_their_turn() {

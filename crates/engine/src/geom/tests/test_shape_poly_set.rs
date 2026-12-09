@@ -22,7 +22,9 @@ fn remove_null_segments() {
 }
 
 #[test]
-fn get_neighbour_indexes() {
+fn neighbour_indexes_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("get_neighbour_indexes", || {
     let mut base_set = ShapePolySet::new();
     append_outline(&mut base_set, &[(0, 0), (0, 10), (10, 10), (10, 0)]);
     assert_eq!(base_set.outline_count(), 1);
@@ -33,10 +35,8 @@ fn get_neighbour_indexes() {
     assert_eq!(base_set.get_neighbour_indexes(3), Some((2, 0)));
     assert_eq!(base_set.get_neighbour_indexes(4), None);
     assert_eq!(base_set.get_neighbour_indexes(-1), None);
-}
-
-#[test]
-fn get_neighbour_indexes_multi_outline() {
+}),
+        ("get_neighbour_indexes_multi_outline", || {
     let mut base_set = ShapePolySet::new();
     append_outline(&mut base_set, &[(0, 0), (0, 10), (10, 10), (10, 0)]);
     append_outline(&mut base_set, &[(20, 0), (20, 10), (30, 10), (30, 0)]);
@@ -48,4 +48,13 @@ fn get_neighbour_indexes_multi_outline() {
     assert_eq!(base_set.get_neighbour_indexes(7), Some((6, 4)));
     assert_eq!(base_set.get_neighbour_indexes(8), None);
     assert_eq!(base_set.get_neighbour_indexes(-1), None);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
+

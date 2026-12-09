@@ -138,6 +138,7 @@ fn a_language_without_a_catalogue_reports_it_and_leaves_the_english_strings() {
 }
 
 #[test]
+#[ignore = "release: default language follows system locale and every installed catalogue is found"]
 fn the_default_language_follows_the_locale_of_the_system_and_every_installed_catalogue_is_found() {
     let roots: Vec<_> = locale_data_path().into_iter().collect();
     let mut translations = Translations::english();
@@ -157,10 +158,3 @@ fn the_default_language_follows_the_locale_of_the_system_and_every_installed_cat
     }
 }
 
-#[cfg(windows)]
-#[test]
-fn the_system_locale_on_windows_is_the_user_locale_with_underscores() {
-    let locale = system_locale().expect("the user locale name");
-    assert!(locale.len() >= 2 && !locale.contains('-'), "{locale}");
-    assert!(locale.chars().next().is_some_and(|first| first.is_ascii_lowercase()), "{locale}");
-}

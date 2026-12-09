@@ -947,14 +947,15 @@ fn a_new_symbol_library_asks_for_the_table_when_the_user_table_exists() {
     let settings = config.join("10.0");
     std::fs::create_dir_all(&settings).unwrap();
     std::fs::write(settings.join("sym-lib-table"), "(sym_lib_table\n)\n").unwrap();
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "shell::symbol_editor::tests::a_new_symbol_library_asks_for_the_table_when_the_user_table_exists"])
         .env("KELVIN_NEW_SYMBOL_LIBRARY_WITH_TABLE", "1")
         .env("KICAD_CONFIG_HOME", &config)
-        .status()
+        .output()
         .expect("the child test run starts");
     let _ = std::fs::remove_dir_all(&config);
-    assert!(status.success(), "with a user table the question opens first");
+    assert!(output.status.success(), "with a user table the question opens first");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"), "the child ran the test");
 }
 
 #[test]

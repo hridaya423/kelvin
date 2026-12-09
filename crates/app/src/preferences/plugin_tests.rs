@@ -154,3 +154,27 @@ fn the_api_server_starts_with_the_box_names_its_socket_on_the_page_and_answers_a
     assert!(s.api_socket().is_some(), "the next switch on binds a socket again");
 }
 
+
+#[cfg(windows)]
+#[test]
+fn the_status_line_checks_the_interpreter_off_the_interface_thread_and_shows_the_answer_when_it_arrives() {
+    let folder = std::env::temp_dir().join(format!("kelvin-python-async-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let fake = folder.join("python3.bat");
+    std::fs::write(&fake, "@echo Python 3.11.4
+").unwrap();
+    let mut s = opened();
+    let enable = row_of("api.enable_server");
+    if !s.preferences.as_ref().unwrap().flag(&PAGES[page()].rows[enable], File::Common) {
+        s.preferences_toggle(page(), enable);
+    }
+    s.preferences_set_interpreter(fake.to_string_lossy().into_owned());
+    assert_eq!(s.preferences.as_ref().unwrap().python_status(), "Checking the Python interpreter…", "the first view does not wait for Python");
+    let started = std::time::Instant::now();
+    while !s.take_python_check() {
+        assert!(started.elapsed().as_secs() < 30, "the check ends");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(s.preferences.as_ref().unwrap().python_status(), "Found Python 3.11.4");
+    let _ = std::fs::remove_dir_all(&folder);
+}

@@ -15,4 +15,3 @@ pub fn action_id(identifier: &str) -> String {
     }
     panic!("no action {identifier} in the KiCad source");
 }
-

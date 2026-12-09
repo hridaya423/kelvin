@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::{Command, Phase, RemotePanel};
 use crate::remote_symbols::scenes::entry;
-use crate::remote_symbols::tests::{PROVIDER, approving_browser, missing_browser, signed_in_provider};
+use crate::remote_symbols::tests::{PROVIDER, approving_browser, missing_browser, open_provider, signed_in_provider};
 use crate::shell::{State, View};
 
 fn scratch(name: &str) -> PathBuf {
@@ -172,3 +172,13 @@ fn a_login_request_signs_in_through_the_browser_and_a_sign_out_request_clears_th
     assert_eq!(panel(&s).settings.providers[0].last_auth_status, "signed_out");
 }
 
+
+#[test]
+fn a_login_that_cannot_open_the_browser_answers_with_the_error() {
+    let (mut s, _directory, _) = shown("login-fails", signed_in_provider, false);
+    let replies = ask(&mut s, "REMOTE_LOGIN", json!({}), "");
+    assert_eq!((replies[0]["error_code"].as_str(), replies[0]["error_message"].as_str()), (Some("LOGIN_FAILED"), Some("Unable to open the system browser for sign-in.")));
+    let (mut open, _directory, _) = shown("login-open", open_provider, false);
+    let replies = ask(&mut open, "REMOTE_LOGIN", json!({}), "");
+    assert_eq!(replies[0]["parameters"], json!({ "authenticated": false, "auth_type": "none" }));
+}

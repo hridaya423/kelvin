@@ -99,3 +99,19 @@ fn the_generator_runs_beside_the_frame_and_its_messages_arrive_in_the_dialog() {
     assert_eq!(undated(&std::fs::read_to_string(dir.join("t.xml")).unwrap()), undated(reply["xml"].as_str().unwrap()));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn continue_after_the_question_writes_the_netlist_and_runs_the_generator_and_one_name_does_not_ask() {
+    let (dir, mut s) = project("duplicate-continue", "R2", true);
+    s.bom_dialog_generate();
+    s.bom_dialog_continue(true);
+    let dialog = s.bom_dialog.as_ref().unwrap();
+    assert!(!dialog.asking && dialog.error.is_none(), "{:?}", dialog.error);
+    assert!(dialog.messages.contains("Done."), "{:?}", dialog.messages);
+    assert!(dir.join("t.xml").is_file());
+    let (other, mut s) = project("single-sheet", "R2", false);
+    s.bom_dialog_generate();
+    assert!(!s.bom_dialog.as_ref().unwrap().asking && s.bom_dialog.as_ref().unwrap().messages.contains("Done."));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&other);
+}

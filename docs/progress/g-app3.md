@@ -29,5 +29,17 @@ Strengthens (printed once on PC where values were needed, pinned, mutation-check
 - viewer3d board test: model_vertices == 172 with the TO-92 model, 0 with models cleared, with > without, body vertices equal (4098 both; printed). Mutation: scene.models = BTreeMap::new() instead of load_3d_models; failed left 0 right 172.
 Also: expand_all eprintln + its timer removed; rule_editor/tests pic_path replaced with shared helper (package line); compiler-unused imports removed in remote_symbols/tests and render_job/tests. Bug-pin audit: all 32 adding commits are feature commits; none skipped.
 
+## Review fixes (one commit on top of ca157b4ef)
+Requested by Sonnet review of Papp-08/Papp-09. All items done:
+1. Jobset broken-file half restored as kicad_control_openjobset_with_a_broken_file_opens_no_editor_and_reports_why (control_tests.rs). Mutation: load() Err arm opens an empty editor; test failed (editor.is_none assert).
+2. a_login_that_cannot_open_the_browser_answers_with_the_error restored verbatim (remote_panel/tests.rs, open_provider import back). Mutation: LOGIN_FAILED -> LOGIN_BROKEN in remote_panel/mod.rs; test failed.
+3. the_embedded_files_page_stages... restored verbatim (setup/tests.rs). Mutation: setup_embedded_add stages nothing; test failed.
+4. plugin_watch wake test rewritten: scans delta >= 8 one second after wake() (hot 25 ms vs idle 500 ms), interrupt read kept. Mutation: wake() empty body; isolated run failed at plugin_watch.rs:56. (In the batch run it was masked by the IDLE_EVERY mutation applied at the same time; isolated re-run caught it, so the test stays.)
+5. plugin_watch idle test: restored scans <= 3*elapsed_seconds + old name. Mutation: IDLE_EVERY 500 -> 2 ms; test failed at plugin_watch.rs:85.
+6. BOM continue test restored verbatim (continue_after_the_question...; mutation bom_dialog_run(true)->(false), failed). Python status test restored verbatim (the_status_line_checks_the_interpreter...; mutation take_python_check discards result, failed).
+7. New-library child test: .output() + stdout must contain "1 passed". Mutation re-verified (global invert fails parent branch).
+8. shell/kicad_source.rs trailing blank line trimmed.
+Verify: check exit 0, bin-test warnings 41 (17 dup, unique 24 = baseline); comments exit 0; count 1917 -> 1922 (+5 restored). Full test clean rerun (started at 29.7 GB free): TEST_EXIT=0, main 1845 passed 0 failed 51 ignored, lib 20 passed, plugin_watch 5 passed, 1 passed. (An earlier launch at 19 GB free was terminated and its orphaned PC run also completed all-pass with identical numbers; the reported run is the clean rerun.)
+
 ## Skipped (bug pins)
 None recorded yet.

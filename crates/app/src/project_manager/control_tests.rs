@@ -118,3 +118,17 @@ fn a_project_backup_that_fails_in_the_background_reaches_the_user() {
     assert!(toast.title == "Project backup failed" && toast.detail.contains("demo-backups"), "{}: {}", toast.title, toast.detail);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn kicad_control_openjobset_with_a_broken_file_opens_no_editor_and_reports_why() {
+    let mut s = State::blank();
+    assert_eq!(row_of(&s, Action::OpenJobset), ("kicad.Control.openJobset", Scope::Everywhere));
+    s.run(Action::OpenJobset);
+    assert_eq!(s.manager.ask, Some(Ask::OpenJobset));
+
+    let scratch = Scratch::new("openjobset");
+    let broken = scratch.file("broken.kicad_jobset", "[1, 2");
+    jobset::open(&mut s, &broken);
+    assert!(s.manager.editor.is_none(), "a file that does not parse opens no editor");
+    assert!(s.ui.toasts.last().is_some_and(|toast| toast.detail.starts_with("Cannot open broken.kicad_jobset")));
+}

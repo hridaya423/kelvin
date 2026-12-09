@@ -17,9 +17,9 @@ mod rescue;
 mod update_from_pcb;
 pub mod update_symbol_fields;
 
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::{Dialog, Values};
+use super::{Dialog, Values, on, text};
 use crate::shell::palette::form::Form;
 
 pub use annotate::ANNOTATE;
@@ -62,14 +62,6 @@ pub static DIALOGS: &[&Dialog] = &[
     &PIN_PROPERTIES,
     &UPDATE_SYMBOL_FIELDS,
 ];
-
-fn text<'a>(values: &'a Values, name: &str) -> &'a str {
-    values.get(name).and_then(Value::as_str).unwrap_or_default()
-}
-
-fn on(values: &Values, name: &str) -> bool {
-    values.get(name) == Some(&Value::Bool(true))
-}
 
 fn current_sheet(args: &mut Values, form: &Form) {
     if let Some(document) = &form.document {

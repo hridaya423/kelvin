@@ -6,10 +6,10 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::common::LineStyle;
 use kelvin_engine::sch::items::Table;
 use kelvin_engine::sch::screen::SchItem;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::field_properties::color_text;
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged, on};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 use crate::shell::palette::form_table::TableDraft;
@@ -59,10 +59,6 @@ pub static TABLE_PROPERTIES: Dialog = Dialog {
     load,
     closed: no_close,
 };
-
-fn on(values: &Values, name: &str) -> bool {
-    values.get(name).and_then(Value::as_bool).unwrap_or(false)
-}
 
 fn shown(values: &Values, name: &str) -> bool {
     match name {

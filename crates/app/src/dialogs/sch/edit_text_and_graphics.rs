@@ -3,7 +3,7 @@
 use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, no_load, title_key, unchanged, text};
 use crate::shell::palette::form::Form;
 
 const LENGTH: &str = "A length in nanometres.";
@@ -94,10 +94,6 @@ pub static SCH_EDIT_TEXT_AND_GRAPHICS: Dialog = Dialog {
     load: no_load,
     closed: no_close,
 };
-
-fn text<'a>(values: &'a Values, name: &str) -> &'a str {
-    values.get(name).and_then(Value::as_str).unwrap_or_default()
-}
 
 fn args(values: &Values, form: &Form) -> Values {
     let mut args = Values::new();

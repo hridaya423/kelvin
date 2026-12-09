@@ -4,7 +4,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::pcb::layer::PcbLayerId;
 use serde_json::{Value, json};
 
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close};
+use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, on};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 use crate::shell::palette::form_import::{self, ImportDraft};
@@ -64,10 +64,6 @@ pub static IMPORT_GRAPHICS: Dialog = Dialog {
 
 fn is_dxf(values: &Values) -> bool {
     values.get("file").and_then(Value::as_str).is_some_and(|file| file.trim().to_ascii_lowercase().ends_with(".dxf"))
-}
-
-fn on(values: &Values, name: &str) -> bool {
-    values.get(name).and_then(Value::as_bool).unwrap_or(false)
 }
 
 fn shown(values: &Values, name: &str) -> bool {

@@ -1,8 +1,8 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_symbol_fields_table.cpp (the Export tab: OnExport, GetCurrentBomFmtSettings) and eeschema/eeschema_jobs_handler.cpp (JobExportBom): Tools > Generate BOM as the argument form of the BOM job.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use kelvin_engine::core::{ArgDef, ArgKind, DocId, Engine};
+use kelvin_engine::core::{ArgDef, ArgKind, Engine};
 use kelvin_engine::jobs::{ExportSchBom, Job, sch_bom};
 use kelvin_engine::pcb::export::Severity;
 use kelvin_engine::settings::bom_settings::BomFmtPreset;
@@ -10,7 +10,7 @@ use kelvin_engine::settings::params::ParamValue;
 use serde_json::{Value, json};
 
 use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, always, no_preview, Runner, Task};
-use super::plot::unsaved;
+use super::plot::{root_file, unsaved};
 use super::{State, View};
 
 const ARGS: [ArgDef; 8] = [
@@ -103,11 +103,6 @@ fn options(engine: &Engine) -> Vec<JobOption> {
         },
         super::plot::variants(engine, "variant_name"),
     ]
-}
-
-fn root_file(engine: &Engine) -> Option<PathBuf> {
-    engine.design().schematic.as_ref()?;
-    Some(engine.design().file(DocId::Screen(0)).to_path_buf())
 }
 
 fn output_file(engine: &Engine) -> Option<String> {

@@ -7,6 +7,7 @@ use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Select, SelectAppea
 
 use super::{Column, LibFields, Scope, Step, TITLE, cell_key, row_key, table};
 use crate::shell::chrome::{caps, group_label};
+use crate::shell::model::typed_text;
 use crate::shell::{State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
@@ -44,13 +45,6 @@ fn sized(e: El, column: &Column, wide: bool) -> El {
     }
 }
 
-fn text_key(ev: &KeyEvent) -> Option<&str> {
-    match &ev.key {
-        Key::Text(t) if !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt => Some(t.as_str()),
-        _ => None,
-    }
-}
-
 fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match &ev.key {
         Key::Up => s.lib_fields_step(-1, 0, tx),
@@ -61,7 +55,7 @@ fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::PageDown => s.lib_fields_page(true, tx),
         Key::Enter | Key::Function(2) => s.lib_fields_enter(tx),
         Key::Delete | Key::Backspace => s.lib_fields_clear(),
-        _ => match text_key(ev) {
+        _ => match typed_text(ev) {
             Some(" ") => s.lib_fields_enter(tx),
             Some(typed) => {
                 let (row, column) = table(s).active;

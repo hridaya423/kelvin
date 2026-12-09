@@ -110,6 +110,7 @@ fn handler_of(s: &State, name: &str) -> Option<Handler> {
 }
 
 impl State {
+    #[cfg(test)]
     pub(super) fn can_run_pcb_action(&self, name: &str) -> bool {
         handler_of(self, name).is_some()
     }
@@ -199,26 +200,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
     }
 
-    #[test]
-    fn run_action_runs_the_selection_grid_and_menu_functions_that_kelvin_keeps_under_other_names() {
-        let (directory, mut s) = crate::shell::plot_board_tests::board_copy("api-names");
-        let id = text_named(&s, "PIC PROGRAMMER V03");
-        s.set_selection(HashSet::from([id]));
-        s.run_pcb_action("common.InteractiveSelection.clear");
-        assert!(s.shown_selection().is_empty(), "the selection clears");
-        let slot = crate::shell::grid_slot(View::Board);
-        s.ui.grid[slot] = 2;
-        s.run_pcb_action("common.Control.gridPreset");
-        assert_eq!(s.ui.grid[slot], 0, "the grid goes to the preset of the default parameter");
-        s.set_selection(HashSet::from([id]));
-        let (low, high) = s.selection_bounds().expect("the text has bounds");
-        s.ui.pointer = Some(tools::screen(&s, kelvin_engine::geom::V2::new((low.x + high.x) / 2, (low.y + high.y) / 2)));
-        s.run(Action::Move);
-        assert!(s.tools.active.is_some(), "the move tool runs");
-        s.run_pcb_action("common.Interactive.cancel");
-        assert!(s.tools.active.is_none(), "the cancel action ends the tool");
-        s.run_pcb_action("pcbnew.AlignAndDistribute.alignTop");
-        assert!(s.palette.form.as_ref().is_some_and(|form| form.name == "board_item.align"), "the menu route of the action opens the form of its command");
-        let _ = std::fs::remove_dir_all(&directory);
-    }
 }

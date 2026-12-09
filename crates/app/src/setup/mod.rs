@@ -45,7 +45,6 @@ pub use import::Import;
 
 use crate::shell::chrome::{caps, glide, hovered};
 use crate::shell::confirm;
-use crate::shell::model::Units;
 use crate::shell::{List, State};
 use crate::theme::{Colors, radius, space, text as ty};
 
@@ -124,14 +123,6 @@ pub struct Dialog {
     pub units: EdaUnits,
     pub kit: Kit,
     delete_removed: bool,
-}
-
-pub fn units_of(units: Units) -> EdaUnits {
-    match units {
-        Units::Mm => EdaUnits::Mm,
-        Units::Mil => EdaUnits::Mils,
-        Units::Inch => EdaUnits::Inch,
-    }
 }
 
 use crate::theme::kit;
@@ -297,7 +288,7 @@ impl State {
             self.toast(kind.title(), "The design has no project file (.kicad_pro), so it has no project settings.", false);
             return;
         }
-        let units = units_of(self.doc.cursor.units);
+        let units = self.doc.cursor.units.eda();
         let pages = layout(kind)
             .into_iter()
             .map(|page| {

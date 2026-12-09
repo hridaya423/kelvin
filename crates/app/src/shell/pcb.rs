@@ -176,6 +176,7 @@ impl Pcb {
         }
     }
 
+    #[cfg(test)]
     pub fn pick_tables_ready(&self) -> bool {
         match &self.tables {
             Tables::Ready(_) => true,
@@ -285,10 +286,6 @@ impl Pcb {
             scene.set_emphasis(handle, Emphasis::Keep);
         }
         self.draw_path(scene);
-    }
-
-    pub fn path_shown(&self) -> bool {
-        !self.path_shapes.is_empty()
     }
 
     pub fn show_path(&mut self, scene: &mut Scene, path: Option<((V2, V2), Severity)>) {
@@ -585,6 +582,7 @@ impl Pcb {
         self.builder.catch_ups()
     }
 
+    #[cfg(test)]
     pub fn builder_zoom(&self) -> f64 {
         self.builder.pixels_per_nm()
     }
@@ -653,16 +651,6 @@ impl Pcb {
         });
         self.style_view_layers(scene);
         self.draw_markers(scene);
-    }
-
-    #[cfg(test)]
-    pub fn drawing_sheet_items(&self) -> Option<usize> {
-        self.builder.view().drawing_sheet.as_ref().map(|sheet| sheet.items.len())
-    }
-
-    #[cfg(test)]
-    pub fn field_prims(&self, footprint: usize, field: usize) -> usize {
-        self.builder.handle_count(ItemId::FpField(footprint, field))
     }
 
     pub fn select_footprints(&mut self, scene: &mut Scene, board: &Board, selected: &HashSet<Kiid>) {

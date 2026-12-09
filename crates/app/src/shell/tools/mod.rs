@@ -690,11 +690,6 @@ pub fn courtyard_outlines(s: &State) -> &[Vec<V2>] {
     }
 }
 
-#[cfg(test)]
-pub fn place_board_block(s: &mut State, at: V2) {
-    block::place_at(s, at);
-}
-
 pub fn move_board_block(s: &mut State, point: [f32; 2]) -> bool {
     block::moved(s, point, Mods::default())
 }
@@ -1436,6 +1431,7 @@ pub fn set_lasso_mode(s: &mut State, lasso: bool) {
     s.tools.select.mode = if lasso { select::Mode::Lasso } else { select::Mode::Rect };
 }
 
+#[cfg(test)]
 pub fn filter_rows_of_view(s: &State) -> &'static [filter::Row] {
     editor(s).filter_rows()
 }
@@ -1569,6 +1565,7 @@ pub fn bounding_boxes(s: &State) -> Vec<((V2, V2), rune::Color)> {
     bounding_boxes::boxes(s)
 }
 
+#[cfg(test)]
 pub fn bounding_hulls(s: &State) -> Vec<(Vec<kelvin_engine::geom::V2>, rune::Color)> {
     bounding_boxes::hulls(s)
 }

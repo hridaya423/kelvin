@@ -111,12 +111,12 @@ fn shown(values: &Value, name: &str) -> bool {
     }
 }
 
-fn root_file(engine: &Engine) -> Option<PathBuf> {
+pub(super) fn root_file(engine: &Engine) -> Option<PathBuf> {
     engine.design().schematic.as_ref()?;
     Some(engine.design().file(DocId::Screen(0)).to_path_buf())
 }
 
-fn output_directory(engine: &Engine) -> Option<String> {
+pub(super) fn output_directory(engine: &Engine) -> Option<String> {
     Some(root_file(engine)?.parent()?.to_string_lossy().into_owned())
 }
 

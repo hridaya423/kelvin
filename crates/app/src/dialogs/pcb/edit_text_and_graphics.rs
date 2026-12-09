@@ -4,7 +4,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
 use super::LENGTH;
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, no_load, title_key, unchanged, text};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -87,10 +87,6 @@ fn load_footprint(s: &State, form: &mut Form) {
 
 fn in_footprint(values: &Values) -> bool {
     !text(values, "document").is_empty()
-}
-
-fn text<'a>(values: &'a Values, name: &str) -> &'a str {
-    values.get(name).and_then(Value::as_str).unwrap_or_default()
 }
 
 const BOARD_ONLY: [&str; 5] = ["board_graphics", "board_text", "board_dimensions", "filter_reference", "filter_footprint"];

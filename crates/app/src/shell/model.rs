@@ -7,8 +7,10 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::project::project_file::NetSettings;
+use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::sch::connectivity::netclass::NetClasses;
 use std::collections::{BTreeMap, HashMap};
+use rune::{Key, KeyEvent};
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -238,6 +240,31 @@ pub enum Units {
     Mm,
     Mil,
     Inch,
+}
+
+impl Units {
+    pub fn eda(self) -> EdaUnits {
+        match self {
+            Units::Mm => EdaUnits::Mm,
+            Units::Mil => EdaUnits::Mils,
+            Units::Inch => EdaUnits::Inch,
+        }
+    }
+
+    pub fn short_name(self) -> &'static str {
+        match self {
+            Units::Mm => "mm",
+            Units::Mil => "mil",
+            Units::Inch => "in",
+        }
+    }
+}
+
+pub(crate) fn typed_text(ev: &KeyEvent) -> Option<&str> {
+    match &ev.key {
+        Key::Text(t) if !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt => Some(t.as_str()),
+        _ => None,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Hash)]

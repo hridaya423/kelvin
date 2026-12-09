@@ -119,10 +119,6 @@ pub fn files_of(engine: &kelvin_engine::core::Engine, target: &Target) -> Vec<(S
 }
 
 impl State {
-    pub fn open_embedded_files_of(&mut self, target: Target) {
-        self.embedded_files = Some(Box::new(EmbeddedFilesDialog::new(target, kit(&self.theme.c))));
-    }
-
     pub fn open_embedded_files(&mut self) {
         let target = match (self.ui.view, self.engine.as_ref().map(|engine| (engine.design().board.is_some(), engine.design().schematic.is_some()))) {
             (View::Board, Some((true, _))) => Target::Board,

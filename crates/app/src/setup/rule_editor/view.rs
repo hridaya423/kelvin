@@ -11,6 +11,7 @@ use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, IconButton, IconBut
 
 use super::bitmaps::{self, Overlay};
 use super::{Draft, Fields, Matches, Prompt, RowDraft, RuleEditor, TITLE, draft_mut, edited, editor, switch_time_domain};
+use crate::setup::fields::units_label;
 use crate::shell::chrome::{caps, glide, hovered};
 use crate::shell::icons;
 use crate::shell::{List, State};
@@ -27,14 +28,6 @@ const INPUT_W: f32 = 120.0;
 const PROMPT_W: f32 = 420.0;
 const OVERLAY_INPUT_H: f32 = 28.0;
 const OVERLAY_UNIT_GAP: f32 = 6.0;
-
-fn units_label(units: EdaUnits) -> &'static str {
-    match units {
-        EdaUnits::Mils => "mils",
-        EdaUnits::Inch => "in",
-        _ => "mm",
-    }
-}
 
 fn section(c: &Colors, title: &str, body: El) -> El {
     col().gap(8.0).child(text(title.to_owned()).font(ty::LABEL_STRONG).color(c.ink)).child(body)
@@ -151,14 +144,6 @@ fn text_field_mut(fields: &mut Fields, index: usize) -> &mut TextEdit {
             unreachable!("a panel without text fields")
         }
     }
-}
-
-pub(super) fn text_field_count(fields: &Fields) -> usize {
-    text_fields(fields, "").len()
-}
-
-pub(super) fn check_box_count(fields: &Fields) -> usize {
-    check_boxes(fields).len()
 }
 
 fn check_boxes(fields: &Fields) -> Vec<(&'static str, bool)> {

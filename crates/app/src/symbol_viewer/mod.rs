@@ -330,7 +330,7 @@ impl State {
     }
 }
 
-fn atoi(text: &str) -> i64 {
+pub(crate) fn atoi(text: &str) -> i64 {
     let trimmed = text.trim_start();
     let (sign, digits) = match trimmed.strip_prefix('-') {
         Some(rest) => (-1, rest),

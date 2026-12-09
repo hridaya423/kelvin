@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 
 use super::chrome::{face, icon_button, surface};
 use super::keymap::Action;
-use super::model::Units;
 use super::{State, View, icons};
 use crate::theme::Colors;
 use crate::theme::{motion, radius, space, text as ty};
@@ -122,14 +121,6 @@ fn sort_rows(pane: &mut SearchPane) {
     });
 }
 
-fn unit_name(units: Units) -> &'static str {
-    match units {
-        Units::Mm => "mm",
-        Units::Mil => "mil",
-        Units::Inch => "in",
-    }
-}
-
 fn read(reply: &Value) -> (Vec<String>, Vec<Hit>) {
     let columns = reply["columns"].as_array().into_iter().flatten().filter_map(|name| name.as_str().map(str::to_owned)).collect();
     let rows = reply["rows"]
@@ -159,7 +150,7 @@ pub fn refresh(s: &mut State) {
     let mut args = json!({
         "tab": tabs_of(pane.view)[pane.tab].1,
         "query": pane.query.text.trim(),
-        "units": unit_name(s.doc.cursor.units),
+        "units": s.doc.cursor.units.short_name(),
         "search_hidden_fields": params.search_pane_search_hidden_fields,
         "search_metadata": params.search_pane_search_metadata,
     });

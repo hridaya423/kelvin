@@ -6,7 +6,7 @@ use kelvin_engine::properties::CoordType;
 use serde_json::{Value, json};
 
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged, text};
 use crate::shell::palette::form::Form;
 
 const GRID: &str = "Grid Array Size";
@@ -81,10 +81,6 @@ pub static CREATE_ARRAY: Dialog = Dialog {
     load: no_load,
     closed: no_close,
 };
-
-fn text<'a>(values: &'a Values, name: &str) -> &'a str {
-    values.get(name).and_then(Value::as_str).unwrap_or_default()
-}
 
 fn circular(values: &Values) -> bool {
     text(values, "kind") == "circular"

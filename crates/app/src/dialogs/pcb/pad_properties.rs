@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use super::pad_primitives;
 use super::track_via_properties::{PADSTACK_MODES, layer_of_label, mode_of, set_edit_layers};
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Control, Dialog, Picker, Values, no_close};
+use crate::dialogs::{Control, Dialog, Picker, Values, no_close, text};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -222,10 +222,6 @@ fn check(values: &Values) -> Option<(&'static str, String)> {
 
 fn key_of(form: &Form) -> String {
     form.dialog.map_or_else(String::new, |dialog| dialog.title.to_owned())
-}
-
-fn text<'a>(values: &'a Values, name: &str) -> &'a str {
-    values.get(name).and_then(Value::as_str).unwrap_or_default()
 }
 
 fn shown_in_library(values: &Values, name: &str) -> bool {

@@ -13,6 +13,7 @@ use rune_kit::Kit;
 pub use view::view;
 
 use crate::shell::tools;
+use crate::symbol_viewer::atoi;
 use crate::shell::{PREVIEW, State, View};
 use crate::theme::kit;
 
@@ -254,11 +255,3 @@ impl State {
     }
 }
 
-fn atoi(text: &str) -> i64 {
-    let trimmed = text.trim_start();
-    let (sign, digits) = match trimmed.strip_prefix('-') {
-        Some(rest) => (-1, rest),
-        None => (1, trimmed.strip_prefix('+').unwrap_or(trimmed)),
-    };
-    sign * digits.chars().take_while(char::is_ascii_digit).collect::<String>().parse::<i64>().unwrap_or(0)
-}

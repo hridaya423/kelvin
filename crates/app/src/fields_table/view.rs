@@ -11,6 +11,7 @@ use super::variants;
 use super::panel::{SIDE_W, controls};
 use super::{Column, FieldsTable, Scope, Step, TITLE, cell_key, row_key, table};
 use crate::shell::chrome::caps;
+use crate::shell::model::typed_text;
 use crate::shell::{State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
@@ -47,13 +48,6 @@ fn sized(e: El, column: &Column) -> El {
     }
 }
 
-fn text_key(ev: &KeyEvent) -> Option<&str> {
-    match &ev.key {
-        Key::Text(t) if !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt => Some(t.as_str()),
-        _ => None,
-    }
-}
-
 fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let top = ev.mods.cmd || ev.mods.ctrl;
     match &ev.key {
@@ -69,7 +63,7 @@ fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Delete | Key::Backspace => s.fields_table_clear(),
         Key::Command('z') => s.fields_table_history(ev.mods.shift),
         Key::Command('y') => s.fields_table_history(true),
-        _ => match text_key(ev) {
+        _ => match typed_text(ev) {
             Some(" ") => s.fields_table_enter(tx),
             Some(typed) => {
                 let (row, column) = table(s).active;

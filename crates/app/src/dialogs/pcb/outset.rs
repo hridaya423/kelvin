@@ -8,7 +8,7 @@ use super::LENGTH;
 use kelvin_engine::core::pcb_draw::line_thickness;
 use kelvin_engine::pcb::layer::PcbLayerId;
 
-use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_close, no_load, title_key, unchanged, on};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -58,10 +58,6 @@ pub static OUTSET: Dialog = Dialog {
     load: no_load,
     closed: no_close,
 };
-
-fn on(values: &Values, name: &str) -> bool {
-    values.get(name) == Some(&Value::Bool(true))
-}
 
 fn shown(values: &Values, name: &str) -> bool {
     match name {

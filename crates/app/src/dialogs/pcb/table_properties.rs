@@ -6,10 +6,10 @@ use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::layer::LayerType;
 use kelvin_engine::pcb::shape::LineStyle;
 use kelvin_engine::pcb::text_cross_refs::convert_kiids_to_cross_references;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::LENGTH;
-use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged, on};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 use crate::shell::palette::form_table::TableDraft;
@@ -56,10 +56,6 @@ pub static TABLE_PROPERTIES: Dialog = Dialog {
 
 pub fn syntax_help(s: &mut State) {
     s.syntax_help = Some(Box::new(crate::syntax_help::SyntaxHelp { document: crate::syntax_help::Document::PcbText, kit: crate::theme::kit(&s.theme.c) }));
-}
-
-fn on(values: &Values, name: &str) -> bool {
-    values.get(name).and_then(Value::as_bool).unwrap_or(false)
 }
 
 fn shown(values: &Values, name: &str) -> bool {

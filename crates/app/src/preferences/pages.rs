@@ -842,6 +842,7 @@ pub static PAGES: [Page; 50] = [
     Page { group: "Common", title: "Version Control", file: File::Common, rows: &VERSION_CONTROL },
 ];
 
+#[cfg(test)]
 pub fn page_in(group: &str, title: &str) -> usize {
     PAGES.iter().position(|page| page.group == group && page.title == title).unwrap_or_else(|| panic!("no page {group} > {title}"))
 }

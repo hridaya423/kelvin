@@ -6,7 +6,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::kiid::Kiid;
 use serde_json::{Value, json};
 
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key};
+use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key, on};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -48,10 +48,6 @@ pub static FILTER_SELECTION: Dialog = Dialog {
     load,
     closed: no_close,
 };
-
-fn on(values: &Values, name: &str) -> bool {
-    values.get(name).and_then(Value::as_bool).unwrap_or(false)
-}
 
 fn shown(values: &Values, name: &str) -> bool {
     name != "locked_footprints" || on(values, "footprints")

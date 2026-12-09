@@ -22,6 +22,14 @@ use crate::shell::palette::form::{self, Form};
 
 pub type Values = Map<String, Value>;
 
+pub(crate) fn text<'a>(values: &'a Values, name: &str) -> &'a str {
+    values.get(name).and_then(Value::as_str).unwrap_or_default()
+}
+
+pub(crate) fn on(values: &Values, name: &str) -> bool {
+    values.get(name) == Some(&Value::Bool(true))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Picker {
     None,

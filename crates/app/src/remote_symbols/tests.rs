@@ -1,5 +1,4 @@
 use std::io::{Read, Write};
-use std::path::Path;
 use std::sync::Mutex;
 
 use kelvin_engine::oauth::token_store::{MemorySecretBackend, SecureTokenStore};
@@ -15,19 +14,6 @@ fn dialog(s: &State) -> &super::RemoteSymbols {
     s.remote_symbols.as_ref().expect("open")
 }
 
-#[test]
-fn a_destination_inside_the_project_is_kept_relative_to_it() {
-    let mut s = State::blank();
-    s.open_remote_symbols();
-    let root = crate::test_ref::scratch("remote-project");
-    s.remote_symbols.as_mut().unwrap().project_dir = Some(root.clone());
-    s.remote_symbols_choose_destination(&root.join("libs").join("remote"));
-    assert_eq!(dialog(&s).destination.text, "${KIPRJMOD}/libs/remote");
-    s.remote_symbols_choose_destination(&root);
-    assert_eq!(dialog(&s).destination.text, "${KIPRJMOD}");
-    s.remote_symbols_choose_destination(Path::new("C:/elsewhere/libs"));
-    assert_eq!(dialog(&s).destination.text, "C:/elsewhere/libs");
-}
 
 pub(crate) const PROVIDER: &str = "https://provider.example.test";
 

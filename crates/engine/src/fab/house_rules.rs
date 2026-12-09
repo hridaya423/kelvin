@@ -134,8 +134,7 @@ pub(super) mod tests {
     use crate::core::{Call, Engine};
 
     pub(in crate::fab) fn board(name: &str, preset: Option<&str>, items: &[&str]) -> (std::path::PathBuf, Board) {
-        let directory = std::env::temp_dir().join(format!("kelvin-fab-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
+        let directory = crate::test_ref::scratch(&format!("fab-{name}"));
         let file = directory.join("t.kicad_pcb");
         std::fs::write(&file, crate::pcb::write_board(&Board::default())).unwrap();
         let mut engine = Engine::open(&file).unwrap();

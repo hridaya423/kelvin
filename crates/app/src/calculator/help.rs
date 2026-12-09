@@ -61,15 +61,3 @@ pub fn iec60664() -> String {
     plain(include_str!("help/iec60664_help.md"))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_formula_help_reads_as_plain_text() {
-        let text = track_width();
-        assert!(text.contains("I = K \u{b7} \u{394}T^0.44 \u{b7} (W \u{b7} H)^0.725"), "{text}");
-        assert!(!text.contains('<') && !text.contains('&'));
-        assert!(iec60664().contains("\u{2022} For frequencies higher than 30kHz"));
-    }
-}

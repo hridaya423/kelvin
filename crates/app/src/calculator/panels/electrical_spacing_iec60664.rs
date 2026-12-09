@@ -204,8 +204,8 @@ mod tests {
         (PANEL.load)(&mut form, &PcbCalculatorSettings::default());
         on(&mut form, &engine, Event::Init);
         assert_eq!(form.text(IMPULSE), "1.5");
-        assert_ne!(form.text(CLEARANCE), "Error");
-        assert_ne!(form.text(CREEPAGE), "Error");
+        assert_eq!(form.text(CLEARANCE), "0.15");
+        assert_eq!(form.text(CREEPAGE), "0.56");
         form.set_text(RMS, "x");
         on(&mut form, &engine, Event::Edit(RMS));
         assert_eq!(form.text(CREEPAGE), "Error");

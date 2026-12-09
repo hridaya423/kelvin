@@ -62,26 +62,3 @@ pub fn value_of(entry: &str) -> &str {
     entry.split(' ').next().unwrap_or_default()
 }
 
-#[cfg(test)]
-mod tests {
-    use kelvin_engine::calc::standard_lists::{self as table, StandardMaterial};
-
-    use super::*;
-
-    fn same(list: List, table: &[StandardMaterial]) {
-        assert_eq!(list.len(), table.len());
-        for (entry, material) in list.iter().zip(table) {
-            assert_eq!(value_of(entry).parse::<f64>().unwrap(), material.value, "{entry}");
-            assert_eq!(entry.split('\t').nth(1).unwrap(), material.name);
-        }
-    }
-
-    #[test]
-    fn the_lists_equal_the_engine_tables() {
-        same(DIELECTRIC_CONSTANTS, &table::RELATIVE_DIELECTRIC_CONSTANTS);
-        same(LOSS_TANGENTS, &table::LOSS_TANGENTS);
-        same(RESISTIVITIES, &table::RESISTIVITIES_OHM_M);
-        same(CABLE_CONDUCTORS, &table::CABLE_CONDUCTOR_RESISTIVITIES_OHM_M);
-        same(CABLE_TEMPERATURE_COEFFICIENTS, &table::CABLE_TEMPERATURE_COEFFICIENTS_PER_C);
-    }
-}

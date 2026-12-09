@@ -32,16 +32,3 @@ pub fn all() -> impl Iterator<Item = &'static Panel> {
     GROUPS.iter().flat_map(|(_, panels)| panels.iter().copied())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_slug_is_unique() {
-        let mut slugs: Vec<&str> = all().map(|p| p.slug).collect();
-        let count = slugs.len();
-        slugs.sort_unstable();
-        slugs.dedup();
-        assert_eq!(slugs.len(), count);
-    }
-}

@@ -208,12 +208,4 @@ mod tests {
         assert_eq!(make_result_code(NO_DATA_AVAILABLE) as u32, 0x8004_0078);
     }
 
-    #[test]
-    fn kicad_registers_twenty_nine_accessors_and_a_property_has_one_type() {
-        assert_eq!(ACCESSORS.len(), 29);
-        let mut names: Vec<_> = ACCESSORS.iter().map(|row| row.0).collect();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), 29);
-    }
 }

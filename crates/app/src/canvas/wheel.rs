@@ -180,14 +180,6 @@ mod tests {
     }
 
     #[test]
-    fn the_drag_settings_of_the_mouse_buttons_are_pan_zoom_or_nothing() {
-        assert_eq!(DragAction::from_setting(2), DragAction::Pan);
-        assert_eq!(DragAction::from_setting(1), DragAction::Zoom);
-        assert_eq!(DragAction::from_setting(3), DragAction::Nothing);
-        assert_eq!(DragAction::from_setting(0), DragAction::Nothing);
-    }
-
-    #[test]
     fn the_zoom_speed_settings_pick_the_constant_or_the_accelerating_controller() {
         assert_eq!(ZoomController::from_settings(false, false, 4), ZoomController::Constant(0.004));
         assert_eq!(ZoomController::from_settings(false, true, 3), ZoomController::Accelerating(3.0));

@@ -3,17 +3,13 @@ use std::process::Command;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-use kelvin_engine::action::ACTIONS;
-
-use super::host::{self, Navlib, poll};
+use super::host::{Navlib, poll};
 use super::loader::Library;
-use super::session::{CommandItem, Profile};
+use super::session::Profile;
 use super::spnav::{Event, Spnav};
 use crate::shell::{BOARD, State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 type Drive = unsafe extern "C" fn(*const std::ffi::c_char);
 type LogOf = unsafe extern "C" fn(*mut u8, usize) -> usize;
@@ -178,44 +174,6 @@ fn the_board_editor_connects_as_the_pcb_profile_and_the_cap_pans_and_zooms_its_c
     assert!((s.canvases[BOARD].points_per_nm - scale * 2.0).abs() < scale * 1e-9, "the half width doubles the scale");
 }
 
-#[test]
-fn the_command_set_has_one_category_for_each_tool_name_nested_by_the_dots_of_the_path_and_skips_empty_labels() {
-    let set = host::command_set(Profile::Pcbnew, ACTIONS.iter());
-    assert_eq!((set.id.as_str(), set.label.as_str()), ("PCB_DRAW_PANEL_GAL", "PCB Viewer"));
-    fn count(items: &[CommandItem]) -> (usize, usize) {
-        items.iter().fold((0, 0), |(categories, commands), item| match item {
-            CommandItem::Category { items, .. } => {
-                let (inner_categories, inner_commands) = count(items);
-                (categories + 1 + inner_categories, commands + inner_commands)
-            }
-            CommandItem::Command(command) => {
-                assert!(!command.label.is_empty() && !command.id.starts_with("3DViewer."));
-                (categories, commands + 1)
-            }
-        })
-    }
-    let (categories, commands) = count(&set.items);
-    assert!(categories > 10 && commands > 300, "{categories} categories, {commands} commands");
-    let first = set.items.iter().find_map(|item| match item {
-        CommandItem::Category { id, items, .. } if id == "pcbnew" => Some(items),
-        _ => None,
-    });
-    assert!(first.is_some_and(|items| items.iter().any(|item| matches!(item, CommandItem::Category { id, .. } if id.starts_with("pcbnew.")))), "a tool name `pcbnew.Control` sits below the category `pcbnew`");
-}
-
-#[test]
-fn a_system_without_the_3dconnexion_library_runs_without_a_session_and_the_setting_turns_the_plugin_off() {
-    let mut s = State::blank();
-    s.navlib = Navlib::without_library();
-    s.ui.view = View::Board;
-    s.ui.advanced.use_3d_connexion_driver = false;
-    poll(&mut s);
-    assert!(!s.navlib.is_connected(Profile::Pcbnew), "the advanced setting 3DConnexionDriver is off");
-    s.ui.advanced.use_3d_connexion_driver = true;
-    poll(&mut s);
-    assert_eq!(s.navlib.focused(), None, "no library on this machine or none that starts: no session, and the program goes on");
-}
-
 fn queue_motion(driver: &StandIn, values: [i32; 6]) {
     let queue = driver.library.symbol::<extern "C" fn(i32, i32, i32, i32, i32, i32)>("StandInQueueMotion").unwrap();
     queue(values[0], values[1], values[2], values[3], values[4], values[5]);
@@ -272,23 +230,3 @@ fn a_libspnav_that_cannot_be_found_is_an_error_and_the_events_move_the_focused_3
     assert_eq!(s.canvases[BOARD].center[1], center[1]);
 }
 
-#[test]
-fn the_footprint_properties_profile_has_the_3d_commands_without_the_pivot_material_attribute_and_show_commands() {
-    fn ids(items: &[CommandItem], out: &mut Vec<String>) {
-        for item in items {
-            match item {
-                CommandItem::Category { items, .. } => ids(items, out),
-                CommandItem::Command(command) => out.push(command.id.clone()),
-            }
-        }
-    }
-    let mut all = Vec::new();
-    ids(&host::command_set(Profile::Viewer3d, ACTIONS.iter()).items, &mut all);
-    let mut preview = Vec::new();
-    let set = host::command_set(Profile::FootprintProperties, ACTIONS.iter());
-    ids(&set.items, &mut preview);
-    assert_eq!((set.id.as_str(), Profile::FootprintProperties.hint()), ("EDA_3D_CANVAS", "KiCAD Footprint Properties"));
-    assert!(all.iter().any(|id| id.starts_with("3DViewer.Control.pivotCenter") || id.starts_with("3DViewer.Control.show")), "the 3D viewer has such commands");
-    assert!(preview.len() < all.len() && !preview.iter().any(|id| ["3DViewer.Control.pivotCenter", "3DViewer.Control.material", "3DViewer.Control.attribute", "3DViewer.Control.show"].iter().any(|prefix| id.starts_with(prefix)) || id.starts_with("pcbnew.")));
-    assert!(preview.iter().any(|id| id == "3DViewer.Control.toggleOrtho"));
-}

@@ -23,61 +23,50 @@ fn check(model_type: Type, pwl_value: &str, present: &[&str], absent: &[&str]) {
 }
 
 #[test]
-fn pwl_plain_numbers() {
-    check(Type::VPwl, "0 0 1 1 2 0", &["PWL(", "0 0 1 1 2 0"], &[]);
+fn pwl_generation_cases() {
+    let cases: [(&str, fn()); 12] = [
+        ("pwl_plain_numbers", || {
+            check(Type::VPwl, "0 0 1 1 2 0", &["PWL(", "0 0 1 1 2 0"], &[]);
+        }),
+        ("pwl_micro_prefix", || {
+            check(Type::VPwl, "0 0 1u 0 2u 1", &["1u", "2u"], &["PWL( )"]);
+        }),
+        ("pwl_milli_prefix", || {
+            check(Type::VPwl, "0 0 1m 1 2m 0", &["1m"], &["PWL( )"]);
+        }),
+        ("pwl_mega_prefix", || {
+            check(Type::VPwl, "0 0 1M 1", &["1Meg"], &[]);
+        }),
+        ("pwl_parameter_reference", || {
+            check(Type::VPwl, "0 0 {t_start} 1", &["{t_start}"], &["PWL( )"]);
+        }),
+        ("pwl_mixed_params_and_prefixes", || {
+            check(Type::VPwl, "0 0 {t_rise} 1u {t_fall} 0", &["{t_rise}", "{t_fall}", "1u"], &[]);
+        }),
+        ("ipwl_prefixes_and_params", || {
+            check(Type::IPwl, "0 0 1u 500m {t_end} 1", &["1u", "500m", "{t_end}"], &[]);
+        }),
+        ("pwl_brace_expression_with_spaces", || {
+            check(Type::VPwl, "0 0 {t_start + 1u} 1", &["{t_start + 1u}"], &["PWL( )"]);
+        }),
+        ("pwl_nested_braces", || {
+            check(Type::VPwl, "0 0 {max( {t_a}, {t_b} )} 1", &["{max( {t_a}, {t_b} )}"], &[]);
+        }),
+        ("pwl_brace_mega_prefix", || {
+            check(Type::VPwl, "0 0 {t_start + 1M} 1", &["1Meg"], &["1M}"]);
+        }),
+        ("pwl_brace_preserves_identifiers_and_operators", || {
+            check(Type::VPwl, "0 0 {t_start + 1u * scale} 1", &["{t_start + 1u * scale}"], &[]);
+        }),
+        ("pwl_brace_leaves_existing_meg_spelling", || {
+            check(Type::VPwl, "0 0 {1Meg + t_start} 1", &["{1Meg + t_start}"], &[]);
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
-#[test]
-fn pwl_micro_prefix() {
-    check(Type::VPwl, "0 0 1u 0 2u 1", &["1u", "2u"], &["PWL( )"]);
-}
-
-#[test]
-fn pwl_milli_prefix() {
-    check(Type::VPwl, "0 0 1m 1 2m 0", &["1m"], &["PWL( )"]);
-}
-
-#[test]
-fn pwl_mega_prefix() {
-    check(Type::VPwl, "0 0 1M 1", &["1Meg"], &[]);
-}
-
-#[test]
-fn pwl_parameter_reference() {
-    check(Type::VPwl, "0 0 {t_start} 1", &["{t_start}"], &["PWL( )"]);
-}
-
-#[test]
-fn pwl_mixed_params_and_prefixes() {
-    check(Type::VPwl, "0 0 {t_rise} 1u {t_fall} 0", &["{t_rise}", "{t_fall}", "1u"], &[]);
-}
-
-#[test]
-fn ipwl_prefixes_and_params() {
-    check(Type::IPwl, "0 0 1u 500m {t_end} 1", &["1u", "500m", "{t_end}"], &[]);
-}
-
-#[test]
-fn pwl_brace_expression_with_spaces() {
-    check(Type::VPwl, "0 0 {t_start + 1u} 1", &["{t_start + 1u}"], &["PWL( )"]);
-}
-
-#[test]
-fn pwl_nested_braces() {
-    check(Type::VPwl, "0 0 {max( {t_a}, {t_b} )} 1", &["{max( {t_a}, {t_b} )}"], &[]);
-}
-
-#[test]
-fn pwl_brace_mega_prefix() {
-    check(Type::VPwl, "0 0 {t_start + 1M} 1", &["1Meg"], &["1M}"]);
-}
-
-#[test]
-fn pwl_brace_preserves_identifiers_and_operators() {
-    check(Type::VPwl, "0 0 {t_start + 1u * scale} 1", &["{t_start + 1u * scale}"], &[]);
-}
-
-#[test]
-fn pwl_brace_leaves_existing_meg_spelling() {
-    check(Type::VPwl, "0 0 {1Meg + t_start} 1", &["{1Meg + t_start}"], &[]);
-}

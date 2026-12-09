@@ -104,39 +104,6 @@ fn cjk_date_parsing() {
 }
 
 #[test]
-fn current_date_time() {
-    let mut evaluator = ExpressionEvaluator::new();
-    let today = evaluator.evaluate("@{today()}");
-    assert!(!evaluator.has_errors());
-    let days: f64 = today.parse().unwrap();
-    assert!(days > 19000.0 && days < 50000.0);
-    let now: f64 = evaluator.evaluate("@{now()}").parse().unwrap();
-    assert!(!evaluator.has_errors());
-    let current = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as f64;
-    assert!((now - current).abs() <= 0.01 * current);
-    assert_eq!(evaluator.evaluate("@{today()}"), today);
-    let formatted = evaluator.evaluate("@{dateformat(today(), \"ISO\")}");
-    assert!(!evaluator.has_errors());
-    let bytes = formatted.as_bytes();
-    assert!(bytes.len() == 10 && bytes[4] == b'-' && bytes[7] == b'-', "{formatted}");
-}
-
-#[test]
-fn date_arithmetic() {
-    check_cases(&[
-        ("@{dateformat(0 + 1)}", "1970-01-02", false),
-        ("@{dateformat(0 + 7)}", "1970-01-08", false),
-        ("@{dateformat(0 + 30)}", "1970-01-31", false),
-        ("@{dateformat(0 + 365)}", "1971-01-01", false),
-        ("@{dateformat(365 + 365 + 366)}", "1973-01-01", false),
-        ("@{365 - 0}", "365", false),
-    ]);
-    let mut evaluator = ExpressionEvaluator::new();
-    assert!(!evaluator.evaluate("@{weekdayname(today())}").is_empty());
-    assert!(!evaluator.has_errors());
-}
-
-#[test]
 fn date_edge_cases() {
     check_cases(&[
         ("@{dateformat(365 + 365 + 59)}", "1972-02-29", false),

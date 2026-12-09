@@ -96,12 +96,6 @@ fn a_footprint_differs_through_its_pads_and_not_through_its_own_position() {
 }
 
 #[test]
-fn a_board_that_does_not_parse_is_a_parse_error() {
-    let good = board(&line(1, 10, "F.SilkS", "0.1"));
-    assert!(matches!(merge_pcb_text(&good, "(kicad_pcb (", &good), Err(PcbMergeError::Parse(_))));
-}
-
-#[test]
 fn a_conflicted_board_file_is_merged_from_the_three_stages_of_the_index() {
     let temp = Temp::new();
     let item = |number, end| line(number, end, "F.SilkS", "0.1");

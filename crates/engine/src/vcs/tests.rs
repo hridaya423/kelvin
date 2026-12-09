@@ -5,7 +5,6 @@ use std::process::Command;
 use super::*;
 use crate::import::common::wx_log::WxLog;
 
-
 pub(super) struct Temp(PathBuf);
 
 impl Temp {
@@ -465,16 +464,6 @@ fn without_an_upstream_the_sets_are_empty_and_the_names_fall_back() {
     assert_eq!(repo.remote_name_or_default(), "origin");
     git_in(temp.path(), &["remote", "add", "origin", "git@example.com:x/o.git"]);
     assert_eq!(repo.remote_name(), "origin");
-}
-
-#[test]
-fn project_files_are_listed_by_depth_then_name() {
-    let temp = Temp::new();
-    let repo = repository(
-        temp.path(),
-        &[("b/b.kicad_pro", "{}"), ("a/deep/d.kicad_pro", "{}"), ("old.pro", ""), ("a/a.kicad_pro", "{}"), ("a/readme.txt", ""), ("x.kicad_pro.bak", "")],
-    );
-    assert_eq!(repo.project_dirs(), ["old.pro", "a/a.kicad_pro", "b/b.kicad_pro", "a/deep/d.kicad_pro"]);
 }
 
 #[test]

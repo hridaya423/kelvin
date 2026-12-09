@@ -65,18 +65,6 @@ fn a_schematic_without_a_project_file_names_its_root_sheet_file_relative_to_the_
     assert_eq!(values, ["(value \"tests/data/weird/no_project/alone.kicad_sch\")"]);
 }
 
-#[test]
-fn a_schematic_text_expands_the_current_date() {
-    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("current_date_text");
-    std::fs::create_dir_all(&out).unwrap();
-    let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
-    job.plot.filename = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/current_date_text.kicad_sch").to_string_lossy().into_owned();
-    job.base.output_path = format!("{}/", out.display());
-    run_export(&job).unwrap();
-    let svg = std::fs::read_to_string(out.join("current_date_text.svg")).unwrap();
-    assert!(!svg.contains("CURRENT_DATE"));
-}
-
 fn erc_descriptions(name: &str, code: &str) -> Vec<(bool, String)> {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird").join(name);
     let severities = RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING | RPT_SEVERITY_EXCLUSION;

@@ -47,27 +47,35 @@ fn check_same(loaded: &Barcode, saved: &Barcode, board: &Board, loaded_board: &B
 }
 
 #[test]
-fn barcode_write_read() {
-    let mut board = Board::default();
-    let barcode = qr_barcode("12345", V2::new(mm_to_iu(1.0), mm_to_iu(2.0)), mm_to_iu(3.0));
-    board.drawings.push(Drawing::Barcode(barcode.clone()));
-    let text = write_board(&board);
-    let loaded_board = parse_board(&text).expect("the saved board parses");
-    check_same(barcode_of(&loaded_board.drawings), &barcode, &board, &loaded_board);
-    assert_eq!(barcode_of(&loaded_board.drawings).uuid, barcode.uuid);
-}
-
-#[test]
-fn barcode_footprint_write_read() {
-    let mut footprint = Footprint::new();
-    let barcode = qr_barcode("12345", V2::new(1_000_000, 2_000_000), 3_000_000);
-    footprint.drawings.push(Drawing::Barcode(barcode.clone()));
-    let text = write_footprint(&footprint);
-    let loaded = parse_footprint(&text).expect("the saved footprint parses");
-    let loaded_barcode = barcode_of(&loaded.drawings);
-    let board = Board::default();
-    check_same(loaded_barcode, &barcode, &board, &board);
-    assert_eq!(loaded_barcode.uuid, barcode.uuid);
+fn barcode_roundtrip_cases() {
+    let cases: [(&str, fn()); 2] = [
+        ("barcode_write_read", || {
+            let mut board = Board::default();
+            let barcode = qr_barcode("12345", V2::new(mm_to_iu(1.0), mm_to_iu(2.0)), mm_to_iu(3.0));
+            board.drawings.push(Drawing::Barcode(barcode.clone()));
+            let text = write_board(&board);
+            let loaded_board = parse_board(&text).expect("the saved board parses");
+            check_same(barcode_of(&loaded_board.drawings), &barcode, &board, &loaded_board);
+            assert_eq!(barcode_of(&loaded_board.drawings).uuid, barcode.uuid);
+        }),
+        ("barcode_footprint_write_read", || {
+            let mut footprint = Footprint::new();
+            let barcode = qr_barcode("12345", V2::new(1_000_000, 2_000_000), 3_000_000);
+            footprint.drawings.push(Drawing::Barcode(barcode.clone()));
+            let text = write_footprint(&footprint);
+            let loaded = parse_footprint(&text).expect("the saved footprint parses");
+            let loaded_barcode = barcode_of(&loaded.drawings);
+            let board = Board::default();
+            check_same(loaded_barcode, &barcode, &board, &board);
+            assert_eq!(loaded_barcode.uuid, barcode.uuid);
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 struct PositionCase {

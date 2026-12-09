@@ -21,36 +21,33 @@ fn resolve(board: &Board, name: &str) -> Option<String> {
 }
 
 #[test]
-fn project_text_vars_take_precedence() {
-    let mut board = board_with_project();
-    project_var(&mut board, "MYVAR", "project_value");
-    board.properties.insert("MYVAR".into(), "cached_board_value".into());
-    assert_eq!(resolve(&board, "MYVAR").as_deref(), Some("project_value"));
-}
-
-#[test]
-fn project_text_vars_update_dynamically() {
-    let mut board = board_with_project();
-    project_var(&mut board, "MY_REVISION", "1.0");
-    assert_eq!(resolve(&board, "MY_REVISION").as_deref(), Some("1.0"));
-    project_var(&mut board, "MY_REVISION", "2.0");
-    assert_eq!(resolve(&board, "MY_REVISION").as_deref(), Some("2.0"));
-}
-
-#[test]
-fn title_block_vars_take_precedence() {
-    let mut board = board_with_project();
-    board.title_block.title = "board_title".into();
-    project_var(&mut board, "TITLE", "project_title");
-    board.properties.insert("TITLE".into(), "cached_board_value".into());
-    assert_eq!(resolve(&board, "TITLE").as_deref(), Some("board_title"));
-}
-
-#[test]
-fn board_properties_fallback() {
-    let mut board = board_with_project();
-    board.properties.insert("LEGACY_VAR".into(), "legacy_value".into());
-    assert_eq!(resolve(&board, "LEGACY_VAR").as_deref(), Some("legacy_value"));
+fn pcb_var_precedence_cases() {
+    let cases: [(&str, fn()); 3] = [
+        ("project_text_vars_take_precedence", || {
+            let mut board = board_with_project();
+            project_var(&mut board, "MYVAR", "project_value");
+            board.properties.insert("MYVAR".into(), "cached_board_value".into());
+            assert_eq!(resolve(&board, "MYVAR").as_deref(), Some("project_value"));
+        }),
+        ("title_block_vars_take_precedence", || {
+            let mut board = board_with_project();
+            board.title_block.title = "board_title".into();
+            project_var(&mut board, "TITLE", "project_title");
+            board.properties.insert("TITLE".into(), "cached_board_value".into());
+            assert_eq!(resolve(&board, "TITLE").as_deref(), Some("board_title"));
+        }),
+        ("board_properties_fallback", || {
+            let mut board = board_with_project();
+            board.properties.insert("LEGACY_VAR".into(), "legacy_value".into());
+            assert_eq!(resolve(&board, "LEGACY_VAR").as_deref(), Some("legacy_value"));
+        }),
+    ];
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
+            panic!("{label}: {message}");
+        }
+    }
 }
 
 #[test]

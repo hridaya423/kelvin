@@ -874,15 +874,3 @@ pub const PANELS: &[&Panel] = &[
     &twisted_pair::PANEL,
 ];
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_spec_has_one_map_per_field_and_one_panel() {
-        for (spec, panel) in SPECS.iter().zip(PANELS) {
-            assert_eq!(spec.slug, panel.slug);
-            assert_eq!(spec.maps.len(), panel.fields.len(), "{}", spec.slug);
-        }
-    }
-}

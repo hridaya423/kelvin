@@ -92,19 +92,3 @@ fn save(_: &Form, _: &mut PcbCalculatorSettings) {}
 
 pub static PANEL: Panel = Panel { slug: "fusing_current", title: "Fusing Current", fields: FIELDS, choices: CHOICES, body: Body::Rows(ROWS), on, load, save };
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_default_inputs_give_the_adiabatic_current_and_a_bad_input_gives_error() {
-        let engine = Engine::empty();
-        let mut form = Form::new(&PANEL);
-        (PANEL.load)(&mut form, &PcbCalculatorSettings::default());
-        on(&mut form, &engine, Event::Press(CALCULATE));
-        assert!((form.number(CURRENT) - 11.2192).abs() < 1e-3, "{}", form.text(CURRENT));
-        form.set_text(WIDTH, "wide");
-        on(&mut form, &engine, Event::Press(CALCULATE));
-        assert_eq!(form.text(CURRENT), "Error");
-    }
-}

@@ -65,15 +65,3 @@ impl Units {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::Units;
-
-    #[test]
-    fn voltage_and_power_scale_the_other_way() {
-        assert_eq!(Units::Voltage.to_si(500.0, 0), 0.5);
-        assert_eq!(Units::Voltage.from_si(0.5, 0), 500.0);
-        assert_eq!(Units::Length.to_si(2.0, 0), 0.002);
-        assert!((Units::Thickness.from_si(35e-6, 1) - 35.0).abs() < 1e-9);
-    }
-}

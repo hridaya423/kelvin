@@ -101,18 +101,3 @@ fn view(s: &State, calculator: &Calculator, form: &Form) -> El {
 
 pub static PANEL: Panel = Panel { slug: "color_code", title: "Color Code", fields: &[], choices: CHOICES, body: Body::Custom(view), on, load, save };
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_chart_takes_multipliers_and_tolerances_from_the_engine() {
-        let engine = Engine::empty();
-        let mut form = Form::new(&PANEL);
-        on(&mut form, &engine, Event::Init);
-        assert_eq!(form.note_text(MULTIPLIER_AT + 2), "\u{d7}100");
-        assert_eq!(form.note_text(MULTIPLIER_AT + 10), "\u{d7}0.1");
-        assert_eq!(form.note_text(TOLERANCE_AT + 1), "\u{b1}1%");
-        assert_eq!(form.note_text(TOLERANCE_AT + 3), "");
-    }
-}

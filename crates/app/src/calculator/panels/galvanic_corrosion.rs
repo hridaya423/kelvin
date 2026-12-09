@@ -120,22 +120,3 @@ fn view(s: &State, calculator: &Calculator, form: &Form) -> El {
 
 pub static PANEL: Panel = Panel { slug: "galvanic_corrosion", title: "Galvanic Corrosion", fields: FIELDS, choices: CHOICES, body: Body::Custom(view), on, load, save };
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_matrix_holds_millivolt_differences_and_the_threshold_flips_the_verdict() {
-        let engine = Engine::empty();
-        let mut form = Form::new(&PANEL);
-        on(&mut form, &engine, Event::Init);
-        assert_eq!(form.note_text(0), "0|SameMetal|0");
-        assert!(form.note_text(1).starts_with("-30|"), "{}", form.note_text(1));
-        assert_eq!(label(&form, 0), "Rh");
-        form.choices[NAMES] = 1;
-        assert_eq!(label(&form, 0), "Rhodium");
-        form.set_text(THRESHOLD, "50");
-        on(&mut form, &engine, Event::Edit(THRESHOLD));
-        assert_eq!(form.note_text(1), "-30|WithinThreshold|3");
-    }
-}

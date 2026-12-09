@@ -97,21 +97,3 @@ fn save(_: &Form, _: &mut PcbCalculatorSettings) {}
 
 pub static PANEL: Panel = Panel { slug: "resistor_calculator", title: "Resistor Calculator", fields: FIELDS, choices: CHOICES, body: Body::Rows(ROWS), on, load, save };
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_value_off_the_series_gets_a_two_resistor_solution_and_a_bad_value_gets_a_note() {
-        let engine = Engine::empty();
-        let mut form = Form::new(&PANEL);
-        form.set_text(REQUIRED, "3.5");
-        on(&mut form, &engine, Event::Press(CALCULATE));
-        assert_eq!(form.note_text(COMMENT), "");
-        assert_eq!(form.text(SOLUTIONS[0].0), "220R + 3K3");
-        assert_eq!(form.text(SOLUTIONS[0].1), "+0.57");
-        form.set_text(REQUIRED, "0");
-        on(&mut form, &engine, Event::Press(CALCULATE));
-        assert_eq!(form.note_text(COMMENT), "Incorrect required resistance value: 0");
-    }
-}

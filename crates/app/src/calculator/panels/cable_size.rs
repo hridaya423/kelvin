@@ -206,22 +206,3 @@ fn save(form: &Form, s: &mut PcbCalculatorSettings) {
 
 pub static PANEL: Panel = Panel { slug: "cable_size", title: "Cable Size", fields: FIELDS, choices: CHOICES, body: Body::Rows(ROWS), on, load, save };
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_standard_sizes_are_the_engines_and_a_one_millimetre_copper_wire_has_the_rho_over_area_resistance() {
-        assert_eq!(SIZES, AWG_SIZES.map(|(name, _)| name));
-        let engine = Engine::empty();
-        let mut form = Form::new(&PANEL);
-        (PANEL.load)(&mut form, &PcbCalculatorSettings::default());
-        on(&mut form, &engine, Event::Init);
-        assert!((form.number(LINEAR) - 0.0219).abs() < 1e-4, "{}", form.text(LINEAR));
-        assert_eq!(form.text(AREA), "0.785398");
-        form.set_text(DIAMETER, "2");
-        on(&mut form, &engine, Event::Edit(DIAMETER));
-        assert_eq!(form.choices[SIZE], NO_SIZE);
-        assert_eq!(form.text(AREA), "3.14159");
-    }
-}

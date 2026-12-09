@@ -3,9 +3,7 @@ use std::path::Path;
 
 use super::*;
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn board() -> State {
     let path = Path::new(pic_path());
@@ -22,35 +20,6 @@ fn routing_from_an_unrouted_pad() -> State {
     s.run(Action::RouteSelected);
     assert!(route(&mut s).is_some_and(|r| r.routing), "Route Selected starts a route at the unrouted pad");
     s
-}
-
-#[test]
-fn the_layer_pair_action_opens_the_card_for_the_pair_and_a_set_pair_step_keeps_the_default_pair_unnamed() {
-    let mut s = board();
-    assert!(!s.tools.pair_card);
-    s.run(Action::RouteLayerPair);
-    assert!(s.tools.pair_card, "the action opens the layer pair card");
-    assert!(s.tools.via_card.is_none() && s.tools.sizes.is_none(), "one card at a time");
-    session_step(&mut s, "route.set_layer_pair", json!({ "top": "F.Cu", "bottom": "B.Cu" }), "Layer pair").unwrap();
-    assert_eq!(super::super::pair_card::suffix(&s), "", "the default pair adds nothing to the route title");
-    assert!(session_step(&mut s, "route.set_layer_pair", json!({ "top": "In1.Cu", "bottom": "B.Cu" }), "Layer pair").is_err(), "a layer that the board does not have is refused");
-    super::super::pair_card::close(&mut s);
-    assert!(!s.tools.pair_card);
-}
-
-#[test]
-fn the_custom_size_action_opens_the_size_card_with_the_current_custom_sizes() {
-    let mut s = board();
-    assert!(s.tools.sizes.is_none());
-    s.run(Action::RouteCustomSize);
-    assert!(s.tools.sizes.is_some(), "the action opens the track and via size card");
-    session_step(&mut s, "route.set_sizes", json!({ "choice": "custom", "width": 400_000, "via_diameter": 900_000, "via_drill": 500_000 }), "Sizes").unwrap();
-    let sizes = s.engine.as_ref().unwrap().route_sizes();
-    assert_eq!((sizes.custom_track_width, sizes.custom_via_size.diameter, sizes.custom_via_size.drill), (400_000, 900_000, 500_000));
-    s.run(Action::RouteCustomSize);
-    assert!(s.tools.sizes.is_some(), "the card opens again with the new values");
-    super::super::size_card::close(&mut s);
-    assert!(s.tools.sizes.is_none());
 }
 
 #[test]

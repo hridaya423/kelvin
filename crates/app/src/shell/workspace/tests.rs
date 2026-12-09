@@ -109,20 +109,6 @@ fn app_wide_state_follows_the_window_and_project_state_stays_in_its_tab() {
 }
 
 #[test]
-fn split_view_shows_both_editors_and_full_width_gives_one_the_window() {
-    let (mut s, _, _) = two_projects("split");
-    assert!(split::possible(&s));
-    split::toggle(&mut s);
-    assert!(split::showing_both(&s));
-    assert!(split::shows(&s, View::Schematic) && split::shows(&s, View::Board));
-    split::full_width(&mut s);
-    assert!(!split::showing_both(&s));
-    assert!(split::shows(&s, View::Board) && !split::shows(&s, View::Schematic));
-    split::full_width(&mut s);
-    assert!(split::showing_both(&s));
-}
-
-#[test]
 fn the_split_with_the_3d_view_keeps_the_keyboard_on_the_board_and_shows_nothing_else() {
     let (mut s, _, _) = two_projects("model");
     s.set_view(View::Schematic);

@@ -1572,9 +1572,7 @@ mod tests {
         V2::new(x, y)
     }
 
-    fn pic_path() -> &'static str {
-        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-    }
+    use crate::test_ref::pic_project as pic_path;
 
     fn schematic() -> State {
         let path = std::path::Path::new(pic_path());
@@ -2388,27 +2386,6 @@ mod tests {
     }
 
     #[test]
-    fn rotate_turns_the_selected_symbol_and_undo_turns_it_back() {
-        use kelvin_engine::sch::screen::SchItem;
-        let mut s = schematic();
-        let symbol = items(&s).into_iter().find_map(|item| match item {
-            SchItem::Symbol(symbol) => Some(symbol.uuid),
-            _ => None,
-        });
-        let id = symbol.expect("the sheet has a symbol");
-        let shown = |s: &State| items(s).into_iter().find_map(|item| match item {
-            SchItem::Symbol(symbol) if symbol.uuid == id => Some(format!("{:?}", symbol.transform)),
-            _ => None,
-        });
-        let before = shown(&s);
-        s.set_selection([id].into_iter().collect());
-        s.run(Action::Rotate);
-        assert_ne!(shown(&s), before);
-        s.history_apply(false).unwrap();
-        assert_eq!(shown(&s), before);
-    }
-
-    #[test]
     fn the_first_corner_follows_the_longer_leg_then_keeps_its_posture() {
         let mut d = Draw::new(Kind::Wire);
         d.click(v(0, 0));
@@ -2453,17 +2430,6 @@ mod tests {
     }
 
     #[test]
-    fn annotate_automatically_toggles_the_number_that_a_placed_symbol_gets() {
-        let mut s = schematic();
-        assert_eq!(s.checked(Action::AnnotateAuto), Some(true));
-        s.run(Action::AnnotateAuto);
-        assert_eq!(s.checked(Action::AnnotateAuto), Some(false));
-        assert!(!s.ui.eeschema.annotation_automatic, "the toggle is the setting `annotation.automatic` of the schematic editor");
-        s.run(Action::AnnotateAuto);
-        assert_eq!(s.checked(Action::AnnotateAuto), Some(true));
-    }
-
-    #[test]
     fn free_mode_draws_one_diagonal_segment_per_click() {
         let mut d = Draw::new(Kind::Wire);
         d.mode = LINE_MODE_FREE;
@@ -2492,19 +2458,6 @@ mod tests {
         d.follow(v(100, 90));
         assert_eq!(d.points().first(), Some(&v(0, 0)));
         assert_eq!(d.points().last(), Some(&v(100, 90)));
-    }
-
-    #[test]
-    fn the_line_mode_actions_set_the_setting_and_next_goes_round() {
-        let mut s = schematic();
-        s.run(Action::LineModeFree);
-        assert_eq!(s.ui.eeschema.drawing_line_mode, 0);
-        s.run(Action::LineModeNext);
-        assert_eq!(s.ui.eeschema.drawing_line_mode, 1);
-        s.run(Action::LineMode45);
-        assert_eq!(s.checked(Action::LineMode45), Some(true));
-        s.run(Action::LineModeNext);
-        assert_eq!(s.ui.eeschema.drawing_line_mode, 0);
     }
 
     #[test]

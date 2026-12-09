@@ -149,13 +149,6 @@ fn the_card_keeps_clear_of_the_pads_of_the_board_model_and_reads_them_once_per_n
     assert_ne!(hud(&s).pads.borrow().around, read, "a new neighbourhood reads the pads near it");
 }
 
-#[test]
-fn the_card_counts_the_newer_floating_panels_as_obstacles() {
-    for key in ["agent-bar", "assembly", "plugin", "ghost-drc", "sync", "bom"] {
-        assert!(FLOATING.contains(&key), "{key}");
-    }
-}
-
 fn crowded() -> kelvin_engine::core::Engine {
     let dir = std::env::temp_dir().join(format!("kelvin-hud-index-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

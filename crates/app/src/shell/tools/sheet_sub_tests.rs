@@ -12,9 +12,7 @@ use crate::shell::keymap::Action;
 use crate::shell::sheets::box_of;
 use crate::shell::{SHEET, State, View, open, props};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn with_sheet_and_table() -> State {
     let path = Path::new(pic_path());
@@ -144,23 +142,6 @@ fn the_inspector_of_a_sheet_pin_shows_the_fields_of_its_dialog_and_edits_the_pin
     s.ui.inspect.field.focused = true;
     assert!(!s.commit_edit(&mut tx), "an empty name is refused");
     assert!(s.ui.inspect.error.is_some());
-}
-
-#[test]
-fn the_inspector_of_a_table_cell_shows_the_width_of_its_column_and_the_height_of_its_row() {
-    use crate::shell::model::PropValue;
-
-    let mut s = with_sheet_and_table();
-    let cell = {
-        let design = s.engine.as_ref().unwrap().design();
-        design.schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Table(table) = item { table.cells.get(3).map(|cell| cell.uuid) } else { None }).expect("the table has cells")
-    };
-    s.set_selection(std::iter::once(cell).collect());
-    let distance = |name: &str| match s.inspected(name).map(|row| row.value.clone()) {
-        Some(PropValue::Distance { iu, .. }) => iu,
-        other => panic!("{name}: {other:?}"),
-    };
-    assert!(distance("Column Width") > 0 && distance("Row Height") > 0, "{} x {}", distance("Column Width"), distance("Row Height"));
 }
 
 #[test]

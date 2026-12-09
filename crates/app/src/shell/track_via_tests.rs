@@ -1,21 +1,10 @@
-use std::path::Path;
-
 use serde_json::{Value, json};
 
 use super::palette::form;
-use super::{State, open};
+use super::State;
 use crate::dialogs::pcb::track_via_properties::scene;
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
-
-fn board() -> State {
-    let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
-    s
-}
+use crate::test_ref::installed_pic as board;
 
 fn args(s: &State) -> Value {
     s.palette.form.as_ref().expect("a form is open").call().args
@@ -47,17 +36,6 @@ fn a_blank_net_or_expansion_clears_what_the_items_share_and_a_preset_sets_the_pr
         _ => None,
     });
     assert_eq!(via.map(kelvin_engine::pcb::via_protection::preset_of), Some("vii"));
-}
-
-#[test]
-fn the_properties_key_opens_the_dialog_of_a_track_or_via_selection() {
-    use super::keymap::Action;
-    let mut s = board();
-    scene(&mut s, 1, 1);
-    s.palette.form = None;
-    s.ui.palette_open = false;
-    s.run(Action::Properties);
-    assert_eq!(s.palette.form.as_ref().and_then(|form| form.dialog.map(|dialog| dialog.title)), Some("Track & Via Properties"));
 }
 
 #[test]

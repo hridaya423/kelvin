@@ -148,9 +148,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_directory_is_scripting_plugins_below_the_user_documents() {
-        let directory = plugin_directory().expect("the documents folder is known");
-        assert!(directory.ends_with(Path::new("scripting").join("plugins")));
-    }
 }

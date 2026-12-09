@@ -99,3 +99,66 @@ For every test the packages name, the oldest commit adding it was read
   untouched file; passes isolated in 14.5 s; see Papp-13 note).
 - Remaining new-vs-base warnings: `place_board_block` (Papp-03's) and the pcb.rs pairing
   artifact present since Papp-10.
+
+### Papp-13: shell tests part 4 + wall-clock ruling
+
+- Deleted 66 tests, listed helpers, whole test modules in scene_dir.rs and tools/cursors.rs,
+  `println!` lines in 13 kept tests. Shared pic helpers in 19 places.
+- Strengthens (each mutated once, seen fail, restored, passes again):
+  - plot variant test: asserts the variant SVG contains `VARIANT-VALUE` and the base does
+    not (confirmed the SVG carries the text). Break cleared both variant fields in
+    shell/plot.rs (`variant_names` and `variant` — read_params fills the singular one);
+    test failed at the assert_ne. Restored.
+  - select_connection expansion test: searches wires for one whose selection strictly
+    grows on a second press, asserts superset-and-larger. Break: early return in
+    tools/select.rs `select_connection`. Both select_connection tests failed. Restored.
+  - select_connection pins test: after Delete, asserts the symbol owning the sub-selected
+    pin still exists (replaces `selected.len() <= before`). Same break as above.
+  - simulator plot test: deleted the `kelvin-plot-ac.png` temp-file debris write.
+    Break: early return in `simulator_export_schematic` (simulator/export.rs); failed.
+  - simulator user-signal test: dropped the syntax-help flag asserts and the
+    SPICE_FUNCTIONS restate; renamed to `..._and_an_empty_text_takes_it_away`.
+    Break: removed `editing_signal = Some(at)` (simulator/mod.rs); failed.
+  - pad tool test: places via the tool's `primary` click instead of `engine_call(place_call)`.
+    Break: Place arm → None in pad_tool.rs `primary`; failed.
+  - grid test: dropped the `for style in [0,1,2]` is_some loop.
+    Break: removed the flip in grid_view.rs `toggle`; failed.
+  - zone-fill tests (2): fixed 20 s sleeps replaced by a poll on a counting waker
+    (30 s cap loop, same idiom as the leak test in that file). Break: `drop(send)`
+    instead of sending the fill result (zone_fill.rs); both failed at the final assert.
+- Wall-clock ruling (decisions.md): elapsed-time asserts removed, behaviour asserts kept.
+  - `tools/route/autoroute.rs` test module: the 16 ms frame assert and its `times`
+    collection removed; test renamed `esc_stops_while_an_autoroute_routes_beside_them`.
+    Break: removed `run.job.cancel()` in `stop()`; test failed at `job.cancelled()`.
+    Hang-guard deadline asserts (60 s/120 s loop caps) kept: they bound waiting loops,
+    they are not performance asserts.
+  - `tools/route/worker_tests.rs`: four 5 ms asserts removed (three keep their
+    `route_lent()` conjunct; the pure-time one goes, the following queue-length assert
+    covers the behaviour). The 60 s deadline in `settled()` kept as a hang guard.
+  - `zone_fill_tests.rs`: the 50 ms "key returns at once" assert removed.
+  - `simulator_tests::the_plot_fills_while_the_run_goes_and_the_end_of_the_run_gives_the_final_traces`
+    (added by the orchestrator): it is in this package's file, but it holds no
+    elapsed-time assert — a 10 ms sleep paces its poll loop and the asserts are
+    behavioural (progressive trace growth). Nothing removed. It flaked once in the
+    Papp-12 full run (stale 61-point traces, then reset) and passes isolated (14.5 s).
+- Compiler follow-ons in owned files: dead fns `footprints`/`shown` in
+  workspace/recheck_tests.rs; unused imports (sheet_toolbar_tests, sch_highlight_tests,
+  tab_state_tests, view_action_tests, settings_events_tests, tools/grid.rs,
+  track_via_tests); println-orphaned variables `_`-prefixed or removed
+  (recheck_tests, visited_tests, select_actions_tests `started`, worker_tests `runs`).
+  One prefix initially hit a used binding (recheck R1 `before`); compile error caught it
+  and it was reverted.
+- Verify (PC): list 1830 (1896 − 66); `cargo check --workspace --all-targets` exit 0;
+  comments 0; action-audit 0 (664 / 230 / 14). Full `cargo test -p kelvin-app`:
+  **all targets pass, 0 failed** (bin 1752 passed, 51 ignored). Individual reruns of all
+  ten mutated tests pass after restore.
+- New-vs-base warnings remaining: `place_board_block` (Papp-03's), the pcb.rs pairing
+  artifact, and macro-generated `field_names` in shell/classified.rs (one generated impl
+  orphaned by the deletions; the macro itself stays).
+
+## Lane totals
+
+- Tests: 2073 → 1830 listed (−243: 67 + 41 + 69 + 66).
+- Commits: toolbar-gaps pre-commit, Papp-10, Papp-11, Papp-12, Papp-13 (see git log).
+- Skipped strengthens: kiway pin_of (Papp-12, reason above). Simulator plot_fills
+  wall-clock item: no time assert exists to remove (above).

@@ -554,7 +554,6 @@ import os
 
 import pcbnew
 
-
 class SelectionProbe(pcbnew.ActionPlugin):
     def defaults(self):
         self.name = "Selection probe"
@@ -579,7 +578,6 @@ class SelectionProbe(pcbnew.ActionPlugin):
         footprints[chosen].SetSelected()
         with open(os.path.join(os.path.dirname(__file__), "chosen.json"), "w") as handle:
             json.dump(chosen, handle)
-
 
 SelectionProbe().register()
 "#;
@@ -736,8 +734,4 @@ SelectionProbe().register()
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    #[test]
-    fn the_package_of_the_repository_is_found_for_the_runner() {
-        assert!(package_folder().is_some_and(|folder| folder.join("pcbnew").join("_runner.py").is_file()));
-    }
 }

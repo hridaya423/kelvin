@@ -1,21 +1,7 @@
 use super::keymap::Action;
 use super::kiway::{Frame, Mail};
 use super::plot_board_tests::board_copy;
-use super::View;
 use crate::preferences::pages::{File, PAGES, Row};
-
-#[test]
-fn the_update_menu_event_shows_the_state_of_an_action_in_its_menu_row_at_once() {
-    let (directory, mut s) = board_copy("update-menu");
-    s.set_view(View::Board);
-    let before = super::palette::menubar::checked(&s, Action::ToggleGrid);
-    assert!(before.is_some(), "the Show Grid row has a check mark");
-    s.run(Action::ToggleGrid);
-    assert_ne!(super::palette::menubar::checked(&s, Action::ToggleGrid), before, "the row follows the state without a refresh call");
-    s.run(Action::ToggleGrid);
-    assert_eq!(super::palette::menubar::checked(&s, Action::ToggleGrid), before);
-    let _ = std::fs::remove_dir_all(&directory);
-}
 
 #[test]
 fn the_update_preferences_event_applies_an_accepted_preference_to_the_running_editors() {

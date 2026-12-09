@@ -254,33 +254,6 @@ fn an_operating_point_run_puts_the_values_on_the_schematic_until_the_simulator_c
 }
 
 #[test]
-fn mark_sim_exclusions_is_a_checked_toggle_of_the_schematic_view() {
-    use super::keymap::Action;
-    let mut s = State::blank();
-    let before = s.checked(Action::SchMarkSimExclusions).unwrap();
-    assert!(s.toggle_appearance(Action::SchMarkSimExclusions));
-    assert_eq!(s.checked(Action::SchMarkSimExclusions), Some(!before));
-}
-
-#[test]
-fn legend_dotted_and_dark_plot_flip_the_look_of_the_plot() {
-    use crate::simulator::Panel;
-    let (directory, mut s) = demo_copy("look");
-    s.open_simulator();
-    let before = sim(&mut s).shown_look();
-    for panel in [Panel::Legend, Panel::Dotted, Panel::Dark] {
-        s.simulator_flip(panel);
-    }
-    let flipped = sim(&mut s).shown_look();
-    assert_eq!((flipped.legend, flipped.dotted, flipped.dark), (!before.legend, !before.dotted, !before.dark));
-    for panel in [Panel::Legend, Panel::Dotted, Panel::Dark] {
-        s.simulator_flip(panel);
-    }
-    assert_eq!(sim(&mut s).shown_look(), before);
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
 fn the_plot_goes_to_a_png_the_clipboard_text_and_the_schematic_as_an_image_item() {
     use kelvin_engine::sch::screen::SchItem;
     let (directory, mut s) = demo_copy("export");
@@ -299,7 +272,6 @@ fn the_plot_goes_to_a_png_the_clipboard_text_and_the_schematic_as_an_image_item(
     assert_eq!((info.width, info.height), (1920, 1080));
     let first = &pixels[..3];
     assert!(pixels.chunks(3).filter(|pixel| *pixel != first).count() > 2_000, "the traces, the grid and the labels are drawn");
-    std::fs::write(std::env::temp_dir().join("kelvin-plot-ac.png"), &png).unwrap();
     let images = |s: &State| {
         let screens = &s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().screens;
         screens.iter().flat_map(|loaded| loaded.screen.items.iter()).filter(|item| matches!(item, SchItem::Bitmap(_))).count()
@@ -857,7 +829,7 @@ fn save_workbook_as_asks_for_a_file_and_save_workbook_then_writes_that_file() {
 }
 
 #[test]
-fn a_user_signal_is_edited_in_place_and_the_syntax_help_lists_the_functions_of_spice() {
+fn a_user_signal_is_edited_in_place_and_an_empty_text_takes_it_away() {
     let (directory, mut s) = schematic_copy("usersignal");
     s.open_simulator();
     let signals = |s: &mut State| sim(s).user_signals.clone();
@@ -874,11 +846,6 @@ fn a_user_signal_is_edited_in_place_and_the_syntax_help_lists_the_functions_of_s
     sim(&mut s).signal_input = rune::TextEdit::new("  ");
     s.simulator_add_user_signal();
     assert!(signals(&mut s).is_empty(), "an empty text takes the signal away, as the grid of KiCad drops an empty row");
-    assert!(!sim(&mut s).syntax_help);
-    s.simulator_toggle_syntax_help();
-    assert!(sim(&mut s).syntax_help);
-    let functions = crate::simulator::view::SPICE_FUNCTIONS;
-    assert_eq!((functions.len(), functions[0], functions[32]), (33, "sqrt(x)", "limit(nom, avar)"));
     let _ = std::fs::remove_dir_all(&directory);
 }
 

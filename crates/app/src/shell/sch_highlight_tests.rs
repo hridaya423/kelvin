@@ -1,19 +1,8 @@
-use std::path::Path;
-
 use super::keymap::Action;
 use super::sch_highlight::{clear, set_connection};
-use super::{State, View, open};
+use super::State;
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
-
-fn opened() -> State {
-    let mut s = State::blank();
-    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
-    s.set_view(View::Schematic);
-    s
-}
+use crate::test_ref::pic_schematic as opened;
 
 fn highlighted(s: &State) -> (String, bool) {
     let sheets = s.sheets.as_ref().unwrap();
@@ -99,10 +88,3 @@ fn the_highlight_tool_stays_active_after_a_click_and_each_click_picks_the_connec
     assert!(!super::tools::highlighting_nets(&s), "Escape ends the picker");
 }
 
-#[test]
-fn the_highlight_tool_starts_only_in_the_schematic_editor() {
-    let mut s = State::blank();
-    s.ui.view = View::Board;
-    s.run(Action::SchHighlightNets);
-    assert!(!super::tools::highlighting_nets(&s));
-}

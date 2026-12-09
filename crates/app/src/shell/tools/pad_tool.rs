@@ -414,8 +414,7 @@ mod tests {
         moved(&mut s, point, Mods::default());
         let ghost = state_of(&mut s).unwrap().ghost.as_ref().map(|ghost| ghost.number.clone());
         assert_eq!(ghost.as_deref(), Some("9"), "the ghost takes the first free number");
-        let (document, cursor) = (s.footprint_editor.open.clone().unwrap(), state_of(&mut s).unwrap().cursor);
-        s.engine_call(place_call(&document, cursor, "1"));
+        primary(&mut s, &Drag::at_point(Phase::Up, point[0], point[1], 0.0, 0.0, 1), Mods::default());
         assert_eq!(pads(&s).len(), before + 1);
         s.history_apply(false).unwrap();
         assert_eq!(pads(&s).len(), before, "the placement is one undo step");
@@ -468,21 +467,6 @@ mod tests {
         };
         assert!(off_line < 2.0, "the cursor lands on the line: {off_line} nm off");
         assert!(anchor.is_some_and(|anchor| anchor.types & PT_ON_ELEMENT != 0), "with the on-element marker");
-    }
-
-    #[test]
-    fn the_anchor_tool_waits_for_a_click_and_the_click_moves_every_child_in_one_undo_step() {
-        let mut s = footprint_editor_state();
-        let first = footprint_pads(&s)[0].pos;
-        assert!(action(&mut s, Action::PlaceAnchor));
-        assert!(matches!(state_of(&mut s).map(|tool| &tool.mode), Some(Mode::Anchor)));
-        let document = s.footprint_editor.open.clone().unwrap();
-        s.tools.active = None;
-        s.engine_call(Call { command: "footprint.set_anchor".into(), args: json!({ "document": document, "at": [1_000_000, 1_000_000] }) });
-        let moved_to = footprint_pads(&s)[0].pos;
-        assert_eq!(moved_to - first, V2::new(-1_000_000, -1_000_000));
-        s.history_apply(false).unwrap();
-        assert_eq!(footprint_pads(&s)[0].pos, first);
     }
 
     #[test]

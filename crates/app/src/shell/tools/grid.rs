@@ -660,38 +660,11 @@ mod tests {
         assert!(grid_snapping(&s), "a view without an editor grid keeps the default");
     }
 
-    #[test]
-    fn the_footprint_editor_reads_its_own_magnetic_settings_and_the_board_editor_reads_its_own() {
-        use crate::shell::{State, View};
-        let mut s = State::blank();
-        s.ui.pcbnew.editing_magnetic_pads = NO_EFFECT;
-        s.ui.pcbnew.editing_magnetic_graphics = false;
-        s.ui.footprint_editor.editing_magnetic_pads = CAPTURE_ALWAYS;
-        s.ui.footprint_editor.editing_magnetic_graphics = true;
-        s.set_view(View::Footprint);
-        let footprint = Magnetic::of(&s);
-        assert!(footprint.pads && footprint.graphics && !footprint.tracks, "the footprint editor snaps by its own settings and has no tracks");
-        s.set_view(View::Board);
-        let board = Magnetic::of(&s);
-        assert!(!board.pads && !board.graphics, "the board editor keeps its own settings");
-    }
-
-    use std::path::Path;
-
     use kelvin_engine::pcb::expr::item::all_items;
     use crate::shell::keymap::Action;
-    use crate::shell::{State, open};
+    use crate::shell::State;
 
-    fn pic_path() -> &'static str {
-        crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-    }
-
-    fn board() -> State {
-        let path = Path::new(pic_path());
-        let mut s = State::blank();
-        s.install(open::open(path, s.look(), None).unwrap());
-        s
-    }
+    use crate::test_ref::installed_pic as board;
 
     fn uuid_where(s: &State, wanted: GridHelperGrids) -> Kiid {
         let b = board::host(s).unwrap().board;

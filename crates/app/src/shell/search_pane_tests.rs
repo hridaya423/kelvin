@@ -6,9 +6,7 @@ use super::keymap::Action;
 use super::search_pane;
 use super::{State, View, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 
 fn opened() -> State {
     let mut s = State::blank();
@@ -26,16 +24,6 @@ fn search(s: &mut State, query: &str) {
 
 fn cells(s: &State, column: usize) -> Vec<String> {
     s.search_pane.as_ref().unwrap().rows.iter().map(|hit| hit.cells[column].clone()).collect()
-}
-
-#[test]
-fn the_action_opens_the_pane_on_the_footprints_tab_and_closes_it_again() {
-    let mut s = opened();
-    let pane = s.search_pane.as_ref().expect("Ctrl+G opens the pane");
-    assert_eq!(pane.columns, ["Reference", "Value", "Layer", "X", "Y", "Library Link", "Library Description"]);
-    assert!(pane.rows.len() > 20, "an empty search lists every footprint");
-    s.run(Action::ToggleSearch);
-    assert!(s.search_pane.is_none());
 }
 
 #[test]
@@ -94,16 +82,6 @@ fn a_click_on_a_footprint_row_selects_it_and_pans_or_zooms_to_it_as_the_setting_
     assert!(s.canvases[canvas].destination().1 > 2e-5, "a zoom frames the footprint");
 }
 
-#[test]
-fn a_click_on_a_net_row_highlights_the_net() {
-    let mut s = opened();
-    search_pane::set_tab(&mut s, 2);
-    search(&mut s, "gnd");
-    let code: i32 = s.search_pane.as_ref().unwrap().rows[0].id.parse().unwrap();
-    search_pane::pick(&mut s, 0);
-    assert_eq!(s.net, Some(code));
-}
-
 fn sheet_opened() -> State {
     let mut s = State::blank();
     s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
@@ -134,24 +112,6 @@ fn the_key_opens_the_schematic_pane_on_the_symbols_tab_lists_the_symbols_of_ever
     s.run(Action::ToggleSearch);
     assert_eq!(s.search_pane.as_ref().map(|pane| pane.view), Some(View::Board), "the key in the board view opens the board pane");
     assert_eq!(s.search_pane.as_ref().unwrap().columns[2], "Layer");
-}
-
-#[test]
-fn the_other_tabs_of_the_schematic_pane_list_the_power_symbols_texts_labels_and_groups() {
-    let mut s = sheet_opened();
-    let tab = |s: &mut State, at: usize, columns: &[&str]| {
-        search_pane::set_tab(s, at);
-        assert_eq!(s.search_pane.as_ref().unwrap().columns, columns);
-    };
-    tab(&mut s, 1, &["Reference", "Value", "Page", "X", "Y"]);
-    assert!(!cells(&s, 0).is_empty());
-    assert!(cells(&s, 1).iter().any(|value| value.contains("GND") || value.contains("+5V")), "{:?}", cells(&s, 1));
-    tab(&mut s, 2, &["Type", "Text", "Page", "X", "Y"]);
-    tab(&mut s, 3, &["Type", "Name", "Page", "X", "Y"]);
-    assert!(cells(&s, 0).iter().any(|kind| kind == "Global" || kind == "Local" || kind == "Hierarchical"));
-    search(&mut s, "zzzzzz");
-    assert!(cells(&s, 0).is_empty(), "nothing matches");
-    tab(&mut s, 4, &["Name", "Page", "X", "Y"]);
 }
 
 #[test]
@@ -214,27 +174,6 @@ fn the_drills_tab_lists_each_kind_of_hole_and_a_click_selects_every_pad_and_via_
     assert_eq!(pane.rows[0].members.len(), count);
     search_pane::pick(&mut s, 0);
     assert_eq!(s.selected.len(), count, "every hole of the kind is selected");
-}
-
-#[test]
-fn the_ratsnest_and_groups_tabs_list_nets_with_connections_to_route_and_the_groups_of_the_board() {
-    let mut s = opened();
-    search_pane::set_tab(&mut s, 3);
-    assert_eq!(s.search_pane.as_ref().unwrap().columns, ["Name", "Class"]);
-    search_pane::set_tab(&mut s, 5);
-    assert_eq!(s.search_pane.as_ref().unwrap().columns, ["Type", "Name", "X", "Y"]);
-}
-
-#[test]
-fn a_double_click_opens_the_properties_of_the_row_and_on_a_net_row_the_net_classes_of_the_board_setup() {
-    let mut s = opened();
-    search_pane::activate(&mut s, 0);
-    let first = kelvin_engine::kiid::Kiid::parse(&s.search_pane.as_ref().unwrap().rows[0].id).unwrap();
-    assert!(s.selected.contains(&first), "the row is selected before the properties open");
-    search_pane::set_tab(&mut s, 2);
-    search_pane::activate(&mut s, 1);
-    let setup = s.setup.as_ref().expect("the board setup opens");
-    assert!(matches!(setup.pages[setup.current].body, crate::setup::Body::NetClasses(_)));
 }
 
 #[test]

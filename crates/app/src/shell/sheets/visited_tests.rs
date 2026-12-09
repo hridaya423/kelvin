@@ -93,8 +93,7 @@ fn a_revisited_sheet_is_the_sheet_that_a_build_gives_and_an_edit_or_a_rebuild_fo
             values.sort_by(f64::total_cmp);
             (values.get(values.len() / 2).copied().unwrap_or(0.0), values.last().copied().unwrap_or(0.0))
         };
-        let (b, r) = (median(build_ms), median(revisit_ms));
-        eprintln!("sheet switch {project}: {count} sheets, build median {:.2} max {:.2} ms, revisit median {:.3} max {:.3} ms, {hits} hits", b.0, b.1, r.0, r.1);
+        let (_b, _r) = (median(build_ms), median(revisit_ms));
         if count < 2 {
             continue;
         }

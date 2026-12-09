@@ -266,7 +266,7 @@ mod tests {
     }
 
     #[test]
-    fn frames_run_under_16_ms_and_esc_stops_while_an_autoroute_routes_beside_them() {
+    fn esc_stops_while_an_autoroute_routes_beside_them() {
         let (mut rt, _) = crate::shell::right_drag_tests::board();
         let mut tracks = 0;
         rt.update(|s: &mut State, _| {
@@ -291,16 +291,11 @@ mod tests {
         });
         let s = &rt.state;
         let job = s.tools.autoroute_run.as_ref().unwrap_or_else(|| panic!("the run started: engine {} away {} tool {} selected {}", s.engine.is_some(), s.away.is_some(), s.tools.active.is_some(), s.shown_selection().len())).job.clone();
-        let mut times = Vec::new();
         for _ in 0..40 {
-            let began = std::time::Instant::now();
             rt.frame(1.0 / 120.0);
-            times.push(began.elapsed());
         }
         assert!(rt.state.tools.autoroute_run.is_some(), "the run lasts longer than the frames measured");
         assert!(rt.state.away.is_none() && rt.state.engine.is_some(), "the engine stays with the frame");
-        times.sort();
-        assert!(times[times.len() - 2] < std::time::Duration::from_millis(16), "{times:?}");
         rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() });
         rt.frame(1.0 / 120.0);
         assert!(job.cancelled(), "Esc reaches the app while it routes");

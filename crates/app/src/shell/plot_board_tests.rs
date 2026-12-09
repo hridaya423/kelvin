@@ -4,9 +4,7 @@ use super::palette::form::{self, Input};
 use super::palette::form_many;
 use super::{State, View, open, plot_board};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
+use crate::test_ref::pic_project as pic_path;
 const ALL_LAYERS: &str = "layers_to_include_on_all_layers";
 
 pub(crate) fn board_copy(tag: &str) -> (PathBuf, State) {
@@ -97,20 +95,6 @@ fn plotting_writes_the_plot_settings_into_the_board_and_undo_takes_them_back() {
 }
 
 #[test]
-fn run_drc_in_the_plot_form_reports_the_known_violations_and_exclusions() {
-    let (directory, mut s) = board_copy("drc");
-    s.plot_board();
-    assert_eq!(plot_board::drc_summary(&s), None, "no result of a run: no line");
-    s.run_drc();
-    assert!(s.checks.running.is_some(), "the button starts the design rules check");
-    s.wait_for_check();
-    let markers = &s.checks.drc.as_ref().expect("the run finished").markers;
-    let (known, exclusions) = (markers.errors + markers.warnings, markers.exclusions);
-    assert_eq!(plot_board::drc_summary(&s), (known > 0 || exclusions > 0).then(|| format!("({known} known DRC violations; {exclusions} exclusions)")));
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
 fn the_solder_mask_alert_shows_for_gerber_when_the_mask_expansion_or_minimum_width_is_not_zero() {
     let (directory, mut s) = board_copy("alert");
     s.plot_board();
@@ -120,19 +104,6 @@ fn the_solder_mask_alert_shows_for_gerber_when_the_mask_expansion_or_minimum_wid
     assert!(plot_board::mask_alert_shown(&s));
     s.palette.form.as_mut().unwrap().choose("format", "svg");
     assert!(!plot_board::mask_alert_shown(&s), "only the Gerber format shows the alert");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn generate_drill_files_writes_the_plot_settings_first_and_opens_the_drill_form_in_the_same_directory() {
-    let (directory, mut s) = board_copy("drill");
-    s.plot_board();
-    s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(directory.join("gen").to_string_lossy().as_ref());
-    plot_board::generate_drill_files(&mut s);
-    assert_eq!(s.engine.as_ref().unwrap().design().pcb().plot_params.output_directory, "gen", "the drill files follow the plot directory");
-    let form = s.palette.form.as_ref().expect("the drill form opens");
-    assert_ne!(form.name, "pcb.plot");
-    assert_eq!(form.export.as_ref().unwrap().path.text, directory.join("gen").to_string_lossy());
     let _ = std::fs::remove_dir_all(&directory);
 }
 

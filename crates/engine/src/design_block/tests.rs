@@ -4,12 +4,6 @@ use super::library::normalize_path;
 use super::*;
 use crate::project::env_vars::Environment;
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-design-block-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("scratch folder");
-    dir
-}
 
 fn block(name: &str) -> DesignBlock {
     DesignBlock {
@@ -33,7 +27,7 @@ fn metadata_is_nlohmann_dump_zero() {
 
 #[test]
 fn save_then_load_keeps_metadata_and_field_order() {
-    let library = scratch("roundtrip");
+    let library = crate::test_ref::scratch("roundtrip");
     let original = block("amp");
     apply(&save(&library, &original, Some("(kicad_sch)\n".to_string()), None).expect("save")).expect("write");
     assert_eq!(enumerate(&library).expect("enumerate"), vec!["amp".to_string()]);
@@ -51,7 +45,7 @@ fn save_then_load_keeps_metadata_and_field_order() {
 
 #[test]
 fn save_refuses_a_block_without_files_or_name() {
-    let library = scratch("refuse");
+    let library = crate::test_ref::scratch("refuse");
     assert_eq!(save(&library, &block("amp"), None, None).unwrap_err().0, "Design block does not have a schematic or board file.");
     let unnamed = DesignBlock::default();
     assert_eq!(save(&library, &unnamed, Some(String::new()), None).unwrap_err().0, "Design block does not have a valid library ID.");
@@ -60,7 +54,7 @@ fn save_refuses_a_block_without_files_or_name() {
 
 #[test]
 fn enumerate_cuts_at_the_first_dot_and_skips_files() {
-    let library = scratch("enumerate");
+    let library = crate::test_ref::scratch("enumerate");
     std::fs::create_dir_all(library.join("b.v2.kicad_block")).expect("folder");
     std::fs::create_dir_all(library.join("a.kicad_block")).expect("folder");
     std::fs::create_dir_all(library.join("other")).expect("folder");
@@ -72,7 +66,7 @@ fn enumerate_cuts_at_the_first_dot_and_skips_files() {
 
 #[test]
 fn unreadable_metadata_is_an_error() {
-    let library = scratch("metadata");
+    let library = crate::test_ref::scratch("metadata");
     let dir = block_dir(&library, "bad");
     std::fs::create_dir_all(&dir).expect("folder");
     std::fs::write(dir.join("bad.json"), "{\"fields\": {\"a\": 1}}").expect("file");
@@ -106,11 +100,11 @@ fn search_terms_follow_design_block_cpp() {
 
 #[test]
 fn library_paths_normalize_to_the_project() {
-    let project = scratch("normalize");
+    let project = crate::test_ref::scratch("normalize");
     let environment = Environment::new();
     let path = project.join("sub").join("Blocks.kicad_blocks");
     assert_eq!(normalize_path(&path, &environment, Some(&project)), "${KIPRJMOD}/sub/Blocks.kicad_blocks");
-    let elsewhere = std::env::temp_dir().join("Other.kicad_blocks");
+    let elsewhere = crate::test_ref::scratch("Other.kicad-blocks");
     assert_eq!(normalize_path(&elsewhere, &environment, Some(&project)), elsewhere.to_string_lossy());
     let _ = std::fs::remove_dir_all(&project);
 }

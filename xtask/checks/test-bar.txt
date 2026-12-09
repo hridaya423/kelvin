@@ -213,7 +213,6 @@ crates/plugins/src/trust.rs::an_entry_in_repository_data_is_covered	no assert in
 crates/plugins/src/trust.rs::an_entry_that_is_a_cache_file_is_covered	no assert in the test body or a same-file helper; seeded 2026-12-09
 crates/render/src/export/tests.rs::the_short_layer_path_agrees_on_corpus_boards	the test prints what it measures; seeded 2026-12-09
 crates/render/src/model3d/synth/tests.rs::every_corpus_footprint_synthesizes_a_finite_part_near_its_footprint	the test prints what it measures; seeded 2026-12-09
-crates/render/src/pcb/page.rs::the_sheet_variables_take_the_current_variant_and_the_file_of_the_board	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/render/src/pcb/paint/mod.rs::the_unconnected_marks_are_the_old_marks_of_the_items_that_read_them	the test prints what it measures; seeded 2026-12-09; also: the test returns early when its environment variable is unset; seeded 2026-12-09
 crates/render/src/pcb/run_tests.rs::kux_a_bulk_highlight_of_joined_slots_draws_the_pixels_of_one_slot_for_each_shape	the test prints what it measures; seeded 2026-12-09
 crates/render/src/pcb/run_tests.rs::kux_every_item_selected_in_bulk_and_then_cleared_leaves_no_slot_lit	the test prints what it measures; seeded 2026-12-09

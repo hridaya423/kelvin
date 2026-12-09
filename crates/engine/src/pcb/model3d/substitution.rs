@@ -158,8 +158,7 @@ mod tests {
 
     #[test]
     fn a_catalog_built_from_folders_matches_a_missing_wrl_by_its_normalized_stem() {
-        let root = std::env::temp_dir().join(format!("kelvin-views-step-catalog-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+        let root = crate::test_ref::scratch("views-step-catalog");
         for relative in ["a/Package_SO.3dshapes/SOIC-8 Wide.step", "b/Other.3dshapes/SOIC_8_wide.stp", "b/Other.3dshapes/Part.wrl", "b/Other.3dshapes/readme.txt"] {
             let path = root.join(relative);
             fs::create_dir_all(path.parent().unwrap()).unwrap();

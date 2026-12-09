@@ -130,8 +130,7 @@ fn skew() {
 }
 
 fn inline_skew_rule(min: &str, max: &str, subdir: &str) -> usize {
-    let dir = std::env::temp_dir().join(subdir);
-    std::fs::create_dir_all(&dir).expect("create the rule directory");
+    let dir = crate::test_ref::scratch(subdir);
     let rules = dir.join("skew.kicad_dru");
     let text = format!(
         "(version 1)\n(rule \"skew\"\n    (constraint skew (min {min}mm) (max {max}mm) (within_diff_pairs))\n    (condition \"A.inDiffPair('*')\")\n)\n"
@@ -157,8 +156,7 @@ fn inline_skew_rule(min: &str, max: &str, subdir: &str) -> usize {
 
 #[test]
 fn a_physical_clearance_marker_carries_the_path_between_the_two_shapes() {
-    let dir = std::env::temp_dir().join("kelvin-physical-clearance-path");
-    std::fs::create_dir_all(&dir).expect("create the rule directory");
+    let dir = crate::test_ref::scratch("physical-clearance-path");
     let rules = dir.join("physical.kicad_dru");
     std::fs::write(&rules, "(version 1)
 (rule \"physical\"
@@ -183,8 +181,7 @@ fn run_with_rules(drc: &mut DrcBoard, rules: &Path) -> Vec<Violation> {
 }
 
 fn silk_markers(rule: &str, subdir: &str) -> usize {
-    let dir = std::env::temp_dir().join(subdir);
-    std::fs::create_dir_all(&dir).expect("create the rule directory");
+    let dir = crate::test_ref::scratch(subdir);
     let rules = dir.join("silk.kicad_dru");
     std::fs::write(&rules, format!("(version 1)\n{rule}\n")).expect("write the rule file");
     let mut drc = qa_board("multinetclasses_drc");

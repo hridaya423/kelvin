@@ -1007,8 +1007,7 @@ fn zone_fill_dependency_knockout_margin() {
     let source = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew/issue23790");
     let mut project: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(source.join("touching_zones.kicad_pro")).expect("the project exists")).expect("the project parses");
     project["net_settings"]["classes"][0]["clearance"] = serde_json::json!(2.0);
-    let dir = std::env::temp_dir().join(format!("kelvin-knockout-margin-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("a scratch folder");
+    let dir = crate::test_ref::scratch("knockout-margin");
     let board_text = format!("(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A2\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0))
 {zone_a}{zone_b})
 ");
@@ -1027,8 +1026,7 @@ fn zone_fill_dependency_knockout_margin() {
 }
 
 fn text_board(name: &str, items: &str) -> DrcBoard {
-    let dir = std::env::temp_dir().join(format!("kelvin-zone-filler-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("a scratch folder");
+    let dir = crate::test_ref::scratch(&format!("zone-filler-{name}"));
     let board_text = format!("(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A3\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0))
 {items})
 ");

@@ -122,8 +122,7 @@ fn board_with(footprints: &[String]) -> String {
 }
 
 fn export_models(directory: &str, files: &[(&str, &str)], footprints: &[String]) -> Result<IdfFiles, ExportError> {
-    let folder = std::env::temp_dir().join(directory);
-    std::fs::create_dir_all(&folder).expect("the scratch folder is made");
+    let folder = crate::test_ref::scratch(directory);
     for (name, text) in files {
         std::fs::write(folder.join(name), text).expect("the outline file is written");
     }

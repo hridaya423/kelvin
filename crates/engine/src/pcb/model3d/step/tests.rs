@@ -204,8 +204,7 @@ fn text_that_is_not_step_gives_no_model() {
 }
 
 fn cube_file(name: &str) -> std::path::PathBuf {
-    let folder = std::env::temp_dir().join(format!("kelvin-step-model-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("the folder is made");
+    let folder = crate::test_ref::scratch("step-model");
     let path = folder.join(name);
     std::fs::write(&path, CUBE).expect("the cube is written");
     path

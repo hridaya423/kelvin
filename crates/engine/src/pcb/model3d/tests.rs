@@ -3,8 +3,7 @@ use serde_json::{json, Value};
 use crate::core::{Call, Engine};
 
 fn board_engine() -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-model3d-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("model3d");
     let file = dir.join("b.kicad_pcb");
     std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
     let mut engine = Engine::open(&file).unwrap();
@@ -115,8 +114,7 @@ fn is_footprint_shown_hides_each_model_type_by_its_setting() {
 fn idf_outlines_load_as_extrusions_with_the_palette_in_load_order() {
     use crate::pcb::model3d::PluginManager;
 
-    let dir = std::env::temp_dir().join(format!("kelvin-idf-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = crate::test_ref::scratch("idf");
     let rect = ".ELECTRICAL\ncc1210 pn-cc1210 THOU 67.0\n0 -40.0 56.0 0.0\n0 -40.0 -56.0 0.0\n0 182.0 -56.0 0.0\n0 182.0 56.0 0.0\n\
                 0 -40.0 56.0 0.0\nPROP CAPACITANCE 0.1\n.END_ELECTRICAL\n";
     let circle = "# a comment line\n.MECHANICAL\n\"CYL\" \"\" MM -2.0\n0 0 0 0\n0 1.5 0 360\n.END_MECHANICAL\n";

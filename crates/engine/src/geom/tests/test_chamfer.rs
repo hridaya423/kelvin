@@ -31,7 +31,9 @@ fn params(a: i32, b: i32) -> ChamferParams {
 }
 
 #[test]
-fn simple_chamfer_at_origin() {
+fn chamfer_cases() {
+    let cases: &[(&str, fn())] = &[
+        ("simple_chamfer_at_origin", || {
     do_chamfer_test_checks(
         seg((0, 0), (1000, 0)),
         seg((0, 0), (0, 1000)),
@@ -42,10 +44,8 @@ fn simple_chamfer_at_origin() {
             updated_seg_b: Some(seg((0, 10), (0, 1000))),
         }),
     );
-}
-
-#[test]
-fn simple_chamfer_not_at_origin() {
+}),
+        ("simple_chamfer_not_at_origin", || {
     do_chamfer_test_checks(
         seg((1000, 1000), (2000, 1000)),
         seg((1000, 1000), (1000, 2000)),
@@ -56,10 +56,8 @@ fn simple_chamfer_not_at_origin() {
             updated_seg_b: Some(seg((1000, 1010), (1000, 2000))),
         }),
     );
-}
-
-#[test]
-fn asymmetric_chamfer() {
+}),
+        ("asymmetric_chamfer", || {
     do_chamfer_test_checks(
         seg((0, 0), (1000, 0)),
         seg((0, 0), (0, 1000)),
@@ -70,19 +68,24 @@ fn asymmetric_chamfer() {
             updated_seg_b: Some(seg((0, 100), (0, 1000))),
         }),
     );
-}
-
-#[test]
-fn chamfer_full_length() {
+}),
+        ("chamfer_full_length", || {
     do_chamfer_test_checks(
         seg((0, 0), (1000, 0)),
         seg((0, 0), (0, 100)),
         params(100, 100),
         Some(ChamferResult { chamfer: seg((100, 0), (0, 100)), updated_seg_a: Some(seg((100, 0), (1000, 0))), updated_seg_b: None }),
     );
+}),
+        ("chamfer_over_full_length", || {
+    do_chamfer_test_checks(seg((0, 0), (1000, 0)), seg((0, 0), (0, 100)), params(150, 150), None);
+}),
+    ];
+    for &(label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
 }
 
-#[test]
-fn chamfer_over_full_length() {
-    do_chamfer_test_checks(seg((0, 0), (1000, 0)), seg((0, 0), (0, 100)), params(150, 150), None);
-}

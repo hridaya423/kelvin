@@ -44,7 +44,9 @@ Verify on PC: `cargo check --workspace --all-targets` exit 0, 170 warning lines 
 
 ## Pengine-12 (router tests and dead router items)
 
-- Pending.
+- Deleted test `router/tests/meander.rs::meander_settings_default_settings` (C2 defaults) and the 36 unreferenced router items the package lists (each re-checked with `git grep -nw <name> -- crates xtask`: only its definition hit; `meandered_line` had the two definitions in the two placer files). Kept `toggle_corner_mode`, `start_dragging`, `clear_view_decorations` per package (orchestrator).
+- Orphaned by the deletions and removed: `entry_marker` in `pns_itemset.rs` (only `filter_marker` called it); unused imports `CollisionSearchOptions`/`NodeId` and `CornerMode` in `pns_line/mod.rs`, `RouterIface` and `BTreeSet` in `pns_logger.rs`, `EdaColor`/`DebugDecorator`/`NodeId`/`World` in `pns_utils.rs`, `ANY_T` in `pns_via.rs`.
+- Verify on PC: `cargo check --workspace --all-targets` exit 0, warning lines 170 with a warning set identical to after Pengine-11 (diff of sorted `^warning` lines empty); `cargo te` 3463 passed, 0 failed, 29 ignored (listed 3492, exactly 1 under 3493); `cargo xtask pns-regressions` exit 0 (`SUMMARY: 10/10 tests cases PASSED`, `STRICT SUMMARY: 10/10 commits equal the log`); `cargo xtask route-oracle` exit 0 (attempted 10, completed 10, failed 0); `cargo xtask comments` 0 forbidden. The import/entry_marker cleanup after the test run was compile-only; the final tree passes `cargo check --workspace --all-targets` with the same warning set.
 
 ## Pengine-13 (remaining dead items)
 

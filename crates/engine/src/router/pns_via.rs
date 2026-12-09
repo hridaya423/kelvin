@@ -12,7 +12,7 @@ use crate::settings::color4d::EdaColor;
 
 use super::pns_debug_decorator::pns_dbg;
 use super::pns_hole::Hole;
-use super::pns_item::{ItemBase, ItemRef, NetHandle, ANY_T};
+use super::pns_item::{ItemBase, ItemRef, NetHandle};
 use super::pns_layerset::PnsLayerRange;
 use super::pns_linked_item::UniqId;
 use super::pns_node::{CollisionSearchOptions, NodeId, World};
@@ -419,7 +419,4 @@ impl Via {
         true
     }
 
-    pub fn pushout_force_default(&self, world: &World<'_>, node: NodeId, direction: V2, force: &mut V2) -> bool {
-        self.pushout_force(world, node, direction, force, ANY_T, 10)
-    }
 }

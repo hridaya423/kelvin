@@ -288,12 +288,6 @@ impl<'r> World<'r> {
         self.iface
     }
 
-    pub fn gen_next_uid(&mut self) -> UniqId {
-        let uid = self.next_uid;
-        self.next_uid += 1;
-        uid
-    }
-
     fn node(&self, node: NodeId) -> &NodeData {
         self.nodes[node.0 as usize].as_ref().expect("node was released")
     }
@@ -425,10 +419,6 @@ impl<'r> World<'r> {
         resolver.clearance(a, Some(b), use_clearance_epsilon)
     }
 
-    pub fn get_max_clearance(&self, node: NodeId) -> i32 {
-        self.node(node).max_clearance
-    }
-
     pub fn set_max_clearance(&mut self, node: NodeId, clearance: i32) {
         self.node_mut(node).max_clearance = clearance;
     }
@@ -459,10 +449,6 @@ impl<'r> World<'r> {
 
     pub fn overrides(&self, node: NodeId, id: ItemId) -> bool {
         self.node(node).overrides.contains(&id)
-    }
-
-    pub fn get_overrides(&self, node: NodeId) -> &BTreeSet<ItemId> {
-        &self.node(node).overrides
     }
 
     pub fn index_items(&self, node: NodeId) -> impl Iterator<Item = ItemId> + '_ {

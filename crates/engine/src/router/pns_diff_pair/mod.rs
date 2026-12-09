@@ -160,10 +160,6 @@ impl DpPrimitivePair {
         DpPrimitivePair { prim_p: Some(prim_p), prim_n: Some(prim_n), anchor_p, anchor_n }
     }
 
-    pub fn from_anchors(anchor_p: V2, anchor_n: V2) -> DpPrimitivePair {
-        DpPrimitivePair { prim_p: None, prim_n: None, anchor_p, anchor_n }
-    }
-
     pub fn assign(&mut self, other: &DpPrimitivePair) {
         if let Some(p) = &other.prim_p {
             self.prim_p = Some(p.clone_item());
@@ -325,33 +321,6 @@ impl DpGateways {
 
     pub fn cgateways(&self) -> &[DpGateway] {
         &self.gateways
-    }
-
-    pub fn build_ortho_projections(&mut self, entries: &DpGateways, cursor_pos: V2, ortho_score: i32) {
-        for g in &entries.gateways {
-            let midpoint = (g.anchor_p() + g.anchor_n()) / 2.0;
-            let guide_s = Seg::new(midpoint, midpoint + V2::new(1, 0));
-            let guide_d = Seg::new(midpoint, midpoint + V2::new(1, 1));
-
-            let proj_s = guide_s.line_project(cursor_pos);
-            let proj_d = guide_d.line_project(cursor_pos);
-
-            let dist_s = (proj_s - cursor_pos).euclidean_norm();
-            let dist_d = (proj_d - cursor_pos).euclidean_norm();
-
-            let proj = if dist_s < dist_d { proj_s } else { proj_d };
-
-            let mut targets = DpGateways::new(self.gap);
-            targets.via_gap = self.via_gap;
-            targets.via_diameter = self.via_diameter;
-            targets.fit_vias = self.fit_vias;
-            targets.build_for_cursor(proj);
-
-            for mut t in targets.gateways {
-                t.set_priority(ortho_score);
-                self.gateways.push(t);
-            }
-        }
     }
 
     pub fn fit_gateways(&self, entry: &DpGateways, target: &DpGateways, pref_diagonal: bool, dp: &mut DiffPair) -> bool {

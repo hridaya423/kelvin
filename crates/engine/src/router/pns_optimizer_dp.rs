@@ -107,11 +107,6 @@ pub fn coupled_bypass(
     }
 }
 
-pub fn check_dp_colliding(world: &World<'_>, node: NodeId, pair: &mut DiffPair, is_p: bool, path: &ShapeLineChain) -> bool {
-    let tmp = Line::from_base(pair_line(pair, is_p), path.clone());
-    world.check_colliding(node, ItemRef::from(&tmp), ANY_T).is_some()
-}
-
 impl Optimizer {
     fn merge_dp_step(&self, world: &World<'_>, pair: &mut DiffPair, try_p: bool, step: i32) -> bool {
         let node = self.world();

@@ -13,12 +13,8 @@ use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::shape_simple::ShapeSimple;
 use crate::geom::util::ki_round;
 use crate::geom::V2;
-use crate::settings::color4d::EdaColor;
-
-use super::pns_debug_decorator::DebugDecorator;
 use super::pns_item::ItemRef;
 use super::pns_line::Line;
-use super::pns_node::{NodeId, World};
 
 pub const HULL_MARGIN: i32 = 10;
 
@@ -365,25 +361,3 @@ pub fn build_hull(shape: &ShapeRef<'_>, clearance: i32, walkaround_thickness: i3
     hull_set.coutline(0).clone()
 }
 
-pub fn node_stats(dbg: Option<&dyn DebugDecorator>, label: &str, world: &World<'_>, node: NodeId) {
-    let Some(dbg) = dbg else { return };
-    let (removed, added) = world.get_updated_items(node);
-    dbg.begin_group(
-        &format!(
-            "node:{} this={} depth={} added={} removed={}",
-            label,
-            node.0,
-            world.depth(node),
-            added.len(),
-            removed.len()
-        ),
-        0,
-    );
-    for item in &added {
-        dbg.add_item(world.item(*item), EdaColor::Blue, 10000, "added-item");
-    }
-    for item in &removed {
-        dbg.add_item(world.item(*item), EdaColor::Red, 10000, "removed-item");
-    }
-    dbg.end_group();
-}

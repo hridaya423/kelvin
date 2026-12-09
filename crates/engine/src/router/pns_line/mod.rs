@@ -6,14 +6,14 @@ mod walkaround;
 pub(in crate::router) use drag::{MAX_TANGENT_ANGLE_DEVIATION, MAX_TRACK_LENGTH_TO_KEEP, PCB_IU_PER_MM};
 
 use crate::geom::box2::Box2I;
-use crate::geom::direction45::{CornerMode, Direction45};
+use crate::geom::direction45::Direction45;
 use crate::geom::seg::Seg;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::V2;
 
 use super::pns_item::{ItemBase, ItemId, ItemKey, ItemRef, ItemView, MK_LOCKED};
 use super::pns_link_holder::LinkHolder;
-use super::pns_node::{CollisionSearchOptions, NodeId, World};
+use super::pns_node::World;
 use super::pns_segment::Segment;
 use super::pns_via::{StackMode, Via, ALL_LAYERS};
 
@@ -103,10 +103,6 @@ impl Line {
         }
     }
 
-    pub fn is_linked_checked(&self) -> bool {
-        self.is_linked() && self.link_count() == self.shape_count()
-    }
-
     pub fn set_shape(&mut self, line: ShapeLineChain) {
         self.line = line;
         self.line.set_width(self.width);
@@ -156,33 +152,6 @@ impl Line {
     pub fn reverse(&mut self) {
         self.line = self.line.reverse();
         self.links.reverse();
-    }
-
-    pub fn clip_to_nearest_obstacle(&self, world: &World<'_>, node: NodeId, corner_mode: CornerMode) -> Line {
-        const ITERATION_LIMIT: i32 = 5;
-        let mut l = self.clone();
-        let mut i = 0;
-        while i < ITERATION_LIMIT {
-            let Some(obs) = world.nearest_obstacle(node, &l, &CollisionSearchOptions::default(), corner_mode) else {
-                break;
-            };
-            l.remove_via();
-            let collision_point = obs.ip_first;
-            let seg_idx = l.line.nearest_segment(collision_point);
-            if l.line.is_arc_segment(seg_idx as usize) {
-                l.line.clear();
-            } else {
-                let nearest_segment = l.line.csegment(seg_idx);
-                let nearest_pt = nearest_segment.nearest_point(collision_point);
-                let p = l.line.split_at(nearest_pt, false);
-                l.line.remove(p + 1, -1);
-            }
-            i += 1;
-        }
-        if i == ITERATION_LIMIT {
-            l.line.clear();
-        }
-        l
     }
 
     pub fn clip_vertex_range(&mut self, start: i32, end: i32) {
@@ -436,9 +405,6 @@ impl Line {
         self.snap_threshhold = threshhold;
     }
 
-    pub fn get_snap_threshhold(&self) -> i32 {
-        self.snap_threshhold
-    }
 }
 
 fn extend_box(b: &mut Box2I, defined: &mut bool, p: V2) {

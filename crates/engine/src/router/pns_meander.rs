@@ -716,16 +716,6 @@ impl MeanderedLine {
         self.meanders.push(m);
     }
 
-    pub fn add_arc_and_pt(&mut self, arc1: &ShapeArc, pt2: V2) {
-        let arc2 = ShapeArc::new(pt2, pt2, pt2, 0);
-        self.add_arc(arc1, &arc2);
-    }
-
-    pub fn add_pt_and_arc(&mut self, pt1: V2, arc2: &ShapeArc) {
-        let arc1 = ShapeArc::new(pt1, pt1, pt1, 0);
-        self.add_arc(&arc1, arc2);
-    }
-
     pub fn add_meander(&mut self, shape: MeanderShape) {
         self.last = shape.base_segment().b;
         self.meanders.push(shape);

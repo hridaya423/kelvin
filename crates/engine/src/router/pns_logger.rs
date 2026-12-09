@@ -1,12 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/router/pns_logger.h and pns_logger.cpp.
 
-use std::collections::BTreeSet;
-
 use crate::geom::V2;
 use crate::kiid::Kiid;
 
 use super::pns_item::ItemRef;
-use super::pns_router::RouterIface;
 use super::pns_sizes_settings::SizesSettings;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,34 +87,6 @@ impl Logger {
 
     pub fn log(&mut self, evt: EventType, pos: V2, item: Option<ItemRef<'_>>, sizes: Option<&SizesSettings>, layer: i32) {
         self.log_m(evt, pos, &[item], sizes, layer);
-    }
-
-    pub fn get_events(&self) -> &[EventEntry] {
-        &self.events
-    }
-
-    pub fn format_log_file_as_string(
-        mode: i32,
-        added_items: &[ItemRef<'_>],
-        removed_items: &BTreeSet<Kiid>,
-        heads: &[ItemRef<'_>],
-        events: &[EventEntry],
-        iface: Option<&dyn RouterIface>,
-    ) -> String {
-        let mut result = format!("mode {mode}\n");
-        for evt in events {
-            result += &Logger::format_event(evt);
-        }
-        for uuid in removed_items {
-            result += &format!("removed {uuid}\n");
-        }
-        for item in added_items {
-            result += &format!("added {}\n", item.format(iface));
-        }
-        for item in heads {
-            result += &format!("head {}\n", item.format(iface));
-        }
-        result
     }
 
     pub fn format_event(event: &EventEntry) -> String {

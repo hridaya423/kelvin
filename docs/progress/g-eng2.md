@@ -47,5 +47,19 @@ Branch t3/g-eng2 from 4604e330b (no base merge named in task). Builds on PC via 
   (3606-23), cargo te 3405 passed 0 failed, comments exit 0, kernel-diff 159 boards
   0 different, zones-compare 159 boards/6769 zones equal, drc-compare 301 equal
   0 different, roundtrip 767 identical / 351 legacy / 1 known (fakeboard).
-- Pengine-08/09: recon done, not edited. 08 needs import-compare runs first.
+- Pengine-08 done: gates before edits: allegro 15/15, gedaleptoneda 6/6, eagle 6/8
+  (FAIL SparkFun-GPS.lbr.sym, user-layers-test.lbr.sym), fabmaster 4/4. Deleted 67 tests:
+  allegro tests.rs 28 (kept 5 settings tests; helpers board_path/load/all_board_files/
+  CachedBoards/cached kept for registry; cached_boards/outline_segments deleted),
+  tests_alg.rs whole file (8) + mod, geda_pcb 15 (+footprint/vias helpers), geda sch 4,
+  altium sheet_name_slash_sanitization, eagle 5 (+check_footprint helper; fixtures are
+  gate-equal boards/fp-libs, sym FAILs untouched), fabmaster all 6 (file+mod deleted).
+  Deleted production item load_board_from_data (definition-only). KEPT registry test
+  every_registered_board_with_a_board_file...: its refused v13 board is not in the gate,
+  so the package condition fails. Flagged nuances: cached_library_footprints asserts
+  importer-internal cache length (fixture gate-equal, deleted per package);
+  footprint_names_have_no_urn_suffix also asserted no stray .kicad_dru (deleted per
+  package condition, fixture gate-equal). Verify: check 174 warnings, list 3516
+  (3583-67), cargo te 3338 passed, comments exit 0, gates after: identical numbers.
+- Pengine-09: recon done, not edited.
 - Disk rule (orchestrator, mid-lane): start builds/gates only at >=25 GB free on PC C.

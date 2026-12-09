@@ -44,10 +44,6 @@ pub fn can_read_board(path: &Path) -> bool {
     [0x13, 0x14, 0x15, 0x16].iter().any(|major| has_binary_header(&data, &[*major, 0x00], 2))
 }
 
-pub fn load_board_from_data(data: &[u8], board: &mut Board, log: &mut WxLog) -> Result<(), String> {
-    load_board_with_net_settings(data, board, log).map(|_| ())
-}
-
 pub fn load_board_with_net_settings(data: &[u8], board: &mut Board, log: &mut WxLog) -> Result<NetSettings, String> {
     load_board_with_layer_mapping(data, board, log, &mut LayerMapping::default())
 }
@@ -95,7 +91,5 @@ pub fn load_board_file_mapped(path: &Path, log: &mut WxLog, layer_mapping: &mut 
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod tests_alg;
 #[cfg(test)]
 mod tests_registry;

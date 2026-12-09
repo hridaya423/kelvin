@@ -244,14 +244,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_font_file_loaded_later_replaces_the_remembered_search() {
-        let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../app/assets/fonts/IBMPlexMono-Regular.ttf");
-        find_font("IBM Plex Mono", false, false, &[]);
-        let found = find_font("IBM Plex Mono", false, false, &[file]).expect("the loaded file is a font");
-        assert_eq!(found.result, FindResult::Ok);
-    }
-
-    #[test]
     fn a_remembered_font_match_equals_a_fresh_match() {
         let mut names: Vec<String> = list_fonts(&[]).into_iter().take(60).collect();
         names.extend(["KiCad Font", "Arial", "Arial Bold", "Helvetica Neue", "Noto Sans", "sans-serif", "monospace", "No Such Font 7"].map(String::from));

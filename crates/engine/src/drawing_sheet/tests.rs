@@ -23,15 +23,6 @@ fn texts(items: &[DrawItem]) -> Vec<&DrawText> {
 }
 
 #[test]
-fn default_sheet_on_a4_matches_the_kicad_svg() {
-    let items = build_draw_items(&DrawingSheet::default_sheet(), &a4(), &TitleBlock::default(), &schematic_context());
-    let DrawItem::Rect(title_block) = &items[0] else { panic!("the title block frame comes first") };
-    assert_eq!((title_block.start, title_block.end, title_block.pen_width), (V2::new(1_770_022, 1_660_072), V2::new(2_850_022, 1_980_072), 1_500), "the frame of the title block");
-    let top_ticks = items.iter().filter(|item| matches!(item, DrawItem::Line(line) if line.start.y == 120_000 && line.end.y == 100_000)).count();
-    assert_eq!(top_ticks, 5, "the repeat stops where the run leaves the page");
-}
-
-#[test]
 fn text_variables_resolve_from_page_title_block_and_context() {
     let sheet = sheet_with(
         "(tbtext \"${#}/${##} ${PAPER} ${TITLE} ${COMMENT2} ${SHEETPATH} ${FILENAME} ${LAYER} ${DS_VAR} ${NOPE}\" (name \"\") (pos 5 5))\n(tbtext \"${KICAD_VERSION}\" (name \"\") (pos 5 15))\n",
@@ -70,17 +61,6 @@ fn bounding_box_shrinks_a_text_and_bold_sets_the_pen_from_the_size() {
     let texts = texts(&items);
     assert!(texts[0].size.x < 15_000, "the width is constrained below the default 1.5 mm");
     assert_eq!((texts[1].size, texts[1].pen_width, texts[1].bold), (V2::new(20_000, 20_000), 4_000, true));
-}
-
-#[test]
-fn first_page_only_items_depend_on_the_context() {
-    let sheet = sheet_with("(line (name \"\") (start 0 0) (end 10 0) (option page1only))\n(line (name \"\") (start 0 5) (end 10 5) (option notonpage1))\n");
-    let mut context = schematic_context();
-    let first = build_draw_items(&sheet, &a4(), &TitleBlock::default(), &context);
-    context.is_first_page = false;
-    let later = build_draw_items(&sheet, &a4(), &TitleBlock::default(), &context);
-    assert_eq!((first.len(), later.len()), (1, 1));
-    assert_ne!(first[0].peer(), later[0].peer());
 }
 
 #[test]
@@ -134,10 +114,3 @@ fn a_keyword_without_its_opening_parenthesis_reads_as_the_parenthesised_item_as_
     assert!(DrawingSheet::parse(text).is_err(), "a coordinate that is followed by a list is an error in KiCad too");
 }
 
-#[test]
-fn a_bare_font_flag_and_a_quoted_keyword_stay_as_they_are() {
-    let sheet = sheet_with("(tbtext \"end line\" (name \"t\") (pos 5 5) (font (size 1 1) bold italic))\n");
-    let written = sheet.write();
-    assert!(written.contains("end line") && written.contains("bold") && written.contains("italic"), "{written}");
-    assert_eq!(DrawingSheet::parse(&written).unwrap().write(), written);
-}

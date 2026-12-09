@@ -460,13 +460,6 @@ fn native_boolean_flags_are_accepted() {
     assert!(!mpn.1.1);
 }
 
-fn scratch_directory(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("the scratch directory is created");
-    directory
-}
-
 fn write_httplib(directory: &std::path::Path, root_url: &str) -> PathBuf {
     let path = directory.join("unreachable.kicad_httplib");
     let contents = format!(
@@ -478,7 +471,7 @@ fn write_httplib(directory: &std::path::Path, root_url: &str) -> PathBuf {
 
 #[test]
 fn sub_library_queries_survive_a_lost_network() {
-    let directory = scratch_directory("http_lib_network_loss");
+    let directory = crate::test_ref::scratch("http_lib_network_loss");
     let settings = write_httplib(&directory, "http://127.0.0.1:1/");
     let mut plugin = SchIoHttpLib::new();
     assert!(plugin.enumerate_symbol_lib(&settings.to_string_lossy(), false, &no_source).is_err());
@@ -503,7 +496,7 @@ fn a_secure_connection_to_a_closed_port_is_refused() {
 
 #[test]
 fn live_backends_are_not_converted_to_a_symbol_file() {
-    let directory = scratch_directory("http_lib_convert_refused");
+    let directory = crate::test_ref::scratch("http_lib_convert_refused");
     let httplib = write_httplib(&directory, "http://127.0.0.1:1/");
     let dbl = directory.join("test.kicad_dbl");
     std::fs::write(
@@ -528,7 +521,7 @@ fn live_backends_are_not_converted_to_a_symbol_file() {
 
 #[test]
 fn a_symbol_library_table_is_rejected_by_the_conversion_and_writes_nothing() {
-    let directory = scratch_directory("http_lib_nested_table");
+    let directory = crate::test_ref::scratch("http_lib_nested_table");
     let table = directory.join("kicad_qa_issue23291_sym_");
     std::fs::write(
         &table,
@@ -662,7 +655,7 @@ fn a_library_loads_over_a_local_server_on_a_free_port() {
     );
     let server = LocalServer::start(responses);
 
-    let directory = scratch_directory("http_lib_local_server");
+    let directory = crate::test_ref::scratch("http_lib_local_server");
     let settings = directory.join("local.kicad_httplib");
     std::fs::write(
         &settings,

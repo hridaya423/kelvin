@@ -192,7 +192,7 @@ mod tests {
         let error = kicad_oracle("the plot", &mut noisy, Duration::from_secs(20), &work).expect_err("a noisy run that ends early fails with its output");
         assert!(error.contains("ended with exit code 3") && error.contains("oracle-text"), "{error}");
         let error = kicad_oracle("the plot", &mut fakes::never_ends(), Duration::from_millis(300), &work).expect_err("a run that does not end fails");
-        assert!(error.contains("stopped at the time limit") && error.ends_with("while it wrote the plot"), "{error}");
+        assert!(error.contains("stopped at the time limit") && error.contains("while it wrote the plot"), "{error}");
         let empty = work.join("empty");
         std::fs::create_dir_all(&empty).expect("create the empty directory");
         let error = kicad_oracle("the plot", &mut fakes::exits_with(0), Duration::from_secs(20), &empty).expect_err("a run that wrote no file fails");

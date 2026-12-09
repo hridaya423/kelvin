@@ -29,16 +29,17 @@ pub fn explorer(setting: &str, file: &Path) -> Option<Explorer> {
     Some(Explorer::Command(setting.replace("%F", &quoted)))
 }
 
-fn spawn(command: &str) {
+fn spawn(command: &str) -> std::io::Result<()> {
     if rune::is_headless() {
-        return;
+        return Ok(());
     }
-    start(command);
+    start(command)
 }
 
-fn start(command: &str) {
-    if let Some(mut command) = kelvin_engine::command_line::command(command) {
-        let _ = command.spawn();
+fn start(command: &str) -> std::io::Result<()> {
+    match kelvin_engine::command_line::command(command) {
+        Some(mut command) => command.spawn().map(|_| ()),
+        None => Ok(()),
     }
 }
 
@@ -47,7 +48,11 @@ pub fn run(s: &mut State, open: Open, file: &Path) {
         Open::TextEditor => tree_ops::edit_in_text_editor(s, &[file.to_path_buf()]),
         Open::Directory => match explorer(&s.ui.common.system_file_explorer, file) {
             Some(Explorer::Directory(directory)) => files::launch(&directory),
-            Some(Explorer::Command(command)) => spawn(&command),
+            Some(Explorer::Command(command)) => {
+                if let Err(error) = spawn(&command) {
+                    s.toast("File explorer", format!("Could not start the program: {error}"), false);
+                }
+            }
             Some(Explorer::Malformed) => s.toast("File explorer", "Missing/malformed file explorer argument '%F' in common settings.", false),
             None => {}
         },
@@ -94,7 +99,7 @@ mod tests {
         let setting = format!("cmd.exe /c echo started> \"{}\" & rem %F", marker.display());
         let Some(Explorer::Command(command)) = explorer(&setting, &file) else { panic!("the setting makes a command") };
         assert!(command.ends_with(&format!("\"{}\"", file.display())), "the file is quoted at the end: {command}");
-        start(&command);
+        start(&command).unwrap();
         let written = wait_for(&marker);
         let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(written.map(|text| text.trim().to_owned()), Some("started".to_owned()), "the process ran and wrote its marker");
@@ -111,7 +116,7 @@ mod tests {
 ", marker.display())).unwrap();
         let file = folder.join("lib.kicad_sym");
         std::fs::write(&file, "").unwrap();
-        tree_ops::start_editor(&editor.display().to_string(), std::slice::from_ref(&file));
+        tree_ops::start_editor(&editor.display().to_string(), std::slice::from_ref(&file)).unwrap();
         let written = wait_for(&marker);
         let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(written.map(|text| PathBuf::from(text.trim())), Some(file), "the editor got the file");

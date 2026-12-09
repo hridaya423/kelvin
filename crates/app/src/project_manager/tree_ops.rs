@@ -204,28 +204,41 @@ pub fn edit_in_text_editor(s: &mut State, paths: &[PathBuf]) {
 
 pub(super) fn edit_with(s: &mut State, editor: Option<String>, paths: &[PathBuf]) {
     match editor {
-        Some(editor) => open_with(&editor, paths),
+        Some(editor) => {
+            if let Err(error) = open_with(&editor, paths) {
+                s.toast("Text editor", format!("Could not start the text editor: {error}"), false);
+            }
+        }
         None => s.manager.prompt = Some(Prompt::ChooseEditor { files: paths.to_vec() }),
     }
 }
 
-pub fn open_with(editor: &str, paths: &[PathBuf]) {
+pub fn open_with(editor: &str, paths: &[PathBuf]) -> std::io::Result<()> {
     if rune::is_headless() {
-        return;
+        return Ok(());
     }
-    start_editor(editor, paths);
+    start_editor(editor, paths)
 }
 
-pub(crate) fn start_editor(editor: &str, paths: &[PathBuf]) {
+pub(crate) fn start_editor(editor: &str, paths: &[PathBuf]) -> std::io::Result<()> {
     let (program, first) = match editor.split_once(' ') {
         Some((program, rest)) if !Path::new(editor).exists() => (program.to_owned(), Some(rest.to_owned())),
         _ => (editor.to_owned(), None),
     };
-    let launch = |path: Option<&Path>| {
-        let _ = Command::new(&program).args(&first).args(path).spawn();
+    let mut first_error: Option<std::io::Error> = None;
+    let mut launch = |path: Option<&Path>| {
+        if first_error.is_none()
+            && let Err(error) = Command::new(&program).args(&first).args(path).spawn()
+        {
+            first_error = Some(error);
+        }
     };
     if paths.is_empty() {
         launch(None);
     }
     paths.iter().filter(|path| !path.as_os_str().is_empty()).for_each(|path| launch(Some(path)));
+    match first_error {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
 }

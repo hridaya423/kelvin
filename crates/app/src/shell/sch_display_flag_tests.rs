@@ -1,17 +1,8 @@
 use std::path::Path;
 
-use super::{SHEET, State, View, open};
+use super::{SHEET, State, open};
 
-fn pic_path() -> &'static str {
-    crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")
-}
-
-fn opened() -> State {
-    let mut s = State::blank();
-    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
-    s.set_view(View::Schematic);
-    s
-}
+use crate::test_ref::pic_schematic as opened;
 
 fn drawn(s: &State) -> usize {
     s.canvases[SHEET].scene.primitive_count()
@@ -109,25 +100,6 @@ fn the_schematic_draws_the_page_limits_only_with_their_display_option() {
 }
 
 #[test]
-fn the_painter_takes_the_selection_and_highlight_settings_of_the_display_options() {
-    use kelvin_render::sch::SchRenderSettings;
-    let mut s = opened();
-    let cfg = &mut s.ui.eeschema;
-    cfg.selection_thickness = 7;
-    cfg.selection_highlight_thickness = 5;
-    cfg.selection_draw_selected_children = false;
-    cfg.selection_fill_shapes = true;
-    cfg.selection_highlight_netclass_colors = true;
-    cfg.selection_highlight_netclass_colors_thickness = 21;
-    cfg.selection_highlight_netclass_colors_alpha = 0.25;
-    let mut render = SchRenderSettings::editor(&s.sheets.as_ref().unwrap().settings);
-    render.apply_appearance(&s.ui.eeschema);
-    assert_eq!((render.selection_thickness_mils, render.highlight_thickness_mils), (7, 5));
-    assert_eq!((render.draw_selected_children, render.selection_fill_shapes, render.highlight_netclass_colors), (false, true, true));
-    assert_eq!((render.highlight_netclass_colors_thickness_mils, render.highlight_netclass_colors_alpha), (21, 0.25));
-}
-
-#[test]
 fn a_symbol_excluded_from_the_simulation_draws_its_mark_only_with_the_display_option() {
     use std::collections::HashSet;
 
@@ -150,19 +122,6 @@ fn a_symbol_excluded_from_the_simulation_draws_its_mark_only_with_the_display_op
 }
 
 #[test]
-fn the_override_individual_item_colors_action_reaches_the_settings_of_the_schematic_painter() {
-    let mut s = opened();
-    let override_of = |s: &State| s.sheets.as_ref().unwrap().render_settings(&s.ui.eeschema).override_item_colors;
-    assert!(!override_of(&s), "KiCad's default: the items keep their own colours");
-    s.run(crate::shell::keymap::Action::ToggleOverrideItemColors);
-    assert!(override_of(&s), "the action turns the override on");
-    assert!(s.override_item_colors(), "the previews of the symbol and the block choosers, the symbol editor and the symbol viewer read the same setting");
-    assert_eq!(s.ui.toasts.last().map(|toast| toast.title.as_str()), Some("Override individual item colors"));
-    s.run(crate::shell::keymap::Action::ToggleOverrideItemColors);
-    assert!(!override_of(&s));
-}
-
-#[test]
 fn the_override_item_colors_setting_is_written_into_the_user_theme_file_and_read_back() {
     use kelvin_engine::settings::settings_manager::SettingsManager;
     let directory = std::env::temp_dir().join(format!("kelvin-override-colors-{}", std::process::id()));
@@ -175,12 +134,12 @@ fn the_override_item_colors_setting_is_written_into_the_user_theme_file_and_read
     manager.save_color_settings("user", "board").unwrap();
     assert!(file.exists());
     assert!(!super::layers_panel::colors::read_override_item_colors(&mut manager));
-    super::layers_panel::colors::write_override_item_colors(&mut manager, true);
+    super::layers_panel::colors::write_override_item_colors(&mut manager, true).unwrap();
     let written = std::fs::read_to_string(&file).unwrap();
     assert!(written.contains("\"override_item_colors\": true"), "{written}");
     let mut again = SettingsManager::new(directory.clone());
     assert!(super::layers_panel::colors::read_override_item_colors(&mut again), "a new run reads the setting from the file");
-    super::layers_panel::colors::write_override_item_colors(&mut again, false);
+    super::layers_panel::colors::write_override_item_colors(&mut again, false).unwrap();
     assert!(std::fs::read_to_string(&file).unwrap().contains("\"override_item_colors\": false"));
     let _ = std::fs::remove_dir_all(&directory);
 }

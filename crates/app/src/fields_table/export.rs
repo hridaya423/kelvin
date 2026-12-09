@@ -11,7 +11,7 @@ use rune::TextEdit;
 use serde_json::{Value, json};
 
 use super::presets::Preset;
-use super::{FieldsTable, table};
+use super::{FieldsTable, TITLE, table};
 use crate::shell::State;
 use crate::shell::palette::form_export;
 
@@ -258,7 +258,9 @@ impl State {
             return;
         }
         let args = json!({ "bom_fmt_settings": view.0, "bom_export_filename": view.1 });
-        let _ = self.engine_apply(Call { command: "bom_presets.set".into(), args });
+        if let Err(error) = self.engine_apply(Call { command: "bom_presets.set".into(), args }) {
+            self.toast(TITLE, error, false);
+        }
     }
 }
 

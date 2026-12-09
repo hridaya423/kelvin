@@ -319,8 +319,10 @@ impl State {
     pub fn simulator_use_path(&mut self) {
         let path = sim(self).path_input.text.trim().to_owned();
         sim(self).path = path.clone();
-        if let Some(file) = path_file() {
-            let _ = std::fs::write(file, &path);
+        if let Some(file) = path_file()
+            && let Err(error) = std::fs::write(&file, &path)
+        {
+            self.toast(TITLE, format!("Could not save the ngspice path to '{}': {error}", file.display()), false);
         }
         self.simulator_check_ngspice();
     }

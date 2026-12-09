@@ -186,15 +186,18 @@ pub fn drawing_sheet_to_edit(s: &State) -> Option<PathBuf> {
 
 pub fn edit_drawing_sheet(s: &mut State) {
     let path = drawing_sheet_to_edit(s);
-    start_drawing_sheet_editor(path.as_deref());
+    if let Err(error) = start_drawing_sheet_editor(path.as_deref()) {
+        s.toast("Drawing Sheet Editor", format!("Could not start the drawing sheet editor: {error}"), false);
+    }
 }
 
-fn start_drawing_sheet_editor(path: Option<&Path>) {
+fn start_drawing_sheet_editor(path: Option<&Path>) -> std::io::Result<()> {
     if rune::is_headless() || cfg!(test) {
-        return;
+        return Ok(());
     }
-    if let Some((program, arguments)) = drawing_sheet_editor_command(path) {
-        let _ = std::process::Command::new(program).args(arguments).spawn();
+    match drawing_sheet_editor_command(path) {
+        Some((program, arguments)) => std::process::Command::new(program).args(arguments).spawn().map(|_| ()),
+        None => Ok(()),
     }
 }
 
@@ -223,7 +226,11 @@ pub fn activate(s: &mut State, path: &Path) {
         FileKind::SexprPcb | FileKind::LegacyPcb if own => show(s, Action::ViewBoard),
         FileKind::SexprSchematic | FileKind::SexprPcb => super::open(s, &path, false),
         FileKind::JobsetFile => super::jobset::open(s, &path),
-        FileKind::DrawingSheet => start_drawing_sheet_editor(Some(&path)),
+        FileKind::DrawingSheet => {
+            if let Err(error) = start_drawing_sheet_editor(Some(&path)) {
+                s.toast("Drawing Sheet Editor", format!("Could not start the drawing sheet editor: {error}"), false);
+            }
+        }
         _ => launch(&path),
     }
 }

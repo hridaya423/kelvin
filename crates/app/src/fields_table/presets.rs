@@ -6,7 +6,7 @@ use kelvin_engine::settings::params::ParamValue;
 use rune::TextEdit;
 use serde_json::{Map, Value, json};
 
-use super::{Column, FieldsTable, table};
+use super::{Column, FieldsTable, TITLE, table};
 use crate::shell::State;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -146,6 +146,8 @@ impl State {
         if t.opened_with.as_ref().is_none_or(|opened| *opened == view) {
             return;
         }
-        let _ = self.engine_apply(Call { command: "bom_presets.set".into(), args: json!({ "bom_settings": view }) });
+        if let Err(error) = self.engine_apply(Call { command: "bom_presets.set".into(), args: json!({ "bom_settings": view }) }) {
+            self.toast(TITLE, error, false);
+        }
     }
 }

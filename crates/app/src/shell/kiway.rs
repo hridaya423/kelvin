@@ -62,7 +62,9 @@ impl State {
             (Frame::Schematic, Mail::SchRefresh) => self.rebuild_sheet(),
             (Frame::Board, Mail::PcbUpdateLinks) => {
                 let args = serde_json::json!({ "relink_footprints": true, "replace_footprints": false, "delete_extra_footprints": false, "update_fields": false, "transfer_groups": false });
-                let _ = self.engine_apply(kelvin_engine::core::Call { command: "board.update_from_schematic".into(), args });
+                if let Err(error) = self.engine_apply(kelvin_engine::core::Call { command: "board.update_from_schematic".into(), args }) {
+                    self.toast("Update PCB from Schematic", error, false);
+                }
             }
             (Frame::Schematic, Mail::SchGetNetlist) => {
                 let text = self.engine.as_ref().and_then(|engine| engine.query("schematic.kicad_netlist", &serde_json::json!({ "check_annotation": !payload.is_empty() })).ok());
@@ -127,7 +129,9 @@ impl State {
         if assignments.is_empty() {
             return;
         }
-        let _ = self.engine_apply(kelvin_engine::core::Call { command: "symbol.assign_footprints".into(), args: serde_json::json!({ "assignments": assignments }) });
+        if let Err(error) = self.engine_apply(kelvin_engine::core::Call { command: "symbol.assign_footprints".into(), args: serde_json::json!({ "assignments": assignments }) }) {
+            self.toast("Assign Footprints", error, false);
+        }
     }
 
     fn select_library_by_uri(&mut self, kind: LibraryKind, payload: &str) {

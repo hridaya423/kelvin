@@ -204,6 +204,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release: Segment-grid dangling labels equal full scan on four corpus schematics, all sheets"]
     fn the_segment_grid_finds_the_same_dangling_labels_as_a_scan_of_every_line() {
         let mut checked = 0;
         for name in ["vme-wren", "jetson-agx-thor-baseboard", "pic_programmer", "complex_hierarchy"] {

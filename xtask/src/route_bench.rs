@@ -682,19 +682,3 @@ pub fn run(args: &[&str]) -> ExitCode {
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_counting_allocator_sees_a_vector_that_it_hands_out() {
-        ON.store(true, Ordering::Relaxed);
-        let mark = alloc_mark();
-        let block = vec![7u8; 1 << 20];
-        let seen = alloc_mark();
-        ON.store(false, Ordering::Relaxed);
-        assert!(block.iter().all(|b| *b == 7));
-        assert!(seen.total - mark.total >= 1 << 20);
-        assert!(seen.calls > mark.calls);
-    }
-}

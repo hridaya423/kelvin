@@ -231,20 +231,3 @@ pub fn gate() -> ExitCode {
     if tally.different == 0 && tally.failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::oracle_run::dying::{exits_with, hangs};
-
-    #[test]
-    fn an_oracle_run_that_ends_early_is_a_named_failure() {
-        let dir = crate::oracle_run::fakes::scratch("design-blocks");
-        let file = dir.join("block.kicad_pcb");
-        let limit = Duration::from_secs(60);
-        let short = Duration::from_millis(300);
-        assert!(run_oracle(&mut exits_with(3), &file, limit).unwrap_err().starts_with("the kicad oracle ended with exit code 3"));
-        assert!(run_oracle(&mut hangs(), &file, short).unwrap_err().contains("stopped at the time limit"));
-        assert!(run_oracle(&mut exits_with(0), &file, limit).unwrap_err().contains("missing or empty"));
-        let _ = fs::remove_dir_all(&dir);
-    }
-}

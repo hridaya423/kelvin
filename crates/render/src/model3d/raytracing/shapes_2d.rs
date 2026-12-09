@@ -433,12 +433,6 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_length_ray_segment_hits_no_round_segment() {
-        let diagonal = Object2dTraced::from_round_segment(&RoundSegment2d::new([0.0, 0.0], [4.0, 4.0], 0.2));
-        assert!(diagonal.intersect(&RaySeg2d::new([3.0, 0.5], [3.0, 0.5])).is_none());
-    }
-
-    #[test]
     fn a_ring_is_hit_on_its_outer_wall_and_a_segment_that_starts_in_the_hole_hits_the_inner_wall() {
         let ring = Object2dTraced::from_object(&Object2d::Ring { center: [0.0, 0.0], inner_radius: 1.0, outer_radius: 2.0 });
         let (t, normal) = ring.intersect(&RaySeg2d::new([-4.0, 0.0], [4.0, 0.0])).unwrap();

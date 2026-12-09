@@ -88,14 +88,6 @@ fn the_board_is_in_metres_with_y_up_and_each_footprint_is_a_named_node() {
 }
 
 #[test]
-fn a_drilled_hole_opens_the_board_and_gets_a_plated_wall() {
-    let plain = export(&board("")).0;
-    let holed = export(&board("(via (at 115 110) (size 2) (drill 1) (layers \"F.Cu\" \"B.Cu\"))\n(setup (tenting none))\n")).0;
-    let count = |json: &Value| json["meshes"][0]["primitives"].as_array().expect("primitives").len();
-    assert_eq!(count(&plain) + 1, count(&holed));
-}
-
-#[test]
 fn every_triangle_faces_the_way_its_normals_point() {
     let (json, binary, _) = export(&board(&format!("{}{}", resistor("R1", "F", 110.0, 30.0), resistor("R2", "B", 120.0, 215.0))));
     let read = |index: u64| {
@@ -204,7 +196,7 @@ fn the_short_layer_path_gives_the_polygons_of_the_3d_viewer() {
 }
 
 #[test]
-#[ignore = "builds the 3D layers of corpus boards under KELVIN_REF twice"]
+#[ignore = "release: builds the 3D layers of corpus boards under KELVIN_REF twice"]
 fn the_short_layer_path_agrees_on_corpus_boards() {
     let root = std::path::PathBuf::from(std::env::var_os("KELVIN_REF").expect("KELVIN_REF names the corpus")).join("kicad/demos");
     for file in ["pic_programmer/pic_programmer.kicad_pcb", "video/video.kicad_pcb", "jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb"] {

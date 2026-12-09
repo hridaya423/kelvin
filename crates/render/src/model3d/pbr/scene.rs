@@ -274,18 +274,20 @@ mod tests {
     }
 
     #[test]
-    fn an_led_lens_is_glossy_epoxy_and_its_leads_stay_metal() {
+    fn stock_colours_and_an_led_lens_get_the_material_a_photo_shows() {
         let lens = classify(&material([0.85, 0.1, 0.1]), true);
-        assert!(lens.roughness < 0.2 && lens.clearcoat > 0.5 && lens.metallic == 0.0);
-        assert_eq!(classify(&material([0.824, 0.820, 0.781]), true).metallic, 1.0);
-    }
-
-    #[test]
-    fn stock_model_colours_get_the_material_a_photo_shows() {
-        assert_eq!(classify_part(&material([0.824, 0.820, 0.781])).metallic, 1.0, "metal grey pins");
-        assert_eq!(classify_part(&material([0.859, 0.738, 0.496])).metallic, 1.0, "gold pins");
-        assert_eq!(classify_part(&material([0.148, 0.145, 0.145])).metallic, 0.0, "black epoxy body");
-        assert_eq!(classify_part(&material([0.98, 0.98, 0.97])).metallic, 0.0, "white plastic stays plastic");
-        assert!(classify_part(&SMaterial { transparency: 0.6, ..material([0.9, 0.1, 0.1]) }).transparent, "LED lens");
+        assert!(lens.roughness < 0.2 && lens.clearcoat > 0.5 && lens.metallic == 0.0, "an_led_lens_is_glossy_epoxy_and_its_leads_stay_metal");
+        let cases = [
+            ("an_led_lens_is_glossy_epoxy_and_its_leads_stay_metal/leads", [0.824, 0.820, 0.781], false, 1.0),
+            ("stock_model_colours_get_the_material_a_photo_shows/metal grey pins", [0.824, 0.820, 0.781], true, 1.0),
+            ("stock_model_colours_get_the_material_a_photo_shows/gold pins", [0.859, 0.738, 0.496], true, 1.0),
+            ("stock_model_colours_get_the_material_a_photo_shows/black epoxy body", [0.148, 0.145, 0.145], true, 0.0),
+            ("stock_model_colours_get_the_material_a_photo_shows/white plastic stays plastic", [0.98, 0.98, 0.97], true, 0.0),
+        ];
+        for (label, colour, is_part, metallic) in cases {
+            let classified = if is_part { classify_part(&material(colour)) } else { classify(&material(colour), true) };
+            assert_eq!(classified.metallic, metallic, "{label}");
+        }
+        assert!(classify_part(&SMaterial { transparency: 0.6, ..material([0.9, 0.1, 0.1]) }).transparent, "stock_model_colours_get_the_material_a_photo_shows/LED lens");
     }
 }

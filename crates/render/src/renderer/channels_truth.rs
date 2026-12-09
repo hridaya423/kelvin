@@ -104,6 +104,7 @@ fn spread_scene(mirror: bool) -> (Scene, Vec<crate::scene::Handle>) {
 }
 
 #[test]
+#[ignore = "release: Dropping empty channels equals keeping all over ~100 cameras x mirrors x split timings; GPU frames"]
 fn frames_that_drop_the_channels_with_nothing_in_view_equal_frames_that_keep_every_channel() {
     let (device, queue) = headless_device();
     let size = (160, 96);

@@ -289,112 +289,86 @@ fn flip(server: &mut ApiServer, file: &str, ids: &[kelvin_engine::kiid::Kiid], d
 }
 
 #[test]
-fn flip_items_flips_a_pad_about_its_own_position_and_a_second_flip_restores_it() {
+fn flip_items_flips_a_pad_and_a_group_and_a_second_flip_restores_them() {
     use kelvin_engine::pcb::pad::PadAttrib;
-    let directory = pic_programmer_copy("flip-pad");
-    let mut server = ApiServer::new(Engine::open(&directory.join("pic_programmer.kicad_pcb")).expect("the board opens"));
-    let (footprint, pad) = server
-        .engine
-        .design()
-        .board
-        .as_ref()
-        .expect("a board")
-        .1
-        .footprints
-        .iter()
-        .find_map(|footprint| footprint.pads.iter().find(|pad| pad.attribute == PadAttrib::Smd).map(|pad| (footprint.uuid, pad.uuid)))
-        .expect("pic_programmer has an SMD pad");
-    let pad_of = |server: &ApiServer| {
-        let (_, board) = server.engine.design().board.as_ref().expect("a board");
-        board.footprints.iter().find(|candidate| candidate.uuid == footprint).expect("the footprint stays").pads.iter().find(|candidate| candidate.uuid == pad).expect("the pad stays").clone()
-    };
-    let before = pad_of(&server);
-    let response = flip(&mut server, "pic_programmer.kicad_pcb", &[pad], bc::BoardFlipDirection::BfdTopBottom);
-    assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32);
-    let answer = unpack_any::<bc::FlipItemsResponse>(&response.message.expect("a message")).expect("a flip response");
-    assert_eq!(answer.flipped_items.len(), 1);
-    assert_eq!(answer.flipped_items[0].status.as_ref().expect("a status").code, cmd::ItemStatusCode::IscOk as i32);
-    assert!(answer.flipped_items[0].item.is_some(), "the flipped pad comes back");
-    let once = pad_of(&server);
-    assert_eq!(once.pos, before.pos, "the pad flips about its own position");
-    assert_ne!(format!("{once:?}"), format!("{before:?}"), "the pad is on the other side now");
-    let response = flip(&mut server, "pic_programmer.kicad_pcb", &[pad], bc::BoardFlipDirection::BfdTopBottom);
-    assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32);
-    assert_eq!(format!("{:?}", pad_of(&server)), format!("{before:?}"), "two flips restore the pad");
-    let _ = fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn flip_items_flips_the_members_of_a_group_about_the_centre_of_the_group() {
-    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew");
-    let directory = scratch("flip-group");
-    for name in ["groups_load_save.kicad_pcb", "groups_load_save.kicad_pro"] {
-        fs::copy(source.join(name), directory.join(name)).expect("the file is copied");
+    struct Case {
+        label: &'static str,
+        board_file: &'static str,
+        one_item_back: bool,
     }
-    let mut server = ApiServer::new(Engine::open(&directory.join("groups_load_save.kicad_pcb")).expect("the board opens"));
-    let group = server.engine.design().board.as_ref().expect("a board").1.groups[0].uuid;
-    let members = |server: &ApiServer| {
-        let (_, board) = server.engine.design().board.as_ref().expect("a board");
-        format!("{:?}{:?}{:?}{:?}", board.footprints, board.tracks, board.drawings, board.zones)
-    };
-    let before = members(&server);
-    let response = flip(&mut server, "groups_load_save.kicad_pcb", &[group], bc::BoardFlipDirection::BfdTopBottom);
-    assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32);
-    let answer = unpack_any::<bc::FlipItemsResponse>(&response.message.expect("a message")).expect("a flip response");
-    assert_eq!(answer.flipped_items[0].status.as_ref().expect("a status").code, cmd::ItemStatusCode::IscOk as i32);
-    assert_ne!(members(&server), before, "the members of the group changed");
-    let response = flip(&mut server, "groups_load_save.kicad_pcb", &[group], bc::BoardFlipDirection::BfdTopBottom);
-    assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32);
-    assert_eq!(members(&server), before, "two flips about the same centre restore the members");
-    let _ = fs::remove_dir_all(&directory);
+    let cases = [
+        Case { label: "flip_items_flips_a_pad_about_its_own_position_and_a_second_flip_restores_it", board_file: "pic_programmer.kicad_pcb", one_item_back: true },
+        Case { label: "flip_items_flips_the_members_of_a_group_about_the_centre_of_the_group", board_file: "groups_load_save.kicad_pcb", one_item_back: false },
+    ];
+    for case in cases {
+        let (mut server, directory, target, board_file, read): (ApiServer, PathBuf, kelvin_engine::kiid::Kiid, &str, Box<dyn Fn(&ApiServer) -> String>) = if case.one_item_back {
+            let directory = pic_programmer_copy("flip-pad");
+            let server = ApiServer::new(Engine::open(&directory.join("pic_programmer.kicad_pcb")).expect("the board opens"));
+            let (footprint, pad) = server.engine.design().board.as_ref().expect("a board").1.footprints.iter().find_map(|footprint| footprint.pads.iter().find(|pad| pad.attribute == PadAttrib::Smd).map(|pad| (footprint.uuid, pad.uuid))).expect("pic_programmer has an SMD pad");
+            let read: Box<dyn Fn(&ApiServer) -> String> = Box::new(move |server: &ApiServer| {
+                let (_, board) = server.engine.design().board.as_ref().expect("a board");
+                let pad = board.footprints.iter().find(|candidate| candidate.uuid == footprint).expect("the footprint stays").pads.iter().find(|candidate| candidate.uuid == pad).expect("the pad stays");
+                format!("{:?}{:?}", pad.pos, pad)
+            });
+            (server, directory, pad, case.board_file, read)
+        } else {
+            let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew");
+            let directory = scratch("flip-group");
+            for name in ["groups_load_save.kicad_pcb", "groups_load_save.kicad_pro"] {
+                fs::copy(source.join(name), directory.join(name)).expect("the file is copied");
+            }
+            let server = ApiServer::new(Engine::open(&directory.join("groups_load_save.kicad_pcb")).expect("the board opens"));
+            let group = server.engine.design().board.as_ref().expect("a board").1.groups[0].uuid;
+            let read: Box<dyn Fn(&ApiServer) -> String> = Box::new(|server: &ApiServer| {
+                let (_, board) = server.engine.design().board.as_ref().expect("a board");
+                format!("{:?}{:?}{:?}{:?}", board.footprints, board.tracks, board.drawings, board.zones)
+            });
+            (server, directory, group, case.board_file, read)
+        };
+        let before = read(&server);
+        let response = flip(&mut server, board_file, &[target], bc::BoardFlipDirection::BfdTopBottom);
+        assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32, "{}", case.label);
+        let answer = unpack_any::<bc::FlipItemsResponse>(&response.message.expect("a message")).expect("a flip response");
+        if case.one_item_back {
+            assert_eq!(answer.flipped_items.len(), 1, "{}", case.label);
+            assert!(answer.flipped_items[0].item.is_some(), "{}: the flipped pad comes back", case.label);
+        }
+        assert_eq!(answer.flipped_items[0].status.as_ref().expect("a status").code, cmd::ItemStatusCode::IscOk as i32, "{}", case.label);
+        assert_ne!(read(&server), before, "{}: flipped once", case.label);
+        let response = flip(&mut server, board_file, &[target], bc::BoardFlipDirection::BfdTopBottom);
+        assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32, "{}", case.label);
+        assert_eq!(read(&server), before, "{}: two flips restore", case.label);
+        let _ = fs::remove_dir_all(&directory);
+    }
 }
 
 #[test]
-fn hit_test_answers_a_table_cell_and_a_reference_image_by_their_boxes_and_the_tolerance() {
+fn hit_test_answers_a_table_cell_a_reference_image_and_a_tuning_pattern() {
+    use kelvin_engine::kiid::Kiid;
     use kelvin_engine::pcb::footprint_bbox::reference_image_bbox;
     use kelvin_engine::pcb::item::Drawing;
+    use kelvin_engine::pcb::track::BoardTrack;
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew");
     let directory = scratch("hit-test");
     for name in ["api_kitchen_sink.kicad_pcb", "api_kitchen_sink.kicad_pro"] {
         fs::copy(source.join(name), directory.join(name)).expect("the file is copied");
     }
-    let mut server = ApiServer::new(Engine::open(&directory.join("api_kitchen_sink.kicad_pcb")).expect("the board opens"));
+    let mut sink = ApiServer::new(Engine::open(&directory.join("api_kitchen_sink.kicad_pcb")).expect("the board opens"));
     let (cell, cell_box, image, image_centre) = {
-        let (_, board) = server.engine.design().board.as_ref().expect("a board");
+        let (_, board) = sink.engine.design().board.as_ref().expect("a board");
         let (max_error, cell) = (board.design.max_error, board.drawings.iter().find_map(|drawing| if let Drawing::Table(table) = drawing { table.cells.first() } else { None }).expect("the board has a table"));
         let image = board.drawings.iter().find_map(|drawing| if let Drawing::ReferenceImage(image) = drawing { Some(image) } else { None }).expect("the board has a reference image");
         (cell.textbox.uuid, cell.textbox.shape.bounding_box(max_error), image.uuid, reference_image_bbox(image).centre())
     };
-    let hit = |server: &mut ApiServer, id: kelvin_engine::kiid::Kiid, at: V2, tolerance: i32| {
-        let header = Some(ct::ItemHeader { document: Some(board_document("api_kitchen_sink.kicad_pcb")), container: None, field_mask: None });
-        let request = cmd::HitTest { header, id: Some(ct::Kiid { value: id.to_string() }), position: Some(ct::Vector2 { x_nm: i64::from(at.x), y_nm: i64::from(at.y) }), tolerance };
-        let response = send(server, &request);
-        (status_of(&response), response.message.and_then(|message| unpack_any::<cmd::HitTestResponse>(&message)).map(|answer| answer.result))
-    };
-    let (hit_result, no_hit) = (Some(cmd::HitTestResult::HtrHit as i32), Some(cmd::HitTestResult::HtrNoHit as i32));
-    let ok = ApiStatusCode::AsOk as i32;
-    assert_eq!(hit(&mut server, cell, cell_box.centre(), 0), (ok, hit_result), "the middle of the cell");
-    let outside = V2::new(cell_box.right() + 1_000_000, cell_box.centre().y);
-    assert_eq!(hit(&mut server, cell, outside, 0), (ok, no_hit), "a millimetre right of the cell");
-    assert_eq!(hit(&mut server, cell, outside, 1_500_000), (ok, hit_result), "the tolerance reaches it");
-    assert_eq!(hit(&mut server, image, image_centre, 0), (ok, hit_result), "the middle of the image");
-    assert_eq!(hit(&mut server, image, V2::new(image_centre.x + 1_000_000_000, image_centre.y), 0), (ok, no_hit), "far from the image");
-    let _ = fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn hit_test_answers_a_tuning_pattern_by_its_outline_and_then_by_the_copper_of_its_members() {
-    use kelvin_engine::pcb::track::BoardTrack;
-    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew");
-    let directory = scratch("hit-test-generator");
+    let generator_directory = scratch("hit-test-generator");
     for name in ["tuning_generators_load_save.kicad_pcb", "tuning_generators_load_save.kicad_pro"] {
         if source.join(name).is_file() {
-            fs::copy(source.join(name), directory.join(name)).expect("the file is copied");
+            fs::copy(source.join(name), generator_directory.join(name)).expect("the file is copied");
         }
     }
-    let mut server = ApiServer::new(Engine::open(&directory.join("tuning_generators_load_save.kicad_pcb")).expect("the board opens"));
+    let mut tuning = ApiServer::new(Engine::open(&generator_directory.join("tuning_generators_load_save.kicad_pcb")).expect("the board opens"));
     let (pattern, on_member, on_baseline) = {
-        let (_, board) = server.engine.design().board.as_ref().expect("a board");
+        let (_, board) = tuning.engine.design().board.as_ref().expect("a board");
         let generator = board.generators.iter().find(|generator| !generator.members.is_empty()).expect("the board has a tuning pattern with members");
         let member = board.tracks.iter().find(|track| track.uuid() == generator.members[0]).expect("a member is a track");
         let BoardTrack::Track(track) = member else { panic!("a member is a segment or an arc") };
@@ -402,17 +376,31 @@ fn hit_test_answers_a_tuning_pattern_by_its_outline_and_then_by_the_copper_of_it
         let (first, second) = (baseline.points[0], baseline.points[1]);
         (generator.uuid, V2::new((track.start.x + track.end.x) / 2, (track.start.y + track.end.y) / 2), V2::new((first.x + second.x) / 2, (first.y + second.y) / 2))
     };
-    let hit = |server: &mut ApiServer, at: V2, tolerance: i32| {
-        let header = Some(ct::ItemHeader { document: Some(board_document("tuning_generators_load_save.kicad_pcb")), container: None, field_mask: None });
-        let request = cmd::HitTest { header, id: Some(ct::Kiid { value: pattern.to_string() }), position: Some(ct::Vector2 { x_nm: i64::from(at.x), y_nm: i64::from(at.y) }), tolerance };
+    let hit = |server: &mut ApiServer, file: &str, id: Kiid, at: V2, tolerance: i32| {
+        let header = Some(ct::ItemHeader { document: Some(board_document(file)), container: None, field_mask: None });
+        let request = cmd::HitTest { header, id: Some(ct::Kiid { value: id.to_string() }), position: Some(ct::Vector2 { x_nm: i64::from(at.x), y_nm: i64::from(at.y) }), tolerance };
         let response = send(server, &request);
         (status_of(&response), response.message.and_then(|message| unpack_any::<cmd::HitTestResponse>(&message)).map(|answer| answer.result))
     };
+    let (hit_result, no_hit) = (Some(cmd::HitTestResult::HtrHit as i32), Some(cmd::HitTestResult::HtrNoHit as i32));
     let ok = ApiStatusCode::AsOk as i32;
-    assert_eq!(hit(&mut server, on_member, 0), (ok, Some(cmd::HitTestResult::HtrHit as i32)), "the middle of a member track");
-    assert_eq!(hit(&mut server, on_baseline, 0), (ok, Some(cmd::HitTestResult::HtrHit as i32)), "the middle of the first segment of the base line is inside the outline");
-    assert_eq!(hit(&mut server, V2::new(on_member.x + 1_000_000_000, on_member.y), 0), (ok, Some(cmd::HitTestResult::HtrNoHit as i32)), "a metre away from the pattern");
+    let outside_cell = V2::new(cell_box.right() + 1_000_000, cell_box.centre().y);
+    let cases: &[(&str, bool, Kiid, V2, i32, Option<i32>)] = &[
+        ("hit_test_answers_a_table_cell_and_a_reference_image_by_their_boxes_and_the_tolerance/the middle of the cell", false, cell, cell_box.centre(), 0, hit_result),
+        ("hit_test_answers_a_table_cell_and_a_reference_image_by_their_boxes_and_the_tolerance/a millimetre right of the cell", false, cell, outside_cell, 0, no_hit),
+        ("hit_test_answers_a_table_cell_and_a_reference_image_by_their_boxes_and_the_tolerance/the tolerance reaches it", false, cell, outside_cell, 1_500_000, hit_result),
+        ("hit_test_answers_a_table_cell_and_a_reference_image_by_their_boxes_and_the_tolerance/the middle of the image", false, image, image_centre, 0, hit_result),
+        ("hit_test_answers_a_table_cell_and_a_reference_image_by_their_boxes_and_the_tolerance/far from the image", false, image, V2::new(image_centre.x + 1_000_000_000, image_centre.y), 0, no_hit),
+        ("hit_test_answers_a_tuning_pattern_by_its_outline_and_then_by_the_copper_of_its_members/the middle of a member track", true, pattern, on_member, 0, hit_result),
+        ("hit_test_answers_a_tuning_pattern_by_its_outline_and_then_by_the_copper_of_its_members/the middle of the first segment of the base line is inside the outline", true, pattern, on_baseline, 0, hit_result),
+        ("hit_test_answers_a_tuning_pattern_by_its_outline_and_then_by_the_copper_of_its_members/a metre away from the pattern", true, pattern, V2::new(on_member.x + 1_000_000_000, on_member.y), 0, no_hit),
+    ];
+    for (label, tuning_case, id, at, tolerance, expected) in cases {
+        let (server, file) = if *tuning_case { (&mut tuning, "tuning_generators_load_save.kicad_pcb") } else { (&mut sink, "api_kitchen_sink.kicad_pcb") };
+        assert_eq!(hit(server, file, *id, *at, *tolerance), (ok, *expected), "{label}");
+    }
     let _ = fs::remove_dir_all(&directory);
+    let _ = fs::remove_dir_all(&generator_directory);
 }
 
 #[test]

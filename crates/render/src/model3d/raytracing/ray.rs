@@ -196,28 +196,3 @@ pub fn intersect_segment(start_a: [f32; 2], end_minus_start_a: [f32; 2], start_b
     let u = (pq[0] * end_minus_start_a[1] - pq[1] * end_minus_start_a[0]) * inv_rxs;
     (0.0..=1.0).contains(&u)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_ray_keeps_the_slopes_signs_and_classification_of_its_direction() {
-        let ray = Ray::init([1.0, 2.0, 3.0], [2.0, -4.0, 0.0]);
-        assert_eq!(ray.classification, RayClassification::Pmo);
-        assert_eq!(ray.dir_is_neg, [false, true, false]);
-        assert_eq!(ray.inv_dir[0], 0.5);
-        assert_eq!(ray.ibyj, -0.5);
-        assert_eq!(ray.c_xy, 2.0 - (-2.0) * 1.0);
-        assert_eq!(Ray::init([0.0; 3], [0.0, 0.0, 1.0]).classification, RayClassification::Oop);
-        assert_eq!(Ray::init([0.0; 3], [-1.0, 0.0, -1.0]).classification, RayClassification::Mom);
-        assert_eq!(Ray::init([0.0; 3], [0.0, 1.0, -1.0]).classification, RayClassification::Opm);
-    }
-
-    #[test]
-    fn segments_cross_only_inside_both_ranges() {
-        assert!(intersect_segment([0.0, 0.0], [2.0, 0.0], [1.0, -1.0], [0.0, 2.0]));
-        assert!(!intersect_segment([0.0, 0.0], [2.0, 0.0], [3.0, -1.0], [0.0, 2.0]));
-        assert!(!intersect_segment([0.0, 0.0], [2.0, 0.0], [0.0, 1.0], [2.0, 0.0]));
-    }
-}

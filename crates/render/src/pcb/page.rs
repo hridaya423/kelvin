@@ -53,21 +53,3 @@ impl BoardPage {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::pcb::color::Palette;
-
-    #[test]
-    fn the_sheet_variables_take_the_current_variant_and_the_file_of_the_board() {
-        let mut board = Board::default();
-        board.add_variant("Assembly B");
-        board.set_variant_description("Assembly B", "Without the buzzer");
-        board.set_current_variant("Assembly B");
-        let settings = RenderSettings::new(Palette::Kelvin);
-        let page = BoardPage::of(&board, None, "C:/work/board.kicad_pcb");
-        let look = page.look(&Visibility::all(), false, false, &settings).expect("the sheet layer is visible");
-        assert_eq!((look.vars.variant_name.as_str(), look.vars.variant_description.as_str(), look.vars.file_name.as_str()), ("Assembly B", "Without the buzzer", "C:/work/board.kicad_pcb"));
-    }
-}

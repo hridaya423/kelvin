@@ -419,6 +419,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release: Patched scene after move/delete/undo/re-move equals whole build at five zooms; many whole builds"]
     fn a_scene_patched_after_an_edit_draws_the_content_of_a_whole_build() {
         let board = kelvin_engine::pcb::parse_board(include_str!("../color_preview_board.kicad_pcb")).expect("the preview board parses");
         let plain = Inputs::default();
@@ -460,6 +461,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release: View/visibility/active-layer changed in place equals whole build over six view steps x flips"]
     fn a_view_changed_in_place_draws_the_content_of_a_whole_build() {
         use kelvin_engine::pcb::layer::PcbLayerId;
         use kelvin_engine::settings::layer_ids::{B_CU, F_CU, F_SILKS, LAYER_FOOTPRINTS_FR, LAYER_ZONES};
@@ -494,6 +496,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release: Every layer hidden then shown one at a time equals whole build each step; whole build per layer"]
     fn layers_hidden_and_shown_one_at_a_time_draw_the_content_of_a_whole_build() {
         let board = kelvin_engine::pcb::parse_board(include_str!("../color_preview_board.kicad_pcb")).expect("the preview board parses");
         let plain = Inputs::default();
@@ -519,6 +522,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release: Selection changed in place equals whole build for four sets x three visibility modes; many builds"]
     fn a_selection_changed_in_place_draws_the_content_of_a_whole_build() {
         use kelvin_engine::settings::layer_ids::{LAYER_FOOTPRINTS_FR, LAYER_FP_REFERENCES, LAYER_FP_VALUES};
         let board = kelvin_engine::pcb::parse_board(include_str!("../color_preview_board.kicad_pcb")).expect("the preview board parses");

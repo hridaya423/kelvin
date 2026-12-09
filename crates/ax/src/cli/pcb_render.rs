@@ -379,6 +379,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release: ray tracer draws copied pic_programmer demo board exact board pixel 68 59 37 and over 50 colours"]
     fn the_ray_tracer_draws_a_demo_board_with_copper_and_models() {
         let mut job = PcbRender::default();
         job.width = 256;

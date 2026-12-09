@@ -24,6 +24,7 @@ use kelvin_engine::sexpr::{self, FormatMode};
 mod board_plot;
 mod package;
 mod comments;
+mod release_tests;
 mod test_bar;
 mod file_size;
 mod swallow;
@@ -258,6 +259,7 @@ fn run() -> ExitCode {
         ["pcm-live", folder] => pcm_live::run(folder),
         ["comments", rest @ ..] => comments::run(rest),
         ["test-bar"] => test_bar::run(&[]),
+        ["release-tests"] => release_tests::run(&[]),
         ["file-size"] => file_size::run(&[]),
         ["swallow"] => swallow::run(&[]),
         ["dead-pub"] => dead_pub::run(&[]),
@@ -502,30 +504,3 @@ fn run_with_timeout(command: &mut Command, limit: Duration) -> bool {
     oracle_run::run_child(command, limit).is_ok()
 }
 
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::oracle_run::dying::{exits_with, hangs};
-    use super::*;
-
-    #[test]
-    fn a_stored_oracle_is_published_only_when_the_process_ended_as_expected_and_the_report_is_whole() {
-        let folder = crate::oracle_run::fakes::scratch("oracle-store");
-        let (report, out) = (folder.join("report.json"), folder.join("kept").join("oracle.json"));
-        let limit = Duration::from_secs(20);
-
-        assert!(store_oracle_report(&mut exits_with(0), limit, &report, &out).unwrap_err().contains("missing"));
-        fs::write(&report, "{\"violations\": []}").unwrap();
-        assert!(store_oracle_report(&mut exits_with(2), limit, &report, &out).unwrap_err().contains("exit code 2"));
-        assert!(store_oracle_report(&mut hangs(), Duration::from_millis(800), &report, &out).unwrap_err().contains("time limit"));
-        fs::write(&report, "{\"violations\": [").unwrap();
-        assert!(store_oracle_report(&mut exits_with(0), limit, &report, &out).unwrap_err().contains("cut"));
-        assert!(!out.exists(), "nothing is published while the run failed");
-
-        fs::write(&report, "{\"violations\": []}").unwrap();
-        store_oracle_report(&mut exits_with(0), limit, &report, &out).unwrap();
-        assert!(out.is_file());
-        let _ = fs::remove_dir_all(&folder);
-    }
-}

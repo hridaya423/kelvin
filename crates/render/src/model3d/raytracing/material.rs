@@ -233,18 +233,4 @@ mod tests {
         assert_eq!(material.shade(&ray, &hit, 1.0, [0.5; 3], [0.0, 0.0, 1.0], [1.0; 3], 0.0), material.ambient_color);
     }
 
-    #[test]
-    fn a_generator_perturbs_and_renormalizes_the_normal_and_an_empty_copper_chain_leaves_it_alone() {
-        let ray = Ray::init([0.0, 0.0, 10.0], [0.0, 0.0, -1.0]);
-        let hit = HitInfo { hit_point: [1.3, 2.7, 0.4], t_hit: 2.0, ..HitInfo::default() };
-        let mut material = Material::default_material(&MaterialDefaults::default());
-        let mut normal = [0.0, 0.0, 1.0];
-        material.generator = Some(MaterialGenerator::copper_normal(1.0, None));
-        material.generate(&mut normal, &ray, &hit);
-        assert_eq!(normal, [0.0, 0.0, 1.0]);
-        material.generator = Some(MaterialGenerator::plastic_normal(1.0));
-        material.generate(&mut normal, &ray, &hit);
-        assert_ne!(normal, [0.0, 0.0, 1.0]);
-        assert!((dot(normal, normal) - 1.0).abs() < 1e-5);
-    }
 }

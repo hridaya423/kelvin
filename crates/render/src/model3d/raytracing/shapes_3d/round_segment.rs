@@ -155,25 +155,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_ray_from_above_hits_the_top_face_of_the_capsule_and_one_beside_it_misses() {
+    fn rays_hit_the_top_face_and_the_flat_wall_of_the_capsule() {
         let object = RoundSegment::object(&RoundSegment2d::new([0.0, 0.0], [4.0, 0.0], 2.0), 0.0, 1.0);
-        let down = Ray::init([2.0, 0.5, 5.0], [0.0, 0.0, -1.0]);
-        let mut hit = HitInfo { t_hit: f32::MAX, ..HitInfo::default() };
-        assert!(object.intersect(1, &down, &mut hit));
-        assert!((hit.t_hit - 4.0).abs() < 1e-4);
-        assert_eq!(hit.hit_normal, [0.0, 0.0, 1.0]);
-        let beside = Ray::init([2.0, 3.0, 5.0], [0.0, 0.0, -1.0]);
-        assert!(!object.intersect_p(&beside, f32::MAX));
-        assert!(object.intersect_p(&down, 10.0));
-    }
-
-    #[test]
-    fn a_ray_along_the_side_hits_the_flat_wall() {
-        let object = RoundSegment::object(&RoundSegment2d::new([0.0, 0.0], [4.0, 0.0], 2.0), 0.0, 1.0);
-        let ray = Ray::init([2.0, -5.0, 1.2], [0.0, 5.0, -0.5]);
-        let mut hit = HitInfo { t_hit: f32::MAX, ..HitInfo::default() };
-        assert!(object.intersect(1, &ray, &mut hit));
-        assert!((hit.t_hit - 0.8).abs() < 1e-5);
-        assert_eq!(hit.hit_normal, [0.0, -1.0, 0.0]);
+        let cases: &[(&str, [f32; 3], [f32; 3], f32, f32, [f32; 3], fn(&str, &Object3d, &Ray))] = &[
+            ("a_ray_from_above_hits_the_top_face_of_the_capsule_and_one_beside_it_misses", [2.0, 0.5, 5.0], [0.0, 0.0, -1.0], 4.0, 1e-4, [0.0, 0.0, 1.0], |label, object, down| {
+                let beside = Ray::init([2.0, 3.0, 5.0], [0.0, 0.0, -1.0]);
+                assert!(!object.intersect_p(&beside, f32::MAX), "{label} beside");
+                assert!(object.intersect_p(down, 10.0), "{label} within ten");
+            }),
+            ("a_ray_along_the_side_hits_the_flat_wall", [2.0, -5.0, 1.2], [0.0, 5.0, -0.5], 0.8, 1e-5, [0.0, -1.0, 0.0], |_, _, _| {}),
+        ];
+        for (label, origin, direction, t_hit, tolerance, normal, check) in cases {
+            let ray = Ray::init(*origin, *direction);
+            let mut hit = HitInfo { t_hit: f32::MAX, ..HitInfo::default() };
+            assert!(object.intersect(1, &ray, &mut hit), "{label}");
+            assert!((hit.t_hit - *t_hit).abs() < *tolerance, "{label} distance");
+            assert_eq!(hit.hit_normal, *normal, "{label} normal");
+            check(label, &object, &ray);
+        }
     }
 }

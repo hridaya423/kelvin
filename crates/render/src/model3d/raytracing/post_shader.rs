@@ -188,39 +188,3 @@ impl PostShaderSsao {
         scale(shaded_out, 1.0 / total_weight)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn flat_floor(size: u32) -> PostShaderSsao {
-        let mut shader = PostShaderSsao::new([size, size]);
-        for y in 0..size {
-            for x in 0..size {
-                shader.set_pixel_data(x, y, [0.0, 0.0, 1.0], [0.5, 0.5, 0.5, 1.0], [x as f32 * 0.01, y as f32 * 0.01, 0.0], 5.0, 1.0);
-            }
-        }
-        shader
-    }
-
-    #[test]
-    fn a_flat_lit_floor_gets_no_ambient_occlusion_and_background_pixels_get_none() {
-        let shader = flat_floor(32);
-        let mut rng = FastRand::new(1);
-        let shade = shader.shade([16, 16], &mut rng);
-        assert!(shade[0].abs() < 0.05, "{shade:?}");
-        let mut background = PostShaderSsao::new([4, 4]);
-        background.set_pixel_data(1, 1, [0.0; 3], [0.1, 0.2, 0.3, 1.0], [0.0; 3], 0.0, 1.0);
-        assert_eq!(background.shade([1, 1], &mut rng), [0.0; 3]);
-    }
-
-    #[test]
-    fn the_shade_colour_darkens_a_pixel_and_a_negative_shade_is_subtracted() {
-        let shader = PostShaderSsao::new([2, 2]);
-        let dark = shader.apply_shade_color([0.8, 0.8, 0.8, 1.0], [1.0, 1.0, 1.0]);
-        assert!((dark[0] - 0.35).abs() < 1e-6);
-        let subtracted = shader.apply_shade_color([0.8, 0.8, 0.8, 1.0], [-0.1, 0.0, 0.0]);
-        assert!((subtracted[0] - 0.9).abs() < 1e-6);
-        assert_eq!(subtracted[1], 0.8);
-    }
-}

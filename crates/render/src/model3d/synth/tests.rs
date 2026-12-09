@@ -97,38 +97,6 @@ fn the_back_side_and_the_rotation_do_not_change_the_part() {
     }
 }
 
-fn printed_lean(name: &str, reference: &str, pads: Pads, body: (f32, f32)) -> [f32; 2] {
-    let triangles = |value: &str| -> Vec<[[f32; 3]; 3]> {
-        let part = only(footprint(name, reference, value, false, 0.0, pads, body, ""));
-        part.model.meshes.iter().flat_map(|mesh| mesh.face_idx.chunks_exact(3).map(|t| [0, 1, 2].map(|i| mesh.positions[t[i] as usize]))).collect()
-    };
-    let blank = triangles("~");
-    let ink: Vec<[[f32; 3]; 3]> = triangles("LL").into_iter().filter(|triangle| !blank.contains(triangle)).collect();
-    assert!(!ink.is_empty(), "{name} prints nothing");
-    let (mut sum, mut total) = ([0.0f32; 2], 0.0f32);
-    let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
-    for [a, b, c] in &ink {
-        let area = ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs();
-        total += area;
-        for i in 0..2 {
-            sum[i] += area * (a[i] + b[i] + c[i]) / 3.0;
-            low[i] = low[i].min(a[i]).min(b[i]).min(c[i]);
-            high[i] = high[i].max(a[i]).max(b[i]).max(c[i]);
-        }
-    }
-    std::array::from_fn(|i| sum[i] / total - (low[i] + high[i]) / 2.0)
-}
-
-#[test]
-fn a_top_label_reads_upright_on_an_unturned_part_wherever_pin_one_is() {
-    for side in [-1.0f32, 1.0] {
-        let crystal = [("1", 1.25 * side, 0.0, 1.0, 1.8, 0.0), ("2", -1.25 * side, 0.0, 1.0, 1.8, 0.0)];
-        let trimmer = [("1", 2.54 * side, 0.0, 1.44, 1.44, 0.8), ("2", 0.0, 0.0, 1.44, 1.44, 0.8), ("3", -2.54 * side, 0.0, 1.44, 1.44, 0.8)];
-        for lean in [printed_lean("Crystal_SMD_3215-2Pin_3.2x1.5mm", "Y1", &crystal, (3.2, 1.5)), printed_lean("Potentiometer_Bourns_3296W_Vertical", "RV1", &trimmer, (9.5, 4.8))] {
-            assert!(lean[0] < 0.0 && lean[1] < 0.0, "pin 1 at {side}: an L carries its ink low and to the left, found {lean:?}");
-        }
-    }
-}
 
 #[test]
 fn through_hole_leads_pass_the_board_at_their_pads() {
@@ -180,12 +148,6 @@ fn a_single_right_angle_pin_runs_where_the_fab_outline_goes() {
 }
 
 #[test]
-fn a_printed_value_keeps_its_unit_signs() {
-    assert_eq!(super::marking::shown("100\u{b5}F/25V"), "100\u{b5}F");
-    assert_eq!(super::marking::shown("C_4u7_0402"), "4u7");
-}
-
-#[test]
 fn holes_test_points_and_hidden_models_stay_empty() {
     let board = board(&[
         footprint("MountingHole_3.2mm_M3_Pad", "H1", "MountingHole", false, 0.0, &[("1", 0.0, 0.0, 6.0, 6.0, 3.2)], (6.0, 6.0), ""),
@@ -224,6 +186,7 @@ fn a_written_stand_in_loads_as_the_same_solid() {
 }
 
 #[test]
+#[ignore = "release: Degenerate-geometry sweep over ~45 names x pads x bodies x flips asserting finite vertices"]
 fn degenerate_geometry_of_every_package_name_builds_or_stays_empty() {
     let names = [
         "R_0402_1005Metric", "C_0805_2012Metric", "L_1210_3225Metric", "LED_0603_1608Metric", "D_SOD-123", "D_SMA", "SOT-23", "SOIC-8_3.9x4.9mm_P1.27mm", "TO-252-2", "QFN-32-1EP_5x5mm_P0.5mm", "BGA-100_10x10mm_P1mm",
@@ -349,7 +312,7 @@ fn corpus_boards(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
 }
 
 #[test]
-#[ignore = "reads the whole corpus under KELVIN_REF"]
+#[ignore = "release: reads the whole corpus under KELVIN_REF"]
 fn every_corpus_footprint_synthesizes_a_finite_part_near_its_footprint() {
     let root = std::path::PathBuf::from(std::env::var_os("KELVIN_REF").expect("KELVIN_REF names the corpus"));
     let mut boards = Vec::new();

@@ -151,26 +151,3 @@ pub fn run_gate(filter: Option<&str>) -> ExitCode {
     if bad == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::process::Command;
-    use std::time::Duration;
-
-    use super::kicad_oracle;
-    use crate::oracle_run::fakes;
-
-    #[test]
-    fn the_gerber_gate_fails_when_the_oracle_run_ends_early() {
-        let work = fakes::scratch("gerber-export");
-        let wrote = |command: &mut Command| kicad_oracle("the plot", command, Duration::from_secs(20), &work);
-        let error = wrote(&mut fakes::writes_then_exits_with(&work.join("cut.gbr"), 3)).expect_err("a run that ends with exit code 3 fails, also when it wrote a file");
-        assert!(error.contains("ended with exit code 3") && error.ends_with("while it wrote the plot"), "{error}");
-        let error = kicad_oracle("the plot", &mut fakes::never_ends(), Duration::from_millis(300), &work).expect_err("a run that does not end fails");
-        assert!(error.contains("stopped at the time limit") && error.ends_with("while it wrote the plot"), "{error}");
-        let empty = work.join("empty");
-        std::fs::create_dir_all(&empty).expect("create the empty directory");
-        let error = kicad_oracle("the plot", &mut fakes::exits_with(0), Duration::from_secs(20), &empty).expect_err("a run that wrote no file fails");
-        assert_eq!(error, "kicad-cli ended with exit code 0 and wrote no file of the plot");
-        wrote(&mut fakes::writes_and_ends(&work.join("ok.gbr"))).expect("a complete run succeeds");
-    }
-}

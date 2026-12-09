@@ -429,7 +429,7 @@ fn context_for(index: usize, count: usize) -> SheetContext {
     context.is_first_page = index == 0;
     context.kicad_version = Some(KICAD_VERSION.into());
     context.project = ProjectVars { name: "root".into(), text_vars: HashMap::from([(TEST_VARIABLE.0.to_string(), TEST_VARIABLE.1.to_string())]), ..ProjectVars::default() };
-    context.clock = Clock::utc_now();
+    context.clock = Clock::now();
     context
 }
 
@@ -609,7 +609,7 @@ fn compare_boards(root: &Path) -> bool {
                 context.file_name = "board.kicad_pcb".into();
                 context.kicad_version = Some(KICAD_VERSION.into());
                 context.project = ProjectVars { name: "board".into(), ..ProjectVars::default() };
-                context.clock = Clock::utc_now();
+                context.clock = Clock::now();
                 let items = build_draw_items(&sheet, &page_info(spec), &block, &context);
                 tally.items += items.len();
                 compare_page(&layer_label, &expected(&items, BOARD_DEFAULT_PEN_WIDTH), &parse_svg(&svg, 1e6), false, 50, &mut tally);

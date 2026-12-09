@@ -117,7 +117,7 @@ fn drawn_inputs<'a>(files: impl Iterator<Item = &'a [u8]>) -> Option<Vec<(String
     }
     let mut inputs = Vec::new();
     if dated {
-        inputs.push(("date".to_owned(), Clock::utc_now().date.into_bytes()));
+        inputs.push(("date".to_owned(), Clock::now().date.into_bytes()));
     }
     for name in faces {
         for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {

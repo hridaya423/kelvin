@@ -488,7 +488,7 @@ impl SchPlotSession {
             text_vars: self.project.text_vars.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             ..ProjectVars::default()
         };
-        context.clock = Clock::utc_now();
+        context.clock = Clock::now();
         context.kicad_version = Some(KICAD_VERSION.to_string());
         let items = build_draw_items(&self.drawing_sheet, page, &title_block(screen), &context);
         let color = self.render.layer_color(LAYER_SCHEMATIC_DRAWINGSHEET);
@@ -529,7 +529,7 @@ impl SchPlotSession {
         plotter.set_viewport(V2::ZERO, IU_PER_MILS / 10.0, scale, false);
         plotter.base.creator = "Eeschema-SVG".to_string();
         plotter.base.filename = file.to_string_lossy().into_owned();
-        let clock = Clock::utc_now();
+        let clock = Clock::now();
         plotter.date = format!("{}T{}", clock.date, clock.time_locale);
         plotter.start_plot(&ctx.sheet().page_number);
         plotter

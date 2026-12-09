@@ -26,7 +26,7 @@ pub fn context(s: &State) -> SheetContext {
     let mut context = SheetContext::new(IU_PER_MM);
     context.default_pen_width = DEFAULT_PEN_WIDTH;
     context.kicad_version = Some("10.0.8".to_string());
-    context.clock = Clock::utc_now();
+    context.clock = Clock::now();
     context.edit_mode = s.ds.as_ref().is_some_and(|ed| ed.edit_mode);
     context
 }

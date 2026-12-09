@@ -136,7 +136,8 @@ fn synth_modules_wires_plot_in_kicads_order_when_exclusion_markers_take_part_in_
 }
 
 fn plot_of(name: &str) -> String {
-    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let test = std::thread::current().name().unwrap_or_default().to_string();
+    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(test);
     std::fs::create_dir_all(&out).unwrap();
     let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
     job.plot.filename = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("tests/data/weird/{name}.kicad_sch")).to_string_lossy().into_owned();
@@ -186,4 +187,20 @@ fn zynq_som_sizes_a_current_date_text_with_the_date_while_the_sheet_loads() {
     let svg = plot_of("loading_date");
     let labels: Vec<&str> = svg.split("<desc>n").skip(1).map(|rest| &rest[..2]).collect();
     assert_eq!(labels, ["00", "08", "02", "10", "04", "06", "12"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_current_date_and_time_come_from_the_local_clock_as_kicads_do() {
+    if std::env::var_os("TZ").is_some_and(|zone| zone == "UTC-14") {
+        let utc_hours = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 3600;
+        assert_eq!(kelvin_engine::drawing_sheet::Clock::now().time_hh_mm_ss[..2], format!("{:02}", (utc_hours + 14) % 24));
+        return;
+    }
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_current_date_and_time_come_from_the_local_clock_as_kicads_do"])
+        .env("TZ", "UTC-14")
+        .output()
+        .unwrap();
+    assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stdout));
 }

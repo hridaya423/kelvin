@@ -122,7 +122,7 @@ fn plot_board_drawing_sheet(plotter: &mut dyn Plotter, ctx: &PlotBoard, page: &P
         text_vars: ctx.project.map(|p| p.text_variables().into_iter().collect()).unwrap_or_default(),
         ..ProjectVars::default()
     };
-    context.clock = Clock::utc_now();
+    context.clock = Clock::now();
     context.kicad_version = ctx.kicad_version.map(str::to_string);
     let page_type = PageSizeType::from_name(board.page.type_name()).unwrap_or(PageSizeType::A4);
     let page_info = if page_type == PageSizeType::User {

@@ -322,7 +322,7 @@ impl PcbHandler {
         let mut board = board.clone();
         set_project(&mut board, path);
         let vars = board.project.as_ref().map(|project| project.vars.clone()).unwrap_or_default();
-        let clock = Clock::utc_now();
+        let clock = Clock::now();
         let text = request
             .text
             .iter()

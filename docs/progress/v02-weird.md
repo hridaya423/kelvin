@@ -62,7 +62,8 @@ Branch `t3/weird`. Brief: orchestrator thread 51be4910-d1a1-4111-ac00-0935b89705
 | 341339bcf | intersheet references shown: KiCad re-appends the root sheet's global labels in the item tree, and places a missing reference field beside its label (LibreVNA and others drew symbols in another order) | `tests/weird_sheets.rs` |
 | ba770ca0c | a global label's reference field is sized with `?` while the sheet loads (page map still empty), and the re-append uses the first top-level screen, not the first page (LibreVNA, plots of sub-sheets) | `tests/weird_sheets.rs` |
 | c182773d1 | Windows: plots of sheets named with `:` went into NTFS streams of an empty file (oresat-c3; deviation) | `tests/weird_sheets.rs` |
-| next commit | `${CURRENT_DATE}` and the current times stayed literal while a sheet loads, so items drew in another order (Zynq-SoM) | `tests/weird_sheets.rs` |
+| 5403ed6e6 | `${CURRENT_DATE}` and the current times stayed literal while a sheet loads, so items drew in another order (Zynq-SoM) | `tests/weird_sheets.rs` |
+| next commit | the current date and time came from UTC; KiCad uses the local clock (found by reading `TITLE_BLOCK::GetCurrentDate`) | `tests/weird_sheets.rs` |
 
 ## Results after the fixes
 

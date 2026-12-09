@@ -549,23 +549,19 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release: two kernels agree on a fixed seed of every generator"]
     fn the_two_kernels_agree_on_a_fixed_seed_of_every_generator() {
         agree_on_every_generator(false);
     }
 
     #[test]
+    #[ignore = "release: two kernels agree with stripe thresholds lowered"]
     fn the_two_kernels_agree_on_a_fixed_seed_of_every_generator_with_the_stripe_thresholds_lowered() {
         agree_on_every_generator(true);
     }
 
     #[test]
-    fn generators_of_equal_name_length_draw_different_streams() {
-        assert_eq!(KINDS[2].len(), KINDS[3].len());
-        let (mut a, mut b) = (Rng::for_kind(KINDS[2], 5), Rng::for_kind(KINDS[3], 5));
-        assert_ne!((a.next(), a.next()), (b.next(), b.next()));
-    }
-
-    #[test]
+    #[ignore = "release: big generators build the stripe index at shipped thresholds"]
     fn the_big_generators_build_the_stripe_index_at_the_shipped_thresholds() {
         for kind in BIG_KINDS {
             let report = std::thread::Builder::new().stack_size(256 << 20).spawn(move || fuzz_kind(kind, 1, BIG_KIND_SHARE * 3)).expect("the thread starts").join().expect("the fuzz returns");

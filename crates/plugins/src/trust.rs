@@ -25,8 +25,69 @@ pub(crate) fn list() -> PathBuf {
 }
 
 fn read(file: &Path) -> Vec<Trusted> {
-    let saved: TrustList = std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-    saved.trusted.into_iter().filter_map(|entry| serde_json::from_value(entry).ok()).collect()
+    read_list(file).0
+}
+
+fn read_list(file: &Path) -> (Vec<Trusted>, Option<Vec<u8>>, bool) {
+    let bytes = match std::fs::read(file) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return (Vec::new(), None, false),
+        Err(_) => return (Vec::new(), None, true),
+    };
+    match serde_json::from_slice::<TrustList>(&bytes) {
+        Ok(saved) => {
+            let mut damaged = false;
+            let trusted = saved
+                .trusted
+                .into_iter()
+                .filter_map(|entry| match serde_json::from_value(entry) {
+                    Ok(trusted) => Some(trusted),
+                    Err(_) => {
+                        damaged = true;
+                        None
+                    }
+                })
+                .collect();
+            (trusted, if damaged { Some(bytes) } else { None }, damaged)
+        }
+        Err(_) => (Vec::new(), Some(bytes), true),
+    }
+}
+
+fn unreadable_name(file: &Path, number: usize) -> PathBuf {
+    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let date = kelvin_engine::vcs::format_iso_combined(seconds)[..10].to_owned();
+    let mut name = file.as_os_str().to_os_string();
+    name.push(if number == 0 { format!(".unreadable-{date}") } else { format!(".unreadable-{date}-{number}") });
+    PathBuf::from(name)
+}
+
+fn keep_aside(file: &Path, contents: &[u8]) -> std::io::Result<PathBuf> {
+    let mut number = 0;
+    loop {
+        let copy = unreadable_name(file, number);
+        match std::fs::read(&copy) {
+            Ok(kept) if kept == contents => return Ok(copy),
+            Ok(_) => number += 1,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                kelvin_engine::atomic_file::write(&copy, contents)?;
+                return Ok(copy);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+fn copy_aside(file: &Path) -> std::io::Result<PathBuf> {
+    let mut number = 0;
+    loop {
+        let copy = unreadable_name(file, number);
+        if !copy.exists() {
+            std::fs::copy(file, &copy)?;
+            return Ok(copy);
+        }
+        number += 1;
+    }
 }
 
 fn canonical(dir: &Path) -> String {
@@ -188,11 +249,19 @@ pub fn trust(dir: &Path) -> Result<(), Failure> {
 pub(crate) fn trust_in(file: &Path, dir: &Path) -> Result<(), Failure> {
     let script = Plugin::load(dir, Scope::Project)?.manifest.entry;
     let entry = Trusted { dir: canonical(dir), sha256: content(dir, &script)?.sha256 };
-    let mut trusted: Vec<Trusted> = read(file).into_iter().filter(|old| old.dir != entry.dir).collect();
+    let (kept_list, aside_bytes, damaged) = read_list(file);
+    let mut trusted: Vec<Trusted> = kept_list.into_iter().filter(|old| old.dir != entry.dir).collect();
     trusted.push(entry);
     let failed = |error: std::io::Error| Failure::new("cannot save the trust list", file.display().to_string(), error.to_string(), "");
     if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent).map_err(failed)?;
+    }
+    if damaged {
+        let kept = match &aside_bytes {
+            Some(bytes) => keep_aside(file, bytes).map_err(failed)?,
+            None => copy_aside(file).map_err(failed)?,
+        };
+        eprintln!("the trust list {} was unreadable; Kelvin kept it as {}", file.display(), kept.display());
     }
     let text = serde_json::to_string_pretty(&serde_json::json!({ "trusted": trusted })).expect("a trust list serializes");
     kelvin_engine::atomic_file::write(file, text.as_bytes()).map_err(failed)
@@ -561,6 +630,29 @@ mod tests {
             let failure = trust_in(&file, &plugin.dir).unwrap_err();
             assert!(failure.target.ends_with("helper.py") && failure.cause.contains(target), "{failure:?}");
         }
+    }
+
+    #[test]
+    fn an_unreadable_trust_list_is_kept_aside_before_it_is_replaced() {
+        let (file, plugin) = project_plugin("damaged");
+        std::fs::write(&file, "not json").unwrap();
+        assert!(check_in(&file, &plugin).is_err(), "an unreadable list trusts nobody");
+        trust_in(&file, &plugin.dir).unwrap();
+        check_in(&file, &plugin).unwrap();
+        let asides = |file: &Path| {
+            std::fs::read_dir(file.parent().unwrap())
+                .unwrap()
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.file_name().is_some_and(|name| name.to_string_lossy().contains(".unreadable-")))
+                .collect::<Vec<_>>()
+        };
+        let found = asides(&file);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(std::fs::read(&found[0]).unwrap(), b"not json");
+        std::fs::write(&file, "not json").unwrap();
+        trust_in(&file, &plugin.dir).unwrap();
+        assert_eq!(asides(&file).len(), 1, "the same damage reuses its aside");
     }
 
     #[test]

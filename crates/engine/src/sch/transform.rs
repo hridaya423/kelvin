@@ -10,7 +10,7 @@ use crate::geom::trigo::rotate_point_around;
 use crate::geom::util::ki_round;
 
 use super::bounding_box::{DrawingSettings, field_drawn_pos, field_text_pos, label_body_bbox, label_pen_width, sheet_pen_width, text_offset};
-use super::common::{EdaText, HAlign, VAlign};
+use super::common::{EdaText, HAlign, VAlign, flip_h};
 use super::field::{Field, FieldId};
 use super::items::{BusEntry, Line, Table};
 use super::label::{Label, LabelKind, LabelShape, SpinStyle, set_spin_style, spin_style};
@@ -49,11 +49,7 @@ fn is_vertical(degrees: f64) -> bool {
 }
 
 fn flip_h_justify(text: &mut EdaText) {
-    text.h_align = match text.h_align {
-        HAlign::Right => HAlign::Left,
-        HAlign::Left => HAlign::Right,
-        HAlign::Center => HAlign::Center,
-    };
+    text.h_align = flip_h(text.h_align);
 }
 
 fn toggled_angle(degrees: f64) -> f64 {

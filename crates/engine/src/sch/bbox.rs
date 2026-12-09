@@ -23,7 +23,8 @@ use crate::sch::text::TextBox;
 
 use crate::sch::plot::eda_text::{self, effective_text_pen_width, rotate_point, text_angle};
 use crate::sch::plot::field::field_bounding_box;
-use crate::sch::plot::pin::{format_stacked_pin_for_display, pin_draw_orient, wx_string_split};
+use crate::sch::bounding_box::pin_draw_orient;
+use crate::sch::plot::pin::{format_stacked_pin_for_display, wx_string_split};
 use crate::sch::plot::resolve::FieldOwner;
 use crate::sch::plot::shape::bezier_points;
 use crate::sch::plot::{DEFAULT_TEXT_OFFSET_RATIO, MILS, PlotContext, transform_coordinate};

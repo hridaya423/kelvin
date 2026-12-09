@@ -8,6 +8,7 @@ use serde::de::{Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::import::easyedapro::json::type_name;
 use crate::sch::common::LibId;
 
 use super::settings::{HttpLibCategory, HttpLibPart, HttpLibSource};
@@ -72,17 +73,6 @@ fn json_str<'a>(json: &'a Value, key: &str) -> Result<&'a str, String> {
         Some(Value::String(text)) => Ok(text),
         Some(other) => Err(format!("[json.exception.type_error.302] type must be string, but is {}", type_name(other))),
         None => Err(format!("[json.exception.out_of_range.403] key '{key}' not found")),
-    }
-}
-
-fn type_name(value: &Value) -> &'static str {
-    match value {
-        Value::Null => "null",
-        Value::Bool(_) => "boolean",
-        Value::Number(_) => "number",
-        Value::String(_) => "string",
-        Value::Array(_) => "array",
-        Value::Object(_) => "object",
     }
 }
 

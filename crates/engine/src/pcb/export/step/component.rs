@@ -98,7 +98,7 @@ fn substitute(path: &Path) -> Option<PathBuf> {
     SUBSTITUTE_EXTENSIONS.iter().map(|ext| directory.join(format!("{stem}.{ext}"))).find(|candidate| candidate.is_file())
 }
 
-fn srgb_to_linear(value: f32) -> f32 {
+pub fn srgb_to_linear(value: f32) -> f32 {
     if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
 }
 

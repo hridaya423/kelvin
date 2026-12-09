@@ -485,7 +485,7 @@ pub fn label_pen_width(label: &Label, settings: &DrawingSettings) -> i32 {
     text_pen_width(&label.text, default)
 }
 
-fn spin_rotate(p: V2, spin: SpinStyle) -> V2 {
+pub fn spin_rotate(p: V2, spin: SpinStyle) -> V2 {
     match spin {
         SpinStyle::Left => p,
         SpinStyle::Up => get_rotated(p, -ANGLE_90),

@@ -6,6 +6,7 @@ use crate::geom::util::ki_round;
 use crate::plot::Plotter;
 use crate::plot::plotter::FillT;
 use crate::sch::lib_symbol::{LibSymbol, Pin, PinOrientation, PinShape, PinType};
+use crate::sch::bounding_box::pin_draw_orient;
 use crate::sch::symbol::Transform;
 use crate::settings::color4d::Color4d;
 use crate::settings::layer_ids::*;
@@ -21,23 +22,6 @@ pub struct PlotPin<'a> {
     pub name: String,
     pub kind: PinType,
     pub shape: PinShape,
-}
-
-pub fn pin_draw_orient(orientation: PinOrientation, transform: &Transform) -> PinOrientation {
-    let end = match orientation {
-        PinOrientation::Right => V2::new(1, 0),
-        PinOrientation::Up => V2::new(0, -1),
-        PinOrientation::Down => V2::new(0, 1),
-        PinOrientation::Left => V2::new(-1, 0),
-    };
-    let end = transform_coordinate(transform, end);
-    if end.x == 0 {
-        if end.y > 0 { PinOrientation::Down } else { PinOrientation::Up }
-    } else if end.x < 0 {
-        PinOrientation::Left
-    } else {
-        PinOrientation::Right
-    }
 }
 
 fn internal_pin_deco_size(pin: &Pin, ctx: &PlotContext) -> i32 {

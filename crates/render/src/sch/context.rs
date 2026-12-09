@@ -9,6 +9,7 @@ use kelvin_engine::font::strings::{expand_text_vars, unescape_string, ExpandFlag
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::sch::field::{Field, FieldId};
 use kelvin_engine::sch::label::{Label, LabelKind, LabelShape};
+use kelvin_engine::sch::erc::is_operating_point;
 use kelvin_engine::sch::hierarchy::{Schematic, SheetPath};
 use kelvin_engine::sch::screen::{SchItem, Screen};
 use kelvin_engine::sch::sheet::Sheet;
@@ -336,17 +337,6 @@ pub enum Owner<'s> {
 pub struct LabelVars<'s> {
     pub net: Option<&'s LabelNet>,
     pub intersheet_refs: Option<&'s str>,
-}
-
-fn is_operating_point(token: &str) -> bool {
-    let Some(rest) = token.strip_prefix("OP") else { return false };
-    let mut chars = rest.chars();
-    if chars.next().is_none() {
-        return true;
-    }
-    let rest = chars.as_str();
-    let rest = rest.strip_prefix(|c: char| c.is_ascii_digit()).unwrap_or(rest);
-    rest.chars().all(|c| c.is_ascii_alphabetic())
 }
 
 fn electrical_type_label(shape: LabelShape) -> String {

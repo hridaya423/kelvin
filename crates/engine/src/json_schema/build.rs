@@ -6,6 +6,8 @@ use std::collections::BTreeSet;
 use regex::Regex;
 use serde_json::{Map, Value};
 
+use crate::import::easyedapro::json::type_name;
+
 use super::rules::{ArrayRules, Combination, IntegerSlot, Node, Number, Numeric, ObjectRules, StringRules, Typed};
 use super::uri::{JsonUri, SchemaError};
 use super::JsonSchemaValidator;
@@ -26,17 +28,6 @@ fn as_strings(value: &Value) -> Result<Vec<String>, SchemaError> {
 fn as_usize(value: &Value) -> Result<usize, SchemaError> {
     let number = value.as_number().ok_or_else(|| SchemaError(format!("type must be number, but is {}", type_name(value))))?;
     Ok(number.as_u64().or_else(|| number.as_i64().map(|signed| signed as u64)).or_else(|| number.as_f64().map(|float| float as u64)).unwrap_or_default() as usize)
-}
-
-fn type_name(value: &Value) -> &'static str {
-    match value {
-        Value::Null => "null",
-        Value::Bool(_) => "boolean",
-        Value::Number(_) => "number",
-        Value::String(_) => "string",
-        Value::Array(_) => "array",
-        Value::Object(_) => "object",
-    }
 }
 
 pub fn items_mut(value: &mut Value) -> Vec<(String, &mut Value)> {

@@ -8,6 +8,8 @@ crates/app/src/autosave/tests.rs::an_edit_is_written_as_an_autosave_file_and_the
 crates/app/src/autosave/tests.rs::an_edit_made_while_a_save_is_still_writing_is_autosaved_again_and_offered_after_a_kill	the test waits on a real timer; seeded 2026-12-09
 crates/app/src/autosave/tests.rs::autosave_outside_change_cases	the test waits on a real timer; merged 2026-12-09
 crates/app/src/autosave/tests.rs::cancel_open_ends_the_open_and_a_directory_without_autosave_files_opens_at_once	the test waits on a real timer; seeded 2026-12-09
+crates/app/src/interactive_bench.rs::interactive_bench_first_presented_frame_on_both_adapters	the test prints what it measures; seeded 2026-12-09
+crates/app/src/navlib/loader.rs::a_library_that_is_not_there_is_an_error_and_not_a_panic	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/app/src/navlib/tests.rs::a_libspnav_that_cannot_be_found_is_an_error_and_the_events_move_the_focused_3d_camera_and_the_2d_canvas	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/app/src/package_window_tests.rs::interactive_the_packaged_app_opens_a_window	the test prints what it measures; seeded 2026-12-09; also: the test waits on a real timer; seeded 2026-12-09
 crates/app/src/preferences/plugin_tests.rs::ok_saves_the_interpreter_only_when_it_is_valid_or_empty	the test spells a drive-letter corpus path; seeded 2026-12-09

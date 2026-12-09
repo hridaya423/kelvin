@@ -43,13 +43,6 @@ settings_struct! {
     }
 }
 
-fn scratch_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin_settings_{}_{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("the scratch directory is creatable");
-    dir
-}
-
 fn memory_parent() -> JsonSettings<()> {
     JsonSettings::with_flags("test_parent", SettingsLoc::None, 0, false, false, false)
 }
@@ -141,7 +134,7 @@ fn migration_flushes_to_parent() {
 
 #[test]
 fn save_to_file_skips_write_when_contents_match() {
-    let dir = scratch_dir("skips_write");
+    let dir = crate::test_ref::scratch(&format!("settings-{}", "skips_write"));
     let file = dir.join("test.json");
     let mut settings = JsonSettings::<TestDisk>::with_flags("test", SettingsLoc::None, 0, true, true, true);
     settings.values.value = 7;
@@ -165,7 +158,7 @@ fn save_to_file_skips_write_when_contents_match() {
 
 #[test]
 fn released_nested_change_persists_to_disk() {
-    let dir = scratch_dir("released_nested");
+    let dir = crate::test_ref::scratch(&format!("settings-{}", "released_nested"));
     let file = dir.join("parent.json");
     let mut parent = JsonSettings::<TestDiskParent>::with_flags("parent", SettingsLoc::None, 0, true, true, true);
 
@@ -192,7 +185,7 @@ fn load_test_nested_in(parent: &JsonSettings<TestDiskParent>) -> NestedSettings<
 
 #[test]
 fn default_fill_does_not_churn_existing_file() {
-    let dir = scratch_dir("churn");
+    let dir = crate::test_ref::scratch(&format!("settings-{}", "churn"));
     let file = dir.join("parent.json");
     let mut parent = JsonSettings::<TestDiskParent>::with_flags("parent", SettingsLoc::None, 0, true, true, true);
     parent.doc.set("test_nested", serde_json::json!({"meta": {"version": 0}, "test_value": 5}));
@@ -211,7 +204,7 @@ fn default_fill_does_not_churn_existing_file() {
 
 #[test]
 fn color_theme_not_rewritten_when_unchanged() {
-    let dir = scratch_dir("theme");
+    let dir = crate::test_ref::scratch(&format!("settings-{}", "theme"));
     let stem = dir.join("theme").to_string_lossy().into_owned();
     let theme_path = dir.join("theme.json");
 
@@ -372,7 +365,7 @@ fn layer_presets_read_and_write_as_param_layer_preset_3d() {
 #[test]
 fn the_bitmap_converter_file_of_schema_0_moves_its_layer_choice_to_the_new_order() {
     for (old, new) in [(0, 1), (1, 2), (2, 7), (3, 3), (4, 4), (5, 5), (6, 6), (9, 1)] {
-        let dir = scratch_dir(&format!("bitmap2cmp_{old}"));
+        let dir = crate::test_ref::scratch(&format!("settings-{}", &format!("bitmap2cmp_{old}")));
         fs::write(dir.join("bitmap2component.json"), format!("{{\"meta\": {{\"filename\": \"bitmap2component.json\", \"version\": 0}}, \"last_mod_layer\": {old}, \"threshold\": 70}}")).unwrap();
         let mut settings = new_bitmap2cmp_settings();
         settings.load_from_file(Some(&dir)).unwrap();
@@ -397,7 +390,7 @@ fn loaded_from<T: Params + Default>(new: fn() -> JsonSettings<T>, dir: &std::pat
 #[test]
 fn clearing_the_file_history_empties_the_open_recent_lists_and_keeps_every_other_value() {
     use super::maintenance::clear_file_history;
-    let dir = scratch_dir("clear_history");
+    let dir = crate::test_ref::scratch(&format!("settings-{}", "clear_history"));
     let recent = vec!["C:/a/a.kicad_pro".to_owned(), "C:/b/b.kicad_pro".to_owned()];
     saved(new_kicad_settings, &dir, |kicad| {
         kicad.base.params.system_file_history = recent.clone();
@@ -416,7 +409,7 @@ fn clearing_the_file_history_empties_the_open_recent_lists_and_keeps_every_other
 #[test]
 fn resetting_all_settings_writes_the_defaults_and_keeps_the_file_history() {
     use super::maintenance::reset_to_defaults;
-    let dir = scratch_dir("reset_all");
+    let dir = crate::test_ref::scratch(&format!("settings-{}", "reset_all"));
     let recent = vec!["C:/a/a.kicad_pro".to_owned()];
     saved(new_kicad_settings, &dir, |kicad| {
         kicad.base.params.system_file_history = recent.clone();
@@ -434,7 +427,7 @@ fn resetting_all_settings_writes_the_defaults_and_keeps_the_file_history() {
     assert_eq!((kicad.values.pcm_lib_prefix.as_str(), kicad.values.pcm_lib_auto_add), ("PCM_", true));
     assert_eq!(kicad.values.base.params.system_file_history, recent);
     assert_eq!(loaded_from(new_common_settings, &dir).values.system_clear_3d_cache_interval, 30);
-    let fresh = scratch_dir("reset_all_fresh");
+    let fresh = crate::test_ref::scratch(&format!("settings-{}", "reset_all_fresh"));
     saved(new_common_settings, &fresh, |_| {});
     let reset_common: Value = serde_json::from_str(&fs::read_to_string(dir.join("kicad_common.json")).unwrap()).unwrap();
     let mut fresh_common: Value = serde_json::from_str(&fs::read_to_string(fresh.join("kicad_common.json")).unwrap()).unwrap();
@@ -452,7 +445,7 @@ fn resetting_all_settings_writes_the_defaults_and_keeps_the_file_history() {
 #[test]
 fn resetting_the_do_not_show_again_dialogs_clears_only_those_values() {
     use super::maintenance::clear_do_not_show_again;
-    let dir = scratch_dir("dont_show");
+    let dir = crate::test_ref::scratch(&format!("settings-{}", "dont_show"));
     saved(new_common_settings, &dir, |common| {
         common.do_not_show_again_zone_fill_warning = true;
         common.do_not_show_again_migrate_wrl_prompt = true;
@@ -467,7 +460,7 @@ fn resetting_the_do_not_show_again_dialogs_clears_only_those_values() {
 
 #[test]
 fn a_settings_file_that_does_not_parse_is_kept_aside_before_it_is_written_over() {
-    let dir = scratch_dir("unreadable");
+    let dir = crate::test_ref::scratch(&format!("settings-{}", "unreadable"));
     let file = dir.join("kicad_common.json");
     let broken = "{ \"system\": { \"text_editor\": \"mine\" }, ";
     fs::write(&file, broken).unwrap();

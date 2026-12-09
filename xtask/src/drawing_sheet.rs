@@ -386,8 +386,6 @@ fn compare_page(label: &str, ours: &Expected, theirs: &SvgContent, prefix_only: 
 
 const ORACLE_LIMIT: Duration = Duration::from_secs(1800);
 
-
-
 fn export_schematics(work: &Path, source: &SheetSource, specs: &[PageSpec]) -> Result<(), String> {
     let svg_dir = work.join("svg");
     if crate::oracle_run::stored(&svg_dir.join("root.svg")) {

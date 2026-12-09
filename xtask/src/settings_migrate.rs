@@ -349,7 +349,6 @@ fn kelvin_migrate<T: Params + Default>(make: &dyn Fn() -> JsonSettings<T>, dir: 
     if settings_dir.join(format!("{file}.json")).is_file() { Ok(()) } else { Err("no file written".to_string()) }
 }
 
-
 fn read_json(path: &Path) -> Result<Value, String> {
     let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     json::parse(&text).map_err(|error| format!("{}: {error}", path.display()))

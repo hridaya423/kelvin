@@ -80,4 +80,3 @@ fn run_upgrade(library: &Path, out: &Path, work: &Path) -> Result<(), String> {
     result
 }
 
-

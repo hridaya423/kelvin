@@ -185,7 +185,6 @@ fn cases(corpus: &Path) -> Vec<Case> {
     cases
 }
 
-
 fn copy_design(from: &Path, to: &Path, depth: usize) {
     fs::create_dir_all(to).expect("create a work folder");
     for path in sorted_entries(from) {

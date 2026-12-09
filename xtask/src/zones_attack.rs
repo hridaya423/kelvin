@@ -19,7 +19,6 @@ use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::pcb::zone::{CornerSmoothing, IslandRemovalMode, Zone, ZoneConnection, ZoneFillMode};
 use kelvin_engine::pcb::zone_fill::{fill_board_zones, fill_memo_for_board, fill_memo_stats, release_all_fill_memos, release_idle_fill_memos, set_fill_memo_enabled, set_fill_memo_min_vertices};
 
-
 fn scratch() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("zones-attack-{}", std::process::id()));
     let _ = fs::create_dir_all(&dir);
@@ -29,8 +28,6 @@ fn scratch() -> PathBuf {
 fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| (hash ^ byte as u64).wrapping_mul(0x0100_0000_01b3))
 }
-
-
 
 struct Random(u64);
 

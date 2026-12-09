@@ -19,7 +19,6 @@ pub const EXPECTED_ERRORS: &[(&str, &str)] = &[
     ("c2v8.csa", "The CADSTAR schematic might be corrupt: there is no root sheet."),
 ];
 
-
 fn corpus() -> Vec<PathBuf> {
     let reference = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join(CORPUS_DIR);
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import/cadstar");

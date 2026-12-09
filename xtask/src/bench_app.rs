@@ -171,7 +171,6 @@ fn prepare(boards: &[&str], work: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(projects)
 }
 
-
 fn launch(program: &Path, args: &[String], adapter: &Adapter, watch_memory: bool) -> Result<Run, String> {
     let started = Instant::now();
     let mut child = Command::new(program)

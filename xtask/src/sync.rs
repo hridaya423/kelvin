@@ -221,7 +221,6 @@ pub fn compare(args: &[&str]) -> ExitCode {
 
 const EDIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(900);
 
-
 fn kicad_parity(board: &Path) -> Result<Vec<String>, String> {
     let out = board.with_file_name("kelvin-parity.json");
     let _ = fs::remove_file(&out);

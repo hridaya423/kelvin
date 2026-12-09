@@ -219,7 +219,6 @@ fn project_vrml_names(text: &str) -> Vec<String> {
     names
 }
 
-
 #[derive(Debug, Clone)]
 enum Token {
     Word(String),

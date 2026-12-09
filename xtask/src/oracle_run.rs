@@ -141,6 +141,21 @@ mod tests {
     }
 
     #[test]
+    fn a_drc_or_erc_oracle_run_that_ends_early_gives_no_report_and_a_named_failure() {
+        let folder = fakes::scratch("oracle-json");
+        let report = folder.join("oracle-report.json");
+        let limit = Duration::from_secs(20);
+        assert!(run_oracle_json(&mut exits_with(0), limit, &report).unwrap_err().contains("missing"));
+        fs::write(&report, "{\"violations\": [").unwrap();
+        assert!(run_oracle_json(&mut exits_with(0), limit, &report).unwrap_err().contains("cut"));
+        assert!(run_oracle_json(&mut exits_with(1), limit, &report).unwrap_err().contains("exit code 1"));
+        assert!(run_oracle_json(&mut hangs(), Duration::from_millis(800), &report).unwrap_err().contains("time limit"));
+        fs::write(&report, "{\"violations\": []}").unwrap();
+        assert_eq!(run_oracle_json(&mut exits_with(0), limit, &report), Ok(()));
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
     fn an_oracle_run_that_ends_early_is_a_named_failure() {
         let log = std::env::temp_dir().join(format!("kelvin-run-logged-{}.log", std::process::id()));
         let limit = Duration::from_secs(60);

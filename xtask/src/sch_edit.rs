@@ -23,7 +23,6 @@ use crate::sch::{make_writable, upgrade_written};
 const BUILD_SCRIPT: &str = include_str!("../data/sch-build.json");
 const KICAD_TIMEOUT: Duration = Duration::from_secs(600);
 
-
 fn stock_data() -> PathBuf {
     crate::kicad_cli::install().join("share/kicad")
 }
@@ -65,7 +64,6 @@ fn run_kicad(dir: &Path, args: &[&str], log: &str) -> Result<String, String> {
     command.args(args).current_dir(dir).env("TMP", env::var("TMP").unwrap_or_default());
     run_logged(&mut command, &dir.join(log), KICAD_TIMEOUT).map_err(|reason| format!("kicad-cli {} {reason}", args.join(" ")))
 }
-
 
 fn netlist_nets(text: &str) -> Result<Vec<(String, BTreeSet<String>)>, String> {
     let root = sexpr::parse(text).map_err(|error| format!("the netlist does not parse: {error:?}"))?;

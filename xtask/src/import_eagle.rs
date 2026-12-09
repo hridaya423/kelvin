@@ -1,4 +1,3 @@
-use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -17,8 +16,6 @@ use crate::import_easyeda::first_line_difference;
 const RESAVE_LIMIT: Duration = Duration::from_secs(600);
 
 pub(crate) const CORPUS_DIRS: &[&str] = &["kicad/qa/data/eeschema/io/eagle", "kicad/qa/data/pcbnew/plugins/eagle"];
-
-
 
 fn corpus() -> Vec<PathBuf> {
     let mut files = Vec::new();
@@ -226,7 +223,7 @@ mod tests {
 
     #[test]
     fn a_kicad_resave_that_ends_early_or_leaves_the_file_alone_is_a_named_failure() {
-        let folder = env::temp_dir().join(format!("import-eagle-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("import-eagle-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let (copy, log) = (folder.join("page.kicad_sch"), folder.join("page.log"));
         fs::write(&copy, "(kicad_sch)\n").unwrap();

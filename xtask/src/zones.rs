@@ -20,8 +20,6 @@ const OPEN_ZONE_MAX_DISTANCE: f64 = 2.0;
 
 const OPEN_ZONES: [(&str, &str); 0] = [];
 
-
-
 fn zone_boards(filter: Option<&str>) -> Vec<(PathBuf, String)> {
     let root = crate::fs_util::kicad_ref();
     let mut boards: Vec<(u64, PathBuf, String)> = Vec::new();

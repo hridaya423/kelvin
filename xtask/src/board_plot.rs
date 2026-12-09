@@ -138,7 +138,6 @@ fn run_oracle(board: &Board, case: &Case) -> Result<PathBuf, String> {
     oracle_for(&format!("{} {}-{}", board.key, case.command, case.name), &oracle_dir(board, case), &mut command, TIMEOUT, false)
 }
 
-
 fn comparable(name: &str, bytes: Vec<u8>) -> Vec<u8> {
     if name.ends_with(".pdf") {
         crate::plot::pdf_text(&bytes).into_bytes()

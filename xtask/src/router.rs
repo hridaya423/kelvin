@@ -287,7 +287,6 @@ pub fn route_oracle(args: &[&str]) -> ExitCode {
     if broken.is_empty() && oracle_failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-
 #[cfg(test)]
 mod tests {
     #[test]

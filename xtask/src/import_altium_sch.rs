@@ -20,7 +20,6 @@ use crate::import_eagle::{check_import, safe_name, ItemCounts};
 
 const CORPUS_DIRS: &[&str] = &["kicad/qa/data/eeschema/plugins/altium", "kicad/qa/data/pcbnew/plugins/altium"];
 
-
 fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.flatten() {

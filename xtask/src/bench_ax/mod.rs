@@ -178,7 +178,6 @@ pub fn corpus() -> PathBuf {
     PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set by lane-cargo or .cargo/config.toml")).join("kicad").join("demos")
 }
 
-
 pub fn prepare(task: &Task, arm: Arm, run_dir: &Path) -> Result<String, String> {
     let work = run_dir.join("work");
     if work.exists() {

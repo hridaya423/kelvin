@@ -449,7 +449,6 @@ fn compare(written: &str, expected: &str) -> Outcome {
     }
 }
 
-
 fn upgraded(path: &Path, subcommand: &[&str]) -> Result<String, String> {
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("upgrade");
     let relative = match path.strip_prefix(crate::fs_util::kicad_ref()) {

@@ -495,4 +495,3 @@ pub fn proof(args: &[&str]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-

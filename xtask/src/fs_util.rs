@@ -17,14 +17,19 @@ pub(crate) fn oracle_dir(name: &str) -> PathBuf {
     oracle_root().join(name)
 }
 
+fn named<'a>(doing: &'a str, path: &'a Path) -> impl Fn(std::io::Error) -> std::io::Error + 'a {
+    move |error| std::io::Error::new(error.kind(), format!("cannot {doing} {}: {error}", path.display()))
+}
+
 pub(crate) fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)?.flatten() {
+    fs::create_dir_all(to).map_err(named("create", to))?;
+    for entry in fs::read_dir(from).map_err(named("read", from))? {
+        let entry = entry.map_err(named("read", from))?;
         let target = to.join(entry.file_name());
         if entry.path().is_dir() {
             copy_tree(&entry.path(), &target)?;
         } else {
-            fs::copy(entry.path(), target)?;
+            fs::copy(entry.path(), &target).map_err(named("copy", &entry.path()))?;
         }
     }
     Ok(())

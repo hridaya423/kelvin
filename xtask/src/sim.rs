@@ -186,7 +186,6 @@ fn eeschema_data() -> PathBuf {
     crate::fs_util::ref_dir().join("kicad/qa/data/eeschema")
 }
 
-
 fn ngspice() -> Ngspice {
     Ngspice::locate().unwrap_or_else(|error| panic!("{error}"))
 }
@@ -213,7 +212,6 @@ fn ibis_cache_includes(netlist: &str) -> Vec<PathBuf> {
         .filter(|path| path.extension().is_some_and(|e| e == "cache") && path.parent().and_then(Path::file_name).is_some_and(|d| d == "ibis"))
         .collect()
 }
-
 
 fn kicad_ibis_cache(root: &Path) -> Result<PathBuf, String> {
     let out = match root.strip_prefix(crate::fs_util::ref_dir().join("kicad")) {

@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
-use std::{env, fs};
+use std::fs;
 
 use kelvin_engine::jobs::SchNetlistFormat;
 use crate::oracle_run::{is_known_failure, run_logged};
@@ -159,8 +159,6 @@ fn select<'a>(args: &[&'a str]) -> (Vec<(&'static str, Option<SchNetlistFormat>)
     }
     (formats, filter)
 }
-
-
 
 fn shared_work() -> PathBuf {
     crate::fs_util::oracle_dir("netlist").join("work")
@@ -412,7 +410,7 @@ mod tests {
 
     #[test]
     fn an_oracle_run_that_ends_early_is_a_named_failure() {
-        let dir = env::temp_dir().join(format!("kelvin-netlist-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kelvin-netlist-{}", std::process::id()));
         fs::create_dir_all(&dir).expect("the test folder is made");
         let (produced, log) = (dir.join("out.net"), dir.join("out.log"));
         let limit = Duration::from_secs(60);

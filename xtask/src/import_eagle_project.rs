@@ -68,7 +68,6 @@ fn without_undefined_items(text: &str) -> String {
 
 const ORACLE_LIMIT: Duration = Duration::from_secs(600);
 
-
 fn fp_check(library: &Path, private: &Path) -> (usize, usize, Vec<String>) {
     let copy = private.join(library.file_name().expect("a library folder has a name"));
     let _ = fs::remove_dir_all(&copy);

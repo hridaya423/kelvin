@@ -16,7 +16,7 @@ use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::footprint_hull::{bounding_hull, hit_test_accurate, transform_fp_texts_to_poly_set, transform_hole_to_polygon};
 use kelvin_engine::pcb::footprint_layers::{hit_test_on_layer, hit_test_on_layer_rect, layer_bounding_box};
 use kelvin_engine::pcb::item_bbox::{footprint_bbox, pad_bbox};
-use kelvin_engine::pcb::item_hit::{footprint_hit_area, footprint_hit_point, footprint_hit_poly, pad_hit_area, pad_hit_poly, track_hit_area, track_hit_point, track_hit_poly, Area};
+use kelvin_engine::pcb::item_hit::{footprint_hit_area, footprint_hit_point, footprint_hit_poly, pad_hit_area, pad_hit_poly, track_hit_area, track_hit_point, track_hit_poly};
 use kelvin_engine::pcb::item_polygons::{merge_primitives_as_polygon, pad_effective_polygon};
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId, UNDEFINED_LAYER};
 use kelvin_engine::pcb::pad::Pad;

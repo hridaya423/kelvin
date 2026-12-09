@@ -4,8 +4,6 @@ use std::process::ExitCode;
 
 const CORPUS_DIRS: &[&str] = &["kicad/qa/data/pcbnew/plugins/easyeda", "kicad/qa/data/pcbnew/plugins/easyedapro"];
 
-
-
 fn corpus() -> Vec<PathBuf> {
     let mut files = Vec::new();
     for dir in CORPUS_DIRS {

@@ -196,7 +196,6 @@ fn run(command: &mut Command, limit: Duration) -> bool {
     super::run_with_timeout(command, limit)
 }
 
-
 fn project_roots(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     let mut entries: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();

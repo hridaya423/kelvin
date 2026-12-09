@@ -20,7 +20,6 @@ enum Source {
     SymLibrary,
 }
 
-
 struct Input {
     name: String,
     source_directory: PathBuf,
@@ -43,7 +42,6 @@ struct Run {
     changed: BTreeMap<String, Vec<u8>>,
     deleted: Vec<String>,
 }
-
 
 pub(crate) fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
@@ -220,7 +218,7 @@ fn publish(cache: &Path, staged: &Path, run: &Run) -> std::io::Result<()> {
         } else {
             let _ = fs::remove_dir_all(cache);
             fs::create_dir_all(cache.parent().expect("a cached run has a directory"))?;
-            fs::rename(staged, cache)
+            fs::rename(staged, cache).or_else(|error| if cache.join("done").exists() { Ok(()) } else { Err(error) })
         }
     });
     let _ = fs::remove_dir_all(staged);

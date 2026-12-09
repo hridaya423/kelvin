@@ -102,7 +102,6 @@ fn oracle(fixture: &Fixture, oracle_dir: &Path, work: &Path) -> Result<Value, St
     serde_json::from_str(&fs::read_to_string(&report).expect("read the stored report")).map_err(|e| e.to_string())
 }
 
-
 fn ours(fixture: &Fixture, work: &Path) -> Result<Value, String> {
     let board = fixture.prepare(work);
     let out = work.join("kelvin-report.json");

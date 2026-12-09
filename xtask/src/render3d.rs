@@ -170,7 +170,6 @@ fn compare_each(command: &str, boards: &[&str]) -> ExitCode {
     if failed_boards.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-
 fn copy_fixture(board: &Path, work: &Path) -> PathBuf {
     let copy = work.join(board.file_name().expect("a board has a name"));
     if !copy.exists() {

@@ -282,7 +282,6 @@ fn pick_nets(board: &Board, count: usize, seed: u64) -> BTreeSet<i32> {
     candidates.into_iter().take(count).map(|(_, code)| code).collect()
 }
 
-
 struct DrcCounts {
     markers: BTreeMap<String, usize>,
     unconnected: usize,

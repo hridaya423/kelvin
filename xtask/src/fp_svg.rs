@@ -47,7 +47,6 @@ fn run_oracle(library: &Path, name: &str, case: &Case) -> Result<PathBuf, String
     oracle_for(&format!("{name} {}", case.name), &out, &mut command, TIMEOUT, false)
 }
 
-
 pub fn compare(args: &[&str]) -> ExitCode {
     let (mut equal, mut different, mut kicad_failed) = (0, 0, 0);
     let kelvin_root = oracle_root().parent().expect("the oracle directory has a parent").join("fp-svg-kelvin");

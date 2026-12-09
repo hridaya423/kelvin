@@ -212,5 +212,4 @@ mod tests {
         assert!(!BoundAction::new(&COMMON).is_hot_key_user_bound('D' as i32));
         assert!(!BoundAction::new(&FRAME).is_hot_key_user_bound('D' as i32));
     }
-
 }

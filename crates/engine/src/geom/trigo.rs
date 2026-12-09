@@ -285,3 +285,19 @@ pub fn calc_arc_center(start: V2, mid: V2, end: V2) -> V2 {
 pub fn deg2rad(deg: f64) -> f64 {
     deg * PI / 180.0
 }
+
+pub fn intercepts_positive_x(start_angle: f64, end_angle: f64) -> bool {
+    let mut end = end_angle;
+    if start_angle > end_angle {
+        end += 360.0;
+    }
+    start_angle < 360.0 && end > 360.0
+}
+
+pub fn intercepts_negative_x(start_angle: f64, end_angle: f64) -> bool {
+    let mut end = end_angle;
+    if start_angle > end_angle {
+        end += 360.0;
+    }
+    start_angle < 180.0 && end > 180.0
+}

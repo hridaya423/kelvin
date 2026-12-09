@@ -83,6 +83,23 @@ fn callback_variable_resolution() {
 }
 
 #[test]
+fn evaluators_keep_their_own_variables() {
+    let mut evaluators: Vec<ExpressionEvaluator> = (0..10)
+        .map(|i| {
+            let mut evaluator = ExpressionEvaluator::new();
+            evaluator.set_variable("thread_id", i as f64);
+            evaluator.set_variable("multiplier", 5.0);
+            evaluator
+        })
+        .collect();
+    for (i, evaluator) in evaluators.iter_mut().enumerate() {
+        let result = evaluator.evaluate("@{${thread_id} * ${multiplier}}");
+        assert!(!evaluator.has_errors());
+        assert_eq!(result.parse::<f64>().unwrap(), (i * 5) as f64);
+    }
+}
+
+#[test]
 fn memory_management() {
     let mut evaluator = ExpressionEvaluator::new();
     let sum: Vec<String> = (0..100).map(|i| i.to_string()).collect();

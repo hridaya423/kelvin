@@ -87,12 +87,33 @@ impl GridHelper {
         self.manual_origin
     }
 
+    pub fn full_reset(&mut self) {
+        self.snap_line_manager.clear_snap_line();
+        self.anchors.clear();
+    }
+
     pub fn set_aux_axes(&mut self, enable: bool, origin: V2) {
         self.aux_axis = enable.then_some(origin);
     }
 
     pub fn get_grid_size(&self, _grid: GridHelperGrids) -> V2D {
         self.manual_grid
+    }
+
+    pub fn clear_skip_point(&mut self) {
+        self.skip_point = V2::new(i32::MIN, i32::MIN);
+    }
+
+    pub fn set_mask_flag(&mut self, flag: i32) {
+        self.mask_types |= flag;
+    }
+
+    pub fn clear_mask_flag(&mut self, flag: i32) {
+        self.mask_types &= !flag;
+    }
+
+    pub fn get_snapped_point(&self) -> Option<V2> {
+        self.snap_item.as_ref().map(|anchor| anchor.pos)
     }
 
     pub fn add_anchor(&mut self, pos: V2, flags: i32, items: Vec<Kiid>, point_types: i32) {
@@ -315,12 +336,41 @@ mod tests {
     }
 
     #[test]
+    fn mask_operations_keep_the_anchors_that_fit_the_mask() {
+        let mut helper = GridHelper::default();
+        helper.mask_types = CORNER | OUTLINE;
+        helper.set_mask_flag(SNAPPABLE);
+        helper.clear_mask_flag(CORNER);
+        assert_eq!(helper.mask_types, OUTLINE | SNAPPABLE);
+        helper.add_anchor(V2::ZERO, OUTLINE, Vec::new(), 0);
+        helper.add_anchor(V2::ZERO, CORNER, Vec::new(), 0);
+        helper.add_anchor(V2::ZERO, OUTLINE | CORNER, Vec::new(), 0);
+        assert_eq!(helper.anchors.len(), 1);
+    }
+
+    #[test]
+    fn skip_point_is_cleared_to_the_smallest_corner() {
+        let mut helper = GridHelper::default();
+        helper.skip_point = V2::new(100, 100);
+        helper.clear_skip_point();
+        assert_eq!(helper.skip_point, V2::new(i32::MIN, i32::MIN));
+    }
+
+    #[test]
     fn edge_cases() {
         let mut helper = helper(1.0, V2::ZERO);
         assert_eq!(helper.align(V2::new(5, 5)), V2::new(5, 5));
         assert_eq!(helper.align(V2::ZERO), V2::ZERO);
         helper.manual_grid = V2D::new(10000.0, 10000.0);
         assert_eq!(helper.align(V2::new(3000, 7000)), V2::new(0, 10000));
+    }
+
+    #[test]
+    fn snap_point_management() {
+        let mut helper = GridHelper::default();
+        assert_eq!(helper.get_snapped_point(), None);
+        helper.snap_item = Some(Anchor { pos: V2::new(3, 4), flags: SNAPPABLE, point_types: 0, items: Vec::new() });
+        assert_eq!(helper.get_snapped_point(), Some(V2::new(3, 4)));
     }
 
     const IU_PER_MM: f64 = 1_000_000.0;

@@ -62,5 +62,4 @@ mod tests {
         assert!(find_by_hot_key(&bindings, ActionScope::Global, WXK_F3).count() >= 1);
         assert_eq!(find_by_hot_key(&bindings, ActionScope::Global, 0).count(), 0);
     }
-
 }

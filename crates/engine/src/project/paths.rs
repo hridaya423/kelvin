@@ -266,5 +266,4 @@ mod tests {
         assert_eq!(found, Some(root));
         assert_eq!(ignored, Some(program.parent().unwrap().join("share").join("kicad")));
     }
-
 }

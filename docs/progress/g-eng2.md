@@ -72,4 +72,40 @@ Branch t3/g-eng2 from 4604e330b (no base merge named in task). Builds on PC via 
   is 26 of 27), cargo te 3317 passed, touched integration binaries 21 passed, comments 0.
 - Final: roundtrip already run after Pengine-07 (767/351/1); 08/09 touch no save/load
   production code except dead load_board_from_data removal.
+
+## Review fixes (Sonnet review blocked 05/07/09; ruling O10)
+
+Restored exactly from each package parent (byte-compared), one commit
+"garden g-eng2 review fixes":
+- Pengine-05: full_reset, clear_skip_point, set_mask_flag, clear_mask_flag,
+  get_snapped_point (grid_helper), on_board_item_removed (pcb_grid_helper) +
+  snapped_on helper + Anchor import. Tests restored: mask_operations (exact),
+  skip_point_is_cleared (exact), snap_point_management (exact; adapted: dropped the
+  clear_anchors call since clear_anchors stays deleted), removing_an_item...,
+  removing_a_footprint... (both exact). Stay deleted per ruling: is_activation,
+  is_notification, check_toolbar_state, get_menu_item, get_button_tooltip,
+  involves_item (on_board_item_removed does not call it), clear_anchors, align_for,
+  get_visible_grid.
+- Pengine-07: intersects_rotated (+ANGLE/rotate_point imports), get_segs_in_direction,
+  clip_line_to_box (+Line import), get_clamped_coords_d, is_vec2_safe_xy_d,
+  box_hit_test_point, box_hit_test_box (+V2D import), intercepts_positive_x,
+  intercepts_negative_x, map_angles (+imports). Tests restored (hand/KiCad exact):
+  test_intercepts_positive_x, test_intercepts_negative_x, map_angles_swaps_under_mirror,
+  map_angles_swaps_under_identity_as_kicad_does (+close helper). Restored ports with no
+  deleted test: intersects_rotated, get_segs_in_direction, clip_line_to_box,
+  get_clamped_coords_d, is_vec2_safe_xy_d, box_hit_test_*.
+- Pengine-09: param_count (+ModelType import); thread_safety restored as
+  evaluators_keep_their_own_variables in text_eval_integration.
+- Nits: blank line before closing } removed in action/mod.rs, tool_action.rs,
+  project/paths.rs.
+Mutation check (batch, one line each, all reverted after): set_mask_flag |= -> &= !;
+clear_skip_point MIN -> ZERO; get_snapped_point anchor.pos -> ZERO;
+on_board_item_removed if involved -> if !involved; intercepts bounds 360/180 -> 400;
+map_angles swap -> no-op pair; model_info instance_params -> Vec::new();
+set_variable key -> constant "thread_id". First intercepts thresholds (350/170)
+crossed no test point and passed; strengthened to 400 and both FAILED. All 11 restored
+tests FAILED under their mutation (10 lib + evaluators integration).
+Verify on PC after revert: cargo check workspace 174 warnings baseline 0 errors;
+cargo te 3327 passed 0 failed 38 ignored; cargo ti exit 0 all ok; comments exit 0.
+PC build dir deleted after.
 - Disk rule (orchestrator, mid-lane): start builds/gates only at >=25 GB free on PC C.

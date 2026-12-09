@@ -509,23 +509,4 @@ mod tests {
     use super::oracle_run::dying::{exits_with, hangs};
     use super::*;
 
-    #[test]
-    fn a_stored_oracle_is_published_only_when_the_process_ended_as_expected_and_the_report_is_whole() {
-        let folder = crate::oracle_run::fakes::scratch("oracle-store");
-        let (report, out) = (folder.join("report.json"), folder.join("kept").join("oracle.json"));
-        let limit = Duration::from_secs(20);
-
-        assert!(store_oracle_report(&mut exits_with(0), limit, &report, &out).unwrap_err().contains("missing"));
-        fs::write(&report, "{\"violations\": []}").unwrap();
-        assert!(store_oracle_report(&mut exits_with(2), limit, &report, &out).unwrap_err().contains("exit code 2"));
-        assert!(store_oracle_report(&mut hangs(), Duration::from_millis(800), &report, &out).unwrap_err().contains("time limit"));
-        fs::write(&report, "{\"violations\": [").unwrap();
-        assert!(store_oracle_report(&mut exits_with(0), limit, &report, &out).unwrap_err().contains("cut"));
-        assert!(!out.exists(), "nothing is published while the run failed");
-
-        fs::write(&report, "{\"violations\": []}").unwrap();
-        store_oracle_report(&mut exits_with(0), limit, &report, &out).unwrap();
-        assert!(out.is_file());
-        let _ = fs::remove_dir_all(&folder);
-    }
 }

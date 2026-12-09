@@ -4,10 +4,10 @@ use std::sync::{Arc, Mutex};
 
 use kelvin_api::plugin::{PluginActionScope, PluginManager};
 
-fn schema_file() -> Option<PathBuf> {
-    let root = PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
-    let path = root.join("api/schemas/api.v1.schema.json");
-    path.is_file().then_some(path)
+fn schema_file() -> PathBuf {
+    let path = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set (see .cargo/config.toml)")).join("kicad/api/schemas/api.v1.schema.json");
+    assert!(path.is_file(), "the KiCad schema is at {path:?} under KELVIN_REF");
+    path
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -40,7 +40,7 @@ fn log(path: &Path) -> Vec<String> {
 }
 
 fn manager(root: &Path, python: &Path) -> Option<PluginManager> {
-    let mut manager = PluginManager::new(&schema_file()?, python, &root.join("environments")).expect("the schema loads");
+    let mut manager = PluginManager::new(&schema_file(), python, &root.join("environments")).expect("the schema loads");
     manager.set_offline(false);
     Some(manager)
 }
@@ -190,7 +190,7 @@ fn no_environment_job_starts_while_the_network_is_forbidden() {
     kelvin_engine::offline::forbid_network();
     let root = scratch("offline");
     let python = interpreter(&root, "python");
-    let Some(schema) = schema_file() else { return };
+    let schema = schema_file();
     let mut manager = PluginManager::new(&schema, &python, &root.join("environments")).expect("the schema loads");
     let identifier = format!("org.{}.p{}", kelvin_engine::offline::SELF_TEST_HOST, std::process::id());
     plugin(&root, "net", &identifier, Some("requests\n"));

@@ -41,6 +41,8 @@ Kelvin opens and saves KiCad 10 files directly. Bring your shortcuts, colors and
 | **[Windows (EXE)](https://github.com/hridaya423/kelvin/releases/download/v0.2.0/Kelvin-windows-x64.exe)** · Unsigned<br>10 or 11 · x64 | 97.8 MB |
 | **[Linux (tar.xz)](https://github.com/hridaya423/kelvin/releases/download/v0.2.0/Kelvin-linux-x86_64.tar.xz)** · Unsigned<br>x86_64 · glibc 2.35+ | 98.8 MB |
 
+On Arch Linux, you can also install [`kelvin-bin` from the AUR](https://aur.archlinux.org/packages/kelvin-bin), a community package of the Linux build.
+
 <details>
 <summary><strong>First launch on macOS, Windows and Linux</strong></summary>
 

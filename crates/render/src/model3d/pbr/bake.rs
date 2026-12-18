@@ -196,7 +196,7 @@ pub fn bake_surface(device: &wgpu::Device, queue: &wgpu::Queue, mipper: &mut Mip
         .flat_map(|ty| (0..size.0.div_ceil(TILE)).map(move |tx| (tx * TILE, ty * TILE)))
         .map(|(x, y)| (x, y, TILE.min(size.0 - x), TILE.min(size.1 - y)))
         .collect();
-    let stride = device.limits().min_uniform_buffer_offset_alignment.max(48) as usize;
+    let stride = tile_uniform_stride(device.limits().min_uniform_buffer_offset_alignment);
     let mut uniform_bytes = vec![0u8; stride * tiles.len()];
     for (i, (x, y, w, h)) in tiles.iter().enumerate() {
         let uniform = TileUniform {
@@ -266,4 +266,23 @@ pub fn bake_surface(device: &wgpu::Device, queue: &wgpu::Queue, mipper: &mut Mip
     mipper.mips(device, queue, &mut encoder, &surface, 2);
     queue.submit([encoder.finish()]);
     surface
+}
+
+fn tile_uniform_stride(alignment: u32) -> usize {
+    48usize.next_multiple_of(alignment as usize)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_tile_offset_respects_the_uniform_offset_alignment_so_no_tile_after_the_first_is_rejected() {
+        for alignment in [1u32, 4, 16, 32, 64, 128, 256] {
+            let stride = super::tile_uniform_stride(alignment);
+            assert!(stride >= 48, "alignment {alignment}: the 48-byte tile uniform fits in its slot");
+            for tile in 0..9 {
+                assert_eq!((tile * stride) % alignment as usize, 0, "alignment {alignment}: the offset of tile {tile} is a multiple of the alignment");
+            }
+        }
+        assert_eq!(super::tile_uniform_stride(32), 64, "a 32-byte alignment, as on the GPU that showed the see-through board");
+    }
 }

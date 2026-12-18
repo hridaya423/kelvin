@@ -170,3 +170,21 @@ fn a_selected_part_says_what_the_3d_view_shows_in_place_of_its_model() {
     assert_eq!(part_note(Some("pin header"), false, false).as_deref(), Some("no 3D model, showing a generated pin header"));
     assert_eq!(part_note(Some("relay"), true, true).as_deref(), Some("model not found, showing a generated relay"));
 }
+
+#[test]
+fn a_left_drag_turns_the_camera_when_pointer_moves_reach_the_view_before_each_drag_step() {
+    let cache = Mutex::new(ModelCache::new(None, Path::new("")));
+    let built = build(std::sync::Arc::new(Board::default()), None, Eda3dViewerSettings::default(), ColorSettings::default(), crate::theme::Colors::cold().ground.premul_srgb(1.0), &cache, Parts::default(), &AtomicU8::new(0)).expect("an empty board builds");
+    let mut viewer = Viewer3d { built: Some(built), ..Viewer3d::default() };
+    viewer.camera.set_cur_window_size([800, 600]);
+    let start = viewer.camera.get_rotation_matrix();
+    viewer.drag(&rune::Drag::at_point(rune::Phase::Down, 400.0, 300.0, 0.0, 0.0, 1), rune::PointerButton::Primary);
+    for step in 1..=10 {
+        let (x, y) = (400.0 + 20.0 * step as f32, 300.0 + 10.0 * step as f32);
+        viewer.follow_pointer(x, y);
+        viewer.drag(&rune::Drag::at_point(rune::Phase::Move, x, y, 0.0, 0.0, 1), rune::PointerButton::Primary);
+    }
+    viewer.drag(&rune::Drag::at_point(rune::Phase::Up, 600.0, 400.0, 0.0, 0.0, 1), rune::PointerButton::Primary);
+    assert!(viewer.camera.get_rotation_matrix() != start, "a 200 by 100 point drag turns the board even though the window delivers each pointer move before the drag step");
+    assert!(viewer.follow_pointer(10.0, 10.0), "after the drag the pointer is followed again");
+}

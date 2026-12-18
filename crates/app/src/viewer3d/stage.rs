@@ -20,7 +20,7 @@ impl Viewer3d {
         self.built.is_some() && self.camera.window_size[0] > 0 && self.camera.window_size[1] > 0
     }
 
-    fn drag(&mut self, drag: &Drag, button: PointerButton) -> bool {
+    pub(super) fn drag(&mut self, drag: &Drag, button: PointerButton) -> bool {
         if !self.sized() {
             return false;
         }
@@ -31,6 +31,7 @@ impl Viewer3d {
                 self.moving = None;
                 self.navigation.stop();
                 self.mouse_is_moving = false;
+                self.dragging = true;
             }
             Phase::Move => {
                 match button {
@@ -49,10 +50,20 @@ impl Viewer3d {
                     clicked = !rotating && !gizmo_clicked;
                 }
                 self.mouse_is_moving = false;
+                self.dragging = false;
             }
         }
         self.camera.set_cur_mouse_position(native);
         clicked
+    }
+
+    pub(super) fn follow_pointer(&mut self, x: f32, y: f32) -> bool {
+        if self.dragging {
+            return false;
+        }
+        let native = self.native(x, y);
+        self.camera.set_cur_mouse_position(native);
+        true
     }
 
     fn wheel(&mut self, e: &WheelEvent) -> bool {
@@ -103,9 +114,9 @@ fn canvas() -> El {
             crate::shell::palette::menu::open(s, [at.x, at.y]);
         })
         .on_pointer_move_local(|s: &mut State, e: PointerEvent, tx: &mut Tx| {
-            let native = s.viewer3d.native(e.x, e.y);
-            s.viewer3d.camera.set_cur_mouse_position(native);
-            s.hover_3d();
+            if s.viewer3d.follow_pointer(e.x, e.y) {
+                s.hover_3d();
+            }
             tx.live_only();
         })
         .transition(motion::at_once());

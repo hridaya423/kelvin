@@ -103,11 +103,11 @@ fn proposals(labels: &[(Kiid, String)]) -> Vec<String> {
     ranges.into_iter().map(|(prefix, _, _)| format!("{prefix}[{highest_end}..{lowest_start}]")).collect()
 }
 
-fn listing(design: &super::design::Design) -> Vec<Value> {
-    let schematic = design.schematic();
+fn listing(design: &super::design::Design) -> Result<Vec<Value>, CommandError> {
+    let schematic = design.schematic.as_ref().ok_or_else(|| CommandError::Refused("the project has no schematic".to_owned()))?;
     let resolver = Resolver::new(schematic, Vec::new(), design.text_vars.clone());
     let graph = recalculate(design, &resolver);
-    entries(&graph, &resolver)
+    Ok(entries(&graph, &resolver)
         .into_iter()
         .map(|entry| {
             json!({
@@ -118,11 +118,11 @@ fn listing(design: &super::design::Design) -> Vec<Value> {
                 "driver_at": entry.at,
             })
         })
-        .collect()
+        .collect())
 }
 
 fn bus_migrations(engine: &Engine, _args: &Args) -> Result<Value, CommandError> {
-    Ok(json!({ "migrations": listing(engine.design()) }))
+    Ok(json!({ "migrations": listing(engine.design())? }))
 }
 
 fn details(remaining: &[Value], updated: &str) -> Value {
@@ -154,7 +154,7 @@ fn bus_migration_apply(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
             }
         })?;
     }
-    let remaining = listing(commit.design());
+    let remaining = listing(commit.design())?;
     commit.output(json!({ "messages": [{ "severity": "info", "message": format!("{text}: Updated") }], "details": details(&remaining, &text) }));
     Ok(())
 }

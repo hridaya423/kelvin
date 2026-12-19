@@ -16,6 +16,8 @@
   <a href="LICENSE"><img alt="GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-6b665f?style=flat-square&amp;labelColor=252525"></a>
 </p>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-hridaya423-kelvin-f3643b17/badge.svg)](https://www.tensorblock.co/mcp/servers/github-hridaya423-kelvin-f3643b17)
+
 <p align="center">
   <strong><a href="#download">Download</a></strong> · <a href="#from-schematic-to-assembly">Tour</a> · <a href="#agents">Agents</a> · <a href="#speed">Benchmarks</a>
 </p>

@@ -446,7 +446,17 @@ mod tests {
             let link = format!("kicad-embed://{name}");
             cache.load_embedded(&board);
             assert!(cache.get_model(&link, "").is_some_and(|model| !model.meshes.is_empty()));
-            let shapes = |board: &Board| {
+            for (checksum, loads) in [("0123456789ABCDEF0123456789ABCDEF", true), ("../kelvin-embed-escape", false)] {
+            let mut other = board.clone();
+            let mut footprint = Footprint::clone(&board.footprints[0]);
+            footprint.embedded_files.get_mut(name).expect("the attachment").data_hash = checksum.into();
+            other.footprints = vec![footprint.into()];
+            let _ = fs::remove_file(std::env::temp_dir().join("kelvin-embed").join(checksum).join(name));
+            cache.load_embedded(&other);
+            assert_eq!(cache.get_model(&link, "").is_some(), loads, "{checksum}");
+        }
+        cache.load_embedded(&board);
+        let shapes = |board: &Board| {
                 let job = ExportPcb3d { vrml_model_dir: String::new(), ..ExportPcb3d::default() };
                 let text = board_vrml_text(board, Path::new("embedded.kicad_pcb"), None, &job, Path::new("embedded.wrl"), false, &mut Reporter::default()).expect("an export").expect("a scene");
                 text.matches("Shape {").count()

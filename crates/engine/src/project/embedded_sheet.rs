@@ -8,10 +8,13 @@ use super::EMBED_PREFIX;
 
 fn materialize(name: &str, data_hash: &str, compressed_encoded_data: &str) -> Option<PathBuf> {
     let file_name = std::path::Path::new(name).file_name()?;
+    if !data_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
     let directory = std::env::temp_dir().join("kelvin-embed").join(data_hash);
     let path = directory.join(file_name);
     if !path.is_file() {
-        let (data, _) = decompress_and_decode(compressed_encoded_data, data_hash, true)?;
+        let (data, _) = decompress_and_decode(compressed_encoded_data, "", true)?;
         std::fs::create_dir_all(&directory).ok()?;
         let _ = crate::atomic_file::write(&path, &data);
         path.is_file().then_some(())?;

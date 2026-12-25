@@ -70,7 +70,7 @@ impl Engine {
         if let (Some((old, new)), Some(mut sheets)) = (renamed_root, file.get("schematic.top_level_sheets").cloned()) {
             let stem = |path: &Path| json!(path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default());
             for sheet in sheets.as_array_mut().into_iter().flatten() {
-                let Some(listed) = sheet["filename"].as_str().map(|name| project.path.with_file_name(name)) else { continue };
+                let Some(listed) = sheet["filename"].as_str().map(|name| crate::sch::hierarchy::normalize(&project.path.with_file_name(name))) else { continue };
                 let stale = !listed.exists() && project.path.with_extension("kicad_sch") == old;
                 if stale || listed == old {
                     sheet["filename"] = file_name(new);

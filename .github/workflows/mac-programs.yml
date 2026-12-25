@@ -1,0 +1,30 @@
+name: mac-programs
+on:
+  push:
+    branches: [rel-mac-build]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        bin: [kelvin-app, kelvin, xtask]
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: git checkout -q HEAD~1 && git log -1 --oneline
+      - run: rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+      - run: |
+          export RUSTFLAGS="--remap-path-prefix=$HOME=~" CFLAGS="-ffile-prefix-map=$HOME=~" CXXFLAGS="-ffile-prefix-map=$HOME=~" MACOSX_DEPLOYMENT_TARGET=11.0
+          cargo +1.99.1 build --release --locked --bin ${{ matrix.bin }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programs-${{ matrix.bin }}
+          path: target/release/${{ matrix.bin }}
+          retention-days: 1

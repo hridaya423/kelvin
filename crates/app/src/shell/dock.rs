@@ -768,7 +768,7 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
                     col().child(header_row(s, "Appearance", Action::V3dShowLayersManager))
                 }
             }
-            View::Footprint => col().grow(1.0).min_h(96.0).min_w(0.0).child(footprint_editor::panel(s, content_h)),
+            View::Footprint => col().grow(1.0).min_h(96.0).min_w(0.0).child(footprint_editor::layers::sidebar(s, content_h)),
             View::Symbol => col().grow(1.0).min_h(96.0).min_w(0.0).child(symbol_editor::panel(s, content_h)),
         }
     };

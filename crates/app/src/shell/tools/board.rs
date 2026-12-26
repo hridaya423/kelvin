@@ -158,7 +158,7 @@ fn corners(b: Box2I) -> (V2, V2) {
 }
 
 pub fn mirror(s: &State, p: V2) -> V2 {
-    if s.appearance.flipped && s.ui.view != View::Footprint { V2::new(-p.x, p.y) } else { p }
+    if s.shown_appearance().flipped { V2::new(-p.x, p.y) } else { p }
 }
 
 pub(super) fn footprint_shown(host: &Host, f: usize) -> bool {

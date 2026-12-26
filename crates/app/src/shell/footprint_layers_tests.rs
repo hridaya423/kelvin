@@ -34,8 +34,17 @@ fn the_footprint_editor_keeps_its_layers_apart_from_the_board_and_draws_on_its_o
     assert_eq!(shapes(&s, F_FAB), before + 1, "the rectangle goes on the layer chosen in the footprint editor");
     assert!(!s.shown_layer(silk).unwrap().visible, "a hidden layer stays hidden after the edit rebuilds the canvas");
 
+    tools::selection_tool(&mut s);
+    s.run(Action::FlipBoard);
+    s.ui.pointer = Some(s.canvases[super::FOOTPRINT].screen_at([-3.0e6, 0.0]).map(|v| v as f32));
+    s.paste_text("note");
+    let pasted = s.footprint_editor.board.as_ref().unwrap().footprints[0].drawings.iter().rev().find_map(|drawing| if let Drawing::Text(text) = drawing { Some((text.layer, text.base.pos.x)) } else { None }).unwrap();
+    assert_eq!(pasted.0, F_FAB, "pasted text goes on the layer chosen in the footprint editor");
+    assert!(pasted.1 > 2_000_000, "in the flipped view the text lands under the pointer, not on the other side: {}", pasted.1);
+
     s.run(Action::LayerBottom);
     assert_eq!(s.active_layer(), LayerId::B_CU);
     s.show_footprint_editor();
+    assert!(!s.appearance.flipped, "the board view is not flipped");
     assert_eq!((s.doc.layers.clone(), s.doc.active_layer), board, "the board keeps its visibility and active layer");
 }

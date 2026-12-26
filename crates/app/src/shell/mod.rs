@@ -1251,7 +1251,7 @@ impl State {
         let cursor = match (self.ui.pointer, &self.opening) {
             (Some(p), opening) if matches!(opening, Opening::Ready) || self.ui.view == View::Gerber => {
                 let [wx, wy] = canvas.world_at(p.map(f64::from));
-                let mirror = if index == BOARD && self.appearance.flipped { -1.0 } else { 1.0 };
+                let mirror = if matches!(index, BOARD | FOOTPRINT) && self.shown_appearance().flipped { -1.0 } else { 1.0 };
                 let shown = self.display_origin_transforms();
                 let [shown_x, shown_y] = shown.to_display_abs([wx * unit_nm * mirror, wy * unit_nm]);
                 let (x, unit) = length(shown_x.round() as i64, units);

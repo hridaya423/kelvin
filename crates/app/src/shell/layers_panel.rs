@@ -268,8 +268,12 @@ fn display_options(s: &State) -> Vec<El> {
 }
 
 pub fn tab(s: &State, which: Tab, label: &str) -> El {
-    let c = &s.theme.c;
     let on = s.shown_appearance().tab == which;
+    tab_button(s, label, on, move |s| s.shown_appearance_mut().tab = which)
+}
+
+pub fn tab_button(s: &State, label: &str, on: bool, choose: impl Fn(&mut State) + 'static) -> El {
+    let c = &s.theme.c;
     let face = el().key(format!("tab-{label}"))
         .h(space::ROW_H)
         .px(8.0)
@@ -282,7 +286,7 @@ pub fn tab(s: &State, which: Tab, label: &str) -> El {
         .label(label)
         .on_press_tx(move |s: &mut State, tx| {
             tx.instant();
-            s.shown_appearance_mut().tab = which;
+            choose(s);
         })
         .child(weighted(label, ty::LABEL, ty::LABEL_STRONG, on, if on { c.ink } else { c.ink_muted }));
     row_state(face, c, if on { RowState::SelectedBar } else { RowState::Rest })

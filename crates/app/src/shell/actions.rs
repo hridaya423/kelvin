@@ -187,6 +187,7 @@ impl State {
                 dock::set_open(self, dock::Side::Left, true, dock::Via::Key);
                 if self.ui.view == View::Footprint {
                     self.footprint_editor.focus = true;
+                    self.footprint_editor.layers_shown = false;
                 } else {
                     self.symbol_editor.focus = true;
                 }

@@ -56,6 +56,7 @@ pub struct FootprintEditor {
     pub show_3d: bool,
     pub layers: Vec<LayerRow>,
     pub active_layer: LayerId,
+    pub layers_shown: bool,
     pub appearance: crate::shell::layers_panel::Appearance,
 }
 
@@ -390,7 +391,8 @@ impl State {
         if std::mem::take(&mut fe.focus) {
             tx.focus_when_shown("fp-filter", false);
         }
-        if std::mem::take(&mut fe.reveal)
+        if !fe.layers_shown
+            && std::mem::take(&mut fe.reveal)
             && let Some(lib_id) = &fe.open
         {
             tx.scroll_center_in(TREE, format!("fp:{lib_id}"));

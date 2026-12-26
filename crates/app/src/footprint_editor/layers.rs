@@ -124,27 +124,39 @@ pub(super) fn rows(board: &Board, before: &[LayerRow]) -> Vec<LayerRow> {
     rows
 }
 
-pub fn height(s: &State, room: f32) -> f32 {
-    let count = s.footprint_editor.layers.len();
-    if count == 0 {
-        return 0.0;
-    }
-    let rows = match s.footprint_editor.appearance.tab {
-        Tab::Objects => layers_panel::object_rows_height(s),
-        Tab::Layers | Tab::Nets => count as f32 * space::ROW_H,
+fn tab(s: &State, which: Option<Tab>, label: &str) -> El {
+    let fe = &s.footprint_editor;
+    let on = match which {
+        Some(tab) => fe.layers_shown && fe.appearance.tab == tab,
+        None => !fe.layers_shown,
     };
-    (space::CONTROL + rows + 4.0 + layers_panel::options_height(s)).min((room * 0.6).floor())
+    layers_panel::tab_button(s, label, on, move |s| {
+        let fe = &mut s.footprint_editor;
+        fe.layers_shown = which.is_some();
+        if let Some(tab) = which {
+            fe.appearance.tab = tab;
+        }
+    })
 }
 
-pub fn panel(s: &State, height: f32) -> El {
-    let c = &s.theme.c;
-    let objects = s.footprint_editor.appearance.tab == Tab::Objects;
+pub fn sidebar(s: &State, room: f32) -> El {
+    if s.footprint_editor.layers.is_empty() {
+        return super::panel(s, room);
+    }
     let header = row().h(space::CONTROL).px(4.0).items_center().gap(step::HALF)
-        .child(layers_panel::tab(s, Tab::Layers, s.tr("Layers")))
-        .child(layers_panel::tab(s, Tab::Objects, s.tr("Objects")));
+        .child(tab(s, None, s.tr("Libraries")))
+        .child(tab(s, Some(Tab::Layers), s.tr("Layers")))
+        .child(tab(s, Some(Tab::Objects), s.tr("Objects")));
+    let room = room - space::CONTROL;
+    let body = if s.footprint_editor.layers_shown { appearance(s, room) } else { super::panel(s, room) };
+    col().h_full().min_h(0.0).child(header).child(col().grow(1.0).min_h(0.0).child(body))
+}
+
+fn appearance(s: &State, room: f32) -> El {
+    let objects = s.footprint_editor.appearance.tab == Tab::Objects;
     let body = if objects { layers_panel::object_rows(s) } else { layers_panel::flat_rows(s) };
     let list = col().key(if objects { "fp-objects-list" } else { "fp-layers-list" }).px(4.0).pb(4.0).preserve_focus_on_press(true).child(body);
-    let list = crate::shell::chrome::scrolled(list.max_h((height - space::CONTROL - layers_panel::options_height(s)).max(space::ROW_H)));
+    let list = crate::shell::chrome::scrolled(list.max_h((room - layers_panel::options_height(s)).max(space::ROW_H)));
     let list = if objects { list } else { list.on_secondary_press(|s: &mut State, at, _| layers_panel::layer_menu::open(s, [at.x, at.y])) };
-    col().key("fp-layers").h(height).min_h(0.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(header).child(list).child(layers_panel::options(s))
+    col().key("fp-layers").h_full().min_h(0.0).child(list).child(col().grow(1.0)).child(layers_panel::options(s))
 }

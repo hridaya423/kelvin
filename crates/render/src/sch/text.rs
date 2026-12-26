@@ -262,9 +262,9 @@ impl Painter<'_> {
         gal.stroke_color = self.settings.background();
         gal.fill_color = gal.stroke_color.clone();
         gal.halo = true;
-        let mut wide = attrs.clone();
-        wide.stroke_width += extra;
-        stroke_text(gal, face, shown, pos, &wide);
+        let glyphs = face.draw(shown, pos, V2::ZERO, attrs, &Metrics::DEFAULT);
+        gal.line_width = f64::from(attrs.stroke_width + extra);
+        gal.draw_glyphs(&glyphs);
         gal.stroke_color = keep.0;
         gal.fill_color = keep.1;
         gal.halo = false;

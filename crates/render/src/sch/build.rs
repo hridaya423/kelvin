@@ -96,8 +96,8 @@ pub struct SheetScene {
 #[derive(Clone, Default)]
 pub struct SheetLayers {
     scene: u64,
-    by_key: HashMap<(i32, [u32; 4], bool), LayerId>,
-    order: Vec<(usize, LayerId)>,
+    by_key: HashMap<(i32, [u32; 4], bool, bool), LayerId>,
+    order: Vec<((usize, bool), LayerId)>,
 }
 
 impl SheetLayers {
@@ -121,15 +121,16 @@ impl SheetLayers {
 
     pub(super) fn insert(&mut self, scene: &mut Scene, settings: &SchRenderSettings, prim: &Prim) -> Handle {
         let color = plotted_color(settings, prim.color);
-        let key = (prim.layer, color.map(f32::to_bits), matches!(prim.shape, Shape::Image { .. }));
+        let key = (prim.layer, color.map(f32::to_bits), matches!(prim.shape, Shape::Image { .. }), prim.halo);
         let layer = match self.by_key.get(&key) {
             Some(&layer) => layer,
             None => {
                 let layer = scene.add_layer(LayerStyle { color: [color[0], color[1], color[2]], opacity: color[3], visible: true });
                 self.by_key.insert(key, layer);
                 let rank = draw_order().iter().position(|&view| view == prim.layer).unwrap_or(usize::MAX);
-                let after = self.order.partition_point(|&(other, _)| other <= rank);
-                self.order.insert(after, (rank, layer));
+                let place = (rank, !prim.halo);
+                let after = self.order.partition_point(|&(other, _)| other <= place);
+                self.order.insert(after, (place, layer));
                 if after + 1 < self.order.len() {
                     scene.set_layer_order(&self.order.iter().map(|&(_, layer)| layer).collect::<Vec<_>>());
                 }
@@ -288,4 +289,42 @@ impl Painter<'_> {
 
 fn plotted_color(settings: &SchRenderSettings, color: [f32; 4]) -> [f32; 4] {
     if settings.plotter_black_and_white && color != [1.0; 4] { [0.0, 0.0, 0.0, 1.0] } else { color }
+}
+
+#[cfg(test)]
+mod tests {
+    use kelvin_engine::sch::load_schematic;
+
+    use super::*;
+    use crate::sch::{SheetPatch, paint_items};
+    use crate::{render_rgba, Camera};
+
+    #[test]
+    fn a_rectangle_of_the_same_colour_leaves_a_note_as_it_was() {
+        let note = r#"(text "This note is inside a dashed box" (at 32 32 0) (effects (font (size 1.27 1.27)) (justify left top)) (uuid "84c32d66-b222-4823-ba00-6f778ab9acc3"))"#;
+        let rectangle = r#"(rectangle (start 28 28) (end 90 45) (stroke (width 0) (type dash)) (fill (type none)) (uuid "4071b5a7-9e16-41b1-91c7-4aa1cbf14acd"))"#;
+        let pixels = |name: &str, items: &str| {
+            let file = crate::model3d::synth::tests::scratch(name).join("notes.kicad_sch");
+            std::fs::write(&file, format!(r#"(kicad_sch (version 20260306) (generator "eeschema") (uuid "4c3b7313-138c-4b34-a1ff-6456d0c6d8a2") (paper "A4") (lib_symbols) {items})"#)).unwrap();
+            let schematic = load_schematic(&file, "notes").unwrap();
+            let settings = SchematicSettings::default();
+            let sheet = SheetContext::new(&schematic, 0, &settings.text_vars);
+            let render = SchRenderSettings::editor(&settings);
+            let conn = Connectivity::defaults(&settings);
+            let mut built = build_sheet_scene(&sheet, &render, &settings, &conn);
+            let size = (600, 80);
+            let camera = Camera::fit(V2::new(310_000, 310_000), V2::new(770_000, 370_000), size, 0.0);
+            let fresh = render_rgba(&built.scene, &camera, size);
+            let all = sheet.items().iter().map(|item| item.uuid()).collect();
+            let paint = paint_items(&sheet, &render, &settings, &conn, &Dangling::compute(&sheet), &all);
+            let hidden = built.items.iter().flat_map(|item| item.handles.iter().copied());
+            SheetPatch::apply(&mut built.scene, &mut built.layers, &render, hidden, &paint, |_, _| Default::default());
+            (fresh, render_rgba(&built.scene, &camera, size))
+        };
+        let (alone, alone_patched) = pixels("note-alone", note);
+        let (boxed, boxed_patched) = pixels("note-boxed", &format!("{rectangle}{note}"));
+        assert!(alone == boxed, "built");
+        assert!(alone_patched == boxed_patched, "drag patch");
+        assert!(alone == alone_patched, "drag patch against built");
+    }
 }

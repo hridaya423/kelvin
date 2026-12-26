@@ -96,8 +96,8 @@ pub struct SheetScene {
 #[derive(Clone, Default)]
 pub struct SheetLayers {
     scene: u64,
-    by_key: HashMap<(i32, [u32; 4], bool), LayerId>,
-    order: Vec<(usize, LayerId)>,
+    by_key: HashMap<(i32, [u32; 4], bool, bool), LayerId>,
+    order: Vec<((usize, bool), LayerId)>,
 }
 
 impl SheetLayers {
@@ -121,15 +121,16 @@ impl SheetLayers {
 
     pub(super) fn insert(&mut self, scene: &mut Scene, settings: &SchRenderSettings, prim: &Prim) -> Handle {
         let color = plotted_color(settings, prim.color);
-        let key = (prim.layer, color.map(f32::to_bits), matches!(prim.shape, Shape::Image { .. }));
+        let key = (prim.layer, color.map(f32::to_bits), matches!(prim.shape, Shape::Image { .. }), prim.halo);
         let layer = match self.by_key.get(&key) {
             Some(&layer) => layer,
             None => {
                 let layer = scene.add_layer(LayerStyle { color: [color[0], color[1], color[2]], opacity: color[3], visible: true });
                 self.by_key.insert(key, layer);
                 let rank = draw_order().iter().position(|&view| view == prim.layer).unwrap_or(usize::MAX);
-                let after = self.order.partition_point(|&(other, _)| other <= rank);
-                self.order.insert(after, (rank, layer));
+                let place = (rank, !prim.halo);
+                let after = self.order.partition_point(|&(other, _)| other <= place);
+                self.order.insert(after, (place, layer));
                 if after + 1 < self.order.len() {
                     scene.set_layer_order(&self.order.iter().map(|&(_, layer)| layer).collect::<Vec<_>>());
                 }

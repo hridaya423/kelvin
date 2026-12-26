@@ -261,11 +261,13 @@ impl Painter<'_> {
         let keep = (gal.stroke_color.clone(), gal.fill_color.clone());
         gal.stroke_color = self.settings.background();
         gal.fill_color = gal.stroke_color.clone();
+        gal.halo = true;
         let mut wide = attrs.clone();
         wide.stroke_width += extra;
         stroke_text(gal, face, shown, pos, &wide);
         gal.stroke_color = keep.0;
         gal.fill_color = keep.1;
+        gal.halo = false;
     }
 
     pub fn label_vars(&self, label: &Label) -> LabelVars<'_> {

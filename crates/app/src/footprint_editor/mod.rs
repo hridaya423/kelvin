@@ -461,6 +461,7 @@ impl State {
         fe.board = Some(board);
         fe.pcb = Some(pcb);
         fe.layers = rows;
+        self.read_footprint_alphas();
         if fit {
             self.fit(View::Footprint, false);
         }

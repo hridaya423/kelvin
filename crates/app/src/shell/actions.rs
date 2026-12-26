@@ -542,6 +542,7 @@ impl State {
                 if let Some(pcb) = self.footprint_editor.pcb.as_mut() {
                     pcb.step_layer_alpha(&mut self.canvases[FOOTPRINT].scene, layer, a == Action::OpacityUp);
                 }
+                self.read_footprint_alphas();
             }
             Action::OpacityUp | Action::OpacityDown => {
                 if self.rebuilding.is_some() {

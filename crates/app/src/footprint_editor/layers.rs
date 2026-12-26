@@ -81,6 +81,15 @@ impl State {
         let fe = &mut self.footprint_editor;
         let (Some(pcb), Some(board)) = (fe.pcb.as_mut(), fe.board.as_ref()) else { return };
         pcb.show(&mut self.canvases[FOOTPRINT].scene, board, layers, active, palette, theme);
+        self.read_footprint_alphas();
+    }
+
+    pub fn read_footprint_alphas(&mut self) {
+        let fe = &mut self.footprint_editor;
+        let Some(pcb) = fe.pcb.as_ref() else { return };
+        for row in &mut fe.layers {
+            row.opacity = (pcb.layer_color(i32::from(row.id.0)).a * 100.0).round() as u8;
+        }
     }
 
     pub fn layer_changed(&mut self) {

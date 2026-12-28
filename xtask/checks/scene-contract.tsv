@@ -282,6 +282,7 @@ plugin-aligned	shows	Proposal accepted	the run result is confirmed
 plugin-aligned	differs	plugin-proposal 0.26,0.93,0.46,0.06 5	the review bar is gone after accepting
 plugin-failed	shows	no part is selected	the failing check is named
 plugin-failed	differs	plugin-aligned 0.78,0.05,0.22,0.45 5	the error replaces the result
+menu-bar	shows	Inspect	the standard menu bar lists the menus of the board editor
 plugins-menu	shows	Round Tracks	the plugins menu lists the plugins
 plugins-menu	differs	board 0,0,0.62,0.55 5	the menu opens over the board
 plugins-toolbar	differs	board 0.38,0.93,0.4,0.06 0.5	the plugin buttons join the tool strip

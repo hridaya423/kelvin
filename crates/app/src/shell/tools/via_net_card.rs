@@ -89,7 +89,7 @@ pub fn view(s: &State) -> Option<El> {
     });
     match placed {
         Some([x, y]) => Some(el().key("via-net-row").pin(Some(x), Some(y), None, None).child(panel)),
-        None => Some(row().key("via-net-row").pin(Some(0.0), Some(crate::shell::frame::CANVAS_TOP), Some(0.0), None).justify_center().child(panel)),
+        None => Some(row().key("via-net-row").pin(Some(0.0), Some(crate::shell::frame::canvas_top(s)), Some(0.0), None).justify_center().child(panel)),
     }
 }
 

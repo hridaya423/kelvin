@@ -5,7 +5,7 @@ use rune_kit::glyphs;
 
 use super::{TabInfo, close_tab, show, tabs};
 use crate::shell::chrome::{Cut, icon_button};
-use crate::shell::frame::{BAR_H, Frame};
+use crate::shell::frame::{Frame, bar_bottom};
 use crate::shell::keymap::Action;
 use crate::shell::{State, icons, project_menu};
 use crate::theme::{motion, radius, size, space, step, text as ty};
@@ -141,7 +141,7 @@ pub(in crate::shell) fn view(s: &State, frame: &Frame) -> Option<El> {
             .key("project-tabs")
             .role("tablist")
             .label("Open projects")
-            .pin(Some(left), Some(BAR_H), Some(right), None)
+            .pin(Some(left), Some(bar_bottom(s)), Some(right), None)
             .h(ROW)
             .px(space::ROW_PAD)
             .gap(space::STRIP_GAP)

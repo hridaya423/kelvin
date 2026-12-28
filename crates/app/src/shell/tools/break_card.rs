@@ -67,7 +67,7 @@ pub fn view(s: &State) -> Option<El> {
         .child(row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text("Confirmation").font(ty::LABEL_STRONG).color(c.ink)))
         .child(row().px(space::ROW_PAD).py(4.0).child(text("The selected item is locked.").font(ty::BODY).color(c.ink)))
         .child(row().gap(8.0).px(space::ROW_PAD).my(6.0).child(spacer()).child(button(s, "break-cancel", "Cancel", false, close)).child(button(s, "break-confirm", "Break Track", true, confirm)));
-    Some(row().key("break-card-row").pin(Some(0.0), Some(crate::shell::frame::CANVAS_TOP), Some(0.0), None).justify_center().child(col().child(panel)))
+    Some(row().key("break-card-row").pin(Some(0.0), Some(crate::shell::frame::canvas_top(s)), Some(0.0), None).justify_center().child(col().child(panel)))
 }
 
 pub fn scene(s: &mut State) {

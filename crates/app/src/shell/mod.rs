@@ -413,7 +413,7 @@ pub struct Ui {
     Window pub eeschema: Box<EeschemaSettings>,
     Window pub ai: bool, Window pub agent_mode: bool, Window pub talk: kelvin_ax::talk::Talk, Window pub outside_review: model::AgentMode,
     Window pub hints_on: bool,
-    Window pub move_keeps_wires: bool,
+    Window pub move_keeps_wires: bool, Window pub standard_menu: bool,
     Window pub pcbnew: Box<PcbnewSettings>,
     Window pub symbol_editor: Box<SymbolEditorSettings>,
     Window pub footprint_editor: Box<FootprintEditorSettings>,
@@ -741,7 +741,7 @@ impl State {
                 eeschema: Box::default(),
                 ai: true, agent_mode: true, talk: Default::default(), outside_review: model::AgentMode::Review,
                 hints_on: true,
-                move_keeps_wires: crate::preferences::wires::at_start(),
+                move_keeps_wires: crate::preferences::wires::at_start(), standard_menu: palette::menu::strip::at_start(),
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),
                 footprint_editor: Box::default(),
@@ -1579,7 +1579,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let e = space::EDGE;
     let simulator_over = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded);
-    let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).accepts_files(os_open::accepts_drop).on_drop_files(|s: &mut State, files, _| s.dropped_files(files)).on_window_focus(stage::window_focus).children((!s.manager.shown).then(|| stage::view(s, &frame, cx.env().scale)));
+    let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).accepts_files(os_open::accepts_drop).on_drop_files(|s: &mut State, files, _| s.dropped_files(files)).on_window_focus(stage::window_focus).children((!s.manager.shown).then(|| stage::view(s, &frame, cx.env().scale))).children(palette::menu::strip::view(s, &frame));
     let welcome = crate::project_manager::welcome_shown(s);
     let manager = (s.manager.shown && !welcome).then(|| crate::project_manager::view(s, [window_w, window_h]));
     if welcome {

@@ -76,7 +76,7 @@ pub struct Preferences {
     pub interpreter_before: String,
     pub adapter: adapter::Adapter,
     pub adapter_before: adapter::Adapter,
-    pub hints_on: bool,
+    pub hints_on: bool, pub standard_menu: bool,
     pub outside_review: crate::shell::model::AgentMode,
     pub can_remove_import: bool,
     pub updates: bool,
@@ -619,7 +619,7 @@ impl State {
             updates,
             installs, installs_before: installs,
             usage, usage_before: usage,
-            hints_on: self.ui.hints_on,
+            hints_on: self.ui.hints_on, standard_menu: self.ui.standard_menu,
             outside_review: self.ui.outside_review,
             can_remove_import: !session_only() && user_settings_dir().is_some_and(|dir| dir.join("carry-over.json").is_file()),
             updates_before: updates,
@@ -762,7 +762,7 @@ impl State {
                 preferences.sketch[*index] = !preferences.sketch[*index];
                 preferences.sketch_changed = true;
             }
-            Row::PointerHints => preferences.hints_on = !preferences.hints_on,
+            Row::PointerHints => preferences.hints_on = !preferences.hints_on, Row::StandardMenu => preferences.standard_menu = !preferences.standard_menu,
             Row::KelvinUpdates => preferences.updates = !preferences.updates,
             Row::KelvinInstall => preferences.installs = !preferences.installs,
             Row::KelvinUsage => preferences.usage.0 = !preferences.usage.0,
@@ -916,9 +916,8 @@ impl State {
             if self.ui.move_keeps_wires != preferences.move_keeps_wires && wires::save(dir, preferences.move_keeps_wires).is_err() {
                 self.say(Kind::Info, "Schematic", "The move setting could not be saved to kelvin.json.");
             }
-            if preferences.work_like.is_none() && preferences.habits != preferences.habits_before {
-                preferences.habits.save(&dir);
-            }
+            if self.ui.standard_menu != preferences.standard_menu && crate::shell::palette::menu::strip::save(dir, preferences.standard_menu).is_err() { self.say(Kind::Info, "Preferences", "The menu bar setting could not be saved to kelvin.json."); }
+            if preferences.work_like.is_none() && preferences.habits != preferences.habits_before { preferences.habits.save(&dir); }
         }
         if failures.is_empty() && let Err(error) = self.save_ledger_preferences(&preferences, dir) {
             failures.push(error);
@@ -951,7 +950,7 @@ impl State {
             self.ui.habits = preferences.habits;
             self.apply_habits();
         }
-        self.ui.move_keeps_wires = preferences.move_keeps_wires;
+        self.ui.move_keeps_wires = preferences.move_keeps_wires; crate::shell::dock::keeping_still(self, |s| s.ui.standard_menu = preferences.standard_menu);
         self.plugins.entries.retain(|entry| !preferences.plugin_disabled.contains(&entry.path));
         self.apply_toolbar_preferences(preferences);
         if !preferences.changed_viewer3d.is_empty() {

@@ -1517,7 +1517,7 @@ pub fn view(s: &State, form: &Form, window: [f32; 2], top: Option<f32>) -> El {
     let modal = form.dialog.is_none_or(|dialog| !dialog.modeless);
     let at = form.dialog.filter(|dialog| dialog.command == "board_item.create_array").map(|_| {
         let (width, _) = super::super::dialog_shell::fit(window, &spec.width, space::HEADER_H, space::DIALOG_FOOTER_H);
-        [(window[0] - width).max(0.0), super::super::frame::BAR_H]
+        [(window[0] - width).max(0.0), super::super::frame::bar_bottom(s)]
     });
     dialog_with(s, window, spec, with_report(s, form, content), footer(s, form), modal, at).on_key(|s: &mut State, ev, tx| match ev.key {
         Key::Enter => {

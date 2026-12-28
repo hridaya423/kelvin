@@ -19,13 +19,14 @@ const ROW_H: f32 = space::ROW_H;
 const RULE_H: f32 = 9.0;
 
 pub(super) mod bar;
+pub(crate) mod strip;
 mod edit; mod board_tools;
 mod footprint; pub(crate) mod text_menu;
 mod view_menus; mod view_rows;
 mod sch_tools;
 pub(crate) mod picked;
 mod measure;
-use measure::{height, item_h, row_h, width};
+use measure::{half_row_cut, height, item_h, row_h, width};
 pub(in crate::shell) use bar::{bar_key, toggle_bar};
 pub(in crate::shell) use sch_tools::is_sheet_tool;
 pub(crate) use view_rows::place_popup;
@@ -1152,18 +1153,6 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, r
     }
 }
 
-fn half_row_cut(rows: &[Row], room: f32, row_h: f32) -> f32 {
-    let mut shown = radius::SHEET_INSET;
-    for row in rows {
-        let h = item_h(row, row_h);
-        if shown + h + row_h / 2.0 > room {
-            break;
-        }
-        shown += h;
-    }
-    shown + row_h / 2.0
-}
-
 fn selection_rect(s: &State) -> Option<[f32; 4]> {
     let (lo, hi) = s.selection_bounds()?;
     let canvas = &s.canvases[s.ui.view.canvas()];
@@ -1178,12 +1167,13 @@ fn selection_rect(s: &State) -> Option<[f32; 4]> {
 
 pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El> {
     let menu = s.palette.menu.as_ref()?;
-    let room = window[1] - 2.0 * space::EDGE;
+    let room = window[1] - space::EDGE - strip::top(s);
     let main_h = row_h(&menu.rows, room);
     let h = height(&menu.rows, main_h);
     let menu_width = if s.tour_routes_from_pad(&menu.rows) { super::super::tour::MENU_WIDTH } else { width(&menu.rows) };
     let at = match anchor.filter(|_| menu.anchor.is_some()) {
         _ if s.tour_routes_from_pad(&menu.rows) && let Some(at) = s.tour_menu_at([menu_width, h]) => at,
+        Some(anchor) if let Some(at) = strip::place(s, anchor, menu_width, window[0]) => at,
         Some([left, top, w, h_anchor]) => place_popup([left, top, left + w, top + h_anchor], [menu_width, h], None, window),
         None => {
             let rect = menu.clear.unwrap_or([menu.at[0], menu.at[1], menu.at[0], menu.at[1]]);
@@ -1201,7 +1191,7 @@ pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El>
         let sub_width = width(rows);
         let right = x + menu_width - 4.0;
         let left = if right + sub_width > window[0] - space::EDGE { x - sub_width + 4.0 } else { right };
-        let top = top.min(window[1] - sub_h - space::EDGE).max(space::EDGE);
+        let top = top.min(window[1] - sub_h - space::EDGE).max(strip::top(s));
         sub.push(sheet(s, SHEETS[1].into(), rows, menu.open_sub, 1, Some(room)).pin(Some(left), Some(top), None, None));
         if let Some((j, Row::Submenu { rows: nested, .. })) = menu.open_sub.and_then(|j| rows.get(j).map(|row| (j, row))) {
             let nested_top = top + radius::SHEET_INSET + height(&rows[..j], sub_row_h) - 2.0 * radius::SHEET_INSET;
@@ -1209,7 +1199,7 @@ pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El>
             let nested_width = width(nested);
             let nested_right = left + sub_width - 4.0;
             let nested_left = if nested_right + nested_width > window[0] - space::EDGE { left - nested_width + 4.0 } else { nested_right };
-            sub.push(sheet(s, SHEETS[2].into(), nested, None, 2, Some(room)).pin(Some(nested_left), Some(nested_top.min(window[1] - nested_h - space::EDGE).max(space::EDGE)), None, None));
+            sub.push(sheet(s, SHEETS[2].into(), nested, None, 2, Some(room)).pin(Some(nested_left), Some(nested_top.min(window[1] - nested_h - space::EDGE).max(strip::top(s))), None, None));
         }
     }
     Some(
@@ -1219,6 +1209,7 @@ pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El>
             .modal(true, |s: &mut State| s.palette.menu = None)
             .on_press(|s: &mut State| s.palette.menu = None)
             .on_secondary_press(|s: &mut State, _, _| s.palette.menu = None)
+            .children(strip::over(s, window))
             .child(main)
             .children(sub),
     )

@@ -10,6 +10,10 @@ const MANAGER: &[Menu] = &[
     HELP,
 ];
 
+pub(in crate::shell) fn titles() -> impl Iterator<Item = &'static str> {
+    MANAGER.iter().map(|menu| menu.0)
+}
+
 pub(in crate::shell) fn manager_rows(s: &State) -> Vec<Row> {
     let mut rows: Vec<Row> = MANAGER
         .iter()

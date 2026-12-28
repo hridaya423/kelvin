@@ -72,6 +72,12 @@ pub fn plugins_menu(s: &mut State) {
     }
 }
 
+pub fn menu_bar(s: &mut State) {
+    s.set_view(View::Board);
+    s.ui.standard_menu = true;
+    palette::menu::toggle_bar(s, None);
+}
+
 pub fn plugins_toolbar(s: &mut State) {
     s.set_view(View::Board);
     s.ui.pcbnew.action_plugins = serde_json::json!([]);

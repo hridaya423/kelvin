@@ -333,10 +333,11 @@ fn body_row(s: &State, p: &Preferences, at: (usize, usize), layer: &mut Vec<El>)
             let check = Checkbox::new(p.flag(item, file)).disabled(p.greyed(page, index)).on_toggle(move |s: &mut State| s.preferences_toggle(page, index)).build(&p.kit).key(format!("preferences-check-{page}-{index}")).label(*label);
             row().gap(8.0).items_center().px(space::ROW_PAD).min_h(ROW_H).child(check).child(text(*label).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))
         }
-        Row::KelvinUpdates | Row::KelvinInstall | Row::KelvinUsage | Row::KelvinImprove | Row::PointerHints => {
+        Row::KelvinUpdates | Row::KelvinInstall | Row::KelvinUsage | Row::KelvinImprove | Row::PointerHints | Row::StandardMenu => {
             let label = item.label().unwrap_or_default();
             let on = match item {
                 Row::PointerHints => p.hints_on,
+                Row::StandardMenu => p.standard_menu,
                 Row::KelvinInstall => p.installs,
                 Row::KelvinUsage => p.usage.0,
                 Row::KelvinImprove => p.usage.1,
@@ -698,7 +699,7 @@ fn body(s: &State, p: &Preferences, layer: &mut Vec<El>) -> El {
     let mut rows: Vec<El> = match p.matches() {
         Some(hits) => found(s, p, &hits, layer),
         None if PAGES[p.page].title == crate::connect_agents::TITLE => vec![crate::connect_agents::view(s)],
-        None => (0..PAGES[p.page].rows.len()).map(|index| body_row(s, p, (p.page, index), layer)).collect(),
+        None => (0..PAGES[p.page].rows.len()).filter(|&index| !cfg!(target_os = "macos") || !matches!(PAGES[p.page].rows[index], Row::StandardMenu)).map(|index| body_row(s, p, (p.page, index), layer)).collect(),
     };
     let entry = &PAGES[p.page];
     let searching = !p.filter.text.trim().is_empty();

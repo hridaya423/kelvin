@@ -83,6 +83,7 @@ pub enum Row {
     KelvinUsage,
     KelvinImprove,
     PointerHints,
+    StandardMenu,
     KelvinModelCache,
     MoveKeepsWires,
     WorkLike,
@@ -128,7 +129,7 @@ const MAGNETIC: Options = &[(0, "Never"), (1, "When routing tracks"), (2, "Alway
 const DRAG_ACTION: Options = &[(2, "Pan"), (1, "Zoom"), (3, "None")];
 const THEMES: Options = &[(0, "Light"), (1, "Dark"), (2, "Automatic")];
 
-static COMMON: [Row; 34] = [
+static COMMON: [Row; 35] = [
     Row::Group("Appearance"),
     Row::Appearance,
     Row::Group("Rendering Engine"),
@@ -141,6 +142,7 @@ static COMMON: [Row; 34] = [
     Row::Check("System default PDF viewer", "system.use_system_pdf_viewer"),
     Row::Text("Other", "system.pdf_viewer_name"),
     Row::Group("User Interface"),
+    Row::StandardMenu,
     Row::Check("Show icons in menus", "appearance.use_icons_in_menus"),
     Row::Check("Show scrollbars in editors", "appearance.show_scrollbars"),
     Row::Check("Focus follows mouse between schematic and PCB editors", "input.focus_follow_sch_pcb"),
@@ -885,6 +887,7 @@ impl Row {
             Row::Adapter => Some("Graphics adapter"),
             Row::Appearance => Some("Appearance"),
             Row::PointerHints => Some("Show hints beside the pointer"),
+            Row::StandardMenu => (!cfg!(target_os = "macos")).then_some(crate::shell::palette::menu::strip::LABEL),
             Row::KelvinUpdates => Some("Check for Kelvin updates"),
             Row::KelvinInstall => Some("Install Kelvin updates automatically"),
             Row::KelvinUsage => Some("Share anonymous usage data"),

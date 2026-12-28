@@ -88,7 +88,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("sheet-line-point-editor", tools::sheet_line_point_edit_scene),
     ("symbol-point-editor", tools::symbol_point_edit_scene),
     ("sheet-resize-editor", tools::hierarchical_sheet_point_edit_scene),
-    ("plugins-menu", stage::plugins_menu),
+    ("plugins-menu", stage::plugins_menu), ("menu-bar", stage::menu_bar),
     ("plugins-toolbar", stage::plugins_toolbar),
     ("plugins-run", stage::plugins_run),
     ("control-states", |s| s.ui.control_states = true),

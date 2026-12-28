@@ -29,3 +29,15 @@ pub(super) fn height(rows: &[Row], row_h: f32) -> f32 {
 pub(super) fn row_h(rows: &[Row], room: f32) -> f32 {
     if height(rows, ROW_H) > room { DENSE_ROW_H } else { ROW_H }
 }
+
+pub(super) fn half_row_cut(rows: &[Row], room: f32, row_h: f32) -> f32 {
+    let mut shown = radius::SHEET_INSET;
+    for row in rows {
+        let h = item_h(row, row_h);
+        if shown + h + row_h / 2.0 > room {
+            break;
+        }
+        shown += h;
+    }
+    shown + row_h / 2.0
+}

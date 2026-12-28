@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::agentbar::chat;
 use super::chrome::{Cut, disclosure, icon_button};
-use super::frame::{BAR_H, Frame};
+use super::frame::{BAR_H, Frame, bar_bottom, menu_h};
 use super::keymap::Action;
 use super::open::Opening;
 use super::workspace::split;
@@ -303,6 +303,7 @@ fn min_canvas_w(s: &State) -> f32 {
 }
 
 pub fn resolved(s: &State, window: [f32; 2], rail: f32) -> Resolved {
+    let window = [window[0], window[1] - menu_h(s)];
     let mut layout = *layout_of(s);
     properties::fit(&mut layout, window[0], min_canvas_w(s), properties::docked(s), s.ui.view == View::Footprint);
     chat::reserve(s, window[0], resolve(&layout, window, rail, want_of(s), content_of(s, s.ui.view), !s.ui.panels, min_canvas_w(s)))
@@ -310,6 +311,7 @@ pub fn resolved(s: &State, window: [f32; 2], rail: f32) -> Resolved {
 
 pub(crate) fn free_with_checks(s: &State, window: [f32; 2], checks: bool) -> [f32; 2] {
     let rail = rail_of(s);
+    let window = [window[0], window[1] - menu_h(s)];
     let mut layout = *layout_of(s);
     layout.checks = checks;
     let mut content = content_of(s, s.ui.view);
@@ -318,10 +320,11 @@ pub(crate) fn free_with_checks(s: &State, window: [f32; 2], checks: bool) -> [f3
     }
     properties::fit(&mut layout, window[0], min_canvas_w(s), properties::docked(s), s.ui.view == View::Footprint);
     let r = resolve(&layout, window, rail, want_of(s), content, !s.ui.panels, min_canvas_w(s));
-    [(window[0] - r.sidebar - r.inspector).max(0.0), (window[1] - super::frame::BAR_H - r.dock - rail).max(0.0)]
+    [(window[0] - r.sidebar - r.inspector).max(0.0), (window[1] - BAR_H - r.dock - rail).max(0.0)]
 }
 
 pub(super) fn board_resolved(s: &State, window: [f32; 2], rail: f32) -> Resolved {
+    let window = [window[0], window[1] - menu_h(s)];
     let mut layout = s.ui.docks[kind_of(View::Board)];
     let panel = s.native.panel.is_some() || s.native.assembly.is_some();
     let tabbed = properties::takes_them(s) && !panel;
@@ -613,7 +616,7 @@ pub fn splitter(s: &State, side: Side, frame: &Frame) -> El {
     let c = &s.theme.c;
     let kind = kind_of(s.ui.view);
     let defaults = Layout::defaults(kind);
-    let bottom_max = bottom_limit(s.ui.window_size[1], rail_of(s));
+    let bottom_max = bottom_limit(s.ui.window_size[1] - menu_h(s), rail_of(s));
     let (current, reset, label) = match side {
         Side::Left => (frame.sidebar, defaults.sidebar_w, "Resize sidebar"),
         Side::Right if chat::shown(s) => (frame.inspector, chat::DEFAULT_WIDTH, "Resize chat"),
@@ -695,8 +698,8 @@ pub fn splitter(s: &State, side: Side, frame: &Frame) -> El {
             }
         });
     e = match side {
-        Side::Left => e.pin(Some(frame.sidebar - 4.0), Some(0.0), None, Some(0.0)).w(8.0),
-        Side::Right => e.pin(None, Some(BAR_H), Some(frame.inspector - 4.0), Some(0.0)).w(8.0),
+        Side::Left => e.pin(Some(frame.sidebar - 4.0), Some(frame.menu), None, Some(0.0)).w(8.0),
+        Side::Right => e.pin(None, Some(bar_bottom(s)), Some(frame.inspector - 4.0), Some(0.0)).w(8.0),
         Side::Bottom => e.pin(Some(frame.sidebar), None, Some(frame.inspector), Some(frame.dock + frame.rail - 4.0)).h(8.0),
     };
     e
@@ -763,7 +766,8 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
         return None;
     }
     let c = &s.theme.c;
-    let content_h = frame.free()[3] + frame.dock;
+    let head = if frame.menu > 0.0 { 0.0 } else { BAR_H };
+    let content_h = frame.free()[3] + frame.dock + BAR_H - head;
     let width = frame.sidebar;
     let route = super::tools::route::inspector(s);
     let route_h = route.as_ref().map_or(0.0, |(_, height)| *height);
@@ -809,12 +813,12 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
     Some(
         el()
             .key("sidebar")
-            .pin(Some(0.0), Some(0.0), None, Some(0.0))
+            .pin(Some(0.0), Some(frame.menu), None, Some(0.0))
             .w(frame.sidebar)
             .fill(c.panel)
             .border_sides([0.0, 0.5, 0.0, 0.0], c.rule)
             .clip_rounded(0.0)
-            .child(col().key("sidebar-body").pin(None, Some(0.0), Some(0.0), Some(0.0)).w(width).pt(BAR_H).min_w(0.0).child(body)),
+            .child(col().key("sidebar-body").pin(None, Some(0.0), Some(0.0), Some(0.0)).w(width).pt(head).min_w(0.0).child(body)),
     )
 }
 
@@ -852,7 +856,7 @@ pub fn right(s: &State, frame: &Frame) -> Option<El> {
     Some(
         el()
             .key("inspector-dock")
-            .pin(None, Some(BAR_H), Some(0.0), Some(0.0))
+            .pin(None, Some(bar_bottom(s)), Some(0.0), Some(0.0))
             .w(frame.inspector)
             .fill(c.panel)
             .border_sides([0.0, 0.0, 0.0, 0.5], c.rule)

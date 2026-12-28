@@ -8,6 +8,9 @@ use super::{Menu, SHEETS};
 const ALT_TAP_MS: i64 = 800;
 
 pub(in crate::shell) fn toggle_bar(s: &mut State, tx: Option<&mut rune::Tx>) {
+    if super::strip::shown(s) {
+        return super::strip::toggle(s, tx);
+    }
     if s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(super::super::menubar::BUTTON)) {
         s.palette.menu = None;
         return;
@@ -55,9 +58,9 @@ pub(super) fn bar_key_on(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx, 
                 true
             }
         }
-        _ => {
+        key => {
             s.palette.alt_down = None;
-            false
+            super::strip::step(s, key, tx)
         }
     }
 }

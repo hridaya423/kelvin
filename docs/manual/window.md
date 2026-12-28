@@ -73,7 +73,7 @@ A button with a small chevron contains more than one command. Hover over any but
 
 Kelvin keeps secondary panels tucked around the edges of the canvas. Press `Ctrl+\` to hide or show all panels at once.
 
-- **Sidebar (left):** Toggle it with the sidebar button in the title bar or by running **Show Sidebar**. In the board view, it holds the appearance panel (**Layers**, **Objects**, and **Nets**), layer presets, and viewports. In the schematic view, it holds the **Sheets** tree. At the bottom of the sidebar, the **Selection Filter** (`Alt+F`) limits which object types a click can select.
+- **Sidebar (left):** Toggle it with the sidebar button in the title bar (left of **File** when the standard menu bar is on) or by running **Show Sidebar**. In the board view, it holds the appearance panel (**Layers**, **Objects**, and **Nets**), layer presets, and viewports. In the schematic view, it holds the **Sheets** tree. At the bottom of the sidebar, the **Selection Filter** (`Alt+F`) limits which object types a click can select.
 - **Checks (right):** Press `Alt+C` or click **Checks** in the title bar to run DRC, ERC, and schematic parity. See [Checks](checks.md).
 - **Properties (right):** Press `Alt+I` to edit the selected item in the tab beside Checks. With nothing selected, it shows the board or the sheet, and you can edit the title block there.
 - **Net inspector (bottom):** Run **Net Inspector** from the command palette.
@@ -99,7 +99,7 @@ For text search inside the active editor, press `Ctrl+F` to open **Find**, then 
 
 ## Menus
 
-All of KiCad's menus are present. On macOS, open them from the system menu bar. On Windows and Linux, open them from the **Menu** button in the title bar. Each editor has **File**, **Edit**, **View**, **Place**, **Route** (board only), **Inspect**, **Tools**, **Preferences**, and **Help**.
+All of KiCad's menus are present. On macOS, open them from the system menu bar. On Windows and Linux, open them from the **Menu** button in the title bar, or turn on **Use standard menu bar** in **Preferences > Common > General**, under **User Interface**, to replace the button with a row of menus along the top of the window. `Alt` or `F10` opens the first menu, and the left and right arrow keys move between menus. The drawing sheet editor, the guided tour and the full-window agent screens do not show the row. Each editor has **File**, **Edit**, **View**, **Place**, **Route** (board only), **Inspect**, **Tools**, **Preferences**, and **Help**.
 
 The **Help** menu gives you direct links and references:
 

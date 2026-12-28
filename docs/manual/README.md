@@ -64,5 +64,5 @@ AI is optional. You can design, check, and export a board without an agent, an a
 ## Conventions
 
 - `Ctrl` on Windows and Linux maps to `Cmd` on macOS, and `Alt` maps to `Option`. The [shortcut list](keyboard-shortcuts.md) shows both.
-- Menu paths use `>`, for example **File > Fabrication Outputs > Gerbers (.gbr)...**. On macOS, menus appear in the system menu bar. On Windows and Linux, open them from the **Menu** button in the title bar.
+- Menu paths use `>`, for example **File > Fabrication Outputs > Gerbers (.gbr)...**. On macOS, menus appear in the system menu bar. On Windows and Linux, open them from the **Menu** button in the title bar, or from the [standard menu bar](window.md#menus) if you turned it on.
 - Commands in the command palette appear in bold by their exact name, for example **Fill All Zones**.

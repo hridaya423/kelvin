@@ -35,7 +35,7 @@ pub(crate) fn connect(handle: &AppHandle<State>) {
     });
 }
 
-fn rows(s: &State) -> Vec<Row> {
+pub(super) fn rows(s: &State) -> Vec<Row> {
     if s.manager.shown {
         menubar::manager::manager_rows(s)
     } else {

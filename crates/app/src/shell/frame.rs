@@ -12,12 +12,25 @@ pub const CANVAS_TOP: f32 = BAR_H + 12.0;
 pub const PALETTE_BOTTOM: f32 = 16.0;
 pub const ABOVE_PALETTE: f32 = PALETTE_BOTTOM + space::CONTROL + space::BUTTON_GAP;
 
+pub fn menu_h(s: &State) -> f32 {
+    if super::palette::menu::strip::shown(s) { super::palette::menu::strip::H } else { 0.0 }
+}
+
+pub fn bar_bottom(s: &State) -> f32 {
+    menu_h(s) + BAR_H
+}
+
+pub fn canvas_top(s: &State) -> f32 {
+    menu_h(s) + CANVAS_TOP
+}
+
 pub struct Frame {
     pub window: [f32; 2],
     pub sidebar: f32,
     pub inspector: f32,
     pub dock: f32,
     pub rail: f32,
+    pub menu: f32,
     tabs: f32,
     entry: f32,
 }
@@ -25,11 +38,11 @@ pub struct Frame {
 impl Frame {
     pub fn of(s: &State, window: [f32; 2]) -> Frame {
         if let Some(sidebar) = super::bots::design_left(s, window[0]).or_else(|| super::agentbar::tasks::drawing_left(s, window[0])) {
-            return Frame { window, sidebar, inspector: 0.0, dock: 0.0, rail: 0.0, tabs: 0.0, entry: 0.0 };
+            return Frame { window, sidebar, inspector: 0.0, dock: 0.0, rail: 0.0, menu: menu_h(s), tabs: 0.0, entry: 0.0 };
         }
         let rail = super::dock::rail_of(s);
         let r = super::dock::resolved(s, window, rail);
-        Frame { window, sidebar: r.sidebar, inspector: r.inspector, dock: r.dock, rail, tabs: super::workspace::tab_strip::height(s), entry: s.tour_entry_row().max(s.whats_new_row()).max(s.tutorial_row()) }
+        Frame { window, sidebar: r.sidebar, inspector: r.inspector, dock: r.dock, rail, menu: menu_h(s), tabs: super::workspace::tab_strip::height(s), entry: s.tour_entry_row().max(s.whats_new_row()).max(s.tutorial_row()) }
     }
 
     pub fn bar_x(&self) -> f32 {
@@ -37,7 +50,7 @@ impl Frame {
     }
 
     pub fn below_tabs(&self) -> f32 {
-        BAR_H + self.tabs
+        self.menu + BAR_H + self.tabs
     }
 
     pub fn free(&self) -> [f32; 4] {
@@ -48,7 +61,7 @@ impl Frame {
 
     pub fn board_slot(&self, s: &State) -> [f32; 4] {
         let r = super::dock::board_resolved(s, self.window, self.rail);
-        Frame { window: self.window, sidebar: r.sidebar, inspector: r.inspector, dock: r.dock, rail: self.rail, tabs: self.tabs, entry: self.entry }.free()
+        Frame { window: self.window, sidebar: r.sidebar, inspector: r.inspector, dock: r.dock, rail: self.rail, menu: self.menu, tabs: self.tabs, entry: self.entry }.free()
     }
 
     pub fn focus_rect(&self, s: &State) -> [f32; 4] {

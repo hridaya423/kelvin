@@ -4,7 +4,7 @@ use rune_kit::{Markdown, MarkdownStyle, glyphs};
 use super::super::agent::presence_dot;
 use super::super::chrome::{Cut, Weight, button_caps, disabled_with, disclosure, icon_button, lifted};
 use super::super::keymap::Action;
-use super::super::{State, dock, frame::BAR_H, icons};
+use super::super::{State, dock, frame::bar_bottom, icons};
 use super::store::{Outcome, Turn};
 use super::{Line, Menu, line, place, tasks, view};
 use crate::theme::{radius, space, step, text as ty};
@@ -315,7 +315,7 @@ pub(crate) fn panel(s: &State, width: f32, height: f32) -> El {
         _ => composer(s, line == Line::Working),
     };
     let menu = place::popover(s, line, inner, room).map(|menu| el().h(0.0).child(menu.pin(Some(0.0), None, Some(0.0), Some(step::S2))));
-    col().key("agent-chat").pin(None, Some(BAR_H), Some(0.0), Some(0.0)).w(width).fill(c.panel)
+    col().key("agent-chat").pin(None, Some(bar_bottom(s)), Some(0.0), Some(0.0)).w(width).fill(c.panel)
         .border_sides([0.0, 0.0, 0.0, 0.5], c.rule).clip_rounded(0.0)
         .child(header(s))
         .child(thread(s, line))

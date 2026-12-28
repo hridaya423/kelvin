@@ -429,13 +429,14 @@ pub fn view(s: &State, [window_w, window_h]: [f32; 2]) -> El {
     let c = &s.theme.c;
     let width = COLUMN.min(window_w - 2.0 * GUTTER);
     let strip = crate::shell::workspace::tab_strip::height(s);
-    let window_h = window_h - strip;
+    let top = frame::menu_h(s);
+    let window_h = window_h - strip - top;
     let roomy = window_h >= ROOMY_H;
     let tray_h = (window_h - FIXED_H).clamp(TRAY_MIN_H, TRAY_H);
     let shelf = shelf(s, c, width, tray_h);
     let first_run = shelf.is_none();
     col().key("welcome")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .pin(Some(0.0), Some(top), Some(0.0), Some(0.0))
         .fill(c.ground)
         .items_center()
         .transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT))

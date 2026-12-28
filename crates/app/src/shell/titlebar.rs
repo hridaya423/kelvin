@@ -5,7 +5,7 @@ use super::frame::{BAR_H, Frame};
 use super::keymap::{Action, alt_name};
 use super::model::Severity;
 use super::open::Opening;
-use super::palette::menu::Menu;
+use super::palette::menu::{Menu, strip};
 use super::{State, View, agent, checks, hud, icons, project_menu, workspace};
 use crate::theme::{Colors, motion, radius, size, space, step, text as ty};
 
@@ -34,17 +34,17 @@ fn menu_w(cx: &Cx<State>) -> f32 {
     cx.layout_size(super::palette::menubar::BUTTON).map_or(MENU_UNMEASURED, |[w, _]| w)
 }
 
-fn lead_start(cx: &Cx<State>) -> f32 {
-    if cfg!(target_os = "macos") { (leading(cx) + 4.0).max(space::EDGE) } else { space::EDGE + menu_w(cx) + 4.0 }
+fn lead_start(s: &State, cx: &Cx<State>) -> f32 {
+    if cfg!(target_os = "macos") { (leading(cx) + 4.0).max(space::EDGE) } else if strip::shown(s) { space::EDGE } else { space::EDGE + menu_w(cx) + 4.0 }
 }
 
-fn bare_title_x(cx: &Cx<State>, menu: bool) -> f32 {
-    if cfg!(target_os = "macos") { (leading(cx) + 12.0).max(space::EDGE) } else if menu { lead_start(cx) } else { space::EDGE }
+fn bare_title_x(s: &State, cx: &Cx<State>, menu: bool) -> f32 {
+    if cfg!(target_os = "macos") { (leading(cx) + 12.0).max(space::EDGE) } else if menu { lead_start(s, cx) } else { space::EDGE }
 }
 
-fn band(c: &Colors, left: f32) -> El {
+fn band(c: &Colors, left: f32, top: f32) -> El {
     el().key("titlebar")
-        .pin(Some(left), Some(0.0), Some(0.0), None)
+        .pin(Some(left), Some(top), Some(0.0), None)
         .h(BAR_H)
         .fill(c.panel)
         .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
@@ -82,6 +82,11 @@ fn hidden_reason(s: &State, side: super::dock::Side, width: f32, none: &'static 
     } else {
         None
     }
+}
+
+pub(super) fn sidebar_button(s: &State, frame: &Frame, key: &str) -> Option<El> {
+    let off = hidden_reason(s, super::dock::Side::Left, frame.sidebar, "This view has no sidebar");
+    (!s.manager.shown).then(|| dock_toggle(s, key, &icons::SIDEBAR, "Sidebar", super::dock::Side::Left, Action::ToggleLeftDock, off))
 }
 
 fn title_button(s: &State, room: f32) -> El {
@@ -288,8 +293,8 @@ pub fn view(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
     let editing = !s.manager.shown;
     let home = s.manager.shown && s.engine.is_none();
     let local = |x: f32| x - frame.bar_x();
-    let toggle_x = (frame.sidebar - OPEN_TOGGLE_INSET).max(lead_start(cx));
-    let title_x = if editing { (frame.sidebar + 12.0).max(toggle_x + TOGGLE_BESIDE_TITLE) } else if frame.sidebar > 0.0 { frame.sidebar + 12.0 } else { bare_title_x(cx, !home) };
+    let toggle_x = (frame.sidebar - OPEN_TOGGLE_INSET).max(lead_start(s, cx));
+    let title_x = if editing && !strip::shown(s) { (frame.sidebar + 12.0).max(toggle_x + TOGGLE_BESIDE_TITLE) } else if frame.sidebar > 0.0 { frame.sidebar + 12.0 } else { bare_title_x(s, cx, !home) };
     let right_w = cx.layout_size("bar-right").map_or(RIGHT_UNMEASURED, |[w, _]| w);
     let switch_end = window_w - space::EDGE - right_w - GAP;
     let switch_start = title_x + TITLE_MIN + GAP;
@@ -300,7 +305,7 @@ pub fn view(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
     let room = if home { switch_end - title_x } else { switch_x - GAP - title_x };
     let touring = s.tour.is_some();
     let title = if home { home_button(c) } else if touring { super::tour::title(s, room) } else { title_button(s, room) };
-    let menu = (!cfg!(target_os = "macos") && !home && !touring).then(|| {
+    let menu = (!cfg!(target_os = "macos") && !home && !touring && !strip::shown(s)).then(|| {
         let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(super::palette::menubar::BUTTON));
         let button = row()
             .key(super::palette::menubar::BUTTON)
@@ -323,9 +328,8 @@ pub fn view(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
             .child(text("Menu").font(ty::BODY_MEDIUM).color(c.ink));
         stop(button, 1).absolute(local(space::EDGE), ITEM_Y)
     });
-    let sidebar_off = hidden_reason(s, super::dock::Side::Left, frame.sidebar, "This view has no sidebar");
-    let sidebar = editing.then(|| stop(dock_toggle(s, "bar-sidebar", &icons::SIDEBAR, "Sidebar", super::dock::Side::Left, Action::ToggleLeftDock, sidebar_off), 1).absolute(local(toggle_x), ITEM_Y));
-    band(c, frame.bar_x())
+    let sidebar = sidebar_button(s, frame, "bar-sidebar").filter(|_| !strip::shown(s)).map(|button| stop(button, 1).absolute(local(toggle_x), ITEM_Y));
+    band(c, frame.bar_x(), frame.menu)
         .children(menu)
         .children(sidebar)
         .child(stop(title, 1).absolute(local(title_x), ITEM_Y))
@@ -342,7 +346,7 @@ pub fn plain(s: &State, cx: &Cx<State>, name: String, edited: bool) -> El {
         .items_center()
         .child(text(name).font(ty::BODY_STRONG).color(c.ink))
         .children(edited.then(|| text("Edited").font(ty::BODY).color(c.ink_muted)));
-    band(c, 0.0)
-        .child(title.absolute(bare_title_x(cx, false), ITEM_Y))
+    band(c, 0.0, 0.0)
+        .child(title.absolute(bare_title_x(s, cx, false), ITEM_Y))
         .child(stop(row().key("bar-right"), 3).pin(None, Some(ITEM_Y), Some(space::EDGE), None).h(space::ROW_H).child(hud::search_trigger(s)))
 }

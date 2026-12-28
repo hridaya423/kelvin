@@ -392,7 +392,7 @@ pub fn view(s: &State) -> Option<El> {
         .child(row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text(if switcher.viewports { "Viewports" } else { "Layer presets" }).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()))
         .child(el().h(1.0).mx(space::ROW_PAD).my(4.0).fill(c.rule))
         .children(rows);
-    Some(row().key("preset-switcher-row").pin(Some(0.0), Some(crate::shell::frame::CANVAS_TOP), Some(0.0), None).justify_center().child(panel))
+    Some(row().key("preset-switcher-row").pin(Some(0.0), Some(crate::shell::frame::canvas_top(s)), Some(0.0), None).justify_center().child(panel))
 }
 
 fn save_row(s: &State) -> El {

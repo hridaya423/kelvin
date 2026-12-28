@@ -8,7 +8,7 @@ use super::{Menu, Row, SHEETS, first_item};
 use crate::shell::agentbar::tasks;
 use crate::shell::frame::Frame;
 use crate::shell::{State, View, modal_open, native_menu, titlebar};
-use crate::theme::{motion, radius, space, text as ty};
+use crate::theme::{motion, radius, space, stroke, text as ty};
 
 pub(crate) const LABEL: &str = "Use standard menu bar";
 pub(in crate::shell) const H: f32 = space::ROW_H;
@@ -103,7 +103,7 @@ fn bar(s: &State, frame: &Frame, over: bool) -> El {
             .cursor(Cursor::Pointer)
             .role("menuitem")
             .focusable(!over)
-            .focus_ring(2.0, -2.0, c.focus_ring)
+            .focus_ring(stroke::RING, -stroke::RING, c.focus_ring)
             .preserve_focus_on_press(true)
             .label(title.clone())
             .on_press_tx(move |s: &mut State, tx| {
@@ -132,7 +132,7 @@ fn bar(s: &State, frame: &Frame, over: bool) -> El {
             })
         }
     });
-    let sidebar = titlebar::sidebar_button(s, frame, if over { "bar-sidebar-over" } else { "bar-sidebar" }).map(|button| button.h(space::BUTTON_H).focus_ring(2.0, -2.0, c.focus_ring).preserve_focus_on_press(true));
+    let sidebar = titlebar::sidebar_button(s, frame, if over { "bar-sidebar-over" } else { "bar-sidebar" }).map(|button| button.h(space::BUTTON_H).focus_ring(stroke::RING, -stroke::RING, c.focus_ring).preserve_focus_on_press(true));
     let menus = row().gap(space::STRIP_GAP).items_center();
     let bar = row().key(if over { "menu-strip-over" } else { "menu-strip" }).pin(Some(0.0), Some(0.0), Some(0.0), None).h(H).px(space::EDGE).gap(space::STRIP_GAP).items_center().fill(c.panel).transition(motion::at_once());
     if over {

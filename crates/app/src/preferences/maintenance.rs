@@ -120,13 +120,13 @@ impl State {
         *self.ui.footprint_editor = app_settings(new_footprint_editor_settings);
         *self.ui.pl_editor = app_settings(new_pl_editor_settings);
         self.viewer3d.settings_loaded = false;
+        crate::shell::dock::keeping_still(self, |s| s.ui.standard_menu = false);
         if let Some(dir) = settings_dir() {
             self.ui.habits = crate::shell::habits::Habits::defaults(Some(&dir));
             self.ui.habits.save(&dir);
             if crate::shell::palette::menu::strip::save(&dir, false).is_err() {
                 self.say(Kind::Info, "Preferences", "The menu bar setting could not be saved to kelvin.json.");
             }
-            crate::shell::dock::keeping_still(self, |s| s.ui.standard_menu = false);
             if let Err(reason) = crate::ledger::forget_outside_review(&dir) {
                 self.say(Kind::Refusal { near: None }, "Review for agents outside Kelvin not reset", reason);
             }

@@ -571,7 +571,6 @@ pub fn action(s: &mut State, a: Action) -> bool {
             return true;
         }
         Action::Undo if routing => ("route.undo_segment", json!({})),
-        Action::Undo if route(s).is_some() => return true,
         Action::RouteAttemptFinish if ghost::is_shown(s) => {
             ghost::take(s);
             return true;

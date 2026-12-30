@@ -284,6 +284,23 @@ impl Agent {
             env.retain(|(key, _)| !self.like.own_variables().iter().any(|own| own.eq_ignore_ascii_case(key)));
         }
         env.retain(|(key, _)| !self.env.iter().any(|(own, _)| own.eq_ignore_ascii_case(key)));
+        #[cfg(unix)]
+        if !self.env.iter().any(|(key, _)| key == "PATH") {
+            let home = env.iter().find(|(key, _)| key == "HOME").map(|(_, value)| Path::new(value));
+            let path = env.iter().find(|(key, _)| key == "PATH").map_or("/usr/bin:/bin", |(_, value)| value.as_str());
+            let dirs = search_dirs(Some(path.as_ref()), home.filter(|dir| dir.is_absolute()));
+            if let Some(node) = find_program("node", &dirs)
+                && let Some(bin) = node.parent().filter(|dir| dir.is_absolute())
+                && !std::env::split_paths(path).any(|dir| dir == bin)
+                && let Some(bin) = bin.to_str().filter(|dir| !dir.contains(':'))
+            {
+                let value = format!("{path}:{bin}");
+                match env.iter_mut().find(|(key, _)| key == "PATH") {
+                    Some(entry) => entry.1 = value,
+                    None => env.push(("PATH".into(), value)),
+                }
+            }
+        }
         env.extend(self.env.iter().cloned());
         env
     }

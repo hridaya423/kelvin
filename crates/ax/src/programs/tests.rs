@@ -20,6 +20,21 @@ fn only_agents_on_the_given_folders_are_found_and_a_listed_key_comes_from_the_en
     std::fs::write(bin.join("droid"), "not executable").unwrap();
     let dirs = agents::search_dirs(Some(bin.as_os_str()), Some(&dir.join("home")));
     let detected = agents::detect(&dirs);
+    #[cfg(unix)]
+    {
+        let home = dir.join("home");
+        let local = home.join(".local/bin");
+        std::fs::create_dir_all(&local).unwrap();
+        std::os::unix::fs::symlink("/bin/sh", local.join("node")).unwrap();
+        let agent = detected.iter().find(|agent| agent.like == Like::Codex).unwrap();
+        let vars = vec![("PATH".into(), bin.display().to_string()), ("HOME".into(), home.display().to_string())];
+        let env = agent.environment(vars.clone());
+        let output = run::command(Path::new("/usr/bin/env"), &["node", "-c", "printf ready"], &env).output().unwrap();
+        assert_eq!(output.stdout, b"ready", "{output:?}");
+        let mut custom = agent.clone();
+        custom.env.push(vars[0].clone());
+        assert!(custom.environment(vars.clone()).contains(&vars[0]));
+    }
     let found: Vec<(String, Like)> = detected.iter().map(|agent| (agent.name.clone(), agent.like)).collect();
     if cfg!(unix) {
         assert_eq!(found.iter().filter(|(name, like)| name == "Codex" && *like == Like::Codex).count(), 1, "{found:?}");

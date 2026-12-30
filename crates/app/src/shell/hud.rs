@@ -5,28 +5,39 @@ use super::keymap::Action;
 use super::palette::menu::{Menu, Pick, Row};
 use super::workspace::split;
 use kelvin_engine::geom::V2;
-use super::{State, View, icons};
+use super::{Page, State, View, icons};
 use crate::theme::{Colors, motion, radius, space, step, text as ty};
 
-type Segment = (Option<View>, &'static str, &'static str, f32, Action);
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shows {
+    View(View),
+    Page(Page),
+}
 
-static SEGMENTS: [Segment; 7] = [
-    (Some(View::Schematic), "Schematic", "Show the schematic in the Schematic Editor", 92.0, Action::ViewSchematic),
-    (Some(View::Board), "Board", "Show the board in the PCB Editor", 64.0, Action::ViewBoard),
-    (Some(View::Board3d), "3D", "Show the board in 3D", 64.0, Action::View3d),
-    (None, "BOM", "Edit the bill of materials", 64.0, Action::ToggleBom),
-    (Some(View::Gerber), "Gerber", "Show the Gerber Viewer", 68.0, Action::ViewGerber),
-    (Some(View::Footprint), "Footprint", "Edit library footprints", 84.0, Action::FootprintEditor),
-    (Some(View::Symbol), "Symbol", "Edit library symbols", 68.0, Action::SymbolEditor),
+type Segment = (Shows, &'static str, &'static str, f32, Action);
+
+static SEGMENTS: [Segment; 8] = [
+    (Shows::View(View::Schematic), "Schematic", "Show the schematic in the Schematic Editor", 92.0, Action::ViewSchematic),
+    (Shows::View(View::Board), "Board", "Show the board in the PCB Editor", 64.0, Action::ViewBoard),
+    (Shows::View(View::Board3d), "3D", "Show the board in 3D", 64.0, Action::View3d),
+    (Shows::Page(Page::Bom), "BOM", "Edit the bill of materials", 64.0, Action::ToggleBom),
+    (Shows::Page(Page::Docs), "Docs", "Read and edit the project's pages", 64.0, Action::ToggleDocs),
+    (Shows::View(View::Gerber), "Gerber", "Show the Gerber Viewer", 68.0, Action::ViewGerber),
+    (Shows::View(View::Footprint), "Footprint", "Edit library footprints", 84.0, Action::FootprintEditor),
+    (Shows::View(View::Symbol), "Symbol", "Edit library symbols", 68.0, Action::SymbolEditor),
 ];
 
-const PRIMARY: usize = 4;
+const PRIMARY: usize = 5;
 const SEGMENT_H: f32 = space::ROW_H - 4.0;
 const COLLAPSED_W: f32 = 104.0;
 const SWITCH_ANCHOR: &str = "view-switch";
 
-fn shows(s: &State, view: Option<View>) -> bool {
-    !s.manager.shown && if s.bom_shown() { view.is_none() } else { view == Some(s.ui.view) }
+fn shows(s: &State, target: Shows) -> bool {
+    !s.manager.shown && match (s.page(), target) {
+        (Some(page), Shows::Page(of)) => page == of,
+        (None, Shows::View(view)) => view == s.ui.view,
+        _ => false,
+    }
 }
 
 fn shown_segments(s: &State) -> impl Iterator<Item = &'static Segment> + '_ {
@@ -98,9 +109,9 @@ pub(super) fn switch(s: &State, width: f32) -> El {
         return collapsed_switch(s, width);
     }
     let c = &s.theme.c;
-    let other_half = (split::showing_both(s) && !s.bom_shown()).then(|| {
+    let other_half = (split::showing_both(s) && s.page().is_none()).then(|| {
         let pair = *s.split;
-        if pair.left == s.ui.view { pair.right } else { pair.left }
+        Shows::View(if pair.left == s.ui.view { pair.right } else { pair.left })
     });
     let mut x = 0.0;
     let mut indicator = None;
@@ -109,7 +120,7 @@ pub(super) fn switch(s: &State, width: f32) -> El {
         let on = shows(s, view);
         let ink = if on { c.ink } else { c.ink_muted };
         let face = text(name).font(ty::BODY_MEDIUM).color(ink).motion(motion::AT_ONCE);
-        let dotted = other_half.is_some() && other_half == view;
+        let dotted = other_half == Some(view);
         if on {
             indicator = Some((x, w));
         }
@@ -128,15 +139,15 @@ pub(super) fn switch(s: &State, width: f32) -> El {
                 .on_press_tx(move |s: &mut State, tx| {
                     tx.instant();
                     s.manager.shown = false;
-                    if s.tour.is_some() && view == Some(View::Board) && s.ui.view == View::Schematic {
+                    if s.tour.is_some() && view == Shows::View(View::Board) && s.ui.view == View::Schematic {
                         s.tour_show_board(tx.by_keys());
                         tx.focus_when_shown("search", tx.by_keys());
-                    } else if !(view.is_none() && s.bom_shown()) {
+                    } else if !matches!(view, Shows::Page(page) if s.page() == Some(page)) {
                         s.run(action);
                     }
                 })
                 .child(face)
-                .children(if view == Some(View::Board) { super::tour::Cue::Board.mark(s) } else { None })
+                .children(if view == Shows::View(View::Board) { super::tour::Cue::Board.mark(s) } else { None })
                 .children(dot),
         );
     }

@@ -68,7 +68,7 @@ pub(crate) mod engine_away;
 pub(crate) mod words;
 pub(crate) mod names;
 pub(crate) mod explain;
-pub(crate) mod workspace; pub(crate) mod tour;
+pub(crate) mod workspace; pub(crate) mod tour; mod page; pub use page::Page;
 pub use engine_away::{holds, holds_input};
 mod history;
 mod hud; mod rail; mod sequence; mod tutorial; mod whats_new; mod work;
@@ -517,7 +517,7 @@ pub struct State {
     Tab pub ds: Option<Box<drawing_sheet_editor::Editor>>,
     Tab pub viewer3d: Box<viewer3d::Viewer3d>,
     Tab pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
-    Tab pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
+    Tab pub fields_table: Option<Box<crate::fields_table::FieldsTable>>, Tab pub docs: Option<Box<crate::docs::Docs>>,
     Tab pub pin_table: Option<Box<crate::pin_table::PinTable>>,
     Tab pub symbol_checker: Option<Box<crate::symbol_checker::SymbolChecker>>,
     Tab pub lib_properties: Option<Box<crate::lib_properties::LibProperties>>,
@@ -836,7 +836,7 @@ impl State {
             ds: None,
             viewer3d: Box::default(),
             rule_editor: None,
-            fields_table: None,
+            fields_table: None, docs: None,
             pin_table: None,
             symbol_checker: None,
             lib_properties: None,
@@ -1130,7 +1130,7 @@ impl State {
     }
 
     pub(crate) fn set_view(&mut self, view: View) {
-        if self.bom_shown() && !self.leave_fields_table() || self.ui.view == view {
+        if !self.leave_page() || self.ui.view == view {
             return;
         }
         let split_open = self.split.on; whats_new::withdraw(self); self.remember_footprint_preset();
@@ -1391,7 +1391,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return crate::first_run::on_key(s, ev, tx);
     }
     if s.bots.shown && !s.ui.palette_open && !modal_open(s) && !s.confirm.is_open() { return bots::on_key(s, ev, tx); }
-    if agentbar::tasks::shown(s) && !modal_open(s) && !s.confirm.is_open() { return agentbar::tasks::on_key(s, ev, tx); } if s.bom_shown() && !s.ui.palette_open && !modal_open(s) && !s.confirm.is_open() && s.chooser.is_none() { return crate::fields_table::keys::on_key(s, ev, tx); }
+    if agentbar::tasks::shown(s) && !modal_open(s) && !s.confirm.is_open() { return agentbar::tasks::on_key(s, ev, tx); } if s.bom_shown() && !s.ui.palette_open && !modal_open(s) && !s.confirm.is_open() && s.chooser.is_none() { return crate::fields_table::keys::on_key(s, ev, tx); } if s.page() == Some(Page::Docs) && !s.ui.palette_open && !modal_open(s) && !s.confirm.is_open() && s.chooser.is_none() { return crate::docs::keys::on_key(s, ev, tx); }
     if s.ui.feedback.history_open && ev.key == rune::Key::Escape {
         history::close(s);
         return true;
@@ -1576,7 +1576,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if agentbar::tasks::shown(s) && !modal_open(s) {
         return agentbar::tasks::root(s, cx, &frame);
     }
-    let (page, e) = (s.bom_shown(), space::EDGE);
+    let (page, e) = (s.page().is_some(), space::EDGE);
     let simulator_over = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded);
     let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).accepts_files(os_open::accepts_drop).on_drop_files(|s: &mut State, files, _| s.dropped_files(files)).on_window_focus(stage::window_focus).children((!s.manager.shown && !page).then(|| stage::view(s, &frame, cx.env().scale)));
     let welcome = crate::project_manager::welcome_shown(s);
@@ -1585,7 +1585,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(chrome_stop(crate::project_manager::welcome::view(s, [window_w, window_h]), 1));
     } else if manager.is_some() {
         root = root.children(manager);
-    } else if page { root = root.children(dock::left(s, &frame).map(|l| l.tab_index(4))).children(dock::splitters(s, &frame)).children(s.fields_table.as_ref().map(|t| chrome_stop(crate::fields_table::page(s, t, frame.free()), 4).preserve_focus_on_press(false)));
+    } else if page { root = root.children(dock::left(s, &frame).map(|l| l.tab_index(4))).children(dock::splitters(s, &frame)).children(s.fields_table.as_ref().filter(|_| s.page() == Some(Page::Bom)).map(|t| chrome_stop(crate::fields_table::page(s, t, frame.free()), 4).preserve_focus_on_press(false))).children(s.docs.as_ref().filter(|_| s.page() == Some(Page::Docs)).map(|docs| chrome_stop(crate::docs::page(s, docs, frame.free(), cx.env().scale), 4).preserve_focus_on_press(false)));
     } else {
         root = root
             .children(dock::left(s, &frame).map(|l| l.tab_index(4)))

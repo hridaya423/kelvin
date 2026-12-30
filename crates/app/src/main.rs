@@ -32,6 +32,7 @@ mod cells;
 mod library_list;
 mod library_tree;
 mod dialogs;
+mod docs;
 mod fields_table;
 mod fp_fields;
 mod pad_table;

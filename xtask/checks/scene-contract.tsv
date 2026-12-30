@@ -830,3 +830,4 @@ simulator-failed-model	shows	Choose model
 simulator-failed-ground	shows	Add ground	
 plugin-order-pcbway	extra	matrix	U5 dialog
 plugin-order-jlcpcb	extra	matrix	U5 dialog
+docs	extra	matrix	the project pages

@@ -27,8 +27,8 @@ impl Frame {
         if let Some(sidebar) = super::bots::design_left(s, window[0]).or_else(|| super::agentbar::tasks::drawing_left(s, window[0])) {
             return Frame { window, sidebar, inspector: 0.0, dock: 0.0, rail: 0.0, tabs: 0.0, entry: 0.0 };
         }
-        if s.bom_shown() {
-            return Frame { window, sidebar: super::dock::bom_sidebar(s, window[0]), inspector: 0.0, dock: 0.0, rail: 0.0, tabs: super::workspace::tab_strip::height(s), entry: 0.0 };
+        if s.page().is_some() {
+            return Frame { window, sidebar: super::dock::page_sidebar(s, window[0]), inspector: 0.0, dock: 0.0, rail: 0.0, tabs: super::workspace::tab_strip::height(s), entry: 0.0 };
         }
         let rail = super::dock::rail_of(s);
         let r = super::dock::resolved(s, window, rail);

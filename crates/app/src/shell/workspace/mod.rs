@@ -580,6 +580,7 @@ pub fn run(s: &mut State, action: Action) {
         Action::ToggleBoardCheck => sync::toggle(s),
         Action::FullWidthPane => split::full_width(s),
         Action::ToggleBom => s.toggle_bom(),
+        Action::ToggleDocs => s.toggle_docs(),
         Action::CopyCircuit => circuit::copy(s),
         Action::PasteCircuit => circuit::paste(s),
         _ => {}

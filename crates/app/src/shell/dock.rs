@@ -387,7 +387,7 @@ pub fn stored_open(s: &State, side: Side) -> bool {
     }
 }
 
-pub(super) fn bom_sidebar(s: &State, width: f32) -> f32 {
+pub(super) fn page_sidebar(s: &State, width: f32) -> f32 {
     let layout = layout_of(s);
     if !layout.sidebar || !s.ui.panels {
         return 0.0;
@@ -397,7 +397,7 @@ pub(super) fn bom_sidebar(s: &State, width: f32) -> f32 {
 }
 
 pub fn has_content(s: &State, side: Side) -> bool {
-    if s.bom_shown() {
+    if s.page().is_some() {
         return side == Side::Left;
     }
     if side == Side::Right && matches!(s.ui.view, View::Board | View::Schematic) {
@@ -782,12 +782,14 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
     let width = frame.sidebar;
     let route = super::tools::route::inspector(s);
     let route_h = route.as_ref().map_or(0.0, |(_, height)| *height);
-    let bom = s.bom_shown();
-    let route = route.filter(|_| !bom);
-    let route_h = if bom { 0.0 } else { route_h };
-    let body = if bom && !files::chosen(s) {
+    let page = s.page();
+    let route = route.filter(|_| page.is_none());
+    let route_h = if page.is_some() { 0.0 } else { route_h };
+    let body = if page == Some(super::Page::Bom) && !files::chosen(s) {
         crate::fields_table::panel::sidebar(s, content_h)
-    } else if bom {
+    } else if page == Some(super::Page::Docs) && !files::chosen(s) {
+        crate::docs::panel::sidebar(s, content_h)
+    } else if page.is_some() {
         files::pane(s, content_h)
     } else if files::chosen(s) {
         files::pane(s, inspector::navigator_room(s, content_h) - route_h)
@@ -820,7 +822,7 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
             View::Symbol => col().grow(1.0).min_h(96.0).min_w(0.0).child(symbol_editor::panel(s, content_h)),
         }
     };
-    let body = if matches!(s.ui.view, View::Board | View::Schematic) && (!s.vcs.open || files::chosen(s)) && !bom {
+    let body = if matches!(s.ui.view, View::Board | View::Schematic) && (!s.vcs.open || files::chosen(s)) && page.is_none() {
         let upper = if let Some((route, _)) = route {
             col().grow(1.0).min_h(0.0).child(body).child(route)
         } else {

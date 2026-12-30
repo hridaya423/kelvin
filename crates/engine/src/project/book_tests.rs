@@ -1,0 +1,52 @@
+use std::fs;
+
+use super::book::{self, BookError, Chapter, Entry, Link};
+
+fn chapter(title: &str, page: Option<&str>, depth: usize, number: Option<&str>) -> Entry {
+    Entry::Chapter(Chapter { title: title.into(), page: page.map(Into::into), depth, number: number.map(Into::into) })
+}
+
+#[test]
+fn summary_numbers_parts_drafts_and_suffix_as_mdbook_documents() {
+    let text = "# Summary\n\n[Intro](intro.md)\n\n# Design\n\n- [Power](power.md)\n    - [Regulator](power/regulator.md)\n    - [VPP]()\n- [Serial](serial.md)\n\n---\n\n# Build\n\n- [Assembly](assembly.md)\n\n[Changes](changes.md)\n";
+    let parsed = book::parse_summary(text);
+    assert_eq!(parsed.title.as_deref(), Some("Summary"));
+    assert_eq!(
+        parsed.entries,
+        vec![
+            chapter("Intro", Some("Doc/intro.md"), 0, None),
+            Entry::Part("Design".into()),
+            chapter("Power", Some("Doc/power.md"), 0, Some("1.")),
+            chapter("Regulator", Some("Doc/power/regulator.md"), 1, Some("1.1.")),
+            chapter("VPP", None, 1, Some("1.2.")),
+            chapter("Serial", Some("Doc/serial.md"), 0, Some("2.")),
+            Entry::Separator,
+            Entry::Part("Build".into()),
+            chapter("Assembly", Some("Doc/assembly.md"), 0, Some("3.")),
+            chapter("Changes", Some("Doc/changes.md"), 0, None),
+        ]
+    );
+    assert_eq!(book::resolve("Doc/power.md", "../board.kicad_pcb#U3"), Link::Design { file: "board.kicad_pcb".into(), item: Some("U3".into()) });
+}
+
+#[test]
+fn a_new_page_nests_under_its_parent_and_leaves_the_rest_of_the_summary_as_written() {
+    let summary = "# Summary\r\n\r\n- [Power](power.md)\r\n    - [Regulator](power/regulator.md)\r\n\r\n* [Serial](serial.md)\r\n\r\n[Changes](changes.md)\r\n";
+    let nested = book::insert_in_summary(summary, "VPP", "Doc/power/vpp.md", Some("Doc/power.md"));
+    assert_eq!(nested, "# Summary\r\n\r\n- [Power](power.md)\r\n    - [Regulator](power/regulator.md)\r\n    - [VPP](power/vpp.md)\r\n\r\n* [Serial](serial.md)\r\n\r\n[Changes](changes.md)\r\n");
+    let last = book::insert_in_summary(summary, "Assembly", "Doc/assembly.md", None);
+    assert_eq!(last, "# Summary\r\n\r\n- [Power](power.md)\r\n    - [Regulator](power/regulator.md)\r\n\r\n* [Serial](serial.md)\r\n- [Assembly](assembly.md)\r\n\r\n[Changes](changes.md)\r\n");
+
+    let dir = std::env::temp_dir().join(format!("kelvin-book-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("Doc")).unwrap();
+    fs::write(dir.join("Doc/SUMMARY.md"), "# Summary\n\n- [Power](power.md)\n- [Pruebas de producción]()\n").unwrap();
+    fs::write(dir.join("Doc/power.md"), "# Power\n").unwrap();
+    assert_eq!(book::create_page(&dir, "Regulador de 5 V", Some("Doc/power.md")).unwrap(), "Doc/power/regulador-de-5-v.md");
+    assert_eq!(book::create_draft(&dir, "Pruebas de producción").unwrap(), "Doc/pruebas-de-produccion.md");
+    assert_eq!(fs::read_to_string(dir.join("Doc/SUMMARY.md")).unwrap(), "# Summary\n\n- [Power](power.md)\n    - [Regulador de 5 V](power/regulador-de-5-v.md)\n- [Pruebas de producción](pruebas-de-produccion.md)\n");
+    assert_eq!(fs::read_to_string(dir.join("Doc/power/regulador-de-5-v.md")).unwrap(), "# Regulador de 5 V\n");
+    assert!(matches!(book::create_listed(&dir, "Doc/power.md", "Power"), Err(BookError::Exists(_))));
+    assert_eq!(fs::read_to_string(dir.join("Doc/power.md")).unwrap(), "# Power\n");
+    let _ = fs::remove_dir_all(&dir);
+}

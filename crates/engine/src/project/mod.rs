@@ -2,6 +2,7 @@ pub mod advanced_config;
 pub mod advanced_entries;
 pub mod archiver;
 pub mod backup;
+pub mod book;
 pub mod carry_over;
 pub mod create;
 pub mod drawing_sheet;
@@ -28,6 +29,8 @@ pub mod template;
 pub mod tree;
 pub mod wx_file_config;
 pub mod zip;
+#[cfg(test)]
+mod book_tests;
 #[cfg(test)]
 mod carry_over_tests;
 #[cfg(test)]

@@ -55,6 +55,7 @@ pub enum BookError {
     Io { path: PathBuf, error: io::Error },
     Exists(PathBuf),
     NotListed(String),
+    Changed(PathBuf),
 }
 
 impl fmt::Display for BookError {
@@ -63,6 +64,7 @@ impl fmt::Display for BookError {
             BookError::Io { path, error } => write!(f, "{}: {error}", path.display()),
             BookError::Exists(path) => write!(f, "{} already exists", path.display()),
             BookError::NotListed(title) => write!(f, "\"{title}\" is not in {DOC_DIR}/{SUMMARY}"),
+            BookError::Changed(path) => write!(f, "{} changed on disk since it was opened", path.display()),
         }
     }
 }
@@ -452,4 +454,23 @@ pub fn create_listed(dir: &Path, page: &str, title: &str) -> Result<String, Book
 pub fn add_to_summary(dir: &Path, page: &str, title: &str) -> Result<(), BookError> {
     let summary = insert_in_summary(&summary_text(dir)?, title, page, None);
     write_summary(dir, &summary)
+}
+
+pub fn read_page(dir: &Path, page: &str) -> Result<Option<String>, BookError> {
+    let path = page_path(dir, page);
+    match fs::read_to_string(&path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(BookError::Io { path, error }),
+    }
+}
+
+pub fn save_page(dir: &Path, page: &str, text: &str, opened: Option<&str>) -> Result<(), BookError> {
+    let path = page_path(dir, page);
+    if let Some(opened) = opened
+        && read_page(dir, page)?.as_deref() != Some(opened)
+    {
+        return Err(BookError::Changed(path));
+    }
+    crate::atomic_file::write(&path, text.as_bytes()).map_err(io_error(&path))
 }

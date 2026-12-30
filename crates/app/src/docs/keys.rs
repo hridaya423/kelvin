@@ -29,17 +29,22 @@ fn leaves_by_key(action: Action) -> bool {
 }
 
 fn of_the_canvas(action: Action) -> bool {
-    matches!(action, Action::Delete | Action::Cut | Action::Copy | Action::Rotate | Action::Undo | Action::Redo | Action::Find | Action::Save)
+    matches!(action, Action::Delete | Action::Cut | Action::Copy | Action::Rotate | Action::Find)
 }
 
 pub fn takes(s: &mut State, action: Action) -> bool {
     match action {
+        Action::Save => {
+            s.docs_save();
+            true
+        }
+        Action::Undo | Action::Redo => {
+            s.docs_undo(action == Action::Redo);
+            true
+        }
         _ if stays(action) => false,
         _ if of_the_canvas(action) => true,
-        _ => {
-            s.docs = None;
-            false
-        }
+        _ => !s.close_docs(),
     }
 }
 
@@ -47,7 +52,11 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.key == Key::Tab && !ev.mods.ctrl && !ev.mods.alt && !ev.mods.cmd {
         return false;
     }
-    if ev.key == Key::Left && (ev.mods.cmd || ev.mods.alt) && !ev.mods.shift && s.docs.as_ref().is_some_and(|d| d.naming.is_none()) {
+    if ev.key == Key::Command('e') && !ev.mods.shift {
+        s.docs_toggle_edit(tx);
+        return true;
+    }
+    if ev.key == Key::Left && (ev.mods.cmd || ev.mods.alt) && !ev.mods.shift && s.docs.as_ref().is_some_and(|d| d.naming.is_none() && d.draft.is_none()) {
         s.docs_back(tx);
         return true;
     }

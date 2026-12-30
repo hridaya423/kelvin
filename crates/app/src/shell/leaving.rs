@@ -206,7 +206,7 @@ fn ask(s: &mut State) {
     if s.confirm.is_open() {
         return;
     }
-    if !(s.commit_footprint_text_to_leave() && s.commit_symbol_text_to_leave() && s.commit_title_text_to_leave()) {
+    if !(s.commit_footprint_text_to_leave() && s.commit_symbol_text_to_leave() && s.commit_title_text_to_leave() && s.commit_docs_to_leave()) {
         bell::ring();
         return;
     }
@@ -330,7 +330,7 @@ impl State {
             return;
         }
         self.finish_saving();
-        if !(self.commit_footprint_text_to_leave() && self.commit_symbol_text_to_leave() && self.commit_title_text_to_leave()) {
+        if !(self.commit_footprint_text_to_leave() && self.commit_symbol_text_to_leave() && self.commit_title_text_to_leave() && self.commit_docs_to_leave()) {
             return;
         }
         if super::holds(self) {

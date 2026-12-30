@@ -21,7 +21,6 @@ impl State {
     }
 
     pub fn leave_page(&mut self) -> bool {
-        self.docs = None;
-        self.leave_fields_table()
+        self.close_docs() && self.leave_fields_table()
     }
 }

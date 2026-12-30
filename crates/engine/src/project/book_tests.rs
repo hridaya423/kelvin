@@ -1,6 +1,7 @@
 use std::fs;
 
 use super::book::{self, BookError, Chapter, Entry, Link};
+use super::book_rename;
 
 fn chapter(title: &str, page: Option<&str>, depth: usize, number: Option<&str>) -> Entry {
     Entry::Chapter(Chapter { title: title.into(), page: page.map(Into::into), depth, number: number.map(Into::into) })
@@ -48,5 +49,30 @@ fn a_new_page_nests_under_its_parent_and_leaves_the_rest_of_the_summary_as_writt
     assert_eq!(fs::read_to_string(dir.join("Doc/power/regulador-de-5-v.md")).unwrap(), "# Regulador de 5 V\n");
     assert!(matches!(book::create_listed(&dir, "Doc/power.md", "Power"), Err(BookError::Exists(_))));
     assert_eq!(fs::read_to_string(dir.join("Doc/power.md")).unwrap(), "# Power\n");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_renamed_page_takes_its_subpages_and_every_link_to_them_along() {
+    let dir = std::env::temp_dir().join(format!("kelvin-book-rename-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("Doc/power")).unwrap();
+    fs::write(dir.join("README.md"), "# Board\n\nSee [power](Doc/power.md#consumo) and [5 V](Doc/power/regulator.md).\n").unwrap();
+    fs::write(dir.join("Doc/SUMMARY.md"), "# Summary\n\n- [Power](power.md)\n    - [5 V](power/regulator.md)\n- [Assembly](assembly.md)\n").unwrap();
+    fs::write(dir.join("Doc/power.md"), "# Power\n\nThe [regulator](power/regulator.md), the [assembly](assembly.md).\n").unwrap();
+    fs::write(dir.join("Doc/power/regulator.md"), "# 5 V\n\nBack to [power](../power.md), on to [assembly](../assembly.md).\n").unwrap();
+    fs::write(dir.join("Doc/assembly.md"), "# Assembly\n\nAfter [Power](power.md \"the rails\").\n").unwrap();
+
+    assert_eq!(book_rename::rename_page(&dir, "Doc/power.md", "Alimentación").unwrap(), "Doc/alimentacion.md");
+
+    let read = |page: &str| fs::read_to_string(dir.join(page)).unwrap();
+    assert_eq!(read("README.md"), "# Board\n\nSee [power](Doc/alimentacion.md#consumo) and [5 V](Doc/alimentacion/regulator.md).\n");
+    assert_eq!(read("Doc/SUMMARY.md"), "# Summary\n\n- [Alimentación](alimentacion.md)\n    - [5 V](alimentacion/regulator.md)\n- [Assembly](assembly.md)\n");
+    assert_eq!(read("Doc/alimentacion.md"), "# Alimentación\n\nThe [regulator](alimentacion/regulator.md), the [assembly](assembly.md).\n");
+    assert_eq!(read("Doc/alimentacion/regulator.md"), "# 5 V\n\nBack to [power](../alimentacion.md), on to [assembly](../assembly.md).\n");
+    assert_eq!(read("Doc/assembly.md"), "# Assembly\n\nAfter [Power](alimentacion.md \"the rails\").\n");
+    assert!(!dir.join("Doc/power.md").exists() && !dir.join("Doc/power").exists());
+    assert!(matches!(book_rename::rename_page(&dir, "Doc/assembly.md", "Alimentación"), Err(BookError::Exists(_))));
+    assert_eq!(read("Doc/assembly.md"), "# Assembly\n\nAfter [Power](alimentacion.md \"the rails\").\n");
     let _ = fs::remove_dir_all(&dir);
 }

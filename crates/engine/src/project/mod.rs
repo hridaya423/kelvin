@@ -3,6 +3,7 @@ pub mod advanced_entries;
 pub mod archiver;
 pub mod backup;
 pub mod book;
+pub mod book_rename;
 pub mod carry_over;
 pub mod create;
 pub mod drawing_sheet;

@@ -27,3 +27,24 @@ pub fn naming(s: &mut State) {
         docs(s).naming = Some(super::Naming { parent: None, edit: rune::TextEdit::new("Assembly notes"), error: None });
     }
 }
+
+fn editing(s: &mut State, more: &str, changed_on_disk: bool) {
+    s.open_docs();
+    let Some(d) = s.docs.as_mut() else { return };
+    let Some(page) = d.book.chapters().find(|chapter| chapter.depth == 0 && chapter.number.is_some()).and_then(|chapter| chapter.page.clone()) else { return };
+    d.at = At::Page(page);
+    d.load();
+    let Some(text) = d.text.clone() else { return };
+    let mut edit = rune::TextEdit::new(format!("{text}{more}"));
+    edit.set_caret(edit.text.len());
+    d.draft = Some(super::Draft { edit, opened: text, changed_on_disk });
+    s.docs_changed();
+}
+
+pub fn edit(s: &mut State) {
+    editing(s, "\n## Medidas\n\n- [ ] Rizado en VPP\n", false);
+}
+
+pub fn changed_on_disk(s: &mut State) {
+    editing(s, "\nUna línea nueva.\n", true);
+}

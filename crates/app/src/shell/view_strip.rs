@@ -184,7 +184,7 @@ pub(super) struct Extras {
     pub agent: Option<El>,
 }
 
-fn separator(s: &State, key: String) -> El {
+pub(crate) fn separator(s: &State, key: String) -> El {
     el().key(key).w(1.0).h(space::DIVIDER_H).mx(space::DIVIDER_MARGIN).fill(s.theme.c.edge)
 }
 

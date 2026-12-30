@@ -1,16 +1,18 @@
+mod compose;
+mod edit;
 pub mod keys;
 pub mod panel;
 pub mod scenes;
 mod view;
 
 use std::fs;
-use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use kelvin_engine::project::book::{self, Book, BookError, Heading, Link};
 use rune::{ImageCache, TextEdit, Tx};
 
+pub use edit::{Draft, Format};
 pub use view::page;
 
 use crate::shell::feedback::Kind;
@@ -18,6 +20,7 @@ use crate::shell::{State, View};
 
 const TITLE: &str = "Docs";
 pub(crate) const NEW_PAGE: &str = "docs-new-page";
+pub(crate) const RENAME: &str = "docs-rename-field";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum At {
@@ -41,6 +44,8 @@ pub struct Docs {
     pub headings: Vec<Heading>,
     pub back: Vec<At>,
     pub naming: Option<Naming>,
+    pub draft: Option<Draft>,
+    pub renaming: Option<Naming>,
     pub error: Option<String>,
     pub images: Rc<ImageCache>,
 }
@@ -79,14 +84,14 @@ impl Docs {
     fn load(&mut self) {
         self.headings.clear();
         self.text = None;
+        self.draft = None;
         let At::Page(page) = &self.at else { return };
-        match fs::read_to_string(book::page_path(&self.dir, page)) {
+        match book::read_page(&self.dir, page) {
             Ok(text) => {
-                self.headings = book::headings(&text);
-                self.text = Some(text);
+                self.headings = text.as_deref().map(book::headings).unwrap_or_default();
+                self.text = text;
             }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => self.error = Some(BookError::Io { path: book::page_path(&self.dir, page), error }.to_string()),
+            Err(error) => self.error = Some(error.to_string()),
         }
     }
 }
@@ -94,10 +99,18 @@ impl Docs {
 impl State {
     pub fn toggle_docs(&mut self) {
         if self.docs.is_some() {
-            self.docs = None;
+            self.close_docs();
         } else {
             self.open_docs();
         }
+    }
+
+    pub fn close_docs(&mut self) -> bool {
+        if !self.docs_keep_draft() {
+            return false;
+        }
+        self.docs = None;
+        true
     }
 
     pub fn open_docs(&mut self) {
@@ -110,13 +123,16 @@ impl State {
             return;
         }
         let images = Rc::new(ImageCache::new(self.waker.clone().unwrap_or_else(|| std::sync::Arc::new(|| {}))));
-        let mut docs = Docs { dir, project, book: Book::default(), titles: Vec::new(), at: At::Page(book::HOME.to_owned()), text: None, headings: Vec::new(), back: Vec::new(), naming: None, error: None, images };
+        let mut docs = Docs { dir, project, book: Book::default(), titles: Vec::new(), at: At::Page(book::HOME.to_owned()), text: None, headings: Vec::new(), back: Vec::new(), naming: None, draft: None, renaming: None, error: None, images };
         docs.reload_book();
         docs.load();
         self.docs = Some(Box::new(docs));
     }
 
     pub fn docs_go(&mut self, at: At, tx: &mut Tx) {
+        if !self.docs_keep_draft() {
+            return;
+        }
         let d = docs(self);
         if d.at == at {
             tx.scroll_to(view::BODY, 0.0, 0.0);
@@ -130,6 +146,9 @@ impl State {
     }
 
     pub fn docs_back(&mut self, tx: &mut Tx) {
+        if !self.docs_keep_draft() {
+            return;
+        }
         let d = docs(self);
         let Some(at) = d.back.pop() else { return };
         d.at = at;
@@ -168,7 +187,9 @@ impl State {
 
     fn docs_show_in_design(&mut self, file: &str, item: Option<&str>) {
         let view = if file.ends_with(".kicad_sch") { View::Schematic } else { View::Board };
-        self.docs = None;
+        if !self.close_docs() {
+            return;
+        }
         self.set_view(view);
         if let Some(reference) = item
             && crate::shell::workspace::scenes::select_reference(self, reference)
@@ -244,5 +265,65 @@ impl State {
             return;
         }
         self.docs_created(made, tx);
+    }
+
+    pub fn docs_can_rename(&self) -> bool {
+        self.docs.as_ref().is_some_and(|d| d.draft.is_none() && d.text.is_some() && d.page().is_some_and(|page| page.starts_with(&format!("{}/", book::DOC_DIR))))
+    }
+
+    pub fn docs_begin_rename(&mut self, tx: &mut Tx) {
+        if !self.docs_can_rename() {
+            return;
+        }
+        let d = docs(self);
+        let title = d.page().map(|page| d.title_of(page)).unwrap_or_default();
+        let mut edit = TextEdit::new(title.clone());
+        edit.set_selection(0, title.len());
+        d.renaming = Some(Naming { parent: None, edit, error: None });
+        tx.focus_when_shown(RENAME, true);
+    }
+
+    pub fn docs_cancel_rename(&mut self) {
+        docs(self).renaming = None;
+    }
+
+    pub fn docs_commit_rename(&mut self, tx: &mut Tx) {
+        let unnamed = self.tr("Give the page a name.").to_owned();
+        let d = docs(self);
+        let (Some(page), Some(naming)) = (d.page().map(str::to_owned), d.renaming.as_mut()) else { return };
+        let title = naming.edit.text.trim().to_owned();
+        if title.is_empty() {
+            naming.error = Some(unnamed);
+            return;
+        }
+        if title == d.title_of(&page) {
+            d.renaming = None;
+            return;
+        }
+        match kelvin_engine::project::book_rename::rename_page(&d.dir, &page, &title) {
+            Ok(moved) => {
+                let (old_folder, new_folder) = (page.trim_end_matches(".md").to_owned(), moved.trim_end_matches(".md").to_owned());
+                let follow = |at: &mut At| {
+                    if let At::Page(of) = at {
+                        if *of == page {
+                            *of = moved.clone();
+                        } else if let Some(rest) = of.strip_prefix(&format!("{old_folder}/")) {
+                            *of = format!("{new_folder}/{rest}");
+                        }
+                    }
+                };
+                d.back.iter_mut().for_each(follow);
+                d.renaming = None;
+                d.at = At::Page(moved);
+                d.reload_book();
+                d.load();
+                tx.focus_when_shown("docs-rename", true);
+            }
+            Err(error) => {
+                if let Some(naming) = d.renaming.as_mut() {
+                    naming.error = Some(error.to_string());
+                }
+            }
+        }
     }
 }

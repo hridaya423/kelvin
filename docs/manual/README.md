@@ -29,7 +29,7 @@ AI is optional. You can design, check, and export a board without an agent, an a
 | [Schematic editing](schematic.md) | Placing symbols, wiring, labels, power, sheets, libraries, annotation, ERC, simulation, and updating the board |
 | [Board layout and routing](board.md) | Placing footprints, moving and rotating, routing, vias, length tuning, the autorouter, zones, layers, and board setup |
 | [3D view](3d.md) | Studio, Product and Hero stills, lighting, mask finish and glow |
-| [Project pages (Docs)](docs.md) | The project's Markdown pages: README.md as Home, the mdBook index in `Doc/SUMMARY.md`, links to parts, and new pages |
+| [Project pages (Docs)](docs.md) | The project's Markdown pages: README.md as Home, the mdBook index in `Doc/SUMMARY.md`, links to parts, new pages, editing and renaming |
 | [Checks](checks.md) | DRC, ERC, and schematic parity in the Checks panel, markers, exclusions, and reports |
 | [Fabrication output](fabrication.md) | Gerbers, drill files, placement, BOM, the fab bundle for JLCPCB, PCBWay, and OSH Park, 3D exports, and the Gerber viewer |
 | [Working with AI](ai.md) | The agent bar inside Kelvin, outside agents over MCP, the headless command line, and review, accept, reject, and undo |

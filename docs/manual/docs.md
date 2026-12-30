@@ -33,3 +33,18 @@ A link to another page opens it. A link to a heading (`#name`) scrolls to it. A 
 - A project without a `README.md` offers **Create README.md**.
 
 Kelvin never replaces a file that exists.
+
+## Editing a page
+
+**Edit** in the bar, or `⌘E` (`Ctrl+E` on Windows and Linux), opens the page's Markdown. In a wide window the source is on the left and the page as it will read is on the right, updated as you type; in a narrow one the source takes the whole width and **Done** shows the page.
+
+- The palette at the bottom formats the selection or the lines under the caret: heading (press again for a smaller one, a third time to remove it), bold (`⌘B`), italic (`⌘I`), code, bulleted, numbered and task lists, quote, link, a link to a part, and a table. Pressing a list or quote button again on lines that have it removes it.
+- **Link to a part** turns the selected reference (for example `U3`) into `[U3](board.kicad_pcb#U3)`, a link that selects the part on the board.
+- `⌘Z` and `⇧⌘Z` undo and redo in the source.
+- **Save** (`⌘S`) writes the page. The bar says **Unsaved changes** until it is written.
+- **Done** or `Esc` saves and shows the page. Going to another page, leaving Docs, closing the project and quitting Kelvin also save the page first, so an edit is never dropped.
+- If the file changed on disk after you opened it (another editor, a `git pull`), Kelvin does not write over it. It says so above the source and offers **Load the file**, which drops your changes, or **Keep my version**, which replaces the file.
+
+## Renaming a page
+
+The pencil beside the file name in the bar renames the open page; type the new name and press Enter (`Esc` cancels). Kelvin renames the file, moves the folder of its subpages with it, changes its line in `Doc/SUMMARY.md` and its `#` title when that matched the old name, and rewrites every link to the page or its subpages in `README.md` and the pages in `Doc/`, keeping each link's `#heading`. Links that do not point to the moved pages are left exactly as they were. Rename refuses when a file or folder with the new name exists. `README.md` is not renamed from Docs.

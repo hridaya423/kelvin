@@ -7,7 +7,7 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use pulldown_cmark::{BlockQuoteKind, Options};
+use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Options};
 
 use super::book::{self, Book, BookError, DOC_DIR};
 
@@ -17,6 +17,18 @@ const MARKDOWN: Options = Options::ENABLE_TABLES.union(Options::ENABLE_TASKLISTS
 pub enum Format {
     Html,
     Pdf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagram {
+    pub png: Vec<u8>,
+    pub width: u32,
+}
+
+pub type Draw<'a> = &'a dyn Fn(&str) -> Option<Diagram>;
+
+pub(super) fn is_diagram(kind: &CodeBlockKind) -> bool {
+    matches!(kind, CodeBlockKind::Fenced(words) if words.split([' ', '\t', ',']).next() == Some("mermaid"))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,7 +98,7 @@ pub fn site_folder(chosen: &Path, name: &str) -> Result<PathBuf> {
     Ok(if html::free_for_the_site(chosen)? { chosen.to_path_buf() } else { chosen.join(name) })
 }
 
-pub fn publish(dir: &Path, title: &str, labels: &Labels, format: Format, to: &Path) -> Result<Outcome> {
+pub fn publish(dir: &Path, title: &str, labels: &Labels, draw: Draw, format: Format, to: &Path) -> Result<Outcome> {
     let book = book::read(dir).map_err(PublishError::Book)?;
     let pages = pages_of(dir, &book);
     if pages.is_empty() {
@@ -96,7 +108,7 @@ pub fn publish(dir: &Path, title: &str, labels: &Labels, format: Format, to: &Pa
         return Err(PublishError::IntoTheBook(to.to_path_buf()));
     }
     match format {
-        Format::Html => html::publish(dir, title, &book, &pages, labels, to),
-        Format::Pdf => pdf::publish(dir, title, &book, &pages, labels, to),
+        Format::Html => html::publish(dir, title, &book, &pages, labels, draw, to),
+        Format::Pdf => pdf::publish(dir, title, &book, &pages, labels, draw, to),
     }
 }

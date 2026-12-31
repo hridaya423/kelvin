@@ -51,7 +51,7 @@ impl State {
             draft.edit.text[a..b].chars().take(SELECTION_SAID).collect::<String>()
         });
         let selected = selected.filter(|words| !words.trim().is_empty()).map_or_else(String::new, |words| format!(" Selected text: {words:?}."));
-        Some(format!("docs: the person has {place} open in the project's documentation.{selected} The pages are Markdown files in Doc/, with the index in Doc/SUMMARY.md (mdBook's format). In a script, kelvin.read(path) gives a page and kelvin.write(path, text) replaces the whole page; the person reviews each page before it is written, so keep the words that need no change as they are. Name a new page in Doc/SUMMARY.md too. A link to a part is [U3](../board.kicad_pcb#U3), relative to the page."))
+        Some(format!("docs: the person has {place} open in the project's documentation.{selected} The pages are Markdown files in Doc/, with the index in Doc/SUMMARY.md (mdBook's format). In a script, kelvin.read(path) gives a page and kelvin.write(path, text) replaces the whole page; the person reviews each page before it is written, so keep the words that need no change as they are. Name a new page in Doc/SUMMARY.md too. A ```mermaid block shows as a diagram. A link to a part is [U3](../board.kicad_pcb#U3), relative to the page."))
     }
 
     pub fn docs_ready_to_ask(&mut self) -> Result<(), String> {

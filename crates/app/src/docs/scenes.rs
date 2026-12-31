@@ -57,3 +57,18 @@ pub fn edit(s: &mut State) {
 pub fn changed_on_disk(s: &mut State) {
     editing(s, "\nUna línea nueva.\n", true);
 }
+
+fn published(s: &mut State, format: kelvin_engine::project::book_publish::Format, name: &str) {
+    s.open_docs();
+    if let Some(to) = s.docs.as_ref().map(|d| d.dir.join(name)) {
+        s.docs_publish_to(format, to);
+    }
+}
+
+pub fn publish(s: &mut State) {
+    published(s, kelvin_engine::project::book_publish::Format::Html, "site");
+}
+
+pub fn publish_pdf(s: &mut State) {
+    published(s, kelvin_engine::project::book_publish::Format::Pdf, "pages.pdf");
+}

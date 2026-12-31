@@ -14,9 +14,11 @@ use crate::plot::{FillT, RenderSettings};
 use crate::settings::color4d::Color4d;
 
 use super::book::{self, Book, Link};
-use super::{Labels, MARKDOWN, Outcome, PublishError, Result, io_error};
+use super::{Draw as Paint, Labels, MARKDOWN, Outcome, PublishError, Result, io_error, is_diagram};
 
 const MM: i32 = 1_000_000;
+const INCH: i32 = 25_400_000;
+const SCREEN_DPI: i64 = 96;
 const PAGE_W: i32 = 210 * MM;
 const PAGE_H: i32 = 297 * MM;
 const MARGIN: i32 = 20 * MM;
@@ -50,7 +52,7 @@ pub(super) enum Block {
     List { first: Option<u64>, items: Vec<Vec<Block>>, tasks: Vec<Option<bool>> },
     Quote { blocks: Vec<Block> },
     Table { rows: Vec<Vec<String>> },
-    Image { image: PlotImage },
+    Image { image: PlotImage, wide: Option<i32> },
 }
 
 #[derive(Clone, Debug)]
@@ -88,7 +90,7 @@ pub(super) struct Chapter {
     start: i32,
 }
 
-pub(super) fn publish(dir: &Path, title: &str, book: &Book, pages: &[String], labels: &Labels, to: &Path) -> Result<Outcome> {
+pub(super) fn publish(dir: &Path, title: &str, book: &Book, pages: &[String], labels: &Labels, draw: Paint, to: &Path) -> Result<Outcome> {
     if to.exists() && to.is_dir() {
         return Err(PublishError::NotAFile(to.to_path_buf()));
     }
@@ -98,7 +100,7 @@ pub(super) fn publish(dir: &Path, title: &str, book: &Book, pages: &[String], la
         let text = book::read_page(dir, page).map_err(PublishError::Book)?.unwrap_or_default();
         let depth = book.chapters().find(|chapter| chapter.page.as_deref() == Some(page.as_str())).map_or(0, |chapter| chapter.depth);
         let name = if page == book::HOME { labels.home.clone() } else { book::title_of(&text, page) };
-        chapters.push(Chapter { page: page.clone(), title: name, depth, blocks: parse(page, &text, dir, labels), start: 0 });
+        chapters.push(Chapter { page: page.clone(), title: name, depth, blocks: parse(page, &text, dir, labels, draw), start: 0 });
     }
     let front = front_pages(chapters.len());
     let mut laid: Vec<Page> = Vec::new();
@@ -320,7 +322,7 @@ pub(super) fn contents_pages(title: &str, contents: &str, chapters: &[Chapter], 
     pages
 }
 
-pub(super) fn parse(from: &str, text: &str, dir: &Path, labels: &Labels) -> Vec<Block> {
+pub(super) fn parse(from: &str, text: &str, dir: &Path, labels: &Labels, draw: Paint) -> Vec<Block> {
     struct List {
         first: Option<u64>,
         items: Vec<Vec<Block>>,
@@ -362,13 +364,14 @@ pub(super) fn parse(from: &str, text: &str, dir: &Path, labels: &Labels) -> Vec<
         fn flush(&mut self) {
             let runs = std::mem::take(&mut self.runs);
             let words = runs.iter().any(|run| !run.text.trim().is_empty()).then_some(Block::Paragraph { runs });
-            let images = std::mem::take(&mut self.images).into_iter().map(|image| Block::Image { image });
+            let images = std::mem::take(&mut self.images).into_iter().map(|image| Block::Image { image, wide: None });
             let made: Vec<Block> = words.into_iter().chain(images).collect();
             if let Some(target) = self.target() {
                 target.extend(made);
             }
         }
     }
+    let mut diagram = false;
     let mut b = Builder { dir, from: from.to_owned(), blocks: Vec::new(), stack: Vec::new(), runs: Vec::new(), bold: 0, italic: 0, link: Vec::new(), heading: None, code: None, rows: None, row: Vec::new(), cell: String::new(), in_cell: false, images: Vec::new(), in_image: false };
     for event in Parser::new_ext(text, MARKDOWN) {
         match event {
@@ -398,13 +401,21 @@ pub(super) fn parse(from: &str, text: &str, dir: &Path, labels: &Labels) -> Vec<
                     target.push(Block::Quote { blocks });
                 }
             }
-            Event::Start(Tag::CodeBlock(_)) => {
+            Event::Start(Tag::CodeBlock(kind)) => {
                 b.flush();
+                diagram = is_diagram(&kind);
                 b.code = Some(String::new());
             }
             Event::End(TagEnd::CodeBlock) => {
                 let text = b.code.take().unwrap_or_default();
-                if !text.trim().is_empty() {
+                let drawn = if diagram { draw(&text) } else { None };
+                let drawn = drawn.and_then(|drawn| Some((crate::sch::wx_image::load_for_plot(&drawn.png)?, drawn.width)));
+                if let Some((image, width)) = drawn {
+                    let wide = (i64::from(width) * i64::from(INCH) / SCREEN_DPI) as i32;
+                    if let Some(target) = b.target() {
+                        target.push(Block::Image { image, wide: Some(wide) });
+                    }
+                } else if !text.trim().is_empty() {
                     if let Some(target) = b.target() {
                         target.push(Block::Code { text });
                     }
@@ -652,8 +663,8 @@ fn place_blocks(blocks: &[Block], laying: &mut Laying, x: i32) {
                 laying.y += 2 * MM;
             }
             Block::Table { rows } => table(rows, laying, x),
-            Block::Image { image } => {
-                let wide = (COLUMN - (x - MARGIN)).min(150 * MM);
+            Block::Image { image, wide } => {
+                let wide = (COLUMN - (x - MARGIN)).min(wide.unwrap_or(150 * MM));
                 let tall = if image.width > 0 { (i64::from(wide) * i64::from(image.height) / i64::from(image.width.max(1))) as i32 } else { 0 };
                 if !laying.room(tall) {
                     laying.turn();

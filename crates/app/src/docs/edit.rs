@@ -31,6 +31,7 @@ pub enum Format {
     Link,
     Part,
     Table,
+    Diagram,
 }
 
 fn line_block(text: &str, (a, b): (usize, usize)) -> (usize, usize) {
@@ -120,6 +121,14 @@ pub fn apply(edit: &mut TextEdit, format: Format, board: Option<&str>) {
             let words = format!("[{reference}]({file}#{reference})");
             edit.insert(&words);
             edit.set_selection(a + 1, a + 1 + reference.len());
+        }
+        Format::Diagram => {
+            let (a, _) = edit.range();
+            let start = edit.text[..a].rfind('\n').map_or(0, |at| at + 1);
+            let lead = if edit.text[start..a].trim().is_empty() { "" } else { "\n\n" };
+            edit.insert(&format!("{lead}```mermaid\nflowchart LR\n    A[Input] --> B[Regulator] --> C[Logic]\n```\n"));
+            let at = a + lead.len() + "```mermaid\nflowchart LR\n    A[".len();
+            edit.set_selection(at, at + "Input".len());
         }
         Format::Table => {
             let (a, _) = edit.range();

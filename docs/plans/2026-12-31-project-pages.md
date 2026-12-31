@@ -20,6 +20,7 @@ The Docs view shows and edits the documentation of a project beside its schemati
 - Markdown files of the project open in Docs from the file tree.
 - One bar at the bottom, as on the board: Edit or Done, the formats, a new page, the agent (`docs/strip.rs`).
 - The agent bar and the chat in Docs. A script of an agent waits for the person before `kelvin.write` changes a page (`Session::review_pages`); the page shows the change by blocks (`project/book_changes.rs`, `docs/agent.rs`).
+- Mermaid diagrams in the view, the chats and the published forms (`rune-mermaid`, of the Rune repository that Kelvin uses; `docs/diagrams.rs` paints them for the files).
 - Publish as a website or a PDF (`project/book_publish/`).
 
 ## Next, for the first version

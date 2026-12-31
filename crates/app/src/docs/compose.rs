@@ -13,6 +13,8 @@ pub(super) const PALETTE_ROOM: f32 = space::CONTROL + 2.0 * space::EDGE;
 
 pub(super) fn source(s: &State, draft: &Draft, height: f32) -> El {
     let rows = (((height - 2.0 * SOURCE_PAD - PALETTE_ROOM) / LINE_H).floor() as usize).max(4);
+    let mut kit = s.theme.kit.clone();
+    kit.ty.ui = ty::MONO;
     let area = TextArea::new(&draft.edit)
         .width(None)
         .label(s.tr("Page source"))
@@ -36,7 +38,7 @@ pub(super) fn source(s: &State, draft: &Draft, height: f32) -> El {
             }
             _ => false,
         })
-        .build(&s.theme.kit)
+        .build(&kit)
         .key(SOURCE);
     col().key("docs-source-pane").grow(1.0).min_w(0.0).padding(SOURCE_PAD).child(area)
 }

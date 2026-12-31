@@ -6,11 +6,11 @@ use pulldown_cmark::{BlockQuoteKind, Event, Parser, Tag, TagEnd};
 
 use super::book::{self, Book, Entry, Link};
 use super::super::book_rename;
-use super::{Labels, MARKDOWN, Outcome, PublishError, Result, io_error};
+use super::{Draw, Labels, MARKDOWN, Outcome, PublishError, Result, io_error, is_diagram};
 
 const MADE_BY: &str = "<meta name=\"generator\" content=\"Kelvin\">";
 
-pub(super) fn publish(dir: &Path, title: &str, book: &Book, pages: &[String], labels: &Labels, to: &Path) -> Result<Outcome> {
+pub(super) fn publish(dir: &Path, title: &str, book: &Book, pages: &[String], labels: &Labels, draw: Draw, to: &Path) -> Result<Outcome> {
     if to.exists() && !to.is_dir() {
         return Err(PublishError::NotAFolder(to.to_path_buf()));
     }
@@ -19,14 +19,19 @@ pub(super) fn publish(dir: &Path, title: &str, book: &Book, pages: &[String], la
     }
     let mut files = 1;
     let mut copies: Vec<(PathBuf, String)> = Vec::new();
+    let mut drawn: Vec<Vec<u8>> = Vec::new();
     write(&to.join("style.css"), CSS.as_bytes())?;
     for page in pages {
         let text = book::read_page(dir, page).map_err(PublishError::Book)?.unwrap_or_default();
-        let body = body(dir, page, &text, pages, labels, &mut copies);
+        let body = body(dir, page, &text, pages, labels, draw, &mut copies, &mut drawn);
         let nav = nav(book, dir, page, labels);
         let name = book::title_of(&text, page);
         let document = document(title, &name, page, &nav, &body);
         write(&to.join(html_of(page)), document.as_bytes())?;
+        files += 1;
+    }
+    for (at, png) in drawn.iter().enumerate() {
+        write(&to.join(diagram_file(at)), png)?;
         files += 1;
     }
     for (from, site) in copies {
@@ -66,6 +71,10 @@ pub(super) fn html_of(page: &str) -> String {
     } else {
         format!("{}.html", page.strip_suffix(".md").unwrap_or(page))
     }
+}
+
+fn diagram_file(at: usize) -> String {
+    format!("kelvin-diagrams/{}.png", at + 1)
 }
 
 fn escape(text: &str) -> String {
@@ -198,11 +207,15 @@ struct Body<'a> {
     image_text: String,
     plain_link: Vec<bool>,
     copies: &'a mut Vec<(PathBuf, String)>,
+    drawn: &'a mut Vec<Vec<u8>>,
+    diagram: Option<String>,
 }
 
 impl Body<'_> {
     fn text(&mut self, words: &str) {
-        if self.image.is_some() {
+        if let Some(source) = self.diagram.as_mut() {
+            source.push_str(words);
+        } else if self.image.is_some() {
             self.image_text.push_str(words);
         } else {
             self.out.push_str(&escape(words));
@@ -234,9 +247,9 @@ impl Body<'_> {
     }
 }
 
-fn body(dir: &Path, from: &str, text: &str, pages: &[String], labels: &Labels, copies: &mut Vec<(PathBuf, String)>) -> String {
+fn body(dir: &Path, from: &str, text: &str, pages: &[String], labels: &Labels, draw: Draw, copies: &mut Vec<(PathBuf, String)>, drawn: &mut Vec<Vec<u8>>) -> String {
     let anchors = book::headings(text).into_iter().map(|heading| heading.anchor).collect();
-    let mut b = Body { dir, pages, from: from.to_owned(), out: String::new(), anchors, at: 0, nested: 0, in_head: false, cell_at: 0, align: Vec::new(), image: None, image_text: String::new(), plain_link: Vec::new(), copies };
+    let mut b = Body { dir, pages, from: from.to_owned(), out: String::new(), anchors, at: 0, nested: 0, in_head: false, cell_at: 0, align: Vec::new(), image: None, image_text: String::new(), plain_link: Vec::new(), copies, drawn, diagram: None };
     for event in Parser::new_ext(text, MARKDOWN) {
         match event {
             Event::Start(Tag::Paragraph) => b.out.push_str("<p>"),
@@ -267,6 +280,24 @@ fn body(dir: &Path, from: &str, text: &str, pages: &[String], labels: &Labels, c
             Event::End(TagEnd::BlockQuote(_)) => {
                 b.nested = b.nested.saturating_sub(1);
                 b.out.push_str("</blockquote>\n");
+            }
+            Event::Start(Tag::CodeBlock(kind)) if is_diagram(&kind) => {
+                b.nested += 1;
+                b.diagram = Some(String::new());
+            }
+            Event::End(TagEnd::CodeBlock) if b.diagram.is_some() => {
+                b.nested = b.nested.saturating_sub(1);
+                let source = b.diagram.take().unwrap_or_default();
+                match draw(&source) {
+                    Some(diagram) => {
+                        let src = href(&b.from, &diagram_file(b.drawn.len()));
+                        let _ = write!(b.out, "<p class=\"diagram\"><img src=\"{src}\" width=\"{}\" alt=\"{}\"></p>\n", diagram.width, escape(source.trim()));
+                        b.drawn.push(diagram.png);
+                    }
+                    None => {
+                        let _ = write!(b.out, "<pre><code class=\"language-mermaid\">{}</code></pre>\n", escape(&source));
+                    }
+                }
             }
             Event::Start(Tag::CodeBlock(kind)) => {
                 let language = match &kind {
@@ -420,6 +451,7 @@ table { border-collapse: collapse; margin: 1em 0; }
 th, td { border: 1px solid #ddd; padding: 6px 10px; text-align: left; }
 th { background: #f5f5f5; }
 img { max-width: 100%; }
+.diagram { background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 12px; text-align: center; }
 @media (max-width: 900px) {
   .sidebar { position: static; width: auto; border-right: none; }
   main { margin-left: 0; }

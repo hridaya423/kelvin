@@ -23,7 +23,7 @@ struct Tool(Format, &'static rune::Icon, &'static str, &'static str);
 const TOOLS: [&[Tool]; 3] = [
     &[Tool(Format::Heading, &icons::HEADING, "Heading", "Make the lines a heading, then a smaller one"), Tool(Format::Bold, &icons::BOLD, "Bold", ""), Tool(Format::Italic, &icons::ITALIC, "Italic", ""), Tool(Format::Code, &icons::CODE, "Code", "")],
     &[Tool(Format::Bullets, &icons::BULLETS, "Bulleted list", ""), Tool(Format::Numbers, &icons::NUMBERS, "Numbered list", ""), Tool(Format::Tasks, &icons::TASKS, "Task list", ""), Tool(Format::Quote, &icons::QUOTE, "Quote", "")],
-    &[Tool(Format::Link, &icons::LINK, "Link", "A link to a page or a web address"), Tool(Format::Part, &icons::PART, "Link to a part", "Selects the part on the board when pressed"), Tool(Format::Table, &icons::TABLE, "Table", "")],
+    &[Tool(Format::Link, &icons::LINK, "Link", "A link to a page or a web address"), Tool(Format::Part, &icons::PART, "Link to a part", "Selects the part on the board when pressed"), Tool(Format::Table, &icons::TABLE, "Table", ""), Tool(Format::Diagram, &icons::DIAGRAM, "Diagram", "Boxes and arrows, written as text")],
 ];
 
 fn format_button(s: &State, &Tool(format, glyph, name, help): &Tool) -> El {

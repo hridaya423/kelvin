@@ -70,7 +70,8 @@ impl State {
         let claimed = chosen.clone();
         let work = move || {
             let to = if format == Format::Html { book_publish::site_folder(&chosen, &format!("{project}-docs"))? } else { chosen };
-            book_publish::publish(&dir, &project, &labels, format, &to).map(|outcome| (outcome, to))
+            let painter = super::diagrams::Painter::default();
+            book_publish::publish(&dir, &project, &labels, &|source| painter.draw(source), format, &to).map(|outcome| (outcome, to))
         };
         let then = |s: &mut State, done: Result<(book_publish::Outcome, PathBuf), book_publish::PublishError>| match done {
             Ok((outcome, to)) => {

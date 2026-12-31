@@ -1,5 +1,6 @@
 mod agent;
 mod compose;
+mod diagrams;
 mod edit;
 mod publish;
 pub mod strip;

@@ -101,16 +101,16 @@ pub(crate) fn notice_looks(s: &State) -> [(&str, Color); 5] {
     std::array::from_fn(|at| (s.tr(NOTICES[at]), colors[at]))
 }
 
-fn style(s: &State) -> MarkdownStyle {
+fn style(s: &State, width: f32) -> MarkdownStyle {
     let c = &s.theme.c;
-    MarkdownStyle::from_kit(&s.theme.kit).text(c.ink).muted(c.ink_muted).body_font(ty::MESSAGE).alerts(notice_looks(s))
+    MarkdownStyle::from_kit(&s.theme.kit).text(c.ink).muted(c.ink_muted).body_font(ty::MESSAGE).alerts(notice_looks(s)).diagram_max_width(width).diagram_min_scale(0.0)
 }
 
 fn exists(dir: &PathBuf, page: &str) -> bool {
     book::page_path(dir, page).exists()
 }
 
-fn markdown(s: &State, d: &Docs, words: &str, part: Option<usize>) -> El {
+fn markdown(s: &State, d: &Docs, words: &str, width: f32, part: Option<usize>) -> El {
     let c = &s.theme.c;
     let from = d.page().unwrap_or(book::HOME).to_owned();
     let keys = d.headings.iter().filter(|_| part.is_none()).map(|heading| (heading.line, heading_key(&heading.anchor))).collect::<Vec<_>>();
@@ -135,7 +135,7 @@ fn markdown(s: &State, d: &Docs, words: &str, part: Option<usize>) -> El {
             _ => None,
         })
         .on_link_tx(|s: &mut State, target: &str, tx| s.docs_follow(target, tx))
-        .render(&style(s))
+        .render(&style(s, width))
         .key(part.map_or_else(|| "docs-markdown".to_owned(), |at| format!("docs-markdown-{at}")))
         .min_w(0.0)
 }
@@ -228,8 +228,8 @@ fn reading(s: &State, d: &Docs, width: f32) -> El {
     let error = d.error.as_ref().map(|message| text(message).font(ty::LABEL).color(c.error).wrap().mb(step::S3));
     let words = d.draft.as_ref().map(|draft| draft.edit.text.as_str()).or(d.text.as_deref());
     let content = match (d.reviewed(), words) {
-        (Some(review), _) => super::agent::changed(s, review, |words, at| markdown(s, d, words, Some(at))),
-        (None, Some(words)) => markdown(s, d, words, None),
+        (Some(review), _) => super::agent::changed(s, review, |words, at| markdown(s, d, words, column_w - 2.0 * step::S3, Some(at))),
+        (None, Some(words)) => markdown(s, d, words, column_w, None),
         (None, None) => missing(s, d),
     };
     let editing = d.draft.is_some();

@@ -41,6 +41,19 @@ A quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[
 
 A Markdown file (`.md`) chosen in the **Files** tab or in the project manager opens in Docs as well, wherever it is in the project folder. Its right-click menu still opens it in your text editor.
 
+### Diagrams
+
+A code block that starts with ` ```mermaid ` shows as a diagram. You write it as text, so git shows what changed, and an agent can write it too. GitHub and GitLab draw the same text; mdBook needs the `mdbook-mermaid` add-on.
+
+````markdown
+```mermaid
+flowchart LR
+    J1[Power in] --> U3[Regulator 5 V] --> U2[Logic]
+```
+````
+
+**Diagram** in the bar adds one to start from. Kelvin draws flowcharts, sequence, state, class and entity diagrams, Gantt, pie, XY and quadrant charts, mind maps, timelines and more of [Mermaid](https://mermaid.js.org/). Text that it cannot read stays as a code block. A published website or PDF has the diagrams as pictures.
+
 ## Starting the documentation
 
 **Create documentation** writes `Doc/README.md`, the index `Doc/SUMMARY.md` and `book.toml`, and a short `README.md` with a link to the documentation when the project has none. If the project has a `README.md` without such a link, Kelvin leaves it as it is and offers **Add the link**, which adds one line at its end.
@@ -73,7 +86,7 @@ Only the numbered pages move. A page that changes its parent goes to the folder 
 
 The bar at the bottom of the page is the one of the board and the schematic: **Edit**, **New page** and the agent while you read, and the formats while you write. **Edit**, or `⌘E` (`Ctrl+E` on Windows and Linux), opens the page's Markdown. In a wide window the source is on the left and the page as it will read is on the right, updated as you type; in a narrow one the source takes the whole width and **Done** shows the page.
 
-- The bar formats the selection or the lines under the caret: heading (press again for a smaller one, a third time to remove it), bold (`⌘B`), italic (`⌘I`), code, bulleted, numbered and task lists, quote, link, a link to a part, and a table. In a narrow window the last ones are under **More formats**. Pressing a list or quote button again on lines that have it removes it.
+- The bar formats the selection or the lines under the caret: heading (press again for a smaller one, a third time to remove it), bold (`⌘B`), italic (`⌘I`), code, bulleted, numbered and task lists, quote, link, a link to a part, a table and a diagram. In a narrow window the last ones are under **More formats**. Pressing a list or quote button again on lines that have it removes it.
 - **Link to a part** turns the selected reference (for example `U3`) into `[U3](../board.kicad_pcb#U3)`, a link that selects the part on the board.
 - `⌘Z` and `⇧⌘Z` undo and redo in the source.
 - **Save** (`⌘S`) writes the page. The line at the top says **Unsaved changes** until it is written.

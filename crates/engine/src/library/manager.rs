@@ -21,7 +21,7 @@ use super::tables::{LibraryRow, TableFiles, TableProblem, add_common_settings, m
 use super::{FileStamp, LibraryError, LibraryKind, split_lib_id};
 
 #[derive(Debug)]
-struct Cached<T> {
+pub(super) struct Cached<T> {
     stamp: Option<FileStamp>,
     checked: Instant,
     result: Result<Arc<T>, LibraryError>,
@@ -35,7 +35,7 @@ fn loaded<T>(cache: &Cache<T>) -> BTreeMap<String, Cached<T>> {
 const LOAD_THREADS: usize = 8;
 pub(super) const RECHECK_AFTER: Duration = Duration::from_secs(1);
 
-type Cache<T> = Mutex<BTreeMap<String, Cached<T>>>;
+pub(super) type Cache<T> = Mutex<BTreeMap<String, Cached<T>>>;
 
 #[derive(Debug, Clone)]
 struct Staged {
@@ -455,7 +455,7 @@ fn take_new<T>(kept: &Cache<T>, loaded: Cache<T>) -> bool {
     changed
 }
 
-fn cached<T>(
+pub(super) fn cached<T>(
     cache: &Cache<T>,
     row: &LibraryRow,
     stamp_of: impl FnOnce() -> Option<FileStamp>,
@@ -467,7 +467,7 @@ fn cached<T>(
             Some(entry) if entry.checked.elapsed() < RECHECK_AFTER => return entry.result.clone(),
             Some(entry) => {
                 let stamp = stamp_of();
-                if entry.stamp == stamp {
+                if entry.stamp == stamp && !entry.result.as_ref().is_err_and(LibraryError::awaits_permission) {
                     entry.checked = Instant::now();
                     return entry.result.clone();
                 }

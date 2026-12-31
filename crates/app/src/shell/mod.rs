@@ -71,7 +71,7 @@ pub(crate) mod explain;
 pub(crate) mod workspace; pub(crate) mod tour; mod page; pub use page::Page;
 pub use engine_away::{holds, holds_input};
 mod history;
-mod hud; mod rail; mod sequence; mod tutorial; mod whats_new; mod work;
+mod hud; mod image_view; mod rail; mod sequence; mod tutorial; mod whats_new; mod work;
 pub(crate) mod dock;
 pub(crate) mod frame;
 pub(crate) mod titlebar;
@@ -265,7 +265,7 @@ use classified::{Class, classified};
 use keymap::{Action, Keymap};
 use model::{Document, Units, length};
 use open::{Look, Opened, Opening};
-use rebuild::{board_change, board_only, built_document, carry_over, fresh_sheets, sheet_scene};
+use rebuild::{board_change, built_document, carry_over, fresh_sheets, leaves_sheets, sheet_scene};
 use scene_table::{select_first_component, select_footprints};
 use pcb::{Connected, Pcb, Rebuild, spawn_connectivity, spawn_rebuild, visible_layers};
 use sheets::Sheets;
@@ -1508,5 +1508,5 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 pub(crate) fn modal_open(s: &State) -> bool {
-    s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.edit_advanced_config.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.footprint_viewer.is_some() || s.symbol_viewer.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some()
+    agentbar::gallery::visible(s) || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.edit_advanced_config.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.footprint_viewer.is_some() || s.symbol_viewer.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some()
 }

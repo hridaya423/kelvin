@@ -79,14 +79,14 @@ pub(super) fn changed_on_disk(s: &State, d: &Docs) -> Option<El> {
     )
 }
 
-pub(super) fn bar_actions(s: &State, d: &Docs) -> Vec<El> {
+pub(super) fn bar_actions(s: &State, d: &Docs, layer: &mut Vec<El>) -> Vec<El> {
     let c = &s.theme.c;
     let kit = &s.theme.kit;
     let Some(draft) = d.draft.as_ref() else {
         let parent = d.page().filter(|page| page.starts_with(&format!("{}/", kelvin_engine::project::book::DOC_DIR))).map(str::to_owned);
         let new_page = button(kit, "docs-new", s.tr("New page"), Weight::Secondary).help(s.tr(if parent.is_some() { "Add a page under this one" } else { "Add a page to the index" })).on_press_tx(move |s: &mut State, tx| s.docs_begin_page(parent.clone(), tx));
         let edit = d.text.is_some().then(|| button(kit, "docs-edit", s.tr("Edit"), Weight::Secondary).help(format!("{} ({})", s.tr("Edit this page"), if cfg!(target_os = "macos") { "⌘E" } else { "Ctrl+E" })).on_press_tx(|s: &mut State, tx| s.docs_edit(tx)));
-        return std::iter::once(new_page).chain(edit).collect();
+        return [super::publish::button_with_menu(s, d.publishing, layer), new_page].into_iter().chain(edit).collect();
     };
     let state = text(s.tr(if draft.dirty() { "Unsaved changes" } else { "Saved" })).font(ty::LABEL).color(if draft.dirty() { c.ink } else { c.ink_muted });
     let save = draft.dirty().then(|| button(kit, "docs-save", s.tr("Save"), Weight::Primary).help(s.tr("Save the page")).help_keys(s.keymap.caps(crate::shell::keymap::Action::Save)).on_press(|s: &mut State| {

@@ -1457,7 +1457,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(chrome_stop(crate::project_manager::welcome::view(s, [window_w, window_h]), 1));
     } else if manager.is_some() {
         root = root.children(manager);
-    } else if page { root = root.children(dock::left(s, &frame).map(|l| l.tab_index(4))).children(dock::splitters(s, &frame)).children(s.fields_table.as_ref().filter(|_| s.page() == Some(Page::Bom)).map(|t| chrome_stop(crate::fields_table::page(s, t, frame.free()), 4).preserve_focus_on_press(false))).children(s.docs.as_ref().filter(|_| s.page() == Some(Page::Docs)).map(|docs| chrome_stop(crate::docs::page(s, docs, frame.free(), cx.env().scale), 4).preserve_focus_on_press(false)));
+    } else if page { root = root.children(dock::left(s, &frame).map(|l| l.tab_index(4))).children(dock::splitters(s, &frame)).children(s.fields_table.as_ref().filter(|_| s.page() == Some(Page::Bom)).map(|t| chrome_stop(crate::fields_table::page(s, t, frame.free()), 4).preserve_focus_on_press(false))).children(s.docs.as_ref().filter(|_| s.page() == Some(Page::Docs)).map(|docs| chrome_stop(crate::docs::page(s, docs, frame.free()), 4).preserve_focus_on_press(false)));
     } else {
         root = root
             .children(dock::left(s, &frame).map(|l| l.tab_index(4)))

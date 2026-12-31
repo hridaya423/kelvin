@@ -1,0 +1,58 @@
+use std::fs;
+
+use super::pdf::{self, Block};
+use super::*;
+
+fn labels() -> Labels {
+    Labels { home: "Home".to_owned(), unlisted: "Not in the index".to_owned(), contents: "Contents".to_owned(), alerts: ["Note", "Tip", "Important", "Warning", "Caution"].map(str::to_owned) }
+}
+
+fn words(blocks: &[Block]) -> String {
+    blocks
+        .iter()
+        .map(|block| match block {
+            Block::Paragraph { runs } => runs.iter().map(|run| run.text.as_str()).collect(),
+            Block::List { items, .. } => items.iter().map(|item| words(item)).collect::<Vec<_>>().join("|"),
+            Block::Quote { blocks } => words(blocks),
+            _ => String::new(),
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+#[test]
+fn a_published_book_keeps_its_words_and_links_and_never_covers_other_files() {
+    let dir = std::env::temp_dir().join(format!("kelvin-book-publish-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("Doc/power")).unwrap();
+    fs::write(dir.join("README.md"), "# Board\n\nSee [5 V](Doc/power/regulator.md#noise), [U3](board.kicad_pcb#U3) and [gone](Doc/gone.md).\n").unwrap();
+    fs::write(dir.join("Doc/SUMMARY.md"), "# Summary\n\n- [Power](power.md)\n    - [5 V](power/regulator.md)\n").unwrap();
+    fs::write(dir.join("Doc/power.md"), "# Power\n").unwrap();
+    fs::write(dir.join("Doc/power/regulator.md"), "# 5 V\n\n## Noise\n\nBack [home](../../README.md).\n").unwrap();
+
+    let site = dir.join("site");
+    let publish = |to: &Path| super::publish(&dir, "Board", &labels(), Format::Html, to);
+    assert_eq!(publish(&site).unwrap().pages, 3);
+    let home = fs::read_to_string(site.join("index.html")).unwrap();
+    assert!(home.contains("<a href=\"Doc/power/regulator.html#noise\">5 V</a>, <code>U3</code> and <code>gone</code>"), "{home}");
+    assert!(fs::read_to_string(site.join("Doc/power/regulator.html")).unwrap().contains("Back <a href=\"../../index.html\">home</a>"));
+    assert!(publish(&site).is_ok(), "a site that Kelvin made is written again");
+
+    let other = dir.join("other");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("index.html"), "mine").unwrap();
+    assert_eq!(site_folder(&other, "board-docs").unwrap(), other.join("board-docs"));
+    assert_eq!(site_folder(&site, "board-docs").unwrap(), site);
+    assert!(matches!(publish(&other), Err(PublishError::NotOurs(_))));
+    assert_eq!(fs::read_to_string(other.join("index.html")).unwrap(), "mine");
+    assert!(matches!(publish(&dir), Err(PublishError::IntoTheBook(_))) && matches!(publish(&dir.join("Doc/power")), Err(PublishError::IntoTheBook(_))));
+
+    let list = "- one **two**\n- three\n    - four\n\n1. five\n\n> [!WARNING]\n> six\n";
+    assert_eq!(words(&pdf::parse("README.md", list, &dir, &labels())), "one two|three/four/five/Warning/six");
+    let font = crate::font::get_font("", false, false, &[]);
+    for chapters in [1, 50, 51, 52, 53, 130, 400] {
+        let made: Vec<pdf::Chapter> = (0..chapters).map(|_| pdf::Chapter::default()).collect();
+        assert_eq!(pdf::contents_pages("Board", "Contents", &made, &font).len() as i32, pdf::front_pages(chapters), "{chapters} chapters: every page number and link follows from this count");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -247,6 +247,10 @@ pub fn headings(text: &str) -> Vec<Heading> {
     found
 }
 
+pub fn images(text: &str) -> Vec<String> {
+    Parser::new_ext(text, Options::ENABLE_TABLES).filter_map(|event| if let Event::Start(Tag::Image { dest_url, .. }) = event { Some(dest_url.to_string()) } else { None }).collect()
+}
+
 pub fn title_of(text: &str, page: &str) -> String {
     headings(text).into_iter().find(|heading| heading.level == 1).map(|heading| heading.title).filter(|title| !title.is_empty()).unwrap_or_else(|| {
         let name = page.rsplit('/').next().unwrap_or(page);
@@ -331,7 +335,7 @@ pub fn file_name_of(title: &str) -> String {
     if slug.is_empty() { "page".to_owned() } else { slug }
 }
 
-fn line_break(text: &str) -> &'static str {
+pub(super) fn line_break(text: &str) -> &'static str {
     if text.contains("\r\n") { "\r\n" } else { "\n" }
 }
 
@@ -350,15 +354,15 @@ fn free_page(dir: &Path, folder: &str, title: &str) -> String {
     (1..).map(|n| if n == 1 { format!("{folder}/{stem}.md") } else { format!("{folder}/{stem}-{n}.md") }).find(|page| !page_path(dir, page).exists()).unwrap_or_default()
 }
 
-fn list_target(page: &str) -> String {
+pub(super) fn list_target(page: &str) -> String {
     page.strip_prefix(&format!("{DOC_DIR}/")).unwrap_or(page).replace(' ', "%20")
 }
 
-fn indent_of(line: &str) -> usize {
+pub(super) fn indent_of(line: &str) -> usize {
     line.len() - line.trim_start().len()
 }
 
-fn is_list_line(line: &str) -> bool {
+pub(super) fn is_list_line(line: &str) -> bool {
     let rest = line.trim_start();
     rest.starts_with("- ") || rest.starts_with("* ") || rest.starts_with("+ ")
 }

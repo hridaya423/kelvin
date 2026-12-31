@@ -238,6 +238,7 @@ impl State {
                 }
                 d.headings = book::headings(&text);
                 d.text = Some(text);
+                d.hold_pictures();
             }
             Err(error) => d.error = Some(error.to_string()),
         }
@@ -248,6 +249,7 @@ impl State {
         if let Some(draft) = d.draft.as_ref() {
             d.headings = book::headings(&draft.edit.text);
         }
+        d.hold_pictures();
     }
 
     pub fn docs_format(&mut self, format: Format, tx: &mut Tx) {

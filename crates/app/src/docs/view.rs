@@ -10,7 +10,7 @@ use crate::shell::{State, icons};
 use crate::theme::{radius, space, step, text as ty};
 
 pub(crate) const BODY: &str = "docs-body";
-const COLUMN_W: f32 = 720.0;
+pub(super) const COLUMN_W: f32 = 720.0;
 const SIDE_PAD: f32 = 48.0;
 const TOP_PAD: f32 = 32.0;
 const BAR_H: f32 = space::CONTROL + space::ROW_PAD;
@@ -84,12 +84,12 @@ fn rename_field(s: &State, d: &Docs) -> Option<El> {
     Some(row().key("docs-renaming").gap(step::S2).items_center().min_w(0.0).shrink().child(input).children(error))
 }
 
-fn bar(s: &State, d: &Docs) -> El {
+fn bar(s: &State, d: &Docs, layer: &mut Vec<El>) -> El {
     let c = &s.theme.c;
     let back = icon_button(c, "docs-back".into(), &icons::BACK, space::ICON_BUTTON, false).label(s.tr("Back")).help(s.tr("Back to the page before")).disabled(d.back.is_empty()).on_press_tx(|s: &mut State, tx| s.docs_back(tx));
     let file = d.page().map(|page| Cut::Middle.text(page).font(ty::MONO).color(c.ink_muted).max_lines(1).min_w(0.0).shrink().selectable(true));
     let rename = (s.docs_can_rename() && d.renaming.is_none()).then(|| icon_button(c, "docs-rename".into(), &icons::RENAME, space::ICON_BUTTON, false).label(s.tr("Rename page")).help(s.tr("Rename the page and its file; links to it follow")).on_press_tx(|s: &mut State, tx| s.docs_begin_rename(tx)));
-    row().h(BAR_H).px(space::EDGE).gap(step::S2).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(back).child(crumbs(s, d)).child(spacer()).children(file).children(rename).children(super::compose::bar_actions(s, d))
+    row().h(BAR_H).px(space::EDGE).gap(step::S2).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(back).child(crumbs(s, d)).child(spacer()).children(file).children(rename).children(super::compose::bar_actions(s, d, layer))
 }
 
 fn style(s: &State) -> MarkdownStyle {
@@ -101,11 +101,11 @@ fn exists(dir: &PathBuf, page: &str) -> bool {
     book::page_path(dir, page).exists()
 }
 
-fn markdown(s: &State, d: &Docs, words: &str, scale: f32) -> El {
+fn markdown(s: &State, d: &Docs, words: &str) -> El {
     let c = &s.theme.c;
     let from = d.page().unwrap_or(book::HOME).to_owned();
     let keys = d.headings.iter().map(|heading| (heading.line, heading_key(&heading.anchor))).collect::<Vec<_>>();
-    let (images, image_dir, image_from) = (d.images.clone(), d.dir.clone(), from.clone());
+    let pictures = d.pictures.clone();
     let (look_dir, look_from, faint) = (d.dir.clone(), from.clone(), c.ink_muted);
     let (help_dir, help_from) = (d.dir.clone(), from);
     let (missing, design) = (s.tr("Not written yet: press to create it").to_owned(), s.tr("Show it in the design").to_owned());
@@ -114,10 +114,7 @@ fn markdown(s: &State, d: &Docs, words: &str, scale: f32) -> El {
         .tasks_read_only()
         .scroll_wide(true)
         .block_keys(keys)
-        .images(move |src| match book::resolve(&image_from, src) {
-            Link::File(file) | Link::Page { page: file, .. } => Some(images.file(book::page_path(&image_dir, &file), COLUMN_W, scale)),
-            _ => None,
-        })
+        .images(move |src| pictures.get(src).cloned())
         .link_style(move |target| match book::resolve(&look_from, target) {
             Link::Page { page, .. } if !exists(&look_dir, &page) => Some((Span { color: Some(faint), underline: Some(faint.alpha(0.5)), ..Span::new(0, 0) }, LinkPaint::new().color(faint))),
             _ => None,
@@ -203,13 +200,13 @@ fn turn(s: &State, d: &Docs) -> Option<El> {
     (before.is_some() || after.is_some()).then(|| row().key("docs-turn").mt(step::S4).gap(step::S2).children(before.or_else(|| Some(el().w_frac(0.5).shrink()))).children(after.or_else(|| Some(el().w_frac(0.5).shrink()))))
 }
 
-fn reading(s: &State, d: &Docs, width: f32, scale: f32) -> El {
+fn reading(s: &State, d: &Docs, width: f32) -> El {
     let c = &s.theme.c;
     let column = (width - 2.0 * SIDE_PAD).clamp(0.0, COLUMN_W);
     let error = d.error.as_ref().map(|message| text(message).font(ty::LABEL).color(c.error).wrap().mb(step::S3));
     let words = d.draft.as_ref().map(|draft| draft.edit.text.as_str()).or(d.text.as_deref());
     let content = match words {
-        Some(words) => markdown(s, d, words, scale),
+        Some(words) => markdown(s, d, words),
         None => missing(s, d),
     };
     let editing = d.draft.is_some();
@@ -217,11 +214,13 @@ fn reading(s: &State, d: &Docs, width: f32, scale: f32) -> El {
     scrolled(col().key(BODY).grow(1.0).min_h(0.0).min_w(0.0).items_center()).child(column)
 }
 
-pub fn page(s: &State, d: &Docs, [x, y, width, height]: [f32; 4], scale: f32) -> El {
+pub fn page(s: &State, d: &Docs, [x, y, width, height]: [f32; 4]) -> El {
     let c = &s.theme.c;
-    let frame = col().key("docs-page").role("region").label(s.tr("Docs")).absolute(x, y).size(width, height).fill(c.panel).child(bar(s, d));
+    let mut layer = Vec::new();
+    let bar = bar(s, d, &mut layer);
+    let frame = col().key("docs-page").role("region").label(s.tr("Docs")).absolute(x, y).size(width, height).fill(c.panel).child(bar);
     let Some(draft) = d.draft.as_ref() else {
-        return frame.child(reading(s, d, width, scale));
+        return frame.child(reading(s, d, width)).children(layer);
     };
     let body_h = height - BAR_H;
     let split = width >= SPLIT_W;
@@ -229,6 +228,6 @@ pub fn page(s: &State, d: &Docs, [x, y, width, height]: [f32; 4], scale: f32) ->
     let palette = row().key("docs-tools-row").absolute(0.0, body_h - space::CONTROL - space::EDGE).w(if split { (width / 2.0).floor() } else { width }).justify_center().child(super::compose::palette(s));
     let writing = writing.child(palette);
     let body = row().key("docs-editing").grow(1.0).min_h(0.0).child(writing);
-    let body = if split { body.child(col().key("docs-preview").grow(1.0).min_w(0.0).h(body_h).border_sides([0.0, 0.0, 0.0, 0.5], c.rule).child(reading(s, d, width - (width / 2.0).floor(), scale))) } else { body };
+    let body = if split { body.child(col().key("docs-preview").grow(1.0).min_w(0.0).h(body_h).border_sides([0.0, 0.0, 0.0, 0.5], c.rule).child(reading(s, d, width - (width / 2.0).floor()))) } else { body };
     frame.child(body)
 }

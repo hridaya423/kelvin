@@ -1,16 +1,18 @@
 use kelvin_engine::project::book::{self, Entry};
+use kelvin_engine::project::book_reorder::Shift;
 use rune::{Color, Cursor, El, Key, col, el, row, spacer, text};
 use rune_kit::TextInput;
 
 use super::{At, Docs, NEW_PAGE, docs};
 use crate::shell::chrome::{Cut, group_label, icon_button, scrolled, weighted};
 use crate::shell::dock::files;
-use crate::shell::keymap::Action;
+use crate::shell::keymap::{Action, alt_name};
 use crate::shell::layers_panel::tab_button;
 use crate::shell::{State, icons};
 use crate::theme::{radius, space, step, text as ty};
 
 const INDENT: f32 = 14.0;
+const MOVER_W: f32 = 20.0;
 const OUTLINE_SHARE: f32 = 0.4;
 const OUTLINE_DEEPEST: usize = 3;
 
@@ -55,6 +57,14 @@ fn page_row(s: &State, d: &Docs, key: String, title: &str, number: Option<&str>,
         .on_press_tx(move |s: &mut State, tx| s.docs_go(target.clone(), tx))
         .children(number.map(|number| text(number).font(ty::FIGURE).color(c.ink_muted)))
         .child(weighted(title, ty::LABEL, ty::LABEL_STRONG, on, ink).grow(1.0).min_w(0.0))
+        .children((on && d.movable.contains(&true)).then(|| movers(s, d)).into_iter().flatten())
+}
+
+fn movers(s: &State, d: &Docs) -> [El; 2] {
+    let one = |shift: Shift, at: usize, key: &str, glyph: &'static rune::Icon, words: &str| {
+        icon_button(&s.theme.c, key.into(), glyph, MOVER_W, false).label(s.tr(words)).help(s.tr(words)).help_keys([alt_name(), if at == 0 { "\u{2191}" } else { "\u{2193}" }]).disabled(!d.movable[at]).on_press(move |s: &mut State| s.docs_move(shift))
+    };
+    [one(Shift::Up, 0, "docs-move-up", &icons::MOVE_UP, "Move up in the index"), one(Shift::Down, 1, "docs-move-down", &icons::MOVE_DOWN, "Move down in the index")]
 }
 
 fn naming(s: &State, d: &Docs) -> Option<El> {

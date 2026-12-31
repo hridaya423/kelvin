@@ -1,16 +1,19 @@
 mod compose;
 mod edit;
+mod publish;
 pub mod keys;
 pub mod panel;
 pub mod scenes;
 mod view;
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use kelvin_engine::project::book::{self, Book, BookError, Heading, Link};
-use rune::{ImageCache, TextEdit, Tx};
+use kelvin_engine::project::book::{self, Book, BookError, Chapter, Heading, Link};
+use kelvin_engine::project::book_reorder::{self, Shift};
+use rune::{Image, ImageCache, TextEdit, Tx};
 
 pub use edit::{Draft, Format};
 pub use view::page;
@@ -19,6 +22,7 @@ use crate::shell::feedback::Kind;
 use crate::shell::{State, View};
 
 const TITLE: &str = "Docs";
+const PICTURE_SCALE: f32 = 2.0;
 pub(crate) const NEW_PAGE: &str = "docs-new-page";
 pub(crate) const RENAME: &str = "docs-rename-field";
 
@@ -47,7 +51,10 @@ pub struct Docs {
     pub draft: Option<Draft>,
     pub renaming: Option<Naming>,
     pub error: Option<String>,
-    pub images: Rc<ImageCache>,
+    pub images: ImageCache,
+    pub pictures: Rc<HashMap<String, Image>>,
+    pub movable: [bool; 2],
+    pub publishing: bool,
 }
 
 fn docs(s: &mut State) -> &mut Docs {
@@ -70,6 +77,30 @@ impl Docs {
         listed.or_else(|| self.titles.iter().find(|(of, _)| of == page).map(|(_, title)| title.clone())).unwrap_or_else(|| page.to_owned())
     }
 
+    fn chapter(&self) -> Option<&Chapter> {
+        self.book.chapters().find(|chapter| match &self.at {
+            At::Page(page) => chapter.page.as_ref() == Some(page),
+            At::Draft(title) => chapter.page.is_none() && chapter.title == *title,
+        })
+    }
+
+    fn hold_pictures(&mut self) {
+        let words = self.draft.as_ref().map(|draft| draft.edit.text.as_str()).or(self.text.as_deref()).unwrap_or_default();
+        let from = self.page().unwrap_or(book::HOME);
+        let picture = |src: String| match book::resolve(from, &src) {
+            Link::File(file) | Link::Page { page: file, .. } => {
+                let held = self.pictures.get(&src).cloned();
+                Some((src, held.unwrap_or_else(|| self.images.file(book::page_path(&self.dir, &file), view::COLUMN_W, PICTURE_SCALE))))
+            }
+            _ => None,
+        };
+        self.pictures = Rc::new(book::images(words).into_iter().filter_map(picture).collect());
+    }
+
+    fn weigh_moves(&mut self) {
+        self.movable = self.chapter().map_or([false; 2], |chapter| [Shift::Up, Shift::Down].map(|shift| book_reorder::can_move(&self.dir, chapter, shift)));
+    }
+
     fn reload_book(&mut self) {
         match book::read(&self.dir) {
             Ok(book) => {
@@ -79,9 +110,11 @@ impl Docs {
             }
             Err(error) => self.error = Some(error.to_string()),
         }
+        self.weigh_moves();
     }
 
     fn load(&mut self) {
+        self.weigh_moves();
         self.headings.clear();
         self.text = None;
         self.draft = None;
@@ -93,6 +126,8 @@ impl Docs {
             }
             Err(error) => self.error = Some(error.to_string()),
         }
+        self.pictures = Rc::default();
+        self.hold_pictures();
     }
 }
 
@@ -122,8 +157,8 @@ impl State {
         if !self.leave_fields_table() {
             return;
         }
-        let images = Rc::new(ImageCache::new(self.waker.clone().unwrap_or_else(|| std::sync::Arc::new(|| {}))));
-        let mut docs = Docs { dir, project, book: Book::default(), titles: Vec::new(), at: At::Page(book::HOME.to_owned()), text: None, headings: Vec::new(), back: Vec::new(), naming: None, draft: None, renaming: None, error: None, images };
+        let images = ImageCache::new(self.waker.clone().unwrap_or_else(|| std::sync::Arc::new(|| {})));
+        let mut docs = Docs { dir, project, book: Book::default(), titles: Vec::new(), at: At::Page(book::HOME.to_owned()), text: None, headings: Vec::new(), back: Vec::new(), naming: None, draft: None, renaming: None, error: None, images, pictures: Rc::default(), movable: [false; 2], publishing: false };
         docs.reload_book();
         docs.load();
         self.docs = Some(Box::new(docs));
@@ -234,6 +269,15 @@ impl State {
         let title = d.title_of(&page);
         match book::add_to_summary(&d.dir, &page, &title) {
             Ok(()) => d.reload_book(),
+            Err(error) => d.error = Some(error.to_string()),
+        }
+    }
+
+    pub fn docs_move(&mut self, shift: Shift) {
+        let d = docs(self);
+        let Some(chapter) = d.chapter().cloned() else { return };
+        match book_reorder::move_chapter(&d.dir, &chapter, shift) {
+            Ok(_) => d.reload_book(),
             Err(error) => d.error = Some(error.to_string()),
         }
     }

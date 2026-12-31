@@ -34,6 +34,10 @@ A link to another page opens it. A link to a heading (`#name`) scrolls to it. A 
 
 Kelvin never replaces a file that exists.
 
+## Ordering pages
+
+Select a page in the Pages tab and press the arrows on its row, or `Alt+Up` and `Alt+Down`, to move it in the index. Its subpages go with it. Kelvin moves the page among the pages of its level and changes no other line of `Doc/SUMMARY.md`.
+
 ## Editing a page
 
 **Edit** in the bar, or `⌘E` (`Ctrl+E` on Windows and Linux), opens the page's Markdown. In a wide window the source is on the left and the page as it will read is on the right, updated as you type; in a narrow one the source takes the whole width and **Done** shows the page.
@@ -48,3 +52,12 @@ Kelvin never replaces a file that exists.
 ## Renaming a page
 
 The pencil beside the file name in the bar renames the open page; type the new name and press Enter (`Esc` cancels). Kelvin renames the file, moves the folder of its subpages with it, changes its line in `Doc/SUMMARY.md` and its `#` title when that matched the old name, and rewrites every link to the page or its subpages in `README.md` and the pages in `Doc/`, keeping each link's `#heading`. Links that do not point to the moved pages are left exactly as they were. Rename refuses when a file or folder with the new name exists. `README.md` is not renamed from Docs.
+
+## Publishing
+
+**Publish** in the bar writes every page, in the order of the index, in one of two forms:
+
+- **Website (HTML)...** asks for a folder. An empty folder, or one with a site that Kelvin made, gets the site itself; any other folder gets it in a new `<project>-docs` folder, so nothing of yours is covered. Open `index.html` in a browser or put the folder on any web server. Images and files that the pages link to are copied beside them.
+- **PDF...** writes one A4 file with a list of contents. The links between pages work in it.
+
+A link to a part, such as `[U3](board.kicad_pcb#U3)`, shows as text in both, as there is no design to open. A quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` is published as a titled notice, as on GitHub and in mdBook.

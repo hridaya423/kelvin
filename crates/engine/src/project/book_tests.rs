@@ -2,6 +2,7 @@ use std::fs;
 
 use super::book::{self, BookError, Chapter, Entry, Link};
 use super::book_rename;
+use super::book_reorder::{self, Shift};
 
 fn chapter(title: &str, page: Option<&str>, depth: usize, number: Option<&str>) -> Entry {
     Entry::Chapter(Chapter { title: title.into(), page: page.map(Into::into), depth, number: number.map(Into::into) })
@@ -75,4 +76,15 @@ fn a_renamed_page_takes_its_subpages_and_every_link_to_them_along() {
     assert!(matches!(book_rename::rename_page(&dir, "Doc/assembly.md", "Alimentación"), Err(BookError::Exists(_))));
     assert_eq!(read("Doc/assembly.md"), "# Assembly\n\nAfter [Power](alimentacion.md \"the rails\").\n");
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_page_moves_in_the_index_with_its_subpages_and_every_other_line_stays() {
+    let summary = "# Summary\n\n[Intro](intro.md)\n\n- [Power](power.md)\n    - [5 V](power/regulator.md)\n- [Assembly](assembly.md)\n- [Tests]()\n\n---\n\n[Licence](licence.md)";
+    let down = book_reorder::moved(summary, "](power.md)", Shift::Down).unwrap();
+    assert_eq!(down, "# Summary\n\n[Intro](intro.md)\n\n- [Assembly](assembly.md)\n- [Power](power.md)\n    - [5 V](power/regulator.md)\n- [Tests]()\n\n---\n\n[Licence](licence.md)");
+    assert_eq!(book_reorder::moved(&down, "](power.md)", Shift::Up).unwrap(), summary);
+    for (page, shift) in [("](power.md)", Shift::Up), ("[Tests]()", Shift::Down), ("](power/regulator.md)", Shift::Up), ("](licence.md)", Shift::Up), ("](intro.md)", Shift::Down)] {
+        assert_eq!(book_reorder::moved(summary, page, shift), None, "{page} has no place to go");
+    }
 }

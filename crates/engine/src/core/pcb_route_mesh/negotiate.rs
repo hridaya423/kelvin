@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::pcb::layer_direction::Tolls;
 use crate::geom::V2;
 use super::judge::{Scar, Verdict};
 use super::halo::{Crowd, Reach, covers, halo};
@@ -92,6 +93,9 @@ pub(super) struct Mesh<'a> {
     pub(super) history: Vec<u16>,
     pub(super) calm: Vec<u16>,
     pub(super) layer_cost: Vec<u32>,
+    pub(super) tolls: Vec<Tolls>,
+    pub(super) no_tolls: Vec<Tolls>,
+    pub(super) via_scales: [[u64; 2]; 2],
     pub(super) nets: Vec<Net>,
     pub(super) scratch: Vec<Mutex<Scratch>>,
     pub(super) via_cost: u32,
@@ -126,6 +130,9 @@ impl<'a> Mesh<'a> {
             scratch: (0..workers.current_num_threads()).map(|_| Mutex::new(Scratch::new(lattice))).collect(),
             unreachable: BTreeSet::new(),
             hole_to_hole: gaps.hole_to_hole,
+            tolls: vec![[0; 8]; lattice.layers.len()],
+            no_tolls: vec![[0; 8]; lattice.layers.len()],
+            via_scales: [[1; 2]; 2],
             lattice, styles, walls, reaches, layer_cost, nets, via_cost, first_via_cost, job, workers,
             lone: 0, soft_turn: SOFT_TURN, clashes_per_blocked: None,
         }
@@ -322,6 +329,7 @@ impl<'a> Mesh<'a> {
             crowd: self.seen_by(net.style),
             history: &self.history,
             layer_cost: &self.layer_cost,
+            tolls: self.tolls_of(net),
             allowed: net.allowed,
             net: u16::try_from(net.code).unwrap_or(SHUT),
             present,
@@ -374,9 +382,14 @@ impl<'a> Mesh<'a> {
         })
     }
 
+    pub(super) fn tolls_of(&self, net: &Net) -> &[Tolls] {
+        if net.paired { &self.no_tolls } else { &self.tolls }
+    }
+
     fn via_price(&self, net: &Net) -> u32 {
         let falling = (0..net.tries.min(VIA_FALLS)).fold(self.first_via_cost, |cost, _| cost / 100 * VIA_KEEPS);
-        self.via_cost.max(falling)
+        let [cost, usual] = self.via_scales[usize::from(net.paired)];
+        (u64::from(self.via_cost.max(falling)) * cost / usual).max(1) as u32
     }
 
     pub(super) fn is_sore(&self, net: &Net) -> bool {

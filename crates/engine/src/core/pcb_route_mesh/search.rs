@@ -1,5 +1,7 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::pcb::layer_direction::{Pace, Tolls};
+
 use super::super::job::Job;
 use super::distance::Distance;
 use super::heap::RadixHeap;
@@ -65,6 +67,7 @@ pub(super) struct Terrain<'a> {
     pub(super) crowd: [&'a [u8]; 2],
     pub(super) history: &'a [u16],
     pub(super) layer_cost: &'a [u32],
+    pub(super) tolls: &'a [Tolls],
     pub(super) allowed: u32,
     pub(super) net: u16,
     pub(super) present: u32,
@@ -184,7 +187,7 @@ impl Scratch {
             found.unwrap_or(None)
         } else {
             let lattice = terrain.lattice;
-            distance.start(errand.window, home(lattice, errand), terrain.via_cost);
+            distance.start(errand.window, home(lattice, errand), terrain.via_cost, &terrain.paces());
             errand.goals.iter().chain(errand.doors.keys()).chain(errand.pool).for_each(|&node| distance.seed(lattice, node, 0));
             distance.spread();
             self.reach(terrain, errand, &distance, usize::MAX).unwrap_or(None)
@@ -261,7 +264,7 @@ impl Scratch {
                         (next, self.front.index(next))
                     };
                     let base = if direction % 2 == 0 { STEP } else { DIAGONAL };
-                    let reached = cost.saturating_add(base * terrain.layer_cost[layer] / STEP + turn);
+                    let reached = cost.saturating_add(base * terrain.layer_cost[layer] / STEP + terrain.tolls[layer][usize::from(direction)] + turn);
                     let cell = &mut self.front.cells[at];
                     if cell.cost <= reached {
                         continue;
@@ -309,7 +312,7 @@ impl Scratch {
             self.step_back(terrain, errand.window, node, cost, goal);
         }
         let sealed = settled.len() < most && !errand.sources.iter().any(|&(source, _)| self.back.at(source).from == SETTLED);
-        distance.start(errand.window, home(lattice, errand), terrain.via_cost);
+        distance.start(errand.window, home(lattice, errand), terrain.via_cost, &terrain.paces());
         while let Some((cost, node)) = self.heap.pop() {
             if self.back.at(node).from != SETTLED {
                 distance.seed(lattice, node, cost);
@@ -329,7 +332,7 @@ impl Scratch {
                 let (tx, ty) = (x - DX[direction], y - DY[direction]);
                 if window.holds(tx, ty) {
                     let base = if direction % 2 == 0 { STEP } else { DIAGONAL };
-                    self.fall_back(lattice.node(layer, tx, ty), cost.saturating_add(base * terrain.layer_cost[layer] / STEP + ground), START);
+                    self.fall_back(lattice.node(layer, tx, ty), cost.saturating_add(base * terrain.layer_cost[layer] / STEP + terrain.tolls[layer][direction] + ground), START);
                 }
             }
         }
@@ -399,6 +402,15 @@ pub(super) fn alone(lattice: &Lattice, crowd: &[u8], node: u32, direction: usize
 }
 
 impl Terrain<'_> {
+    fn paces(&self) -> Vec<Pace> {
+        let open = |layer: usize| self.allowed >> layer & 1 == 1;
+        if (0..self.tolls.len()).all(|layer| !open(layer) || self.tolls[layer] == [0; 8]) {
+            return Vec::new();
+        }
+        let shut = Pace { across: u32::from(u16::MAX), along: u32::from(u16::MAX), slant: u32::from(u16::MAX) };
+        self.tolls.iter().enumerate().map(|(layer, &tolls)| if open(layer) { Pace::new(STEP, DIAGONAL, tolls) } else { shut }).collect()
+    }
+
     fn passes(&self, wall: u16) -> bool {
         wall == OPEN || wall == self.net
     }

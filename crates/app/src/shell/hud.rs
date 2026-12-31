@@ -170,12 +170,6 @@ pub(super) fn switch(s: &State, width: f32) -> El {
         .child(row().role("tablist").label("Views").focus_group().children(segments))
 }
 
-const COMPACT_BELOW: f32 = 1280.0;
-
-pub(super) fn compact() -> bool {
-    rune::memo::layout_size("shell").is_some_and(|[w, _]| w < COMPACT_BELOW)
-}
-
 pub fn search_trigger(s: &State) -> El {
     let c = &s.theme.c;
     let named = s.tour.is_some();

@@ -46,6 +46,12 @@ Open **File > Board Setup...** to configure the board stack-up, net classes, des
 - To lock or unlock the selection, press `L` (**Toggle Lock**).
 - To measure between two points, choose **Measure** in the tool strip or press `Ctrl+Shift+M`.
 
+### Pick a track or part
+
+Where straight tracks meet, point at the junction to see the net, layer and segment length. When two or more segments are in reach, press `Tab` to preview the next one, then click to select it. Clicking first opens a numbered list. Press a number, or use the arrows and `Enter`. Press `Esc` to leave the list without picking.
+
+Right-click a footprint for the common edits. Choose **Drag with tracks** to move connected copper with the part. **Move part only** leaves the tracks in place. Start typing to find another action, including **Move Exactly**.
+
 ### Move, rotate and flip
 
 Items snap to the active grid. Press `N` and `Shift+N` to switch to the next and previous grid, and press `Ctrl+U` to switch units.
@@ -58,6 +64,8 @@ Items snap to the active grid. Press `N` and `Shift+N` to switch to the next and
 - **Constrain angles:** Turn on **Preferences > PCB Editor > Editing Options > Constrain actions to H, V, 45 degrees** to constrain moves. While drawing, press `Shift+Space` to cycle the line mode.
 
 ### Edit a footprint, pad, track or via
+
+Double-click a printed footprint value to edit it on the board. To edit several, select unlocked footprints and choose **Edit values**. The panel shows the order. Use `Tab` to save and advance or `Shift+Tab` to go back. `Esc` cancels the current field. Changes you already saved stay on the board. The schematic keeps its own values.
 
 Press `E` or double-click. The **Properties** panel opens with the common value ready to type: width for a track, diameter for a via, size for a pad, position for a footprint. `Enter` saves, `Tab` moves on. Press `E` again, or choose **Properties** in the right-click menu, for the full window.
 
@@ -118,6 +126,22 @@ If there is no room, the drag stops at the last position that keeps your rules. 
 ### Tune length
 
 Run **Route > Tune Length of a Single Track** (`7`), **Tune Length of a Differential Pair** (`8`), or **Tune Skew of a Differential Pair** (`9`) to add meanders to a track. Press `1` and `2` to increase and decrease meander spacing, and `3` and `4` to increase and decrease amplitude. Run **Length Tuning Settings** (`Ctrl+L`) to open the tuner settings.
+
+### Trace ends, corners and taper
+
+Select a track and run **Route > Trace Shape** (also in the right-click menu and in the **Route** list of the tool strip). The panel shows the new copper on the board before you run it.
+
+| Option | Choices |
+| --- | --- |
+| **Ends** | **Round**; **Square**, half a width past the end point; **Truncate**, cut flat at the end point |
+| **Corners** | **Rounded**, **Square**, **Mitered** with the part of the corner that is cut away in percent, **Adaptive miter**, **Curve** with a bend radius |
+| **Taper** | The width at one end, over the whole trace or over a length from that end |
+
+**Adaptive miter** works the cut out for each corner from the trace width, the height of the dielectric below it and the angle of the bend. It takes the height from the layer stack unless you type one.
+
+With **Whole trace** on, the selection grows to the next pad, via, branch or change of width. Every trace also ends there, so a corner that sits on a pad, a via or a branch keeps its shape. If the new shape would come off a via, pad, track or polygon that joins the trace, Kelvin says where and changes nothing.
+
+KiCad tracks always end round. So **Curve** with round ends and no taper stays a track with arcs, and every other shape becomes a copper polygon on the same net and layer. To choose another shape later, undo and run it again: a polygon cannot be turned back into tracks.
 
 ### Optimize tracks
 

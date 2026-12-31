@@ -109,6 +109,18 @@ Each lane edits only its own section, so that merges stay clean.
 - Outputs: a covered cell (span 0 in a column or a row) of an edited schematic table holds the empty text where the file of KiCad holds the colour text. Nothing else differs: the texts of the cells that are shown, the lines, the widths and the order of the cells are those of KiCad.
 - Decided: 2026-11-22 11:03, the relay
 
+### Symbol fields table: a copied cell with a tab or a line break
+
+- Lane: schematic
+- Reason class: loses or corrupts work
+- KiCad source: `common/grid_tricks.cpp` (`cutcopy`, `paste_text`)
+- KiCad does: the copy joins the raw cell texts with tabs and line breaks, and the paste splits at every one of them. A cell that holds a line break becomes two rows, so the paste writes the rest of it into the next symbol.
+- Kelvin does: `FieldsTable::range_text` and `lines_of` (`crates/app/src/fields_table/range.rs`) quote and read such cells as spreadsheets do: a cell that holds a tab or a line break, or starts with a quote, is wrapped in quotes and its quotes are doubled.
+- Why: a copy and a paste inside one table would overwrite the fields of other symbols.
+- Test: `cell_edits_a_pasted_range_and_the_cost_of_the_boards_reach_only_their_rows` (`crates/app/src/shell/fields_table_tests.rs`).
+- Outputs: no output changes. Only the clipboard text of a cell that holds a tab or a line break, or starts with a quote, differs from KiCad's.
+- Decided: 2026-12-30, the orchestrator.
+
 ## Lane checks
 
 ### DRC rule editor: an unsaved edit survives a change of the selected rule
@@ -138,6 +150,18 @@ Each lane edits only its own section, so that merges stay clean.
 - Decided: 2026-11-21, lane output proposed it (`docs/progress/project-manager.md`), accepted with the row. Ruling of 2026-11-22 05:46: use winit's current monitor if it needs no dependency and no Rune patch; else leave the size unset. Kelvin took the second way.
 
 ## Lane shell
+
+### A malformed measurement must leave the drawing alone
+
+- **Lane** shell, editor workflow
+- **Reason class** loses or corrupts work
+- **KiCad source** `common/widgets/unit_binder.cpp`, lines 633 to 657 and 682 to 709, `common/eda_units.cpp`, lines 603 to 705, and `common/libeval/numeric_evaluator.cpp`, lines 449 to 533.
+- **KiCad behavior** When evaluation fails, the unit binder passes the original text to the converter. The converter reads a leading number and the beginning of a unit name. An unsupported unit can also have a conversion factor of zero.
+- **Kelvin behavior** `NumericEvaluator::checked_value` checks the tokens, unit factors and finite result only for interactive entry. `crates/app/src/measurement.rs` accepts an explicit literal only when the entire number and suffix are valid. The Inspector retains the draft and focus on error. Length and delay entry use the same check. Setup ratios use the evaluated value. For combined paste clearances Kelvin evaluates each signed length and percentage and refuses the whole field if one term is incomplete. KiCad's `common/widgets/margin_offset_binder.cpp`, lines 354 to 383, validates a distance expression but converts the original term and skips a term it cannot parse.
+- **Why** In a disposable pic_programmer project, typing `4x#` in Position X and then opening Checks moved C1 from 110.49 mm to 4 mm. Typing `35ps` set the coordinate to zero. Both moves reached the saved board.
+- **Test** The extended `a_coordinate_shows_and_takes_values_relative_to_the_display_origin_with_inverted_axes` failed on `4x#` before the change. The [input replay](progress/feel033.md#measurement-entry) checks saved designs. In Board Setup, `1/4 + 5%` saved 1 mm plus 5% and `0.1+` saved 0.1 mm. The [setup replay](progress/feel033-settings.md) covers both, along with `12+1/2` which the extended field test measured as zero before the fix.
+- **Outputs** No change to the file parsers, writers, units used by jobs, geometry or plot formats. A refused entry issues no command. Accepted edits go through the existing property conversion and engine transaction.
+- **Decided** 30 December 2026 by the orchestrator.
 
 ### Import of a PADS Logic schematic with the extension `.asc`
 
@@ -2060,3 +2084,31 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Outputs: only which documents the import opens. A project whose names match imports as in KiCad.
 - Test: none; `board.v2` and case-changed copies of the eDP project were imported by hand on Linux.
 - Decided: orchestrator, 2026-12-27.
+
+## Lane plugin setup
+
+### A failed package update keeps the installed version, and a new plugin waits for trust
+
+- Lane: feel033-plugins
+- Reason class: loses or corrupts work
+- KiCad source: `kicad/pcm/pcm_task_manager.cpp` (`installDownloadedPackage`, `InstallFromFile`)
+- KiCad does: an update removes the installed version before it extracts the new one. When extraction fails, it removes the package folders, so the working version is gone. A newly installed Python plugin runs at the next plugin reload.
+- Kelvin does: `ContentManager::place` (`crates/engine/src/project/pcm.rs`) keeps the previous folders until the new package list is safely on disk. If extraction or saving fails, Kelvin removes incomplete files and restores the previous version and trust decision. A new or replaced plugin stays in `untrusted_plugins.json` until the user enables that code. Existing unchanged plugins keep their previous trust. An unreadable or stale list blocks changes.
+- Why: a failed download or a broken archive must not take away a working plugin, and third-party code must not run before the user allows it.
+- Outputs: the installed files and `installed_packages.json` equal KiCad's after a successful install. `untrusted_plugins.json` and the locks for trust and package writes belong to Kelvin.
+- Test: `install_from_file_reads_its_metadata_and_folders_without_records_count_as_installed`
+- Decided: 2026-12-29, the owner's approval of the 0.3.3 UX plan.
+
+## Board2Pdf plot settings
+
+Board2Pdf 2.0.0 uses the CLI version to choose the KiCad color profile. In a Kelvin session it wrote a profile under 0.3 while the plot engine read 10.0, so black-and-white exports contained color. For the child process of com.gitlab.dennevi.Board2Pdf, the CLI reports its KiCad compatibility version and reads a private plot profile. The standard CLI still reports Kelvin's version. No user's KiCad color settings change. See [the two-page reproduction](progress/feel033-plugins.md).
+
+## One command for the zone fill display
+
+- KiCad source: `pcbnew/tools/pcb_actions.cpp` (`zoneDisplayEnable`, `zoneDisplayDisable`, `zoneDisplayToggle`), `common/hotkey_store.cpp` (`HOTKEY_STORE::Init`)
+- KiCad does: it lists "Draw Zone Fills", "Draw Zone Outlines" and "Toggle Zone Display" as three commands, each with its own key.
+- Kelvin does: "Draw Zone Fills" switches between fills and outlines, and it is the only one in the menus and the hotkey list. The two other names still run it from a saved toolbar or hotkey file.
+- Why: a user asked for one switch and one key (issue 282). No work is at risk.
+- Outputs: no design file changes. A hotkey file that Kelvin saves has the same key for all three names. When a file has different keys for them, the first one that is set stays.
+- Test: `every_menu_entry_resolves_and_is_listed_once_in_its_palette`
+- Decided: 2026-12-30, the owner's order to finish and merge pull request 291.

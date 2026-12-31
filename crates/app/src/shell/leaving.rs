@@ -237,6 +237,7 @@ fn ask(s: &mut State) {
 
 pub fn left(s: &mut State, _: &mut Tx) {
     s.tour_give_up();
+    super::bots::keep(s);
     let accepted = s.leaving.relaunch.take();
     let update = crate::update_notice::plan(s, accepted);
     let resolved = super::workspace::resolved_by_the_user(s);
@@ -251,6 +252,7 @@ pub fn left(s: &mut State, _: &mut Tx) {
     super::palette::form_export::finish(s);
     s.finish_saving();
     let keep = s.unsaved_work() && !s.answered(resolved);
+    super::workspace::split_memory::save_views(s);
     s.write_view_settings();
     s.close_autosave(keep);
     crate::project_manager::release(s, keep);
@@ -271,6 +273,7 @@ fn library_unsaved(engine: &Engine) -> bool {
 
 impl State {
     fn project_stamp(&self) -> u64 {
+        if let Some(p) = &self.product { return p.generation; }
         let revision = self.engine.as_ref().map_or(0, |engine| engine.revision());
         revision.wrapping_mul(2) | u64::from(self.symbol_editor.edited)
     }
@@ -302,6 +305,7 @@ impl State {
     }
 
     pub(super) fn unsaved_project(&self) -> bool {
+        if let Some(p) = &self.product { return p.dirty(); }
         self.engine.as_ref().is_some_and(|engine| plot::unsaved(engine) || library_unsaved(engine) || engine.settings_modified()) || (self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited)
     }
 
@@ -313,6 +317,7 @@ impl State {
         self.ask_to_save(doing, save, move |s, _| {
             s.manager.editor = None;
             s.forget_work_beside_the_frame();
+            super::workspace::split_memory::save_views(s);
             s.write_view_settings();
             s.close_autosave(false);
             then(s);

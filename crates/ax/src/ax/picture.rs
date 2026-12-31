@@ -110,6 +110,10 @@ pub struct RenderArgs {
     #[serde(default)]
     view: Option<View>,
     #[serde(default)]
+    hide: Vec<String>,
+    #[serde(default)]
+    mark: Vec<String>,
+    #[serde(default)]
     focus: Option<String>,
     #[serde(default)]
     violation: Option<usize>,
@@ -155,6 +159,7 @@ pub enum View {
     #[serde(rename = "3d")]
     ThreeD,
     Case,
+    Assembly,
     Footprint,
     Symbol,
 }
@@ -286,7 +291,7 @@ fn plan(engine: &Engine, views: &mut Views, mut args: RenderArgs) -> Result<Draw
     }
     let show = args.show.unwrap_or(true);
     let save = args.save.as_deref().map(|rel| resolve_save(engine, rel, args.overwrite)).transpose()?;
-    if matches!(args.view, Some(View::ThreeD | View::Case | View::Footprint | View::Symbol)) && args.violation.is_some() {
+    if matches!(args.view, Some(View::ThreeD | View::Case | View::Assembly | View::Footprint | View::Symbol)) && args.violation.is_some() {
         return Err(AxError::argument("violation", "violation numbers belong to a check picture", "leave violation out for this view"));
     }
     let design = engine.design();
@@ -336,6 +341,7 @@ fn plan(engine: &Engine, views: &mut Views, mut args: RenderArgs) -> Result<Draw
             render_sheet(engine, views, &args, spot, size, marks, save, show, save_size).map(|(picture, png)| Drawing::Done(picture, png))
         }
         View::ThreeD => render_3d(engine, &args, size, save, show).map(|(picture, png)| Drawing::Done(picture, png)),
+        View::Assembly => views::render_product(engine, args, size, save, show).map(|(picture, png)| Drawing::Done(picture, png)),
         View::Case => render_case(engine, &args, size, save, show).map(|(picture, png)| Drawing::Done(picture, png)),
         View::Footprint => render_library(engine, views, &args, size, save, show, true).map(|(picture, png)| Drawing::Done(picture, png)),
         View::Symbol => render_library(engine, views, &args, size, save, show, false).map(|(picture, png)| Drawing::Done(picture, png)),
@@ -802,7 +808,7 @@ fn camera(frame: Box2I, size: u32) -> (impl Fn(f64) -> i32 + Copy, Camera, (u32,
     let pixels_per_nm = f64::from(size) / width.max(height);
     let pixels = ((width * pixels_per_nm).round().max(1.0) as u32, (height * pixels_per_nm).round().max(1.0) as u32);
     let centre = frame.centre();
-    let camera = Camera { center: [f64::from(centre.x), f64::from(centre.y)], pixels_per_nm };
+    let camera = Camera { center: [f64::from(centre.x), f64::from(centre.y)], pixels_per_nm, rotation_deg: 0.0 };
     (move |px: f64| (px / pixels_per_nm).round() as i32, camera, pixels)
 }
 

@@ -20,6 +20,9 @@ impl FieldsTable {
 
 impl State {
     pub fn fields_table_select_field(&mut self, at: usize) {
+        if !self.fields_table_settle() {
+            return;
+        }
         self.fields_table_commit_label();
         self.fields_table_commit_name();
         let t = table(self);
@@ -37,6 +40,9 @@ impl State {
     }
 
     pub fn fields_table_commit_label(&mut self) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let t = table(self);
         let Some(at) = t.selected else { return };
         let label = t.label_edit.text.clone();
@@ -48,6 +54,9 @@ impl State {
     }
 
     pub fn fields_table_commit_name(&mut self) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let t = table(self);
         let Some(at) = t.selected else { return };
         let Some(c) = t.columns.get(at).filter(|c| c.user_field()).cloned() else { return };
@@ -93,6 +102,9 @@ impl State {
     }
 
     pub fn fields_table_move_field(&mut self, forward: bool) {
+        if !self.fields_table_settle() {
+            return;
+        }
         self.fields_table_commit_label();
         let t = table(self);
         let Some(at) = t.selected else { return };
@@ -105,6 +117,9 @@ impl State {
     }
 
     pub fn fields_table_remove_field(&mut self) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let t = table(self);
         let Some(at) = t.selected else { return };
         let Some(c) = t.columns.get(at).filter(|c| c.user_field()).cloned() else { return };
@@ -127,6 +142,9 @@ impl State {
     }
 
     pub fn fields_table_add_field(&mut self, tx: &mut Tx) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let t = table(self);
         let name = t.new_field.as_ref().map(|edit| edit.text.trim().to_owned()).unwrap_or_default();
         if name.is_empty() {

@@ -192,11 +192,7 @@ fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Command('a') => s.fields_table_select_all(),
         Key::Command('c') => s.fields_table_copy(false, tx),
         Key::Command('x') => s.fields_table_copy(true, tx),
-        Key::Command('v') => tx.read_clipboard(|s: &mut State, content, _| {
-            if s.fields_table.is_some() {
-                s.fields_table_paste(content.text());
-            }
-        }),
+        Key::Command('v') => tx.read_clipboard(|s: &mut State, content, _| s.fields_table_paste_content(content)),
         Key::Command('s') => s.fields_table_save(),
         Key::Up => s.fields_table_step(-1, 0, tx),
         Key::Down => s.fields_table_step(1, 0, tx),

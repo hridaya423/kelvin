@@ -212,7 +212,7 @@ pub(super) fn forget_ended(s: &mut State) -> bool {
     ended
 }
 
-pub(super) fn start_lent(s: &mut State, name: &'static str, args: Value, cursor: V2) -> bool {
+pub(super) fn start_lent(s: &mut State, steps: Vec<(&'static str, Value)>, cursor: V2) -> bool {
     if route(s).is_none_or(|r| r.dragging || r.looping) || s.loads_wait {
         return false;
     }
@@ -220,7 +220,8 @@ pub(super) fn start_lent(s: &mut State, name: &'static str, args: Value, cursor:
     let (Some(engine), Some(waker)) = (s.engine.as_mut(), s.waker.clone()) else { return false };
     let Some(loan) = engine.lend_route_start() else { return false };
     let generation = engine.route_generation();
-    send(s, waker, (loan, vec![("route.set_magnetic", magnetic), (name, args)]));
+    let steps = std::iter::once(("route.set_magnetic", magnetic)).chain(steps).collect();
+    send(s, waker, (loan, steps));
     if let Some(r) = route(s) {
         r.starting = Some((cursor, Instant::now()));
         r.generation = Some(generation);
@@ -237,17 +238,17 @@ pub(super) fn fix_lent(s: &mut State, point: [f32; 2], mods: Mods, clicks: u32) 
     let Some(loan) = engine.lend_route_tool() else { return false };
     let generation = engine.route_generation();
     let cursor = snapped(s, point, mods).expect("the route was checked above");
-    let at = at(s, cursor);
+    let pointer = super::pointer_args(s, cursor, point, mods);
     let closing = if route(s).is_some_and(|r| r.dragging) {
-        ("route.drag_fix", drag_fix_args(at.clone(), mods))
+        ("route.drag_fix", drag_fix_args(at(s, cursor), mods))
     } else if clicks >= 2 {
         ("route.finish", json!({}))
     } else {
-        ("route.fix", json!({ "at": at }))
+        ("route.fix", pointer.clone())
     };
     let name = closing.0;
     let now = s.ui.now;
-    send(s, waker, (loan, vec![("route.move", super::move_args(at.clone(), mods)), closing]));
+    send(s, waker, (loan, vec![("route.move", super::move_args(pointer, mods)), closing]));
     if let Some(r) = route(s) {
         r.pending = None;
         r.sent_at = now;

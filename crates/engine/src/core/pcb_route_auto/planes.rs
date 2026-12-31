@@ -23,6 +23,12 @@ const CELL: i32 = 250_000;
 const SIDE: i32 = 16;
 const CELLS: usize = (SIDE * SIDE) as usize;
 
+impl Plan {
+    pub(in crate::core) fn planes(&self) -> &[PcbLayerId] {
+        &self.map.planes
+    }
+}
+
 #[derive(Default)]
 struct Copper {
     outlines: Vec<(usize, i32, V2, V2)>,

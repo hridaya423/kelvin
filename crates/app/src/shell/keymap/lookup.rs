@@ -10,6 +10,7 @@ impl Scope {
     pub fn applies(self, area: Area) -> bool {
         match self {
             Scope::Everywhere => true,
+            Scope::Design => matches!(area, Area::Board | Area::Schematic),
             Scope::Board => area == Area::Board,
             Scope::BoardOrGerber => matches!(area, Area::Board | Area::Gerber),
             Scope::Schematic => matches!(area, Area::Schematic | Area::Symbol),
@@ -70,6 +71,10 @@ pub(super) fn shown_name(action: &kelvin_engine::action::Action) -> &'static str
 }
 
 pub(in crate::shell) fn action_named(id: &str) -> Option<Action> {
+    let id = match id {
+        "pcbnew.Control.zoneDisplayDisable" | "pcbnew.Control.zoneDisplayToggle" => "pcbnew.Control.zoneDisplayEnable",
+        id => id,
+    };
     ROWS.iter().find(|row| !id.is_empty() && row.1 == id).map(|row| row.0)
 }
 
@@ -79,7 +84,7 @@ pub(in crate::shell) fn action_id(action: Action) -> Option<&'static str> {
 
 pub fn pcb_action_named(id: &str) -> Option<Action> {
     let of_board = id.starts_with("pcbnew.") || id.starts_with("common.");
-    ROWS.iter().find(|row| of_board && row.1 == id).map(|row| row.0)
+    of_board.then(|| action_named(id)).flatten()
 }
 
 pub(super) fn index(binds: &[Binding], bound: &[BoundAction<'static>]) -> HashMap<String, Vec<KeyHit>> {

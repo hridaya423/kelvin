@@ -296,6 +296,7 @@ fn actions(s: &State, c: &Colors) -> El {
         .gap(8.0)
         .items_center()
         .child(action(s, c, Action::NewProject, "New project", true))
+        .child(crate::shell::assembly::new_button(s))
         .child(action(s, c, Action::OpenProject, "Open\u{2026}", false))
         .child(action(s, c, Action::CloneProject, "Clone repository\u{2026}", false))
 }
@@ -451,5 +452,6 @@ pub fn view(s: &State, [window_w, window_h]: [f32; 2]) -> El {
         .children(shelf.is_some().then(|| el().h(if roomy { 72.0 } else { 40.0 })))
         .children(shelf)
         .child(el().grow(1.0))
+        .children(crate::support::card(s, width))
         .child(footer(s, c, width, first_run))
 }

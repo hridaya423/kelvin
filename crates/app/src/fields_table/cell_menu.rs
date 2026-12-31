@@ -78,11 +78,7 @@ impl State {
             CellPick::Edit => self.fields_table_enter(tx),
             CellPick::Cut => self.fields_table_copy(true, tx),
             CellPick::Copy => self.fields_table_copy(false, tx),
-            CellPick::Paste => tx.read_clipboard(|s: &mut State, content, _| {
-                if s.fields_table.is_some() {
-                    s.fields_table_paste(content.text());
-                }
-            }),
+            CellPick::Paste => tx.read_clipboard(|s: &mut State, content, _| s.fields_table_paste_content(content)),
             CellPick::Clear => self.fields_table_clear(),
             CellPick::Tool => self.fields_table_cell_tool(),
             CellPick::Expand(open) => self.fields_table_expand(row, open),

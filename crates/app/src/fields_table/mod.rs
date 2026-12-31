@@ -373,12 +373,16 @@ impl State {
         }
     }
 
+    pub(super) fn fields_table_settle(&mut self) -> bool {
+        self.fields_table_commit(Step::Stay, &mut Tx::default());
+        table(self).cell.is_none()
+    }
+
     pub fn leave_fields_table(&mut self) -> bool {
         if self.fields_table.is_none() {
             return true;
         }
-        self.fields_table_commit(Step::Stay, &mut Tx::default());
-        if table(self).cell.is_some() {
+        if !self.fields_table_settle() {
             return false;
         }
         self.close_fields_table();
@@ -468,6 +472,8 @@ impl State {
         t.revision = revision;
         t.loose = false;
         let text = |v: &Value, key: &str| v[key].as_str().unwrap_or_default().to_owned();
+        let place = |t: &FieldsTable, (row, column): (usize, usize)| Some((t.member_at(row)?, t.columns.get(column)?.name.clone()));
+        let (active, anchor) = (place(t, t.active), t.anchor.and_then(|at| place(t, at)));
         t.columns = result["columns"]
             .as_array()
             .map(|columns| {
@@ -488,11 +494,18 @@ impl State {
             t.settings = settings;
         }
         t.cell = None;
-        t.anchor = t.anchor.filter(|(row, column)| *row < t.rows.len() && *column < t.columns.len());
+        let found = |((member, child), name): ((Member, bool), String)| Some((t.row_of(&member, child)?, t.columns.iter().position(|column| column.name == name)?));
+        let (active, anchor) = (active.and_then(found), anchor.and_then(found));
+        t.anchor = anchor.filter(|_| active.is_some());
+        t.active = active.unwrap_or(t.active);
+        let gone = active.is_none();
         t.selected = t.selected.filter(|at| *at < t.columns.len());
         let last_row = t.rows.len().saturating_sub(1);
         let last_column = t.columns.len().saturating_sub(1);
         t.active = (t.active.0.min(last_row), t.active.1.min(last_column));
+        if gone {
+            self.chooser = None;
+        }
     }
 
     pub fn close_fields_table(&mut self) {
@@ -504,6 +517,9 @@ impl State {
     }
 
     pub fn fields_table_sort(&mut self, column: usize) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let t = table(self);
         let Some(name) = t.columns.get(column).map(|c| c.name.clone()).filter(|name| name != "${ITEM_NUMBER}") else { return };
         let ascending = match t.sorted_by() {
@@ -512,10 +528,14 @@ impl State {
         };
         t.settings.insert("sort_field".into(), json!(name));
         t.settings.insert("sort_asc".into(), json!(ascending));
+        t.reveal = true;
         self.fields_table_load();
     }
 
     pub fn fields_table_toggle(&mut self, column: usize, group: bool) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let t = table(self);
         let Some(c) = t.columns.get_mut(column) else { return };
         if group {
@@ -538,6 +558,9 @@ impl State {
     }
 
     pub fn fields_table_group_symbols(&mut self) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let t = table(self);
         let on = !t.grouping();
         t.settings.insert("group_symbols".into(), json!(on));
@@ -545,6 +568,9 @@ impl State {
     }
 
     pub fn fields_table_include(&mut self, dnp: bool) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let t = table(self);
         if dnp {
             let exclude = t.includes_dnp();
@@ -557,12 +583,18 @@ impl State {
     }
 
     pub fn fields_table_scope(&mut self, scope: Scope) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let t = table(self);
         t.scope = scope;
         self.fields_table_load();
     }
 
     pub fn fields_table_find(&mut self) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let t = table(self);
         let member = t.member_at(t.active.0);
         t.find_rows();
@@ -584,6 +616,9 @@ impl State {
     }
 
     pub fn fields_table_filter(&mut self) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let t = table(self);
         let text = &t.filter.text;
         t.settings.insert("filter_string".into(), json!(text));
@@ -756,6 +791,10 @@ impl State {
     }
 
     fn fields_table_apply(&mut self, edits: &[(usize, usize, String)], what: &str) -> bool {
+        if let Some(reference) = self.fields_table_unnumbered(edits) {
+            self.fields_table_refuse("%s not changed. More symbols are named %s: annotate the schematic first.", &[what, &reference]);
+            return false;
+        }
         let t = table(self);
         let calls: Vec<Call> = if t.variants.is_default() {
             let mut list = Vec::new();
@@ -803,21 +842,26 @@ impl State {
             return;
         }
         let edited: Vec<(Vec<Member>, usize, &String)> = edits.iter().map(|(row, column, value)| (t.rows[*row].members.clone(), *column, value)).collect();
+        let counts = edited.iter().any(|(_, column, _)| t.columns[*column].attribute());
         for (members, column, value) in edited {
             t.put(&members, column, value);
         }
+        if counts && let Some(result) = self.fields_table_query(true) {
+            let t = table(self);
+            t.recount(&groups::read(&result, &t.columns));
+        }
+        let t = table(self);
         t.cell = None;
         t.revision = revision;
         t.loose = true;
     }
 
     pub fn fields_table_regroup(&mut self) {
-        let t = table(self);
-        let active = t.member_at(t.active.0);
+        if !self.fields_table_settle() {
+            return;
+        }
+        table(self).reveal = true;
         self.fields_table_load();
-        let t = table(self);
-        t.active.0 = active.and_then(|(member, child)| t.row_of(&member, child)).unwrap_or(0);
-        t.reveal = true;
     }
 
     pub fn fields_table_footprint(&mut self, lib_id: &str) {
@@ -841,9 +885,16 @@ impl State {
         }
     }
 
-    pub fn fields_table_save(&mut self) {
+    pub fn fields_table_ready_to_save(&mut self) -> bool {
+        if !self.fields_table_settle() {
+            return false;
+        }
         self.fields_table_persist_view();
         self.fields_table_persist_export();
+        true
+    }
+
+    pub fn fields_table_save(&mut self) {
         self.run(crate::shell::keymap::Action::Save);
     }
 
@@ -873,7 +924,7 @@ impl State {
                 self.fields_table_load_format_presets();
                 self.fields_table_load();
             }
-            Err(reason) => self.fields_table_refuse(if redo { "Nothing to redo. %s" } else { "Nothing to undo. %s" }, &[&reason.to_string()]),
+            Err(reason) => self.fields_table_refuse(if redo { "Nothing to redo. %s" } else { "Nothing to undo. %s" }, &[reason]),
         }
     }
 }

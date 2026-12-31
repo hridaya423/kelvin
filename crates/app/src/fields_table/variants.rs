@@ -178,6 +178,9 @@ impl State {
     }
 
     pub fn fields_table_choose_variant(&mut self, label: &str) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let name = if label == DEFAULT { "" } else { label };
         let v = &mut table(self).variants;
         v.menu = false;
@@ -217,6 +220,9 @@ impl State {
     }
 
     pub fn fields_table_variant_commit(&mut self) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let v = &table(self).variants;
         let Some(entry) = v.entry.as_ref() else { return };
         let typed = entry.input.text.trim().to_owned();
@@ -249,6 +255,9 @@ impl State {
     }
 
     pub fn fields_table_variant_delete(&mut self) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let name = table(self).variants.current.clone();
         if name.is_empty() {
             return;

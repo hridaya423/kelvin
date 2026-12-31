@@ -77,6 +77,7 @@ impl State {
             show_page_limits: p.pcb_display_show_page_borders,
             ratsnest_thickness: if self.tour.is_some() { p.pcb_display_ratsnest_thickness.max(TOUR_RATSNEST_THICKNESS) } else { p.pcb_display_ratsnest_thickness },
             pad_keyline: self.tour.is_some(),
+            legible_labels: !self.appearance.exact_labels,
             printing: false,
             plotting: false,
         }
@@ -199,11 +200,9 @@ impl State {
     pub fn display_mode(&mut self, action: Action) {
         let in_footprint = self.ui.view == View::Footprint;
         let zone = match action {
-            Action::ZoneFilled => Some(ZoneDisplayMode::ShowFilled),
-            Action::ZoneOutline => Some(ZoneDisplayMode::ShowZoneOutline),
             Action::ZoneFractured => Some(ZoneDisplayMode::ShowFractureBorders),
             Action::ZoneTriangulated => Some(ZoneDisplayMode::ShowTriangulation),
-            Action::ZoneToggle => Some(if self.appearance.zone_display == ZoneDisplayMode::ShowFilled { ZoneDisplayMode::ShowZoneOutline } else { ZoneDisplayMode::ShowFilled }),
+            Action::ZoneFilled => Some(if self.appearance.zone_display == ZoneDisplayMode::ShowFilled { ZoneDisplayMode::ShowZoneOutline } else { ZoneDisplayMode::ShowFilled }),
             _ => None,
         };
         if let Some(mode) = zone {
@@ -301,7 +300,6 @@ impl State {
             Action::SketchVias => !p.pcb_display_via_fill,
             Action::SketchTracks => !p.pcb_display_track_fill,
             Action::ZoneFilled => zone == ZoneDisplayMode::ShowFilled,
-            Action::ZoneOutline => zone == ZoneDisplayMode::ShowZoneOutline,
             Action::ZoneFractured => zone == ZoneDisplayMode::ShowFractureBorders,
             Action::ZoneTriangulated => zone == ZoneDisplayMode::ShowTriangulation,
             _ => return None,

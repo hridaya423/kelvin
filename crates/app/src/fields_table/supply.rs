@@ -188,7 +188,7 @@ impl FieldsTable {
             return self.known_of(row, supplies);
         }
         let children = self.groups.iter().find(|group| group.row.members == row.members).map_or(&[][..], |group| &group.children);
-        Known::Mixed { total: children.iter().map(|child| self.known_of(child, supplies).total()).sum() }
+        Known::Mixed { total: children.iter().filter(|child| child.populated > 0).map(|child| self.known_of(child, supplies).total()).sum() }
     }
 
     pub fn cost(&self, supplies: &Supplies) -> Cost {

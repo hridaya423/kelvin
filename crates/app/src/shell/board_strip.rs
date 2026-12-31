@@ -108,6 +108,8 @@ pub(super) static BOARD_FLYOUT: [(&str, &[&str]); 10] = [
             "pcbnew.LengthTuner.TuneSingleTrack",
             "pcbnew.LengthTuner.TuneDiffPair",
             "pcbnew.LengthTuner.TuneDiffPairSkew",
+            "kelvin.Route.traceShape",
+            "kelvin.Route.viaStitching",
             "pcbnew.EditorControl.autoTrackWidth",
         ],
     ),
@@ -163,7 +165,6 @@ pub(super) static BOARD_FLYOUT: [(&str, &[&str]); 10] = [
             "common.Control.highContrastMode",
             "pcbnew.EditorControl.toggleNetHighlight",
             "pcbnew.Control.zoneDisplayEnable",
-            "pcbnew.Control.zoneDisplayDisable",
             "pcbnew.Control.zoneDisplayOutlines",
             "pcbnew.Control.zoneDisplayTesselation",
             "pcbnew.Control.padDisplayMode",
@@ -232,7 +233,7 @@ fn route() -> Tool {
         glyph: &icons::ROUTE,
         label: Some("Route"),
         main: Some(Action::RouteSingleTrack),
-        menu: &[Action::RouteSingleTrack, Action::RouteDiffPair, Action::TuneSingleTrack, Action::TuneDiffPair, Action::TuneDiffPairSkew],
+        menu: &[Action::RouteSingleTrack, Action::RouteDiffPair, Action::TuneSingleTrack, Action::TuneDiffPair, Action::TuneDiffPairSkew, Action::Panel("trace-shape"), Action::Panel("via-stitch")],
     }
 }
 
@@ -277,7 +278,7 @@ fn strip(s: &State, room: f32) -> Option<El> {
         .on_press(|s: &mut State| tools::selection_tool(s));
     let editor = if footprint { ToolbarEditor::Footprint } else { ToolbarEditor::Board };
     let entries = if footprint || s.ui.toolbars.customized(editor) { view_strip::flat_entries(s, editor) } else { curated() };
-    let plugins: Vec<(usize, String, El)> = if footprint {
+    let plugins: Vec<(usize, String, El)> = if footprint || s.view_only() {
         Vec::new()
     } else {
         super::plugin_runner::ordered(&s.plugins.entries, &s.ui.pcbnew.action_plugins)

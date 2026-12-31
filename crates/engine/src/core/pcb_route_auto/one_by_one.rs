@@ -35,7 +35,10 @@ impl Search<'_> {
         let count = connections.len();
         let done = joined(meshed);
         let searched = |index: &usize| self.checkpoints.tried.contains(&connections[*index].net);
-        let failed = (0..count).filter(|index| !done.contains(index)).filter(searched).map(|index| (index, NO_ROOM.to_string())).collect();
+        let failed = (0..count).filter(|index| !done.contains(index)).filter(searched).map(|index| {
+            let reason = no_pad_layer(self.base_board, &connections[index], &self.plan.layers_for[index], self.plan);
+            (index, reason.unwrap_or_else(|| NO_ROOM.to_string()))
+        }).collect();
         let mut best = Laid { failed, ..Laid::of(meshed.to_vec()) };
         let mut closed = BTreeSet::new();
         if let Some(more) = self.guarded(meshed).and_then(|kept| self.again(Some(&kept))).filter(|more| joined(&more.log).len() >= done.len()) {
@@ -92,6 +95,7 @@ impl Search<'_> {
         let mut laid = lay(plan, base_board, inputs, tool, &limits, seeded, checkpoints, job, rules)?;
         if let Some(scope) = &plan.repair { scope.publish(&laid.log,job); }
         close_open_lengths(plan, base_board, inputs, &mut laid, closed, job, Some(rules));
+        let mut first_check = true;
         while job.stop() == Stop::Run && laid.log != checkpoints.clean {
             job.set_phase(Phase::Checking);
             checkpoints.fills.rejoin_first = plan.full_check && plan.whole;
@@ -102,6 +106,9 @@ impl Search<'_> {
             }
             let Some(first) = found.iter().map(|&(at, _)| at).min() else { break };
             laid.tool = None;
+            if std::mem::take(&mut first_check) {
+                checkpoints.keep_sound(plan, base_board, inputs, &laid.log, closed, job);
+            }
             if rejoin::mend(plan, base_board, inputs, &mut laid.log, &found, &mut checkpoints.fills, rules, job)? {
                 continue;
             }

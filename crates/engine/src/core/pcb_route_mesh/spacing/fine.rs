@@ -134,6 +134,7 @@ pub(super) fn find(
         crowd: [&empty; 2],
         history: &vec![0; grid.flat * 2],
         layer_cost: &[STEP],
+        tolls: &[[0; 8]],
         allowed: 1,
         net: u16::try_from(net).ok()?,
         present: 0,

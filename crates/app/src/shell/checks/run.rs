@@ -93,10 +93,12 @@ pub enum Row {
     Marker(u32),
     Group { first: u32, count: u32 },
     Page { section: Section, count: u32 },
+    CauseHeading { first: usize, count: u32 },
+    Cause(usize),
     Ignored(usize),
 }
 
-fn grouped(ids: &[u32], violations: &[Violation]) -> Vec<Row> {
+pub(super) fn grouped(ids: &[u32], violations: &[Violation]) -> Vec<Row> {
     let by_id: HashMap<u32, &Violation> = violations.iter().map(|v| (v.id, v)).collect();
     let listed: Vec<&Violation> = ids.iter().filter_map(|id| by_id.get(id).copied()).collect();
     let mut rows = Vec::new();
@@ -178,6 +180,7 @@ pub struct Checks {
     pub(super) deleted: Option<Box<super::edit::Deleted>>,
     pub comment: Option<CommentEdit>,
     pub inspection: Option<super::inspect::Inspection>,
+    pub library: Box<super::library::LibraryRepair>,
     pub(super) save_asked: bool,
     pub(super) saving: Vec<Receiver<super::edit::SavedReport>>,
     pub picked: Vec<u32>,
@@ -215,6 +218,7 @@ impl Default for Checks {
             deleted: None,
             comment: None,
             inspection: None,
+            library: Default::default(),
             save_asked: false,
             saving: Vec::new(),
             picked: Vec::new(),
@@ -349,7 +353,7 @@ impl Checks {
         }
     }
 
-    fn sections(&self) -> Vec<(Section, Vec<u32>)> {
+    pub(super) fn sections(&self) -> Vec<(Section, Vec<u32>)> {
         let severities = self.severities();
         let shown = |node: &MarkerNode| node.severity & severities != 0;
         match self.shown {
@@ -385,7 +389,7 @@ impl Checks {
         }
     }
 
-    fn page_ids(&self) -> Vec<u32> {
+    pub(super) fn page_ids(&self) -> Vec<u32> {
         let page = self.page();
         let pages: &[Section] = match (self.shown, page) {
             (Checker::Design, Section::Violations) => &[Section::Violations, Section::Unconnected],
@@ -445,6 +449,7 @@ impl State {
         self.forget_deleted_marker();
         let followed = if self.checks.shown == checker { self.followed_finding() } else { None };
         self.show_checker(checker);
+        self.checks.library.deselect();
         self.checks.followed = followed;
         self.checks.released = None;
         self.checks.inspection = None;
@@ -537,12 +542,19 @@ impl State {
         let reporter = progress.clone();
         self.checks.after_edit.forget();
         let wanted = Wanted { units: options.units, report_all_track_errors: options.report_all_track_errors, refill, parity: false, every: false };
+        let fit = self.engine.as_ref().and_then(|engine| super::fit::prepare(engine, self.doc.cursor.units));
         let result = spawn("kelvin-drc", self.waker.clone(), move || {
             let started = Instant::now();
+            let with_fit = |mut markers| {
+                if !reporter.is_cancelled() && let Some(add) = fit {
+                    add(&mut markers);
+                }
+                markers
+            };
             if !options.test_footprints {
                 return match input.check_after_edit(None, wanted, Some(&reporter), |context, engine, violations| DrcMarkers::new(context, engine, violations, false)) {
                     Ok(outcome) => {
-                        let finished = Finished { markers: outcome.result, seconds: started.elapsed().as_secs_f64(), cancelled: reporter.is_cancelled() };
+                        let finished = Finished { markers: with_fit(outcome.result), seconds: started.elapsed().as_secs_f64(), cancelled: reporter.is_cancelled() };
                         Ok(Outcome::Design(finished, outcome.filled.map(|(board, report)| (board, report.refused)), of, revision, outcome.checked))
                     }
                     Err(Refused::Rules(text)) => Ok(Outcome::Failed(CheckFailure { text: DrcRefused::CustomRules(text).to_string(), rules: true })),
@@ -551,7 +563,7 @@ impl State {
             }
             let filled = if refill { input.refill_zones(&reporter) } else { None };
             let markers = match input.run(options, Some(&reporter), DrcMarkers::new) {
-                Ok(markers) => markers,
+                Ok(markers) => with_fit(markers),
                 Err(refused) => return Ok(Outcome::Failed(CheckFailure { text: refused.to_string(), rules: matches!(refused, DrcRefused::CustomRules(_)) })),
             };
             let seconds = started.elapsed().as_secs_f64();
@@ -678,6 +690,7 @@ impl State {
             self.say(super::super::feedback::Kind::Info, format!("{} result discarded", checker.short()), "The document changed while the check ran. Run it again.");
             return;
         }
+        let mut zone_fill = None;
         match result {
             Ok(Outcome::Design(finished, filled, of, revision, checked)) => {
                 let finished_seconds = finished.seconds;
@@ -689,8 +702,8 @@ impl State {
                 self.checks.done_at = self.ui.now;
                 *self.checks.ran_at = (!cancelled).then_some(revision);
                 self.checks.ran_for[Checker::Design.index()] = (!cancelled).then(|| of.clone());
-                if let Some(filled) = filled {
-                    self.keep_filled_zones(filled, &of, finished_seconds, false);
+                if !self.view_only() && !self.checks.library.rechecking() {
+                    zone_fill = filled.map(|filled| (filled, of, finished_seconds));
                 }
                 if !cancelled {
                     crate::receipt::check_finished(self, (finished_seconds * 1000.0).round() as u64, violations);
@@ -722,9 +735,11 @@ impl State {
                     }
                 }
                 self.show_markers();
+                super::library::checked(self, checker, false);
                 return;
             }
             Err(message) => {
+                super::library::checked(self, checker, false);
                 self.say(super::super::feedback::Kind::Refusal { near: None }, format!("{} not run", checker.short()), message);
                 return;
             }
@@ -732,6 +747,10 @@ impl State {
         self.checks.comment = None;
         let cancelled = self.checks.finished().is_some_and(|(_, cancelled)| cancelled);
         self.show_markers();
+        super::library::checked(self, checker, !cancelled && !self.checks_out_of_date());
+        if let Some((filled, of, seconds)) = zone_fill {
+            self.keep_filled_zones(filled, &of, seconds, false);
+        }
         if !cancelled {
             self.announce_cleared(followed);
         }
@@ -765,29 +784,16 @@ impl State {
             Checker::Design => {
                 for (i, m) in checks.drc.iter().flat_map(|f| f.markers.markers.iter().enumerate()).filter(|(_, m)| shown(&m.node)) {
                     let id = checks.id_at(checker, i).expect("sync lists the id of every marker");
-                    violations.push(violation(id, &m.node, &super::price_cliffs::rule(m.code.title(), &m.node.text), Place::Board { marker: m.drawn() }, m.position, Vec::new()));
+                    let rule = super::fit::row(&m.node.text).map_or_else(|| super::price_cliffs::rule(m.code.title(), &m.node.text), |(title, _)| title.to_owned());
+                    violations.push(violation(id, &m.node, &rule, Place::Board { marker: m.drawn() }, m.position, Vec::new()));
                 }
             }
         }
-        let rows = match (checks.shown, checks.page()) {
-            (_, Section::Ignored) => (0..checks.ignored().len()).map(Row::Ignored).collect(),
-            (Checker::Design, Section::Violations) => {
-                let sections = checks.sections();
-                let mut rows = Vec::new();
-                for section in [Section::Violations, Section::Unconnected] {
-                    let ids = sections.iter().find(|(held, _)| *held == section).map_or_else(Vec::new, |(_, ids)| ids.clone());
-                    if !ids.is_empty() {
-                        rows.push(Row::Page { section, count: ids.len() as u32 });
-                        rows.extend(grouped(&ids, &violations));
-                    }
-                }
-                rows
-            }
-            _ => grouped(&checks.page_ids(), &violations),
-        };
-        self.checks.rows = rows;
+        self.checks.library.causes = super::library::collect(self, &violations);
         self.doc.violations = violations;
         self.forget_missing();
+        self.update_check_rows();
+        super::library::select_first(self);
     }
 
     pub(in crate::shell) fn checks_follow_view(&mut self, view: View) {
@@ -802,7 +808,7 @@ impl State {
 
     pub(in crate::shell) fn clear_checks_for_a_new_document(&mut self) {
         self.forget_deleted_marker();
-        self.checks = self.checks.cleared();
+        *self.checks = self.checks.cleared();
         self.checks_follow_view(self.ui.view);
         self.ui.selected_violation = None;
         self.doc.violations.clear();
@@ -814,6 +820,7 @@ impl State {
             self.checks.shown = checker;
             self.checks.released = None;
             self.checks.inspection = None;
+            self.checks.library.deselect();
             self.ui.selected_violation = None;
             self.sync_checks();
         }
@@ -885,6 +892,7 @@ impl State {
         self.checks.inspection = None;
         self.checks.released = None;
         self.ui.selected_violation = Some(id);
+        super::library::reveal(self, id);
         let Some(v) = self.doc.violations.iter().find(|v| v.id == id).cloned() else { return };
         let section = self.checks.sections().into_iter().find(|(_, ids)| ids.contains(&id)).map(|(section, _)| section);
         if let Some(section) = section.filter(|&section| section != self.checks.page()) {
@@ -928,7 +936,8 @@ impl State {
         let [vp_x, vp_y] = canvas.viewport();
         if vp_x > 0.0 && vp_y > 0.0 {
             let mirror = if canvas.scene.mirror { -1.0 } else { 1.0 };
-            let [ring_x, ring_y] = [vp_x / 2.0 + mirror * (f64::from(at.x) - centre[0]) * scale, vp_y / 2.0 + (f64::from(at.y) - centre[1]) * scale];
+            let [off_x, off_y] = canvas.turn().apply([f64::from(at.x) - centre[0], f64::from(at.y) - centre[1]]);
+            let [ring_x, ring_y] = [vp_x / 2.0 + mirror * off_x * scale, vp_y / 2.0 + off_y * scale];
             self.ui.ring = Some(([ring_x as f32, ring_y as f32], self.ui.now));
         }
     }

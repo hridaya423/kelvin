@@ -26,6 +26,7 @@ pub(super) use super::pcb_route_contract::AUTOROUTE;
 use super::job::{Job, Phase, Stop};
 
 mod checkpoint;
+mod costs;
 pub(super) mod contact_width;
 pub(in crate::core) mod draft;
 pub(super) mod dfm;
@@ -376,12 +377,20 @@ fn finish_variant(tool: &mut RouterTool, connection: &Connection, variant: &Vari
     tool.route_to(connection.to).map_err(|failure| failure.reason)
 }
 
-fn try_connection(worlds: &mut Worlds, board: &Board, connection: &Connection, layers: &Layers, plan: &Plan, mode: PnsMode, stats: &mut FieldStats) -> Result<Vec<BoardChange>, String> {
-    for (item, left) in [(connection.source, &layers.source), (connection.target, &layers.target)] {
+fn no_pad_layer(board: &Board, connection: &Connection, layers: &Layers, plan: &Plan) -> Option<String> {
+    [(connection.source, &layers.source), (connection.target, &layers.target)].into_iter().find_map(|(item, left)| {
         let own = layers_of(board, item);
-        if left.is_empty() && !own.is_empty() && !own.iter().any(|&layer| plan.allows(connection.net, layer)) {
-            return Err(format!("NoPadLayer: layers leaves out every copper layer of {}", end_name(board, item)));
+        if !left.is_empty() || own.is_empty() || own.iter().any(|&layer| plan.allows(connection.net, layer)) {
+            return None;
         }
+        let why = if plan.protect.off_power(&own).is_some() { "layers leaves out every copper layer of" } else { "tracks may not go on a power layer, and no other layer has copper of" };
+        Some(format!("NoPadLayer: {why} {}", end_name(board, item)))
+    })
+}
+
+fn try_connection(worlds: &mut Worlds, board: &Board, connection: &Connection, layers: &Layers, plan: &Plan, mode: PnsMode, stats: &mut FieldStats) -> Result<Vec<BoardChange>, String> {
+    if let Some(reason) = no_pad_layer(board, connection, layers, plan) {
+        return Err(reason);
     }
     if planes::is_drop(connection) {
         return planes::drop_to_plane(worlds, board, connection, layers, plan, None);
@@ -466,6 +475,7 @@ pub(super) fn vias_in(log: &[Entry]) -> usize {
 pub(super) struct Plan {
     pub(super) repair: Option<super::pcb_route_repair::Scope>,
     pub(super) experiment: super::pcb_route_field::Experiment,
+    pub(super) directions: crate::pcb::layer_direction::TrackDirections,
     pub(super) windows: BTreeMap<i32, Vec<Window>>,
     pub(super) intent: Option<Arc<DesignIntent>>,
     pub(super) map: Arc<planes::PlaneMap>,
@@ -475,6 +485,7 @@ pub(super) struct Plan {
     pub(super) prepared: usize,
     pub(super) connections: Vec<Connection>,
     pub(super) layers_for: Vec<Layers>,
+    pub(super) searched: Vec<PcbLayerId>,
     pub(super) net_names: Vec<String>,
     pub(super) vias: bool,
     pub(super) pairs: bool,
@@ -489,6 +500,7 @@ pub(super) struct Plan {
     pub(super) field: bool,
     variants: bool,
     pub(super) via_cost: i64,
+    pub(super) pair_via_cost: i64,
     pub(super) retry_max: Option<i64>,
     pub(super) skew: Option<i64>,
     pub(super) file: PathBuf,
@@ -500,14 +512,6 @@ pub(super) struct Plan {
 impl Plan {
     fn in_order(&self, order: &[usize]) -> Plan {
         Plan { connections: order.iter().map(|&index| self.connections[index]).collect(), layers_for: order.iter().map(|&index| self.layers_for[index].clone()).collect(), ..self.clone() }
-    }
-
-    pub(super) fn searched_layers(&self) -> &[PcbLayerId] {
-        self.layers_for.first().map_or(&[], |layers| &layers.middle)
-    }
-
-    pub(super) fn planes(&self) -> &[PcbLayerId] {
-        &self.map.planes
     }
 
     #[cfg(test)]
@@ -545,7 +549,7 @@ impl Plan {
         let layers_for = connections.iter().map(|connection| Layers { source: layers_of(board, connection.source), target: layers_of(board, connection.target), middle: middle.clone(), planes: planes.clone(), vias: args.bool("vias"), bias: None, avoid_pour: None }).collect();
         let plane_nets = board.zones.iter().filter(|z| items.is_empty() && args.opt_json("region_mm").is_none()
             && z.net > 0 && z.is_filled && !z.is_rule_area && nets.as_ref().is_none_or(|selected| selected.contains(&z.net))).map(|z| z.net).collect();
-        Ok(Plan { retry: args.bool("retry"), second_pass: false, first_nets: BTreeSet::new(), retry_max: None, plane_nets, repair: None, keepouts:Arc::new(dfm::keepouts::Keepouts::new(board)), dfm:args.bool("dfm"), windows: BTreeMap::new(), experiment: Default::default(), intent: None, map, plane_cost:args.bool("plane_cost"), prepared:0, connections, layers_for, net_names: board.nets.clone(), vias: args.bool("vias"), pairs: args.bool("pairs"), shove: protect.shove_mode(), protect, explain: args.bool("explain"), timing: args.bool("timing"), field: args.bool("field"), variants: args.bool("variants"), via_cost: args.int("via_cost").clamp(0, 200_000_000), skew: args.opt_int("skew").map(|skew| skew.max(0)), file: file.to_path_buf(), skipped, full_check, whole: items.is_empty() && nets.is_none() && args.opt_json("region_mm").is_none() })
+        Ok(Plan { retry: args.bool("retry"), second_pass: false, first_nets: BTreeSet::new(), retry_max: None, plane_nets, repair: None, keepouts:Arc::new(dfm::keepouts::Keepouts::new(board)), dfm:args.bool("dfm"), windows: BTreeMap::new(), experiment: Default::default(), directions: Default::default(), intent: None, map, plane_cost:args.bool("plane_cost"), prepared:0, connections, layers_for, searched: middle, net_names: board.nets.clone(), vias: args.bool("vias"), pairs: args.bool("pairs"), shove: protect.shove_mode(), protect, explain: args.bool("explain"), timing: args.bool("timing"), field: args.bool("field"), variants: args.bool("variants"), via_cost: costs::via_cost(args), pair_via_cost: costs::via_cost(args), skew: args.opt_int("skew").map(|skew| skew.max(0)), file: file.to_path_buf(), skipped, full_check, whole: items.is_empty() && nets.is_none() && args.opt_json("region_mm").is_none() })
     }
 }
 

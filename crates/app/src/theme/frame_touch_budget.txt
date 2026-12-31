@@ -129,6 +129,7 @@ shell/bots/running.rs	file	1
 shell/bots/running.rs	wait	1
 shell/bots/scenes.rs	file	5
 shell/bots/store.rs	file	17
+shell/bots/store.rs	wait	1
 shell/checks/datasheets_scene.rs	file	5
 shell/checks/edit.rs	wait	2
 shell/checks/edit.rs	whole design	1

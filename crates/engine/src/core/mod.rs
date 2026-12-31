@@ -45,6 +45,7 @@ pub(crate) mod rule_state;
 mod item_effects;
 mod item_properties;
 pub mod library;
+pub mod library_repair;
 pub mod listing;
 mod board_project;
 mod board_save_as;
@@ -179,12 +180,14 @@ mod pcb_lengths;
 mod pcb_pair;
 mod pcb_fanout;
 mod stitch_vias;
+mod shape_traces;
 mod impedance_targets;
 mod stackup_preset;
 mod signal_type;
 pub use signal_type::{signal_widths, SignalType, SIGNAL_TYPES};
 mod fab_apply;
 pub mod footprint_defaults;
+mod track_direction;
 mod sch_power_flag;
 mod pcb_via_drc;
 pub mod pcb_draw;
@@ -244,6 +247,7 @@ mod pcb_reannotate;
 mod pcb_position_relative;
 mod pcb_tidy_silk;
 pub use pcb_position_relative::selection_anchor;
+pub use pcb_select::Hitter as SelectionArea;
 pub use pcb_select_point::{Coverage, Flashes, PickGeometry, coverage, coverage_ratios, pad_flashes, text_box_hits, text_hits};
 pub use self::{pcb_carry::{carry_connectivity, carry_connectivity_of_unique_items}, pcb_via::ViaMagnetic};
 mod pcb_zone_manager;
@@ -258,6 +262,8 @@ mod engine_open;
 pub use engine_open::BoardItems;
 mod engine_route;
 mod error;
+mod view_only;
+pub use view_only::VIEW_ONLY;
 pub(crate) use engine_open::board_item_map;
 use engine_open::{drawing_sheet_engine, no_libraries, read_project_settings, reload_drawing_sheet};
 mod pcb_route_auto;
@@ -557,16 +563,18 @@ use crate::library::LibraryManager;
 use crate::project::{Project, ProjectError, drawing_sheet::DrawingSheet, local_settings::LocalSettings};
 use crate::sch::{self, LoadError};
 
+pub use shape_traces::plan_traces;
 pub use args::{ArgDef, ArgKind, Args, PROBLEMS_SHOWN, Problem, ProblemKind, call_problems, problem_sentences};
 pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
 pub use board_save_as::ensure_board_extension;
 pub use design::{Design, DocId, Item};
+pub use distances::HeightLimit;
 pub use error::{BatchError, CommandError};
 use error::{bad, bad_rows, refused};
 pub use draft::{Draft, DraftMark, Parked, Refill, Stale};
 pub(crate) use draft::holds_pour;
-pub use runs::{Checkpoint, RunUndoError, RunUndone};
+pub use runs::{Checkpoint, PlacementHistory, RunUndoError, RunUndone};
 use runs::Entry;
 pub use sch_project::CREATE_PROJECT_CALL;
 pub use pcb_property::completed as board_property_completed;
@@ -641,6 +649,7 @@ pub struct Engine {
     redo: Vec<Entry>,
     revision: u64,
     newest_revision: u64,
+    save_points: BTreeMap<DocId, u64>,
     modified: BTreeSet<DocId>,
     project_modified: bool,
     project_marked_in_draft: bool,
@@ -682,6 +691,8 @@ pub struct Engine {
     own_parts: crate::parts::OwnParts,
     before_run: runs::BeforeRun,
     identity: Arc<()>,
+    view_only: bool,
+    files_locked: bool,
     interrupt: Option<Arc<crate::progress_reporter::ProgressReporter>>,
 }
 
@@ -707,7 +718,7 @@ impl Engine {
     }
 
     fn beside(&self, design: Design) -> Engine {
-        Engine { project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::around(design) }
+        Engine { files_locked: self.view_only || self.files_locked, project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::around(design) }
     }
 
     pub fn empty() -> Engine {
@@ -721,6 +732,8 @@ impl Engine {
     fn around(design: Design) -> Engine {
         Engine {
             identity: Arc::default(),
+            view_only: false,
+            files_locked: false,
             design,
             project: None,
             route: route_steps::RouteSession::default(),
@@ -728,6 +741,7 @@ impl Engine {
             redo: Vec::new(),
             revision: 0,
             newest_revision: 0,
+            save_points: BTreeMap::new(),
             modified: BTreeSet::new(),
             project_modified: false,
             project_marked_in_draft: false,
@@ -807,6 +821,10 @@ impl Engine {
 
     pub fn libraries(&self) -> &LibraryManager {
         &self.design.library_manager
+    }
+
+    pub fn refresh_library_tables(&mut self) {
+        self.design.library_manager.refresh_tables();
     }
 
     pub fn set_footprint_editor_defaults(&mut self, settings: &crate::settings::footprint_editor_settings::FootprintEditorSettings) {

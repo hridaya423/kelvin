@@ -17,7 +17,7 @@ Kelvin opens KiCad 10 files as they are (`.kicad_pro`, `.kicad_sch`, `.kicad_pcb
 | Properties panel | **Properties** (`Alt+I`), or press `E` on a selection. On a track, via, pad or footprint a second `E` opens the full window |
 | DRC and ERC dialogs | The **Checks** panel on the right (`Alt+C`). See [Checks](checks.md) |
 | Python scripting console | **Console** in the bottom panel of the **Board** view, and **Tools > Scripting Console** |
-| Plugin and Content Manager | Run **Plugin and Content Manager** from the command palette. Built-in plugins in the palette include Part Import, Fab Bundle, Interactive Assembly BOM, Panelizer, Via Stitching, and Open in Blender |
+| Plugin and Content Manager | Run **Plugin and Content Manager** from the command palette. Built-in plugins in the palette include Part Import, Fab Bundle, Interactive Assembly BOM, Panelizer, Via Stitching, Trace Shape, and Open in Blender |
 | `kicad-cli` | `kelvin`, which takes the same `pcb`, `sch`, `fp`, `sym`, `jobset`, and `version` commands. See [Command line](command-line.md) |
 | KiCad IPC API and Python action plugins | Supported. Existing action plugins appear in the board toolbar and under **Tools > External Plugins** |
 
@@ -35,7 +35,11 @@ Kelvin's default navigation differs from KiCad's in three ways, all of which **W
 
 ### Settings and libraries
 
-On first run, Kelvin detects existing KiCad installations and offers to import their settings, keys, colors, and libraries. Kelvin only reads your KiCad folders and keeps its own configuration in `~/Library/Preferences/kelvin/10.0` on macOS, `%APPDATA%\kelvin\10.0` on Windows, and `~/.config/kelvin/10.0` on Linux. Open **Preferences > Program > Maintenance** for **Bring in KiCad settings again**, **Remove what was brought over**, **Show the first run screen**, and **Save my setup report**.
+If you open a project, board or schematic before setting up Kelvin, you can continue straight to that file. With no KiCad settings available, press Enter to use the defaults. You can also open another project or locate your KiCad settings folder.
+
+If Kelvin finds KiCad settings, switch each part of the import on or off, then select **Continue**. Review the changes before you apply them. To skip the import, choose **Start fresh**.
+
+Kelvin only reads your KiCad folders and keeps its own configuration in `~/Library/Preferences/kelvin/10.0` on macOS, `%APPDATA%\kelvin\10.0` on Windows, and `~/.config/kelvin/10.0` on Linux. Open **Preferences > Program > Maintenance** for **Bring in KiCad settings again**, **Remove what was brought over**, **Show the first run screen**, and **Save my setup report**. If you reopen setup while editing, **Cancel** takes you back to your drawing. Press Esc to go back one step or close setup from the first step.
 
 Kelvin bundles KiCad's stock symbol libraries, footprint libraries, and project templates. It leaves out the 3D models: install KiCad's models to see exact part shapes, or let the **3D** view fetch what a board needs and draw stand-in bodies for the rest.
 
@@ -91,11 +95,14 @@ Drop a folder on Kelvin, or run **Convert Old Projects**. Every project in it go
 | Fabmaster | `.fab`, `.txt` | – |
 | gEDA | `.pcb` | `.sch` |
 | LTspice | – | `.asc` |
+| ODB++ | `.zip`, `.tgz` | – |
 | PADS | `.asc` | `.txt` |
 | P-CAD | `.pcb` (ASCII) | – |
 | SolidWorks PCB | `.SWPcbDoc` | – |
 
 The EasyEDA importers also read JLCEDA files, and the gEDA importer reads Lepton EDA files.
+
+ODB++ is made for manufacturing, so some design information is not in it. Kelvin rebuilds the footprints, tracks, vias, zones and nets. The empty areas of a zone come in as cutouts, so a refill keeps them empty. Texts come in as lines, and the design rules start at their defaults. Import a `.zip` or `.tgz` package, or the `matrix` file of an unpacked one.
 
 For PADS Logic, use a `.txt` file. The schematic editor treats `.asc` files as LTspice schematics.
 

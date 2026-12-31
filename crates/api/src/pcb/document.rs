@@ -127,6 +127,9 @@ impl PcbHandler {
 
     pub(super) fn handle_revert_document(&mut self, engine: &mut Engine, request: &cmd::RevertDocument) -> Result<(), ApiResponseStatus> {
         validate_document(engine, request.document.as_ref())?;
+        if engine.view_only() {
+            return Err(bad_request(kelvin_engine::core::VIEW_ONLY));
+        }
         let path = board(engine)?.0.to_path_buf();
         let previous = std::mem::replace(engine, Engine::open(&path).map_err(|error| bad_request(error.to_string()))?);
         if self.keep_reverted {

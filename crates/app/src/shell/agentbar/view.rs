@@ -132,15 +132,16 @@ pub(super) fn send_button(s: &State) -> El {
 }
 
 fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    if s.agent_bar.edit.is_composing() {
+        return false;
+    }
     let nothing_typed = s.agent_bar.edit.text.is_empty() && !s.agent_bar.edit.has_history();
     let passed = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| matches!(action, Action::AcceptProposal | Action::RejectProposal | Action::StopAgent | Action::AgentBar | Action::AgentWorkspace | Action::KeepAgentRun | Action::UndoAgentRun) || (nothing_typed && matches!(action, Action::Undo | Action::Redo)));
     if let Some(action) = passed {
+        if tx.key_repeat() && matches!(action, Action::AcceptProposal | Action::RejectProposal) { return true; }
         tx.instant();
         s.run(action);
         return true;
-    }
-    if s.agent_bar.edit.is_composing() {
-        return false;
     }
     if super::tasks::mention_key(s, ev, tx) { return true; }
     match ev.key {
@@ -162,7 +163,7 @@ fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     }
 }
 
-pub(super) fn escape(s: &mut State, tx: &mut rune::Tx) -> bool {
+pub(in crate::shell) fn escape(s: &mut State, tx: &mut rune::Tx) -> bool {
     if let Some(menu) = close_menu(s) {
         tx.return_focus(trigger_key(menu), true);
         return true;
@@ -270,14 +271,6 @@ fn working_row(s: &State, compact: bool) -> El {
         .child(action_button(s, "agent-stop", "Stop", Action::StopAgent, false, compact))
 }
 
-fn unfenced(s: &State) -> Option<String> {
-    s.agent_bar.problem.clone().filter(|why| why == kelvin_ax::programs::agents::CODEX_UNFENCED_ON_WINDOWS)
-}
-
-pub(super) fn no_agent_words(s: &State) -> String {
-    unfenced(s).unwrap_or_else(|| "Install Claude Code or Codex on this computer, then look again.".to_owned())
-}
-
 fn notice_row(s: &State, line: super::Line) -> El {
     let c = &s.theme.c;
     let (words, action) = match line {
@@ -286,7 +279,7 @@ fn notice_row(s: &State, line: super::Line) -> El {
             close(s);
             s.run(Action::OpenProject);
         }))),
-        _ => (unfenced(s).unwrap_or_else(|| "No agent connected".to_owned()), Some(button_caps(&s.theme.kit, c, "agent-look-again", "Look again", Vec::new(), Weight::Secondary).on_press(super::look_again))),
+        _ => ("No agent connected".to_owned(), Some(button_caps(&s.theme.kit, c, "agent-install", "Install…", Vec::new(), Weight::Secondary).on_press(|s: &mut State| super::chat::set(s, true)))),
     };
     let connect = (line == super::Line::NoAgent).then(|| action_button(s, "agent-connect-outside", "Connect\u{2026}", Action::ConnectAgentOutside, false, true));
     row()

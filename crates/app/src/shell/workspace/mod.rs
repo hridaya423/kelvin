@@ -22,7 +22,6 @@ pub use memory::resident_bytes;
 pub struct Workspace {
     tabs: Vec<Tab>,
     active: usize,
-    pub split_dock: Option<super::dock::Layout>,
     pub supplies: crate::fields_table::supply::Supplies,
     pub circuit: Option<circuit::Clip>,
     pub written: Vec<PathBuf>,
@@ -123,10 +122,8 @@ fn hand_tab_over(from: &mut State, to: &mut State, viewports: bool) {
 
 fn hand_tab_to(from: &mut State, to: &mut State) {
     hand_tab_over(from, to, true);
-    if to.split.on || from.split.on {
-        super::dock::reflect(to);
-        split::settle(to);
-    }
+    super::dock::reflect(to);
+    split::settle(to);
     hand_agents_back(from, to);
     super::agentbar::chat::hand_over(from, to);
 }
@@ -197,7 +194,8 @@ fn title_of(s: &State) -> String {
     }
 }
 
-pub(super) fn opened_file(s: &State) -> Option<PathBuf> {
+pub(crate) fn opened_file(s: &State) -> Option<PathBuf> {
+    if let Some(p) = &s.product { return Some(p.path.clone()); }
     match (&s.opening, s.engine.as_ref()) {
         (_, Some(engine)) => {
             let design = engine.design();
@@ -210,6 +208,7 @@ pub(super) fn opened_file(s: &State) -> Option<PathBuf> {
 }
 
 fn asked_file(path: &Path) -> PathBuf {
+    if super::assembly::matches(path) { return path.to_owned(); }
     if path.is_dir() {
         return super::open::project_file(path).unwrap_or_else(|_| path.to_path_buf());
     }
@@ -311,7 +310,8 @@ pub fn activate(s: &mut State, index: usize) -> bool {
     std::mem::swap(s, &mut *incoming);
     s.workspace.tabs[left].parked = Some(incoming);
     s.workspace.active = index;
-    s.manager.shown = s.engine.is_none() && !matches!(s.opening, Opening::Loading { .. });
+    super::assembly::refresh(s);
+    s.manager.shown = s.product.is_none() && s.engine.is_none() && !matches!(s.opening, Opening::Loading { .. });
     s.emphasize();
     true
 }
@@ -329,6 +329,9 @@ pub(super) fn park_and_add(s: &mut State) {
     s.workspace.ensure_first();
     settle(s);
     let mut fresh = Box::new(State::blank());
+    fresh.ui.docks.clone_from(&s.ui.docks);
+    fresh.ui.split_dock = s.ui.split_dock;
+    fresh.ui.panels = s.ui.panels;
     let left = s.workspace.active;
     hand_tab_to(s, &mut fresh);
     std::mem::swap(s, &mut *fresh);
@@ -389,7 +392,7 @@ pub fn open_project(s: &mut State, file: PathBuf, override_foreign: bool) -> boo
         }
         return true;
     }
-    if s.engine.is_none() && !matches!(s.opening, Opening::Loading { .. }) {
+    if s.product.is_none() && s.engine.is_none() && !matches!(s.opening, Opening::Loading { .. }) {
         return false;
     }
     if refuse_if_busy(s) {
@@ -522,6 +525,7 @@ pub fn left(s: &mut State) {
         let Some(parked) = tab.parked.as_deref_mut() else { continue };
         parked.shutdown_plugin_processes();
         parked.finish_saving();
+        split_memory::save_views(parked);
         parked.write_view_settings();
         let keep = parked.unsaved_work() && !parked.answered(tab.resolved);
         parked.close_autosave(keep);

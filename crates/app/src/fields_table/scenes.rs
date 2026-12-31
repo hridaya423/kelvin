@@ -50,10 +50,7 @@ pub fn probe(s: &mut State) {
         (row, t.active.1)
     };
     s.fields_table_activate(row, column, &mut rune::Tx::default());
-    let still = s.sheets.as_ref().is_some_and(|sheets| sheets.entries[sheets.current].path == current);
-    if still {
-        s.fields_table_probe();
-    }
+    s.fields_table_locate();
 }
 
 pub fn variants(s: &mut State) {
@@ -109,6 +106,7 @@ pub fn preset_naming(s: &mut State) {
         eprintln!("kelvin: scene set-up symbol-fields-table-preset-name: the fields table did not open");
         return;
     }
+    s.workspace.supplies.foot.presets = true;
     s.fields_table_apply_preset("Grouped By Value");
     s.fields_table_begin_preset();
     table(s).naming = Some(TextEdit::new("Attributes"));

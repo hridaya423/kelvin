@@ -206,6 +206,9 @@ impl State {
     }
 
     pub fn mark_line(&mut self, at: usize) {
+        if self.refused_view_only("Assembly progress unchanged") {
+            return;
+        }
         let Some(assembly) = self.native.assembly.as_mut() else { return };
         let Some(line) = assembly.lines.get(at) else { return };
         let only = assembly.only.clone().filter(|_| assembly.chosen == at);
@@ -214,6 +217,9 @@ impl State {
     }
 
     fn mark_reference(&mut self, reference: String) {
+        if self.refused_view_only("Assembly progress unchanged") {
+            return;
+        }
         if let Some(assembly) = self.native.assembly.as_mut() {
             assembly.mark(&[reference]);
         }
@@ -400,7 +406,7 @@ pub(super) fn view(s: &State) -> Option<El> {
     let assembly = s.native.assembly.as_ref()?;
     let c = &s.theme.c;
     let (done, total) = assembly.progress();
-    let title = col().min_w(0.0).shrink().child(text("Assembly").font(ty::BODY_STRONG).color(c.ink)).child(text(format!("{done} of {total} lines placed")).font(ty::FIGURE).color(c.ink));
+    let title = col().min_w(0.0).shrink().child(text("Interactive BOM").font(ty::BODY_STRONG).color(c.ink)).child(text(format!("{done} of {total} lines placed")).font(ty::FIGURE).color(c.ink));
     let close = chrome::icon_button(c, "assembly-close".into(), &glyphs::CLOSE, space::ICON_BUTTON, false).focusable(true).role("button").label("Close the assembly view").help("Close").on_press(State::close_assembly);
     let head = parts::header_bar(c, title, close);
     let sides = [Facing::Both, Facing::Front, Facing::Back];
@@ -467,7 +473,7 @@ pub(super) fn view(s: &State) -> Option<El> {
             .h_full()
             .min_h(0.0)
             .role("region")
-            .label("Assembly")
+            .label("Interactive BOM")
             .child(head)
             .child(bar)
             .child(search)

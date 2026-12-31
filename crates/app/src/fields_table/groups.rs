@@ -1,10 +1,12 @@
 // Port of KiCad 10.0.8 eeschema/fields_data_model.cpp (ExpandRow, CollapseRow, ExpandCollapseRow, IsExpanderColumn, CollapseForSort, ExpandAfterSort): the rows of the table with the symbols of each open group below it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 use kelvin_engine::libeval::units::wild_compare_string;
 use kelvin_engine::parts::jlc::Wanted;
+use kelvin_engine::sch::annotate::symbol_ref;
+use kelvin_engine::sch::screen::SchItem;
 
 use super::supply::Maker;
 use super::{Column, FieldsTable, INDETERMINATE, table};
@@ -61,6 +63,11 @@ enum Mark {
 }
 
 impl Group {
+    fn add_up(&mut self) {
+        let sum = |of: fn(&Row) -> usize| self.children.iter().map(of).sum();
+        (self.row.populated, self.row.dnp, self.row.excluded) = (sum(|child| child.populated), sum(|child| child.dnp), sum(|child| child.excluded));
+    }
+
     fn settle(&mut self, maker: &Maker) {
         match self.children.first() {
             Some(first) => {
@@ -202,22 +209,41 @@ impl FieldsTable {
             if count == 0 {
                 continue;
             }
-            for child in group.children.iter_mut().filter(|child| hit(child) > 0) {
+            for child in group.children.iter_mut().filter(|child| hit(child) > 0 && child.inherited.get(column) != Some(&true)) {
                 child.put(column, value, mark, !shared);
                 child.part = maker.part(&child.resolved);
             }
-            let same = count == group.row.members.len() || group.children.iter().all(|child| child.cells[column] == value);
+            let same = group.children.iter().all(|child| child.cells[column] == value);
             group.row.put(column, if same { value } else { INDETERMINATE }, mark.filter(|_| group.children.is_empty()), !shared);
             if !group.children.is_empty() {
                 group.row.overridden[column] = group.children.iter().any(|child| child.overridden[column]);
             }
             if mark.is_some() && !group.children.is_empty() {
-                let sum = |of: fn(&Row) -> usize| group.children.iter().map(of).sum();
-                (group.row.populated, group.row.dnp, group.row.excluded) = (sum(|child| child.populated), sum(|child| child.dnp), sum(|child| child.excluded));
+                group.add_up();
             }
             group.settle(&maker);
         }
         self.parts = self.wanted();
+        self.lay_out_rows();
+        self.measure_columns();
+    }
+
+    pub fn recount(&mut self, fresh: &[Group]) {
+        let leaves = |group: &Group| if group.children.is_empty() { vec![group.row.clone()] } else { group.children.clone() };
+        let counts: HashMap<Member, [usize; 3]> = fresh.iter().flat_map(leaves).filter_map(|row| Some((row.members.first()?.clone(), [row.populated, row.dnp, row.excluded]))).collect();
+        let take = |row: &mut Row| {
+            if let Some(&[populated, dnp, excluded]) = row.members.first().and_then(|member| counts.get(member)) {
+                (row.populated, row.dnp, row.excluded) = (populated, dnp, excluded);
+            }
+        };
+        for group in &mut self.groups {
+            if group.children.is_empty() {
+                take(&mut group.row);
+                continue;
+            }
+            group.children.iter_mut().for_each(take);
+            group.add_up();
+        }
         self.lay_out_rows();
         self.measure_columns();
     }
@@ -262,7 +288,26 @@ impl FieldsTable {
 }
 
 impl State {
+    pub(super) fn fields_table_unnumbered(&self, edits: &[(usize, usize, String)]) -> Option<String> {
+        let t = self.fields_table.as_ref().filter(|t| t.variants.is_default())?;
+        let edited: Vec<&Member> = edits.iter().flat_map(|(row, _, _)| &t.rows[*row].members).collect();
+        let named: HashSet<&str> = edited.iter().map(|member| member.reference.as_str()).filter(|reference| reference.ends_with('?')).collect();
+        if named.is_empty() {
+            return None;
+        }
+        let ids: HashSet<&str> = edited.iter().map(|member| member.id.as_str()).collect();
+        let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
+        let others = schematic.hierarchy.iter().flat_map(|sheet| {
+            let symbols = schematic.screens[sheet.screen].screen.items.iter().filter_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol) } else { None });
+            symbols.map(|symbol| (symbol.uuid.to_string(), symbol_ref(symbol, &sheet.path)))
+        });
+        others.filter(|(id, reference)| named.contains(reference.as_str()) && !ids.contains(id.as_str())).map(|(_, reference)| reference).next()
+    }
+
     pub fn fields_table_expand(&mut self, row: usize, open: bool) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let t = table(self);
         let Some(found) = t.rows.get(row).filter(|found| found.place == if open { Place::Collapsed } else { Place::Expanded }) else { return };
         let members = found.members.clone();
@@ -277,6 +322,9 @@ impl State {
     }
 
     pub fn fields_table_expand_all(&mut self) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let t = table(self);
         let member = t.rows.get(t.active.0).and_then(|row| row.members.first()).cloned();
         if t.all_expanded() {

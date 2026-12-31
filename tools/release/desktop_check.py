@@ -234,17 +234,24 @@ def new_things():
     set_up(update={"checked": int(time.time()), "enabled": False, "install": False})
     project = f"{base}/project"
     shutil.rmtree(project, ignore_errors=True)
-    shutil.copytree(os.environ["PROJECT"], project)
-    remote = f"{base}/remote.git"
-    git = lambda *arguments: subprocess.run(["git", "-c", "user.name=Ada Lovelace", "-c", "user.email=ada@example.com", *arguments], cwd=project, check=True, capture_output=True)
-    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", remote], check=True)
-    for arguments in (("init", "-q", "-b", "main"), ("config", "user.name", "Ada Lovelace"), ("config", "user.email", "ada@example.com"), ("add", "-A"), ("commit", "-qm", "First"), ("remote", "add", "origin", remote), ("push", "-qu", "origin", "main")):
-        git(*arguments)
-    pathlib.Path(f"{project}/notes.txt").write_text("a change\n")
-    start(program, glob.glob(f"{project}/*.kicad_pcb")[0])
+    share = f"{os.path.dirname(program)}/.." if system == "macos" else glob.glob(f"{os.path.dirname(program)}/app-*")[0]
+    demo, = glob.glob(f"{share}/**/demos/pic_programmer", recursive=True)
+    shutil.copytree(demo, project)
+    text = lambda kind: "".join(pathlib.Path(path).read_text(encoding="utf-8") for path in sorted(glob.glob(f"{project}/*.{kind}")))
+    polygons = text("kicad_pcb").count("(gr_poly")
+    start(program, f"{project}/pic_programmer.kicad_pro")
     shot("open")
     press_through(os.environ["STEPS"])
-    print(subprocess.run(["git", "log", "--oneline", "--all", "--decorate"], cwd=project, capture_output=True, text=True).stdout, flush=True)
+    print("symbols with the typed value", text("kicad_sch").count("CHECKED-034"), "polygons", polygons, "->", text("kicad_pcb").count("(gr_poly"), flush=True)
+    assert "CHECKED-034" in text("kicad_sch"), "the value typed in the BOM was not saved"
+    assert text("kicad_pcb").count("(gr_poly") > polygons, "the shaped trace was not saved"
+    if system == "linux":
+        close_all()
+        plain, = glob.glob(f"{os.path.dirname(program)}/app-*/bin/kelvin")
+        subprocess.run(["script", "-qec", plain, "/dev/null"], env=env, check=True, timeout=20)
+        time.sleep(8)
+        shot("plain-kelvin")
+        assert running(), "plain kelvin did not open the app"
 
 
 try:

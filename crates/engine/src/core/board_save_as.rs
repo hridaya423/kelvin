@@ -28,7 +28,7 @@ impl Engine {
         let held = self.modified.remove(&super::DocId::Board);
         let saved = self.save();
         if held {
-            self.mark_unsaved(super::DocId::Board);
+            self.modified.insert(super::DocId::Board);
         }
         saved
     }
@@ -40,12 +40,13 @@ impl Engine {
         }
         let saved = self.save();
         for doc in held {
-            self.mark_unsaved(doc);
+            self.modified.insert(doc);
         }
         saved
     }
 
     pub fn save_board_copy(&self, path: &Path, create_project: bool) -> Result<Vec<PathBuf>, SaveError> {
+        self.refuse_write()?;
         let target = ensure_board_extension(path);
         let io = |path: &Path, error| SaveError { path: path.to_path_buf(), error };
         crate::atomic_file::write_text(&target, &self.design.render(super::DocId::Board)).map_err(|error| io(&target, error))?;

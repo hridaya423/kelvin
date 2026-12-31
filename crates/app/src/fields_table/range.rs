@@ -1,8 +1,10 @@
 // Port of KiCad 10.0.8 common/grid_tricks.cpp (cutcopy, paste_clipboard, paste_text, onKeyDown) and eeschema/dialogs/dialog_symbol_fields_table.cpp (OnTableRangeSelected): the range of cells of the table, and its copy, cut, paste and clear.
 
-use rune::Tx;
+use std::borrow::Cow;
 
-use super::{FieldsTable, INDETERMINATE, cell_key, row_key, table};
+use rune::{ClipboardContent, Tx};
+
+use super::{FieldsTable, INDETERMINATE, Place, cell_key, row_key, table};
 use crate::shell::State;
 
 fn attribute_text(typed: &str) -> Option<&'static str> {
@@ -13,9 +15,44 @@ fn attribute_text(typed: &str) -> Option<&'static str> {
     }
 }
 
+fn quoted_cell(text: &str) -> Option<(String, &str)> {
+    let mut rest = text.strip_prefix('"')?;
+    let mut cell = String::new();
+    loop {
+        let (before, after) = rest.split_once('"')?;
+        cell.push_str(before);
+        match after.strip_prefix('"') {
+            Some(more) => {
+                cell.push('"');
+                rest = more;
+            }
+            None => return (after.is_empty() || after.starts_with(['\t', '\n'])).then_some((cell, after)),
+        }
+    }
+}
+
 fn lines_of(text: &str) -> Vec<Vec<String>> {
     let text = text.replace("\r\n", "\n");
-    text.strip_suffix('\n').unwrap_or(&text).split('\n').map(|line| line.split('\t').map(str::to_owned).collect()).collect()
+    let mut rest = text.strip_suffix('\n').unwrap_or(&text);
+    let mut lines = vec![Vec::new()];
+    loop {
+        let (cell, after) = quoted_cell(rest).unwrap_or_else(|| {
+            let end = rest.find(['\t', '\n']).unwrap_or(rest.len());
+            (rest[..end].to_owned(), &rest[end..])
+        });
+        lines.last_mut().expect("a line is open").push(cell);
+        if after.starts_with('\n') {
+            lines.push(Vec::new());
+        }
+        match after.get(1..) {
+            Some(more) => rest = more,
+            None => return lines,
+        }
+    }
+}
+
+fn spreadsheet_cell(text: &str) -> Cow<'_, str> {
+    if text.starts_with('"') || text.contains(['\t', '\n', '\r']) { format!("\"{}\"", text.replace('"', "\"\"")).into() } else { text.into() }
 }
 
 impl FieldsTable {
@@ -44,7 +81,7 @@ impl FieldsTable {
     pub fn range_text(&self) -> String {
         let (rows, columns) = self.range();
         rows.filter_map(|row| self.rows.get(row))
-            .map(|row| columns.iter().map(|&column| row.cells.get(column).map_or("", String::as_str)).collect::<Vec<_>>().join("\t"))
+            .map(|row| columns.iter().map(|&column| spreadsheet_cell(row.cells.get(column).map_or("", String::as_str))).collect::<Vec<_>>().join("\t"))
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -136,16 +173,23 @@ impl State {
         }
     }
 
+    pub fn fields_table_paste_content(&mut self, content: &ClipboardContent) {
+        if self.fields_table.is_some() && !(content.text().is_empty() && content.is_rich()) {
+            self.fields_table_paste(content.text());
+        }
+    }
+
     pub fn fields_table_paste(&mut self, text: &str) {
         let t = table(self);
         let lines = lines_of(text);
         let (rows, columns) = t.range();
-        let one = lines.len() == 1 && lines[0].len() == 1;
-        let shown = t.shown_places();
         let mut wanted = Vec::new();
-        if one {
-            wanted.extend(rows.flat_map(|row| columns.iter().map(move |&column| (row, column))).map(|(row, column)| (row, column, lines[0][0].clone())));
+        if rows.start() != rows.end() || columns.len() > 1 {
+            for (row, line) in rows.zip(lines.iter().cycle()) {
+                wanted.extend(columns.iter().zip(line.iter().cycle()).map(|(&column, cell)| (row, column, cell.clone())));
+            }
         } else {
+            let shown = t.shown_places();
             let first = columns.first().and_then(|column| shown.iter().position(|at| at == column)).unwrap_or(0);
             for (row, line) in (*rows.start()..t.rows.len()).zip(&lines) {
                 wanted.extend(shown[first..].iter().zip(line).map(|(&column, cell)| (row, column, cell.clone())));
@@ -165,12 +209,15 @@ impl State {
     fn fields_table_write(&mut self, wanted: Vec<(usize, usize, String)>) {
         let t = table(self);
         let asked = wanted.len();
-        let mut edits = Vec::new();
+        let mut edits: Vec<(usize, usize, String)> = Vec::new();
+        let covered = |edits: &[(usize, usize, String)], row: usize, column: usize| {
+            t.rows[row].place == Place::Child && edits.iter().any(|(above, at, _)| *at == column && t.rows[*above].group() && t.rows[*above].members.contains(&t.rows[row].members[0]))
+        };
         let mut skipped = 0;
         for (row, column, value) in wanted {
             let value = if t.columns[column].attribute() { attribute_text(&value).map(str::to_owned) } else { Some(value) };
             match value.filter(|value| value != INDETERMINATE && t.accepts(row, column)) {
-                Some(value) if t.rows[row].cells[column] == value => {}
+                Some(value) if t.rows[row].cells[column] == value && !covered(&edits, row, column) => {}
                 Some(value) => edits.push((row, column, value)),
                 None => skipped += 1,
             }

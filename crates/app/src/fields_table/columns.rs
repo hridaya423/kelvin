@@ -178,6 +178,9 @@ impl State {
     }
 
     pub fn fields_table_move_column(&mut self, from: usize, to: usize) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let t = table(self);
         if from == to || from.max(to) >= t.columns.len() {
             return;

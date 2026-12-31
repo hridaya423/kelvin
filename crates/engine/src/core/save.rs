@@ -18,6 +18,7 @@ pub enum Editor {
 
 impl Engine {
     fn save_allowed(&self) -> Result<(), SaveError> {
+        self.refuse_write()?;
         if self.poisoned.is_some() {
             return Err(SaveError { path: self.design.dir.clone(), error: io::Error::other("Kelvin hit an internal error and the design in memory may be damaged. Save a copy under another name, or reload the project") });
         }
@@ -54,7 +55,7 @@ impl Engine {
     pub(super) fn write_document(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
         let path = self.design.file(doc).to_path_buf();
         if path.as_os_str().is_empty() {
-            self.modified.remove(&doc);
+            self.saved_document(doc);
             return Ok(Vec::new());
         }
         crate::atomic_file::write_text(&path, &self.design.render(doc)).map_err(|error| SaveError { path: path.clone(), error })?;
@@ -64,7 +65,7 @@ impl Engine {
             let table = self.design.libraries[index].table_row.clone().unwrap_or_default();
             symbol_edit::write_table_row(&mut self.design, index).map_err(|error| SaveError { path: table, error })?;
         }
-        self.modified.remove(&doc);
+        self.saved_document(doc);
         Ok(vec![path])
     }
 
@@ -195,7 +196,13 @@ impl Engine {
         held
     }
 
+    fn saved_document(&mut self, doc: DocId) {
+        self.save_points.insert(doc, self.newest_revision);
+        self.modified.remove(&doc);
+    }
+
     pub fn mark_unsaved(&mut self, doc: DocId) {
+        self.save_points.insert(doc, self.newest_revision);
         self.modified.insert(doc);
         if let Some(marked) = &mut self.drafting {
             marked.insert(doc);
@@ -254,7 +261,7 @@ impl Engine {
                     later.writes.push((doc, path.clone(), LaterWrite::Board(self.design.board_snapshot().unwrap())));
                 }
                 written.extend([path, file]);
-                self.modified.remove(&doc);
+                self.saved_document(doc);
                 continue;
             }
             if !board_now && !path.as_os_str().is_empty() {
@@ -266,7 +273,7 @@ impl Engine {
                 if let Some(write) = write {
                     written.push(path.clone());
                     later.writes.push((doc, path, write));
-                    self.modified.remove(&doc);
+                    self.saved_document(doc);
                     continue;
                 }
             }

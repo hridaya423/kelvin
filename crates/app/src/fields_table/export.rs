@@ -136,6 +136,9 @@ impl State {
     }
 
     pub fn fields_table_tab(&mut self, tab: Tab) {
+        if !self.fields_table_settle() {
+            return;
+        }
         let t = table(self);
         t.cell = None;
         t.tab = tab;

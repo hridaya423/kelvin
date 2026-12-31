@@ -17,7 +17,7 @@ pub(super) struct Change {
 type Score = (usize, usize, u32);
 
 impl Mesh<'_> {
-    fn worth(&self, crowd: &[u8], path: &Path) -> u32 {
+    fn worth(&self, net: &Net, crowd: &[u8], path: &Path) -> u32 {
         let lattice = self.lattice;
         let mut worth = 0;
         let mut heading = None;
@@ -26,10 +26,10 @@ impl Mesh<'_> {
                 heading = None;
                 continue;
             }
-            let ((_, ax, ay), (_, bx, by)) = (lattice.split(pair[0]), lattice.split(pair[1]));
+            let ((layer, ax, ay), (_, bx, by)) = (lattice.split(pair[0]), lattice.split(pair[1]));
             let direction = (0..8).find(|&way| (DX[way], DY[way]) == (bx - ax, by - ay));
             let step = if ax != bx && ay != by { DIAGONAL } else { STEP };
-            worth += step + if heading.is_some_and(|heading| Some(heading) != direction) { self.soft_turn } else { 0 };
+            worth += step + direction.map_or(0, |way| self.tolls_of(net)[layer][way]) + if heading.is_some_and(|heading| Some(heading) != direction) { self.soft_turn } else { 0 };
             if direction.is_some_and(|direction| alone(lattice, crowd, pair[1], direction)) {
                 worth += step * self.lone / STEP;
             }
@@ -41,7 +41,7 @@ impl Mesh<'_> {
     fn score(&self, net: &Net, paths: &[Path]) -> Score {
         let vias = paths.iter().map(|path| path.vias(self.lattice).count()).sum();
         let crowd = self.seen_by(net.style)[0];
-        let length = paths.iter().map(|path| self.worth(crowd, path)).sum();
+        let length = paths.iter().map(|path| self.worth(net, crowd, path)).sum();
         (Web::of(net, self.lattice, paths).open(), vias, length)
     }
 

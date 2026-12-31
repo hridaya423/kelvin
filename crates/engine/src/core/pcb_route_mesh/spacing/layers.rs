@@ -271,6 +271,7 @@ impl Draft<'_> {
             crowd: [&empty; 2],
             history: &vec![0; count],
             layer_cost: &vec![STEP; grid.layers.len()],
+            tolls: &vec![[0; 8]; grid.layers.len()],
             allowed: u32::MAX,
             net: u16::try_from(net).ok()?,
             present: 0,

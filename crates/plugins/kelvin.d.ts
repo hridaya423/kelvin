@@ -486,6 +486,20 @@ type AssemblyThing = {id: string; name: string; role: "case"|"screw"|"standoff"|
 type AssemblyOpening = {part: string; face: "left"|"right"|"front"|"back"|"top"|"bottom"; plug?: [number,number]};
 type AssemblyFinding = {kind: string; severity: "error"|"warning"|"unchecked"; message: string; places: Record<string,string>[]; at?: AssemblyPoint};
 
+/** The pages of the project's documentation in Doc/. The index, the folders and the links follow each call, and in the app the person reviews it first. To change the text of a page use kelvin.write. */
+interface KelvinPages {
+  /** The pages in the order of the index, then those outside it. Example: return kelvin.pages.list() */
+  list(): { page: string; title?: string; number?: string | null; depth?: number; in_index?: false }[];
+  /** A page with its line in the index, at the end or under a page. The first page of a project makes the whole book. Example: return kelvin.pages.create({title: "Power", text: "The board takes 9 V.", under: "Doc/supply.md"}) */
+  create(page: { title: string; text: string; under?: string }): { page: string; links_changed_in: number; written?: false };
+  /** Moves a page with its subpages. Give one of under, before and after, or none for the end of the index. Example: return kelvin.pages.move("Doc/tests.md", {under: "Doc/assembly.md"}) */
+  move(page: string, to?: { under: string } | { before: string } | { after: string }): { page: string; links_changed_in: number; written?: false };
+  /** A new title, file name and links. Example: return kelvin.pages.rename("Doc/tests.md", "Test plan") */
+  rename(page: string, title: string): { page: string; links_changed_in: number; written?: false };
+  /** Deletes a page without subpages and its line in the index. Links to it stay as they are. Example: return kelvin.pages.delete("Doc/old.md") */
+  delete(page: string): { deleted: string; written?: false };
+}
+
 /** Boards, wiring, case pieces and checks for the open product. */
 interface KelvinAssembly {
   /** Only requested sections. Connectors give [part, [[pin, net], ...]]. Example: return kelvin.assembly.read({show:["connectors"], board:"main"}) */
@@ -1392,6 +1406,7 @@ declare namespace kelvin {
   export { importDesign as import };
   const _export: KelvinExport;
   export { _export as export };
+  const pages: KelvinPages;
   const assembly: KelvinAssembly;
   const _case: KelvinCase;
   export { _case as case };

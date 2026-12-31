@@ -128,6 +128,7 @@ fn pages(s: &State, d: &Docs) -> Vec<El> {
                 let target = chapter.page.clone().map_or_else(|| At::Draft(chapter.title.clone()), At::Page);
                 let on = d.at == target;
                 let row = page_row(s, d, entry_key(at), &chapter.title, chapter.number.as_deref(), chapter.depth, target, present);
+                let row = row.on_secondary_press(move |s: &mut State, point, _| s.docs_page_menu(Held::Entry(at), [point.x, point.y]));
                 if chapter.number.is_none() {
                     row
                 } else {
@@ -135,7 +136,7 @@ fn pages(s: &State, d: &Docs) -> Vec<El> {
                         naming_under = Some(chapter.depth);
                     }
                     let row = if tree::takes_under(d, at) { row.fill(c.accent_wash).border(1.0, c.accent) } else { row };
-                    let row = row.hover_group().children(chapter.page.is_some().then(|| add_under(s, at, &chapter.title, on))).on_secondary_press(move |s: &mut State, point, _| s.docs_page_menu(at, [point.x, point.y]));
+                    let row = row.hover_group().children(chapter.page.is_some().then(|| add_under(s, at, &chapter.title, on)));
                     tree::draggable(row, d, Held::Entry(at), top, pinned)
                 }
             }
@@ -147,7 +148,7 @@ fn pages(s: &State, d: &Docs) -> Vec<El> {
         rows.push(group_label(c, s.tr("Not in the index")).key("docs-unlisted-group").mt(step::S2));
         top += step::S2 + space::ROW_H;
         rows.extend(d.book.unlisted.iter().enumerate().map(|(at, page)| {
-            let row = page_row(s, d, format!("docs-unlisted-{at}"), &d.title_of(page), None, 0, At::Page(page.clone()), true);
+            let row = page_row(s, d, format!("docs-unlisted-{at}"), &d.title_of(page), None, 0, At::Page(page.clone()), true).on_secondary_press(move |s: &mut State, point, _| s.docs_page_menu(Held::Loose(at), [point.x, point.y]));
             tree::draggable(row, d, Held::Loose(at), top + at as f32 * space::ROW_H, pinned)
         }));
     }

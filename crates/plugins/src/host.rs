@@ -260,7 +260,7 @@ pub(crate) fn parse<T: serde::de::DeserializeOwned>(op: &str, args: Value) -> Re
 
 fn writes_or_starts(op: &str) -> Option<&'static str> {
     matches!(op,
-        "file_write" | "export_fab" | "fab_check" | "export_ibom" | "export_model" | "export_render3d" | "export_layers"
+        "file_write" | "page_create" | "page_move" | "page_rename" | "page_delete" | "export_fab" | "fab_check" | "export_ibom" | "export_model" | "export_render3d" | "export_layers"
         | "panel_write" | "part_import" | "part_zip" | "part_create" | "blender_open"
         | "assembly_guide" | "assembly_package" | "assembly_change" | "case_build"
     ).then(|| crate::reference::kelvin_name(op))
@@ -301,6 +301,11 @@ const NEEDS: &[(&str, &str, &[Need])] = &[
     ("trace_plan", "kelvin.board.tracePlan", &[READS_BOARD]),
     ("pours", "kelvin.board.pours", &[READS_BOARD]),
     ("file_write", "kelvin.write", &[WRITES_FILES]),
+    ("page_create", "kelvin.pages.create", &[WRITES_FILES]),
+    ("page_move", "kelvin.pages.move", &[WRITES_FILES]),
+    ("page_rename", "kelvin.pages.rename", &[WRITES_FILES]),
+    ("page_delete", "kelvin.pages.delete", &[WRITES_FILES]),
+    ("page_list", "kelvin.pages.list", &[READS_FILES]),
     ("file_read", "kelvin.read", &[READS_FILES]),
     ("conflicts", "kelvin.conflicts", &[READS_FILES]),
     ("fab_read", "kelvin.fab.read", &[READS_FILES]),
@@ -547,6 +552,8 @@ impl Host<'_> {
             "stitch_plan" => stitch::stitch_plan(self.engine, parse(op, args)?),
             "trace_plan" => trace_plan::trace_plan(self.engine, &args),
             "pours" => stitch::pours(self.engine, args["net"].as_str().unwrap_or_default()),
+            "page_create" | "page_move" | "page_rename" | "page_delete" => crate::pages::edit(self.engine, &self.state.reach, &mut self.state.outputs, op, reference::kelvin_name(op), args),
+            "page_list" => crate::pages::list(self.engine, "kelvin.pages.list"),
             "file_write" => crate::files::write(self.engine, &self.state.reach, &mut self.state.outputs, parse(op, args)?),
             "file_read" => crate::files::read(self.engine, permissions.task.and_then(policy::Job::folder), parse(op, args)?),
             "file_list" => crate::files::list(self.engine, parse(op, args)?),

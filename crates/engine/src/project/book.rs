@@ -61,6 +61,7 @@ pub enum BookError {
     Exists(PathBuf),
     NotListed(String),
     Changed(PathBuf),
+    Refused(String),
 }
 
 impl fmt::Display for BookError {
@@ -70,6 +71,7 @@ impl fmt::Display for BookError {
             BookError::Exists(path) => write!(f, "{} already exists", path.display()),
             BookError::NotListed(title) => write!(f, "\"{title}\" is not in {DOC_DIR}/{SUMMARY}"),
             BookError::Changed(path) => write!(f, "{} changed on disk since it was opened", path.display()),
+            BookError::Refused(words) => f.write_str(words),
         }
     }
 }
@@ -276,6 +278,10 @@ pub fn headings(text: &str) -> Vec<Heading> {
         }
     }
     found
+}
+
+pub fn links(text: &str) -> Vec<String> {
+    Parser::new_ext(text, Options::ENABLE_TABLES).filter_map(|event| if let Event::Start(Tag::Link { dest_url, .. }) = event { Some(dest_url.to_string()) } else { None }).collect()
 }
 
 pub fn images(text: &str) -> Vec<String> {

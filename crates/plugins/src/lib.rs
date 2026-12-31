@@ -26,6 +26,7 @@ mod invoke;
 mod logs;
 mod manifest;
 mod outputs;
+mod pages;
 mod order;
 mod outside;
 mod panel;

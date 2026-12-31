@@ -228,12 +228,13 @@ fn reading(s: &State, d: &Docs, width: f32) -> El {
     let error = d.error.as_ref().map(|message| text(message).font(ty::LABEL).color(c.error).wrap().mb(step::S3));
     let words = d.draft.as_ref().map(|draft| draft.edit.text.as_str()).or(d.text.as_deref());
     let content = match (d.reviewed(), words) {
+        (Some(review), Some(words)) if review.keeps_the_text() => markdown(s, d, words, column_w, None),
         (Some(review), _) => super::agent::changed(s, review, |words, at| markdown(s, d, words, column_w - 2.0 * step::S3, Some(at))),
         (None, Some(words)) => markdown(s, d, words, column_w, None),
         (None, None) => missing(s, d),
     };
     let editing = d.draft.is_some();
-    let column = col().key("docs-column").w(column_w).pt(if editing { TOP_PAD } else { step::S3 }).pb(TOP_PAD + super::compose::PALETTE_ROOM).children(error).children((!editing).then(|| super::agent::written(s, d)).flatten()).children((!editing).then(|| notice(s, d)).flatten()).child(content).children((!editing).then(|| subpages(s, d)).flatten());
+    let column = col().key("docs-column").w(column_w).pt(if editing { TOP_PAD } else { step::S3 }).pb(TOP_PAD + super::compose::PALETTE_ROOM).children(error).children((!editing).then(|| super::agent::written(s, d)).flatten()).children(d.reviewed().and_then(|review| super::agent::plan(s, d, review))).children((!editing).then(|| notice(s, d)).flatten()).child(content).children((!editing).then(|| subpages(s, d)).flatten());
     let body = scrolled(col().key(BODY).grow(1.0).min_h(0.0).min_w(0.0).items_center()).child(column);
     col().grow(1.0).min_h(0.0).min_w(0.0).children(if editing { None } else { turn(s, d, column_w) }).child(body)
 }

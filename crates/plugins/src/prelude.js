@@ -1373,6 +1373,13 @@
       check: (options) => call("order_check", options ?? {}),
       swap: (options) => call("order_swap", options ?? {}),
     }),
+    pages: Object.freeze({
+      list: () => call("page_list", {}),
+      create: (page) => call("page_create", page ?? {}),
+      move: (page, to) => call("page_move", { page, ...to }),
+      rename: (page, title) => call("page_rename", { page, title }),
+      delete: (page) => call("page_delete", { page }),
+    }),
     assembly: Object.freeze({
       read: (options) => call("assembly_read", options ?? {}),
       change: (patch, file) => call("assembly_change", {patch, file}),

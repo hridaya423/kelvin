@@ -86,6 +86,10 @@ The right-click menu of a page has the same moves, and for the open page there a
 
 Only the numbered pages move. A page that changes its parent goes to the folder where a new subpage would be, so `Doc/tests.md` becomes `Doc/power/tests.md` under Power. The folder of its own subpages goes with it, and Kelvin corrects the links to and from the moved pages, as it does for a rename. A page that only changes its place in its level keeps its file where it is. If a file with that name is already there, nothing moves and Kelvin says so.
 
+## Deleting a page
+
+**Delete Page...** in the right-click menu of a page deletes its file and its line in the index. Kelvin first says which pages link to it, because it leaves those links as they are. A page with subpages stays until you move or delete them, and Home cannot be deleted. The first page then has a line with **Bring back**, which restores the file and its place. It is there until you close the project; after that, only your version control has the page.
+
 ## Editing a page
 
 The bar at the bottom of the page is the one of the board and the schematic: **Edit**, **New page** and the agent while you read, and the formats while you write. **Edit**, or `⌘E` (`Ctrl+E` on Windows and Linux), opens the page's Markdown. In a wide window the source is on the left and the page as it will read is on the right, updated as you type; in a narrow one the source takes the whole width and **Done** shows the page.
@@ -105,9 +109,10 @@ The bar at the bottom of the page is the one of the board and the schematic: **E
 
 - In a project without documentation, Kelvin first offers to create it (see **Starting the documentation**), so the agent adds pages to a complete book. **Only Ask** sends your question and creates nothing.
 - The agent knows how the pages, their folders, the index and the pictures are laid out, and takes names and values from the design. If you ask it to document the board and name no structure, it uses a first page, power, connectors, assembly, tests and the bill of materials.
+- The agent can also add a page or a subpage, move, rename and delete pages. The index, the folders and the links follow as when you do it yourself. The page shows what would happen, for example "Move Tests under Assembly" with its new file and the number of pages whose links change, and one **Accept** does all of it.
 - When the agent wants to change a page, the page shows the change in place: what goes is marked **Removed**, what comes is marked **Added**. **Accept** writes the page and **Reject** leaves it as it was. Each page is reviewed on its own.
 - After you accept, a line on the page offers **Undo**, which puts the old text back, and **Keep**, which hides the line. Undo refuses if the page changed again since. The line is there until you choose or close the project.
-- This review covers the pages in `Doc/`, the index and the project's `README.md`, in the modes **Review** and **Auto-apply**, also for an agent that you start outside Kelvin and when Docs is closed. In **Trusted** the agent writes the pages without asking, and there is no **Undo** for them.
+- This review covers the pages in `Doc/`, the index and the project's `README.md`, in the modes **Review** and **Auto-apply**, also for an agent that you start outside Kelvin and when Docs is closed. In **Trusted** the agent works without asking, and there is no **Undo** for it, with one exception: Kelvin asks before it deletes a page in every mode.
 - If the page changed on disk while the proposal waited, Kelvin writes nothing and says so.
 
 ## Renaming a page

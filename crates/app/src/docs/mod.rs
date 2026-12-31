@@ -1,4 +1,5 @@
-mod agent;
+pub mod agent;
+pub mod erase;
 mod compose;
 mod diagrams;
 mod edit;
@@ -16,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use kelvin_engine::project::book::{self, Book, BookError, Chapter, Heading, Link};
+use kelvin_engine::project::book_edit::Done;
 use kelvin_engine::project::book_rename::Moves;
 use kelvin_engine::project::book_reorder::{self, Shift};
 use kelvin_engine::project::book_start;
@@ -67,6 +69,7 @@ pub struct Docs {
     asked_for_book: bool,
     pub review: Option<agent::Review>,
     written: Vec<agent::Review>,
+    landing: Option<Done>,
 }
 
 fn docs(s: &mut State) -> &mut Docs {
@@ -149,7 +152,23 @@ impl Docs {
         self.load();
     }
 
+    fn land(&mut self) {
+        let Some(done) = self.landing.take() else { return };
+        if !matches!(done.happened(&self.dir), Ok(true)) {
+            self.written.retain(|held| held.edit.as_ref() != Some(&done));
+            return;
+        }
+        done.moves.iter().for_each(|moves| self.follow(moves));
+        if done.page == book::HOME {
+            self.back.retain(|at| *at != At::Page(done.from.clone()));
+            if self.at == At::Page(done.from.clone()) {
+                self.at = At::Page(book::HOME.to_owned());
+            }
+        }
+    }
+
     fn resume(&mut self) {
+        self.land();
         self.reload_book();
         let now = self.page().and_then(|page| book::read_page(&self.dir, page).ok().flatten());
         match self.draft.as_mut() {
@@ -217,7 +236,7 @@ impl State {
             return;
         }
         let images = ImageCache::new(self.waker.clone().unwrap_or_else(|| std::sync::Arc::new(|| {})));
-        let mut docs = Docs { dir, project, book: Book::default(), titles: Vec::new(), at: At::Page(book::HOME.to_owned()), text: None, headings: Vec::new(), back: Vec::new(), naming: None, draft: None, renaming: None, error: None, images, pictures: Rc::default(), dragged: false, lifted: None, publishing: false, offer_link: false, asked_for_book: false, review: None, written: Vec::new() };
+        let mut docs = Docs { dir, project, book: Book::default(), titles: Vec::new(), at: At::Page(book::HOME.to_owned()), text: None, headings: Vec::new(), back: Vec::new(), naming: None, draft: None, renaming: None, error: None, images, pictures: Rc::default(), dragged: false, lifted: None, publishing: false, offer_link: false, asked_for_book: false, review: None, written: Vec::new(), landing: None };
         docs.reload_book();
         if docs.book.is_empty() && docs.dir.join(book::FRONT).exists() {
             docs.at = At::Page(book::FRONT.to_owned());

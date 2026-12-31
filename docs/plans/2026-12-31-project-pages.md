@@ -21,6 +21,7 @@ The Docs view shows and edits the documentation of a project beside its schemati
 - One bar at the bottom, as on the board: Edit or Done, the formats, a new page, the agent (`docs/strip.rs`).
 - The agent bar and the chat in Docs. A script of an agent waits for the person before `kelvin.write` changes a page (`Session::review_pages`); the page shows the change by blocks (`project/book_changes.rs`, `docs/agent.rs`).
 - Mermaid diagrams in the view, the chats and the published forms (`rune-mermaid`, of the Rune repository that Kelvin uses; `docs/diagrams.rs` paints them for the files).
+- `kelvin.pages` for agents: list, create, move, rename and delete, each with a preview, a review in the app and an undo that restores every file (`project/book_edit.rs`, `plugins/src/pages.rs`). Delete in the list for the person (`docs/erase.rs`).
 - Publish as a website or a PDF (`project/book_publish/`).
 
 ## Next, for the first version
@@ -29,7 +30,7 @@ The Docs view shows and edits the documentation of a project beside its schemati
 
 ## Later
 
-- Search in the pages. Insert an image by paste or drop. Delete a page with its line in the index.
-- A tool for agents to rename and move pages, which now can only write them. `kelvin docs` for the command line: list, read, write and publish pages; `llms.txt` with the site.
+- Search in the pages. Insert an image by paste or drop.
+- `kelvin docs` for the command line: list, read, write and publish pages; `llms.txt` with the site.
 - Live blocks from the design: a BOM table, a view of the board, a list of variants.
 - A text font for the PDF in place of KiCad's stroke font. An index file for MkDocs or Zensical, if somebody asks.

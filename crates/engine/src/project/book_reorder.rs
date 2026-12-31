@@ -117,6 +117,27 @@ pub fn moved(summary: &str, needle: &str, shift: Shift) -> Option<String> {
     put(summary, lines, at, target, place)
 }
 
+pub fn without(summary: &str, needle: &str) -> Option<String> {
+    let mut lines: Vec<&str> = summary.lines().collect();
+    let at = lines.iter().position(|line| line.contains(needle))?;
+    lines.remove(at);
+    let blank = |at: usize| lines.get(at).is_none_or(|line| line.trim().is_empty());
+    if at > 0 && blank(at - 1) && blank(at) && at < lines.len() {
+        lines.remove(at);
+    }
+    let brk = line_break(summary);
+    let mut out = lines.join(brk);
+    if summary.ends_with('\n') {
+        out.push_str(brk);
+    }
+    Some(out)
+}
+
+pub(super) fn drop_line(dir: &Path, page: &str) -> Result<(), BookError> {
+    let left = without(&summary_text(dir)?, &format!("]({})", book::list_target(page))).ok_or_else(|| BookError::NotListed(page.to_owned()))?;
+    book_rename::write_summary(dir, &left)
+}
+
 fn summary_text(dir: &Path) -> Result<String, BookError> {
     let path = book::summary_path(dir);
     match fs::read_to_string(&path) {

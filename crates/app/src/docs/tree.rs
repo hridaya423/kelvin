@@ -41,6 +41,7 @@ pub enum DocsPick {
     Subpage(usize),
     Move(usize, Shift),
     Format(super::Format),
+    Delete(Held),
 }
 
 pub(super) fn entry_height(entry: &Entry) -> f32 {
@@ -93,6 +94,16 @@ fn spot_at(d: &Docs, held: Held, tops: &[f32], [x, y]: [f32; 2]) -> Option<Spot>
     let own = numbered(d, from)?.depth;
     let end = (from + 1..tops.len()).find(|at| numbered(d, *at).is_none_or(|chapter| chapter.depth <= own)).unwrap_or(tops.len());
     (!(from..end).contains(&spot.target)).then_some(spot)
+}
+
+fn page_of(d: &Docs, held: Held) -> Option<String> {
+    match held {
+        Held::Entry(at) => match d.book.entries.get(at) {
+            Some(Entry::Chapter(chapter)) => chapter.page.clone().filter(|page| kelvin_engine::project::book::is_inner(page)),
+            _ => None,
+        },
+        Held::Loose(at) => d.book.unlisted.get(at).cloned(),
+    }
 }
 
 fn chapter_of(d: &Docs, held: Held) -> Option<Chapter> {
@@ -164,22 +175,35 @@ impl State {
         d.reordered(placed);
     }
 
-    pub fn docs_page_menu(&mut self, entry: usize, at: [f32; 2]) {
+    pub fn docs_page_menu(&mut self, held: Held, at: [f32; 2]) {
         let Some(d) = self.docs.as_ref() else { return };
-        let Some(chapter) = numbered(d, entry) else { return };
         let item = |words: &str, keys: &[&str], pick: DocsPick, off: Option<&'static str>| Row::Item { label: ellipsis(self.tr(words)), keys: keys.iter().map(|key| (*key).to_owned()).collect(), pick: Pick::Docs(pick), disabled: off, checked: None };
         let mut rows = Vec::new();
-        if chapter.page.is_some() {
-            rows.extend([item("New Subpage...", &[], DocsPick::Subpage(entry), None), Row::Separator]);
+        if let Held::Entry(entry) = held
+            && let Some(chapter) = numbered(d, entry)
+        {
+            if chapter.page.is_some() {
+                rows.extend([item("New Subpage...", &[], DocsPick::Subpage(entry), None), Row::Separator]);
+            }
+            let (alt, shift) = (alt_name(), if cfg!(target_os = "macos") { "\u{21e7}" } else { "Shift" });
+            let moves: [(&str, &[&str], Shift, &'static str); 4] = [
+                ("Move Up", &[alt, "\u{2191}"], Shift::Up, "It is the first page of its level."),
+                ("Move Down", &[alt, "\u{2193}"], Shift::Down, "It is the last page of its level."),
+                ("Move Under the Page Above", &[alt, shift, "\u{2192}"], Shift::In, "No page of its level is above it."),
+                ("Move Out One Level", &[alt, shift, "\u{2190}"], Shift::Out, "It is not under another page."),
+            ];
+            rows.extend(moves.map(|(words, keys, shift, why)| item(words, keys, DocsPick::Move(entry, shift), if d.review.is_some() { Some("Finish reviewing the agent's edits first.") } else { (!book_reorder::can_move(&d.dir, chapter, shift)).then_some(why) })));
         }
-        let (alt, shift) = (alt_name(), if cfg!(target_os = "macos") { "\u{21e7}" } else { "Shift" });
-        let moves: [(&str, &[&str], Shift, &'static str); 4] = [
-            ("Move Up", &[alt, "\u{2191}"], Shift::Up, "It is the first page of its level."),
-            ("Move Down", &[alt, "\u{2193}"], Shift::Down, "It is the last page of its level."),
-            ("Move Under the Page Above", &[alt, shift, "\u{2192}"], Shift::In, "No page of its level is above it."),
-            ("Move Out One Level", &[alt, shift, "\u{2190}"], Shift::Out, "It is not under another page."),
-        ];
-        rows.extend(moves.map(|(words, keys, shift, why)| item(words, keys, DocsPick::Move(entry, shift), if d.review.is_some() { Some("Finish reviewing the agent's edits first.") } else { (!book_reorder::can_move(&d.dir, chapter, shift)).then_some(why) })));
+        if let Some(page) = page_of(d, held) {
+            let why = if d.review.is_some() { Some("Finish reviewing the agent's edits first.") } else if d.book.children(&page).is_empty() { None } else { Some("Move or delete its subpages first.") };
+            rows.extend([Row::Separator, item("Delete Page...", &[], DocsPick::Delete(held), why)]);
+        }
+        if rows.first() == Some(&Row::Separator) {
+            rows.remove(0);
+        }
+        if rows.is_empty() {
+            return;
+        }
         self.palette.menu = Some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
     }
 
@@ -189,6 +213,11 @@ impl State {
             DocsPick::Subpage(entry) => {
                 let parent = numbered(d, entry).and_then(|chapter| chapter.page.clone());
                 self.docs_begin_page(parent, tx);
+            }
+            DocsPick::Delete(held) => {
+                if let Some(page) = page_of(d, held) {
+                    self.docs_ask_delete(&page);
+                }
             }
             DocsPick::Format(format) => self.docs_format(format, tx),
             DocsPick::Move(entry, shift) => {

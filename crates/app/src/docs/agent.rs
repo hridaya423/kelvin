@@ -2,6 +2,7 @@ use std::fs;
 
 use kelvin_engine::project::book::{self, BookError};
 use kelvin_engine::project::book_changes::{self, Change};
+use kelvin_engine::project::book_edit::{self, Done, Edit};
 use rune::{El, col, row, text};
 use rune_kit::glyphs;
 
@@ -14,8 +15,8 @@ use crate::shell::{Page, State};
 use crate::theme::{radius, space, step, text as ty};
 
 const SELECTION_SAID: usize = 2000;
-const RULES: &str = "The pages are Markdown files in Doc/, in mdBook's format: Doc/README.md is the first page and Doc/SUMMARY.md the index, where each page needs its line. A page with subpages is the README.md of their folder, as Doc/power/README.md with Doc/power/regulator.md, and any other page is a file such as Doc/tests.md; names are lower case with hyphens and no accents. You cannot move or delete a page: when Doc/tests.md gets its first subpage, write Doc/tests/name.md and leave Doc/tests.md where it is. \
-In a script, kelvin.read(path) gives a page and kelvin.write(path, text) replaces the whole page; the person reviews each page before it is written, so keep the words that need no change as they are. \
+const RULES: &str = "The pages are Markdown files in Doc/, in mdBook's format: Doc/README.md is the first page and Doc/SUMMARY.md the index. A page with subpages is the README.md of their folder, as Doc/power/README.md with Doc/power/regulator.md, and any other page is a file such as Doc/tests.md; names are lower case with hyphens and no accents. kelvin.pages looks after the index, the folders and the links: kelvin.pages.list(), create({title, text, under}), move(page, {under, before or after}), rename(page, title) and delete(page). Use them, and do not write Doc/SUMMARY.md yourself. Delete a page only when the person asks for it. \
+In a script, kelvin.read(path) gives a page and kelvin.write(path, text) replaces the whole text of a page that exists; the person reviews each change before it is written, so keep the words that need no change as they are. \
 Pictures go in Doc/img/: the render tool saves one with save:\"Doc/img/name.png\" and view:\"schematic\" (sheet picks the page), \"board\" or \"3d\". A ```mermaid block shows as a diagram. A link to a part is [U3](../board.kicad_pcb#U3) with the name of the board file; every link is relative to its page. \
 Take names and values from the design, and say so where the design does not tell something instead of guessing it. Write in the language of the pages, or of the person when there are none. Be brief in the chat; a page is as long as its reader needs. \
 When the person asks to document the whole board and names no structure, use a first page that says what the board does, then power, connectors, assembly, tests and the bill of materials, and leave out what this board does not have.";
@@ -27,6 +28,26 @@ pub struct Review {
     before: Option<String>,
     after: String,
     changes: Vec<Change>,
+    pub(super) edit: Option<Done>,
+    words: String,
+}
+
+pub enum Asked {
+    Shown(Proposal),
+    Elsewhere,
+    Fails,
+}
+
+fn operation(target: &str) -> Option<String> {
+    target.strip_prefix("kelvin.pages.").map(|name| format!("page_{name}"))
+}
+
+fn past(words: &str) -> String {
+    [("Add ", "added "), ("Move ", "moved "), ("Rename ", "renamed "), ("Delete ", "deleted ")].into_iter().find_map(|(now, then)| words.strip_prefix(now).map(|rest| format!("{then}{rest}"))).unwrap_or_else(|| words.to_owned())
+}
+
+pub(super) fn counted(count: usize, one: &str, many: &str) -> String {
+    if count == 1 { format!("1 {one}") } else { format!("{count} {many}") }
 }
 
 fn asked_page(args: &str) -> Option<(String, String)> {
@@ -93,26 +114,44 @@ impl State {
         Err(self.tr("The page is not saved. Choose which version to keep, then ask again.").to_owned())
     }
 
-    pub fn docs_propose(&mut self, author: &str, args: &str) -> Option<Proposal> {
-        let (page, after) = asked_page(args)?;
+    pub fn docs_propose(&mut self, author: &str, target: &str, args: &str) -> Asked {
+        let edit = operation(target).and_then(|op| Edit::asked(&op, serde_json::from_str(args).unwrap_or_default()));
+        if edit.is_none() && asked_page(args).is_none_or(|_| target != "kelvin.write") {
+            return Asked::Elsewhere;
+        }
         if self.docs.is_none() {
             self.open_docs();
         }
         if self.docs.is_none() || !self.docs_keep_draft() {
-            return None;
+            return Asked::Elsewhere;
         }
+        self.docs_catch_up();
         let d = docs(self);
-        let before = book::read_page(&d.dir, &page).ok()?;
-        let changes = book_changes::changes(before.as_deref().unwrap_or_default(), &after);
-        let review = Review { page: page.clone(), author: author.to_owned(), before, after, changes };
-        let title = format!("{} {page}", if review.before.is_some() { "Change" } else { "Add" });
-        let proposal = Proposal { title, author: author.to_owned(), summary: review.summary(), commands: vec![page.clone()], files: 1 };
+        let review = match edit {
+            Some(Err(_)) => return Asked::Fails,
+            Some(Ok(edit)) => match book_edit::preview(&d.dir, &d.project, &edit) {
+                Ok(done) => d.review_of_edit(author, &edit, done),
+                Err(_) => return Asked::Fails,
+            },
+            None => {
+                let Some((page, after)) = asked_page(args) else { return Asked::Elsewhere };
+                let Ok(before) = book::read_page(&d.dir, &page) else { return Asked::Fails };
+                let changes = book_changes::changes(before.as_deref().unwrap_or_default(), &after);
+                Review { page, author: author.to_owned(), before, after, changes, edit: None, words: String::new() }
+            }
+        };
+        let title = if review.edit.is_some() { review.words.clone() } else { format!("{} {}", if review.before.is_some() { "Change" } else { "Add" }, review.page) };
+        let summary = match &review.edit {
+            Some(done) if !matches!(review.changes.as_slice(), [Change::Added(_)]) => d.effects(done),
+            _ => review.summary(),
+        };
+        let proposal = Proposal { title, author: author.to_owned(), summary, commands: vec![review.page.clone()], files: 1 };
         d.naming = None;
         d.renaming = None;
-        d.show(At::Page(page));
+        d.show(At::Page(review.page.clone()));
         d.review = Some(review);
         d.hold_pictures();
-        Some(proposal)
+        Asked::Shown(proposal)
     }
 
     pub fn docs_reviewing(&self) -> bool {
@@ -142,19 +181,24 @@ impl State {
             d.load();
             return true;
         }
-        if !matches!(book::read_page(&d.dir, &review.page), Ok(now) if now == review.before) {
+        let fits = match &review.edit {
+            Some(done) => matches!(done.fits(&d.dir), Ok(true)),
+            None => matches!(book::read_page(&d.dir, &review.page), Ok(now) if now == review.before),
+        };
+        if !fits {
             d.load();
             let words = format!("{} changed after the agent read it. Ask again.", review.page);
             self.say(Kind::Refusal { near: None }, "Nothing was written", words);
             return false;
         }
-        d.written.retain(|held| held.page != review.page);
-        d.written.push(review);
+        d.landing.clone_from(&review.edit);
+        d.keep_for_undo(review);
         true
     }
 
     pub fn docs_catch_up(&mut self) {
         let Some(d) = self.docs.as_mut().filter(|d| d.review.is_none()) else { return };
+        d.land();
         d.reload_book();
         let Some(page) = d.page().map(str::to_owned) else { return };
         match (book::read_page(&d.dir, &page), d.draft.as_mut()) {
@@ -171,8 +215,20 @@ impl State {
             return;
         }
         let d = docs(self);
-        let Some(at) = d.written.iter().position(|held| Some(held.page.as_str()) == d.page()) else { return };
+        let Some(at) = d.written.iter().rposition(|held| Some(held.page.as_str()) == d.page()) else { return };
         let held = d.written.remove(at);
+        if let Some(done) = &held.edit {
+            let undone = done.undo(&d.dir);
+            if undone.is_ok() {
+                done.moves.iter().rev().for_each(|moves| d.follow(&moves.reversed()));
+                let page = if book::page_path(&d.dir, &done.from).exists() { done.from.as_str() } else { book::HOME };
+                d.at = At::Page(page.to_owned());
+            }
+            d.reload_book();
+            d.load();
+            d.error = undone.err().map(|error| error.to_string());
+            return;
+        }
         let undone = match &held.before {
             Some(before) => book::save_page(&d.dir, &held.page, before, Some(&held.after)),
             None => match book::read_page(&d.dir, &held.page) {
@@ -191,19 +247,64 @@ impl State {
 
     pub fn docs_keep_written(&mut self) {
         let d = docs(self);
-        let page = d.page().map(str::to_owned);
-        d.written.retain(|held| Some(&held.page) != page.as_ref());
+        if let Some(at) = d.written.iter().rposition(|held| Some(held.page.as_str()) == d.page()) {
+            d.written.remove(at);
+        }
     }
 }
 
 impl Docs {
     pub(super) fn forget_discarded(&mut self) {
-        self.written.retain(|held| !held.author.is_empty());
+        self.written.retain(|held| !held.author.is_empty() || held.edit.is_some());
     }
 
     pub(super) fn discarded(&mut self, page: String, typed: String, after: String) {
-        self.written.retain(|held| held.page != page);
-        self.written.push(Review { page, author: String::new(), before: Some(typed), after, changes: Vec::new() });
+        self.keep_for_undo(Review { page, author: String::new(), before: Some(typed), after, changes: Vec::new(), edit: None, words: String::new() });
+    }
+
+    pub(super) fn keep_for_undo(&mut self, mut review: Review) {
+        if let Some(done) = &review.edit {
+            review.page.clone_from(&done.page);
+        } else {
+            self.written.retain(|held| held.edit.is_some() || held.page != review.page);
+        }
+        self.written.push(review);
+    }
+
+    pub(super) fn review_of_edit(&self, author: &str, edit: &Edit, done: Done) -> Review {
+        let title = self.title_of(&done.from);
+        let near = |page: &Option<String>| page.as_deref().and_then(book::page_named).map(|page| self.title_of(&page));
+        let words = match edit {
+            Edit::Create(new) => near(&new.under).map_or_else(|| format!("Add {}", new.title.trim()), |under| format!("Add {} under {under}", new.title.trim())),
+            Edit::Move(to) => match (near(&to.under), near(&to.before), near(&to.after)) {
+                (Some(under), ..) => format!("Move {title} under {under}"),
+                (_, Some(before), _) => format!("Move {title} before {before}"),
+                (.., Some(after)) => format!("Move {title} after {after}"),
+                _ => format!("Move {title} to the end of the index"),
+            },
+            Edit::Rename(to) => format!("Rename {title} to {}", to.title.trim()),
+            Edit::Delete(_) => format!("Delete {title}"),
+        };
+        let changes = match edit {
+            Edit::Create(_) => vec![Change::Added(done.text().to_owned())],
+            Edit::Delete(_) => vec![Change::Removed(done.was().to_owned())],
+            _ => Vec::new(),
+        };
+        let page = done.from.clone();
+        let after = done.text().to_owned();
+        Review { page, author: author.to_owned(), before: None, after, changes, edit: Some(done), words }
+    }
+
+    fn effects(&self, done: &Done) -> String {
+        if done.page == book::HOME {
+            let left = book_edit::linking(&self.dir, &done.from).unwrap_or_default();
+            return if left.is_empty() { "No page links to it.".to_owned() } else { format!("{} to it and would lead nowhere: {}.", counted(left.len(), "page links", "pages link"), left.join(", ")) };
+        }
+        let place = if done.page == done.from { "Its file stays where it is.".to_owned() } else { format!("{} becomes {}.", done.from, done.page) };
+        match done.relinked() {
+            0 => place,
+            count => format!("{place} Links change in {}.", counted(count, "other page", "other pages")),
+        }
     }
 
     pub(super) fn reviewed(&self) -> Option<&Review> {
@@ -212,6 +313,10 @@ impl Docs {
 }
 
 impl Review {
+    pub(super) fn keeps_the_text(&self) -> bool {
+        self.edit.is_some() && self.changes.is_empty()
+    }
+
     pub(super) fn proposed(&self) -> &str {
         &self.after
     }
@@ -219,9 +324,9 @@ impl Review {
 
 pub(super) fn written(s: &State, d: &Docs) -> Option<El> {
     let c = &s.theme.c;
-    let held = d.written.iter().find(|held| Some(held.page.as_str()) == d.page())?;
+    let held = d.written.iter().rfind(|held| Some(held.page.as_str()) == d.page())?;
     let own = held.author.is_empty();
-    let words = if own { s.tr("You discarded your changes.").to_owned() } else if held.before.is_some() { s.tr_with("%s changed this page.", &[&held.author]) } else { s.tr_with("%s wrote this page.", &[&held.author]) };
+    let words = if held.edit.is_some() { format!("{} {}.", if own { s.tr("You") } else { held.author.as_str() }, past(&held.words)) } else if own { s.tr("You discarded your changes.").to_owned() } else if held.before.is_some() { s.tr_with("%s changed this page.", &[&held.author]) } else { s.tr_with("%s wrote this page.", &[&held.author]) };
     let (undo, undo_help) = if own { ("Bring back", "Put your discarded text back into the page") } else { ("Undo", "Put the page back as it was before") };
     let hide = if own {
         icon_button(c, "docs-keep-written".into(), &glyphs::CLOSE, space::ROW_H, false).label(s.tr("Hide")).help(s.tr("Hide this line"))
@@ -250,4 +355,12 @@ pub(super) fn changed(s: &State, review: &Review, part: impl Fn(&str, usize) -> 
         row.key(format!("docs-change-{at}"))
     });
     col().key("docs-changes").w_full().gap(step::S3).children(rows)
+}
+
+pub(super) fn plan(s: &State, d: &Docs, review: &Review) -> Option<El> {
+    let c = &s.theme.c;
+    let done = review.edit.as_ref()?;
+    Some(col().key("docs-plan").w_full().gap(step::S1).mb(step::S3).px(step::S3).py(step::S2H).radius(radius::ROW).fill(c.well).border(1.0, c.accent)
+        .child(text(review.words.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap())
+        .child(text(d.effects(done)).font(ty::LABEL).color(c.ink_muted).wrap()))
 }

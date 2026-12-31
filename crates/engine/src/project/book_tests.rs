@@ -123,6 +123,37 @@ fn a_renamed_page_takes_its_subpages_and_every_link_to_them_along() {
     assert_eq!(read("Doc/SUMMARY.md"), "# Summary\n\n- [Alimentación](alimentacion.md)\n- [Rail](rail/README.md)\n    - [Assembly](rail/assembly.md)\n");
     assert_eq!(read("Doc/alimentacion.md"), "# Alimentación\n\nThe [regulator](rail/README.md), the [assembly](rail/assembly.md).\n");
     assert!(read("Doc/rail/README.md").starts_with("# Rail\n") && dir.join("Doc/rail/assembly/tools.md").exists() && !dir.join("Doc/regulator").exists());
+
+    fn files(folder: &std::path::Path, held: &mut Vec<(std::path::PathBuf, String)>) {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() { files(&path, held) } else { held.push((path.clone(), fs::read_to_string(&path).unwrap())) }
+        }
+        held.sort();
+    }
+    let state = || {
+        let mut held = Vec::new();
+        files(&dir, &mut held);
+        held
+    };
+    use super::book_edit::{self, Delete, Edit, Move, NewPage, Rename};
+    let to = |page: &str, under: Option<&str>| Edit::Move(Move { page: page.into(), under: under.map(Into::into), before: None, after: None });
+    let first = Edit::Create(NewPage { title: "Notes".into(), text: "Read [5 V](../rail/README.md).".into(), under: Some("Doc/alimentacion.md".into()) });
+    for edit in [first, to("Doc/rail/README.md", Some("Doc/alimentacion.md")), to("Doc/rail/assembly.md", None), Edit::Rename(Rename { page: "Doc/rail/README.md".into(), title: "Five volts".into() }), Edit::Delete(Delete { page: "Doc/rail/assembly.md".into() })] {
+        let start = state();
+        let told = book_edit::preview(&dir, "Board", &edit).unwrap();
+        assert_eq!(state(), start, "a preview writes nothing: {edit:?}");
+        assert!(told.fits(&dir).unwrap());
+        assert_eq!(book_edit::apply(&dir, "Board", &edit).unwrap(), told, "the preview says what happens");
+        assert_ne!(state(), start);
+        told.undo(&dir).unwrap();
+        assert_eq!(state(), start, "undo restores every file: {edit:?}");
+    }
+    let parent = Edit::Delete(Delete { page: "Doc/rail/README.md".into() });
+    assert!(matches!(book_edit::apply(&dir, "Board", &parent), Err(BookError::Refused(_))), "a page with subpages stays");
+    assert_eq!(book_edit::linking(&dir, "Doc/rail/assembly.md").unwrap(), ["Doc/alimentacion.md", "Doc/rail/README.md", "Doc/rail/assembly/tools.md"]);
+    assert_eq!(book_reorder::without("# S\n\n[Intro](intro.md)\n\n- [A](a.md)\n- [B](b.md)\n", "](intro.md)").unwrap(), "# S\n\n- [A](a.md)\n- [B](b.md)\n");
+    assert!(matches!(book_edit::apply(&dir, "Board", &to("Doc/rail/README.md", Some("Doc/rail/assembly.md"))), Err(BookError::Refused(_))));
     let _ = fs::remove_dir_all(&dir);
 }
 

@@ -11,6 +11,7 @@ use super::super::engine_away::{Preview, Returned};
 use super::super::{State, tools};
 use super::ghost::{Seen, inspect, result_lines};
 use super::params::{Consent, Said};
+use crate::docs::agent::Asked;
 use crate::shell::feedback::Kind;
 use crate::shell::order;
 
@@ -100,8 +101,8 @@ impl State {
         if let Origin::Agent { session: by, .. } = origin && self.mode_of(by).applies_at_once() && !self.mode_of(by).saves_unasked() {
             session.review_file_writes();
         }
-        if let Origin::Agent { session: by, .. } = origin && !self.mode_of(by).saves_unasked() {
-            session.review_pages();
+        if let Origin::Agent { session: by, .. } = origin {
+            session.review_pages(self.mode_of(by).saves_unasked());
         }
         let stop = session.stop_handle();
         self.native.run = Some(super::Run { session: Some(Box::new(session)), origin, title, author, started: self.ui.now, cancel: false, stop, orders: false });
@@ -128,11 +129,19 @@ impl State {
             if self.agents.pending.is_some() {
                 return false;
             }
-            let (line, args) = (format!("{target} {args}"), args.to_owned());
+            let (line, target, args) = (format!("{target} {args}"), target.to_owned(), args.to_owned());
             self.propose_write(session, line);
             let author = self.agents.pending.as_ref().map(|pending| pending.author.clone()).unwrap_or_default();
-            if let Some(proposal) = self.docs_propose(&author, &args) {
-                self.doc.agent.proposal = Some(proposal);
+            match self.docs_propose(&author, &target, &args) {
+                Asked::Shown(proposal) => self.doc.agent.proposal = Some(proposal),
+                Asked::Elsewhere => {}
+                Asked::Fails => {
+                    self.agents.pending = None;
+                    self.doc.agent.proposal = None;
+                    if let Some(script) = self.native.run.as_mut().and_then(|run| run.session.as_mut()) {
+                        script.accept_write();
+                    }
+                }
             }
             return true;
         }

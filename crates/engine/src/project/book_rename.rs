@@ -20,6 +20,11 @@ impl Moves {
         }
     }
 
+    pub fn reversed(&self) -> Moves {
+        let turned = |(old, new): &(String, String)| (new.clone(), old.clone());
+        Moves { page: turned(&self.page), folder: self.folder.as_ref().map(turned) }
+    }
+
     pub fn of(&self, path: &str) -> String {
         if path == self.page.0 {
             return self.page.1.clone();
@@ -221,13 +226,30 @@ fn shift_file(dir: &Path, from: &str, to: &str) -> Result<(), BookError> {
         fs::create_dir_all(folder).map_err(|error| BookError::Io { path: folder.to_path_buf(), error })?;
     }
     fs::rename(&from, &to).map_err(|error| BookError::Io { path: from.clone(), error })?;
-    let left = from.parent().filter(|folder| *folder != dir.join(DOC_DIR));
+    clear_folder_of(dir, &from)
+}
+
+pub(super) fn remove_file(dir: &Path, page: &str) -> Result<(), BookError> {
+    let path = book::page_path(dir, page);
+    fs::remove_file(&path).map_err(|error| BookError::Io { path: path.clone(), error })?;
+    clear_folder_of(dir, &path)
+}
+
+fn clear_folder_of(dir: &Path, file: &Path) -> Result<(), BookError> {
+    let left = file.parent().filter(|folder| *folder != dir.join(DOC_DIR) && *folder != dir);
     if let Some(folder) = left
         && fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_none())
     {
         fs::remove_dir(folder).map_err(|error| BookError::Io { path: folder.to_path_buf(), error })?;
     }
     Ok(())
+}
+
+pub(super) fn shift(dir: &Path, moves: &Moves) -> Result<(), BookError> {
+    if let Some((from, to)) = &moves.folder {
+        shift_file(dir, from, to)?;
+    }
+    shift_file(dir, &moves.page.0, &moves.page.1)
 }
 
 pub(super) fn carry(dir: &Path, moves: &Moves, retitle: Option<(&str, &str)>) -> Result<(), BookError> {
@@ -243,10 +265,7 @@ pub(super) fn carry(dir: &Path, moves: &Moves, retitle: Option<(&str, &str)>) ->
             writes.push((moved, changed));
         }
     }
-    if let Some((from, to)) = &moves.folder {
-        shift_file(dir, from, to)?;
-    }
-    shift_file(dir, &moves.page.0, &moves.page.1)?;
+    shift(dir, moves)?;
     for (target, text) in writes {
         let path = book::page_path(dir, &target);
         crate::atomic_file::write(&path, text.as_bytes()).map_err(|error| BookError::Io { path, error })?;

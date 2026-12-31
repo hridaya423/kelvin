@@ -5,7 +5,7 @@ use pulldown_cmark::{Event, Options, Parser, Tag};
 
 use super::book::{self, BookError, DOC_DIR, FRONT, HOME, Link, line_break};
 
-const SETTINGS: &str = "book.toml";
+pub(super) const SETTINGS: &str = "book.toml";
 
 pub(super) fn insert_home(summary: &str, title: &str) -> String {
     let brk = line_break(summary);

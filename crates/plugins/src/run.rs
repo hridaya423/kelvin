@@ -154,6 +154,7 @@ pub struct Session {
     prepared: bool,
     review_writes: bool,
     review_pages: bool,
+    review_deleted_pages: bool,
     approved: bool,
     result: Option<Result<String, Failure>>,
     mode: Mode,
@@ -218,19 +219,20 @@ impl Session {
             Ok(guest) => (vec![Frame { guest, clock: clock.clone(), file: script.file.clone(), outer: None }], None),
             Err(failure) => (Vec::new(), Some(Err(failure))),
         };
-        Session { state, frames, clock, heap, held: None, aside: None, prepared: false, review_writes: false, review_pages: false, approved: false, result, mode, label: script.label, author: script.author, file: script.file, before: None, saved_before: false }
+        Session { state, frames, clock, heap, held: None, aside: None, prepared: false, review_writes: false, review_pages: false, review_deleted_pages: false, approved: false, result, mode, label: script.label, author: script.author, file: script.file, before: None, saved_before: false }
     }
 
     pub fn review_file_writes(&mut self) {
         self.review_writes = self.mode == Mode::Park;
     }
 
-    pub fn review_pages(&mut self) {
-        self.review_pages = self.mode == Mode::Park;
+    pub fn review_pages(&mut self, only_deleted: bool) {
+        self.review_deleted_pages = self.mode == Mode::Park;
+        self.review_pages = self.mode == Mode::Park && !only_deleted;
     }
 
     fn needs_review(&self, op: &str, args: &str) -> Option<&'static str> {
-        let reviewed = self.review_writes || self.review_pages && op == "file_write" && writes_page(args);
+        let reviewed = self.review_writes || self.review_deleted_pages && op == "page_delete" || self.review_pages && (matches!(op, "page_create" | "page_move" | "page_rename") || op == "file_write" && writes_page(args));
         if !reviewed || self.approved {
             return None;
         }

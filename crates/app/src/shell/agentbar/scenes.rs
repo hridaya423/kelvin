@@ -427,10 +427,25 @@ pub fn docs_review(s: &mut State) {
     s.agents.seat(1, "Claude");
     let Some((page, text)) = crate::docs::scenes::open_page(s) else { return };
     let changed = format!("{}\n\n## Limits\n\n| Rail | Voltage | Current |\n| --- | ---: | ---: |\n| VCC | 5 V | 200 mA |\n\n> [!WARNING]\n> Measure VPP before you fit a chip.\n", text.trim_end().replace("The ", "First the "));
+    run_on_a_page(s, &format!("return kelvin.write({}, {})", json!(page), json!(changed)));
+}
+
+fn run_on_a_page(s: &mut State, code: &str) {
     let (reply, _) = std::sync::mpsc::channel();
-    let code = format!("return kelvin.write({}, {})", json!(page), json!(changed));
     s.plugin_agent_call(1, "execute", &json!({ "code": code }), reply.into());
     tick_until(s, |s| s.agents.pending.is_some());
+}
+
+pub fn docs_move(s: &mut State) {
+    on_a_page(s);
+    s.agents.seat(1, "Claude");
+    run_on_a_page(s, "return kelvin.pages.move('Doc/tests.md', {under: 'Doc/assembly/README.md'})");
+}
+
+pub fn docs_delete(s: &mut State) {
+    on_a_page(s);
+    s.agents.seat(1, "Claude");
+    run_on_a_page(s, "return kelvin.pages.delete('Doc/power/regulator.md')");
 }
 
 pub fn docs_review_chat(s: &mut State) {

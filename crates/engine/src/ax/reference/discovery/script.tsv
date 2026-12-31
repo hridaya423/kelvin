@@ -11,6 +11,11 @@ kelvin.bom	bill of materials as rows or a CSV file grouped by value and package|
 kelvin.diff	compare two revisions of a board or schematic and say what changed|difference between a commit and the saved files|check a schematic against a board file
 kelvin.xray	voltage drop and current density of a power net from the copper|resistance of a supply path under load
 kelvin.files	names of the files in the project folder
+kelvin.pages.list	pages and index of the project documentation in Doc
+kelvin.pages.create	add a documentation page or subpage with its line in the index|start the documentation of a board
+kelvin.pages.move	put a documentation page under another or change its order|make a page a subpage
+kelvin.pages.rename	rename a documentation page and correct the links to it
+kelvin.pages.delete	delete a documentation page and its line in the index
 kelvin.read	text of a file in the project folder such as a CSV or a mail
 kelvin.csv	rows of a CSV or TSV file as objects by column name|stock list or pin table from a file
 kelvin.value	the number a component value means such as 4k7 or 6,8uF|compare resistor or capacitor values

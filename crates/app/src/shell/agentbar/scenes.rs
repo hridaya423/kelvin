@@ -417,6 +417,11 @@ pub fn docs_ask(s: &mut State) {
     s.agent_bar.edit = rune::TextEdit::new("Add a table with the rails and their limits");
 }
 
+pub fn docs_chat(s: &mut State) {
+    docs_ask(s);
+    dock(s);
+}
+
 pub fn docs_review(s: &mut State) {
     on_a_page(s);
     s.agents.seat(1, "Claude");

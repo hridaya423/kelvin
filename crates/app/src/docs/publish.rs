@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use kelvin_engine::project::book_publish::{self, Format, Labels};
+use kelvin_engine::project::book_publish::{self, Faces, Format, Labels, Print};
 use rune::{El, FileDialogOptions, FileDialogResult, Tx};
 use rune_kit::{Menu, MenuItem};
 
@@ -10,6 +10,11 @@ use crate::shell::feedback::Kind;
 use crate::shell::palette::form_export;
 use crate::shell::State;
 
+const FACES: Faces = Faces {
+    text: include_bytes!("../../assets/fonts/Inter-Regular.ttf"),
+    strong: include_bytes!("../../assets/fonts/Inter-SemiBold.ttf"),
+    mono: include_bytes!("../../assets/fonts/IBMPlexMono-Regular.ttf"),
+};
 const TITLE: &str = "Publish the pages";
 
 pub(super) fn button_with_menu(s: &State, open: bool, layer: &mut Vec<El>) -> El {
@@ -32,7 +37,16 @@ pub(super) fn button_with_menu(s: &State, open: bool, layer: &mut Vec<El>) -> El
 impl State {
     fn docs_labels(&self) -> Labels {
         let words = |text: &str| self.tr(text).to_owned();
-        Labels { home: words("Home"), unlisted: words("Not in the index"), contents: words("Contents"), alerts: super::view::NOTICES.map(words) }
+        Labels { home: words("Home"), unlisted: words("Not in the index"), contents: words("Contents"), documentation: words("Documentation"), alerts: super::view::NOTICES.map(words) }
+    }
+
+    fn docs_details(&self) -> Vec<(String, String)> {
+        let board = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| &board.title_block).map(|block| [&block.revision, &block.date, &block.company]);
+        let sheet = self.sheets.as_ref().and_then(|sheets| sheets.facts.first()).map(|facts| &facts.title_block).map(|block| [&block.revision, &block.date, &block.company]);
+        ["Revision", "Date", "Company"].into_iter().enumerate().filter_map(|(at, name)| {
+            let value = [board, sheet].into_iter().flatten().map(|block| block[at]).find(|value| !value.trim().is_empty())?;
+            Some((self.tr(name).to_owned(), value.clone()))
+        }).collect()
     }
 
     pub fn docs_publish(&mut self, format: Format, tx: &mut Tx) {
@@ -64,14 +78,14 @@ impl State {
     }
 
     pub fn docs_publish_to(&mut self, format: Format, chosen: PathBuf) {
-        let labels = self.docs_labels();
+        let (labels, details) = (self.docs_labels(), self.docs_details());
         let Some(d) = self.docs.as_ref() else { return };
         let (dir, project) = (d.dir.clone(), d.project.clone());
         let claimed = chosen.clone();
         let work = move || {
             let to = if format == Format::Html { book_publish::site_folder(&chosen, &format!("{project}-docs"))? } else { chosen };
             let painter = super::diagrams::Painter::default();
-            book_publish::publish(&dir, &project, &labels, &|source| painter.draw(source), format, &to).map(|outcome| (outcome, to))
+            book_publish::publish(&dir, &project, &Print { labels: &labels, draw: &|source| painter.draw(source), faces: FACES, details: &details }, format, &to).map(|outcome| (outcome, to))
         };
         let then = |s: &mut State, done: Result<(book_publish::Outcome, PathBuf), book_publish::PublishError>| match done {
             Ok((outcome, to)) => {

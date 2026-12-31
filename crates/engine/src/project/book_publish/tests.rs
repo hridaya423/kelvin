@@ -1,24 +1,16 @@
 use std::fs;
 
-use super::pdf::{self, Block};
 use super::*;
 
 fn labels() -> Labels {
-    Labels { home: "Home".to_owned(), unlisted: "Not in the index".to_owned(), contents: "Contents".to_owned(), alerts: ["Note", "Tip", "Important", "Warning", "Caution"].map(str::to_owned) }
+    Labels { home: "Home".to_owned(), unlisted: "Not in the index".to_owned(), contents: "Contents".to_owned(), documentation: "Documentation".to_owned(), alerts: ["Note", "Tip", "Important", "Warning", "Caution"].map(str::to_owned) }
 }
 
-fn words(blocks: &[Block]) -> String {
-    blocks
-        .iter()
-        .map(|block| match block {
-            Block::Paragraph { runs } => runs.iter().map(|run| run.text.as_str()).collect(),
-            Block::List { items, .. } => items.iter().map(|item| words(item)).collect::<Vec<_>>().join("|"),
-            Block::Quote { blocks } => words(blocks),
-            _ => String::new(),
-        })
-        .collect::<Vec<_>>()
-        .join("/")
-}
+const FACES: Faces = Faces {
+    text: include_bytes!("../../../../app/assets/fonts/Inter-Regular.ttf"),
+    strong: include_bytes!("../../../../app/assets/fonts/Inter-SemiBold.ttf"),
+    mono: include_bytes!("../../../../app/assets/fonts/IBMPlexMono-Regular.ttf"),
+};
 
 #[test]
 fn a_published_book_keeps_its_words_and_links_and_never_covers_other_files() {
@@ -32,8 +24,10 @@ fn a_published_book_keeps_its_words_and_links_and_never_covers_other_files() {
     fs::write(dir.join("Doc/power/regulator.md"), "# 5 V\n\n## Noise\n\nBack [home](../README.md).\n").unwrap();
 
     let draw = |source: &str| source.contains("-->").then(|| Diagram { png: b"drawn".to_vec(), width: 120 });
+    let labels = labels();
+    let print = Print { labels: &labels, draw: &draw, faces: FACES, details: &[("Revision".to_owned(), "B".to_owned())] };
     let site = dir.join("site");
-    let publish = |to: &Path| super::publish(&dir, "Board", &labels(), &draw, Format::Html, to);
+    let publish = |to: &Path| super::publish(&dir, "Board", &print, Format::Html, to);
     assert_eq!(publish(&site).unwrap().pages, 3);
     let home = fs::read_to_string(site.join("index.html")).unwrap();
     assert!(home.contains("<a href=\"Doc/power/regulator.html#noise\">5 V</a>, <code>U3</code>, <code>gone</code> and <code>front</code>"), "{home}");
@@ -53,12 +47,17 @@ fn a_published_book_keeps_its_words_and_links_and_never_covers_other_files() {
     assert_eq!(fs::read_to_string(other.join("index.html")).unwrap(), "mine");
     assert!(matches!(publish(&dir), Err(PublishError::IntoTheBook(_))) && matches!(publish(&dir.join("Doc/power")), Err(PublishError::IntoTheBook(_))));
 
-    let list = "- one **two**\n- three\n    - four\n\n1. five\n\n> [!WARNING]\n> six\n";
-    assert_eq!(words(&pdf::parse("Doc/README.md", list, &dir, &labels(), &draw)), "one two|three/four/five/Warning/six");
-    let font = crate::font::get_font("", false, false, &[]);
-    for chapters in [1, 50, 51, 52, 53, 130, 400] {
-        let made: Vec<pdf::Chapter> = (0..chapters).map(|_| pdf::Chapter::default()).collect();
-        assert_eq!(pdf::contents_pages("Board", "Contents", &made, &font).len() as i32, pdf::front_pages(chapters), "{chapters} chapters: every page number and link follows from this count");
+    let rows: String = (0..90).map(|row| format!("| R{row} | {row} k |\n")).collect();
+    fs::write(dir.join("Doc/power.md"), format!("# Power\n\nThe **5 V** rail, *see* [Noise](power/regulator.md#noise) and \u{96fb}\u{6e90}.\n\n- one **two**\n- [x] three\n    - four\n\n1. five\n\n> [!WARNING]\n> six\n\n| Part | Value |\n| --- | ---: |\n{rows}")).unwrap();
+    let file = dir.join("book.pdf");
+    let made = super::publish(&dir, "Board", &print, Format::Pdf, &file).unwrap();
+    let bytes = fs::read(&file).unwrap();
+    let read = pdf_extract::extract_text_from_mem(&bytes).unwrap();
+    let told = read.split_whitespace().collect::<Vec<_>>().join(" ");
+    for words in ["Documentation", "Revision B", "Contents", "The 5 V rail, see Noise and", "one two", "three", "four", "1. five", "Warning six", "R89 89 k"] {
+        assert!(told.contains(words), "{words:?} is not in the PDF: {told}");
     }
+    assert!(told.matches("Part Value").count() > 1, "a long table repeats its head on each page: {told}");
+    assert!(made.pages >= 6 && bytes.len() < 200_000, "only the used letters are in the file: {} pages, {} bytes", made.pages, bytes.len());
     let _ = fs::remove_dir_all(&dir);
 }

@@ -124,7 +124,9 @@ The pencil beside the file name in the bar renames the open page; type the new n
 **Publish** in the bar writes every page, in the order of the index, in one of two forms:
 
 - **Website (HTML)...** asks for a folder. An empty folder, or one with a site that Kelvin made, gets the site itself; any other folder gets it in a new `<project>-docs` folder, so nothing of yours is covered. Open `index.html` in a browser or put the folder on any web server. Images and files that the pages link to are copied beside them.
-- **PDF...** writes one A4 file with a list of contents. The links between pages work in it.
+- **PDF...** writes one A4 document to hand over: a cover, a list of contents with bookmarks, and the pages in the order of the index, with their numbers, tables, notices, code, pictures and diagrams. The links between pages and to headings work in it, and its text can be searched and copied. It leaves out the pages under **Not in the index**, so notes for yourself can stay there.
+
+The cover shows the name of the project and the revision, date and company of the title block of the board, or of the first sheet. To add a picture and a logo, save them as `Doc/img/cover.png` and `Doc/img/logo.png` (or `.jpg`). A 3D picture of the board makes a good cover, and the agent can make one. The text under a picture in the PDF is the text in its `![...]`.
 
 A link to a part, such as `[U3](../board.kicad_pcb#U3)`, or to a Markdown file that is not one of the pages, shows as text in both, as there is no design to open. Notices keep their titles in both.
 

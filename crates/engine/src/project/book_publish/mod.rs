@@ -36,7 +36,22 @@ pub struct Labels {
     pub home: String,
     pub unlisted: String,
     pub contents: String,
+    pub documentation: String,
     pub alerts: [String; 5],
+}
+
+#[derive(Clone, Copy)]
+pub struct Faces {
+    pub text: &'static [u8],
+    pub strong: &'static [u8],
+    pub mono: &'static [u8],
+}
+
+pub struct Print<'a> {
+    pub labels: &'a Labels,
+    pub draw: Draw<'a>,
+    pub faces: Faces,
+    pub details: &'a [(String, String)],
 }
 
 impl Labels {
@@ -98,7 +113,7 @@ pub fn site_folder(chosen: &Path, name: &str) -> Result<PathBuf> {
     Ok(if html::free_for_the_site(chosen)? { chosen.to_path_buf() } else { chosen.join(name) })
 }
 
-pub fn publish(dir: &Path, title: &str, labels: &Labels, draw: Draw, format: Format, to: &Path) -> Result<Outcome> {
+pub fn publish(dir: &Path, title: &str, print: &Print, format: Format, to: &Path) -> Result<Outcome> {
     let book = book::read(dir).map_err(PublishError::Book)?;
     let pages = pages_of(dir, &book);
     if pages.is_empty() {
@@ -108,7 +123,7 @@ pub fn publish(dir: &Path, title: &str, labels: &Labels, draw: Draw, format: For
         return Err(PublishError::IntoTheBook(to.to_path_buf()));
     }
     match format {
-        Format::Html => html::publish(dir, title, &book, &pages, labels, draw, to),
-        Format::Pdf => pdf::publish(dir, title, &book, &pages, labels, draw, to),
+        Format::Html => html::publish(dir, title, &book, &pages, print.labels, print.draw, to),
+        Format::Pdf => pdf::publish(dir, title, &book, &pages, print, to),
     }
 }

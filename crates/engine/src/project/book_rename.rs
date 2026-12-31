@@ -3,15 +3,24 @@ use std::path::Path;
 
 use pulldown_cmark::{Event, Options, Parser, Tag};
 
-use super::book::{self, BookError, DOC_DIR, FRONT, HOME, Link, SUMMARY};
+use super::book::{self, Book, BookError, Chapter, DOC_DIR, FRONT, HOME, Link};
 
-struct Moves {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Moves {
     page: (String, String),
     folder: Option<(String, String)>,
 }
 
 impl Moves {
-    fn of(&self, path: &str) -> String {
+    pub(super) fn retargeted(&self, summary: &str) -> String {
+        let page = summary.replace(&format!("]({})", book::list_target(&self.page.0)), &format!("]({})", book::list_target(&self.page.1)));
+        match &self.folder {
+            Some((old, new)) => page.replace(&format!("]({}/", book::list_target(old)), &format!("]({}/", book::list_target(new))),
+            None => page,
+        }
+    }
+
+    pub fn of(&self, path: &str) -> String {
         if path == self.page.0 {
             return self.page.1.clone();
         }
@@ -52,28 +61,32 @@ fn target_span(text: &str, range: std::ops::Range<usize>, target: &str) -> Optio
 }
 
 fn relinked(text: &str, old_page: &str, new_page: &str, moves: &Moves) -> String {
-    let mut edits = Vec::new();
-    for (event, range) in Parser::new_ext(text, Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS).into_offset_iter() {
-        let target = match event {
-            Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) => dest_url,
-            _ => continue,
-        };
-        let path = match book::resolve(old_page, &target) {
-            Link::Page { page, .. } | Link::File(page) => page,
-            _ => continue,
+    let retarget = |target: &str| {
+        let path = match book::resolve(old_page, target) {
+            Link::Page { page: file, .. } | Link::File(file) | Link::Design { file, .. } => file,
+            _ => return None,
         };
         let moved = moves.of(&path);
-        if moved == path && old_page == new_page {
-            continue;
-        }
-        let written = target.split('#').next().unwrap_or_default();
+        let written = target.split('#').next().unwrap_or_default().to_owned();
         let wanted = relative(new_page, &moved).replace(' ', "%20");
-        if wanted == written {
-            continue;
-        }
-        let Some(span) = target_span(text, range, written) else { continue };
+        let stays = moved == path && old_page == new_page;
+        (!stays && !written.is_empty() && wanted != written).then_some((written, wanted))
+    };
+    let events = Parser::new_ext(text, Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS).into_offset_iter();
+    let defined = events.reference_definitions().iter().filter_map(|(_, link)| {
+        let (written, wanted) = retarget(&link.dest)?;
+        let at = link.span.start + text[link.span.clone()].find("]:")? + 2;
+        let at = at + text[at..link.span.end].find(&written)?;
+        Some((at..at + written.len(), wanted))
+    });
+    let mut edits: Vec<_> = defined.collect();
+    for (event, range) in events {
+        let Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) = event else { continue };
+        let Some((written, wanted)) = retarget(&dest_url) else { continue };
+        let Some(span) = target_span(text, range, &written) else { continue };
         edits.push((span, wanted));
     }
+    edits.sort_by_key(|(span, _)| span.start);
     let mut out = text.to_owned();
     for (span, wanted) in edits.into_iter().rev() {
         out.replace_range(span, &wanted);
@@ -115,8 +128,7 @@ fn all_pages(dir: &Path) -> Result<Vec<String>, BookError> {
     Ok(pages)
 }
 
-pub fn rename_page(dir: &Path, page: &str, title: &str) -> Result<String, BookError> {
-    let doc = format!("{DOC_DIR}/");
+pub fn rename_page(dir: &Path, page: &str, title: &str) -> Result<Moves, BookError> {
     let found = book::read(dir)?;
     let old_title = found.chapters().find(|chapter| chapter.page.as_deref() == Some(page)).map(|chapter| chapter.title.clone()).unwrap_or_else(|| book::read_page(dir, page).ok().flatten().map(|text| book::title_of(&text, page)).unwrap_or_default());
     let folder = folder_of(page);
@@ -130,51 +142,107 @@ pub fn rename_page(dir: &Path, page: &str, title: &str) -> Result<String, BookEr
     if folder_moves && book::page_path(dir, &new_folder).exists() {
         return Err(BookError::Exists(book::page_path(dir, &new_folder)));
     }
-    let moves = Moves { page: (page.to_owned(), new_page.clone()), folder: folder_moves.then(|| (old_folder.clone(), new_folder.clone())) };
+    let moves = Moves { page: (page.to_owned(), new_page.clone()), folder: folder_moves.then(|| (old_folder, new_folder)) };
+    let summary = read_summary(dir)?;
+    let after = summary.as_deref().map(|summary| {
+        let named = retitled_summary(summary, &book::list_target(page), &book::list_target(&new_page), title);
+        moves.retargeted(&named)
+    });
+    carry(dir, &moves, Some((&old_title, title)))?;
+    if let Some(after) = after.filter(|after| summary.as_ref() != Some(after)) {
+        write_summary(dir, &after)?;
+    }
+    Ok(moves)
+}
+
+fn parent_in<'a>(book: &'a Book, page: &str) -> Option<&'a Chapter> {
+    let trail = book.trail(page);
+    trail.len().checked_sub(2).map(|at| trail[at])
+}
+
+pub(super) fn moves_between(dir: &Path, before: &Book, after: &Book, page: &str) -> Result<Option<Moves>, BookError> {
+    let named = |chapter: Option<&Chapter>| chapter.map(|chapter| (chapter.title.clone(), chapter.page.clone()));
+    let parent = parent_in(after, page);
+    if !book::is_inner(page) || named(parent) == named(parent_in(before, page)) {
+        return Ok(None);
+    }
+    let folder = match parent.map(|parent| parent.page.as_deref()) {
+        None => DOC_DIR,
+        Some(Some(parent)) if book::is_inner(parent) => book::subpage_folder(parent),
+        Some(_) => return Ok(None),
+    };
+    let own = book::subpage_folder(page);
+    let new_own = format!("{folder}/{}", own.rsplit('/').next().unwrap_or(own));
+    let new_page = format!("{new_own}{}", &page[own.len()..]);
+    if new_page == page {
+        return Ok(None);
+    }
+    let into_itself = new_own.starts_with(&format!("{own}/"));
+    let leads_its_folder = page.starts_with(&format!("{own}/"));
+    if into_itself && leads_its_folder {
+        return Ok(None);
+    }
+    let folder_moves = !into_itself && book::page_path(dir, own).is_dir();
+    for taken in std::iter::once(&new_page).chain(folder_moves.then_some(&new_own)) {
+        if book::page_path(dir, taken).exists() {
+            return Err(BookError::Exists(book::page_path(dir, taken)));
+        }
+    }
+    Ok(Some(Moves { page: (page.to_owned(), new_page), folder: folder_moves.then(|| (own.to_owned(), new_own)) }))
+}
+
+fn read_summary(dir: &Path) -> Result<Option<String>, BookError> {
+    let path = book::summary_path(dir);
+    match fs::read_to_string(&path) {
+        Ok(summary) => Ok(Some(summary)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(BookError::Io { path, error }),
+    }
+}
+
+pub(super) fn write_summary(dir: &Path, text: &str) -> Result<(), BookError> {
+    let path = book::summary_path(dir);
+    crate::atomic_file::write(&path, text.as_bytes()).map_err(|error| BookError::Io { path, error })
+}
+
+fn shift_file(dir: &Path, from: &str, to: &str) -> Result<(), BookError> {
+    let (from, to) = (book::page_path(dir, from), book::page_path(dir, to));
+    if from == to || !from.exists() {
+        return Ok(());
+    }
+    if let Some(folder) = to.parent() {
+        fs::create_dir_all(folder).map_err(|error| BookError::Io { path: folder.to_path_buf(), error })?;
+    }
+    fs::rename(&from, &to).map_err(|error| BookError::Io { path: from.clone(), error })?;
+    let left = from.parent().filter(|folder| *folder != dir.join(DOC_DIR));
+    if let Some(folder) = left
+        && fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_none())
+    {
+        fs::remove_dir(folder).map_err(|error| BookError::Io { path: folder.to_path_buf(), error })?;
+    }
+    Ok(())
+}
+
+pub(super) fn carry(dir: &Path, moves: &Moves, retitle: Option<(&str, &str)>) -> Result<(), BookError> {
     let mut writes = Vec::new();
     for other in all_pages(dir)? {
         let Some(text) = book::read_page(dir, &other)? else { continue };
         let moved = moves.of(&other);
-        let mut changed = relinked(&text, &other, &moved, &moves);
-        if other == page {
-            changed = retitled_page(&changed, &old_title, title);
+        let mut changed = relinked(&text, &other, &moved, moves);
+        if let Some((old, new)) = retitle.filter(|_| other == moves.page.0) {
+            changed = retitled_page(&changed, old, new);
         }
         if changed != text {
             writes.push((moved, changed));
         }
     }
-    let summary_file = book::summary_path(dir);
-    let summary = match fs::read_to_string(&summary_file) {
-        Ok(summary) => Some(summary),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(BookError::Io { path: summary_file, error }),
-    };
-    let summary = summary.map(|summary| {
-        let mut out = retitled_summary(&summary, &relative(&format!("{doc}{SUMMARY}"), page).replace(' ', "%20"), &relative(&format!("{doc}{SUMMARY}"), &new_page).replace(' ', "%20"), title);
-        if let Some((old, new)) = &moves.folder {
-            let (old_target, new_target) = (relative(&format!("{doc}{SUMMARY}"), old), relative(&format!("{doc}{SUMMARY}"), new));
-            out = out.replace(&format!("]({old_target}/"), &format!("]({new_target}/"));
-        }
-        (summary, out)
-    });
-    let io = |path: &Path| {
-        let path = path.to_path_buf();
-        move |error| BookError::Io { path, error }
-    };
-    if new_page != page {
-        fs::rename(book::page_path(dir, page), book::page_path(dir, &new_page)).map_err(io(&book::page_path(dir, page)))?;
+    if let Some((from, to)) = &moves.folder {
+        shift_file(dir, from, to)?;
     }
-    if folder_moves {
-        fs::rename(book::page_path(dir, &old_folder), book::page_path(dir, &new_folder)).map_err(io(&book::page_path(dir, &old_folder)))?;
-    }
+    shift_file(dir, &moves.page.0, &moves.page.1)?;
     for (target, text) in writes {
         let path = book::page_path(dir, &target);
-        crate::atomic_file::write(&path, text.as_bytes()).map_err(io(&path))?;
+        crate::atomic_file::write(&path, text.as_bytes()).map_err(|error| BookError::Io { path, error })?;
     }
-    if let Some((before, after)) = summary
-        && before != after
-    {
-        crate::atomic_file::write(&summary_file, after.as_bytes()).map_err(io(&summary_file))?;
-    }
-    Ok(new_page)
+    Ok(())
 }

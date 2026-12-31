@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use super::book::{self, BookError, Chapter, NESTED, indent_of, is_list_line, line_break};
+use super::book_rename::{self, Moves};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shift {
@@ -129,23 +130,37 @@ pub fn can_move(dir: &Path, chapter: &Chapter, shift: Shift) -> bool {
     summary_text(dir).is_ok_and(|summary| moved(&summary, &needle_of(chapter), shift).is_some())
 }
 
-fn write_summary(dir: &Path, text: &str) -> Result<(), BookError> {
-    let path = book::summary_path(dir);
-    crate::atomic_file::write(&path, text.as_bytes()).map_err(|error| BookError::Io { path, error })
+fn commit(dir: &Path, before: &str, after: &str, chapter: &Chapter) -> Result<Option<Moves>, BookError> {
+    if after == before {
+        return Ok(None);
+    }
+    let moves = match chapter.page.as_deref() {
+        Some(page) => book_rename::moves_between(dir, &book::parse_summary(before), &book::parse_summary(after), page)?,
+        None => None,
+    };
+    if let Some(moves) = &moves {
+        book_rename::carry(dir, moves, None)?;
+        book_rename::write_summary(dir, &moves.retargeted(after))?;
+    } else {
+        book_rename::write_summary(dir, after)?;
+    }
+    Ok(moves)
 }
 
-pub fn move_chapter(dir: &Path, chapter: &Chapter, shift: Shift) -> Result<bool, BookError> {
-    let Some(after) = moved(&summary_text(dir)?, &needle_of(chapter), shift) else { return Ok(false) };
-    write_summary(dir, &after)?;
-    Ok(true)
+pub fn move_chapter(dir: &Path, chapter: &Chapter, shift: Shift) -> Result<Option<Moves>, BookError> {
+    let summary = summary_text(dir)?;
+    match moved(&summary, &needle_of(chapter), shift) {
+        Some(after) => commit(dir, &summary, &after, chapter),
+        None => Ok(None),
+    }
 }
 
-pub fn place_chapter(dir: &Path, chapter: &Chapter, target: &Chapter, place: Place) -> Result<(), BookError> {
+pub fn place_chapter(dir: &Path, chapter: &Chapter, target: &Chapter, place: Place) -> Result<Option<Moves>, BookError> {
     let summary = summary_text(dir)?;
     let listed = match chapter.page.as_deref().filter(|page| !book::parse_summary(&summary).lists(page)) {
         Some(page) => book::insert_in_summary(&summary, &chapter.title, page, None),
         None => summary.clone(),
     };
     let after = placed(&listed, &needle_of(chapter), &needle_of(target), place).ok_or_else(|| BookError::NotListed(chapter.title.clone()))?;
-    if after == summary { Ok(()) } else { write_summary(dir, &after) }
+    commit(dir, &summary, &after, chapter)
 }

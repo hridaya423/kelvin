@@ -13,7 +13,7 @@ The Docs view shows and edits the documentation of a project beside its schemati
 
 - The view (`Alt+D`), the index, headings, links between pages and to parts of the design.
 - New page, edit with preview, save without covering a newer file, rename with its links.
-- Order and level of the pages: drag in the list, right-click menu, keys; the files stay where they are (`project/book_reorder.rs`, `docs/tree.rs`). A subpage from the row of its parent.
+- Order and level of the pages: drag in the list, right-click menu, keys; a page that changes its parent moves to the folder of that parent, with its links corrected (`project/book_reorder.rs`, `docs/tree.rs`). A subpage from the row of its parent.
 - Create the documentation: first page, index, `book.toml`, link from the project's README (`project/book_start.rs`).
 - Notices (`> [!WARNING]`) in the view, as in the published forms (`vendor/rune-kit`, see its `KELVIN-CHANGES.md`).
 - Publish as a website or a PDF (`project/book_publish/`).

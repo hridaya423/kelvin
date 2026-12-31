@@ -154,12 +154,13 @@ impl Docs {
 
 impl State {
     pub fn docs_place(&mut self, held: Held, target: usize, place: Place) {
+        if !self.docs_keep_draft() {
+            return;
+        }
         let d = docs(self);
         let (Some(chapter), Some(target)) = (chapter_of(d, held), numbered(d, target)) else { return };
-        match book_reorder::place_chapter(&d.dir, &chapter, target, place) {
-            Ok(()) => d.reload_book(),
-            Err(error) => d.error = Some(error.to_string()),
-        }
+        let placed = book_reorder::place_chapter(&d.dir, &chapter, target, place);
+        d.reordered(placed);
     }
 
     pub fn docs_page_menu(&mut self, entry: usize, at: [f32; 2]) {

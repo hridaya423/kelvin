@@ -63,7 +63,7 @@ Drag a page in the Pages tab. Its subpages go with it.
 
 The right-click menu of a page has the same moves, and for the open page there are keys: `Alt+Up` and `Alt+Down` move it among the pages of its level, `Alt+Shift+Right` puts it under the page above, and `Alt+Shift+Left` takes it out one level.
 
-Only the numbered pages move. Kelvin changes the lines of those pages in `Doc/SUMMARY.md` and nothing else: the files stay in their folders, so every link keeps working.
+Only the numbered pages move. A page that changes its parent goes to the folder where a new subpage would be, so `Doc/tests.md` becomes `Doc/power/tests.md` under Power. The folder of its own subpages goes with it, and Kelvin corrects the links to and from the moved pages, as it does for a rename. A page that only changes its place in its level keeps its file where it is. If a file with that name is already there, nothing moves and Kelvin says so.
 
 ## Editing a page
 

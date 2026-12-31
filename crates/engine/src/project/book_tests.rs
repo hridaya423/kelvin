@@ -79,7 +79,7 @@ fn a_renamed_page_takes_its_subpages_and_every_link_to_them_along() {
     fs::write(dir.join("Doc/power/regulator.md"), "# 5 V\n\nBack to [power](../power.md), on to [assembly](../assembly.md).\n").unwrap();
     fs::write(dir.join("Doc/assembly.md"), "# Assembly\n\nAfter [Power](power.md \"the rails\").\n").unwrap();
 
-    assert_eq!(book_rename::rename_page(&dir, "Doc/power.md", "Alimentación").unwrap(), "Doc/alimentacion.md");
+    assert_eq!(book_rename::rename_page(&dir, "Doc/power.md", "Alimentación").unwrap().of("Doc/power.md"), "Doc/alimentacion.md");
 
     let read = |page: &str| fs::read_to_string(dir.join(page)).unwrap();
     assert_eq!(read("README.md"), "# Board\n\nSee [power](Doc/alimentacion.md#consumo) and [5 V](Doc/alimentacion/regulator.md).\n");
@@ -90,6 +90,29 @@ fn a_renamed_page_takes_its_subpages_and_every_link_to_them_along() {
     assert!(!dir.join("Doc/power.md").exists() && !dir.join("Doc/power").exists());
     assert!(matches!(book_rename::rename_page(&dir, "Doc/assembly.md", "Alimentación"), Err(BookError::Exists(_))));
     assert_eq!(read("Doc/assembly.md"), "# Assembly\n\nAfter [Power](alimentacion.md \"the rails\").\n");
+
+    fs::write(dir.join("Doc/assembly.md"), "# Assembly\n\nAfter [Power](alimentacion.md), fit [U3](../board.kicad_pcb#U3), see [the sheet][s] and [none]().\n\n[s]: ../docs/sheet.pdf\n").unwrap();
+    fs::create_dir_all(dir.join("Doc/assembly")).unwrap();
+    fs::write(dir.join("Doc/assembly/tools.md"), "# Tools\n\nFor [assembly](../assembly.md).\n").unwrap();
+    let before = ["Doc/SUMMARY.md", "Doc/alimentacion.md", "Doc/alimentacion/regulator.md", "Doc/assembly.md", "Doc/assembly/tools.md"].map(|page| (page, read(page)));
+    let chapter = |page: &str| book::read(&dir).unwrap().chapters().find(|chapter| chapter.page.as_deref() == Some(page)).cloned().unwrap();
+    book_reorder::place_chapter(&dir, &chapter("Doc/assembly.md"), &chapter("Doc/alimentacion.md"), Place::LastUnder).unwrap();
+    assert_eq!(read("Doc/SUMMARY.md"), "# Summary\n\n- [Alimentación](alimentacion.md)\n    - [5 V](alimentacion/regulator.md)\n    - [Assembly](alimentacion/assembly.md)\n");
+    assert_eq!(read("Doc/alimentacion/assembly.md"), "# Assembly\n\nAfter [Power](../alimentacion.md), fit [U3](../../board.kicad_pcb#U3), see [the sheet][s] and [none]().\n\n[s]: ../../docs/sheet.pdf\n");
+    assert_eq!(read("Doc/alimentacion/assembly/tools.md"), "# Tools\n\nFor [assembly](../assembly.md).\n");
+    assert!(read("Doc/alimentacion.md").contains("the [assembly](alimentacion/assembly.md)") && read("Doc/alimentacion/regulator.md").contains("on to [assembly](assembly.md)"));
+    assert!(!dir.join("Doc/assembly.md").exists() && !dir.join("Doc/assembly").exists());
+
+    fs::write(dir.join("Doc/assembly.md"), "mine").unwrap();
+    assert!(matches!(book_reorder::move_chapter(&dir, &chapter("Doc/alimentacion/assembly.md"), Shift::Out), Err(BookError::Exists(_))));
+    assert_eq!(read("Doc/assembly.md"), "mine");
+    fs::remove_file(dir.join("Doc/assembly.md")).unwrap();
+    book_reorder::move_chapter(&dir, &chapter("Doc/alimentacion/assembly.md"), Shift::Out).unwrap();
+    for (page, text) in before {
+        assert_eq!(read(page), text, "{page} is as it was before the page went in and out");
+    }
+    book_reorder::move_chapter(&dir, &chapter("Doc/alimentacion/regulator.md"), Shift::Out).unwrap();
+    assert!(dir.join("Doc/regulator.md").exists() && !dir.join("Doc/alimentacion").exists(), "no empty folder stays");
     let _ = fs::remove_dir_all(&dir);
 }
 

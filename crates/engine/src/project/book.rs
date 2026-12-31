@@ -147,6 +147,10 @@ pub fn is_inner(page: &str) -> bool {
     page != HOME && page.starts_with(&format!("{DOC_DIR}/"))
 }
 
+pub(super) fn subpage_folder(page: &str) -> &str {
+    page.strip_suffix("/README.md").or_else(|| page.strip_suffix(".md")).unwrap_or(page)
+}
+
 fn collect_pages(dir: &Path, folder: &Path, found: &mut Vec<String>) -> Result<(), BookError> {
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
@@ -439,10 +443,7 @@ fn write_summary(dir: &Path, text: &str) -> Result<(), BookError> {
 }
 
 pub fn create_page(dir: &Path, title: &str, parent: Option<&str>) -> Result<String, BookError> {
-    let folder = match parent.filter(|parent| is_inner(parent)).and_then(|parent| parent.strip_suffix(".md")) {
-        Some(stem) => stem.to_owned(),
-        None => DOC_DIR.to_owned(),
-    };
+    let folder = parent.filter(|parent| is_inner(parent)).map_or(DOC_DIR, subpage_folder).to_owned();
     let page = free_page(dir, &folder, title);
     let summary = insert_in_summary(&summary_text(dir)?, title, &page, parent);
     write_new(&page_path(dir, &page), &format!("# {title}\n"))?;

@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use kelvin_engine::project::book::{self, Book, BookError, Chapter, Heading, Link};
+use kelvin_engine::project::book_rename::Moves;
 use kelvin_engine::project::book_reorder::{self, Shift};
 use kelvin_engine::project::book_start;
 use rune::{Image, ImageCache, TextEdit, Tx};
@@ -105,6 +106,27 @@ impl Docs {
                 self.titles = book.unlisted.iter().map(|page| (page.clone(), fs::read_to_string(book::page_path(&self.dir, page)).map(|text| book::title_of(&text, page)).unwrap_or_else(|_| page.clone()))).collect();
                 self.book = book;
                 self.error = None;
+            }
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
+    fn follow(&mut self, moves: &Moves) {
+        for at in self.back.iter_mut().chain(std::iter::once(&mut self.at)) {
+            if let At::Page(page) = at {
+                *page = moves.of(page);
+            }
+        }
+    }
+
+    fn reordered(&mut self, done: Result<Option<Moves>, BookError>) {
+        match done {
+            Ok(moves) => {
+                self.reload_book();
+                if let Some(moves) = moves {
+                    self.follow(&moves);
+                    self.load();
+                }
             }
             Err(error) => self.error = Some(error.to_string()),
         }
@@ -302,10 +324,9 @@ impl State {
     }
 
     pub fn docs_move(&mut self, chapter: &Chapter, shift: Shift) {
-        let d = docs(self);
-        match book_reorder::move_chapter(&d.dir, chapter, shift) {
-            Ok(_) => d.reload_book(),
-            Err(error) => d.error = Some(error.to_string()),
+        if self.docs_keep_draft() {
+            let moved = book_reorder::move_chapter(&docs(self).dir, chapter, shift);
+            docs(self).reordered(moved);
         }
     }
 
@@ -372,20 +393,9 @@ impl State {
             return;
         }
         match kelvin_engine::project::book_rename::rename_page(&d.dir, &page, &title) {
-            Ok(moved) => {
-                let (old_folder, new_folder) = (page.trim_end_matches(".md").to_owned(), moved.trim_end_matches(".md").to_owned());
-                let follow = |at: &mut At| {
-                    if let At::Page(of) = at {
-                        if *of == page {
-                            *of = moved.clone();
-                        } else if let Some(rest) = of.strip_prefix(&format!("{old_folder}/")) {
-                            *of = format!("{new_folder}/{rest}");
-                        }
-                    }
-                };
-                d.back.iter_mut().for_each(follow);
+            Ok(moves) => {
+                d.follow(&moves);
                 d.renaming = None;
-                d.at = At::Page(moved);
                 d.reload_book();
                 d.load();
                 tx.focus_when_shown("docs-rename", true);

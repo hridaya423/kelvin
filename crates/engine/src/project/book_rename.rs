@@ -131,16 +131,14 @@ fn all_pages(dir: &Path) -> Result<Vec<String>, BookError> {
 pub fn rename_page(dir: &Path, page: &str, title: &str) -> Result<Moves, BookError> {
     let found = book::read(dir)?;
     let old_title = found.chapters().find(|chapter| chapter.page.as_deref() == Some(page)).map(|chapter| chapter.title.clone()).unwrap_or_else(|| book::read_page(dir, page).ok().flatten().map(|text| book::title_of(&text, page)).unwrap_or_default());
-    let folder = folder_of(page);
-    let new_page = format!("{folder}/{}.md", book::file_name_of(title));
-    if new_page != page && book::page_path(dir, &new_page).exists() {
-        return Err(BookError::Exists(book::page_path(dir, &new_page)));
-    }
-    let old_folder = page.strip_suffix(".md").unwrap_or(page).to_owned();
-    let new_folder = new_page.strip_suffix(".md").unwrap_or(&new_page).to_owned();
+    let old_folder = book::subpage_folder(page).to_owned();
+    let new_folder = format!("{}/{}", folder_of(&old_folder), book::file_name_of(title));
+    let new_page = format!("{new_folder}{}", &page[old_folder.len()..]);
     let folder_moves = book::page_path(dir, &old_folder).is_dir() && old_folder != new_folder;
-    if folder_moves && book::page_path(dir, &new_folder).exists() {
-        return Err(BookError::Exists(book::page_path(dir, &new_folder)));
+    for (taken, moves) in [(&new_page, new_page != page), (&new_folder, folder_moves)] {
+        if moves && book::page_path(dir, taken).exists() {
+            return Err(BookError::Exists(book::page_path(dir, taken)));
+        }
     }
     let moves = Moves { page: (page.to_owned(), new_page.clone()), folder: folder_moves.then(|| (old_folder, new_folder)) };
     let summary = read_summary(dir)?;
@@ -155,7 +153,16 @@ pub fn rename_page(dir: &Path, page: &str, title: &str) -> Result<Moves, BookErr
     Ok(moves)
 }
 
-fn parent_in<'a>(book: &'a Book, page: &str) -> Option<&'a Chapter> {
+pub(super) fn folder_for_subpages(dir: &Path, before: &Book, parent: &str) -> Option<Moves> {
+    let first = before.children(parent).iter().all(|child| child.page.is_none());
+    let lead = format!("{}/README.md", book::subpage_folder(parent));
+    if !first || !book::is_inner(parent) || lead == parent || book::page_path(dir, &lead).exists() {
+        return None;
+    }
+    Some(Moves { page: (parent.to_owned(), lead), folder: None })
+}
+
+pub(super) fn parent_in<'a>(book: &'a Book, page: &str) -> Option<&'a Chapter> {
     let trail = book.trail(page);
     trail.len().checked_sub(2).map(|at| trail[at])
 }

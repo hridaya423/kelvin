@@ -28,7 +28,7 @@ pub(super) fn insert_home(summary: &str, title: &str) -> String {
 
 fn settings(title: &str) -> String {
     let quoted: String = title.chars().map(|c| if c == '"' || c == '\\' { format!("\\{c}") } else if c.is_control() { format!("\\u{:04X}", c as u32) } else { c.to_string() }).collect();
-    format!("[book]\ntitle = \"{quoted}\"\nsrc = \"{DOC_DIR}\"\n")
+    format!("[book]\ntitle = \"{quoted}\"\nsrc = \"{DOC_DIR}\"\n\n[build]\nuse-default-preprocessors = false\n\n[preprocessor.links]\n")
 }
 
 fn front_link(words: &str) -> String {

@@ -61,6 +61,8 @@ fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 pub(super) fn html_of(page: &str) -> String {
     if page == book::HOME {
         "index.html".to_owned()
+    } else if let Some(folder) = page.strip_suffix("/README.md") {
+        format!("{folder}/index.html")
     } else {
         format!("{}.html", page.strip_suffix(".md").unwrap_or(page))
     }

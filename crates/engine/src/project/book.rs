@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
+use super::book_rename::{self, Moves};
 use super::book_start::insert_home;
 
 pub const HOME: &str = "Doc/README.md";
@@ -124,8 +125,12 @@ impl Book {
     }
 
     pub fn trail(&self, page: &str) -> Vec<&Chapter> {
+        self.trail_to(|chapter| chapter.page.as_deref() == Some(page))
+    }
+
+    pub(super) fn trail_to(&self, wanted: impl Fn(&Chapter) -> bool) -> Vec<&Chapter> {
         let chapters: Vec<&Chapter> = self.chapters().collect();
-        let Some(at) = chapters.iter().position(|chapter| chapter.page.as_deref() == Some(page)) else { return Vec::new() };
+        let Some(at) = chapters.iter().position(|chapter| wanted(chapter)) else { return Vec::new() };
         let mut trail = vec![chapters[at]];
         for chapter in chapters[..at].iter().rev() {
             if chapter.depth < trail[0].depth {
@@ -144,7 +149,7 @@ impl Book {
 }
 
 pub fn is_inner(page: &str) -> bool {
-    page != HOME && page.starts_with(&format!("{DOC_DIR}/"))
+    page.strip_prefix(DOC_DIR).and_then(|rest| rest.strip_prefix('/')).is_some_and(|rest| rest != SUMMARY && page != HOME)
 }
 
 pub(super) fn subpage_folder(page: &str) -> &str {
@@ -270,8 +275,8 @@ pub fn images(text: &str) -> Vec<String> {
 
 pub fn title_of(text: &str, page: &str) -> String {
     headings(text).into_iter().find(|heading| heading.level == 1).map(|heading| heading.title).filter(|title| !title.is_empty()).unwrap_or_else(|| {
-        let name = page.rsplit('/').next().unwrap_or(page);
-        name.strip_suffix(".md").unwrap_or(name).to_owned()
+        let own = subpage_folder(page);
+        own.rsplit('/').next().unwrap_or(own).to_owned()
     })
 }
 
@@ -442,21 +447,34 @@ fn write_summary(dir: &Path, text: &str) -> Result<(), BookError> {
     crate::atomic_file::write(&path, text.as_bytes()).map_err(io_error(&path))
 }
 
-pub fn create_page(dir: &Path, title: &str, parent: Option<&str>) -> Result<String, BookError> {
-    let folder = parent.filter(|parent| is_inner(parent)).map_or(DOC_DIR, subpage_folder).to_owned();
-    let page = free_page(dir, &folder, title);
-    let summary = insert_in_summary(&summary_text(dir)?, title, &page, parent);
+fn create_under(dir: &Path, summary: &str, title: &str, parent: Option<&str>, list: impl Fn(&str, &str, Option<&str>) -> Option<String>) -> Result<(String, Option<Moves>), BookError> {
+    let parent = parent.filter(|parent| is_inner(parent));
+    let page = free_page(dir, parent.map_or(DOC_DIR, subpage_folder), title);
+    let opened = match parent {
+        Some(parent) => book_rename::folder_for_subpages(dir, &parse_summary(summary), parent),
+        None => None,
+    };
+    let listed = opened.as_ref().map_or_else(|| summary.to_owned(), |moves| moves.retargeted(summary));
+    let parent = parent.map(|parent| opened.as_ref().map_or_else(|| parent.to_owned(), |moves| moves.of(parent)));
+    let after = list(&listed, &page, parent.as_deref()).ok_or_else(|| BookError::NotListed(title.to_owned()))?;
+    if let Some(moves) = &opened {
+        book_rename::carry(dir, moves, None)?;
+    }
     write_new(&page_path(dir, &page), &format!("# {title}\n"))?;
-    write_summary(dir, &summary)?;
-    Ok(page)
+    write_summary(dir, &after)?;
+    Ok((page, opened))
 }
 
-pub fn create_draft(dir: &Path, title: &str) -> Result<String, BookError> {
-    let page = free_page(dir, DOC_DIR, title);
-    let summary = fill_draft(&summary_text(dir)?, title, &page).ok_or_else(|| BookError::NotListed(title.to_owned()))?;
-    write_new(&page_path(dir, &page), &format!("# {title}\n"))?;
-    write_summary(dir, &summary)?;
-    Ok(page)
+pub fn create_page(dir: &Path, title: &str, parent: Option<&str>) -> Result<(String, Option<Moves>), BookError> {
+    create_under(dir, &summary_text(dir)?, title, parent, |summary, page, parent| Some(insert_in_summary(summary, title, page, parent)))
+}
+
+pub fn create_draft(dir: &Path, title: &str) -> Result<(String, Option<Moves>), BookError> {
+    let summary = summary_text(dir)?;
+    let book = parse_summary(&summary);
+    let trail = book.trail_to(|chapter| chapter.page.is_none() && chapter.title == title);
+    let parent = trail.len().checked_sub(2).and_then(|at| trail[at].page.as_deref());
+    create_under(dir, &summary, title, parent, |summary, page, _| fill_draft(summary, title, page))
 }
 
 pub fn create_listed(dir: &Path, page: &str, title: &str) -> Result<String, BookError> {

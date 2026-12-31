@@ -130,32 +130,34 @@ pub fn can_move(dir: &Path, chapter: &Chapter, shift: Shift) -> bool {
     summary_text(dir).is_ok_and(|summary| moved(&summary, &needle_of(chapter), shift).is_some())
 }
 
-fn commit(dir: &Path, before: &str, after: &str, chapter: &Chapter) -> Result<Option<Moves>, BookError> {
+fn commit(dir: &Path, before: &str, after: &str, chapter: &Chapter) -> Result<Vec<Moves>, BookError> {
     if after == before {
-        return Ok(None);
+        return Ok(Vec::new());
     }
-    let moves = match chapter.page.as_deref() {
-        Some(page) => book_rename::moves_between(dir, &book::parse_summary(before), &book::parse_summary(after), page)?,
-        None => None,
-    };
-    if let Some(moves) = &moves {
+    let (old, new) = (book::parse_summary(before), book::parse_summary(after));
+    let page = chapter.page.as_deref().unwrap_or_default();
+    let moved = book_rename::moves_between(dir, &old, &new, page)?;
+    let parent = moved.as_ref().and_then(|_| book_rename::parent_in(&new, page)).and_then(|parent| parent.page.as_deref());
+    let opened = parent.and_then(|parent| book_rename::folder_for_subpages(dir, &old, parent));
+    let mut summary = after.to_owned();
+    let every: Vec<Moves> = opened.into_iter().chain(moved).collect();
+    for moves in &every {
         book_rename::carry(dir, moves, None)?;
-        book_rename::write_summary(dir, &moves.retargeted(after))?;
-    } else {
-        book_rename::write_summary(dir, after)?;
+        summary = moves.retargeted(&summary);
     }
-    Ok(moves)
+    book_rename::write_summary(dir, &summary)?;
+    Ok(every)
 }
 
-pub fn move_chapter(dir: &Path, chapter: &Chapter, shift: Shift) -> Result<Option<Moves>, BookError> {
+pub fn move_chapter(dir: &Path, chapter: &Chapter, shift: Shift) -> Result<Vec<Moves>, BookError> {
     let summary = summary_text(dir)?;
     match moved(&summary, &needle_of(chapter), shift) {
         Some(after) => commit(dir, &summary, &after, chapter),
-        None => Ok(None),
+        None => Ok(Vec::new()),
     }
 }
 
-pub fn place_chapter(dir: &Path, chapter: &Chapter, target: &Chapter, place: Place) -> Result<Option<Moves>, BookError> {
+pub fn place_chapter(dir: &Path, chapter: &Chapter, target: &Chapter, place: Place) -> Result<Vec<Moves>, BookError> {
     let summary = summary_text(dir)?;
     let listed = match chapter.page.as_deref().filter(|page| !book::parse_summary(&summary).lists(page)) {
         Some(page) => book::insert_in_summary(&summary, &chapter.title, page, None),

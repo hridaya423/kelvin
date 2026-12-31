@@ -45,19 +45,20 @@ fn a_new_page_nests_under_its_parent_and_leaves_the_rest_of_the_summary_as_writt
     fs::create_dir_all(dir.join("Doc")).unwrap();
     fs::write(dir.join("Doc/SUMMARY.md"), "# Summary\n\n- [Power](power.md)\n- [Pruebas de producción]()\n").unwrap();
     fs::write(dir.join("Doc/power.md"), "# Power\n").unwrap();
-    assert_eq!(book::create_page(&dir, "Regulador de 5 V", Some("Doc/power.md")).unwrap(), "Doc/power/regulador-de-5-v.md");
-    assert_eq!(book::create_draft(&dir, "Pruebas de producción").unwrap(), "Doc/pruebas-de-produccion.md");
-    assert_eq!(fs::read_to_string(dir.join("Doc/SUMMARY.md")).unwrap(), "# Summary\n\n- [Power](power.md)\n    - [Regulador de 5 V](power/regulador-de-5-v.md)\n- [Pruebas de producción](pruebas-de-produccion.md)\n");
+    assert_eq!(book::create_page(&dir, "Regulador de 5 V", Some("Doc/power.md")).unwrap().0, "Doc/power/regulador-de-5-v.md");
+    assert_eq!(book::create_draft(&dir, "Pruebas de producción").unwrap().0, "Doc/pruebas-de-produccion.md");
+    assert_eq!(fs::read_to_string(dir.join("Doc/SUMMARY.md")).unwrap(), "# Summary\n\n- [Power](power/README.md)\n    - [Regulador de 5 V](power/regulador-de-5-v.md)\n- [Pruebas de producción](pruebas-de-produccion.md)\n");
     assert_eq!(fs::read_to_string(dir.join("Doc/power/regulador-de-5-v.md")).unwrap(), "# Regulador de 5 V\n");
-    assert!(matches!(book::create_listed(&dir, "Doc/power.md", "Power"), Err(BookError::Exists(_))));
-    assert_eq!(fs::read_to_string(dir.join("Doc/power.md")).unwrap(), "# Power\n");
+    assert!(matches!(book::create_listed(&dir, "Doc/power/README.md", "Power"), Err(BookError::Exists(_))));
+    assert_eq!(fs::read_to_string(dir.join("Doc/power/README.md")).unwrap(), "# Power\n");
+    assert!(!dir.join("Doc/power.md").exists(), "a page with subpages leads their folder");
 
     fs::write(dir.join("README.md"), "# Mine\r\n\r\nSee [the site](https://example.com/Doc/).").unwrap();
     assert_eq!(book_start::create_book(&dir, "A \"B\"", "Home", "Documentation").unwrap(), "Doc/README.md");
     let read = |file: &str| fs::read_to_string(dir.join(file)).unwrap();
     assert_eq!(read("README.md"), "# Mine\r\n\r\nSee [the site](https://example.com/Doc/).");
-    assert_eq!(read("Doc/SUMMARY.md"), "# Summary\n\n[Home](README.md)\n\n- [Power](power.md)\n    - [Regulador de 5 V](power/regulador-de-5-v.md)\n- [Pruebas de producción](pruebas-de-produccion.md)\n");
-    assert_eq!(read("book.toml"), "[book]\ntitle = \"A \\\"B\\\"\"\nsrc = \"Doc\"\n");
+    assert_eq!(read("Doc/SUMMARY.md"), "# Summary\n\n[Home](README.md)\n\n- [Power](power/README.md)\n    - [Regulador de 5 V](power/regulador-de-5-v.md)\n- [Pruebas de producción](pruebas-de-produccion.md)\n");
+    assert_eq!(read("book.toml"), "[book]\ntitle = \"A \\\"B\\\"\"\nsrc = \"Doc\"\n\n[build]\nuse-default-preprocessors = false\n\n[preprocessor.links]\n");
     assert!(!book_start::front_leads_here(&dir).unwrap());
     book_start::link_front(&dir, "Documentation").unwrap();
     assert_eq!(read("README.md"), "# Mine\r\n\r\nSee [the site](https://example.com/Doc/).\r\n\r\n[Documentation](Doc/README.md)\r\n");
@@ -113,6 +114,15 @@ fn a_renamed_page_takes_its_subpages_and_every_link_to_them_along() {
     }
     book_reorder::move_chapter(&dir, &chapter("Doc/alimentacion/regulator.md"), Shift::Out).unwrap();
     assert!(dir.join("Doc/regulator.md").exists() && !dir.join("Doc/alimentacion").exists(), "no empty folder stays");
+
+    book_reorder::place_chapter(&dir, &chapter("Doc/assembly.md"), &chapter("Doc/regulator.md"), Place::LastUnder).unwrap();
+    assert_eq!(read("Doc/SUMMARY.md"), "# Summary\n\n- [Alimentación](alimentacion.md)\n- [5 V](regulator/README.md)\n    - [Assembly](regulator/assembly.md)\n");
+    assert_eq!(read("Doc/regulator/README.md"), "# 5 V\n\nBack to [power](../alimentacion.md), on to [assembly](assembly.md).\n");
+    assert_eq!(read("Doc/alimentacion.md"), "# Alimentación\n\nThe [regulator](regulator/README.md), the [assembly](regulator/assembly.md).\n");
+    book_rename::rename_page(&dir, "Doc/regulator/README.md", "Rail").unwrap();
+    assert_eq!(read("Doc/SUMMARY.md"), "# Summary\n\n- [Alimentación](alimentacion.md)\n- [Rail](rail/README.md)\n    - [Assembly](rail/assembly.md)\n");
+    assert_eq!(read("Doc/alimentacion.md"), "# Alimentación\n\nThe [regulator](rail/README.md), the [assembly](rail/assembly.md).\n");
+    assert!(read("Doc/rail/README.md").starts_with("# Rail\n") && dir.join("Doc/rail/assembly/tools.md").exists() && !dir.join("Doc/regulator").exists());
     let _ = fs::remove_dir_all(&dir);
 }
 

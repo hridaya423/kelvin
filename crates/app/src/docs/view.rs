@@ -168,7 +168,7 @@ fn notice(s: &State, d: &Docs) -> Option<El> {
         let create = act("docs-create-book", "Create documentation").on_press_tx(|s: &mut State, tx| s.docs_create_book(tx));
         return Some(strip(s, "docs-front", s.tr("This is the project's README.md. The documentation goes in its own folder, Doc/."), vec![create]));
     }
-    if page.starts_with(&format!("{}/", book::DOC_DIR)) && !d.book.lists(page) {
+    if (page == book::HOME || book::is_inner(page)) && !d.book.lists(page) {
         let words = s.tr_with("This page is not in %s.", &[&format!("{}/{}", book::DOC_DIR, book::SUMMARY)]);
         return Some(strip(s, "docs-unlisted", &words, vec![act("docs-add-to-index", "Add to index").on_press(|s: &mut State| s.docs_add_to_index())]));
     }

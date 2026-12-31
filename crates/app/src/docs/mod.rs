@@ -9,7 +9,7 @@ mod view;
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use kelvin_engine::project::book::{self, Book, BookError, Chapter, Heading, Link};
@@ -119,17 +119,26 @@ impl Docs {
         }
     }
 
-    fn reordered(&mut self, done: Result<Option<Moves>, BookError>) {
+    fn reordered(&mut self, done: Result<Vec<Moves>, BookError>) {
         match done {
             Ok(moves) => {
                 self.reload_book();
-                if let Some(moves) = moves {
-                    self.follow(&moves);
+                moves.iter().for_each(|moves| self.follow(moves));
+                if !moves.is_empty() {
                     self.load();
                 }
             }
             Err(error) => self.error = Some(error.to_string()),
         }
+    }
+
+    fn show(&mut self, at: At) {
+        if self.at != at {
+            let from = std::mem::replace(&mut self.at, at);
+            self.back.push(from);
+        }
+        self.error = None;
+        self.load();
     }
 
     fn load(&mut self) {
@@ -185,6 +194,19 @@ impl State {
         self.docs = Some(Box::new(docs));
     }
 
+    pub fn docs_open_file(&mut self, path: &Path) -> bool {
+        let inside = self.engine.as_ref().and_then(|engine| engine.project.as_ref()).and_then(|project| path.strip_prefix(project.dir()).ok());
+        let Some(page) = inside.map(|inside| inside.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")) else { return false };
+        self.manager.shown = false;
+        if self.docs.is_none() {
+            self.open_docs();
+        }
+        if self.docs.is_some() && self.docs_keep_draft() {
+            docs(self).show(At::Page(page));
+        }
+        true
+    }
+
     pub fn docs_go(&mut self, at: At, tx: &mut Tx) {
         if !self.docs_keep_draft() {
             return;
@@ -194,10 +216,7 @@ impl State {
             tx.scroll_to(view::BODY, 0.0, 0.0);
             return;
         }
-        let from = std::mem::replace(&mut d.at, at);
-        d.back.push(from);
-        d.error = None;
-        d.load();
+        d.show(at);
         tx.scroll_to(view::BODY, 0.0, 0.0);
     }
 
@@ -254,6 +273,14 @@ impl State {
         }
     }
 
+    fn docs_made(&mut self, made: Result<(String, Option<Moves>), BookError>, tx: &mut Tx) {
+        let made = made.map(|(page, moves)| {
+            moves.iter().for_each(|moves| docs(self).follow(moves));
+            page
+        });
+        self.docs_created(made, tx);
+    }
+
     fn docs_created(&mut self, made: Result<String, BookError>, tx: &mut Tx) {
         match made {
             Ok(page) => {
@@ -297,7 +324,11 @@ impl State {
         }
         let d = docs(self);
         let made = match &d.at {
-            At::Draft(title) => book::create_draft(&d.dir, title),
+            At::Draft(title) => {
+                let made = book::create_draft(&d.dir, title);
+                self.docs_made(made, tx);
+                return;
+            }
             At::Page(page) => {
                 let title = d.title_of(page);
                 let listed = d.book.lists(page) || !page.starts_with(&format!("{}/", book::DOC_DIR));
@@ -340,6 +371,9 @@ impl State {
     }
 
     pub fn docs_commit_page(&mut self, tx: &mut Tx) {
+        if !self.docs_keep_draft() {
+            return;
+        }
         let unnamed = self.tr("Give the page a name.").to_owned();
         let d = docs(self);
         let Some(naming) = d.naming.as_mut() else { return };
@@ -356,7 +390,7 @@ impl State {
             naming.error = Some(error.to_string());
             return;
         }
-        self.docs_created(made, tx);
+        self.docs_made(made, tx);
     }
 
     pub fn docs_can_rename(&self) -> bool {

@@ -13,13 +13,15 @@ my_board/
 └── Doc/
     ├── SUMMARY.md   the index: which pages exist and in what order
     ├── README.md    the first page (Home)
-    ├── power.md
+    ├── assembly.md
     ├── power/
+    │   ├── README.md      the page Power, which has subpages
     │   └── regulator.md
     └── img/
 ```
 
 - **Home** is `Doc/README.md`. A git server shows it when you open the `Doc` folder, and mdBook makes it the start of the website.
+- A page with subpages is the `README.md` of their folder, as in mdBook's own guide, so a git server shows it when you open the folder. A book that keeps such a page beside its folder (`power.md` and `power/`) works as well, and Kelvin leaves it so.
 - The `README.md` next to the `.kicad_pro` file is not a page of the documentation. Kelvin shows it in Docs while the project has no `Doc` folder, and when a page links to it.
 - **The index** is `Doc/SUMMARY.md` in mdBook's format: list items are numbered pages, an indented item is a page under the one above it, a `# Heading` between lists names a group, `---` draws a separator, a link before the first list or after the last one is a page without a number, and `[Title]()` with an empty link is a page that is not written yet.
 - A Markdown file in `Doc/` that the index does not name shows under **Not in the index**. Open it and choose **Add to index** to list it.
@@ -37,6 +39,8 @@ A quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[
 > Mains voltage on J1.
 ```
 
+A Markdown file (`.md`) chosen in the **Files** tab or in the project manager opens in Docs as well, wherever it is in the project folder. Its right-click menu still opens it in your text editor.
+
 ## Starting the documentation
 
 **Create documentation** writes `Doc/README.md`, the index `Doc/SUMMARY.md` and `book.toml`, and a short `README.md` with a link to the documentation when the project has none. If the project has a `README.md` without such a link, Kelvin leaves it as it is and offers **Add the link**, which adds one line at its end.
@@ -46,7 +50,7 @@ A quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[
 - **+** at the top of the Pages tab adds a page at the end of the index.
 - **+** on a page's row, **New Subpage...** in its right-click menu, or **New subpage** in the bar for the open page, adds a page under it. The name goes in a field below that page.
 
-Kelvin writes `Doc/<name>.md` (or `Doc/<parent>/<name>.md`) with the name as its title and adds the line to `Doc/SUMMARY.md`, leaving every other line as it was. File names are lower case, with `-` for spaces and accents removed, so they match on every system.
+Kelvin writes `Doc/<name>.md` (or `Doc/<parent>/<name>.md`) with the name as its title and adds the line to `Doc/SUMMARY.md`. With the first subpage of a page, that page moves from `Doc/<parent>.md` to `Doc/<parent>/README.md`, and the links to it follow. It stays there if it later has no subpages. File names are lower case, with `-` for spaces and accents removed, so they match on every system.
 - A page that the index names but that has no file yet shows in grey. Open it and choose **Create page**.
 
 Kelvin never replaces a file that exists.
@@ -78,7 +82,7 @@ Only the numbered pages move. A page that changes its parent goes to the folder 
 
 ## Renaming a page
 
-The pencil beside the file name in the bar renames the open page; type the new name and press Enter (`Esc` cancels). Kelvin renames the file, moves the folder of its subpages with it, changes its line in `Doc/SUMMARY.md` and its `#` title when that matched the old name, and rewrites every link to the page or its subpages in the pages in `Doc/` and in the project's `README.md`, keeping each link's `#heading`. Links that do not point to the moved pages are left exactly as they were. Rename refuses when a file or folder with the new name exists. Home is not renamed from Docs, as mdBook and git servers look for the name `README.md`; its title in the index is yours to change.
+The pencil beside the file name in the bar renames the open page; type the new name and press Enter (`Esc` cancels). Kelvin renames the file, or the folder of a page with subpages, changes its line in `Doc/SUMMARY.md` and its `#` title when that matched the old name, and rewrites every link to the page or its subpages in the pages in `Doc/` and in the project's `README.md`, keeping each link's `#heading`. Links that do not point to the moved pages are left exactly as they were. Rename refuses when a file or folder with the new name exists. Home is not renamed from Docs, as mdBook and git servers look for the name `README.md`; its title in the index is yours to change.
 
 ## Publishing
 
@@ -91,4 +95,13 @@ A link to a part, such as `[U3](../board.kicad_pcb#U3)`, or to a Markdown file t
 
 ### With mdBook
 
-[mdBook](https://rust-lang.github.io/mdBook/) builds the same pages without Kelvin, for example on a git server after each push: run `mdbook build` in the project folder. It writes the website to `book/`, which you can add to `.gitignore`. It takes only the files inside `Doc/`, so keep the images of the pages there, and it leaves out the pages that the index does not name.
+[mdBook](https://rust-lang.github.io/mdBook/) builds the same pages without Kelvin, for example on a git server after each push: run `mdbook build` in the project folder. The `book.toml` that Kelvin writes turns off the step of mdBook that renames each `README.md` to `index.html`, because the links to those pages would then lead nowhere; if you have a `book.toml` of your own, add its `[build]` and `[preprocessor.links]` lines:
+
+```toml
+[build]
+use-default-preprocessors = false
+
+[preprocessor.links]
+```
+
+mdBook writes the website to `book/`, which you can add to `.gitignore`. It takes only the files inside `Doc/`, so keep the images of the pages there, and it leaves out the pages that the index does not name.

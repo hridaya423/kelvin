@@ -1,6 +1,7 @@
 mod compose;
 mod edit;
 mod publish;
+pub mod tree;
 pub mod keys;
 pub mod panel;
 pub mod scenes;
@@ -55,7 +56,8 @@ pub struct Docs {
     pub error: Option<String>,
     pub images: ImageCache,
     pub pictures: Rc<HashMap<String, Image>>,
-    pub movable: [bool; 2],
+    pub dragged: bool,
+    pub lifted: Option<tree::Lifted>,
     pub publishing: bool,
     pub offer_link: bool,
 }
@@ -97,10 +99,6 @@ impl Docs {
         self.pictures = Rc::new(book::images(words).into_iter().filter_map(picture).collect());
     }
 
-    fn weigh_moves(&mut self) {
-        self.movable = self.chapter().map_or([false; 2], |chapter| [Shift::Up, Shift::Down].map(|shift| book_reorder::can_move(&self.dir, chapter, shift)));
-    }
-
     fn reload_book(&mut self) {
         match book::read(&self.dir) {
             Ok(book) => {
@@ -110,11 +108,9 @@ impl Docs {
             }
             Err(error) => self.error = Some(error.to_string()),
         }
-        self.weigh_moves();
     }
 
     fn load(&mut self) {
-        self.weigh_moves();
         self.headings.clear();
         self.text = None;
         self.draft = None;
@@ -158,7 +154,7 @@ impl State {
             return;
         }
         let images = ImageCache::new(self.waker.clone().unwrap_or_else(|| std::sync::Arc::new(|| {})));
-        let mut docs = Docs { dir, project, book: Book::default(), titles: Vec::new(), at: At::Page(book::HOME.to_owned()), text: None, headings: Vec::new(), back: Vec::new(), naming: None, draft: None, renaming: None, error: None, images, pictures: Rc::default(), movable: [false; 2], publishing: false, offer_link: false };
+        let mut docs = Docs { dir, project, book: Book::default(), titles: Vec::new(), at: At::Page(book::HOME.to_owned()), text: None, headings: Vec::new(), back: Vec::new(), naming: None, draft: None, renaming: None, error: None, images, pictures: Rc::default(), dragged: false, lifted: None, publishing: false, offer_link: false };
         docs.reload_book();
         if docs.book.is_empty() && docs.dir.join(book::FRONT).exists() {
             docs.at = At::Page(book::FRONT.to_owned());
@@ -299,10 +295,15 @@ impl State {
         }
     }
 
-    pub fn docs_move(&mut self, shift: Shift) {
+    pub fn docs_move_open(&mut self, shift: Shift) {
+        if let Some(chapter) = docs(self).chapter().cloned() {
+            self.docs_move(&chapter, shift);
+        }
+    }
+
+    pub fn docs_move(&mut self, chapter: &Chapter, shift: Shift) {
         let d = docs(self);
-        let Some(chapter) = d.chapter().cloned() else { return };
-        match book_reorder::move_chapter(&d.dir, &chapter, shift) {
+        match book_reorder::move_chapter(&d.dir, chapter, shift) {
             Ok(_) => d.reload_book(),
             Err(error) => d.error = Some(error.to_string()),
         }

@@ -61,14 +61,16 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         s.docs_back(tx);
         return true;
     }
-    if let Some(shift) = match ev.key {
-        Key::Up => Some(Shift::Up),
-        Key::Down => Some(Shift::Down),
+    if let Some(shift) = match (&ev.key, ev.mods.shift) {
+        (Key::Up, false) => Some(Shift::Up),
+        (Key::Down, false) => Some(Shift::Down),
+        (Key::Right, true) => Some(Shift::In),
+        (Key::Left, true) => Some(Shift::Out),
         _ => None,
     }
-    .filter(|_| ev.mods.alt && !ev.mods.cmd && !ev.mods.shift && s.docs.as_ref().is_some_and(|d| d.naming.is_none() && d.renaming.is_none() && d.draft.is_none()))
+    .filter(|_| ev.mods.alt && !ev.mods.cmd && s.docs.as_ref().is_some_and(|d| d.naming.is_none() && d.renaming.is_none() && d.draft.is_none()))
     {
-        s.docs_move(shift);
+        s.docs_move_open(shift);
         return true;
     }
     let areas = [s.area(), Area::Schematic, Area::Board];

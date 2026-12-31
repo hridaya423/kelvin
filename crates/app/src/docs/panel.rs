@@ -1,18 +1,17 @@
 use kelvin_engine::project::book::{self, Entry};
-use kelvin_engine::project::book_reorder::Shift;
-use rune::{Color, Cursor, El, Key, col, el, row, spacer, text};
+use rune::{Color, Cursor, El, Key, col, row, spacer, text};
 use rune_kit::TextInput;
 
+use super::tree::{self, Held, INDENT};
 use super::{At, Docs, NEW_PAGE, docs};
 use crate::shell::chrome::{Cut, group_label, icon_button, scrolled, weighted};
 use crate::shell::dock::files;
-use crate::shell::keymap::{Action, alt_name};
+use crate::shell::keymap::Action;
 use crate::shell::layers_panel::tab_button;
 use crate::shell::{State, icons};
 use crate::theme::{radius, space, step, text as ty};
 
-const INDENT: f32 = 14.0;
-const MOVER_W: f32 = 20.0;
+const ADD_W: f32 = 20.0;
 const OUTLINE_SHARE: f32 = 0.4;
 const OUTLINE_DEEPEST: usize = 3;
 
@@ -54,20 +53,25 @@ fn page_row(s: &State, d: &Docs, key: String, title: &str, number: Option<&str>,
         .focus_selected(on)
         .label(words.clone())
         .help(words)
-        .on_press_tx(move |s: &mut State, tx| s.docs_go(target.clone(), tx))
+        .on_press_tx(move |s: &mut State, tx| {
+            if !std::mem::take(&mut docs(s).dragged) {
+                s.docs_go(target.clone(), tx);
+            }
+        })
         .children(number.map(|number| text(number).font(ty::FIGURE).color(c.ink_muted)))
         .child(weighted(title, ty::LABEL, ty::LABEL_STRONG, on, ink).grow(1.0).min_w(0.0))
-        .children((on && d.movable.contains(&true)).then(|| movers(s, d)).into_iter().flatten())
 }
 
-fn movers(s: &State, d: &Docs) -> [El; 2] {
-    let one = |shift: Shift, at: usize, key: &str, glyph: &'static rune::Icon, words: &str| {
-        icon_button(&s.theme.c, key.into(), glyph, MOVER_W, false).label(s.tr(words)).help(s.tr(words)).help_keys([alt_name(), if at == 0 { "\u{2191}" } else { "\u{2193}" }]).disabled(!d.movable[at]).on_press(move |s: &mut State| s.docs_move(shift))
-    };
-    [one(Shift::Up, 0, "docs-move-up", &icons::MOVE_UP, "Move up in the index"), one(Shift::Down, 1, "docs-move-down", &icons::MOVE_DOWN, "Move down in the index")]
+pub(super) fn entry_key(at: usize) -> String {
+    format!("docs-page-{at}")
 }
 
-fn naming(s: &State, d: &Docs) -> Option<El> {
+fn add_under(s: &State, at: usize, title: &str, on: bool) -> El {
+    let add = icon_button(&s.theme.c, format!("docs-add-under-{at}"), &icons::ADD, ADD_W, false).label(s.tr_with("Add a page under %s", &[title])).help(s.tr("Add a page under this one")).on_press_tx(move |s: &mut State, tx| s.docs_pick(tree::DocsPick::Subpage(at), tx));
+    if on { add } else { add.group_opacity(0.0, 1.0) }
+}
+
+fn naming(s: &State, d: &Docs, depth: usize) -> Option<El> {
     let c = &s.theme.c;
     let naming = d.naming.as_ref()?;
     let place = match naming.parent.as_deref() {
@@ -98,7 +102,7 @@ fn naming(s: &State, d: &Docs) -> Option<El> {
         .build(&s.theme.kit)
         .key(NEW_PAGE);
     let error = naming.error.as_ref().map(|message| text(message).font(ty::LABEL).color(c.error).wrap().w_full());
-    Some(col().key("docs-naming").px(space::STRIP_PAD).py(space::STRIP_PAD).gap(step::S1).child(text(place).font(ty::LABEL).color(c.ink_muted).pl(space::ROW_PAD)).child(input).children(error))
+    Some(col().key("docs-naming").pl(space::STRIP_PAD + depth as f32 * INDENT).pr(space::STRIP_PAD).py(space::STRIP_PAD).gap(step::S1).child(text(place).font(ty::LABEL).color(c.ink_muted).pl(space::ROW_PAD)).child(input).children(error))
 }
 
 fn pages(s: &State, d: &Docs) -> Vec<El> {
@@ -107,21 +111,47 @@ fn pages(s: &State, d: &Docs) -> Vec<El> {
     let front = (d.book.is_empty() && d.dir.join(book::FRONT).exists()).then(|| pinned("docs-page-front", book::FRONT, book::FRONT, true));
     let home = (!d.book.lists(book::HOME)).then(|| pinned("docs-page-home", s.tr("Home"), book::HOME, d.book.home));
     let mut rows: Vec<El> = front.into_iter().chain(home).collect();
+    let pinned = rows.len();
+    let mut top = pinned as f32 * space::ROW_H;
+    let parent = d.naming.as_ref().and_then(|naming| naming.parent.as_deref());
+    let mut naming_under = None;
     for (at, entry) in d.book.entries.iter().enumerate() {
+        let depth = if let Entry::Chapter(chapter) = entry { chapter.depth } else { 0 };
+        if naming_under.is_some_and(|under| depth <= under) {
+            rows.extend(naming_under.take().and_then(|under| naming(s, d, under + 1)));
+        }
         rows.push(match entry {
             Entry::Part(title) => group_label(c, title).key(format!("docs-part-{at}")).mt(step::S2),
-            Entry::Separator => el().key(format!("docs-rule-{at}")).h(0.5).mx(space::ROW_PAD).my(step::S1H).fill(c.rule),
+            Entry::Separator => tree::rule().key(format!("docs-rule-{at}")).fill(c.rule),
             Entry::Chapter(chapter) => {
                 let present = chapter.page.as_deref().is_some_and(|page| book::page_path(&d.dir, page).exists());
                 let target = chapter.page.clone().map_or_else(|| At::Draft(chapter.title.clone()), At::Page);
-                page_row(s, d, format!("docs-page-{at}"), &chapter.title, chapter.number.as_deref(), chapter.depth, target, present)
+                let on = d.at == target;
+                let row = page_row(s, d, entry_key(at), &chapter.title, chapter.number.as_deref(), chapter.depth, target, present);
+                if chapter.number.is_none() {
+                    row
+                } else {
+                    if parent.is_some() && chapter.page.as_deref() == parent {
+                        naming_under = Some(chapter.depth);
+                    }
+                    let row = if tree::takes_under(d, at) { row.fill(c.accent_wash).border(1.0, c.accent) } else { row };
+                    let row = row.hover_group().children(chapter.page.is_some().then(|| add_under(s, at, &chapter.title, on))).on_secondary_press(move |s: &mut State, point, _| s.docs_page_menu(at, [point.x, point.y]));
+                    tree::draggable(row, d, Held::Entry(at), top, pinned)
+                }
             }
         });
+        top += tree::entry_height(entry);
     }
+    rows.extend(naming_under.and_then(|under| naming(s, d, under + 1)));
     if !d.book.unlisted.is_empty() {
         rows.push(group_label(c, s.tr("Not in the index")).key("docs-unlisted-group").mt(step::S2));
-        rows.extend(d.book.unlisted.iter().enumerate().map(|(at, page)| page_row(s, d, format!("docs-unlisted-{at}"), &d.title_of(page), None, 0, At::Page(page.clone()), true)));
+        top += step::S2 + space::ROW_H;
+        rows.extend(d.book.unlisted.iter().enumerate().map(|(at, page)| {
+            let row = page_row(s, d, format!("docs-unlisted-{at}"), &d.title_of(page), None, 0, At::Page(page.clone()), true);
+            tree::draggable(row, d, Held::Loose(at), top + at as f32 * space::ROW_H, pinned)
+        }));
     }
+    rows.extend(tree::overlay(s, d));
     rows
 }
 
@@ -151,7 +181,8 @@ fn outline(s: &State, d: &Docs) -> Option<El> {
 
 pub fn sidebar(s: &State, room: f32) -> El {
     let Some(d) = s.docs.as_ref() else { return col() };
-    let list = scrolled(col().key("docs-pages").grow(1.0).min_h(0.0).px(space::STRIP_PAD).pb(space::STRIP_PAD)).children(pages(s, d));
+    let list = scrolled(col().key("docs-pages").grow(1.0).min_h(0.0).px(space::STRIP_PAD).pb(space::STRIP_PAD)).child(col().key("docs-tree").w_full().children(pages(s, d)));
+    let at_the_end = d.naming.as_ref().is_some_and(|naming| naming.parent.is_none());
     let outline = outline(s, d).map(|outline| outline.max_h(room * OUTLINE_SHARE));
-    col().key("sidebar-docs").h(room).min_h(0.0).min_w(0.0).child(header(s)).children(naming(s, d)).child(list).children(outline)
+    col().key("sidebar-docs").h(room).min_h(0.0).min_w(0.0).child(header(s)).children(at_the_end.then(|| naming(s, d, 0)).flatten()).child(list).children(outline)
 }

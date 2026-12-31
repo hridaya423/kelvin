@@ -43,14 +43,27 @@ A quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[
 
 ## Adding pages
 
-- **New page** in the bar, or **+** in the Pages tab, asks for a name. The page goes at the end of the index, or under the open page when it is in `Doc/`. Kelvin writes `Doc/<name>.md` (or `Doc/<parent>/<name>.md`) with the name as its title and adds the line to `Doc/SUMMARY.md`, leaving every other line as it was. File names are lower case, with `-` for spaces and accents removed, so they match on every system.
+- **+** at the top of the Pages tab adds a page at the end of the index.
+- **+** on a page's row, **New Subpage...** in its right-click menu, or **New subpage** in the bar for the open page, adds a page under it. The name goes in a field below that page.
+
+Kelvin writes `Doc/<name>.md` (or `Doc/<parent>/<name>.md`) with the name as its title and adds the line to `Doc/SUMMARY.md`, leaving every other line as it was. File names are lower case, with `-` for spaces and accents removed, so they match on every system.
 - A page that the index names but that has no file yet shows in grey. Open it and choose **Create page**.
 
 Kelvin never replaces a file that exists.
 
 ## Ordering pages
 
-Select a page in the Pages tab and press the arrows on its row, or `Alt+Up` and `Alt+Down`, to move it in the index. Its subpages go with it. Kelvin moves the page among the pages of its level and changes no other line of `Doc/SUMMARY.md`.
+Drag a page in the Pages tab. Its subpages go with it.
+
+- Drop it between two pages, where the line shows, to put it there.
+- Drop it on a page, which gets a frame, to make it a subpage of that page.
+- Below the last subpage of a page, move the pointer to the left to leave that level; the line shows the level.
+- Drag a page from **Not in the index** into the list to add it to the index at that place.
+- `Esc` cancels the drag.
+
+The right-click menu of a page has the same moves, and for the open page there are keys: `Alt+Up` and `Alt+Down` move it among the pages of its level, `Alt+Shift+Right` puts it under the page above, and `Alt+Shift+Left` takes it out one level.
+
+Only the numbered pages move. Kelvin changes the lines of those pages in `Doc/SUMMARY.md` and nothing else: the files stay in their folders, so every link keeps working.
 
 ## Editing a page
 

@@ -3,7 +3,7 @@ use std::fs;
 use super::book::{self, BookError, Chapter, Entry, Link};
 use super::book_rename;
 use super::book_start;
-use super::book_reorder::{self, Shift};
+use super::book_reorder::{self, Place, Shift};
 
 fn chapter(title: &str, page: Option<&str>, depth: usize, number: Option<&str>) -> Entry {
     Entry::Chapter(Chapter { title: title.into(), page: page.map(Into::into), depth, number: number.map(Into::into) })
@@ -102,4 +102,18 @@ fn a_page_moves_in_the_index_with_its_subpages_and_every_other_line_stays() {
     for (page, shift) in [("](power.md)", Shift::Up), ("[Tests]()", Shift::Down), ("](power/regulator.md)", Shift::Up), ("](licence.md)", Shift::Up), ("](intro.md)", Shift::Down)] {
         assert_eq!(book_reorder::moved(summary, page, shift), None, "{page} has no place to go");
     }
+
+    let nested = "# Summary\n\n- [Power](power.md)\n  - [5 V](power/regulator.md)\n    - [Noise](noise.md)\n- [Assembly](assembly.md)\n\n# Build\n\n- [Tests]()\n";
+    let inside = book_reorder::moved(nested, "](assembly.md)", Shift::In).unwrap();
+    assert_eq!(inside, "# Summary\n\n- [Power](power.md)\n  - [5 V](power/regulator.md)\n    - [Noise](noise.md)\n  - [Assembly](assembly.md)\n\n# Build\n\n- [Tests]()\n");
+    assert_eq!(book_reorder::moved(&inside, "](assembly.md)", Shift::Out).unwrap(), nested);
+    assert_eq!(
+        book_reorder::placed(nested, "](power/regulator.md)", "[Tests]()", Place::LastUnder).unwrap(),
+        "# Summary\n\n- [Power](power.md)\n- [Assembly](assembly.md)\n\n# Build\n\n- [Tests]()\n    - [5 V](power/regulator.md)\n      - [Noise](noise.md)\n"
+    );
+    assert_eq!(
+        book_reorder::placed(nested, "[Tests]()", "](power.md)", Place::FirstUnder).unwrap(),
+        "# Summary\n\n- [Power](power.md)\n  - [Tests]()\n  - [5 V](power/regulator.md)\n    - [Noise](noise.md)\n- [Assembly](assembly.md)\n\n# Build\n\n"
+    );
+    assert_eq!(book_reorder::placed(nested, "](power.md)", "](noise.md)", Place::After), None, "a page cannot go under itself");
 }

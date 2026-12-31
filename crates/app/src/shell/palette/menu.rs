@@ -369,7 +369,7 @@ pub enum Pick {
     Run(Target),
     Text(String),
     Layout(super::super::layouts::Choose),
-    Cell(crate::fields_table::cell_menu::CellPick), Grid(usize),
+    Cell(crate::fields_table::cell_menu::CellPick), Docs(crate::docs::tree::DocsPick), Grid(usize),
     Tree(crate::project_manager::files::TreePick),
     Simulator(crate::simulator::menu::SimPick),
     Check(crate::shell::checks::CheckPick),
@@ -816,7 +816,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::Run(Target::Language(index)) => s.select_language(*index),
         Pick::Run(Target::Plugin(index)) => s.run_plugin(*index),
         Pick::Run(_) => {}
-        Pick::Cell(choice) => s.fields_table_cell_pick(*choice, tx), Pick::Grid(i) => s.grid_preset(*i as i64),
+        Pick::Cell(choice) => s.fields_table_cell_pick(*choice, tx), Pick::Docs(choice) => s.docs_pick(*choice, tx), Pick::Grid(i) => s.grid_preset(*i as i64),
         Pick::Tree(choice) => crate::project_manager::files::pick(s, choice),
         Pick::Simulator(choice) => s.simulator_pick(choice, tx),
         Pick::Check(choice) => crate::shell::checks::pick(s, choice, tx),

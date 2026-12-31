@@ -11,7 +11,7 @@ pub const HOME: &str = "Doc/README.md";
 pub const FRONT: &str = "README.md";
 pub const DOC_DIR: &str = "Doc";
 pub const SUMMARY: &str = "SUMMARY.md";
-const NESTED: &str = "    ";
+pub(super) const NESTED: &str = "    ";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Entry {

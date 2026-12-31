@@ -3,14 +3,15 @@ use std::fs;
 use kelvin_engine::project::book::{self, BookError};
 use kelvin_engine::project::book_changes::{self, Change};
 use rune::{El, col, row, text};
+use rune_kit::glyphs;
 
 use super::{At, Docs, docs};
-use crate::shell::chrome::{Weight, button};
+use crate::shell::chrome::{Weight, button, icon_button};
 use crate::shell::confirm::{self, Dialog, Reply};
 use crate::shell::feedback::Kind;
 use crate::shell::model::Proposal;
 use crate::shell::{Page, State};
-use crate::theme::{radius, step, text as ty};
+use crate::theme::{radius, space, step, text as ty};
 
 const SELECTION_SAID: usize = 2000;
 const RULES: &str = "The pages are Markdown files in Doc/, in mdBook's format: Doc/README.md is the first page and Doc/SUMMARY.md the index, where each page needs its line. A page with subpages is the README.md of their folder, as Doc/power/README.md with Doc/power/regulator.md, and any other page is a file such as Doc/tests.md; names are lower case with hyphens and no accents. You cannot move or delete a page: when Doc/tests.md gets its first subpage, write Doc/tests/name.md and leave Doc/tests.md where it is. \
@@ -196,6 +197,10 @@ impl State {
 }
 
 impl Docs {
+    pub(super) fn forget_discarded(&mut self) {
+        self.written.retain(|held| !held.author.is_empty());
+    }
+
     pub(super) fn discarded(&mut self, page: String, typed: String, after: String) {
         self.written.retain(|held| held.page != page);
         self.written.push(Review { page, author: String::new(), before: Some(typed), after, changes: Vec::new() });
@@ -216,12 +221,17 @@ pub(super) fn written(s: &State, d: &Docs) -> Option<El> {
     let c = &s.theme.c;
     let held = d.written.iter().find(|held| Some(held.page.as_str()) == d.page())?;
     let own = held.author.is_empty();
-    let (undo, undo_help, keep, keep_help) = if own { ("Bring back", "Put your discarded text back into the page", "Dismiss", "Hide this line") } else { ("Undo", "Put the page back as it was before", "Keep", "Keep the change and hide this line") };
     let words = if own { s.tr("You discarded your changes.").to_owned() } else if held.before.is_some() { s.tr_with("%s changed this page.", &[&held.author]) } else { s.tr_with("%s wrote this page.", &[&held.author]) };
+    let (undo, undo_help) = if own { ("Bring back", "Put your discarded text back into the page") } else { ("Undo", "Put the page back as it was before") };
+    let hide = if own {
+        icon_button(c, "docs-keep-written".into(), &glyphs::CLOSE, space::ROW_H, false).label(s.tr("Hide")).help(s.tr("Hide this line"))
+    } else {
+        button(&s.theme.kit, "docs-keep-written", s.tr("Keep"), Weight::Secondary).help(s.tr("Keep the change and hide this line"))
+    };
     Some(row().key("docs-written").gap(step::S2).items_center().mb(step::S3).px(step::S2H).py(step::S1H).radius(radius::ROW).fill(c.well)
         .child(text(words).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap())
         .child(button(&s.theme.kit, "docs-undo-written", s.tr(undo), Weight::Secondary).help(s.tr(undo_help)).on_press(|s: &mut State| s.docs_undo_written()))
-        .child(button(&s.theme.kit, "docs-keep-written", s.tr(keep), Weight::Secondary).help(s.tr(keep_help)).on_press(|s: &mut State| s.docs_keep_written())))
+        .child(hide.on_press(|s: &mut State| s.docs_keep_written())))
 }
 
 pub(super) fn changed(s: &State, review: &Review, part: impl Fn(&str, usize) -> El) -> El {

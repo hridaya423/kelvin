@@ -94,7 +94,7 @@ The bar at the bottom of the page is the one of the board and the schematic: **E
 - **Link to a part** turns the selected reference (for example `U3`) into `[U3](../board.kicad_pcb#U3)`, a link that selects the part on the board.
 - `⌘Z` and `⇧⌘Z` undo and redo in the source.
 - `⌘S` writes the page and stays in the editor. The line at the top says **Unsaved changes** until it is written.
-- Once you changed something, the bar has two ways out in place of **Done**. **Save** writes the page and shows it. **Discard** shows it as it was when you pressed **Edit**, also if you used `⌘S` in between; the page then offers **Bring back**, in case you want the text after all.
+- Once you changed something, the bar has two ways out in place of **Done**. **Save** writes the page and shows it. **Discard** shows it as it was when you pressed **Edit**, also if you used `⌘S` in between; the page then offers **Bring back** until you edit again or go to another page, in case you want the text after all.
 - `Esc` leaves the editor. With unsaved changes it asks whether to save or discard them.
 - Going to another page, leaving Docs, closing the project and quitting Kelvin save the page first, so no text is lost by accident. After another view, **Discard** still works.
 - If the file changed on disk after you opened it (another editor, a `git pull`), Kelvin does not write over it. It says so above the source and offers **Load the file**, which drops your changes, or **Keep my version**, which replaces the file.

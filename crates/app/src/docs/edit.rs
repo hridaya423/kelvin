@@ -173,6 +173,7 @@ impl State {
         let d = docs(self);
         let Some(text) = d.text.clone().filter(|_| matches!(d.at, At::Page(_))) else { return };
         d.draft = Some(Draft::of(text));
+        d.forget_discarded();
         tx.focus_when_shown(SOURCE, true);
     }
 

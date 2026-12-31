@@ -143,6 +143,7 @@ impl Docs {
         if self.at != at {
             let from = std::mem::replace(&mut self.at, at);
             self.back.push(from);
+            self.forget_discarded();
         }
         self.error = None;
         self.load();

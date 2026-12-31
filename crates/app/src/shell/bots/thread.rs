@@ -101,7 +101,7 @@ fn empty(s: &State, width: f32, height: f32) -> El {
 
 fn style(s: &State) -> MarkdownStyle {
     let c = &s.theme.c;
-    MarkdownStyle::from_kit(&s.theme.kit).text(c.ink).muted(c.ink_muted).body_font(ty::MESSAGE)
+    MarkdownStyle::from_kit(&s.theme.kit).text(c.ink).muted(c.ink_muted).body_font(ty::MESSAGE).alerts(crate::docs::notice_looks(s))
         .heading_font(1, ty::BODY_STRONG).heading_font(2, ty::BODY_STRONG).heading_font(3, ty::BODY_STRONG).heading_font(4, ty::BODY_STRONG)
         .strong_weight(600.0).list(step::S5, step::S1)
         .code_block(c.well, c.rule).code_block_font(ty::MONO).code_block_padding(step::S3, step::S2H).code_margin(step::S2, step::S3)

@@ -32,7 +32,7 @@ pub(super) fn button_with_menu(s: &State, open: bool, layer: &mut Vec<El>) -> El
 impl State {
     fn docs_labels(&self) -> Labels {
         let words = |text: &str| self.tr(text).to_owned();
-        Labels { home: words("Home"), unlisted: words("Not in the index"), contents: words("Contents"), alerts: ["Note", "Tip", "Important", "Warning", "Caution"].map(words) }
+        Labels { home: words("Home"), unlisted: words("Not in the index"), contents: words("Contents"), alerts: super::view::NOTICES.map(words) }
     }
 
     pub fn docs_publish(&mut self, format: Format, tx: &mut Tx) {

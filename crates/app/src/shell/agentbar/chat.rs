@@ -204,7 +204,7 @@ fn empty(s: &State) -> El {
 pub(super) fn thread(s: &State, line: Line) -> El {
     let c = &s.theme.c;
     let bot = tasks::shown(s);
-    let style = MarkdownStyle::from_kit(&s.theme.kit).text(c.ink).muted(c.ink_muted).body_font(if bot { ty::MESSAGE } else { ty::BODY })
+    let style = MarkdownStyle::from_kit(&s.theme.kit).text(c.ink).muted(c.ink_muted).body_font(if bot { ty::MESSAGE } else { ty::BODY }).alerts(crate::docs::notice_looks(s))
         .heading_font(1, ty::BODY_STRONG).heading_font(2, ty::BODY_STRONG).heading_font(3, ty::BODY_STRONG).heading_font(4, ty::BODY_STRONG)
         .strong_weight(600.0).list(step::S5, step::S1)
         .code_block(c.well, c.rule).code_block_font(ty::MONO).code_block_padding(step::S3, step::S2H).code_margin(step::S2, step::S3)

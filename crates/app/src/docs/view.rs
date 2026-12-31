@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use kelvin_engine::project::book::{self, Link};
-use rune::{Cursor, El, LinkPaint, Span, col, icon, row, spacer, text};
+use rune::{Color, Cursor, El, LinkPaint, Span, col, icon, row, spacer, text};
 use rune_kit::{Markdown, MarkdownStyle};
 
 use super::{At, Docs};
@@ -93,9 +93,17 @@ fn bar(s: &State, d: &Docs, layer: &mut Vec<El>) -> El {
     row().h(BAR_H).px(space::EDGE).gap(step::S2).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(back).child(crumbs(s, d)).child(spacer()).children(file).children(rename).children(super::compose::bar_actions(s, d, layer))
 }
 
+pub(super) const NOTICES: [&str; 5] = ["Note", "Tip", "Important", "Warning", "Caution"];
+
+pub(crate) fn notice_looks(s: &State) -> [(&str, Color); 5] {
+    let c = &s.theme.c;
+    let colors = [c.ink_muted, c.ink_muted, c.accent, c.warning, c.error];
+    std::array::from_fn(|at| (s.tr(NOTICES[at]), colors[at]))
+}
+
 fn style(s: &State) -> MarkdownStyle {
     let c = &s.theme.c;
-    MarkdownStyle::from_kit(&s.theme.kit).text(c.ink).muted(c.ink_muted).body_font(ty::MESSAGE)
+    MarkdownStyle::from_kit(&s.theme.kit).text(c.ink).muted(c.ink_muted).body_font(ty::MESSAGE).alerts(notice_looks(s))
 }
 
 fn exists(dir: &PathBuf, page: &str) -> bool {

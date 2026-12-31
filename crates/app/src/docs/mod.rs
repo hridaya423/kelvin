@@ -18,6 +18,7 @@ use rune::{Image, ImageCache, TextEdit, Tx};
 
 pub use edit::{Draft, Format};
 pub use view::page;
+pub(crate) use view::notice_looks;
 
 use crate::shell::feedback::Kind;
 use crate::shell::{State, View};

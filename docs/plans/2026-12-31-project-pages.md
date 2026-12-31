@@ -15,12 +15,12 @@ The Docs view shows and edits the documentation of a project beside its schemati
 - New page, edit with preview, save without covering a newer file, rename with its links.
 - Order of the pages: arrows on the selected row, `Alt+Up`, `Alt+Down` (`project/book_reorder.rs`).
 - Create the documentation: first page, index, `book.toml`, link from the project's README (`project/book_start.rs`).
+- Notices (`> [!WARNING]`) in the view, as in the published forms (`vendor/rune-kit`, see its `KELVIN-CHANGES.md`).
 - Publish as a website or a PDF (`project/book_publish/`).
 
 ## Next, for the first version
 
-1. Notices (`> [!WARNING]`) in the view itself; the published forms have them.
-2. Site pages of the manual, a check on Windows and Linux, and the pull request.
+1. Site pages of the manual, a check on Windows and Linux, and the pull request.
 
 ## Later
 

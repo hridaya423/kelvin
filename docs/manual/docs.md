@@ -30,6 +30,13 @@ The **Pages** tab on the left lists Home, the index and the pages outside it. **
 
 A link to another page opens it. A link to a heading (`#name`) scrolls to it. A link to a design file with a reference, such as `[U3](../board.kicad_pcb#U3)`, opens the board or schematic with that part selected. A web link opens in your browser. Images with a path in the project show in the page; Kelvin does not download images from the web.
 
+A quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` on its own line reads as a notice, with a title and a colour, as on GitHub and in mdBook:
+
+```markdown
+> [!WARNING]
+> Mains voltage on J1.
+```
+
 ## Starting the documentation
 
 **Create documentation** writes `Doc/README.md`, the index `Doc/SUMMARY.md` and `book.toml`, and a short `README.md` with a link to the documentation when the project has none. If the project has a `README.md` without such a link, Kelvin leaves it as it is and offers **Add the link**, which adds one line at its end.
@@ -67,7 +74,7 @@ The pencil beside the file name in the bar renames the open page; type the new n
 - **Website (HTML)...** asks for a folder. An empty folder, or one with a site that Kelvin made, gets the site itself; any other folder gets it in a new `<project>-docs` folder, so nothing of yours is covered. Open `index.html` in a browser or put the folder on any web server. Images and files that the pages link to are copied beside them.
 - **PDF...** writes one A4 file with a list of contents. The links between pages work in it.
 
-A link to a part, such as `[U3](../board.kicad_pcb#U3)`, or to a Markdown file that is not one of the pages, shows as text in both, as there is no design to open. A quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` is published as a titled notice, as on GitHub and in mdBook.
+A link to a part, such as `[U3](../board.kicad_pcb#U3)`, or to a Markdown file that is not one of the pages, shows as text in both, as there is no design to open. Notices keep their titles in both.
 
 ### With mdBook
 

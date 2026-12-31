@@ -44,7 +44,7 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 
-use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Alignment, BlockQuoteKind, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use rune::{Align, Color, Cursor, El, Family, Link, LinkPaint, Span, TextHighlight, TextStyle, Tx, col, el, icon, rich, row, text};
 
 use crate::Kit;
@@ -108,6 +108,17 @@ pub struct Inline {
     pub links: Vec<(usize, usize, String)>,
 }
 
+/// The kind of a GitHub notice: a block quote whose first line is `[!NOTE]`, `[!TIP]`,
+/// `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Alert {
+    Note,
+    Tip,
+    Important,
+    Warning,
+    Caution,
+}
+
 /// A block of the parsed document.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
@@ -115,7 +126,8 @@ pub enum Block {
     Heading(u8, Inline),
     Code(String),
     List { start: Option<u64>, items: Vec<Vec<Block>> },
-    Quote(Vec<Block>),
+    /// A block quote, and the notice it is (`> [!WARNING]`), if one.
+    Quote(Option<Alert>, Vec<Block>),
     Rule,
     /// A GFM table.
     Table(Table),

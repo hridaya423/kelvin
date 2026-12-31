@@ -7,7 +7,7 @@ fn shown(blocks: &[Block]) -> String {
             match b {
                 Block::Para(i) | Block::Heading(_, i) => out.push(i.text.clone()),
                 Block::List { items, .. } => items.iter().for_each(|i| walk(i, out)),
-                Block::Quote(inner) => walk(inner, out),
+                Block::Quote(_, inner) => walk(inner, out),
                 Block::Table(t) => {
                     out.extend(t.head.iter().map(|i| i.text.clone()));
                     // A row still arriving is padded with empty cells.

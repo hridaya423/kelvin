@@ -118,9 +118,9 @@ fn markdown(s: &State, d: &Docs, words: &str, width: f32, part: Option<usize>) -
     let (look_dir, look_from, faint) = (d.dir.clone(), from.clone(), c.ink_muted);
     let (help_dir, help_from) = (d.dir.clone(), from);
     let (missing, design) = (s.tr("Not written yet: press to create it").to_owned(), s.tr("Show it in the design").to_owned());
-    Markdown::new(words)
-        .selectable(true)
-        .tasks_read_only()
+    let page = Markdown::new(words).on_task(|s: &mut State, _, at, done| s.docs_tick(at, done));
+    let page = if part.is_some() || d.review.is_some() { page.tasks_read_only() } else { page };
+    page.selectable(true)
         .scroll_wide(true)
         .block_keys(keys)
         .images(move |src| pictures.get(src).cloned())

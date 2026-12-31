@@ -41,6 +41,15 @@ A quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[
 
 A Markdown file (`.md`) chosen in the **Files** tab or in the project manager opens in Docs as well, wherever it is in the project folder. Its right-click menu still opens it in your text editor.
 
+### Tasks
+
+A list item that starts with `[ ]` is a task. Press its box to mark it as done, or as open again, without going into the editor; Kelvin changes only that mark in the file. With the keyboard, go to the box with `Tab` and press `Space`. This makes a page of tasks a to-do list that git keeps with the design.
+
+```markdown
+- [ ] Order the regulator
+- [x] Check the footprint of J1
+```
+
 ### Diagrams
 
 A code block that starts with ` ```mermaid ` shows as a diagram. You write it as text, so git shows what changed, and an agent can write it too. GitHub and GitLab draw the same text; mdBook needs the `mdbook-mermaid` add-on.

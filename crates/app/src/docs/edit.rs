@@ -4,6 +4,7 @@ use rune::{TextEdit, Tx};
 use super::{At, docs};
 use crate::shell::State;
 use crate::shell::confirm::{self, Reply};
+use crate::shell::feedback::Kind;
 
 pub(crate) const SOURCE: &str = "docs-source";
 
@@ -180,6 +181,33 @@ impl State {
     pub fn docs_done(&mut self) {
         if self.docs_keep_draft() {
             docs(self).load();
+        }
+    }
+
+    pub fn docs_tick(&mut self, at: usize, done: bool) {
+        let mark = if done { "x" } else { " " };
+        let is_box = |text: &str| matches!(text.as_bytes().get(at..at + 3), Some([b'[', b' ' | b'x' | b'X', b']']));
+        let d = docs(self);
+        if let Some(draft) = d.draft.as_mut() {
+            if is_box(&draft.edit.text) {
+                let caret = draft.edit.range();
+                draft.edit.set_selection(at + 1, at + 2);
+                draft.edit.insert(mark);
+                draft.edit.set_selection(caret.0, caret.1);
+                self.docs_changed();
+            }
+            return;
+        }
+        let (Some(page), Some(old)) = (d.page().map(str::to_owned), d.text.clone().filter(|text| is_box(text))) else { return };
+        let mut new = old.clone();
+        new.replace_range(at + 1..at + 2, mark);
+        match book::save_page(&d.dir, &page, &new, Some(&old)) {
+            Ok(()) => d.text = Some(new),
+            Err(error) => {
+                d.load();
+                let words = if matches!(error, BookError::Changed(_)) { self.tr("The page changed on disk. It now shows that version.").to_owned() } else { error.to_string() };
+                self.say(Kind::Refusal { near: None }, "The task was not saved", words);
+            }
         }
     }
 

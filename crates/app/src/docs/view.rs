@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use kelvin_engine::project::book::{self, Link};
-use rune::{Cursor, El, LinkPaint, Span, col, el, icon, row, spacer, text};
+use rune::{Cursor, El, LinkPaint, Span, col, icon, row, spacer, text};
 use rune_kit::{Markdown, MarkdownStyle};
 
 use super::{At, Docs};
@@ -176,33 +176,28 @@ fn subpages(s: &State, d: &Docs) -> Option<El> {
     Some(col().key("docs-subpages").mt(step::S4).pt(step::S2).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(text(s.tr("Pages under this one")).font(ty::LABEL).color(c.ink_muted).h(space::ROW_H)).children(rows))
 }
 
-fn turn(s: &State, d: &Docs) -> Option<El> {
+fn turn(s: &State, d: &Docs, column: f32) -> El {
     let c = &s.theme.c;
-    let page = d.page()?;
     let order = d.book.reading_order();
-    let at = order.iter().position(|of| of == page)?;
-    let side = |offset: isize, word: &str, glyph: &'static rune::Icon| {
-        let target = at.checked_add_signed(offset).and_then(|index| order.get(index)).cloned()?;
+    let at = d.page().and_then(|page| order.iter().position(|of| of == page));
+    let side = |offset: isize, key: &str, word: &str| {
+        let slot = row().w_frac(0.5).shrink().min_w(0.0);
+        let slot = if offset < 0 { slot.justify_start() } else { slot.justify_end() };
+        let Some(target) = at.and_then(|at| at.checked_add_signed(offset)).and_then(|index| order.get(index)).cloned() else { return slot };
         let title = d.title_of(&target);
-        let words = word.to_owned();
-        Some(col().key(format!("docs-turn-{word}")).w_frac(0.5).shrink().min_w(0.0).px(step::S3).py(step::S2).radius(radius::ROW).border(0.5, c.edge).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).focusable(true).role("link").label(format!("{word}: {title}"))
-            .child(if offset < 0 {
-                row().gap(step::S1).items_center().child(icon(glyph, 12.0).color(c.ink_muted)).child(text(words).font(ty::LABEL).color(c.ink_muted))
-            } else {
-                row().gap(step::S1).items_center().child(text(words).font(ty::LABEL).color(c.ink_muted)).child(icon(glyph, 12.0).color(c.ink_muted))
-            })
-            .child(Cut::Tail.text(&title).font(ty::BODY_MEDIUM).color(c.ink).max_lines(1).min_w(0.0))
-            .on_press_tx(move |s: &mut State, tx| s.docs_go(At::Page(target.clone()), tx)))
-        .map(|side| if offset < 0 { side.items_start() } else { side.items_end() })
+        let arrow = icon(if offset < 0 { &icons::BACK } else { &icons::FORWARD }, 12.0).color(c.ink_muted);
+        let words = Cut::Tail.text(&title).font(ty::LABEL).color(c.ink).max_lines(1).min_w(0.0).shrink();
+        let link = row().key(format!("docs-turn-{key}")).h(space::ROW_H).min_w(0.0).shrink().px(space::ROW_PAD).gap(step::S1H).items_center().radius(radius::ROW).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).focusable(true).role("link").label(format!("{word}: {title}")).help(format!("{word}: {title}"))
+            .on_press_tx(move |s: &mut State, tx| s.docs_go(At::Page(target.clone()), tx));
+        slot.child(if offset < 0 { link.child(arrow).child(words) } else { link.child(words).child(arrow) })
     };
-    let before = side(-1, s.tr("Previous"), &icons::BACK);
-    let after = side(1, s.tr("Next"), &icons::FORWARD);
-    (before.is_some() || after.is_some()).then(|| row().key("docs-turn").mt(step::S4).gap(step::S2).children(before.or_else(|| Some(el().w_frac(0.5).shrink()))).children(after.or_else(|| Some(el().w_frac(0.5).shrink()))))
+    let sides = row().w(column + 2.0 * space::ROW_PAD).h(space::CONTROL).gap(step::S2).items_center().child(side(-1, "previous", s.tr("Previous"))).child(side(1, "next", s.tr("Next")));
+    row().key("docs-turn").h(space::CONTROL).shrink().justify_center().child(sides)
 }
 
 fn reading(s: &State, d: &Docs, width: f32) -> El {
     let c = &s.theme.c;
-    let column = (width - 2.0 * SIDE_PAD).clamp(0.0, COLUMN_W);
+    let column_w = (width - 2.0 * SIDE_PAD).clamp(0.0, COLUMN_W);
     let error = d.error.as_ref().map(|message| text(message).font(ty::LABEL).color(c.error).wrap().mb(step::S3));
     let words = d.draft.as_ref().map(|draft| draft.edit.text.as_str()).or(d.text.as_deref());
     let content = match words {
@@ -210,8 +205,9 @@ fn reading(s: &State, d: &Docs, width: f32) -> El {
         None => missing(s, d),
     };
     let editing = d.draft.is_some();
-    let column = col().key("docs-column").w(column).pt(TOP_PAD).pb(TOP_PAD).children(error).children((!editing).then(|| unlisted(s, d)).flatten()).child(content).children((!editing).then(|| subpages(s, d)).flatten()).children((!editing).then(|| turn(s, d)).flatten());
-    scrolled(col().key(BODY).grow(1.0).min_h(0.0).min_w(0.0).items_center()).child(column)
+    let column = col().key("docs-column").w(column_w).pt(if editing { TOP_PAD } else { step::S3 }).pb(TOP_PAD).children(error).children((!editing).then(|| unlisted(s, d)).flatten()).child(content).children((!editing).then(|| subpages(s, d)).flatten());
+    let body = scrolled(col().key(BODY).grow(1.0).min_h(0.0).min_w(0.0).items_center()).child(column);
+    col().grow(1.0).min_h(0.0).min_w(0.0).children((!editing).then(|| turn(s, d, column_w))).child(body)
 }
 
 pub fn page(s: &State, d: &Docs, [x, y, width, height]: [f32; 4]) -> El {

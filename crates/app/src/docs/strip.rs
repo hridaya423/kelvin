@@ -15,6 +15,7 @@ const MORE: &str = "docs-more";
 const TOOL_W: f32 = space::ICON_BUTTON + space::STRIP_GAP;
 const GAP_W: f32 = 1.0 + 2.0 * space::DIVIDER_MARGIN + space::STRIP_GAP;
 const EDIT_W: f32 = 76.0;
+const DISCARD_W: f32 = 92.0;
 const NEW_W: f32 = 132.0;
 const TIGHT: f32 = 360.0;
 
@@ -63,16 +64,23 @@ fn formats(s: &State, mut room: f32) -> Vec<El> {
 fn bar(s: &State, d: &Docs, room: f32) -> El {
     let c = &s.theme.c;
     let editing = d.draft.is_some();
+    let changed = d.draft.as_ref().is_some_and(super::Draft::changed);
     let key = if cfg!(target_os = "macos") { ["\u{2318}", "E"] } else { ["Ctrl", "E"] };
     let mut items = Vec::new();
     if d.text.is_some() && d.review.is_none() {
-        let (name, glyph, help) = if editing { ("Done", &glyphs::CHECK, "Save and show the page") } else { ("Edit", &icons::RENAME, "Edit this page") };
+        let (name, glyph, help) = if changed { ("Save", &glyphs::CHECK, "Save and show the page") } else if editing { ("Done", &glyphs::CHECK, "Show the page") } else { ("Edit", &icons::RENAME, "Edit this page") };
         items.push(labeled_tool_button(c, "docs-edit".into(), glyph, s.tr(name), EDIT_W, false).label(s.tr(name)).help(s.tr(help)).help_keys(key).on_press_tx(|s: &mut State, tx| s.docs_toggle_edit(tx)));
+    }
+    if changed {
+        items.push(labeled_tool_button(c, "docs-discard".into(), &glyphs::CLOSE, s.tr("Discard"), DISCARD_W, false).label(s.tr("Discard")).help(s.tr("Leave the editor with the page as it was before you pressed Edit")).on_press_tx(|s: &mut State, tx| {
+            s.docs_discard();
+            tx.focus_when_shown("docs-edit", true);
+        }));
     }
     let agent = agentbar::palette_button(s);
     let agent_w = if agent.is_some() { GAP_W + TOOL_W } else { 0.0 };
     if editing {
-        items.extend(formats(s, room - 2.0 * step::S1 - EDIT_W - space::STRIP_GAP - agent_w));
+        items.extend(formats(s, room - 2.0 * step::S1 - EDIT_W - space::STRIP_GAP - if changed { DISCARD_W + space::STRIP_GAP } else { 0.0 } - agent_w));
     } else {
         let parent = d.page().filter(|page| d.holds_subpages(page)).map(str::to_owned);
         let (name, help) = if parent.is_some() { ("New subpage", "Add a page under this one") } else { ("New page", "Add a page to the index") };

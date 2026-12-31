@@ -3,6 +3,7 @@ use rune::{TextEdit, Tx};
 
 use super::{At, docs};
 use crate::shell::State;
+use crate::shell::confirm::{self, Reply};
 
 pub(crate) const SOURCE: &str = "docs-source";
 
@@ -179,6 +180,20 @@ impl State {
         if self.docs_keep_draft() {
             docs(self).load();
         }
+    }
+
+    pub fn docs_escape(&mut self, tx: &mut Tx) {
+        if docs(self).draft.as_ref().is_some_and(Draft::dirty) {
+            let words = self.tr("Save your changes to this page?").to_owned();
+            confirm::unsaved_changes(self, &words, false, |s: &mut State, reply, _| match reply {
+                Reply::Yes => s.docs_done(),
+                Reply::No => s.docs_discard(),
+                _ => {}
+            });
+            return;
+        }
+        self.docs_done();
+        tx.focus_when_shown("docs-edit", true);
     }
 
     pub fn docs_discard(&mut self) {

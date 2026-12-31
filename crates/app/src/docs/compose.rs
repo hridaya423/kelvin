@@ -24,8 +24,7 @@ pub(super) fn source(s: &State, draft: &Draft, height: f32) -> El {
         .on_change(|s: &mut State, _| s.docs_changed())
         .on_key(|s: &mut State, ev: &rune::KeyEvent, tx| match ev.key {
             Key::Escape => {
-                s.docs_done();
-                tx.focus_when_shown("docs-edit", true);
+                s.docs_escape(tx);
                 true
             }
             Key::Command('b') if !ev.mods.shift => {
@@ -59,15 +58,7 @@ pub(super) fn changed_on_disk(s: &State, d: &Docs) -> Option<El> {
 
 pub(super) fn bar_actions(s: &State, d: &Docs, layer: &mut Vec<El>) -> Vec<El> {
     let c = &s.theme.c;
-    let kit = &s.theme.kit;
     let Some(draft) = d.draft.as_ref() else { return vec![super::publish::button_with_menu(s, d.publishing, layer)] };
     let state = text(s.tr(if draft.dirty() { "Unsaved changes" } else { "Saved" })).font(ty::LABEL).color(if draft.dirty() { c.ink } else { c.ink_muted });
-    let save = draft.dirty().then(|| button(kit, "docs-save", s.tr("Save"), Weight::Primary).help(s.tr("Save the page")).help_keys(s.keymap.caps(crate::shell::keymap::Action::Save)).on_press(|s: &mut State| {
-        s.docs_save();
-    }));
-    let discard = draft.changed().then(|| button(kit, "docs-discard", s.tr("Discard"), Weight::Secondary).help(s.tr("Leave the editor with the page as it was before you pressed Edit")).on_press_tx(|s: &mut State, tx| {
-        s.docs_discard();
-        tx.focus_when_shown("docs-edit", true);
-    }));
-    std::iter::once(state).chain(discard).chain(save).collect()
+    vec![state]
 }

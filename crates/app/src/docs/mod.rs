@@ -147,6 +147,20 @@ impl Docs {
         self.load();
     }
 
+    fn resume(&mut self) {
+        self.reload_book();
+        let now = self.page().and_then(|page| book::read_page(&self.dir, page).ok().flatten());
+        match self.draft.as_mut() {
+            Some(draft) if now.as_deref() != Some(&draft.opened) => {
+                let text = now.unwrap_or_default();
+                *draft = Draft { edit: TextEdit::new(text.clone()), opened: text, changed_on_disk: false };
+                self.hold_pictures();
+            }
+            None if now != self.text => self.load(),
+            _ => {}
+        }
+    }
+
     fn load(&mut self) {
         self.headings.clear();
         self.text = None;
@@ -174,10 +188,13 @@ impl State {
     }
 
     pub fn close_docs(&mut self) -> bool {
-        if !self.docs_keep_draft() {
+        if !self.docs_save() {
             return false;
         }
-        self.docs = None;
+        if let Some(mut docs) = self.docs.take() {
+            (docs.dragged, docs.lifted, docs.publishing) = (false, None, false);
+            self.docs_aside = Some(docs);
+        }
         true
     }
 
@@ -188,6 +205,13 @@ impl State {
             return;
         };
         if !self.leave_fields_table() {
+            return;
+        }
+        let awaits = self.agents.pending.is_some();
+        if let Some(mut docs) = self.docs_aside.take().filter(|docs| docs.dir == dir && docs.project == project) {
+            docs.review = docs.review.take().filter(|_| awaits);
+            docs.resume();
+            self.docs = Some(docs);
             return;
         }
         let images = ImageCache::new(self.waker.clone().unwrap_or_else(|| std::sync::Arc::new(|| {})));

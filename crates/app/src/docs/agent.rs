@@ -6,6 +6,7 @@ use rune::{El, col, row, text};
 
 use super::{At, Docs, docs};
 use crate::shell::chrome::{Weight, button};
+use crate::shell::feedback::Kind;
 use crate::shell::model::Proposal;
 use crate::shell::{Page, State};
 use crate::theme::{radius, step, text as ty};
@@ -83,8 +84,28 @@ impl State {
         Some(proposal)
     }
 
+    pub fn docs_reviewing(&self) -> bool {
+        self.docs.as_ref().or(self.docs_aside.as_ref()).is_some_and(|d| d.review.is_some())
+    }
+
+    pub fn docs_review_hidden(&self) -> bool {
+        self.docs_reviewing() && self.docs.as_ref().filter(|_| self.page() == Some(Page::Docs)).is_none_or(|d| d.reviewed().is_none())
+    }
+
+    pub fn docs_show_review(&mut self) {
+        self.manager.shown = false;
+        if self.docs.is_none() {
+            self.open_docs();
+        }
+        if let Some(d) = self.docs.as_mut()
+            && let Some(page) = d.review.as_ref().map(|review| review.page.clone())
+        {
+            d.show(At::Page(page));
+        }
+    }
+
     pub fn docs_settle_review(&mut self, accept: bool) -> bool {
-        let Some(d) = self.docs.as_mut() else { return true };
+        let Some(d) = self.docs.as_mut().or(self.docs_aside.as_mut()) else { return true };
         let Some(review) = d.review.take() else { return true };
         if !accept {
             d.load();
@@ -92,7 +113,8 @@ impl State {
         }
         if !matches!(book::read_page(&d.dir, &review.page), Ok(now) if now == review.before) {
             d.load();
-            d.error = Some(format!("{} changed after the agent read it, so nothing was written. Ask again.", review.page));
+            let words = format!("{} changed after the agent read it. Ask again.", review.page);
+            self.say(Kind::Refusal { near: None }, "Nothing was written", words);
             return false;
         }
         d.written.retain(|held| held.page != review.page);

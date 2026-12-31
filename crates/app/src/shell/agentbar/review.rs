@@ -43,7 +43,7 @@ enum Tone {
 pub(super) fn kind(s: &State) -> Kind {
     match s.agents.pending.as_ref().map(|pending| &pending.change) {
         Some(Change::Parked(_)) if !s.agent_bar.reviewing() => Kind::Plugin,
-        Some(Change::Write) if s.docs.as_ref().is_some_and(|docs| docs.review.is_some()) => Kind::Page,
+        Some(Change::Write) if s.docs_reviewing() => Kind::Page,
         Some(Change::File(..) | Change::Write) => Kind::Operation,
         _ => Kind::Edits,
     }
@@ -178,6 +178,10 @@ fn parts(s: &State, compact: bool) -> Option<Parts> {
             .children(Cue::Eye.mark(s))
             .on_press(toggle_preview)
     });
+    let eye = eye.or_else(|| s.docs_review_hidden().then(|| {
+        soft(c, "agent-show-page", "Show the change on the page").px(8.0).help("Show the change on the page")
+            .child(text("Show page").font(ty::LABEL).color(c.ink).max_lines(1)).on_press(State::docs_show_review)
+    }));
     let compact = compact || waiting(s) || check(s).is_some_and(|(_, tone)| tone != Tone::Quiet);
     let reject = action_button(s, "agent-reject", if stale.is_some() { "Dismiss" } else if operation { "Don't allow" } else { "Reject" }, Action::RejectProposal, false, compact);
     let accept = decision::primary(s, compact);

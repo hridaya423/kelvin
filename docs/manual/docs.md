@@ -58,6 +58,10 @@ flowchart LR
 
 **Create documentation** writes `Doc/README.md`, the index `Doc/SUMMARY.md` and `book.toml`, and a short `README.md` with a link to the documentation when the project has none. If the project has a `README.md` without such a link, Kelvin leaves it as it is and offers **Add the link**, which adds one line at its end.
 
+## Going to another view
+
+You can go to the schematic, the board or the bill of materials and come back: Docs opens on the page where you left it, still in the editor if you were writing, with **Back** as it was. A change of an agent that waits for you still waits. On the board and the schematic its bar has **Show page**, which brings you to it.
+
 ## Adding pages
 
 - **+** at the top of the Pages tab adds a page at the end of the index.
@@ -98,7 +102,7 @@ The bar at the bottom of the page is the one of the board and the schematic: **E
 `Ctrl+J` (`⌘J`), or the agent button at the right end of the bar, opens the agent bar of the board and the schematic here too, with the same choice of agent, model, mode and **Chat sidebar** (see [AI](ai.md)). The agent learns which page is open and which text you have selected in the editor. Kelvin saves the page before it sends your request, so the agent reads what you see.
 
 - When the agent wants to change a page, the page shows the change in place: what goes is marked **Removed**, what comes is marked **Added**. **Accept** writes the page and **Reject** leaves it as it was. Each page is reviewed on its own.
-- After you accept, a line on the page offers **Undo**, which puts the old text back, and **Keep**, which hides the line. Undo refuses if the page changed again since. The line is there until you leave Docs.
+- After you accept, a line on the page offers **Undo**, which puts the old text back, and **Keep**, which hides the line. Undo refuses if the page changed again since. The line is there until you choose or close the project.
 - This review covers the pages in `Doc/`, the index and the project's `README.md`, in the modes **Review** and **Auto-apply**, also for an agent that you start outside Kelvin and when Docs is closed. In **Trusted** the agent writes the pages without asking, and there is no **Undo** for them.
 - If the page changed on disk while the proposal waited, Kelvin writes nothing and says so.
 

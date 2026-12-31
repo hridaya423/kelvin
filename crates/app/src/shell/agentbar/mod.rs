@@ -606,6 +606,9 @@ pub fn submit(s: &mut State) {
     if prompt.is_empty() {
         return;
     }
+    if s.docs_offer_book(submit) {
+        return;
+    }
     if let Err(problem) = s.docs_ready_to_ask() {
         s.agent_bar.problem = Some(problem);
         return;

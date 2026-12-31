@@ -6,12 +6,18 @@ use rune::{El, col, row, text};
 
 use super::{At, Docs, docs};
 use crate::shell::chrome::{Weight, button};
+use crate::shell::confirm::{self, Dialog, Reply};
 use crate::shell::feedback::Kind;
 use crate::shell::model::Proposal;
 use crate::shell::{Page, State};
 use crate::theme::{radius, step, text as ty};
 
 const SELECTION_SAID: usize = 2000;
+const RULES: &str = "The pages are Markdown files in Doc/, in mdBook's format: Doc/README.md is the first page and Doc/SUMMARY.md the index, where each page needs its line. A page with subpages is the README.md of their folder, as Doc/power/README.md with Doc/power/regulator.md, and any other page is a file such as Doc/tests.md; names are lower case with hyphens and no accents. You cannot move or delete a page: when Doc/tests.md gets its first subpage, write Doc/tests/name.md and leave Doc/tests.md where it is. \
+In a script, kelvin.read(path) gives a page and kelvin.write(path, text) replaces the whole page; the person reviews each page before it is written, so keep the words that need no change as they are. \
+Pictures go in Doc/img/: the render tool saves one with save:\"Doc/img/name.png\" and view:\"schematic\" (sheet picks the page), \"board\" or \"3d\". A ```mermaid block shows as a diagram. A link to a part is [U3](../board.kicad_pcb#U3) with the name of the board file; every link is relative to its page. \
+Take names and values from the design, and say so where the design does not tell something instead of guessing it. Write in the language of the pages, or of the person when there are none. Be brief in the chat; a page is as long as its reader needs. \
+When the person asks to document the whole board and names no structure, use a first page that says what the board does, then power, connectors, assembly, tests and the bill of materials, and leave out what this board does not have.";
 
 #[derive(Clone, Debug)]
 pub struct Review {
@@ -44,15 +50,39 @@ impl State {
     pub fn docs_context(&self) -> Option<String> {
         let d = self.docs.as_ref().filter(|_| self.page() == Some(Page::Docs))?;
         let place = match &d.at {
-            At::Page(page) => format!("the page {page} (\"{}\")", d.title_of(page)),
-            At::Draft(title) => format!("the page \"{title}\", which is in the index and has no file yet"),
+            _ if d.book.is_empty() => "Docs open, and the project has no documentation yet".to_owned(),
+            At::Page(page) if d.text.is_some() => format!("the page {page} (\"{}\") open in the project's documentation", d.title_of(page)),
+            At::Page(page) => format!("the page {page} open in the project's documentation, and it has no file yet"),
+            At::Draft(title) => format!("the page \"{title}\" open in the project's documentation; it is in the index and has no file yet"),
         };
         let selected = d.draft.as_ref().map(|draft| {
             let (a, b) = draft.edit.range();
             draft.edit.text[a..b].chars().take(SELECTION_SAID).collect::<String>()
         });
         let selected = selected.filter(|words| !words.trim().is_empty()).map_or_else(String::new, |words| format!(" Selected text: {words:?}."));
-        Some(format!("docs: the person has {place} open in the project's documentation.{selected} The pages are Markdown files in Doc/, with the index in Doc/SUMMARY.md (mdBook's format). In a script, kelvin.read(path) gives a page and kelvin.write(path, text) replaces the whole page; the person reviews each page before it is written, so keep the words that need no change as they are. Name a new page in Doc/SUMMARY.md too. A ```mermaid block shows as a diagram. A link to a part is [U3](../board.kicad_pcb#U3), relative to the page."))
+        Some(format!("docs: the person has {place}.{selected} {RULES}"))
+    }
+
+    pub fn docs_offer_book(&mut self, then: fn(&mut State)) -> bool {
+        let shown = self.page() == Some(Page::Docs);
+        let Some(d) = self.docs.as_mut().filter(|d| shown && d.book.is_empty() && !d.asked_for_book) else { return false };
+        d.asked_for_book = true;
+        let (title, words) = (self.tr("Create the documentation first?").to_owned(), self.tr("This project has no documentation yet. Kelvin can write its first page, its index and book.toml, so that the agent adds to them.").to_owned());
+        let dialog = Dialog::new(&title, &words, move |s: &mut State, answer| match answer.reply {
+            Reply::Yes => match s.docs_make_book() {
+                Ok(page) => {
+                    let d = docs(s);
+                    d.reload_book();
+                    d.show(At::Page(page));
+                    then(s);
+                }
+                Err(error) => docs(s).error = Some(error.to_string()),
+            },
+            Reply::No => then(s),
+            _ => docs(s).asked_for_book = false,
+        });
+        confirm::show(self, dialog.buttons(&[(Reply::Yes, "Create and Ask"), (Reply::No, "Only Ask"), (Reply::Cancel, "Cancel")], Some(Reply::Yes)));
+        true
     }
 
     pub fn docs_ready_to_ask(&mut self) -> Result<(), String> {

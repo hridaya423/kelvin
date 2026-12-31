@@ -103,6 +103,8 @@ The bar at the bottom of the page is the one of the board and the schematic: **E
 
 `Ctrl+J` (`⌘J`), or the agent button at the right end of the bar, opens the agent bar of the board and the schematic here too, with the same choice of agent, model, mode and **Chat sidebar** (see [AI](ai.md)). The agent learns which page is open and which text you have selected in the editor. Kelvin saves the page before it sends your request, so the agent reads what you see.
 
+- In a project without documentation, Kelvin first offers to create it (see **Starting the documentation**), so the agent adds pages to a complete book. **Only Ask** sends your question and creates nothing.
+- The agent knows how the pages, their folders, the index and the pictures are laid out, and takes names and values from the design. If you ask it to document the board and name no structure, it uses a first page, power, connectors, assembly, tests and the bill of materials.
 - When the agent wants to change a page, the page shows the change in place: what goes is marked **Removed**, what comes is marked **Added**. **Accept** writes the page and **Reject** leaves it as it was. Each page is reviewed on its own.
 - After you accept, a line on the page offers **Undo**, which puts the old text back, and **Keep**, which hides the line. Undo refuses if the page changed again since. The line is there until you choose or close the project.
 - This review covers the pages in `Doc/`, the index and the project's `README.md`, in the modes **Review** and **Auto-apply**, also for an agent that you start outside Kelvin and when Docs is closed. In **Trusted** the agent writes the pages without asking, and there is no **Undo** for them.

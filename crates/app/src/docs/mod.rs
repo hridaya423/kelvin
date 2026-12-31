@@ -64,6 +64,7 @@ pub struct Docs {
     pub lifted: Option<tree::Lifted>,
     pub publishing: bool,
     pub offer_link: bool,
+    asked_for_book: bool,
     pub review: Option<agent::Review>,
     written: Vec<agent::Review>,
 }
@@ -215,7 +216,7 @@ impl State {
             return;
         }
         let images = ImageCache::new(self.waker.clone().unwrap_or_else(|| std::sync::Arc::new(|| {})));
-        let mut docs = Docs { dir, project, book: Book::default(), titles: Vec::new(), at: At::Page(book::HOME.to_owned()), text: None, headings: Vec::new(), back: Vec::new(), naming: None, draft: None, renaming: None, error: None, images, pictures: Rc::default(), dragged: false, lifted: None, publishing: false, offer_link: false, review: None, written: Vec::new() };
+        let mut docs = Docs { dir, project, book: Book::default(), titles: Vec::new(), at: At::Page(book::HOME.to_owned()), text: None, headings: Vec::new(), back: Vec::new(), naming: None, draft: None, renaming: None, error: None, images, pictures: Rc::default(), dragged: false, lifted: None, publishing: false, offer_link: false, asked_for_book: false, review: None, written: Vec::new() };
         docs.reload_book();
         if docs.book.is_empty() && docs.dir.join(book::FRONT).exists() {
             docs.at = At::Page(book::FRONT.to_owned());
@@ -327,15 +328,19 @@ impl State {
         }
     }
 
-    pub fn docs_create_book(&mut self, tx: &mut Tx) {
-        if !self.docs_keep_draft() {
-            return;
-        }
+    pub fn docs_make_book(&mut self) -> Result<String, BookError> {
         let [home, documentation] = ["Home", "Documentation"].map(|words| self.tr(words).to_owned());
         let d = docs(self);
         let made = book_start::create_book(&d.dir, &d.project, &home, &documentation);
         d.offer_link = made.is_ok() && book_start::front_leads_here(&d.dir).is_ok_and(|leads| !leads);
-        self.docs_created(made, tx);
+        made
+    }
+
+    pub fn docs_create_book(&mut self, tx: &mut Tx) {
+        if self.docs_keep_draft() {
+            let made = self.docs_make_book();
+            self.docs_created(made, tx);
+        }
     }
 
     pub fn docs_link_front(&mut self) {

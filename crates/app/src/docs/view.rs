@@ -24,9 +24,10 @@ pub(crate) fn heading_key(anchor: &str) -> String {
 
 fn crumbs(s: &State, d: &Docs) -> El {
     let c = &s.theme.c;
-    let mut trail: Vec<(String, Option<At>)> = vec![("Home".to_owned(), Some(At::Page(book::HOME.to_owned())))];
+    let mut trail: Vec<(String, Option<At>)> = vec![(d.title_of(book::HOME), Some(At::Page(book::HOME.to_owned())))];
     match &d.at {
         At::Page(page) if page == book::HOME => {}
+        At::Page(page) if page == book::FRONT => trail = vec![(page.clone(), None)],
         At::Page(page) => {
             let listed = d.book.trail(page);
             if listed.is_empty() {
@@ -134,7 +135,8 @@ fn markdown(s: &State, d: &Docs, words: &str) -> El {
 fn missing(s: &State, d: &Docs) -> El {
     let c = &s.theme.c;
     let (title, detail, action) = match &d.at {
-        At::Page(page) if page == book::HOME => (s.tr("This project has no README.md").to_owned(), s.tr("The README is the first page here and on the project's git server.").to_owned(), s.tr("Create README.md").to_owned()),
+        At::Page(page) if page == book::HOME && !d.book.is_empty() => (s.tr("These pages have no first page yet").to_owned(), book::HOME.to_owned(), s.tr("Create page").to_owned()),
+        At::Page(page) if page == book::HOME => (s.tr("This project has no documentation yet").to_owned(), s.tr("Kelvin writes the first page, Doc/README.md, the index, Doc/SUMMARY.md, and book.toml for mdBook. Files that exist stay as they are.").to_owned(), s.tr("Create documentation").to_owned()),
         At::Page(page) => (s.tr_with("%s is not written yet", &[&d.title_of(page)]), page.clone(), s.tr("Create page").to_owned()),
         At::Draft(title) => (s.tr_with("%s is not written yet", &[title]), s.tr_with("A draft in %s", &[&format!("{}/{}", book::DOC_DIR, book::SUMMARY)]), s.tr("Create page").to_owned()),
     };
@@ -144,14 +146,28 @@ fn missing(s: &State, d: &Docs) -> El {
         .child(button(&s.theme.kit, "docs-create", &action, Weight::Primary).mt(step::S2).on_press_tx(|s: &mut State, tx| s.docs_create_here(tx)))
 }
 
-fn unlisted(s: &State, d: &Docs) -> Option<El> {
+fn strip(s: &State, key: &str, words: &str, actions: Vec<El>) -> El {
     let c = &s.theme.c;
-    let page = d.page()?;
-    let shows = d.text.is_some() && page.starts_with(&format!("{}/", book::DOC_DIR)) && !d.book.lists(page);
-    shows.then(|| {
-        row().key("docs-unlisted").gap(step::S2).items_center().mb(step::S3).px(step::S2H).py(step::S1H).radius(radius::ROW).fill(c.well)
-            .child(text(s.tr_with("This page is not in %s.", &[&format!("{}/{}", book::DOC_DIR, book::SUMMARY)])).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap())
-            .child(button(&s.theme.kit, "docs-add-to-index", s.tr("Add to index"), Weight::Secondary).on_press(|s: &mut State| s.docs_add_to_index()))
+    row().key(key.to_owned()).gap(step::S2).items_center().mb(step::S3).px(step::S2H).py(step::S1H).radius(radius::ROW).fill(c.well)
+        .child(text(words).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap())
+        .children(actions)
+}
+
+fn notice(s: &State, d: &Docs) -> Option<El> {
+    let page = d.page().filter(|_| d.text.is_some())?;
+    let act = |key: &str, words: &str| button(&s.theme.kit, key, s.tr(words), Weight::Secondary);
+    if page == book::FRONT && d.book.is_empty() {
+        let create = act("docs-create-book", "Create documentation").on_press_tx(|s: &mut State, tx| s.docs_create_book(tx));
+        return Some(strip(s, "docs-front", s.tr("This is the project's README.md. The documentation goes in its own folder, Doc/."), vec![create]));
+    }
+    if page.starts_with(&format!("{}/", book::DOC_DIR)) && !d.book.lists(page) {
+        let words = s.tr_with("This page is not in %s.", &[&format!("{}/{}", book::DOC_DIR, book::SUMMARY)]);
+        return Some(strip(s, "docs-unlisted", &words, vec![act("docs-add-to-index", "Add to index").on_press(|s: &mut State| s.docs_add_to_index())]));
+    }
+    (page == book::HOME && d.offer_link).then(|| {
+        let later = act("docs-link-later", "Not now").on_press(|s: &mut State| super::docs(s).offer_link = false);
+        let link = act("docs-link-front", "Add the link").on_press(|s: &mut State| s.docs_link_front());
+        strip(s, "docs-offer-link", s.tr("The project's README.md has no link to this documentation. Add one at its end?"), vec![later, link])
     })
 }
 
@@ -176,10 +192,13 @@ fn subpages(s: &State, d: &Docs) -> Option<El> {
     Some(col().key("docs-subpages").mt(step::S4).pt(step::S2).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(text(s.tr("Pages under this one")).font(ty::LABEL).color(c.ink_muted).h(space::ROW_H)).children(rows))
 }
 
-fn turn(s: &State, d: &Docs, column: f32) -> El {
+fn turn(s: &State, d: &Docs, column: f32) -> Option<El> {
     let c = &s.theme.c;
     let order = d.book.reading_order();
     let at = d.page().and_then(|page| order.iter().position(|of| of == page));
+    if order.len() < 2 || d.page() == Some(book::FRONT) {
+        return None;
+    }
     let side = |offset: isize, key: &str, word: &str| {
         let slot = row().w_frac(0.5).shrink().min_w(0.0);
         let slot = if offset < 0 { slot.justify_start() } else { slot.justify_end() };
@@ -192,7 +211,7 @@ fn turn(s: &State, d: &Docs, column: f32) -> El {
         slot.child(if offset < 0 { link.child(arrow).child(words) } else { link.child(words).child(arrow) })
     };
     let sides = row().w(column + 2.0 * space::ROW_PAD).h(space::CONTROL).gap(step::S2).items_center().child(side(-1, "previous", s.tr("Previous"))).child(side(1, "next", s.tr("Next")));
-    row().key("docs-turn").h(space::CONTROL).shrink().justify_center().child(sides)
+    Some(row().key("docs-turn").h(space::CONTROL).shrink().justify_center().child(sides))
 }
 
 fn reading(s: &State, d: &Docs, width: f32) -> El {
@@ -205,9 +224,9 @@ fn reading(s: &State, d: &Docs, width: f32) -> El {
         None => missing(s, d),
     };
     let editing = d.draft.is_some();
-    let column = col().key("docs-column").w(column_w).pt(if editing { TOP_PAD } else { step::S3 }).pb(TOP_PAD).children(error).children((!editing).then(|| unlisted(s, d)).flatten()).child(content).children((!editing).then(|| subpages(s, d)).flatten());
+    let column = col().key("docs-column").w(column_w).pt(if editing { TOP_PAD } else { step::S3 }).pb(TOP_PAD).children(error).children((!editing).then(|| notice(s, d)).flatten()).child(content).children((!editing).then(|| subpages(s, d)).flatten());
     let body = scrolled(col().key(BODY).grow(1.0).min_h(0.0).min_w(0.0).items_center()).child(column);
-    col().grow(1.0).min_h(0.0).min_w(0.0).children((!editing).then(|| turn(s, d, column_w))).child(body)
+    col().grow(1.0).min_h(0.0).min_w(0.0).children(if editing { None } else { turn(s, d, column_w) }).child(body)
 }
 
 pub fn page(s: &State, d: &Docs, [x, y, width, height]: [f32; 4]) -> El {

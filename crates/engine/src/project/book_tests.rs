@@ -2,6 +2,7 @@ use std::fs;
 
 use super::book::{self, BookError, Chapter, Entry, Link};
 use super::book_rename;
+use super::book_start;
 use super::book_reorder::{self, Shift};
 
 fn chapter(title: &str, page: Option<&str>, depth: usize, number: Option<&str>) -> Entry {
@@ -50,6 +51,20 @@ fn a_new_page_nests_under_its_parent_and_leaves_the_rest_of_the_summary_as_writt
     assert_eq!(fs::read_to_string(dir.join("Doc/power/regulador-de-5-v.md")).unwrap(), "# Regulador de 5 V\n");
     assert!(matches!(book::create_listed(&dir, "Doc/power.md", "Power"), Err(BookError::Exists(_))));
     assert_eq!(fs::read_to_string(dir.join("Doc/power.md")).unwrap(), "# Power\n");
+
+    fs::write(dir.join("README.md"), "# Mine\r\n\r\nSee [the site](https://example.com/Doc/).").unwrap();
+    assert_eq!(book_start::create_book(&dir, "A \"B\"", "Home", "Documentation").unwrap(), "Doc/README.md");
+    let read = |file: &str| fs::read_to_string(dir.join(file)).unwrap();
+    assert_eq!(read("README.md"), "# Mine\r\n\r\nSee [the site](https://example.com/Doc/).");
+    assert_eq!(read("Doc/SUMMARY.md"), "# Summary\n\n[Home](README.md)\n\n- [Power](power.md)\n    - [Regulador de 5 V](power/regulador-de-5-v.md)\n- [Pruebas de producción](pruebas-de-produccion.md)\n");
+    assert_eq!(read("book.toml"), "[book]\ntitle = \"A \\\"B\\\"\"\nsrc = \"Doc\"\n");
+    assert!(!book_start::front_leads_here(&dir).unwrap());
+    book_start::link_front(&dir, "Documentation").unwrap();
+    assert_eq!(read("README.md"), "# Mine\r\n\r\nSee [the site](https://example.com/Doc/).\r\n\r\n[Documentation](Doc/README.md)\r\n");
+    assert!(book_start::front_leads_here(&dir).unwrap());
+    let before = [read("README.md"), read("Doc/SUMMARY.md"), read("book.toml"), read("Doc/README.md")];
+    book_start::create_book(&dir, "Other", "Other", "Other").unwrap();
+    assert_eq!([read("README.md"), read("Doc/SUMMARY.md"), read("book.toml"), read("Doc/README.md")], before, "a file that exists stays as it is");
     let _ = fs::remove_dir_all(&dir);
 }
 

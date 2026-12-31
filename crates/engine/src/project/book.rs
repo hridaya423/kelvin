@@ -5,7 +5,10 @@ use std::path::{Component, Path, PathBuf};
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
-pub const HOME: &str = "README.md";
+use super::book_start::insert_home;
+
+pub const HOME: &str = "Doc/README.md";
+pub const FRONT: &str = "README.md";
 pub const DOC_DIR: &str = "Doc";
 pub const SUMMARY: &str = "SUMMARY.md";
 const NESTED: &str = "    ";
@@ -29,6 +32,7 @@ pub struct Chapter {
 pub struct Book {
     pub title: Option<String>,
     pub summary: bool,
+    pub home: bool,
     pub entries: Vec<Entry>,
     pub unlisted: Vec<String>,
 }
@@ -93,7 +97,8 @@ pub fn read(dir: &Path) -> Result<Book, BookError> {
     let mut found = Vec::new();
     collect_pages(dir, &dir.join(DOC_DIR), &mut found)?;
     found.sort();
-    book.unlisted = found.into_iter().filter(|page| !book.lists(page)).collect();
+    book.home = found.iter().any(|page| page == HOME);
+    book.unlisted = found.into_iter().filter(|page| page != HOME && !book.lists(page)).collect();
     Ok(book)
 }
 
@@ -109,9 +114,13 @@ impl Book {
         self.chapters().any(|chapter| chapter.page.as_deref() == Some(page))
     }
 
+    pub fn is_empty(&self) -> bool {
+        !self.summary && !self.home && self.unlisted.is_empty()
+    }
+
     pub fn reading_order(&self) -> Vec<String> {
         let listed = self.chapters().filter_map(|chapter| chapter.page.clone());
-        std::iter::once(HOME.to_owned()).chain(listed).chain(self.unlisted.iter().cloned()).collect()
+        (!self.lists(HOME)).then(|| HOME.to_owned()).into_iter().chain(listed).chain(self.unlisted.iter().cloned()).collect()
     }
 
     pub fn trail(&self, page: &str) -> Vec<&Chapter> {
@@ -132,6 +141,10 @@ impl Book {
         let depth = chapters[at].depth;
         chapters[at + 1..].iter().take_while(|chapter| chapter.depth > depth).filter(|chapter| chapter.depth == depth + 1).copied().collect()
     }
+}
+
+pub fn is_inner(page: &str) -> bool {
+    page != HOME && page.starts_with(&format!("{DOC_DIR}/"))
 }
 
 fn collect_pages(dir: &Path, folder: &Path, found: &mut Vec<String>) -> Result<(), BookError> {
@@ -339,7 +352,7 @@ pub(super) fn line_break(text: &str) -> &'static str {
     if text.contains("\r\n") { "\r\n" } else { "\n" }
 }
 
-fn write_new(path: &Path, text: &str) -> Result<(), BookError> {
+pub(super) fn write_new(path: &Path, text: &str) -> Result<(), BookError> {
     if path.exists() {
         return Err(BookError::Exists(path.to_path_buf()));
     }
@@ -425,13 +438,8 @@ fn write_summary(dir: &Path, text: &str) -> Result<(), BookError> {
     crate::atomic_file::write(&path, text.as_bytes()).map_err(io_error(&path))
 }
 
-pub fn create_home(dir: &Path, title: &str) -> Result<String, BookError> {
-    write_new(&dir.join(HOME), &format!("# {title}\n"))?;
-    Ok(HOME.to_owned())
-}
-
 pub fn create_page(dir: &Path, title: &str, parent: Option<&str>) -> Result<String, BookError> {
-    let folder = match parent.and_then(|parent| parent.strip_suffix(".md")).filter(|parent| parent.starts_with(&format!("{DOC_DIR}/"))) {
+    let folder = match parent.filter(|parent| is_inner(parent)).and_then(|parent| parent.strip_suffix(".md")) {
         Some(stem) => stem.to_owned(),
         None => DOC_DIR.to_owned(),
     };
@@ -456,7 +464,8 @@ pub fn create_listed(dir: &Path, page: &str, title: &str) -> Result<String, Book
 }
 
 pub fn add_to_summary(dir: &Path, page: &str, title: &str) -> Result<(), BookError> {
-    let summary = insert_in_summary(&summary_text(dir)?, title, page, None);
+    let summary = summary_text(dir)?;
+    let summary = if page == HOME { insert_home(&summary, title) } else { insert_in_summary(&summary, title, page, None) };
     write_summary(dir, &summary)
 }
 

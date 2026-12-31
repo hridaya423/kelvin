@@ -47,6 +47,7 @@ pub enum PublishError {
     NotAFile(PathBuf),
     IntoTheBook(PathBuf),
     NotOurs(PathBuf),
+    NoPages,
 }
 
 impl fmt::Display for PublishError {
@@ -58,6 +59,7 @@ impl fmt::Display for PublishError {
             PublishError::NotAFile(path) => write!(f, "{} is a folder, not a file", path.display()),
             PublishError::IntoTheBook(path) => write!(f, "publishing into {} would mix the site with the pages", path.display()),
             PublishError::NotOurs(path) => write!(f, "{} holds other files: choose an empty folder, or one with a site that Kelvin made", path.display()),
+            PublishError::NoPages => write!(f, "{DOC_DIR}/ has no pages yet"),
         }
     }
 }
@@ -87,6 +89,9 @@ pub fn site_folder(chosen: &Path, name: &str) -> Result<PathBuf> {
 pub fn publish(dir: &Path, title: &str, labels: &Labels, format: Format, to: &Path) -> Result<Outcome> {
     let book = book::read(dir).map_err(PublishError::Book)?;
     let pages = pages_of(dir, &book);
+    if pages.is_empty() {
+        return Err(PublishError::NoPages);
+    }
     if format == Format::Html && (to == dir || to.starts_with(dir.join(DOC_DIR))) {
         return Err(PublishError::IntoTheBook(to.to_path_buf()));
     }

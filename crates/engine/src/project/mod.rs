@@ -6,6 +6,7 @@ pub mod book;
 pub mod book_publish;
 pub mod book_rename;
 pub mod book_reorder;
+pub mod book_start;
 pub mod carry_over;
 pub mod create;
 pub mod drawing_sheet;

@@ -4,7 +4,8 @@ The Docs view shows and edits the documentation of a project beside its schemati
 
 ## Decisions
 
-- The owner of the branch, 2026-12-30: `README.md` is the home page, so the project reads well on a git server. The other pages live in `Doc/`. The layout is mdBook's, with `Doc/SUMMARY.md` as the index.
+- The owner of the branch, 2026-12-31, in place of the decision of 2026-12-30 that the project's `README.md` is the home page: the whole book is in `Doc/`, with `Doc/README.md` as its first page and `Doc/SUMMARY.md` as the index. The project's `README.md` links to it. The book is then a plain mdBook book, and `mdbook build` 0.5.4 builds it with its home page and images.
+- Kelvin writes `book.toml` when it creates the documentation. It changes the project's own `README.md` only when asked.
 - 2026-12-31: mdBook stays the format after a comparison with MkDocs with Material, Zensical, Docusaurus and Sphinx. The index is Markdown, which people, git and agents read and edit without a second syntax. Kelvin edits and publishes by itself, so no tool has to be installed. A change of format later costs the index only: the pages are plain Markdown.
 - Nothing is hidden: the tree, the order and the titles come from the files.
 
@@ -13,13 +14,13 @@ The Docs view shows and edits the documentation of a project beside its schemati
 - The view (`Alt+D`), the index, headings, links between pages and to parts of the design.
 - New page, edit with preview, save without covering a newer file, rename with its links.
 - Order of the pages: arrows on the selected row, `Alt+Up`, `Alt+Down` (`project/book_reorder.rs`).
+- Create the documentation: first page, index, `book.toml`, link from the project's README (`project/book_start.rs`).
 - Publish as a website or a PDF (`project/book_publish/`).
 
 ## Next, for the first version
 
 1. Notices (`> [!WARNING]`) in the view itself; the published forms have them.
-2. `book.toml`, offered and never forced, so `mdbook build` works on the folder. The README is outside `Doc/`: decide how it enters that book.
-3. Site pages of the manual, a check on Windows and Linux, and the pull request.
+2. Site pages of the manual, a check on Windows and Linux, and the pull request.
 
 ## Later
 

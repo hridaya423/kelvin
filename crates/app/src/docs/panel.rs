@@ -21,7 +21,7 @@ pub fn header(s: &State) -> El {
     let covered = files::chosen(s);
     let name = s.tr("Pages");
     let title = if files::offered(s) { tab_button(s, name, !covered, |s| files::choose(s, false)) } else { text(name).font(ty::LABEL_STRONG).color(c.ink).pl(space::ROW_PAD) };
-    let count = s.docs.as_ref().map(|d| text((1 + d.book.chapters().filter(|chapter| chapter.page.is_some()).count() + d.book.unlisted.len()).to_string()).font(ty::FIGURE).color(c.ink));
+    let count = s.docs.as_ref().map(|d| text((usize::from(!d.book.lists(book::HOME)) + d.book.chapters().filter(|chapter| chapter.page.is_some()).count() + d.book.unlisted.len()).to_string()).font(ty::FIGURE).color(c.ink));
     let add = (!covered).then(|| {
         icon_button(c, "docs-add".into(), &icons::ADD, space::ROW_H, false).label(s.tr("New page")).help(s.tr("Add a page to the index")).on_press_tx(|s: &mut State, tx| s.docs_begin_page(None, tx))
     });
@@ -103,8 +103,10 @@ fn naming(s: &State, d: &Docs) -> Option<El> {
 
 fn pages(s: &State, d: &Docs) -> Vec<El> {
     let c = &s.theme.c;
-    let home = book::page_path(&d.dir, book::HOME).exists();
-    let mut rows = vec![page_row(s, d, "docs-page-home".into(), s.tr("Home"), None, 0, At::Page(book::HOME.to_owned()), home)];
+    let pinned = |key: &str, title: &str, page: &str, present: bool| page_row(s, d, key.into(), title, None, 0, At::Page(page.to_owned()), present);
+    let front = (d.book.is_empty() && d.dir.join(book::FRONT).exists()).then(|| pinned("docs-page-front", book::FRONT, book::FRONT, true));
+    let home = (!d.book.lists(book::HOME)).then(|| pinned("docs-page-home", s.tr("Home"), book::HOME, d.book.home));
+    let mut rows: Vec<El> = front.into_iter().chain(home).collect();
     for (at, entry) in d.book.entries.iter().enumerate() {
         rows.push(match entry {
             Entry::Part(title) => group_label(c, title).key(format!("docs-part-{at}")).mt(step::S2),

@@ -254,6 +254,8 @@ impl State {
 
     pub fn docs_format(&mut self, format: Format, tx: &mut Tx) {
         let board = self.engine.as_ref().and_then(|engine| engine.project.as_ref()).and_then(|project| project.board_file.as_ref()).and_then(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned());
+        let page = self.docs.as_ref().and_then(|d| d.page()).unwrap_or(book::HOME).to_owned();
+        let board = board.map(|board| kelvin_engine::project::book_rename::relative(&page, &board).replace(' ', "%20"));
         let Some(draft) = draft(self) else { return };
         apply(&mut draft.edit, format, board.as_deref());
         self.docs_changed();

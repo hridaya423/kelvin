@@ -8,15 +8,19 @@ Kelvin keeps the pages as plain Markdown files in the project folder, in the lay
 
 ```text
 my_board/
-├── README.md        the first page (Home)
+├── README.md        presents the project on a git server, with a link to Doc/
+├── book.toml        mdBook's settings
 └── Doc/
     ├── SUMMARY.md   the index: which pages exist and in what order
+    ├── README.md    the first page (Home)
     ├── power.md
-    └── power/
-        └── regulator.md
+    ├── power/
+    │   └── regulator.md
+    └── img/
 ```
 
-- **Home** is the `README.md` next to the `.kicad_pro` file, the same page a git server shows first.
+- **Home** is `Doc/README.md`. A git server shows it when you open the `Doc` folder, and mdBook makes it the start of the website.
+- The `README.md` next to the `.kicad_pro` file is not a page of the documentation. Kelvin shows it in Docs while the project has no `Doc` folder, and when a page links to it.
 - **The index** is `Doc/SUMMARY.md` in mdBook's format: list items are numbered pages, an indented item is a page under the one above it, a `# Heading` between lists names a group, `---` draws a separator, a link before the first list or after the last one is a page without a number, and `[Title]()` with an empty link is a page that is not written yet.
 - A Markdown file in `Doc/` that the index does not name shows under **Not in the index**. Open it and choose **Add to index** to list it.
 
@@ -24,13 +28,16 @@ my_board/
 
 The **Pages** tab on the left lists Home, the index and the pages outside it. **On this page** below it lists the page's headings: choose one to scroll to it. The bar above the page shows where the page sits in the index and its file; **Back** (`⌘←` or `Alt+←`) returns to the page before. The names above the text, left and right, are the pages before and after this one in the index; they stay in place while you scroll.
 
-A link to another page opens it. A link to a heading (`#name`) scrolls to it. A link to a design file with a reference, such as `[U3](board.kicad_pcb#U3)`, opens the board or schematic with that part selected. A web link opens in your browser. Images with a path in the project show in the page; Kelvin does not download images from the web.
+A link to another page opens it. A link to a heading (`#name`) scrolls to it. A link to a design file with a reference, such as `[U3](../board.kicad_pcb#U3)`, opens the board or schematic with that part selected. A web link opens in your browser. Images with a path in the project show in the page; Kelvin does not download images from the web.
+
+## Starting the documentation
+
+**Create documentation** writes `Doc/README.md`, the index `Doc/SUMMARY.md` and `book.toml`, and a short `README.md` with a link to the documentation when the project has none. If the project has a `README.md` without such a link, Kelvin leaves it as it is and offers **Add the link**, which adds one line at its end.
 
 ## Adding pages
 
 - **New page** in the bar, or **+** in the Pages tab, asks for a name. The page goes at the end of the index, or under the open page when it is in `Doc/`. Kelvin writes `Doc/<name>.md` (or `Doc/<parent>/<name>.md`) with the name as its title and adds the line to `Doc/SUMMARY.md`, leaving every other line as it was. File names are lower case, with `-` for spaces and accents removed, so they match on every system.
 - A page that the index names but that has no file yet shows in grey. Open it and choose **Create page**.
-- A project without a `README.md` offers **Create README.md**.
 
 Kelvin never replaces a file that exists.
 
@@ -43,7 +50,7 @@ Select a page in the Pages tab and press the arrows on its row, or `Alt+Up` and 
 **Edit** in the bar, or `⌘E` (`Ctrl+E` on Windows and Linux), opens the page's Markdown. In a wide window the source is on the left and the page as it will read is on the right, updated as you type; in a narrow one the source takes the whole width and **Done** shows the page.
 
 - The palette at the bottom formats the selection or the lines under the caret: heading (press again for a smaller one, a third time to remove it), bold (`⌘B`), italic (`⌘I`), code, bulleted, numbered and task lists, quote, link, a link to a part, and a table. Pressing a list or quote button again on lines that have it removes it.
-- **Link to a part** turns the selected reference (for example `U3`) into `[U3](board.kicad_pcb#U3)`, a link that selects the part on the board.
+- **Link to a part** turns the selected reference (for example `U3`) into `[U3](../board.kicad_pcb#U3)`, a link that selects the part on the board.
 - `⌘Z` and `⇧⌘Z` undo and redo in the source.
 - **Save** (`⌘S`) writes the page. The bar says **Unsaved changes** until it is written.
 - **Done** or `Esc` saves and shows the page. Going to another page, leaving Docs, closing the project and quitting Kelvin also save the page first, so an edit is never dropped.
@@ -51,7 +58,7 @@ Select a page in the Pages tab and press the arrows on its row, or `Alt+Up` and 
 
 ## Renaming a page
 
-The pencil beside the file name in the bar renames the open page; type the new name and press Enter (`Esc` cancels). Kelvin renames the file, moves the folder of its subpages with it, changes its line in `Doc/SUMMARY.md` and its `#` title when that matched the old name, and rewrites every link to the page or its subpages in `README.md` and the pages in `Doc/`, keeping each link's `#heading`. Links that do not point to the moved pages are left exactly as they were. Rename refuses when a file or folder with the new name exists. `README.md` is not renamed from Docs.
+The pencil beside the file name in the bar renames the open page; type the new name and press Enter (`Esc` cancels). Kelvin renames the file, moves the folder of its subpages with it, changes its line in `Doc/SUMMARY.md` and its `#` title when that matched the old name, and rewrites every link to the page or its subpages in the pages in `Doc/` and in the project's `README.md`, keeping each link's `#heading`. Links that do not point to the moved pages are left exactly as they were. Rename refuses when a file or folder with the new name exists. Home is not renamed from Docs, as mdBook and git servers look for the name `README.md`; its title in the index is yours to change.
 
 ## Publishing
 
@@ -60,4 +67,8 @@ The pencil beside the file name in the bar renames the open page; type the new n
 - **Website (HTML)...** asks for a folder. An empty folder, or one with a site that Kelvin made, gets the site itself; any other folder gets it in a new `<project>-docs` folder, so nothing of yours is covered. Open `index.html` in a browser or put the folder on any web server. Images and files that the pages link to are copied beside them.
 - **PDF...** writes one A4 file with a list of contents. The links between pages work in it.
 
-A link to a part, such as `[U3](board.kicad_pcb#U3)`, shows as text in both, as there is no design to open. A quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` is published as a titled notice, as on GitHub and in mdBook.
+A link to a part, such as `[U3](../board.kicad_pcb#U3)`, or to a Markdown file that is not one of the pages, shows as text in both, as there is no design to open. A quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` is published as a titled notice, as on GitHub and in mdBook.
+
+### With mdBook
+
+[mdBook](https://rust-lang.github.io/mdBook/) builds the same pages without Kelvin, for example on a git server after each push: run `mdbook build` in the project folder. It writes the website to `book/`, which you can add to `.gitignore`. It takes only the files inside `Doc/`, so keep the images of the pages there, and it leaves out the pages that the index does not name.

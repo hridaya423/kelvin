@@ -3,7 +3,7 @@ use std::path::Path;
 
 use pulldown_cmark::{Event, Options, Parser, Tag};
 
-use super::book::{self, BookError, DOC_DIR, HOME, Link, SUMMARY};
+use super::book::{self, BookError, DOC_DIR, FRONT, HOME, Link, SUMMARY};
 
 struct Moves {
     page: (String, String),
@@ -109,7 +109,7 @@ fn retitled_page(text: &str, old_title: &str, title: &str) -> String {
 fn all_pages(dir: &Path) -> Result<Vec<String>, BookError> {
     let found = book::read(dir)?;
     let mut pages: Vec<String> = found.chapters().filter_map(|chapter| chapter.page.clone()).chain(found.unlisted.iter().cloned()).filter(|page| book::page_path(dir, page).exists()).collect();
-    pages.push(HOME.to_owned());
+    pages.extend([FRONT, HOME].map(str::to_owned));
     pages.sort();
     pages.dedup();
     Ok(pages)

@@ -22,7 +22,7 @@ pub(super) fn publish(dir: &Path, title: &str, book: &Book, pages: &[String], la
     write(&to.join("style.css"), CSS.as_bytes())?;
     for page in pages {
         let text = book::read_page(dir, page).map_err(PublishError::Book)?.unwrap_or_default();
-        let body = body(dir, page, &text, labels, &mut copies);
+        let body = body(dir, page, &text, pages, labels, &mut copies);
         let nav = nav(book, dir, page, labels);
         let name = book::title_of(&text, page);
         let document = document(title, &name, page, &nav, &body);
@@ -148,7 +148,7 @@ impl Nav {
 
 fn nav(book: &Book, dir: &Path, from: &str, labels: &Labels) -> String {
     let mut nav = Nav { from: from.to_owned(), out: String::new(), depth: 0, li: false };
-    if book::page_path(dir, book::HOME).exists() {
+    if book.home && !book.lists(book::HOME) {
         nav.link(book::HOME, &labels.home, true, 1);
     }
     for entry in &book.entries {
@@ -183,6 +183,7 @@ fn class_of(kind: BlockQuoteKind) -> &'static str {
 
 struct Body<'a> {
     dir: &'a Path,
+    pages: &'a [String],
     from: String,
     out: String,
     anchors: Vec<String>,
@@ -209,7 +210,7 @@ impl Body<'_> {
     fn link_target(&mut self, dest: &str) -> Option<String> {
         match book::resolve(&self.from, dest) {
             Link::Anchor(anchor) => Some(format!("#{anchor}")),
-            Link::Page { page, anchor } => book::page_path(self.dir, &page).exists().then(|| match anchor {
+            Link::Page { page, anchor } => self.pages.contains(&page).then(|| match anchor {
                 Some(anchor) => format!("{}#{anchor}", href(&self.from, &html_of(&page))),
                 None => href(&self.from, &html_of(&page)),
             }),
@@ -231,9 +232,9 @@ impl Body<'_> {
     }
 }
 
-fn body(dir: &Path, from: &str, text: &str, labels: &Labels, copies: &mut Vec<(PathBuf, String)>) -> String {
+fn body(dir: &Path, from: &str, text: &str, pages: &[String], labels: &Labels, copies: &mut Vec<(PathBuf, String)>) -> String {
     let anchors = book::headings(text).into_iter().map(|heading| heading.anchor).collect();
-    let mut b = Body { dir, from: from.to_owned(), out: String::new(), anchors, at: 0, nested: 0, in_head: false, cell_at: 0, align: Vec::new(), image: None, image_text: String::new(), plain_link: Vec::new(), copies };
+    let mut b = Body { dir, pages, from: from.to_owned(), out: String::new(), anchors, at: 0, nested: 0, in_head: false, cell_at: 0, align: Vec::new(), image: None, image_text: String::new(), plain_link: Vec::new(), copies };
     for event in Parser::new_ext(text, MARKDOWN) {
         match event {
             Event::Start(Tag::Paragraph) => b.out.push_str("<p>"),

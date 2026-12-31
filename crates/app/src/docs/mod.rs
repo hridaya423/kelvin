@@ -13,6 +13,7 @@ use std::rc::Rc;
 
 use kelvin_engine::project::book::{self, Book, BookError, Chapter, Heading, Link};
 use kelvin_engine::project::book_reorder::{self, Shift};
+use kelvin_engine::project::book_start;
 use rune::{Image, ImageCache, TextEdit, Tx};
 
 pub use edit::{Draft, Format};
@@ -55,6 +56,7 @@ pub struct Docs {
     pub pictures: Rc<HashMap<String, Image>>,
     pub movable: [bool; 2],
     pub publishing: bool,
+    pub offer_link: bool,
 }
 
 fn docs(s: &mut State) -> &mut Docs {
@@ -70,11 +72,8 @@ impl Docs {
     }
 
     pub fn title_of(&self, page: &str) -> String {
-        if page == book::HOME {
-            return "Home".to_owned();
-        }
         let listed = self.book.chapters().find(|chapter| chapter.page.as_deref() == Some(page)).map(|chapter| chapter.title.clone());
-        listed.or_else(|| self.titles.iter().find(|(of, _)| of == page).map(|(_, title)| title.clone())).unwrap_or_else(|| page.to_owned())
+        listed.or_else(|| (page == book::HOME).then(|| "Home".to_owned())).or_else(|| self.titles.iter().find(|(of, _)| of == page).map(|(_, title)| title.clone())).unwrap_or_else(|| page.to_owned())
     }
 
     fn chapter(&self) -> Option<&Chapter> {
@@ -158,8 +157,11 @@ impl State {
             return;
         }
         let images = ImageCache::new(self.waker.clone().unwrap_or_else(|| std::sync::Arc::new(|| {})));
-        let mut docs = Docs { dir, project, book: Book::default(), titles: Vec::new(), at: At::Page(book::HOME.to_owned()), text: None, headings: Vec::new(), back: Vec::new(), naming: None, draft: None, renaming: None, error: None, images, pictures: Rc::default(), movable: [false; 2], publishing: false };
+        let mut docs = Docs { dir, project, book: Book::default(), titles: Vec::new(), at: At::Page(book::HOME.to_owned()), text: None, headings: Vec::new(), back: Vec::new(), naming: None, draft: None, renaming: None, error: None, images, pictures: Rc::default(), movable: [false; 2], publishing: false, offer_link: false };
         docs.reload_book();
+        if docs.book.is_empty() && docs.dir.join(book::FRONT).exists() {
+            docs.at = At::Page(book::FRONT.to_owned());
+        }
         docs.load();
         self.docs = Some(Box::new(docs));
     }
@@ -249,11 +251,34 @@ impl State {
         }
     }
 
+    pub fn docs_create_book(&mut self, tx: &mut Tx) {
+        if !self.docs_keep_draft() {
+            return;
+        }
+        let [home, documentation] = ["Home", "Documentation"].map(|words| self.tr(words).to_owned());
+        let d = docs(self);
+        let made = book_start::create_book(&d.dir, &d.project, &home, &documentation);
+        d.offer_link = made.is_ok() && book_start::front_leads_here(&d.dir).is_ok_and(|leads| !leads);
+        self.docs_created(made, tx);
+    }
+
+    pub fn docs_link_front(&mut self) {
+        let words = self.tr("Documentation").to_owned();
+        let d = docs(self);
+        match book_start::link_front(&d.dir, &words) {
+            Ok(()) => d.offer_link = false,
+            Err(error) => d.error = Some(error.to_string()),
+        }
+    }
+
     pub fn docs_create_here(&mut self, tx: &mut Tx) {
+        if docs(self).page() == Some(book::HOME) {
+            self.docs_create_book(tx);
+            return;
+        }
         let d = docs(self);
         let made = match &d.at {
             At::Draft(title) => book::create_draft(&d.dir, title),
-            At::Page(page) if page == book::HOME => book::create_home(&d.dir, &d.project),
             At::Page(page) => {
                 let title = d.title_of(page);
                 let listed = d.book.lists(page) || !page.starts_with(&format!("{}/", book::DOC_DIR));
@@ -312,7 +337,7 @@ impl State {
     }
 
     pub fn docs_can_rename(&self) -> bool {
-        self.docs.as_ref().is_some_and(|d| d.draft.is_none() && d.text.is_some() && d.page().is_some_and(|page| page.starts_with(&format!("{}/", book::DOC_DIR))))
+        self.docs.as_ref().is_some_and(|d| d.draft.is_none() && d.text.is_some() && d.page().is_some_and(book::is_inner))
     }
 
     pub fn docs_begin_rename(&mut self, tx: &mut Tx) {

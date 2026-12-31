@@ -18,6 +18,8 @@ The Docs view shows and edits the documentation of a project beside its schemati
 - Create the documentation: first page, index, `book.toml`, link from the project's README (`project/book_start.rs`).
 - Notices (`> [!WARNING]`) in the view, as in the published forms (`vendor/rune-kit`, see its `KELVIN-CHANGES.md`).
 - Markdown files of the project open in Docs from the file tree.
+- One bar at the bottom, as on the board: Edit or Done, the formats, a new page, the agent (`docs/strip.rs`).
+- The agent bar and the chat in Docs. A script of an agent waits for the person before `kelvin.write` changes a page (`Session::review_pages`); the page shows the change by blocks (`project/book_changes.rs`, `docs/agent.rs`).
 - Publish as a website or a PDF (`project/book_publish/`).
 
 ## Next, for the first version
@@ -27,6 +29,6 @@ The Docs view shows and edits the documentation of a project beside its schemati
 ## Later
 
 - Search in the pages. Insert an image by paste or drop. Delete a page with its line in the index.
-- `kelvin docs` for the command line and the agents: list, read, write and publish pages; `llms.txt` with the site.
+- A tool for agents to rename and move pages, which now can only write them. `kelvin docs` for the command line: list, read, write and publish pages; `llms.txt` with the site.
 - Live blocks from the design: a BOM table, a view of the board, a list of variants.
 - A text font for the PDF in place of KiCad's stroke font. An index file for MkDocs or Zensical, if somebody asks.

@@ -109,6 +109,7 @@ pub(super) fn byline(s: &State) -> String {
     let authority = match kind(s) {
         Kind::Plugin => "Plugin",
         Kind::Operation => "One-time request",
+        Kind::Page => return format!("{} · {}", pending.author, s.doc.agent.proposal.as_ref().map_or("", |proposal| &proposal.summary)),
         Kind::Edits => agentbar::view::mode_name(s.doc.agent.mode),
     };
     format!("{} · {authority} · Rev {}", pending.author, pending.revision)

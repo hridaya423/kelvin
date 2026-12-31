@@ -152,6 +152,15 @@ pub fn is_inner(page: &str) -> bool {
     page.strip_prefix(DOC_DIR).and_then(|rest| rest.strip_prefix('/')).is_some_and(|rest| rest != SUMMARY && page != HOME)
 }
 
+pub fn page_named(path: &str) -> Option<String> {
+    let page = normalize(&path.replace('\\', "/"))?;
+    if page.eq_ignore_ascii_case(FRONT) {
+        return Some(FRONT.to_owned());
+    }
+    let (folder, rest) = page.split_once('/')?;
+    (folder.eq_ignore_ascii_case(DOC_DIR) && rest.to_ascii_lowercase().ends_with(".md")).then(|| format!("{DOC_DIR}/{rest}"))
+}
+
 pub(super) fn subpage_folder(page: &str) -> &str {
     page.strip_suffix("/README.md").or_else(|| page.strip_suffix(".md")).unwrap_or(page)
 }

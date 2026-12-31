@@ -603,7 +603,15 @@ fn run_id() -> String {
 
 pub fn submit(s: &mut State) {
     let prompt = s.agent_bar.edit.text.trim().to_owned();
-    if prompt.is_empty() || !send(s, &prompt, &prompt, Sending::Chat) {
+    if prompt.is_empty() {
+        return;
+    }
+    if let Err(problem) = s.docs_ready_to_ask() {
+        s.agent_bar.problem = Some(problem);
+        return;
+    }
+    let told = s.docs_context().map_or_else(|| prompt.clone(), |context| format!("[{context}]\n\n{prompt}"));
+    if !send(s, &told, &prompt, Sending::Chat) {
         return;
     }
     let bar = &mut s.agent_bar;

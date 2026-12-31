@@ -149,4 +149,18 @@ fn a_page_moves_in_the_index_with_its_subpages_and_every_other_line_stays() {
         "# Summary\n\n- [Power](power.md)\n  - [Tests]()\n  - [5 V](power/regulator.md)\n    - [Noise](noise.md)\n- [Assembly](assembly.md)\n\n# Build\n\n"
     );
     assert_eq!(book_reorder::placed(nested, "](power.md)", "](noise.md)", Place::After), None, "a page cannot go under itself");
+
+    use super::book_changes::{Change, changes};
+    let old = "# Power\n\nThe rail.\n\n- one\n- two\n    - deep\n- three\n\n```text\na\n\nb\n```\n";
+    let new = "# Power\n\nThe rail.\n\n- one\n- 2\n- three\n\n```text\na\n\nb\n```\n\nEnd.";
+    assert_eq!(
+        changes(old, new),
+        vec![
+            Change::Same("# Power\n\nThe rail.\n\n- one\n".into()),
+            Change::Removed("- two\n    - deep\n".into()),
+            Change::Added("- 2\n".into()),
+            Change::Same("- three\n\n```text\na\n\nb\n```\n\n".into()),
+            Change::Added("End.".into()),
+        ]
+    );
 }

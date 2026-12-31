@@ -17,6 +17,15 @@ pub fn chapter(s: &mut State) {
     go(s, |chapter| chapter.page.clone().filter(|_| chapter.depth > 0).map(At::Page));
 }
 
+pub fn first_chapter(s: &mut State) {
+    go(s, |chapter| chapter.page.clone().filter(|_| chapter.number.is_some()).map(At::Page));
+}
+
+pub fn open_page(s: &State) -> Option<(String, String)> {
+    let d = s.docs.as_ref()?;
+    Some((d.page()?.to_owned(), d.text.clone()?))
+}
+
 pub fn draft(s: &mut State) {
     go(s, |chapter| chapter.page.is_none().then(|| At::Draft(chapter.title.clone())));
 }

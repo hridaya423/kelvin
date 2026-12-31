@@ -26,7 +26,7 @@ type Snapshot = BTreeMap<String, Row>;
 
 struct Known {
     revision: u64,
-    looked_at: (&'static str, Option<usize>, BTreeSet<Kiid>),
+    looked_at: (&'static str, Option<usize>, BTreeSet<Kiid>, Option<String>),
     parts: Snapshot,
 }
 
@@ -137,6 +137,9 @@ impl State {
     }
 
     pub(in crate::shell) fn here_line(&self) -> String {
+        if let Some(docs) = self.docs_context() {
+            return docs;
+        }
         let mut line = match self.ui.view {
             View::Board => "board".to_owned(),
             View::Schematic => {
@@ -249,7 +252,7 @@ impl State {
     pub(super) fn news_for(&mut self, session: u64, name: &str) -> Option<String> {
         let revision = self.engine.as_ref()?.revision();
         let parts = self.snapshot();
-        let looked_at = (self.ui.view.name(), self.sheets.as_ref().filter(|_| self.ui.view == View::Schematic).map(|sheets| sheets.current), self.chosen_symbols());
+        let looked_at = (self.ui.view.name(), self.sheets.as_ref().filter(|_| self.ui.view == View::Schematic).map(|sheets| sheets.current), self.chosen_symbols(), self.docs_context());
         let told = self.agents.told.by.remove(&session);
         let mut news = Vec::new();
         if told.as_ref().is_none_or(|told| told.looked_at != looked_at) {

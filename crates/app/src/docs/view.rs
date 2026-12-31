@@ -110,10 +110,10 @@ fn exists(dir: &PathBuf, page: &str) -> bool {
     book::page_path(dir, page).exists()
 }
 
-fn markdown(s: &State, d: &Docs, words: &str) -> El {
+fn markdown(s: &State, d: &Docs, words: &str, part: Option<usize>) -> El {
     let c = &s.theme.c;
     let from = d.page().unwrap_or(book::HOME).to_owned();
-    let keys = d.headings.iter().map(|heading| (heading.line, heading_key(&heading.anchor))).collect::<Vec<_>>();
+    let keys = d.headings.iter().filter(|_| part.is_none()).map(|heading| (heading.line, heading_key(&heading.anchor))).collect::<Vec<_>>();
     let pictures = d.pictures.clone();
     let (look_dir, look_from, faint) = (d.dir.clone(), from.clone(), c.ink_muted);
     let (help_dir, help_from) = (d.dir.clone(), from);
@@ -136,7 +136,7 @@ fn markdown(s: &State, d: &Docs, words: &str) -> El {
         })
         .on_link_tx(|s: &mut State, target: &str, tx| s.docs_follow(target, tx))
         .render(&style(s))
-        .key("docs-markdown")
+        .key(part.map_or_else(|| "docs-markdown".to_owned(), |at| format!("docs-markdown-{at}")))
         .min_w(0.0)
 }
 
@@ -227,12 +227,13 @@ fn reading(s: &State, d: &Docs, width: f32) -> El {
     let column_w = (width - 2.0 * SIDE_PAD).clamp(0.0, COLUMN_W);
     let error = d.error.as_ref().map(|message| text(message).font(ty::LABEL).color(c.error).wrap().mb(step::S3));
     let words = d.draft.as_ref().map(|draft| draft.edit.text.as_str()).or(d.text.as_deref());
-    let content = match words {
-        Some(words) => markdown(s, d, words),
-        None => missing(s, d),
+    let content = match (d.reviewed(), words) {
+        (Some(review), _) => super::agent::changed(s, review, |words, at| markdown(s, d, words, Some(at))),
+        (None, Some(words)) => markdown(s, d, words, None),
+        (None, None) => missing(s, d),
     };
     let editing = d.draft.is_some();
-    let column = col().key("docs-column").w(column_w).pt(if editing { TOP_PAD } else { step::S3 }).pb(TOP_PAD).children(error).children((!editing).then(|| notice(s, d)).flatten()).child(content).children((!editing).then(|| subpages(s, d)).flatten());
+    let column = col().key("docs-column").w(column_w).pt(if editing { TOP_PAD } else { step::S3 }).pb(TOP_PAD + super::compose::PALETTE_ROOM).children(error).children((!editing).then(|| super::agent::written(s, d)).flatten()).children((!editing).then(|| notice(s, d)).flatten()).child(content).children((!editing).then(|| subpages(s, d)).flatten());
     let body = scrolled(col().key(BODY).grow(1.0).min_h(0.0).min_w(0.0).items_center()).child(column);
     col().grow(1.0).min_h(0.0).min_w(0.0).children(if editing { None } else { turn(s, d, column_w) }).child(body)
 }
@@ -248,8 +249,6 @@ pub fn page(s: &State, d: &Docs, [x, y, width, height]: [f32; 4]) -> El {
     let body_h = height - BAR_H;
     let split = width >= SPLIT_W;
     let writing = col().key("docs-writing").w(if split { (width / 2.0).floor() } else { width }).h(body_h).children(super::compose::changed_on_disk(s, d)).child(super::compose::source(s, draft, body_h - if draft.changed_on_disk { NOTICE_H } else { 0.0 }));
-    let palette = row().key("docs-tools-row").absolute(0.0, body_h - space::CONTROL - space::EDGE).w(if split { (width / 2.0).floor() } else { width }).justify_center().child(super::compose::palette(s));
-    let writing = writing.child(palette);
     let body = row().key("docs-editing").grow(1.0).min_h(0.0).child(writing);
     let body = if split { body.child(col().key("docs-preview").grow(1.0).min_w(0.0).h(body_h).border_sides([0.0, 0.0, 0.0, 0.5], c.rule).child(reading(s, d, width - (width / 2.0).floor()))) } else { body };
     frame.child(body)

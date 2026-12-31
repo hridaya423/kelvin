@@ -1,6 +1,8 @@
+mod agent;
 mod compose;
 mod edit;
 mod publish;
+pub mod strip;
 pub mod tree;
 pub mod keys;
 pub mod panel;
@@ -61,6 +63,8 @@ pub struct Docs {
     pub lifted: Option<tree::Lifted>,
     pub publishing: bool,
     pub offer_link: bool,
+    pub review: Option<agent::Review>,
+    written: Vec<agent::Review>,
 }
 
 fn docs(s: &mut State) -> &mut Docs {
@@ -97,7 +101,8 @@ impl Docs {
             }
             _ => None,
         };
-        self.pictures = Rc::new(book::images(words).into_iter().filter_map(picture).collect());
+        let proposed = self.reviewed().map(|review| book::images(review.proposed())).unwrap_or_default();
+        self.pictures = Rc::new(book::images(words).into_iter().chain(proposed).filter_map(picture).collect());
     }
 
     fn reload_book(&mut self) {
@@ -185,7 +190,7 @@ impl State {
             return;
         }
         let images = ImageCache::new(self.waker.clone().unwrap_or_else(|| std::sync::Arc::new(|| {})));
-        let mut docs = Docs { dir, project, book: Book::default(), titles: Vec::new(), at: At::Page(book::HOME.to_owned()), text: None, headings: Vec::new(), back: Vec::new(), naming: None, draft: None, renaming: None, error: None, images, pictures: Rc::default(), dragged: false, lifted: None, publishing: false, offer_link: false };
+        let mut docs = Docs { dir, project, book: Book::default(), titles: Vec::new(), at: At::Page(book::HOME.to_owned()), text: None, headings: Vec::new(), back: Vec::new(), naming: None, draft: None, renaming: None, error: None, images, pictures: Rc::default(), dragged: false, lifted: None, publishing: false, offer_link: false, review: None, written: Vec::new() };
         docs.reload_book();
         if docs.book.is_empty() && docs.dir.join(book::FRONT).exists() {
             docs.at = At::Page(book::FRONT.to_owned());
@@ -355,7 +360,7 @@ impl State {
     }
 
     pub fn docs_move(&mut self, chapter: &Chapter, shift: Shift) {
-        if self.docs_keep_draft() {
+        if docs(self).review.is_none() && self.docs_keep_draft() {
             let moved = book_reorder::move_chapter(&docs(self).dir, chapter, shift);
             docs(self).reordered(moved);
         }
@@ -394,7 +399,7 @@ impl State {
     }
 
     pub fn docs_can_rename(&self) -> bool {
-        self.docs.as_ref().is_some_and(|d| d.draft.is_none() && d.text.is_some() && d.page().is_some_and(book::is_inner))
+        self.docs.as_ref().is_some_and(|d| d.review.is_none() && d.draft.is_none() && d.text.is_some() && d.page().is_some_and(book::is_inner))
     }
 
     pub fn docs_begin_rename(&mut self, tx: &mut Tx) {

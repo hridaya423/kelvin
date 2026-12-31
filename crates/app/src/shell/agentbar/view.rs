@@ -201,6 +201,8 @@ pub(super) fn input(s: &State) -> El {
         "Describe your idea in a sentence or two".to_owned()
     } else if bots {
         format!("Message {}", bar.history.active.bot.title(bar))
+    } else if s.page() == Some(super::super::Page::Docs) {
+        "Ask about this page, or say what to change…".to_owned()
     } else { "Ask about this design…".to_owned() };
     let field = text_input(&bar.edit, if bots { ty::MESSAGE } else { ty::BODY })
         .color(c.ink)

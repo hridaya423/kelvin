@@ -40,6 +40,7 @@ pub struct Lifted {
 pub enum DocsPick {
     Subpage(usize),
     Move(usize, Shift),
+    Format(super::Format),
 }
 
 pub(super) fn entry_height(entry: &Entry) -> f32 {
@@ -102,7 +103,7 @@ fn chapter_of(d: &Docs, held: Held) -> Option<Chapter> {
 }
 
 pub(super) fn draggable(row: El, d: &Docs, held: Held, top: f32, pinned: usize) -> El {
-    if d.naming.is_some() || chapter_of(d, held).is_none() {
+    if d.naming.is_some() || d.review.is_some() || chapter_of(d, held).is_none() {
         return row;
     }
     let lifted = d.lifted.as_ref().is_some_and(|lifted| lifted.held == held);
@@ -178,7 +179,7 @@ impl State {
             ("Move Under the Page Above", &[alt, shift, "\u{2192}"], Shift::In, "No page of its level is above it."),
             ("Move Out One Level", &[alt, shift, "\u{2190}"], Shift::Out, "It is not under another page."),
         ];
-        rows.extend(moves.map(|(words, keys, shift, why)| item(words, keys, DocsPick::Move(entry, shift), (!book_reorder::can_move(&d.dir, chapter, shift)).then_some(why))));
+        rows.extend(moves.map(|(words, keys, shift, why)| item(words, keys, DocsPick::Move(entry, shift), if d.review.is_some() { Some("Finish reviewing the agent's edits first.") } else { (!book_reorder::can_move(&d.dir, chapter, shift)).then_some(why) })));
         self.palette.menu = Some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
     }
 
@@ -189,6 +190,7 @@ impl State {
                 let parent = numbered(d, entry).and_then(|chapter| chapter.page.clone());
                 self.docs_begin_page(parent, tx);
             }
+            DocsPick::Format(format) => self.docs_format(format, tx),
             DocsPick::Move(entry, shift) => {
                 if let Some(chapter) = numbered(d, entry).cloned() {
                     self.docs_move(&chapter, shift);

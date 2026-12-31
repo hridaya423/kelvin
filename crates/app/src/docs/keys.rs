@@ -19,6 +19,11 @@ fn stays(action: Action) -> bool {
             | Action::AgentWorkspace
             | Action::ToggleLeftDock
             | Action::ProjectFiles
+            | Action::AgentBar
+            | Action::AgentMode
+            | Action::StopAgent
+            | Action::AcceptProposal
+            | Action::RejectProposal
     )
 }
 

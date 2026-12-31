@@ -100,6 +100,9 @@ impl State {
         if let Origin::Agent { session: by, .. } = origin && self.mode_of(by).applies_at_once() && !self.mode_of(by).saves_unasked() {
             session.review_file_writes();
         }
+        if let Origin::Agent { session: by, .. } = origin && !self.mode_of(by).saves_unasked() {
+            session.review_pages();
+        }
         let stop = session.stop_handle();
         self.native.run = Some(super::Run { session: Some(Box::new(session)), origin, title, author, started: self.ui.now, cancel: false, stop, orders: false });
         if let Some(wake) = &self.waker {
@@ -108,7 +111,7 @@ impl State {
     }
 
     pub(in crate::shell) fn settle_write(&mut self, accept: bool) {
-        if accept {
+        if self.docs_settle_review(accept) && accept {
             if let Some(session) = self.native.run.as_mut().and_then(|run| run.session.as_mut()) {
                 session.accept_write();
             }
@@ -125,8 +128,12 @@ impl State {
             if self.agents.pending.is_some() {
                 return false;
             }
-            let line = format!("{target} {args}");
+            let (line, args) = (format!("{target} {args}"), args.to_owned());
             self.propose_write(session, line);
+            let author = self.agents.pending.as_ref().map(|pending| pending.author.clone()).unwrap_or_default();
+            if let Some(proposal) = self.docs_propose(&author, &args) {
+                self.doc.agent.proposal = Some(proposal);
+            }
             return true;
         }
         let Some(engine) = self.engine.as_mut() else { return false };
@@ -183,6 +190,7 @@ impl State {
         if self.agents.pending.as_ref().is_some_and(|p| matches!(p.change, super::Change::Write)) {
             self.agents.pending = None;
             self.doc.agent.proposal = None;
+            self.docs_settle_review(false);
         }
         let Some(run) = self.native.run.as_mut() else { return };
         run.stop.stop();
@@ -220,6 +228,7 @@ impl State {
     }
 
     fn plugin_finished(&mut self, run: super::Run, mut ran: Outcome, seen: Option<Seen>) {
+        self.docs_catch_up();
         let report = kelvin_plugins::outcome(&ran);
         let parked = ran.parked.take();
         let author = match run.origin {

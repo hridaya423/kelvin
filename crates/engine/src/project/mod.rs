@@ -3,6 +3,7 @@ pub mod advanced_entries;
 pub mod archiver;
 pub mod backup;
 pub mod book;
+pub mod book_changes;
 pub mod book_publish;
 pub mod book_rename;
 pub mod book_reorder;

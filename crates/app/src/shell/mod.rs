@@ -1457,7 +1457,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(chrome_stop(crate::project_manager::welcome::view(s, [window_w, window_h]), 1));
     } else if manager.is_some() {
         root = root.children(manager);
-    } else if page { root = root.children(dock::left(s, &frame).map(|l| l.tab_index(4))).children(dock::splitters(s, &frame)).children(s.fields_table.as_ref().filter(|_| s.page() == Some(Page::Bom)).map(|t| chrome_stop(crate::fields_table::page(s, t, frame.free()), 4).preserve_focus_on_press(false))).children(s.docs.as_ref().filter(|_| s.page() == Some(Page::Docs)).map(|docs| chrome_stop(crate::docs::page(s, docs, frame.free()), 4).preserve_focus_on_press(false)));
+    } else if page { root = root.children(dock::left(s, &frame).map(|l| l.tab_index(4))).children(dock::right(s, &frame).map(|r| r.tab_index(6))).children(dock::splitters(s, &frame)).children(s.fields_table.as_ref().filter(|_| s.page() == Some(Page::Bom)).map(|t| chrome_stop(crate::fields_table::page(s, t, frame.free()), 4).preserve_focus_on_press(false))).children(s.docs.as_ref().filter(|_| s.page() == Some(Page::Docs)).map(|docs| chrome_stop(crate::docs::page(s, docs, frame.free()), 4).preserve_focus_on_press(false)));
     } else {
         root = root
             .children(dock::left(s, &frame).map(|l| l.tab_index(4)))
@@ -1499,7 +1499,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(strips.then(|| gerbview::strip::row_of(s, &frame)).flatten().map(|strip| chrome_stop(strip, 2)))
         .children(strips.then(|| viewer3d::strip::row_of(s, &frame)).flatten().map(|strip| chrome_stop(strip, 2)))
         .children(has_notice.then(|| frame.pin_in_focus(s, free_notices, Some(workspace::split::pane_top(s)), Some(0.0), None, Some(0.0)))).children(tour::margin(s, &frame)).children(tutorial::line(s, &frame))
-        .children((!page).then(|| agentbar::layer(s, &frame, cx.layout_size("free-notices").filter(|_| has_notice))).into_iter().flatten())
+        .children(crate::docs::strip::row_of(s, &frame).map(|strip| chrome_stop(strip, 2))).children((!page || s.page() == Some(Page::Docs)).then(|| agentbar::layer(s, &frame, cx.layout_size("free-notices").filter(|_| has_notice))).into_iter().flatten())
         .children(history::popover(s, &frame).map(|p| chrome_stop(p, 7))).children(whats_new::line(s, &frame)).children(whats_new::list(s, frame.free())).children(workspace::tab_strip::view(s, &frame).map(|strip| chrome_stop(strip, 1)))
         .children(rail::free_notices(s, &frame))
         .children((!welcome && !page).then(|| chrome_stop(rail::view(s, &frame), 8)))

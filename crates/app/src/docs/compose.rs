@@ -3,37 +3,13 @@ use rune_kit::TextArea;
 
 use super::edit::SOURCE;
 use super::{Docs, Draft, Format, docs};
-use crate::shell::chrome::{Weight, button, pill, tool_button};
-use crate::shell::view_strip::separator;
-use crate::shell::{State, icons};
+use crate::shell::State;
+use crate::shell::chrome::{Weight, button};
 use crate::theme::{radius, space, step, text as ty};
 
 const LINE_H: f32 = 17.5;
 const SOURCE_PAD: f32 = 16.0;
-const PALETTE_ROOM: f32 = space::CONTROL + 2.0 * space::EDGE;
-
-type Tool = (Format, &'static rune::Icon, &'static str, &'static str);
-
-const TOOLS: [&[Tool]; 3] = [
-    &[(Format::Heading, &icons::HEADING, "Heading", "Make the lines a heading, then a smaller one"), (Format::Bold, &icons::BOLD, "Bold", ""), (Format::Italic, &icons::ITALIC, "Italic", ""), (Format::Code, &icons::CODE, "Code", "")],
-    &[(Format::Bullets, &icons::BULLETS, "Bulleted list", ""), (Format::Numbers, &icons::NUMBERS, "Numbered list", ""), (Format::Tasks, &icons::TASKS, "Task list", ""), (Format::Quote, &icons::QUOTE, "Quote", "")],
-    &[(Format::Link, &icons::LINK, "Link", "A link to a page or a web address"), (Format::Part, &icons::PART, "Link to a part", "Selects the part on the board when pressed"), (Format::Table, &icons::TABLE, "Table", "")],
-];
-
-pub(super) fn palette(s: &State) -> El {
-    let c = &s.theme.c;
-    let mut items = Vec::new();
-    for (group, tools) in TOOLS.iter().enumerate() {
-        if group > 0 {
-            items.push(separator(s, format!("docs-tools-gap-{group}")));
-        }
-        for &(format, glyph, name, help) in tools.iter() {
-            let words = if help.is_empty() { s.tr(name).to_owned() } else { format!("{}: {}", s.tr(name), s.tr(help)) };
-            items.push(tool_button(c, format!("docs-tool-{format:?}"), glyph, space::ICON_BUTTON, false).label(s.tr(name)).help(words).preserve_focus_on_press(true).on_press_tx(move |s: &mut State, tx| s.docs_format(format, tx)));
-        }
-    }
-    pill(c).key("docs-tools").px(step::S1).gap(space::STRIP_GAP).children(items)
-}
+pub(super) const PALETTE_ROOM: f32 = space::CONTROL + 2.0 * space::EDGE;
 
 pub(super) fn source(s: &State, draft: &Draft, height: f32) -> El {
     let rows = (((height - 2.0 * SOURCE_PAD - PALETTE_ROOM) / LINE_H).floor() as usize).max(4);
@@ -82,16 +58,10 @@ pub(super) fn changed_on_disk(s: &State, d: &Docs) -> Option<El> {
 pub(super) fn bar_actions(s: &State, d: &Docs, layer: &mut Vec<El>) -> Vec<El> {
     let c = &s.theme.c;
     let kit = &s.theme.kit;
-    let Some(draft) = d.draft.as_ref() else {
-        let parent = d.page().filter(|page| d.holds_subpages(page)).map(str::to_owned);
-        let new_page = button(kit, "docs-new", s.tr(if parent.is_some() { "New subpage" } else { "New page" }), Weight::Secondary).help(s.tr(if parent.is_some() { "Add a page under this one" } else { "Add a page to the index" })).on_press_tx(move |s: &mut State, tx| s.docs_begin_page(parent.clone(), tx));
-        let edit = d.text.is_some().then(|| button(kit, "docs-edit", s.tr("Edit"), Weight::Secondary).help(format!("{} ({})", s.tr("Edit this page"), if cfg!(target_os = "macos") { "⌘E" } else { "Ctrl+E" })).on_press_tx(|s: &mut State, tx| s.docs_edit(tx)));
-        return [super::publish::button_with_menu(s, d.publishing, layer), new_page].into_iter().chain(edit).collect();
-    };
+    let Some(draft) = d.draft.as_ref() else { return vec![super::publish::button_with_menu(s, d.publishing, layer)] };
     let state = text(s.tr(if draft.dirty() { "Unsaved changes" } else { "Saved" })).font(ty::LABEL).color(if draft.dirty() { c.ink } else { c.ink_muted });
     let save = draft.dirty().then(|| button(kit, "docs-save", s.tr("Save"), Weight::Primary).help(s.tr("Save the page")).help_keys(s.keymap.caps(crate::shell::keymap::Action::Save)).on_press(|s: &mut State| {
         s.docs_save();
     }));
-    let done = button(kit, "docs-done", s.tr("Done"), Weight::Secondary).help(format!("{} (Esc)", s.tr("Save and show the page"))).on_press(|s: &mut State| s.docs_done());
-    std::iter::once(state).chain(save).chain(std::iter::once(done)).collect()
+    std::iter::once(state).chain(save).collect()
 }

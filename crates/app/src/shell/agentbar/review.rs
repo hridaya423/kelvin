@@ -30,6 +30,7 @@ pub(super) enum Kind {
     Edits,
     Plugin,
     Operation,
+    Page,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +43,7 @@ enum Tone {
 pub(super) fn kind(s: &State) -> Kind {
     match s.agents.pending.as_ref().map(|pending| &pending.change) {
         Some(Change::Parked(_)) if !s.agent_bar.reviewing() => Kind::Plugin,
+        Some(Change::Write) if s.docs.as_ref().is_some_and(|docs| docs.review.is_some()) => Kind::Page,
         Some(Change::File(..) | Change::Write) => Kind::Operation,
         _ => Kind::Edits,
     }
@@ -212,6 +214,7 @@ fn note(s: &State, count: usize) -> String {
         Kind::Edits => "You can undo this edit.".to_owned(),
         Kind::Plugin => "Accept applies everything this plugin changed as one step.".to_owned(),
         Kind::Operation => "Allow runs this operation once.".to_owned(),
+        Kind::Page => "Accept writes this page. You can undo it from the page.".to_owned(),
     }
 }
 

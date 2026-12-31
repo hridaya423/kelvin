@@ -48,7 +48,7 @@ A Markdown file (`.md`) chosen in the **Files** tab or in the project manager op
 ## Adding pages
 
 - **+** at the top of the Pages tab adds a page at the end of the index.
-- **+** on a page's row, **New Subpage...** in its right-click menu, or **New subpage** in the bar for the open page, adds a page under it. The name goes in a field below that page.
+- **+** on a page's row, **New Subpage...** in its right-click menu, or **New subpage** in the bottom bar for the open page, adds a page under it. The name goes in a field below that page.
 
 Kelvin writes `Doc/<name>.md` (or `Doc/<parent>/<name>.md`) with the name as its title and adds the line to `Doc/SUMMARY.md`. With the first subpage of a page, that page moves from `Doc/<parent>.md` to `Doc/<parent>/README.md`, and the links to it follow. It stays there if it later has no subpages. File names are lower case, with `-` for spaces and accents removed, so they match on every system.
 - A page that the index names but that has no file yet shows in grey. Open it and choose **Create page**.
@@ -71,14 +71,23 @@ Only the numbered pages move. A page that changes its parent goes to the folder 
 
 ## Editing a page
 
-**Edit** in the bar, or `⌘E` (`Ctrl+E` on Windows and Linux), opens the page's Markdown. In a wide window the source is on the left and the page as it will read is on the right, updated as you type; in a narrow one the source takes the whole width and **Done** shows the page.
+The bar at the bottom of the page is the one of the board and the schematic: **Edit**, **New page** and the agent while you read, and the formats while you write. **Edit**, or `⌘E` (`Ctrl+E` on Windows and Linux), opens the page's Markdown. In a wide window the source is on the left and the page as it will read is on the right, updated as you type; in a narrow one the source takes the whole width and **Done** shows the page.
 
-- The palette at the bottom formats the selection or the lines under the caret: heading (press again for a smaller one, a third time to remove it), bold (`⌘B`), italic (`⌘I`), code, bulleted, numbered and task lists, quote, link, a link to a part, and a table. Pressing a list or quote button again on lines that have it removes it.
+- The bar formats the selection or the lines under the caret: heading (press again for a smaller one, a third time to remove it), bold (`⌘B`), italic (`⌘I`), code, bulleted, numbered and task lists, quote, link, a link to a part, and a table. In a narrow window the last ones are under **More formats**. Pressing a list or quote button again on lines that have it removes it.
 - **Link to a part** turns the selected reference (for example `U3`) into `[U3](../board.kicad_pcb#U3)`, a link that selects the part on the board.
 - `⌘Z` and `⇧⌘Z` undo and redo in the source.
-- **Save** (`⌘S`) writes the page. The bar says **Unsaved changes** until it is written.
+- **Save** (`⌘S`) writes the page. The line at the top says **Unsaved changes** until it is written.
 - **Done** or `Esc` saves and shows the page. Going to another page, leaving Docs, closing the project and quitting Kelvin also save the page first, so an edit is never dropped.
 - If the file changed on disk after you opened it (another editor, a `git pull`), Kelvin does not write over it. It says so above the source and offers **Load the file**, which drops your changes, or **Keep my version**, which replaces the file.
+
+## Asking an agent
+
+`Ctrl+J` (`⌘J`), or the agent button at the right end of the bar, opens the agent bar of the board and the schematic here too, with the same choice of agent, model, mode and **Chat sidebar** (see [AI](ai.md)). The agent learns which page is open and which text you have selected in the editor. Kelvin saves the page before it sends your request, so the agent reads what you see.
+
+- When the agent wants to change a page, the page shows the change in place: what goes is marked **Removed**, what comes is marked **Added**. **Accept** writes the page and **Reject** leaves it as it was. Each page is reviewed on its own.
+- After you accept, a line on the page offers **Undo**, which puts the old text back, and **Keep**, which hides the line. Undo refuses if the page changed again since. The line is there until you leave Docs.
+- This review covers the pages in `Doc/`, the index and the project's `README.md`, in the modes **Review** and **Auto-apply**, also for an agent that you start outside Kelvin and when Docs is closed. In **Trusted** the agent writes the pages without asking, and there is no **Undo** for them.
+- If the page changed on disk while the proposal waited, Kelvin writes nothing and says so.
 
 ## Renaming a page
 

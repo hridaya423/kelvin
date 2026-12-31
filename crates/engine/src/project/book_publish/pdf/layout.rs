@@ -205,7 +205,10 @@ impl<'a> Flow<'a> {
             last.push(c);
             if last.chars().count() > 1 && self.width(last, run, style) > limit {
                 last.pop();
-                parts.push(c.to_string());
+                let joint = last.rfind(['_', '-', '/']).map_or(last.len(), |at| at + 1);
+                let mut rest = last.split_off(joint);
+                rest.push(c);
+                parts.push(rest);
             }
         }
         parts
@@ -323,22 +326,44 @@ impl<'a> Flow<'a> {
     }
 
     pub fn blocks(&mut self, blocks: &[Block], style: Type, x: f32, limit: f32, page: Option<&str>) {
-        for block in blocks {
-            self.block(block, style, x, limit, page);
+        for (at, block) in blocks.iter().enumerate() {
+            self.block(block, &blocks[at + 1..], style, x, limit, page);
         }
     }
 
-    fn block(&mut self, block: &Block, style: Type, x: f32, limit: f32, page: Option<&str>) {
+    fn opening(blocks: &[Block], limit: f32) -> f32 {
+        match blocks.first() {
+            Some(Block::Heading { level, .. }) => {
+                let (kind, before, after) = heading(*level);
+                before.max(after) + kind.lead + Self::opening(&blocks[1..], limit)
+            }
+            Some(Block::Image { image, wide, caption }) => 12.0 + Self::image_size(image, *wide, limit).1 + Self::caption_room(caption),
+            Some(Block::Table { .. } | Block::Code { .. } | Block::Quote { .. }) => 80.0,
+            _ => 44.0,
+        }
+    }
+
+    fn image_size(image: &PlotImage, wide: f32, limit: f32) -> (f32, f32) {
+        let ratio = image.height as f32 / image.width as f32;
+        let w = wide.min(limit).min(TALLEST_IMAGE / ratio);
+        (w, w * ratio)
+    }
+
+    fn caption_room(caption: &str) -> f32 {
+        if caption.is_empty() { 0.0 } else { CAPTION.lead + 6.0 }
+    }
+
+    fn block(&mut self, block: &Block, after: &[Block], style: Type, x: f32, limit: f32, page: Option<&str>) {
         match block {
             Block::Heading { level, runs, anchor } => {
-                let (kind, before, after) = heading(*level);
+                let (kind, before, below) = heading(*level);
                 self.space(before);
-                self.room(kind.lead + 44.0);
+                self.room(kind.lead + Self::opening(after, limit));
                 if let (Some(page), Some(anchor)) = (page, anchor) {
                     self.place(format!("{page}#{anchor}"));
                 }
                 self.text(runs, kind, x, limit);
-                self.space(after);
+                self.space(below);
             }
             Block::Paragraph { runs } => {
                 self.text(runs, style, x, limit);
@@ -377,14 +402,9 @@ impl<'a> Flow<'a> {
             Block::Quote { kind, blocks } => self.quote(*kind, blocks, style, x, limit),
             Block::Table { aligns, rows } => self.table(aligns, rows, x, limit),
             Block::Image { image, wide, caption } => {
-                let ratio = image.height as f32 / image.width as f32;
-                let mut w = wide.min(limit);
-                if w * ratio > TALLEST_IMAGE {
-                    w = TALLEST_IMAGE / ratio;
-                }
-                let h = w * ratio;
+                let (w, h) = Self::image_size(image, *wide, limit);
                 self.space(12.0);
-                self.room(h + if caption.is_empty() { 0.0 } else { CAPTION.lead + 6.0 });
+                self.room(h + Self::caption_room(caption));
                 let (at, y) = (self.images.len(), self.y);
                 self.images.push(image.clone());
                 self.page().over.push(Op::Image { image: at, x: x + (limit - w) / 2.0, y, w, h });

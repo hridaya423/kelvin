@@ -103,7 +103,7 @@ pub(crate) fn notice_looks(s: &State) -> [(&str, Color); 5] {
 
 fn style(s: &State, width: f32) -> MarkdownStyle {
     let c = &s.theme.c;
-    MarkdownStyle::from_kit(&s.theme.kit).text(c.ink).muted(c.ink_muted).body_font(ty::MESSAGE).alerts(notice_looks(s)).diagram_max_width(width).diagram_min_scale(0.0)
+    MarkdownStyle::from_kit(&s.theme.kit).text(c.ink).muted(c.ink_muted).body_font(ty::MESSAGE).alerts(notice_looks(s)).text_width(width).table_scroll_bar(c.ink_muted.alpha(0.5), c.ink_muted).diagram_max_width(width).diagram_min_scale(0.0)
 }
 
 fn exists(dir: &PathBuf, page: &str) -> bool {

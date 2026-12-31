@@ -166,6 +166,11 @@ impl State {
 }
 
 impl Docs {
+    pub(super) fn discarded(&mut self, page: String, typed: String, after: String) {
+        self.written.retain(|held| held.page != page);
+        self.written.push(Review { page, author: String::new(), before: Some(typed), after, changes: Vec::new() });
+    }
+
     pub(super) fn reviewed(&self) -> Option<&Review> {
         self.review.as_ref().filter(|review| Some(review.page.as_str()) == self.page())
     }
@@ -180,11 +185,13 @@ impl Review {
 pub(super) fn written(s: &State, d: &Docs) -> Option<El> {
     let c = &s.theme.c;
     let held = d.written.iter().find(|held| Some(held.page.as_str()) == d.page())?;
-    let words = if held.before.is_some() { s.tr_with("%s changed this page.", &[&held.author]) } else { s.tr_with("%s wrote this page.", &[&held.author]) };
+    let own = held.author.is_empty();
+    let (undo, undo_help, keep, keep_help) = if own { ("Bring back", "Put your discarded text back into the page", "Dismiss", "Hide this line") } else { ("Undo", "Put the page back as it was before", "Keep", "Keep the change and hide this line") };
+    let words = if own { s.tr("You discarded your changes.").to_owned() } else if held.before.is_some() { s.tr_with("%s changed this page.", &[&held.author]) } else { s.tr_with("%s wrote this page.", &[&held.author]) };
     Some(row().key("docs-written").gap(step::S2).items_center().mb(step::S3).px(step::S2H).py(step::S1H).radius(radius::ROW).fill(c.well)
         .child(text(words).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap())
-        .child(button(&s.theme.kit, "docs-undo-written", s.tr("Undo"), Weight::Secondary).help(s.tr("Put the page back as it was before")).on_press(|s: &mut State| s.docs_undo_written()))
-        .child(button(&s.theme.kit, "docs-keep-written", s.tr("Keep"), Weight::Secondary).help(s.tr("Keep the change and hide this line")).on_press(|s: &mut State| s.docs_keep_written())))
+        .child(button(&s.theme.kit, "docs-undo-written", s.tr(undo), Weight::Secondary).help(s.tr(undo_help)).on_press(|s: &mut State| s.docs_undo_written()))
+        .child(button(&s.theme.kit, "docs-keep-written", s.tr(keep), Weight::Secondary).help(s.tr(keep_help)).on_press(|s: &mut State| s.docs_keep_written())))
 }
 
 pub(super) fn changed(s: &State, review: &Review, part: impl Fn(&str, usize) -> El) -> El {

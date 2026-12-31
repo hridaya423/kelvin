@@ -79,7 +79,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     let areas = [s.area(), Area::Schematic, Area::Board];
-    let Some(action) = areas.into_iter().flat_map(|area| s.keymap.actions(ev, tx, area)).find(|action| stays(*action) || leaves_by_key(*action)) else { return false };
+    let Some(action) = areas.into_iter().flat_map(|area| s.keymap.actions(ev, tx, area)).find(|action| *action == Action::Save || stays(*action) || leaves_by_key(*action)) else { return false };
     tx.instant();
     s.run_deferred(action);
     true

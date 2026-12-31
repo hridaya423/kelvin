@@ -20,7 +20,7 @@ pub(super) fn source(s: &State, draft: &Draft, height: f32) -> El {
         .label(s.tr("Page source"))
         .placeholder(s.tr("Write in Markdown"))
         .auto_grow(rows, rows)
-        .on_edit(|s: &mut State| &mut docs(s).draft.get_or_insert_with(|| Draft { edit: rune::TextEdit::new(""), opened: String::new(), changed_on_disk: false }).edit)
+        .on_edit(|s: &mut State| &mut docs(s).draft.get_or_insert_with(|| Draft::of(String::new())).edit)
         .on_change(|s: &mut State, _| s.docs_changed())
         .on_key(|s: &mut State, ev: &rune::KeyEvent, tx| match ev.key {
             Key::Escape => {
@@ -65,5 +65,9 @@ pub(super) fn bar_actions(s: &State, d: &Docs, layer: &mut Vec<El>) -> Vec<El> {
     let save = draft.dirty().then(|| button(kit, "docs-save", s.tr("Save"), Weight::Primary).help(s.tr("Save the page")).help_keys(s.keymap.caps(crate::shell::keymap::Action::Save)).on_press(|s: &mut State| {
         s.docs_save();
     }));
-    std::iter::once(state).chain(save).collect()
+    let discard = draft.changed().then(|| button(kit, "docs-discard", s.tr("Discard"), Weight::Secondary).help(s.tr("Leave the editor with the page as it was before you pressed Edit")).on_press_tx(|s: &mut State, tx| {
+        s.docs_discard();
+        tx.focus_when_shown("docs-edit", true);
+    }));
+    std::iter::once(state).chain(discard).chain(save).collect()
 }

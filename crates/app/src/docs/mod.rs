@@ -153,7 +153,7 @@ impl Docs {
         match self.draft.as_mut() {
             Some(draft) if now.as_deref() != Some(&draft.opened) => {
                 let text = now.unwrap_or_default();
-                *draft = Draft { edit: TextEdit::new(text.clone()), opened: text, changed_on_disk: false };
+                *draft = Draft::of(text);
                 self.hold_pictures();
             }
             None if now != self.text => self.load(),

@@ -46,7 +46,7 @@ fn editing(s: &mut State, more: &str, changed_on_disk: bool) {
     let Some(text) = d.text.clone() else { return };
     let mut edit = rune::TextEdit::new(format!("{text}{more}"));
     edit.set_caret(edit.text.len());
-    d.draft = Some(super::Draft { edit, opened: text, changed_on_disk });
+    d.draft = Some(super::Draft { edit, started: text.clone(), opened: text, changed_on_disk });
     s.docs_changed();
 }
 

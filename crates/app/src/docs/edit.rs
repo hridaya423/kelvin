@@ -8,11 +8,20 @@ pub(crate) const SOURCE: &str = "docs-source";
 
 pub struct Draft {
     pub edit: TextEdit,
+    pub started: String,
     pub opened: String,
     pub changed_on_disk: bool,
 }
 
 impl Draft {
+    pub fn of(text: String) -> Draft {
+        Draft { edit: TextEdit::new(text.clone()), started: text.clone(), opened: text, changed_on_disk: false }
+    }
+
+    pub fn changed(&self) -> bool {
+        self.edit.text != self.started
+    }
+
     pub fn dirty(&self) -> bool {
         self.edit.text != self.opened
     }
@@ -162,7 +171,7 @@ impl State {
     pub fn docs_edit(&mut self, tx: &mut Tx) {
         let d = docs(self);
         let Some(text) = d.text.clone().filter(|_| matches!(d.at, At::Page(_))) else { return };
-        d.draft = Some(Draft { edit: TextEdit::new(text.clone()), opened: text, changed_on_disk: false });
+        d.draft = Some(Draft::of(text));
         tx.focus_when_shown(SOURCE, true);
     }
 
@@ -170,6 +179,22 @@ impl State {
         if self.docs_keep_draft() {
             docs(self).load();
         }
+    }
+
+    pub fn docs_discard(&mut self) {
+        let d = docs(self);
+        let (Some(page), Some(draft)) = (d.page().map(str::to_owned), d.draft.as_mut()) else { return };
+        if draft.opened != draft.started
+            && let Err(error) = book::save_page(&d.dir, &page, &draft.started, Some(&draft.opened))
+        {
+            draft.changed_on_disk = matches!(error, BookError::Changed(_));
+            d.error = Some(error.to_string());
+            return;
+        }
+        let (typed, started) = (draft.edit.text.clone(), draft.started.clone());
+        d.discarded(page, typed, started);
+        d.error = None;
+        d.load();
     }
 
     pub fn docs_toggle_edit(&mut self, tx: &mut Tx) {

@@ -95,6 +95,7 @@ The bar at the bottom of the page is the one of the board and the schematic: **E
 - `⌘Z` and `⇧⌘Z` undo and redo in the source.
 - **Save** (`⌘S`) writes the page. The line at the top says **Unsaved changes** until it is written.
 - **Done** or `Esc` saves and shows the page. Going to another page, leaving Docs, closing the project and quitting Kelvin also save the page first, so an edit is never dropped.
+- **Discard**, at the top once you changed something, leaves the editor with the page as it was when you pressed **Edit**, also if you saved in between. The page then offers **Bring back**, in case you want the text after all.
 - If the file changed on disk after you opened it (another editor, a `git pull`), Kelvin does not write over it. It says so above the source and offers **Load the file**, which drops your changes, or **Keep my version**, which replaces the file.
 
 ## Asking an agent

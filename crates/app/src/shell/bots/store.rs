@@ -6,6 +6,7 @@ use std::thread::JoinHandle;
 use kelvin_ax::access::Job;
 use kelvin_ax::bots::{Bot, Library, Model, Standing, Taught, Version};
 use kelvin_ax::crew::{Cause, Crew, Event, Journal, Message, Party, Phase, Seat};
+use kelvin_ax::programs::agents::{Agent, Like};
 use kelvin_engine::atomic_file;
 use serde::{Deserialize, Serialize};
 
@@ -28,7 +29,8 @@ pub(super) struct Layout {
     order: Vec<String>,
     pub(super) draft_images: BTreeMap<String, Vec<String>>,
     pub(super) drafts: BTreeMap<String, String>,
-    pub(super) allowed: BTreeSet<String>,
+    #[serde(flatten)]
+    pub(super) access: Access,
     pub(super) imported: bool,
     pub(super) fresh: BTreeSet<String>,
     pub(super) looked: BTreeMap<String, BTreeSet<String>>,
@@ -190,8 +192,34 @@ fn layout_file(home: &Home) -> PathBuf {
     home.config.with_file_name("desk.json")
 }
 
-pub(in crate::shell) fn allowed(home: &Home) -> BTreeSet<String> {
-    read_layout(home).map(|layout| layout.allowed).unwrap_or_default()
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(in crate::shell) struct Access {
+    allowed: BTreeSet<String>,
+    disabled: BTreeSet<String>,
+}
+
+impl Access {
+    pub(in crate::shell) fn permits(&self, agent: &Agent) -> bool {
+        let key = agent.key();
+        !self.disabled.contains(&key) && (agent.like != Like::Acp || self.allowed.contains(&key))
+    }
+
+    pub(super) fn set(&mut self, key: &str, like: Like, enable: bool) {
+        if enable {
+            self.disabled.remove(key);
+            if like == Like::Acp { self.allowed.insert(key.to_owned()); }
+        } else {
+            self.allowed.remove(key);
+            self.disabled.insert(key.to_owned());
+        }
+    }
+
+    pub(super) fn disabled(&self, key: &str) -> bool { self.disabled.contains(key) }
+}
+
+pub(in crate::shell) fn allowed(home: &Home) -> Access {
+    read_layout(home).map(|layout| layout.access).unwrap_or_default()
 }
 
 fn read_layout(home: &Home) -> Result<Layout, String> {

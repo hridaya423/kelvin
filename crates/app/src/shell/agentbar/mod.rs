@@ -232,11 +232,11 @@ impl Bar {
         self.history.active.turns.last_mut().filter(|turn| turn.outcome == Outcome::Running)
     }
 
-    pub(in crate::shell) fn allow(&mut self, key: &str) {
-        if let Some(index) = self.needs_access.iter().position(|agent| agent.key() == key) {
-            let missing = self.agent().is_none();
-            self.agents.push(self.needs_access.remove(index));
-            if missing { self.remember_agent(); }
+    pub(in crate::shell) fn enable(&mut self, key: &str, enable: bool) {
+        let (from, to) = if enable { (&mut self.needs_access, &mut self.agents) } else { (&mut self.agents, &mut self.needs_access) };
+        if let Some(index) = from.iter().position(|agent| agent.key() == key) {
+            to.push(from.remove(index));
+            self.remember_agent();
         }
     }
 
@@ -264,8 +264,8 @@ impl Bar {
         let mut listed = agents::listed(found, own);
         listed.retain(|agent| agent.like != agents::Like::Acp || agent.lists_models());
         for agent in &mut listed { agent.use_search_path(&home.dirs); }
-        let allowed = std::cell::LazyCell::new(|| super::bots::allowed(home));
-        (self.agents, self.needs_access) = listed.into_iter().partition(|agent| agent.like != agents::Like::Acp || allowed.contains(&agent.key()));
+        let access = super::bots::allowed(home);
+        (self.agents, self.needs_access) = listed.into_iter().partition(|agent| access.permits(agent));
         self.reload_bots();
         self.remember_agent();
     }

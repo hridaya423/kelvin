@@ -111,6 +111,18 @@ fn app_agents_launch_without_the_legacy_surface() {
     assert!(claude.env.contains(&("OPENAI_API_KEY".into(), "listed".into())));
     let hostile = agent(Like::Claude).launch(&ask(Some("--settings={\"hooks\":1}")), vars());
     assert!(!hostile.args.iter().any(|arg| arg.contains("hooks") || arg == "--resume"), "a session id that is no id is dropped: {:?}", hostile.args);
+    #[cfg(target_os = "macos")]
+    {
+        let dir = scratch("codex-link");
+        let mut linked = agent(Like::Codex);
+        linked.program = dir.join("codex");
+        std::os::unix::fs::symlink("/usr/bin/true", &linked.program).unwrap();
+        let key = linked.key();
+        assert_eq!(linked.launch(&ask(None), vars()).program, Path::new("/usr/bin/true"));
+        assert_eq!(linked.message("Test", work, None, &default, vars()).unwrap().program, Path::new("/usr/bin/true"));
+        assert_eq!(linked.key(), key);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     let codex = agent(Like::Codex).launch(&ask(Some("t-1")), vars());
     assert_eq!(&codex.args[codex.args.len() - 3..], ["resume", "t-1", "-"]);
     assert!(codex.args.windows(2).any(|pair| pair == ["-C", "/w/pic-1"]) && codex.args.windows(2).any(|pair| pair == ["--disable", "shell_tool"]), "{:?}", codex.args);

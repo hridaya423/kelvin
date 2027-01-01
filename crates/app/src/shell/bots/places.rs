@@ -246,12 +246,14 @@ fn account_row(s: &State, account: &Account) -> El {
     let state = match account.standing {
         _ if !account.allowed => {
             let key = account.key.clone();
-            button(&s.theme.kit, format!("bots-allow-{key}"), "Allow", Weight::Secondary)
-                .label(format!("Allow {}", account.name))
-                .on_press(move |s: &mut State| programs::allow(s, &key))
+            let action = if account.like == Some(Like::Acp) { "Allow" } else { "Enable" };
+            button(&s.theme.kit, format!("bots-allow-{key}"), action, Weight::Secondary)
+                .label(format!("{action} {}", account.name))
+                .on_press(move |s: &mut State| programs::enable(s, &key, true))
         }
         Standing::Unchecked if s.bots.found.checking => word("Checking…", c.ink_muted),
         Standing::Unchecked if account.like.is_none() || account.like != s.bots.setup.installed => el(),
+        Standing::Ready if matches!(account.like, Some(Like::Codex | Like::Claude)) => word("Signed in", c.ink_muted),
         Standing::Ready => word("Ready", c.ink_muted),
         Standing::Limit => word("Limit reached", c.warning),
         Standing::SignedOut | Standing::Unchecked => {
@@ -262,8 +264,17 @@ fn account_row(s: &State, account: &Account) -> El {
         }
         Standing::Missing => row().gap(step::S3).items_center().child(word("Not installed", c.ink_muted)).children(account.like.map(|like| get_it(s, like))),
     };
+    let state = if account.allowed && account.like.is_some() && account.standing != Standing::Missing {
+        let key = account.key.clone();
+        let busy = s.agent_bar.running.is_some() || s.bots.chats.iter().any(|chat| !kelvin_ax::crew::at_rest(&chat.crew));
+        let disable = button(&s.theme.kit, format!("bots-disable-{key}"), "Disable", Weight::Secondary)
+            .label(format!("Disable {} in Kelvin", account.name)).disabled(busy)
+            .help(if busy { "Wait for all agents to finish" } else { "Hide this account in Kelvin and keep its sign-in" })
+            .on_press(move |s: &mut State| programs::enable(s, &key, false));
+        row().items_center().gap(step::S2).child(state).child(disable)
+    } else { state };
     let line = entry_row(s, format!("bots-account-{}", account.key), mark_icon(c, account.like, 24.0), &account.name, Some(and_list(&names)), Some(state));
-    if account.allowed { return line; }
+    if account.allowed || account.like != Some(Like::Acp) { return line; }
     col().child(line).child(text(LIMITS).font(ty::LABEL).color(c.ink_muted).wrap().py(step::S2))
 }
 

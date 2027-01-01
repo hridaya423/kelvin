@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use kelvin_ax::bots::Model;
 use kelvin_ax::crew::{self, Changes, Crew, Journal, Party, Phase, Runner, Setup};
-use kelvin_ax::programs::agents::Like;
 use kelvin_ax::talk::Talk;
 use rune::TextEdit;
 
@@ -18,6 +17,7 @@ use crate::shell::agentbar::Home;
 const EVERY: Duration = Duration::from_secs(1);
 
 pub(super) enum Op {
+    Revise { number: u64, text: Option<String> },
     Mention { team: Vec<crew::Teammate>, text: String, images: Vec<String> },
     Say { to: String, text: String, images: Vec<String> },
     Answer { number: u64, text: String, images: Vec<String> },
@@ -35,7 +35,7 @@ enum Ask {
     Resume(String),
     Proposal(String, u64),
     Save(String, u64, PathBuf, crew::SaveIntent),
-    Allowed(BTreeSet<String>),
+    Allowed(store::Access),
     Found(Vec<PathBuf>),
     Talk(Talk),
     Schedule(Vec<Due>),
@@ -75,7 +75,7 @@ impl Feed {
         self.send(Ask::Resume(chat.to_owned()));
     }
 
-    pub(super) fn allowed(&self, allowed: &BTreeSet<String>) {
+    pub(super) fn allowed(&self, allowed: &store::Access) {
         self.send(Ask::Allowed(allowed.clone()));
     }
 
@@ -118,7 +118,7 @@ struct Worker {
     online: bool,
     elsewhere: bool,
     refused: bool,
-    allowed: BTreeSet<String>,
+    allowed: store::Access,
     restart: bool,
     ask: Sender<Ask>,
     news: Sender<News>,
@@ -145,7 +145,7 @@ pub(super) fn start(s: &mut State) {
     let (news, heard) = channel();
     let mut worker = Worker {
         talk, home, journals: BTreeMap::new(), held: BTreeMap::new(), runner: None, online: !kelvin_engine::offline::network_is_forbidden(), elsewhere: false, refused: false,
-        allowed: desk.store.layout.allowed.clone(), restart: false, ask: ask.clone(), news, wake,
+        allowed: desk.store.layout.access.clone(), restart: false, ask: ask.clone(), news, wake,
     };
     match std::thread::Builder::new().name("kelvin-desk".into()).spawn(move || worker.run(&asked)) {
         Ok(thread) => desk.feed = Some(Feed { talk, ask, news: heard, thread: Some(thread) }),
@@ -255,7 +255,7 @@ impl Worker {
         let wake = self.ask.clone();
         let mut setup = Setup::in_dirs(&self.home.config, &self.home.dirs, kelvin, Arc::new(move || { let _ = wake.send(Ask::Wake); }))?;
         setup.talk = self.talk;
-        setup.agents.retain(|agent| agent.like != Like::Acp || self.allowed.contains(&agent.key()));
+        setup.agents.retain(|agent| self.allowed.permits(agent));
         Ok(setup)
     }
 
@@ -358,11 +358,13 @@ impl Worker {
     fn act(&mut self, chat: &str, op: Op) {
         let work = self.home.work.clone();
         let draft = match &op {
+            Op::Revise { text: Some(text), .. } => Some((text.clone(), Vec::new())),
             Op::Mention { text, images, .. } | Op::Say { text, images, .. } | Op::Answer { text, images, .. } => Some((text.clone(), images.clone())),
             _ => None,
         };
         let removing = matches!(op, Op::Remove);
         let done = match op {
+            Op::Revise { number, text } => crew::revise(&work, chat, number, text),
             Op::Mention { team, text, images } => crew::mention_with_images(&work, chat, team, &text, images),
             Op::Say { to, text, images } => crew::say_with_images(&work, chat, &to, &text, images),
             Op::Answer { number, text, images } => crew::answer_with_images(&work, chat, number, &text, images),

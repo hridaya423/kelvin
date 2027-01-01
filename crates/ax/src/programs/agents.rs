@@ -260,6 +260,15 @@ impl Agent {
         format!("{kind}|{}|{}|{}", self.like.program(), self.name, self.program.display())
     }
 
+    fn launch_program(&self) -> PathBuf {
+        if cfg!(target_os = "macos") && self.like == Like::Codex
+            && let Ok(path) = self.program.canonicalize()
+        {
+            return path;
+        }
+        self.program.clone()
+    }
+
     fn codex_settings(&self, work: &str, home: Option<&PathBuf>, search: bool) -> Vec<String> {
         let head = ["approval_policy=\"never\"".to_owned(), format!("web_search=\"{}\"", if search { "cached" } else { "disabled" })];
         if cfg!(windows) {
@@ -355,7 +364,7 @@ impl Agent {
             }
             Like::Droid | Like::OpenCode | Like::Acp => return None,
         };
-        Some(Launch { program: self.program.clone(), args, env, stdin: prompt.to_owned(), files: Vec::new(), keep: None, acp: None })
+        Some(Launch { program: self.launch_program(), args, env, stdin: prompt.to_owned(), files: Vec::new(), keep: None, acp: None })
     }
 
     pub fn launch(&self, ask: &Ask, vars: Vec<(String, String)>) -> Launch {
@@ -402,7 +411,7 @@ impl Agent {
         let mcp_config = json!({ "mcpServers": { "kelvin": { "type": "stdio", "command": kelvin, "args": server, "env": server_env } } }).to_string();
         let mut files = Vec::new();
         let mut stdin = ask.prompt.to_owned();
-        let mut program = self.program.clone();
+        let mut program = self.launch_program();
         let mut acp = None;
         let args = match self.like {
             Like::Claude => {

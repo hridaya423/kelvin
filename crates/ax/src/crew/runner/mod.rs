@@ -17,7 +17,7 @@ use crate::programs::agents::{self, Agent};
 use crate::programs::accounts;
 use crate::talk::Talk;
 
-pub use desk::{Listed, agree, answer, choose, full, leave, list, mention, remove, say, start, stop, answer_with_images, mention_with_images, say_with_images, start_with_images};
+pub use desk::{Listed, agree, answer, choose, full, leave, list, mention, remove, revise, say, start, stop, answer_with_images, mention_with_images, say_with_images, start_with_images};
 
 const TICK: Duration = Duration::from_millis(100);
 const IDLE: Duration = Duration::from_secs(1);

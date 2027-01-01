@@ -317,7 +317,8 @@ pub(super) fn poll(s: &mut State) -> bool {
     }
     let heard = setup::poll(s) | programs::poll(&mut s.bots) | running::poll(s) | accept::poll(s) | delivery::poll(s) | thread::order::poll(s) | thread::reply::poll(s) | preview::poll(s) | window::poll(s);
     let prepared = images::poll(&mut s.bots.pictures, &mut s.bots.problem, &s.waker, s.ui.now);
-    heard | prepared | s.bots.gallery.poll() | store::tick(&mut s.bots, s.ui.now)
+    let files = images::poll_files(&mut s.bots.pictures, &mut s.bots.edit, &mut s.bots.problem);
+    heard | prepared | files | s.bots.gallery.poll() | store::tick(&mut s.bots, s.ui.now)
 }
 
 pub(super) fn keep(s: &mut State) {
@@ -409,6 +410,11 @@ pub(in crate::shell) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> boo
 #[cfg(test)]
 pub(in crate::shell) fn recover_images(s: &mut State, folder: &std::path::Path, pictures: images::Draft, ids: &[String]) {
     scenes::saved_chat(s, folder);
+    act::revise(s, 1, Some("Keep J1 on the left".into()));
+    wait_for_problem(s);
+    assert_eq!(s.bots.edit.text, "Keep J1 on the left");
+    s.bots.problem = None;
+    s.bots.edit = TextEdit::default();
     s.bots.pictures = pictures;
     fail_send(s, "", false);
     assert_eq!(s.bots.pictures.ready.len(), ids.len());

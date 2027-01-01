@@ -255,6 +255,17 @@ def check_chat(program):
     paste = [{"t": 0.4, "key": "bots-input"}, {"t": 0.6, "paste": {"png": f"{shots}/{system}-new-undo.png"}}]
     assert "agent-image-0" in replay("paste", "desk-list", paste, 3)
 
+    bom, placement, gerbers = (pathlib.Path(base, filename) for filename in ("bom.csv", "placement.cpl", "front.zip"))
+    bom.write_text("Reference,Value\nR38,47k\n", encoding="utf-8")
+    placement.write_text("Ref,X,Y\nR38,12.5,18.2\n", encoding="utf-8")
+    with zipfile.ZipFile(gerbers, "w") as archive:
+        archive.writestr("board-F_Cu.gtl", "%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,0.25*%\nD10*\nX1000000Y1000000D02*\nX3000000Y1000000D01*\nM02*\n")
+    files = [str(path) for path in (bom, placement, gerbers)]
+    replay("files", "desk-list", [{"t": 0.35, "key": "bot-row-projects"}, {"t": 0.9, "drop_files": {"paths": files, "key": "bots-input"}}], 4)
+    draft = pathlib.Path(shots, f"{system}-new-files.json").read_text(encoding="utf-8")
+    for value in ("R38,47k", "R38,12.5,18.2", "Gerber summary", "board-F_Cu.gtl"):
+        assert value in draft, f"Missing from the Chief draft after dropping manufacturing files: {value}"
+
 
 def new_things():
     program, _ = unpack(new_feed)

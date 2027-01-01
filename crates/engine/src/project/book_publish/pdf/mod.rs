@@ -165,10 +165,7 @@ fn made(dir: &Path, volume: &Volume, print: &Print) -> Result<(Vec<u8>, usize)> 
         body.room(size.lead + 60.0);
         marks.push(Mark { title: chapter.title.clone(), depth: chapter.depth, place: (front + body.pages.len() - 1, body.y) });
         body.place(chapter.page.clone());
-        if !chapter.number.is_empty() {
-            body.text(&[Run { text: chapter.number.clone(), ..Run::default() }], Type { size: 10.5, lead: 16.0, shade: ACCENT, strong: true }, LEFT, COLUMN);
-        }
-        body.text(&[Run { text: chapter.title.clone(), ..Run::default() }], size, LEFT, COLUMN);
+        body.title(&chapter.number, &chapter.title, size);
         body.space(12.0);
         body.blocks(&chapter.blocks, BODY, LEFT, COLUMN, Some(&chapter.page));
     }

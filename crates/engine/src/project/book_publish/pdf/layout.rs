@@ -313,6 +313,15 @@ impl<'a> Flow<'a> {
         }
     }
 
+    pub fn title(&mut self, number: &str, title: &str, style: Type) {
+        let run = Run::default();
+        let indent = if number.is_empty() { 0.0 } else { self.width(number, &run, style) + style.size * 0.55 };
+        self.room(style.lead);
+        let baseline = self.y + (style.lead - style.size * 1.2) / 2.0 + style.size * ASCENT;
+        self.write(number, &run, Type { shade: ACCENT, ..style }, LEFT, baseline);
+        self.text(&plain(title), style, LEFT + indent, COLUMN - indent);
+    }
+
     fn behind(&mut self, from: (usize, f32), x: f32, w: f32, shade: Shade) {
         let last = self.pages.len() - 1;
         let end = self.y;

@@ -1122,9 +1122,7 @@ impl State {
         self.ui.marquee = None;
         let marked = std::mem::take(&mut self.probe_other) || from_3d;
         let probe = marked && (!workspace::split::stored_both(self) || self.split.linked) && (!matches!(view, View::Schematic | View::Board) || self.cross_probing().cross_probing_on_selection);
-        if probe && view == View::Schematic {
-            self.go_to_selected_sheet();
-        }
+        if probe && view == View::Schematic { self.go_to_selected_sheet(); }
         let mut ids = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.selected));
         if marked && !probe {
             ids.clear();

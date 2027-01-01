@@ -134,7 +134,7 @@ The pencil beside the file name in the bar renames the open page; type the new n
 
 - **Format**: a PDF or a website, as below.
 - **Sections**: each page of the first level, with its subpages, is a section. All of them are ticked at first. Right-click such a page in the list and choose **Publish This Section...** to start with that one alone.
-- **Files**: **All in one** writes one document. **One for each section** writes each section as a book of its own, such as `<project> - User manual.pdf`: its title is on the cover with the project under it, its pages are numbered from 1, and it has its own list of contents. So one project can hold the design notes, the assembly guide and the user manual, and hand over each of them alone.
+- **Files**: **All in one** writes one document. **One for each section** writes each section as a book of its own, such as `<project> - User manual.pdf`: its title is on the cover with the project under it, its pages are numbered from 1, and it has its own list of contents when it has more than two pages. So one project can hold the design notes, the assembly guide and the user manual, and hand over each of them alone.
 
 When a page that you publish links to a page that you leave out, the dialog names both before you publish, and the link becomes plain text. Read those lines before you send a document to somebody who must not see the rest.
 

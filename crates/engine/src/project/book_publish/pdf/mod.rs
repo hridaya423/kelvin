@@ -19,6 +19,7 @@ pub(super) use parse::{Block, Run, parse};
 const COVER: &str = "Doc/img/cover";
 const LOGO: &str = "Doc/img/logo";
 const PICTURES: [&str; 3] = ["png", "jpg", "jpeg"];
+const PAGES_WITHOUT_CONTENTS: usize = 2;
 const SMALL: Type = Type { size: 8.0, lead: 11.0, shade: SOFT, strong: false };
 
 struct Chapter {
@@ -148,10 +149,13 @@ fn made(dir: &Path, volume: &Volume, print: &Print) -> Result<(Vec<u8>, usize)> 
     let chapters = chapters(dir, book, pages, print)?;
     let mut flow = Flow::new(&faces, print.labels);
     cover(&mut flow, dir, volume, print);
-    let front = {
+    let listed = chapters.len() > PAGES_WITHOUT_CONTENTS;
+    let front = if listed {
         let mut trial = Flow::new(&faces, print.labels);
         contents(&mut trial, &chapters, &|_| 0);
         1 + trial.pages.len()
+    } else {
+        1
     };
     let mut body = Flow::new(&faces, print.labels);
     let mut marks = Vec::new();
@@ -169,7 +173,9 @@ fn made(dir: &Path, volume: &Volume, print: &Print) -> Result<(Vec<u8>, usize)> 
         body.blocks(&chapter.blocks, BODY, LEFT, COLUMN, Some(&chapter.page));
     }
     let places: BTreeMap<String, (usize, f32)> = body.places.iter().map(|(name, (page, y))| (name.clone(), (front + page, *y))).collect();
-    contents(&mut flow, &chapters, &|page| places.get(page).map_or(0, |(at, _)| at + 1));
+    if listed {
+        contents(&mut flow, &chapters, &|page| places.get(page).map_or(0, |(at, _)| at + 1));
+    }
     let shift = flow.images.len();
     flow.images.append(&mut body.images);
     for mut page in body.pages {
@@ -180,7 +186,7 @@ fn made(dir: &Path, volume: &Volume, print: &Print) -> Result<(Vec<u8>, usize)> 
         }
         flow.pages.push(page);
     }
-    furnish(&mut flow, title, front);
+    furnish(&mut flow, &volume.project, front);
     let count = flow.pages.len();
     Ok((file::written(title, &flow.pages, &flow.images, &faces, &marks, &places), count))
 }

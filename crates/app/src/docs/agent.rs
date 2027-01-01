@@ -85,6 +85,17 @@ impl State {
         Some(format!("docs: the person has {place}.{selected} {RULES}"))
     }
 
+    pub fn docs_prompt(&mut self, prompt: &str, again: fn(&mut State)) -> Option<String> {
+        if self.docs_offer_book(again) {
+            return None;
+        }
+        if let Err(problem) = self.docs_ready_to_ask() {
+            self.agent_bar.problem = Some(problem);
+            return None;
+        }
+        Some(self.docs_context().map_or_else(|| prompt.to_owned(), |context| format!("[{context}]\n\n{prompt}")))
+    }
+
     pub fn docs_offer_book(&mut self, then: fn(&mut State)) -> bool {
         let shown = self.page() == Some(Page::Docs);
         let Some(d) = self.docs.as_mut().filter(|d| shown && d.book.is_empty() && !d.asked_for_book) else { return false };

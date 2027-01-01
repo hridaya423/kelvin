@@ -671,15 +671,8 @@ pub fn submit(s: &mut State) {
     if prompt.is_empty() && (!editor_chat(s) || s.agent_bar.pictures.ready.is_empty()) {
         return;
     }
-    let of_docs = editor_chat(s);
-    if of_docs && s.docs_offer_book(submit) {
-        return;
-    }
-    if let Err(problem) = if of_docs { s.docs_ready_to_ask() } else { Ok(()) } {
-        s.agent_bar.problem = Some(problem);
-        return;
-    }
-    let told = s.docs_context().filter(|_| of_docs).map_or_else(|| prompt.clone(), |context| format!("[{context}]\n\n{prompt}"));
+    let told = if editor_chat(s) { s.docs_prompt(&prompt, submit) } else { Some(prompt.clone()) };
+    let Some(told) = told else { return };
     if !send(s, &told, &prompt, Sending::Chat) {
         return;
     }

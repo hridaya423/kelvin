@@ -43,7 +43,9 @@
 <tr><th scope="row"><strong>Footprint</strong></th><td>Library footprints</td></tr>
 <tr><th scope="row"><strong>Symbol</strong></th><td>Library symbols</td></tr>
 </tbody></table></div>
-<p>Press <code>Ctrl+1</code> for <strong>Schematic</strong> or <code>Ctrl+2</code> for <strong>Board</strong>. On a Mac, use <code>⌘1</code> and <code>⌘2</code>. These shortcuts switched places in 0.2.7 to match the tabs. Press <code>Alt+3</code> to open the <strong>3D</strong> view, <code>Alt+B</code> to open or leave the <strong>BOM</strong> and <code>Ctrl+3</code> to open the <strong>Gerber</strong> viewer. To open the <strong>Footprint</strong> or <strong>Symbol</strong> view, run <strong>Footprint Editor</strong> or <strong>Symbol Editor</strong> from the command palette. In a narrow window, the view switch collapses into a <strong>Views</strong> menu.</p>
+<p>Select a part and press <code>Ctrl+1</code> for <strong>Schematic</strong>, <code>Ctrl+2</code> for <strong>Board</strong> or <code>Ctrl+3</code> for <strong>3D</strong>. On a Mac, use <code>⌘1</code>, <code>⌘2</code> and <code>⌘3</code>. With cross-probing enabled, the corresponding symbol or footprint stays selected. <code>Alt+3</code> still toggles between <strong>3D</strong> and <strong>Board</strong>.</p>
+<p>To look at the other side without moving a part, press <code>Ctrl+Alt+F</code> (<code>⌥⌘F</code> on Mac) in <strong>Board</strong>, or <code>F</code> in <strong>3D</strong>. In the board editor, <code>F</code> flips the selected item instead.</p>
+<p>Press <code>Alt+B</code> to open or leave the <strong>BOM</strong> and <code>Ctrl+G</code> (<code>⌘G</code> on Mac) to open the <strong>Gerber</strong> viewer. To open the <strong>Footprint</strong> or <strong>Symbol</strong> view, run <strong>Footprint Editor</strong> or <strong>Symbol Editor</strong> from the command palette. In a narrow window, the view switch collapses into a <strong>Views</strong> menu.</p>
 <h2 id="split-view">Split view</h2>
 <p>Split view places two editors side by side, each with its own camera. Click the split icon in the title bar, or press <code>Ctrl+Shift+\</code>, to turn it on or off.</p>
 <p>Click the chevron beside the split icon to open the split menu:</p>
@@ -68,7 +70,7 @@
 <li><strong>Checks (right):</strong> Press <code>Alt+C</code> or click <strong>Checks</strong> in the title bar to run DRC, ERC, and schematic parity. See <a href="/manual/checks/">Checks</a>.</li>
 <li><strong>Properties (right):</strong> Press <code>Alt+I</code> to edit the selected item in the tab beside Checks. With nothing selected, it shows the board or the sheet, and you can edit the title block there.</li>
 <li><strong>Net inspector (bottom):</strong> Run <strong>Net Inspector</strong> from the command palette.</li>
-<li><strong>Search (bottom):</strong> Press <code>Ctrl+G</code> in the board or schematic editor. On the board, it lists footprints, zones, nets, ratsnest, text, groups, and drills. On the schematic, it lists symbols, power, text, labels, and groups.</li>
+<li><strong>Search (bottom):</strong> Press <code>Ctrl+Alt+G</code> (<code>⌥⌘G</code> on Mac) in the board or schematic editor. On the board, it lists footprints, zones, nets, ratsnest, text, groups, and drills. On the schematic, it lists symbols, power, text, labels, and groups.</li>
 </ul>
 <p>The footer of the canvas displays the current grid size and zoom level.</p>
 <h2 id="search-and-the-command-palette">Search and the command palette</h2>

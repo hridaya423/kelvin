@@ -19,7 +19,11 @@ const CODEX_BARE: [&str; 4] = ["agents.enabled=false", "include_environment_cont
 const CODEX_SHOWS_TOOLS: [&str; 4] = ["mcp_servers.kelvin.required=true", "mcp_servers.kelvin.startup_readiness=\"catalog\"", "mcp_servers.kelvin.tool_input_schema_max_bytes=65536", "mcp_servers.kelvin.omit_tools_from=[\"deferred\",\"code_mode\"]"];
 const CODEX_INSTRUCTIONS: &str = "codex-instructions.md";
 const CODEX_TOOL_TIMEOUT_SEC: u32 = 86_400;
-const ACP_PROGRAMS: [(&str, &str, &[&str]); 2] = [("Gemini CLI", "gemini", &["--acp"]), ("Antigravity", "agy", &["acp"])];
+const ACP_PROGRAMS: [(&str, &str, &[&str]); 3] = [
+    ("Gemini CLI", "gemini", &["--acp"]),
+    ("Antigravity", "agy", &["acp"]),
+    ("Grok Build", "grok", &["agent", "stdio"]),
+];
 const SHARED_TEMP: [&str; 3] = ["/tmp", "/private/tmp", "/var/tmp"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -296,10 +300,24 @@ impl Agent {
         env
     }
 
-    pub fn models_launch(&self, kelvin: &Path, vars: Vec<(String, String)>) -> Launch {
-        let env = self.environment(vars);
-        let (program, args) = self.opencode_launch(kelvin, crate::opencode::NO_TOOLS, false, "models", &words(&["models", "--verbose"]));
-        Launch { program, args, env, stdin: String::new(), files: Vec::new(), keep: None, acp: None }
+    pub fn lists_models(&self) -> bool {
+        self.like == Like::OpenCode || self.like == Like::Acp && !self.configured && matches!(self.name.as_str(), "Antigravity" | "Grok Build")
+    }
+
+    pub fn models(&self, kelvin: &Path, work: &Path) -> Result<super::models::Catalog, String> {
+        let env = self.environment(std::env::vars().collect());
+        let (program, args) = if self.like == Like::Acp {
+            (self.program.clone(), words(&["models"]))
+        } else {
+            self.opencode_launch(kelvin, crate::opencode::NO_TOOLS, false, "models", &words(&["models", "--verbose"]))
+        };
+        let launch = Launch { program, args, env, stdin: String::new(), files: Vec::new(), keep: None, acp: None };
+        let text = super::run::output(&launch, work)?;
+        let catalog = if self.like == Like::Acp { super::models::Catalog::cli(&text) } else { super::models::Catalog::listed(&text) };
+        if catalog.names(self.like).is_empty() {
+            return Err(format!("{} returned no models. Check your sign-in and try again.", self.name));
+        }
+        Ok(catalog)
     }
 
     pub fn launch_text(&self, prompt: &str, work: &Path, kelvin: Option<&Path>, vars: Vec<(String, String)>) -> Option<Launch> {

@@ -31,6 +31,7 @@ pub(super) enum Op {
 
 enum Ask {
     Do(String, Op),
+    Unsent { words: String, ids: Vec<String>, problem: String },
     Resume(String),
     Proposal(String, u64),
     Save(String, u64, PathBuf, crew::SaveIntent),
@@ -166,20 +167,26 @@ impl Worker {
         }
         self.scan(true);
         self.tell(News::Loaded(imported));
+        let mut pending = Vec::new();
         loop {
             self.start_runner();
             let mut next = match asked.recv_timeout(EVERY) {
                 Ok(ask) => Some(ask),
                 Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Disconnected) => Some(Ask::Quit),
             };
             let mut due = Vec::new();
+            let mut quit = false;
             while let Some(ask) = next {
                 match ask {
-                    Ask::Quit => return,
+                    Ask::Quit => {
+                        quit = true;
+                        break;
+                    }
                     Ask::Wake => {}
                     Ask::Schedule(items) => due.extend(items),
                     Ask::Do(chat, op) => self.act(&chat, op),
+                    Ask::Unsent { words, ids, problem } => pending.push((words, ids, problem, false)),
                     Ask::Resume(chat) => {
                         self.held.remove(&chat);
                         if let Some(runner) = &self.runner {
@@ -211,6 +218,22 @@ impl Worker {
                 }
                 next = asked.try_recv().ok();
             }
+            pending.retain_mut(|(words, ids, problem, warned)| {
+                match kelvin_ax::attachments::save_unsent(&self.home.store, words, ids) {
+                    Ok(file) => {
+                        self.tell(News::Problem(format!("{problem} Unsent message saved to {}", file.display())));
+                        false
+                    }
+                    Err(error) => {
+                        if !*warned {
+                            self.tell(News::Problem(format!("{problem} Could not save the unsent message. {error} Keep Kelvin open while it retries.")));
+                            *warned = true;
+                        }
+                        true
+                    }
+                }
+            });
+            if quit { return; }
             self.scan(false);
             if self.restart || self.runner.is_none() { continue; }
             for item in due {
@@ -358,6 +381,7 @@ impl Worker {
         if removing && done.is_ok() {
             self.journals.remove(chat);
             self.held.remove(chat);
+            self.tell(News::Gone(chat.to_owned()));
         }
         if let Err(problem) = done {
             self.tell(News::Failed { chat: chat.to_owned(), draft, problem });
@@ -392,7 +416,7 @@ pub(super) fn showing(s: &State, id: &str) -> bool {
 }
 
 fn hear_chat(s: &mut State, id: String, crew: Crew, held: bool, kept: Option<store::Kept>) {
-    if s.bots.places.removed.as_ref().is_some_and(|(_, chat)| chat.id == id) { return; }
+    if s.bots.places.removed.as_ref().is_some_and(|removed| removed.chat.id == id) { return; }
     if !crew.full() { s.bots.delivery.revoking.remove(&id); }
     let seen = showing(s, &id);
     if let Some(chat) = s.bots.chats.iter_mut().find(|chat| chat.id == id) {
@@ -470,27 +494,33 @@ pub(super) fn poll(s: &mut State) -> bool {
             }
             News::Loaded(imported) => s.bots.store.layout.imported |= imported,
             News::Failed { chat, draft, problem } => {
-                s.bots.problem = Some(format!("Kelvin could not do that. {problem}"));
-                let Some((words, ids)) = draft else { continue };
+                let Some((words, ids)) = draft else {
+                    s.bots.problem = Some(format!("Kelvin could not do that. {problem}"));
+                    continue;
+                };
                 let active = matches!(&s.bots.here, Here::Chat { chat: current, .. } if current == &chat);
-                if active && s.bots.pictures.ready.is_empty() && let Some(current) = s.bots.chats.iter_mut().find(|known| known.id == chat) {
-                    current.draft_images.clone_from(&ids);
+                let Some(home) = &s.bots.store.home else { continue };
+                let current = s.bots.chats.iter_mut().find(|known| known.id == chat);
+                let occupied = if active {
+                    !s.bots.edit.text.is_empty() || !s.bots.pictures.is_empty()
+                } else {
+                    current.as_ref().is_none_or(|known| !known.draft.is_empty() || !known.draft_images.is_empty())
+                        || s.bots.picture_drafts.contains_key(&super::DraftKey::Chat(chat))
+                };
+                if occupied {
+                    feed.send(Ask::Unsent { words, ids, problem });
+                    continue;
                 }
-                if !ids.is_empty() && let Some(home) = &s.bots.store.home {
-                    let pictures = if active {
-                        Some(&mut s.bots.pictures)
-                    } else {
-                        s.bots.picture_drafts.get_mut(&super::DraftKey::Chat(chat.clone()))
-                    };
-                    if let Some(pictures) = pictures && let Err(error) = pictures.restore(&home.store, &ids) {
+                s.bots.problem = Some(format!("Kelvin could not do that. {problem}"));
+                if active {
+                    s.bots.edit = TextEdit::new(&words);
+                    if let Err(error) = s.bots.pictures.restore(&home.store, &ids) {
                         s.bots.problem = Some(format!("{problem} {error}"));
                     }
                 }
-                if active && s.bots.edit.text.is_empty() {
-                    s.bots.edit = TextEdit::new(&words);
-                } else if let Some(chat) = s.bots.chats.iter_mut().find(|known| known.id == chat) {
-                    if !active { chat.draft_images.extend(ids); }
-                    chat.draft = words;
+                if let Some(current) = current {
+                    current.draft = words;
+                    current.draft_images = ids;
                 }
             }
             News::Elsewhere(elsewhere) => s.bots.elsewhere = elsewhere,

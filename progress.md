@@ -1,5 +1,54 @@
 # Progress
 
+## 1 January, changes after 0.3.5
+
+These fixes are on main, outside the published packages. [Draft recovery](docs/progress/chat-draft-recovery.md) covers #331 and #332. A failed send cannot overwrite a newer message. Recovering it from the saved file is manual when the composer already has a draft.
+
+I reproduced the wrong crew refusal (#333), a stale canvas index after a project switch (#335) and an unnecessary refusal to merge a silkscreen edit with a zone change (#336). The same tests passed with the fixes. The merge test covers changing, adding and removing a zone and still checks that competing changes cannot overwrite work.
+
+For #334 I held the real project lock on macOS. Disabling the guard launched the replacement early. With the guard, a different agent could proceed and the replacement waited for release. A one-minute limit reports the locked project. I did not reproduce the full OpenCode teardown on CachyOS.
+
+For #337 I queued a message in the crew scene mid-turn. I inspected before-queue.png and after-queue.png in the release shots folder. The second capture showed the queued message and a system line explaining the next turn without clipping. The scene used scripted input.
+
+Seven focused tests passed together on macOS, including the five fault reproductions, crew event replay and switching windows during Undo. The workspace check passed for all targets, as did all 11 source checks.
+
+## 1 January, Kelvin 0.3.5
+
+#330 originally failed on Windows when switching windows ended Undo at 4.9 seconds. The focus retry now saves without ending Undo. The Windows and Linux regression restored both chats at 4.9 seconds, removed just one at five seconds and preserved the other draft. A separate four-journal Linux replay kept only the restored chat after expiry, navigation, quit and reopen.
+
+The full run on the final tree accounted for all 3,275 tests in 25 programs. It passed 3,132 and skipped 143. The theme scan counted file cleanup in the new test. Moving it into places/tests.rs cleared the scan. The release suite caught selection marks changing order after rotation and an empty selection layer retained after a click. Marks now return to the pool in reverse order. The test replays the same selection change on the reference sheet and still compares every layer and item handle. The three-project schematic regression passed. The printer test requires Microsoft Print to PDF. It passed on Windows in run 53056442857 and confirmed both PDFs had three pages.
+
+On the signed Mac build I inspected initial.png, switching.png, restored.png, expired.png, macos-new-paste.png, whats-new.png, sheet-select.png, mac-intro.png, mac-wizard.png and mac-board.png in ~/kelvin-build/release-0.3.5/shots. A scripted focus change kept Undo available and a restore at 4.95 seconds brought the right row back. After expiry the other three rows remained. The pasted screenshot appeared in the draft, and the PIC programmer schematic showed the selected rectangle and its handles.
+
+Apple notarized the app and disk image. The Mac MCP bundle opened the board, found parts and ran a query. On Ubuntu 22.04 the package check first mistook SPICE and accessibility strings for the root home folder. I checked all 110 binaries and libraries for the four matches and user paths. The check passed with an isolated home, and linux-board.png and linux-wizard.png showed the board and import screen. Both Linux downloads matched their build hashes.
+
+The native Mac workspace check passed for all targets and all 11 source checks passed. Windows run 53055903374 unpacked identical files from both archives but lacked the rectifier demo for package-check. Run 53064315556 passed package-check and identified ECC83 as a second fixture for first-run screenshots. Linux passed the workspace and 11 source checks too. The connection dropped during the corpus sweep. I recovered the original process output on Instabox.
+
+The release suite passed 119 tests directly and five on focused reruns. The 303-board DRC sweep passed. For the wizard test I regenerated 31 fixtures with KiCad 10.0.8 in Debian. The Mac’s 10.0.7 had produced different ScrollWheel arcs. A grid retry had put a via ring 62 µm onto a solder pad. With full clearance, all 40 dense seeds passed and routed 622 of 622 connections. CM5 used to get five tracks and a via on GND during a scoped run. Rejecting the out-of-scope plane repair passed the same replay without changing existing copper.
+
+The routing fixes supersede the packages built from a812bb4dcc. The builds use 39c1e55ab4. Commit 23f4f2e08b updates only the split-pour test. It verifies that selecting A alone adds no copper and that selecting A and GND reconnects the zone. Removing the scope guard changed the first result from zero to one. The corrected scope passed. The workspace check and all 11 source checks passed, as did the three additional release replays for cancellation, unrelated copper and hole clearance.
+
+The rebuilt Mac app and DMG passed notarization. The Linux packages include the pinned KiCad scripting directory after the bundle builder exposed its absence in the staging tree. I inspected the new Mac and Linux wizard and board images, Mac intro and all four Mac chat replays. Both MCP bundles opened PIC programmer, searched the library and found the LM358 parts. Both Instabox boxes were cleaned and deleted.
+
+Windows run 53078206082 repackaged the programs from 53070695724 with ECC83 available for first-run screenshots. The EXE and ZIP unpacked identically. I inspected win-board.png, win-intro.png, win-wizard.png and mac-after.png. The package checks, five archive hashes, signed checksums, bundle manifests and README measurements passed. The packaged server listed four default tools and 734 in full mode, with a default page size of 32. All five site tests and the site build passed. The Mac 0.3.4 updater refused altered checksums, kept the old version on upgrade, passed Gatekeeper and reopened the unchanged project.
+
+[Desktop run 53079378328](https://github.com/hridaya423/kelvin/actions/runs/53079378328) passed all 12 checks on the draft downloads. I inspected all 129 PNGs in the shots artifacts. On each system, opens-empty-settings showed first run, bots-end showed the OpenCode test reply in one window, update-ready and update-after showed the update and restart with an agent attached. The new-switch, new-undo, new-expired and new-paste captures showed the pending deletion after focus returned, four restored chats, three remaining chats and a draft attachment. Each saved board gained one polygon. The BOM edit reached U2 on Linux and U1 on Mac and Windows. The release gate matched all 12 rows to the package hashes with no exceptions. The [main checks](https://github.com/hridaya423/kelvin/actions/runs/53079799339) and [site build](https://github.com/hridaya423/kelvin/actions/runs/53079799327) passed.
+
+[Kelvin 0.3.5](https://github.com/hridaya423/kelvin/releases/tag/v0.3.5) went live at 03:08 UTC on 1 January. All ten assets matched. On macOS the public feed upgraded 0.3.4, kept the old app and passed codesign and Gatekeeper. The second check offered no update. I inspected mac-live-after.png. The project opened and its files were unchanged. #327 stays deferred.
+
+
+## 31 December, agent questions and project merges
+
+#326 adds Antigravity and Grok Build to the agent bar and Chief after permission in Accounts. Both installed CLIs answered ACP initialization. Antigravity accepted a model selection. Grok requested sign-in. Local stand-ins completed eight turns across both programs, the editor and Chief. No paid or authenticated model turn ran.
+
+#328 reproduced when the bot ended its turn with an unanswered question. All 15 crew cases passed, including both choices surviving turn end and one answer resuming the bot once.
+
+#329 reproduced when the engine returned unrelated conflicts before the filled-board error. A second project with 24 schematic label conflicts asked about the zone first. Keeping it allowed 23 bot labels and one live label to land with the board unchanged. The review scene now moves 20 parts on a copy of the demo board. The old fixture could display conflicts but failed parsing when someone clicked Look.
+
+On Linux, all 11 source checks, six focused library tests, 14 app tests and 50 file, font and fixture tests passed. Three opt-in CLI tests were skipped. The workspace check and Clippy passed for all targets.
+
+Judged the light and dark captures of agent-bar-provider-menu, conflicts and preview at 960×640 and 1440×900. The picker and conflict list earned A. The narrow preview earned B for the shortened project name. The provider picker showed Antigravity and routed Grok Build to Accounts. F9 and a click on Allow enabled just Grok Build (scan.png and approved.png). In partial.png, picked.png and scroll.png a click preserved the prior choice, an override took effect and the wheel reached the last of 20 conflicts. The preview showed 19 live choices and one bot choice. Edit choices restored the selections (edit.png). Put into the project moved C2 and showed Undo (commit.png). The question scene kept both answers visible (question.png). #327 stays open for a separate decision.
+
 ## 31 December, desktop file opens
 
 The desktop file handler now leaves Chief before opening a supported file. The two-project regression failed with Chief still visible, then passed alongside the tour and draft checks. The workspace check passed for all targets and all 11 source checks passed.

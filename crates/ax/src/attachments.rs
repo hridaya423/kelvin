@@ -1,5 +1,5 @@
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use kelvin_engine::project::backup::sha256_hex;
 
@@ -30,16 +30,25 @@ pub fn archived(store: &Path, id: &str) -> Option<Vec<u8>> {
 
 pub fn save(store: &Path, bytes: &[u8]) -> (String, std::io::Result<()>) {
     let id = sha256_hex(bytes);
-    let result = write(store, &id, bytes);
+    let result = write_private(&store.join("images"), &format!("{id}.png"), bytes);
     (id, result)
 }
 
-fn write(store: &Path, id: &str, bytes: &[u8]) -> std::io::Result<()> {
-    let folder = store.join("images");
+pub fn save_unsent(store: &Path, words: &str, ids: &[String]) -> std::io::Result<PathBuf> {
+    let folder = store.join("unsent");
+    let name = format!("{}.txt", kelvin_engine::kiid::Kiid::random());
+    let mut text = words.to_owned();
+    for id in ids {
+        text.push_str(&format!("\n../images/{id}.png"));
+    }
+    write_private(&folder, &name, text.as_bytes())?;
+    Ok(folder.join(name))
+}
+
+fn write_private(folder: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
     #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), 0o700).create(&folder)?;
+    std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), 0o700).create(folder)?;
     #[cfg(not(unix))]
-    std::fs::create_dir_all(&folder)?;
-    let path = folder.join(format!("{id}.png"));
-    kelvin_engine::atomic_file::replace_entry(&path, bytes)
+    std::fs::create_dir_all(folder)?;
+    kelvin_engine::atomic_file::replace_entry(&folder.join(name), bytes)
 }

@@ -203,7 +203,8 @@ impl Engine {
         }
         let (text, mut points) = prompt::claimed(member, &live.reply);
         let crew = journal.crew();
-        let settling = !crew.targets(&name, &member.on).is_empty() || crew.children(&name).any(|child| !child.phase.ended());
+        let question = |crew: &super::Crew| crew.for_person().filter(|asked| matches!(&asked.from, Party::Bot(from) if from == &name)).map(|asked| asked.number);
+        let settling = question(crew).is_some() || !crew.targets(&name, &member.on).is_empty() || crew.children(&name).any(|child| !child.phase.ended());
         let plan = crew.plan().filter(|plan| !settling && member.parent.is_none() && (crew.full() || plan.agreed));
         let access = member.seat.access;
         let planned = plan.is_some();
@@ -236,7 +237,13 @@ impl Engine {
         let attempt = live.attempt;
         record(journal, |crew| {
             let mut events = vec![live.spent(spent, &name)];
-            if !crew.member(&name).is_some_and(|member| busy(member) && member.launch.as_ref().is_some_and(|launch| launch.attempt == attempt)) {
+            let Some(member) = crew.member(&name).filter(|member| busy(member) && member.launch.as_ref().is_some_and(|launch| launch.attempt == attempt)) else {
+                return Ok(events);
+            };
+            if let Some(number) = question(crew)
+                && crew.unread(&name, member.seen).next().is_none()
+            {
+                events.push(Event::Parked { name: name.clone(), on: vec![format!("m{number}")] });
                 return Ok(events);
             }
             let (mut phase, mut text) = (Phase::Done, text);
@@ -266,7 +273,7 @@ impl Engine {
                 }
             }
             if let Some(back) = back {
-                events.push(Event::Said(Message { number: crew.messages().len() as u64 + 1, from: Party::Kelvin, to: Party::Bot(name.clone()), text: back.chars().take(MAX_TEXT).collect(), ask: false, answers: None, about: Vec::new(), choices: Vec::new(), why: String::new(), images: Vec::new(), on_behalf: None, passed: None }));
+                events.push(Event::Said(Message { number: crew.messages().len() as u64 + 1, from: Party::Kelvin, to: Party::Bot(name.clone()), text: back.chars().take(MAX_TEXT).collect(), ask: false, answers: None, about: Vec::new(), choices: Vec::new(), why: "Kelvin requested another turn.".into(), images: Vec::new(), on_behalf: None, passed: None }));
             }
             events.push(Event::Ended { name: name.clone(), phase, text, points });
             Ok(events)

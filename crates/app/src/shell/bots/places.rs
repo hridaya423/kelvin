@@ -18,17 +18,24 @@ const COLUMN: f32 = 640.0;
 const TOP: f32 = 40.0;
 const ACCOUNT_ROW: f32 = 56.0;
 const CHAT_ROW: f32 = 48.0;
+const UNDO_SECONDS: f64 = 5.0;
 const DAY: u64 = 86_400;
 const LIMITS: &str = "Kelvin cannot limit what this program does outside Kelvin.";
 
 #[derive(Default)]
 pub struct Own {
     query: TextEdit,
-    pub(super) removed: Option<(usize, Chat)>,
+    pub(super) removed: Option<Removed>,
     adding: Option<Adding>,
     name: TextEdit,
     command: TextEdit,
     problem: Option<String>,
+}
+
+pub(super) struct Removed {
+    at: usize,
+    pub(super) chat: Chat,
+    pub(super) until: f64,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -241,7 +248,7 @@ fn account_row(s: &State, account: &Account) -> El {
             let key = account.key.clone();
             button(&s.theme.kit, format!("bots-allow-{key}"), "Allow", Weight::Secondary)
                 .label(format!("Allow {}", account.name))
-                .on_press(move |s: &mut State| programs::allow(&mut s.bots, &key))
+                .on_press(move |s: &mut State| programs::allow(s, &key))
         }
         Standing::Unchecked if s.bots.found.checking => word("Checking…", c.ink_muted),
         Standing::Unchecked if account.like.is_none() || account.like != s.bots.setup.installed => el(),
@@ -410,12 +417,12 @@ fn matches(chat: &Chat, query: &str) -> bool {
 
 fn remove(s: &mut State, id: &str) {
     if let Some(at) = s.bots.chats.iter().position(|chat| chat.id == id) {
-        s.bots.places.removed = Some((at, s.bots.chats.remove(at)));
+        s.bots.places.removed = Some(Removed { at, chat: s.bots.chats.remove(at), until: s.ui.now + UNDO_SECONDS });
     }
 }
 
 fn restore(s: &mut State) {
-    if let Some((at, chat)) = s.bots.places.removed.take() {
+    if let Some(Removed { at, chat, .. }) = s.bots.places.removed.take() {
         let at = at.min(s.bots.chats.len());
         s.bots.chats.insert(at, chat);
     }
@@ -471,7 +478,7 @@ pub(super) fn history(s: &State, width: f32) -> El {
             .color(c.ink).caret(c.ink, c.accent_wash).min_w(0.0).grow(1.0)
             .on_edit(edit_access(|s: &mut State| &mut s.bots.places.query)));
     let mut children = vec![search];
-    let gone = own.removed.as_ref().map(|(_, chat)| (last_at(chat), chat));
+    let gone = own.removed.as_ref().map(|removed| (last_at(&removed.chat), &removed.chat));
     let mut group = "";
     let mut entries: Vec<(u64, &Chat, bool)> = chats.iter().map(|chat| (last_at(chat), *chat, false)).collect();
     if let Some((at, chat)) = gone {
@@ -491,3 +498,6 @@ pub(super) fn history(s: &State, width: f32) -> El {
     }
     column("bots-history", width, children)
 }
+
+#[cfg(test)]
+mod tests;

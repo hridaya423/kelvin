@@ -87,14 +87,19 @@ impl Draft {
         let missing = || "Could not restore all draft images. Check the attachments before sending.".to_owned();
         if self.ready.len() + ids.len() > COUNT { return Err(missing()); }
         let mut size = self.ready.iter().map(|image| image.png.len()).sum::<usize>();
+        let mut complete = true;
         for id in ids {
-            let png = kelvin_ax::attachments::archived(store, id).ok_or_else(missing)?;
-            size += png.len();
-            if size > TOTAL { return Err(missing()); }
-            let preview = thumbnail(&unpack(&png).map_err(|_| missing())?);
-            self.ready.push(Picture { png, preview });
+            if let Some(png) = kelvin_ax::attachments::archived(store, id)
+                && size + png.len() <= TOTAL
+                && let Ok(image) = unpack(&png)
+            {
+                size += png.len();
+                self.ready.push(Picture { png, preview: thumbnail(&image) });
+            } else {
+                complete = false;
+            }
         }
-        Ok(())
+        if complete { Ok(()) } else { Err(missing()) }
     }
 
     pub(in crate::shell) fn is_empty(&self) -> bool {

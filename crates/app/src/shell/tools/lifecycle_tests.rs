@@ -199,8 +199,16 @@ fn undo_while_routing_removes_the_last_segment_only() {
 #[test]
 fn snap_to_grid_finishes_its_check_after_a_click_on_the_board() {
     let (mut rt, _) = running_board();
+    let snap = Action::Command("kelvin.Board.snapToGrid");
     let mut from = V2::ZERO;
-    rt.update(|s: &mut State, _| from = named(s, "P101").pos);
+    rt.update(|s: &mut State, _| {
+        from = named(s, "P101").pos;
+        let track = long_track(s).0;
+        for selected in [HashSet::new(), HashSet::from([track])] {
+            s.set_selection(selected);
+            assert_eq!(crate::shell::palette::reason_for_action(s, snap), Some("Select a footprint first."), "the action is off without a footprint");
+        }
+    });
     let point = window_point(&mut rt, from);
     rt.pointer_move(point.0, point.1);
     rt.pointer_down(point.0, point.1);
@@ -211,7 +219,8 @@ fn snap_to_grid_finishes_its_check_after_a_click_on_the_board() {
         let slot = super::super::grid_slot(View::Board);
         s.ui.grid[slot] = s.ui.grids[slot].iter().position(|&size| size == 1_000_000).unwrap();
         select_footprints(s, &["P101"]);
-        s.run(Action::Command("kelvin.Board.snapToGrid"));
+        assert_eq!(crate::shell::palette::reason_for_action(s, snap), None, "a footprint turns it on");
+        s.run(snap);
     });
     let deadline = Instant::now() + Duration::from_secs(60);
     while !rt.elements().iter().any(|e| e.key.as_deref() == Some("snap-grid-apply")) {

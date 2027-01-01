@@ -12,7 +12,7 @@ use super::{Outcome, Print, PublishError, Result, Volume, io_error};
 use crate::plot::plotter::PlotImage;
 use face::Face;
 use file::Mark;
-use layout::{ACCENT, BODY, BOTTOM, COLUMN, Flow, Goal, INK, Jump, LEFT, Op, Page, RULE, SOFT, TOP, Type, WIDTH, Which};
+use layout::{BODY, BOTTOM, COLUMN, Flow, Goal, INK, Jump, LEFT, Op, Page, RULE, SOFT, TOP, Type, WIDTH, Which};
 use parse::load_image;
 pub(super) use parse::{Block, Run, parse};
 
@@ -76,7 +76,7 @@ fn cover(flow: &mut Flow, dir: &Path, volume: &Volume, print: &Print) {
         flow.picture(image, LEFT + (COLUMN - w) / 2.0, 140.0 + (320.0 - h) / 2.0, w, h);
         y = 510.0;
     }
-    flow.page().over.push(Op::Fill { x: LEFT, y, w: 44.0, h: 3.0, shade: ACCENT });
+    flow.page().over.push(Op::Fill { x: LEFT, y, w: 44.0, h: 3.0, shade: print.accent.into() });
     flow.y = y + 20.0;
     flow.text(&[Run { text: volume.title.clone(), ..Run::default() }], Type { size: 32.0, lead: 40.0, shade: INK, strong: true }, LEFT, COLUMN);
     flow.y += 4.0;
@@ -102,7 +102,7 @@ fn contents(flow: &mut Flow, chapters: &[Chapter], shown: &dyn Fn(&str) -> usize
         let (run, baseline) = (Run::default(), flow.y + 11.0);
         let indent = LEFT + 18.0 * chapter.depth as f32;
         let title_x = indent + if chapter.number.is_empty() { 0.0 } else { 26.0 + 6.0 * chapter.depth as f32 };
-        flow.write(&chapter.number, &run, Type { shade: ACCENT, ..style }, indent, baseline);
+        flow.write(&chapter.number, &run, Type { shade: flow.accent, ..style }, indent, baseline);
         let number = shown(&chapter.page).to_string();
         let number_w = flow.width(&number, &run, BODY);
         let mut title = chapter.title.clone();
@@ -147,17 +147,18 @@ fn made(dir: &Path, volume: &Volume, print: &Print) -> Result<(Vec<u8>, usize)> 
     let Volume { title, book, pages, .. } = volume;
     let faces: BTreeMap<Which, Face> = [(Which::Text, print.faces.text), (Which::Strong, print.faces.strong), (Which::Mono, print.faces.mono)].into_iter().filter_map(|(which, data)| Some((which, Face::new(data)?))).collect();
     let chapters = chapters(dir, book, pages, print)?;
-    let mut flow = Flow::new(&faces, print.labels);
+    let accent = print.accent.on_paper().into();
+    let mut flow = Flow::new(&faces, print.labels, accent);
     cover(&mut flow, dir, volume, print);
     let listed = chapters.len() > PAGES_WITHOUT_CONTENTS;
     let front = if listed {
-        let mut trial = Flow::new(&faces, print.labels);
+        let mut trial = Flow::new(&faces, print.labels, accent);
         contents(&mut trial, &chapters, &|_| 0);
         1 + trial.pages.len()
     } else {
         1
     };
-    let mut body = Flow::new(&faces, print.labels);
+    let mut body = Flow::new(&faces, print.labels, accent);
     let mut marks = Vec::new();
     for chapter in &chapters {
         body.open(&chapter.title, chapter.depth);

@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 
-use kelvin_engine::project::book_publish::{self, Faces, Format, Labels, Print, PublishError, Shelf, Split, Volume};
-use rune::{El, FileDialogOptions, FileDialogResult, Tx, col, row, text};
-use rune_kit::Checkbox;
+use kelvin_engine::project::book_publish::{self, ACCENTS, Accent, Faces, Format, Labels, Print, PublishError, Shelf, Split, Volume};
+use kelvin_engine::settings::color4d::Color4d;
+use rune::{Cursor, El, FileDialogOptions, FileDialogResult, TextEdit, Tx, col, row, text};
+use rune_kit::{Checkbox, TextInput};
 
 use super::agent::counted;
 use super::docs;
@@ -11,6 +12,7 @@ use crate::shell::chrome::{Weight, button};
 use crate::shell::confirm::{self, Dialog, Reply};
 use crate::shell::dialog_shell::{self, Body, Footer, Primary, Spec, Width};
 use crate::shell::feedback::Kind;
+use crate::shell::inspector::color::swatch;
 use crate::shell::palette::form::chip;
 use crate::shell::palette::form_export;
 use crate::shell::parts;
@@ -24,20 +26,23 @@ const FACES: Faces = Faces {
 const TITLE: &str = "Publish the pages";
 const WIDTH: f32 = 560.0;
 const LINKS_SHOWN: usize = 4;
+const COLOR_W: f32 = 104.0;
+const SWATCH: f32 = 20.0;
 
 pub struct Publishing {
     shelf: Shelf,
     chosen: Vec<bool>,
     format: Format,
     split: Split,
+    accent: TextEdit,
     volumes: Vec<Volume>,
     left_out: Vec<(String, String)>,
 }
 
 impl Publishing {
-    fn of(shelf: Shelf, only: Option<usize>) -> Publishing {
+    fn of(shelf: Shelf, only: Option<usize>, accent: Accent) -> Publishing {
         let chosen = (0..shelf.sections.len()).map(|at| only.is_none_or(|only| only == at)).collect();
-        let mut made = Publishing { shelf, chosen, format: Format::Pdf, split: Split::Together, volumes: Vec::new(), left_out: Vec::new() };
+        let mut made = Publishing { shelf, chosen, format: Format::Pdf, split: Split::Together, accent: TextEdit::new(accent.hex()), volumes: Vec::new(), left_out: Vec::new() };
         made.changed();
         made
     }
@@ -89,6 +94,25 @@ fn sections(s: &State, open: &Publishing) -> El {
         .child(col().role("group").label(s.tr("Sections")).children(rows))
 }
 
+fn accent_row(s: &State, open: &Publishing) -> El {
+    let c = &s.theme.c;
+    let now = Accent::parse(&open.accent.text);
+    let swatches = ACCENTS.into_iter().map(|(name, accent)| {
+        let [red, green, blue] = accent.0.map(i32::from);
+        let on = now == Some(accent);
+        row().key(format!("docs-publish-accent-{name}")).role("radio").checked(on).label(s.tr(name)).help(s.tr(name)).size(space::FIELD_H, space::FIELD_H).center().radius(radius::ROW)
+            .border(1.0, if on { c.ink } else { c.raised }).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).focusable(true)
+            .child(swatch(&Color4d::css_rgba(red, green, blue, 1.0), SWATCH, c))
+            .on_press(move |s: &mut State| change(s, |open| open.accent = TextEdit::new(accent.hex())))
+    });
+    let field = TextInput::new(&open.accent).width(Some(COLOR_W)).label(s.tr("Accent color")).text_style(ty::MONO).height(space::FIELD_H).invalid(now.is_none())
+        .on_edit(|s: &mut State| &mut docs(s).publishing.as_mut().expect("the publish dialog is open").accent)
+        .build(&s.theme.kit).key("docs-publish-accent");
+    col().gap(step::S1H)
+        .child(parts::section_heading(c, s.tr("Accent color")))
+        .child(row().gap(step::S1).items_center().child(row().role("radiogroup").label(s.tr("Accent color")).gap(step::S1).children(swatches)).child(rune::spacer()).child(field))
+}
+
 fn left_out(s: &State, open: &Publishing) -> Option<El> {
     let c = &s.theme.c;
     if open.left_out.is_empty() {
@@ -109,9 +133,10 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
     let open = s.docs.as_ref()?.publishing.as_ref()?;
     let format = choice(s, "Format", open.format, [("pdf", "PDF", Format::Pdf), ("html", "Website", Format::Html)], |open, format| open.format = format);
     let files = (open.count() > 1).then(|| choice(s, "Files", open.split, [("together", "All in one", Split::Together), ("apart", "One for each section", Split::Apart)], |open, split| open.split = split));
-    let content = col().w_full().padding(space::DIALOG_PAD).gap(step::S3).child(format).child(sections(s, open)).children(files).children(left_out(s, open));
+    let content = col().w_full().padding(space::DIALOG_PAD).gap(step::S3).child(format).child(sections(s, open)).children(files).child(accent_row(s, open)).children(left_out(s, open));
     let (key, label) = ("docs-publish-ok".to_owned(), s.tr("Publish...").to_owned());
-    let primary = if open.volumes.is_empty() { Primary::Blocked { key, label, reason: s.tr("Choose a section.").to_owned() } } else { Primary::Built(button(&s.theme.kit, key, &label, Weight::Primary).default_button().on_press_tx(|s: &mut State, tx| s.docs_publish(tx))) };
+    let missing = if open.volumes.is_empty() { Some("Choose a section.") } else { Accent::parse(&open.accent.text).is_none().then_some("Write the color as #2E7D4F.") };
+    let primary = if let Some(reason) = missing { Primary::Blocked { key, label, reason: s.tr(reason).to_owned() } } else { Primary::Built(button(&s.theme.kit, key, &label, Weight::Primary).default_button().on_press_tx(|s: &mut State, tx| s.docs_publish(tx))) };
     let summary = match open.volumes.as_slice() {
         [] => None,
         [only] => Some(only.file_name(open.format)),
@@ -145,10 +170,10 @@ impl State {
         let home = self.tr("Home").to_owned();
         let d = docs(self);
         d.load();
-        match Shelf::read(&d.dir, &d.project, &home) {
-            Ok(shelf) => {
+        match Shelf::read(&d.dir, &d.project, &home).and_then(|shelf| Ok((shelf, Accent::remembered(&d.dir)?))) {
+            Ok((shelf, accent)) => {
                 let only = entry.and_then(|entry| shelf.section_of(entry));
-                let open = Publishing::of(shelf, only);
+                let open = Publishing::of(shelf, only, accent);
                 if open.volumes.is_empty() {
                     self.say(Kind::Refusal { near: None }, TITLE, PublishError::NoPages.to_string());
                 } else {
@@ -168,17 +193,17 @@ impl State {
     fn docs_publish(&mut self, tx: &mut Tx) {
         let d = docs(self);
         let Some(open) = d.publishing.as_ref() else { return };
-        let (format, volumes) = (open.format, open.volumes.clone());
+        let (format, volumes, Some(accent)) = (open.format, open.volumes.clone(), Accent::parse(&open.accent.text)) else { return };
         let options = FileDialogOptions { directory: Some(d.dir.clone()), ..FileDialogOptions::default() };
         match volumes.as_slice() {
             [only] if format == Format::Pdf => {
                 let options = FileDialogOptions { title: self.tr("Save the pages as a PDF").into(), file_name: Some(only.file_name(format)), ..options }.filter("PDF", &["pdf"]);
-                tx.save_file(options, move |s: &mut State, result: FileDialogResult, _| s.docs_publish_chosen(result, |s, path| s.docs_publish_to(format, volumes.into_iter().map(|volume| (volume, path.clone())).collect())));
+                tx.save_file(options, move |s: &mut State, result: FileDialogResult, _| s.docs_publish_chosen(result, |s, path| s.docs_publish_to(format, accent, volumes.into_iter().map(|volume| (volume, path.clone())).collect())));
             }
             _ => {
                 let title = if format == Format::Pdf { "Choose the folder for the PDF files" } else { "Choose the folder for the website" };
                 let options = FileDialogOptions { title: self.tr(title).into(), ..options };
-                tx.open_folder(options, move |s: &mut State, result: FileDialogResult, _| s.docs_publish_chosen(result, |s, folder| s.docs_publish_into(format, volumes, folder)));
+                tx.open_folder(options, move |s: &mut State, result: FileDialogResult, _| s.docs_publish_chosen(result, |s, folder| s.docs_publish_into(format, accent, volumes, folder)));
             }
         }
     }
@@ -194,7 +219,7 @@ impl State {
         }
     }
 
-    pub(super) fn docs_publish_into(&mut self, format: Format, volumes: Vec<Volume>, folder: PathBuf) {
+    pub(super) fn docs_publish_into(&mut self, format: Format, accent: Accent, volumes: Vec<Volume>, folder: PathBuf) {
         let whole_site = |volume: &Volume| if volume.section.is_none() { book_publish::site_folder(&folder, &volume.file_name(format)) } else { Ok(folder.join(volume.file_name(format))) };
         let targets: Result<Vec<PathBuf>, PublishError> = volumes.iter().map(|volume| if format == Format::Html { whole_site(volume) } else { Ok(folder.join(volume.file_name(format))) }).collect();
         let targets = match targets {
@@ -204,27 +229,28 @@ impl State {
         let covered: Vec<String> = volumes.iter().zip(&targets).filter(|(_, target)| format == Format::Pdf && target.exists()).map(|(volume, _)| volume.section.clone().unwrap_or_else(|| volume.file_name(format))).collect();
         let work: Vec<(Volume, PathBuf)> = volumes.into_iter().zip(targets).collect();
         if covered.is_empty() {
-            return self.docs_publish_to(format, work);
+            return self.docs_publish_to(format, accent, work);
         }
         let title = self.tr_with("Replace %s?", &[&counted(covered.len(), "file", "files")]);
         let place = folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy();
         let words = self.tr_with("The folder %s already has the PDF of: %s.", &[&place, &covered.join(", ")]);
         let dialog = Dialog::new(&title, &words, move |s: &mut State, answer| {
             if answer.reply == Reply::Yes {
-                s.docs_publish_to(format, work);
+                s.docs_publish_to(format, accent, work);
             }
         });
         confirm::show(self, dialog.buttons(&[(Reply::Yes, "Replace"), (Reply::Cancel, "Cancel")], Some(Reply::Cancel)).destructive(Reply::Yes));
     }
 
-    fn docs_publish_to(&mut self, format: Format, work: Vec<(Volume, PathBuf)>) {
+    fn docs_publish_to(&mut self, format: Format, accent: Accent, work: Vec<(Volume, PathBuf)>) {
         let (labels, details) = (self.docs_labels(), self.docs_details());
         let (Some(d), Some((_, first))) = (self.docs.as_ref(), work.first()) else { return };
         let (dir, claimed, count) = (d.dir.clone(), first.clone(), work.len());
         let shown = if count == 1 { first.clone() } else { first.parent().unwrap_or(first).to_path_buf() };
         let run = move || {
             let painter = super::diagrams::Painter::default();
-            let print = Print { labels: &labels, draw: &|source| painter.draw(source), faces: FACES, details: &details };
+            let print = Print { labels: &labels, draw: &|source| painter.draw(source), faces: FACES, details: &details, accent };
+            accent.remember(&dir)?;
             work.iter().try_fold(0, |pages, (volume, to)| book_publish::publish(&dir, volume, &print, format, to).map(|outcome| pages + outcome.pages))
         };
         let then = move |s: &mut State, done: Result<usize, PublishError>| match done {
@@ -256,7 +282,8 @@ pub mod scenes {
         (open.format, open.split) = (format, split);
         open.changed();
         let folder = d.dir.join(folder);
-        s.docs_publish_into(format, open.volumes, folder);
+        let Some(accent) = Accent::parse(&open.accent.text) else { return };
+        s.docs_publish_into(format, accent, open.volumes, folder);
     }
 
     pub fn site(s: &mut State) {

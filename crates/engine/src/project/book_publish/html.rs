@@ -6,11 +6,12 @@ use pulldown_cmark::{BlockQuoteKind, Event, Parser, Tag, TagEnd};
 
 use super::book::{self, Book, Entry, Link};
 use super::super::book_rename;
-use super::{Draw, Labels, MARKDOWN, Outcome, PublishError, Result, Volume, io_error, is_diagram};
+use super::{Draw, Labels, MARKDOWN, Outcome, Print, PublishError, Result, Volume, io_error, is_diagram};
 
 const MADE_BY: &str = "<meta name=\"generator\" content=\"Kelvin\">";
 
-pub(super) fn publish(dir: &Path, volume: &Volume, labels: &Labels, draw: Draw, to: &Path) -> Result<Outcome> {
+pub(super) fn publish(dir: &Path, volume: &Volume, print: &Print, to: &Path) -> Result<Outcome> {
+    let (labels, draw) = (print.labels, print.draw);
     let Volume { title, book, pages, .. } = volume;
     let site = Site { front: pages.iter().find(|page| *page == book::HOME).or(pages.first()).ok_or(PublishError::NoPages)?, pages };
     if to.exists() && !to.is_dir() {
@@ -22,7 +23,8 @@ pub(super) fn publish(dir: &Path, volume: &Volume, labels: &Labels, draw: Draw, 
     let mut files = 1;
     let mut copies: Vec<(PathBuf, String)> = Vec::new();
     let mut drawn: Vec<Vec<u8>> = Vec::new();
-    write(&to.join("style.css"), CSS.as_bytes())?;
+    let (day, night) = (print.accent.on_paper().hex(), print.accent.at_night().hex());
+    write(&to.join("style.css"), format!(":root {{ --accent: {day}; }}\n@media (prefers-color-scheme: dark) {{ :root {{ --accent: {night}; }} }}\n{CSS}").as_bytes())?;
     for page in pages {
         let text = book::read_page(dir, page).map_err(PublishError::Book)?.unwrap_or_default();
         let body = body(dir, page, &text, &site, labels, draw, &mut copies, &mut drawn);
@@ -467,7 +469,7 @@ h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 1.5em 0 0.5em; }
 h1 { font-size: 28px; margin-top: 0; }
 h2 { font-size: 22px; }
 h3 { font-size: 18px; }
-a { color: #0a5aa8; }
+a { color: var(--accent); }
 code { font: 14px ui-monospace, monospace; background: #f0f0f0; padding: 1px 4px; border-radius: 3px; }
 pre { background: #f0f0f0; padding: 12px; border-radius: 6px; overflow-x: auto; }
 pre code { background: none; padding: 0; }
@@ -495,7 +497,6 @@ img { max-width: 100%; }
 @media (prefers-color-scheme: dark) {
   body { color: #e2e2e2; background: #1c1c1c; }
   .sidebar { background: #171717; border-color: #333; }
-  a { color: #7ab0e8; }
   .sidebar a { color: #e2e2e2; }
   code, pre, th { background: #2a2a2a; }
   th, td { border-color: #444; }

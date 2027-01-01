@@ -25,7 +25,7 @@ fn a_published_book_keeps_its_words_and_links_and_never_covers_other_files() {
 
     let draw = |source: &str| source.contains("-->").then(|| Diagram { png: b"drawn".to_vec(), width: 120 });
     let labels = labels();
-    let print = Print { labels: &labels, draw: &draw, faces: FACES, details: &[("Revision".to_owned(), "B".to_owned())] };
+    let print = Print { labels: &labels, draw: &draw, faces: FACES, details: &[("Revision".to_owned(), "B".to_owned())], accent: Accent([255, 212, 0]) };
     let site = dir.join("site");
     let shelf = || Shelf::read(&dir, "Board", "Home").unwrap();
     let whole = |format: Format| {
@@ -61,6 +61,14 @@ fn a_published_book_keeps_its_words_and_links_and_never_covers_other_files() {
     assert!(read.contains("Power/A") && read.contains("Board") && !read.contains("Tests") && !read.contains("Documentation"), "{read}");
     fs::remove_file(dir.join("Doc/tests.md")).unwrap();
     fs::write(dir.join("Doc/SUMMARY.md"), "# Summary\n\n[Start](README.md)\n\n- [Power](power.md)\n    - [5 V](power/regulator.md)\n").unwrap();
+
+    let css = fs::read_to_string(site.join("style.css")).unwrap();
+    assert!(css.contains("--accent: #8A7200;") && css.contains("--accent: #FFD400;"), "yellow is darker on white and stays on black: {}", &css[..140]);
+    fs::create_dir_all(dir.join(".kelvin")).unwrap();
+    fs::write(dir.join(".kelvin/docs.json"), "{\"other\": 1}").unwrap();
+    Accent([46, 125, 79]).remember(&dir).unwrap();
+    assert_eq!(Accent::remembered(&dir).unwrap(), Accent([46, 125, 79]));
+    assert!(fs::read_to_string(dir.join(".kelvin/docs.json")).unwrap().contains("\"other\": 1"), "a setting that Kelvin does not know stays");
 
     let other = dir.join("other");
     fs::create_dir_all(&other).unwrap();

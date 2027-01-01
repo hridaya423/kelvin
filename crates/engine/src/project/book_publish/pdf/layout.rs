@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use pulldown_cmark::{Alignment, BlockQuoteKind};
 
-use super::super::Labels;
+use super::super::{Accent, Labels};
 use super::face::Face;
 use super::parse::{Block, Run};
 use crate::font::layout::Placement;
@@ -28,7 +28,12 @@ pub(super) const INK: Shade = Shade(28, 28, 31);
 pub(super) const SOFT: Shade = Shade(104, 104, 112);
 pub(super) const RULE: Shade = Shade(221, 221, 226);
 pub(super) const WASH: Shade = Shade(246, 246, 248);
-pub(super) const ACCENT: Shade = Shade(184, 92, 40);
+
+impl From<Accent> for Shade {
+    fn from(Accent([red, green, blue]): Accent) -> Shade {
+        Shade(red, green, blue)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Which {
@@ -94,6 +99,7 @@ struct Line {
 pub(super) struct Flow<'a> {
     pub faces: &'a BTreeMap<Which, Face>,
     pub labels: &'a Labels,
+    pub accent: Shade,
     pub pages: Vec<Page>,
     pub images: Vec<PlotImage>,
     pub places: BTreeMap<String, (usize, f32)>,
@@ -127,8 +133,8 @@ fn plain(text: &str) -> Vec<Run> {
 }
 
 impl<'a> Flow<'a> {
-    pub fn new(faces: &'a BTreeMap<Which, Face>, labels: &'a Labels) -> Flow<'a> {
-        Flow { faces, labels, pages: Vec::new(), images: Vec::new(), places: BTreeMap::new(), y: TOP, gap: 0.0, chapter: String::new() }
+    pub fn new(faces: &'a BTreeMap<Which, Face>, labels: &'a Labels, accent: Shade) -> Flow<'a> {
+        Flow { faces, labels, accent, pages: Vec::new(), images: Vec::new(), places: BTreeMap::new(), y: TOP, gap: 0.0, chapter: String::new() }
     }
 
     pub fn page(&mut self) -> &mut Page {
@@ -270,7 +276,7 @@ impl<'a> Flow<'a> {
 
     pub fn write(&mut self, text: &str, run: &Run, style: Type, x: f32, baseline: f32) {
         let (face, size) = (Self::face_of(run, style), Self::size_of(run, style));
-        let shade = if run.link.is_some() { ACCENT } else { style.shade };
+        let shade = if run.link.is_some() { self.accent } else { style.shade };
         if self.faces.get(&face).is_some_and(|face| face.has(text)) {
             self.page().over.push(Op::Text { x, y: baseline, size, face, shade, lean: run.lean, text: text.to_owned() });
             return;
@@ -318,7 +324,7 @@ impl<'a> Flow<'a> {
         let indent = if number.is_empty() { 0.0 } else { self.width(number, &run, style) + style.size * 0.55 };
         self.room(style.lead);
         let baseline = self.y + (style.lead - style.size * 1.2) / 2.0 + style.size * ASCENT;
-        self.write(number, &run, Type { shade: ACCENT, ..style }, LEFT, baseline);
+        self.write(number, &run, Type { shade: self.accent, ..style }, LEFT, baseline);
         self.text(&plain(title), style, LEFT + indent, COLUMN - indent);
     }
 
@@ -433,9 +439,10 @@ impl<'a> Flow<'a> {
 
     fn tick(&mut self, done: bool, x: f32, baseline: f32) {
         let (left, top, side) = (x + 0.5, baseline - 7.8, 8.4);
+        let accent = self.accent;
         let page = self.page();
         if done {
-            page.over.push(Op::Fill { x: left, y: top, w: side, h: side, shade: ACCENT });
+            page.over.push(Op::Fill { x: left, y: top, w: side, h: side, shade: accent });
             page.over.push(Op::Pen { points: vec![(left + 2.0, top + 4.4), (left + 3.7, top + 6.1), (left + 6.5, top + 2.5)], width: 1.1, shade: Shade(255, 255, 255) });
         } else {
             page.over.push(Op::Pen { points: vec![(left, top), (left + side, top), (left + side, top + side), (left, top + side), (left, top)], width: 0.8, shade: SOFT });

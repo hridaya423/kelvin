@@ -1,3 +1,4 @@
+mod accent;
 mod html;
 mod pdf;
 #[cfg(test)]
@@ -11,6 +12,7 @@ use std::path::{Path, PathBuf};
 use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Options};
 
 use super::book::{self, BookError, DOC_DIR};
+pub use accent::{ACCENTS, Accent};
 pub use volumes::{Shelf, Split, Volume};
 
 const MARKDOWN: Options = Options::ENABLE_TABLES.union(Options::ENABLE_TASKLISTS).union(Options::ENABLE_STRIKETHROUGH).union(Options::ENABLE_GFM);
@@ -54,6 +56,7 @@ pub struct Print<'a> {
     pub draw: Draw<'a>,
     pub faces: Faces,
     pub details: &'a [(String, String)],
+    pub accent: Accent,
 }
 
 impl Labels {
@@ -116,7 +119,7 @@ pub fn publish(dir: &Path, volume: &Volume, print: &Print, format: Format, to: &
         return Err(PublishError::IntoTheBook(to.to_path_buf()));
     }
     match format {
-        Format::Html => html::publish(dir, volume, print.labels, print.draw, to),
+        Format::Html => html::publish(dir, volume, print, to),
         Format::Pdf => pdf::publish(dir, volume, print, to),
     }
 }

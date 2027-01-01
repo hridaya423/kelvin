@@ -18,7 +18,7 @@ fn a_published_book_keeps_its_words_and_links_and_never_covers_other_files() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("Doc/power")).unwrap();
     fs::write(dir.join("README.md"), "# Repository\n").unwrap();
-    fs::write(dir.join("Doc/README.md"), "# Board\n\nSee [5 V](power/regulator.md#noise), [U3](../board.kicad_pcb#U3), [gone](gone.md) and [front](../README.md).\n").unwrap();
+    fs::write(dir.join("Doc/README.md"), "# Main board\n\nSee [5 V](power/regulator.md#noise), [U3](../board.kicad_pcb#U3), [gone](gone.md) and [front](../README.md).\n").unwrap();
     fs::write(dir.join("Doc/SUMMARY.md"), "# Summary\n\n[Start](README.md)\n\n- [Power](power.md)\n    - [5 V](power/regulator.md)\n").unwrap();
     fs::write(dir.join("Doc/power.md"), "# Power\n\n```mermaid\ngraph LR\nA --> B\n```\n\n```mermaid\n<nothing>\n```\n").unwrap();
     fs::write(dir.join("Doc/power/regulator.md"), "# 5 V\n\n## Noise\n\nBack [home](../README.md).\n").unwrap();
@@ -38,6 +38,7 @@ fn a_published_book_keeps_its_words_and_links_and_never_covers_other_files() {
     assert!(home.contains("<a href=\"Doc/power/regulator.html#noise\">5 V</a>, <code>U3</code>, gone and front"), "{home}");
     assert_eq!((home.matches("href=\"index.html\">Start<").count(), home.contains(">Home<")), (1, false), "the index names the home page once: {home}");
     assert!(fs::read_to_string(site.join("Doc/power/regulator.html")).unwrap().contains("Back <a href=\"../../index.html\">home</a>"));
+    assert!(home.contains(">Main board</a></h1>"), "the first page names the book: {home}");
     let power = fs::read_to_string(site.join("Doc/power.html")).unwrap();
     assert!(power.contains("<img src=\"../kelvin-diagrams/1.png\" width=\"120\" alt=\"graph LR\nA --&gt; B\">") && power.contains("<code class=\"language-mermaid\">&lt;nothing&gt;"), "{power}");
     assert_eq!(fs::read(site.join("kelvin-diagrams/1.png")).unwrap(), b"drawn");
@@ -58,7 +59,7 @@ fn a_published_book_keeps_its_words_and_links_and_never_covers_other_files() {
     let file = dir.join("part.pdf");
     super::publish(&dir, &apart[1], &print, Format::Pdf, &file).unwrap();
     let read = pdf_extract::extract_text_from_mem(&fs::read(&file).unwrap()).unwrap();
-    assert!(read.contains("Power/A") && read.contains("Board") && !read.contains("Tests") && !read.contains("Documentation"), "{read}");
+    assert!(read.contains("Power/A") && read.contains("Main board") && !read.contains("Tests") && !read.contains("Documentation"), "{read}");
     fs::remove_file(dir.join("Doc/tests.md")).unwrap();
     fs::write(dir.join("Doc/SUMMARY.md"), "# Summary\n\n[Start](README.md)\n\n- [Power](power.md)\n    - [5 V](power/regulator.md)\n").unwrap();
 

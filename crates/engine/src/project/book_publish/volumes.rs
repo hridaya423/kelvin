@@ -23,12 +23,14 @@ pub struct Shelf {
     pub sections: Vec<Section>,
     dir: PathBuf,
     project: String,
+    name: String,
     book: Book,
 }
 
 #[derive(Clone, Debug)]
 pub struct Volume {
     pub title: String,
+    pub name: String,
     pub project: String,
     pub section: Option<String>,
     pub(super) book: Book,
@@ -86,7 +88,9 @@ impl Shelf {
                 sections.push(Section { title: top.title.clone(), number: top.number.clone(), pages, entries, home: top.page.as_deref() == Some(book::HOME) });
             }
         }
-        Ok(Shelf { sections, dir: dir.to_path_buf(), project: project.to_owned(), book })
+        let front = book::read_page(dir, book::HOME).map_err(PublishError::Book)?.unwrap_or_default();
+        let name = book::headings(&front).into_iter().find(|heading| heading.level == 1 && !heading.title.is_empty()).map_or_else(|| project.to_owned(), |heading| heading.title);
+        Ok(Shelf { sections, dir: dir.to_path_buf(), project: project.to_owned(), name, book })
     }
 
     pub fn section_of(&self, entry: usize) -> Option<usize> {
@@ -98,7 +102,7 @@ impl Shelf {
         if format == Format::Pdf && pages.iter().any(|page| !book.unlisted.contains(page)) {
             pages.retain(|page| !book.unlisted.contains(page));
         }
-        (!pages.is_empty()).then(|| Volume { title: title.to_owned(), project: self.project.clone(), section, book, pages })
+        (!pages.is_empty()).then(|| Volume { title: title.to_owned(), name: self.name.clone(), project: self.project.clone(), section, book, pages })
     }
 
     fn together(&self, chosen: &[bool]) -> Book {
@@ -130,10 +134,10 @@ impl Shelf {
     pub fn volumes(&self, chosen: &[bool], split: Split, format: Format) -> Vec<Volume> {
         let count = chosen.iter().filter(|chosen| **chosen).count();
         if count == self.sections.len() && (split == Split::Together || count < 2) {
-            return self.volume(&self.project, None, self.book.clone(), format).into_iter().collect();
+            return self.volume(&self.name, None, self.book.clone(), format).into_iter().collect();
         }
         if split == Split::Together && count > 1 {
-            return self.volume(&self.project, None, self.together(chosen), format).into_iter().collect();
+            return self.volume(&self.name, None, self.together(chosen), format).into_iter().collect();
         }
         let mut names: Vec<String> = Vec::new();
         let mut made = Vec::new();
@@ -142,7 +146,7 @@ impl Shelf {
             let taken = |name: &str| names.iter().any(|held| held.to_lowercase() == name.to_lowercase());
             let name = if taken(&plain) { (2..).map(|nth| format!("{plain} {nth}")).find(|name| !taken(name)).unwrap_or_default() } else { plain };
             names.push(name.clone());
-            let title = if section.home { &self.project } else { &section.title };
+            let title = if section.home { &self.name } else { &section.title };
             made.extend(self.volume(title, Some(name), self.alone(section), format));
         }
         made

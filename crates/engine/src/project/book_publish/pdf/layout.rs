@@ -296,9 +296,6 @@ impl<'a> Flow<'a> {
         let baseline = self.y + (style.lead - style.size * 1.2) / 2.0 + style.size * ASCENT;
         for Piece { x: at, w, run } in line.pieces {
             let left = x + at;
-            if run.code {
-                self.page().under.push(Op::Fill { x: left - 1.5, y: baseline - style.size * 0.86, w: w + 3.0, h: style.size * 1.16, shade: Shade(238, 238, 241) });
-            }
             self.write(&run.text, &run, style, left, baseline);
             if run.struck {
                 let y = baseline - style.size * 0.28;

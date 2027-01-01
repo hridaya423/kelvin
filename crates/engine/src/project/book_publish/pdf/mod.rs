@@ -66,25 +66,29 @@ fn fitted(image: &PlotImage, wide: f32, tall: f32) -> (f32, f32) {
 
 fn cover(flow: &mut Flow, dir: &Path, volume: &Volume, print: &Print) {
     flow.turn();
+    let mut room = COLUMN;
     if let Some(logo) = picture(dir, LOGO) {
         let (w, h) = fitted(&logo, 130.0, 44.0);
-        flow.picture(logo, LEFT, 64.0, w, h);
+        flow.picture(logo, LEFT + COLUMN - w, TOP, w, h);
+        room -= w + 24.0;
     }
-    let mut y = 330.0;
-    if let Some(image) = picture(dir, COVER) {
-        let (w, h) = fitted(&image, COLUMN, 320.0);
-        flow.picture(image, LEFT + (COLUMN - w) / 2.0, 140.0 + (320.0 - h) / 2.0, w, h);
-        y = 510.0;
-    }
-    flow.page().over.push(Op::Fill { x: LEFT, y, w: 44.0, h: 3.0, shade: print.accent.into() });
-    flow.y = y + 20.0;
-    flow.text(&[Run { text: volume.title.clone(), ..Run::default() }], Type { size: 32.0, lead: 40.0, shade: INK, strong: true }, LEFT, COLUMN);
+    let accent = flow.accent;
+    flow.text(&[Run { text: volume.title.clone(), ..Run::default() }], Type { size: 36.0, lead: 45.0, shade: accent, strong: true }, LEFT, room);
     flow.y += 4.0;
-    let under = if volume.title == volume.project { &print.labels.documentation } else { &volume.project };
+    let under = if volume.title == volume.name { &print.labels.documentation } else { &volume.name };
     flow.text(&[Run { text: under.clone(), ..Run::default() }], Type { size: 14.0, lead: 20.0, shade: SOFT, strong: false }, LEFT, COLUMN);
     let mut y = BOTTOM - 16.0 * print.details.len() as f32;
+    let line = y - 22.0;
+    if let Some(image) = picture(dir, COVER) {
+        let (top, bottom) = (flow.y + 36.0, line - 36.0);
+        let (w, h) = fitted(&image, COLUMN, bottom - top);
+        flow.picture(image, LEFT + (COLUMN - w) / 2.0, top + (bottom - top - h) / 2.0, w, h);
+    }
+    if !print.details.is_empty() {
+        flow.page().over.push(Op::Fill { x: LEFT, y: line, w: COLUMN, h: 1.0, shade: print.accent.into() });
+    }
     for (name, value) in print.details {
-        flow.write(name, &Run::default(), Type { size: 9.0, ..SMALL }, LEFT, y);
+        flow.write(name, &Run::default(), Type { size: 9.0, shade: accent, ..SMALL }, LEFT, y);
         flow.write(value, &Run::default(), Type { size: 9.0, shade: INK, ..SMALL }, LEFT + 90.0, y);
         y += 16.0;
     }
@@ -184,7 +188,7 @@ fn made(dir: &Path, volume: &Volume, print: &Print) -> Result<(Vec<u8>, usize)> 
         }
         flow.pages.push(page);
     }
-    furnish(&mut flow, &volume.project, front);
+    furnish(&mut flow, &volume.name, front);
     let count = flow.pages.len();
     Ok((file::written(title, &flow.pages, &flow.images, &faces, &marks, &places), count))
 }

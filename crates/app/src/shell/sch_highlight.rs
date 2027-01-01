@@ -41,6 +41,7 @@ pub fn clear(s: &mut State) {
 pub fn set_connection(s: &mut State, name: String) {
     let (Some(engine), Some(sheets)) = (s.engine.as_ref(), s.sheets.as_mut()) else { return };
     let Some(schematic) = engine.design().schematic.as_ref() else { return };
+    s.auto_net = None;
     if name.is_empty() || name != sheets.highlighted {
         sheets.bus_members = false;
     } else {

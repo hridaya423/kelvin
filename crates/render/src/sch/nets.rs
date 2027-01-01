@@ -26,6 +26,7 @@ const SCH_IU_PER_MIL: f64 = 254.0;
 #[derive(Clone, Debug, Default)]
 pub struct SheetNets {
     pub styles: HashMap<Kiid, NetStyle>,
+    pub wire_nets: HashMap<Kiid, String>,
     pub on_bus: HashSet<Kiid>,
     pub label_nets: HashMap<Kiid, LabelNet>,
     pub intersheet_refs: HashMap<Kiid, String>,
@@ -162,6 +163,9 @@ fn graph_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings: &S
                 nets.on_bus.insert(uuid);
             }
             let name = graph.conns.name(conn, false);
+            if matches!(item.ty, ItemType::Wire | ItemType::Junction) && !graph.conns.is_bus(conn) && !name.is_empty() {
+                nets.wire_nets.insert(uuid, name.to_owned());
+            }
             let (class, style) = by_net.entry(name).or_insert_with(|| {
                 let class = classes.effective_name(name);
                 let style = effective_style(&class, &net_settings, &default);

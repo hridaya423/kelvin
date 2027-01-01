@@ -685,6 +685,7 @@ pub fn apply(s: &mut State, ids: &[Kiid], mods: Modifiers) {
         }
     }
     s.set_selection(selection);
+    s.highlight_picked_net();
     s.probe_other = true;
 }
 

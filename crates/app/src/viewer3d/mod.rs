@@ -685,8 +685,12 @@ impl State {
             BoardItemRef::Footprint(index) | BoardItemRef::Field(index) | BoardItemRef::Pad { footprint: index, .. } => board.footprints.get(index as usize),
             _ => None,
         });
-        let selected = footprint.map(|footprint| footprint.uuid).into_iter().collect();
-        self.set_selection(selected);
+        let selected = match item {
+            Some(BoardItemRef::Track(index)) => board.tracks.get(index as usize).map(BoardTrack::uuid),
+            _ => footprint.map(|footprint| footprint.uuid),
+        };
+        self.set_selection(selected.into_iter().collect());
+        self.highlight_picked_net();
         self.probe_other = crate::shell::workspace::split::showing_both(self);
         self.show_3d_status();
     }

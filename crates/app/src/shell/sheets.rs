@@ -354,6 +354,20 @@ impl Sheets {
         self.owner.get(&handle.0).copied()
     }
 
+    pub(super) fn wire_net(&self, id: &Kiid) -> Option<&str> {
+        let nets = self.nets.get(self.current)?;
+        nets.wire_nets.get(id).map(String::as_str).or_else(|| nets.label_nets.get(id).filter(|_| !nets.on_bus.contains(id)).map(|label| label.name.as_str()))
+    }
+
+    pub(super) fn net_sheet(&self) -> Option<usize> {
+        if self.highlighted.is_empty() || self.highlights.get(self.current).is_some_and(|net| !net.items.is_empty()) { return None; }
+        self.highlights.iter().position(|net| !net.items.is_empty())
+    }
+
+    pub(super) fn net_bounds(&self, scene: &Scene) -> Option<(V2, V2)> {
+        self.bounds(scene, &self.highlights.get(self.current)?.items)
+    }
+
     pub fn highlight(&mut self, schematic: &Schematic, connection: String) {
         self.highlights = if connection.is_empty() { Vec::new() } else { net_highlights(schematic, &self.settings, &connection, self.bus_members) };
         self.highlighted = connection;

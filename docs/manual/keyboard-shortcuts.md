@@ -100,18 +100,24 @@ Press `Shift+F10` to open the selected part’s context menu. Start typing to se
 | Paste the copied circuit with its board layout | `Ctrl+Alt+V` | `⌥⌘V` |
 | Find Next | `F3` | `F3` |
 | Find Previous | `Shift+F3` | `⇧F3` |
-| Gerber Viewer | `Ctrl+G` or `Ctrl+3` | `⌘G` or `⌘3` |
+| Gerber Viewer | `Ctrl+G` | `⌘G` |
 | 3D Viewer | `Alt+3` | `⌥3` |
 | Refresh | `Ctrl+R` or `F5` | `⌘R` or `F5` |
 | Print... | `Ctrl+P` | `⌘P` |
 | Cycle Arc Editing Mode | `Ctrl+Space` | `⌥⇧Space` |
+
+## Board and schematic editors
+
+| Action | Windows and Linux | macOS |
+| --- | --- | --- |
+| Switch to 3D | `Ctrl+3` | `⌘3` |
 
 ## Board editor
 
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |
 | Appearance | `Alt+L` | `⌥L` |
-| Search | `Ctrl+G` | `⌘G` |
+| Search | `Ctrl+Alt+G` | `⌥⌘G` |
 | Switch layer preset | `Ctrl+Tab` | `⌃⇥` |
 | Switch viewport | `Shift+Tab` | `⇧⇥` |
 | Properties... | `E` | `E` |
@@ -197,6 +203,7 @@ Press `Shift+F10` to open the selected part’s context menu. Start typing to se
 | Find similar | `Ctrl+Shift+I` | `⇧⌘I` |
 | Select All Unconnected Footprints | `O` | `O` |
 | Grab Nearest Unconnected Footprints | `Shift+O` | `⇧O` |
+| Flip Board View | `Ctrl+Alt+F` | `⌥⌘F` |
 | Sketch Tracks | `K` | `K` |
 | Position Relative To... | `Shift+P` | `⇧P` |
 | Move Exactly... | `Shift+M` | `⇧M` |
@@ -274,7 +281,7 @@ Press `Shift+F10` to open the selected part’s context menu. Start typing to se
 
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |
-| Search | `Ctrl+G` | `⌘G` |
+| Search | `Ctrl+Alt+G` | `⌥⌘G` |
 | Show parts panel | `\` | `\` |
 | New... | `Ctrl+N` | `⌘N` |
 | Open... | `Ctrl+O` | `⌘O` |
@@ -359,6 +366,8 @@ Press `Shift+F10` to open the selected part’s context menu. Start typing to se
 
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |
+| Switch to Schematic Editor | `Ctrl+1` | `⌘1` |
+| Switch to PCB Editor | `Ctrl+2` | `⌘2` |
 | View Front | `Y` | `Y` |
 | View Back | `Shift+Y` | `⇧Y` |
 | View Left | `Shift+X` | `⇧X` |
@@ -386,6 +395,7 @@ Press `Shift+F10` to open the selected part’s context menu. Start typing to se
 
 | Action | KiCad 10 | Kelvin |
 | --- | --- | --- |
+| Search | `Ctrl+G` | `Ctrl+Alt+G` |
 | Hierarchy Navigator | `Ctrl+H` | `Alt+H` |
 | Redo | `Ctrl+Y` | `Ctrl+Shift+Z` |
 | Zoom to Fit | `Home` | `Ctrl+0` or `Shift+1` |

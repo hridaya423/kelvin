@@ -67,7 +67,8 @@ fn tables() -> String {
         .filter_map(|bind| {
             let kicad = kicad_key(bind.id, windows)?;
             let name = if bind.name.is_empty() { bind.id } else { bind.name.as_str() };
-            let own: Vec<Chord> = keymap.binds.iter().filter(|other| other.id == bind.id).flat_map(|other| other.keys.chords_on(windows).iter().copied()).collect();
+            let mut own: Vec<Chord> = keymap.binds.iter().filter(|other| other.id == bind.id).flat_map(|other| other.keys.chords_on(windows).iter().copied()).collect();
+            own.dedup();
             let own = if own.is_empty() { "none".to_owned() } else { labels(&own, windows) };
             Some(format!("| {} | {} | {} |\n", name.replace('|', "\\|"), code_span(&kicad.label_on(windows)), own))
         })

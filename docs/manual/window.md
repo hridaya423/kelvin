@@ -46,7 +46,11 @@ Use the view switch in the title bar to pick one of seven views for the open pro
 | **Footprint** | Library footprints |
 | **Symbol** | Library symbols |
 
-Press `Ctrl+1` for **Schematic** or `Ctrl+2` for **Board**. On a Mac, use `⌘1` and `⌘2`. These shortcuts switched places in 0.2.7 to match the tabs. Press `Alt+3` to open the **3D** view, `Alt+B` to open or leave the **BOM** and `Ctrl+3` to open the **Gerber** viewer. To open the **Footprint** or **Symbol** view, run **Footprint Editor** or **Symbol Editor** from the command palette. In a narrow window, the view switch collapses into a **Views** menu.
+Select a part and press `Ctrl+1` for **Schematic**, `Ctrl+2` for **Board** or `Ctrl+3` for **3D**. On a Mac, use `⌘1`, `⌘2` and `⌘3`. With cross-probing enabled, the corresponding symbol or footprint stays selected. `Alt+3` still toggles between **3D** and **Board**.
+
+To look at the other side without moving a part, press `Ctrl+Alt+F` (`⌥⌘F` on Mac) in **Board**, or `F` in **3D**. In the board editor, `F` flips the selected item instead.
+
+Press `Alt+B` to open or leave the **BOM** and `Ctrl+G` (`⌘G` on Mac) to open the **Gerber** viewer. To open the **Footprint** or **Symbol** view, run **Footprint Editor** or **Symbol Editor** from the command palette. In a narrow window, the view switch collapses into a **Views** menu.
 
 ## Split view
 
@@ -78,7 +82,7 @@ Kelvin keeps secondary panels tucked around the edges of the canvas. Press `Ctrl
 - **Checks (right):** Press `Alt+C` or click **Checks** in the title bar to run DRC, ERC, and schematic parity. See [Checks](checks.md).
 - **Properties (right):** Press `Alt+I` to edit the selected item in the tab beside Checks. With nothing selected, it shows the board or the sheet, and you can edit the title block there.
 - **Net inspector (bottom):** Run **Net Inspector** from the command palette.
-- **Search (bottom):** Press `Ctrl+G` in the board or schematic editor. On the board, it lists footprints, zones, nets, ratsnest, text, groups, and drills. On the schematic, it lists symbols, power, text, labels, and groups.
+- **Search (bottom):** Press `Ctrl+Alt+G` (`⌥⌘G` on Mac) in the board or schematic editor. On the board, it lists footprints, zones, nets, ratsnest, text, groups, and drills. On the schematic, it lists symbols, power, text, labels, and groups.
 
 The footer of the canvas displays the current grid size and zoom level.
 

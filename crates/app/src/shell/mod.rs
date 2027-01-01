@@ -1115,15 +1115,14 @@ impl State {
         tools::selection_tool(self);
         self.idle_units[self.ui.view as usize] = (self.doc.cursor.units, self.imperial_unit);
         (self.doc.cursor.units, self.imperial_unit) = self.idle_units[view as usize];
+        let from_3d = !split_open && self.ui.view == View::Board3d && matches!(view, View::Board | View::Schematic) && !self.selected.is_empty();
         self.ui.view = view;
         if split_open { workspace::split::refocused(self); }
         self.checks_follow_view(view); self.xray_follows_view(view);
         self.ui.marquee = None;
-        let marked = std::mem::take(&mut self.probe_other);
+        let marked = std::mem::take(&mut self.probe_other) || from_3d;
         let probe = marked && (!workspace::split::stored_both(self) || self.split.linked) && (!matches!(view, View::Schematic | View::Board) || self.cross_probing().cross_probing_on_selection);
-        if probe && view == View::Schematic {
-            self.go_to_selected_sheet();
-        }
+        if probe && view == View::Schematic { self.go_to_selected_sheet(); }
         let mut ids = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.selected));
         if marked && !probe {
             ids.clear();

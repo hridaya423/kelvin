@@ -30,8 +30,10 @@ AI is optional. You can design, check, and export a board without an agent, an a
 | [Board layout and routing](board.md) | Placing footprints, moving and rotating, routing, vias, length tuning, the autorouter, zones, layers, and board setup |
 | [Several boards in one product](assembly.md) | Placing boards together, wiring and fit checks, screws and cases, the parts list, the assembly guide and the box-build package |
 | [3D view](3d.md) | Studio, Product and Hero stills, lighting, mask finish and glow |
+| [Project pages (Docs)](docs.md) | The project's Markdown pages: README.md as Home, the mdBook index in `Doc/SUMMARY.md`, links to parts, new pages, editing and renaming |
 | [Checks](checks.md) | DRC, ERC, and schematic parity in the Checks panel, markers, exclusions, and reports |
 | [Fabrication output](fabrication.md) | Gerbers, drill files, placement, BOM, the fab bundle for JLCPCB, PCBWay, and OSH Park, 3D exports, and the Gerber viewer |
+| [Project pages](docs.md) | The Docs view: Markdown pages beside the design, links to parts, agent edits, and publishing as a PDF or a website |
 | [Working with AI](ai.md) | The agent bar inside Kelvin, outside agents over MCP, the headless command line, and review, accept, reject, and undo |
 | [Coming from KiCad and Altium](from-kicad-and-altium.md) | Where KiCad features live in Kelvin, shortcut differences, importing settings, and Altium terms and keys |
 | [Keyboard shortcuts](keyboard-shortcuts.md) | Every default shortcut across all editors, generated from the keymap |

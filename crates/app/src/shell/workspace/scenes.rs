@@ -63,12 +63,12 @@ pub fn project_menu(s: &mut State) {
     crate::shell::project_menu::toggle(s);
 }
 
-fn select_reference(s: &mut State, reference: &str) {
+pub(crate) fn select_reference(s: &mut State, reference: &str) -> bool {
     let ids = s.doc.components.iter().find(|component| component.reference == reference).map(|component| component.symbols.iter().map(|symbol| symbol.id).chain(component.footprint_id).collect());
-    if let Some(ids) = ids {
-        s.set_selection(ids);
-        s.probe_other = true;
-    }
+    let Some(ids) = ids else { return false };
+    s.set_selection(ids);
+    s.probe_other = true;
+    true
 }
 
 fn probe_u3(s: &mut State) {

@@ -415,6 +415,7 @@ const ROWS: &[Row] = &[
     Row(Action::FullWidthPane, "kelvin.Workspace.fullWidthPane", "Give the focused side of the split the full width", "View", Scope::Everywhere, "mod+alt+backslash"),
     Row(Action::ToggleBoardCheck, "kelvin.Workspace.toggleBoardCheck", "Check the board against the schematic after each edit", "View", Scope::Everywhere, ""),
     Row(Action::ToggleBom, "kelvin.Workspace.bom", "Open Bill of Materials", "View", Scope::Everywhere, "alt+b"),
+    Row(Action::ToggleDocs, "kelvin.Workspace.docs", "Open or leave the project's pages", "View", Scope::Everywhere, "alt+d"),
     Row(Action::CopyCircuit, "kelvin.Workspace.copyCircuit", "Copy the selected circuit with its board layout", "Edit", Scope::Schematic, "mod+alt+c"),
     Row(Action::PasteCircuit, "kelvin.Workspace.pasteCircuit", "Paste the copied circuit with its board layout", "Edit", Scope::Everywhere, "mod+alt+v"),
     Row(Action::QuitEditor, "common.Control.quit", "", "File", Scope::Everywhere, ""),

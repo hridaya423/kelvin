@@ -407,6 +407,54 @@ pub fn chat_top(s: &mut State) {
     s.agent_bar.edit = rune::TextEdit::new("Add a 100 nF capacitor beside pin 14 of U2 and another beside pin 4 of U1, then check the clearances around both");
 }
 
+fn on_a_page(s: &mut State) {
+    working_run(s);
+    s.agent_bar.history.active.turns.truncate(0);
+    crate::docs::scenes::first_chapter(s);
+}
+
+pub fn docs_ask(s: &mut State) {
+    on_a_page(s);
+    s.agent_bar.running = None;
+    s.agent_bar.edit = rune::TextEdit::new("Add a table with the rails and their limits");
+}
+
+pub fn docs_chat(s: &mut State) {
+    docs_ask(s);
+    dock(s);
+}
+
+pub fn docs_review(s: &mut State) {
+    on_a_page(s);
+    s.agents.seat(1, "Claude");
+    let Some((page, text)) = crate::docs::scenes::open_page(s) else { return };
+    let changed = format!("{}\n\n## Limits\n\n| Rail | Voltage | Current |\n| --- | ---: | ---: |\n| VCC | 5 V | 200 mA |\n\n> [!WARNING]\n> Measure VPP before you fit a chip.\n", text.trim_end().replace("The ", "First the "));
+    run_on_a_page(s, &format!("return kelvin.write({}, {})", json!(page), json!(changed)));
+}
+
+fn run_on_a_page(s: &mut State, code: &str) {
+    let (reply, _) = std::sync::mpsc::channel();
+    s.plugin_agent_call(1, "execute", &json!({ "code": code }), reply.into());
+    tick_until(s, |s| s.agents.pending.is_some());
+}
+
+pub fn docs_move(s: &mut State) {
+    on_a_page(s);
+    s.agents.seat(1, "Claude");
+    run_on_a_page(s, "return kelvin.pages.move('Doc/tests.md', {under: 'Doc/assembly/README.md'})");
+}
+
+pub fn docs_delete(s: &mut State) {
+    on_a_page(s);
+    s.agents.seat(1, "Claude");
+    run_on_a_page(s, "return kelvin.pages.delete('Doc/power/regulator.md')");
+}
+
+pub fn docs_review_chat(s: &mut State) {
+    docs_review(s);
+    dock(s);
+}
+
 pub fn chat_narrow(s: &mut State) {
     chat(s);
     super::chat::resize(s, 320.0);

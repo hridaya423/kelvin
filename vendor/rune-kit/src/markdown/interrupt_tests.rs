@@ -64,6 +64,6 @@ fn numbers_that_aren_t_list_markers_stay_text() {
 #[test]
 fn a_quoted_list_continues_too() {
     let blocks = parse("> Next\n> 3. three\n> 4. four");
-    let [Block::Quote(inner)] = blocks.as_slice() else { panic!("{blocks:?}") };
+    let [Block::Quote(_, inner)] = blocks.as_slice() else { panic!("{blocks:?}") };
     assert_eq!(texts(inner), ["Next", "2"]);
 }

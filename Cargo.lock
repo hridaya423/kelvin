@@ -2796,6 +2796,7 @@ dependencies = [
  "native-tls",
  "pdf-extract",
  "png 0.18.1",
+ "pulldown-cmark",
  "rayon",
  "regex",
  "rusqlite",
@@ -5093,8 +5094,17 @@ dependencies = [
  "pulldown-cmark",
  "rune",
  "rune-highlights",
+ "rune-mermaid",
  "rune-motion",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "rune-mermaid"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=eb5ae6c9f77b1a0051d8e1e5ee936ebea086bb90#eb5ae6c9f77b1a0051d8e1e5ee936ebea086bb90"
+dependencies = [
+ "rune",
 ]
 
 [[package]]

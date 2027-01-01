@@ -85,6 +85,7 @@ glyph!(BEZIER, "kelvin-bezier", r#"<path d="M3 12.5C3 4 13 12 13 3.5"/><circle c
 glyph!(ANCHOR, "kelvin-anchor", r#"<circle cx="8" cy="8" r="2.5"/><path d="M8 2V5.5M8 10.5V14M2 8H5.5M10.5 8H14"/>"#);
 glyph!(TEXT_BOX, "kelvin-text-box", r#"<rect x="2.5" y="3.5" width="11" height="9" rx="0.75"/><path d="M5.5 6.5H10.5M8 6.5V10.5"/>"#);
 glyph!(TABLE, "kelvin-table", r#"<rect x="2.5" y="3.5" width="11" height="9" rx="0.75"/><path d="M2.5 7H13.5M2.5 10H13.5M7 3.5V12.5"/>"#);
+glyph!(DIAGRAM, "kelvin-diagram", r#"<rect x="2.5" y="3" width="4.5" height="3.5" rx="0.8"/><rect x="9" y="9.5" width="4.5" height="3.5" rx="0.8"/><path d="M4.75 6.5V11.25H9"/>"#);
 glyph!(CLASS_LABEL, "kelvin-class-label", r#"<path d="M3 5.5H11L13 8L11 10.5H3Z"/><path d="M5.5 8H9"/>"#);
 glyph!(FLASHED, "kelvin-flashed", r#"<circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.75"/>"#);
 glyph!(LINE_OUTLINE, "kelvin-line-outline", r#"<path d="M3 10.5L10.5 3A1.5 1.5 0 0 1 13 5.5L5.5 13A1.5 1.5 0 0 1 3 10.5Z"/>"#);
@@ -110,3 +111,13 @@ glyph!(PAD, "kelvin-pad", r#"<rect x="2.5" y="5" width="11" height="6" rx="3"/><
 glyph!(MORE, "kelvin-more", r#"<circle cx="4" cy="8" r="0.9" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="0.9" fill="currentColor" stroke="none"/><circle cx="12" cy="8" r="0.9" fill="currentColor" stroke="none"/>"#);
 glyph!(DOWNLOAD, "kelvin-download", r#"<path d="M8 2.75V9.75M5.25 7L8 9.75L10.75 7"/><path d="M3 11V13H13V11"/>"#);
 glyph!(STOP, "kelvin-stop", r#"<rect x="4.75" y="4.75" width="6.5" height="6.5" rx="1"/>"#);
+glyph!(HEADING, "kelvin-heading", r#"<path d="M4 3.5V12.5M11.5 3.5V12.5M4 8H11.5"/>"#);
+glyph!(BOLD, "kelvin-bold", r#"<path d="M5 3.5H8.75A2.25 2.25 0 0 1 8.75 8H5ZM5 8H9.5A2.25 2.25 0 0 1 9.5 12.5H5Z"/>"#);
+glyph!(ITALIC, "kelvin-italic", r#"<path d="M7.5 3.5H12M4 12.5H8.5M9.75 3.5L6.25 12.5"/>"#);
+glyph!(CODE, "kelvin-code", r#"<path d="M6 4.5L2.5 8L6 11.5M10 4.5L13.5 8L10 11.5"/>"#);
+glyph!(BULLETS, "kelvin-bullets", r#"<circle cx="3.5" cy="4.5" r="0.75"/><circle cx="3.5" cy="8" r="0.75"/><circle cx="3.5" cy="11.5" r="0.75"/><path d="M6.5 4.5H13M6.5 8H13M6.5 11.5H13"/>"#);
+glyph!(NUMBERS, "kelvin-numbers", r#"<path d="M2.75 3.5H3.75V6.5M2.75 6.5H4.75M2.75 9.5H4.75L2.75 12.5H4.75M7 5H13M7 11H13"/>"#);
+glyph!(TASKS, "kelvin-tasks", r#"<rect x="2.5" y="3" width="4" height="4" rx="0.75"/><path d="M3.5 5L4.25 5.75L5.75 4.25M9 5H13.5"/><rect x="2.5" y="9" width="4" height="4" rx="0.75"/><path d="M9 11H13.5"/>"#);
+glyph!(QUOTE, "kelvin-quote", r#"<path d="M3 4V12M6 5H13M6 8H13M6 11H11"/>"#);
+glyph!(LINK, "kelvin-link", r#"<path d="M6.75 9.25L9.25 6.75M6 10.5L5 11.5A2.12 2.12 0 0 1 2 8.5L3 7.5M10 5.5L11 4.5A2.12 2.12 0 0 1 14 7.5L13 8.5"/>"#);
+glyph!(RENAME, "kelvin-rename", r#"<path d="M10.5 3L13 5.5L6 12.5H3.5V10Z"/><path d="M9 4.5L11.5 7"/>"#);

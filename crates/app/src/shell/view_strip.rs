@@ -184,7 +184,7 @@ pub(super) struct Extras {
     pub agent: Option<El>,
 }
 
-fn separator(s: &State, key: String) -> El {
+pub(crate) fn separator(s: &State, key: String) -> El {
     el().key(key).w(1.0).h(space::DIVIDER_H).mx(space::DIVIDER_MARGIN).fill(s.theme.c.edge)
 }
 
@@ -357,7 +357,7 @@ pub(super) fn corners_for(s: &State, focus_w: f32) -> Corners {
 }
 
 pub(super) fn corners_shown(s: &State, frame: &frame::Frame) -> bool {
-    frame.rail <= 0.0 && matches!(s.ui.view, View::Board | View::Schematic) && !s.manager.shown && !s.bom_shown()
+    frame.rail <= 0.0 && matches!(s.ui.view, View::Board | View::Schematic) && !s.manager.shown && s.page().is_none()
 }
 
 pub(super) fn palette_room(s: &State, frame: &frame::Frame) -> f32 {

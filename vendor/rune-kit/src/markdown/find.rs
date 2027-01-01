@@ -131,7 +131,7 @@ fn each_text<'a>(blocks: &'a [Block], maps: &'a [BlockMap], f: &mut impl FnMut(&
                     each_text(item, imap, f);
                 }
             }
-            (Block::Quote(inner), BlockMap::Quote(inner_maps)) => each_text(inner, inner_maps, f),
+            (Block::Quote(_, inner), BlockMap::Quote(inner_maps)) => each_text(inner, inner_maps, f),
             _ => {}
         }
     }

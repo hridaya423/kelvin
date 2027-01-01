@@ -29,7 +29,7 @@ use measure::{height, item_h, row_h, width};
 pub(in crate::shell) use bar::{bar_key, toggle_bar};
 pub(in crate::shell) use sch_tools::is_sheet_tool;
 pub(crate) use view_rows::place_popup;
-pub(in crate::shell) use view_menus::{open as toggle_rows, toggle_grid, toggle_more, toggle_tools, toggle_view, toggle_viewer, toggle_zoom};
+pub(crate) use view_menus::open as toggle_rows; pub(in crate::shell) use view_menus::{toggle_grid, toggle_more, toggle_tools, toggle_view, toggle_viewer, toggle_zoom};
 use view_rows::{gerber_rows, grid_rows, zoom_rows};
 
 type Condition = fn(&State) -> bool;
@@ -368,7 +368,7 @@ pub enum Pick {
     Run(Target),
     Text(String), Link(text_menu::LinkPick),
     Layout(super::super::layouts::Choose),
-    Cell(crate::fields_table::cell_menu::CellPick), Grid(usize),
+    Cell(crate::fields_table::cell_menu::CellPick), Docs(crate::docs::tree::DocsPick), Grid(usize),
     Tree(crate::project_manager::files::TreePick),
     Simulator(crate::simulator::menu::SimPick),
     Check(crate::shell::checks::CheckPick),
@@ -816,7 +816,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::Run(Target::Language(index)) => s.select_language(*index),
         Pick::Run(Target::Plugin(index)) => s.run_plugin(*index),
         Pick::Run(_) => {}
-        Pick::Cell(choice) => s.fields_table_cell_pick(*choice, tx), Pick::Grid(i) => s.grid_preset(*i as i64),
+        Pick::Cell(choice) => s.fields_table_cell_pick(*choice, tx), Pick::Docs(choice) => s.docs_pick(*choice, tx), Pick::Grid(i) => s.grid_preset(*i as i64),
         Pick::Tree(choice) => crate::project_manager::files::pick(s, choice),
         Pick::Simulator(choice) => s.simulator_pick(choice, tx),
         Pick::Check(choice) => crate::shell::checks::pick(s, choice, tx),

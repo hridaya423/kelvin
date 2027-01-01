@@ -425,14 +425,14 @@ pub fn side_visible(s: &State, side: Side) -> bool {
     }
 }
 
-pub(super) fn bom_sidebar(s: &State, width: f32) -> f32 {
+pub(super) fn page_sidebar(s: &State, width: f32) -> f32 {
     let layout = layout_of(s);
     let sidebar = layout.sidebar_w.clamp(SIDEBAR_MIN, SIDEBAR_MAX);
     if !layout.sidebar || !s.ui.panels || width - sidebar < MIN_CANVAS_W { 0.0 } else { sidebar }
 }
 
 pub fn has_content(s: &State, side: Side) -> bool {
-    if s.bom_shown() {
+    if s.page().is_some() {
         return side == Side::Left;
     }
     if side == Side::Right && matches!(s.ui.view, View::Board | View::Schematic) {
@@ -793,8 +793,8 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
 
 fn sidebar_contents(s: &State, frame: &Frame) -> El {
     let content_h = frame.free()[3] + frame.dock;
-    if s.bom_shown() {
-        return if files::chosen(s) { files::pane(s, content_h) } else { crate::fields_table::panel::sidebar(s, content_h) };
+    if let Some(page) = s.page() {
+        return if files::chosen(s) { files::pane(s, content_h) } else if page == super::Page::Bom { crate::fields_table::panel::sidebar(s, content_h) } else { crate::docs::panel::sidebar(s, content_h) };
     }
     let width = frame.sidebar;
     let route = super::tools::route::inspector(s);

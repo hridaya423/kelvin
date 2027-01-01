@@ -56,6 +56,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.bots.shown && !s.ui.palette_open && !modal_open(s) && !s.confirm.is_open() { return bots::on_key(s, ev, tx); }
     if agentbar::tasks::shown(s) && !modal_open(s) && !s.confirm.is_open() { return agentbar::tasks::on_key(s, ev, tx); }
     if s.bom_shown() && !s.ui.palette_open && !modal_open(s) && !s.confirm.is_open() && s.chooser.is_none() { return crate::fields_table::keys::on_key(s, ev, tx); }
+    if s.page() == Some(Page::Docs) && !s.ui.palette_open && !modal_open(s) && !s.confirm.is_open() && s.chooser.is_none() { return crate::docs::keys::on_key(s, ev, tx); }
     if s.ui.feedback.history_open && ev.key == rune::Key::Escape {
         history::close(s);
         return true;

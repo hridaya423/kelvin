@@ -185,6 +185,55 @@ fn an_attached_agent_exports_in_one_call_but_not_beside_its_own_unaccepted_chang
         }
         assert_eq!(answer.try_recv().unwrap().is_ok(), accept);
     }
+
+    s.ui.outside_review = crate::shell::model::AgentMode::Review;
+    let folder = bom.parent().unwrap().to_path_buf();
+    let page = folder.join("Doc/a.md");
+    std::fs::create_dir_all(folder.join("Doc")).unwrap();
+    std::fs::write(&page, "mine\n").unwrap();
+    for (path, accept) in [("Doc/a.md", false), ("./doc/../DOC/a.md", false), ("Doc/a.md", true)] {
+        let (reply, _answer) = channel();
+        s.plugin_agent_call(1, "execute", &json!({ "code": format!("return kelvin.write('{path}', 'theirs\\n')") }), reply.into());
+        while s.native.running() && s.agents.pending.is_none() {
+            s.step_plugin();
+        }
+        assert_eq!(std::fs::read_to_string(&page).unwrap(), "mine\n", "{path}: a page changed before approval");
+        assert!(s.agents.pending.is_some() && s.docs.as_ref().unwrap().review.is_some(), "{path}");
+        assert!(s.close_docs() && s.docs.is_none());
+        s.open_docs();
+        assert!(s.docs.as_ref().unwrap().review.is_some(), "{path}: the change still waits on its page after another view");
+        assert!(s.close_docs());
+        s.settle_proposal(accept);
+        finish(&mut s);
+        assert_eq!(std::fs::read_to_string(&page).unwrap(), if accept { "theirs\n" } else { "mine\n" }, "{path}");
+    }
+    s.open_docs();
+    s.docs_undo_written();
+    assert_eq!(std::fs::read_to_string(&page).unwrap(), "mine\n", "Undo puts the page back");
+
+    use crate::shell::model::AgentMode;
+    let index = folder.join("Doc/SUMMARY.md");
+    std::fs::write(&index, "# Summary\n\n- [A](a.md)\n").unwrap();
+    let read = |path: &std::path::Path| std::fs::read_to_string(path).unwrap_or_default();
+    let moved = "kelvin.pages.move('Doc/b.md', {under: 'Doc/a.md'})";
+    for (mode, code) in [(AgentMode::Review, "kelvin.pages.create({title: 'B', text: 'New.'})"), (AgentMode::ApplyThenReview, moved), (AgentMode::TrustedLive, "kelvin.pages.delete('Doc/a/b.md')")] {
+        s.ui.outside_review = mode;
+        for accept in [false, true] {
+            let before = read(&index);
+            let (reply, _answer) = channel();
+            s.plugin_agent_call(1, "execute", &json!({ "code": format!("return {code}") }), reply.into());
+            while s.native.running() && s.agents.pending.is_none() {
+                s.step_plugin();
+            }
+            assert!(s.agents.pending.is_some() && read(&index) == before, "{code} waits for the person");
+            s.settle_proposal(accept);
+            finish(&mut s);
+            assert_eq!(read(&index) != before, accept, "{code}");
+        }
+    }
+    s.docs_undo_written();
+    assert_eq!(read(&folder.join("Doc/a/b.md")), "# B\n\nNew.\n", "a deleted page comes back");
+    assert_eq!(read(&index), "# Summary\n\n- [A](a/README.md)\n    - [B](a/b.md)\n");
 }
 
 #[test]

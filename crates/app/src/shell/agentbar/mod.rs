@@ -671,7 +671,9 @@ pub fn submit(s: &mut State) {
     if prompt.is_empty() && (!editor_chat(s) || s.agent_bar.pictures.ready.is_empty()) {
         return;
     }
-    if !send(s, &prompt, &prompt, Sending::Chat) {
+    let told = if editor_chat(s) { s.docs_prompt(&prompt, submit) } else { Some(prompt.clone()) };
+    let Some(told) = told else { return };
+    if !send(s, &told, &prompt, Sending::Chat) {
         return;
     }
     let bar = &mut s.agent_bar;

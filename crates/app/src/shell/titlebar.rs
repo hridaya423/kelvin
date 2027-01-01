@@ -220,7 +220,7 @@ pub(super) fn toggle_split_menu(s: &mut State) {
 }
 
 fn split_control(s: &State, frame: &Frame) -> Option<El> {
-    if !workspace::split::possible(s) || s.bom_shown() {
+    if !workspace::split::possible(s) || s.page().is_some() {
         return None;
     }
     let c = &s.theme.c;

@@ -46,6 +46,7 @@ sha2 = "0.10"
 aes-gcm = "0.10"
 faer = { version = "0.24", default-features = false, features = ["std", "sparse-linalg"] }
 spade = "2.15"
+pulldown-cmark = { version = "0.13", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

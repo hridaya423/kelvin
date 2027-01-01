@@ -68,7 +68,7 @@ pub(crate) mod engine_away;
 pub(crate) mod words;
 pub(crate) mod names;
 pub(crate) mod explain;
-pub(crate) mod workspace; pub(crate) mod tour;
+pub(crate) mod workspace; pub(crate) mod tour; mod page; pub use page::Page;
 pub use engine_away::{holds, holds_input};
 mod history;
 mod hud; mod image_view; mod rail; mod sequence; mod tutorial; mod whats_new; mod work;
@@ -485,7 +485,7 @@ pub struct State {
     Tab pub ds: Option<Box<drawing_sheet_editor::Editor>>,
     Tab pub viewer3d: Box<viewer3d::Viewer3d>,
     Tab pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
-    Tab pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
+    Tab pub fields_table: Option<Box<crate::fields_table::FieldsTable>>, Tab pub docs: Option<Box<crate::docs::Docs>>, Tab pub docs_aside: Option<Box<crate::docs::Docs>>,
     Tab pub pin_table: Option<Box<crate::pin_table::PinTable>>,
     Tab pub symbol_checker: Option<Box<crate::symbol_checker::SymbolChecker>>,
     Tab pub lib_properties: Option<Box<crate::lib_properties::LibProperties>>,
@@ -807,7 +807,7 @@ impl State {
             ds: None,
             viewer3d: Box::default(),
             rule_editor: None,
-            fields_table: None,
+            fields_table: None, docs: None, docs_aside: None,
             pin_table: None,
             symbol_checker: None,
             lib_properties: None,
@@ -1106,7 +1106,7 @@ impl State {
     }
 
     pub(crate) fn set_view(&mut self, view: View) {
-        if self.bom_shown() && !self.leave_fields_table() || self.ui.view == view {
+        if !self.leave_page() || self.ui.view == view {
             return;
         }
         let split_open = self.split.on; whats_new::withdraw(self); self.remember_footprint_preset();
@@ -1448,7 +1448,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return agentbar::tasks::root(s, cx, &frame);
     }
     if let Some(page) = assembly::page(s, cx, &frame, [window_w, window_h]) { return page; }
-    let page = s.bom_shown();
+    let page = s.page().is_some();
     let simulator_over = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded);
     let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).accepts_files(os_open::accepts_drop).on_drop_files(|s: &mut State, files, _| s.dropped_files(files)).on_window_focus(stage::window_focus).children((!s.manager.shown && !page).then(|| stage::view(s, &frame, cx.env().scale)));
     let welcome = crate::project_manager::welcome_shown(s);
@@ -1457,7 +1457,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(chrome_stop(crate::project_manager::welcome::view(s, [window_w, window_h]), 1));
     } else if manager.is_some() {
         root = root.children(manager);
-    } else if page { root = root.children(dock::left(s, &frame).map(|l| l.tab_index(4))).children(dock::splitters(s, &frame)).children(s.fields_table.as_ref().map(|t| chrome_stop(crate::fields_table::page(s, t, frame.free()), 4).preserve_focus_on_press(false)));
+    } else if page { root = root.children(dock::left(s, &frame).map(|l| l.tab_index(4))).children(dock::right(s, &frame).map(|r| r.tab_index(6))).children(dock::splitters(s, &frame)).children(s.fields_table.as_ref().filter(|_| s.page() == Some(Page::Bom)).map(|t| chrome_stop(crate::fields_table::page(s, t, frame.free()), 4).preserve_focus_on_press(false))).children(s.docs.as_ref().filter(|_| s.page() == Some(Page::Docs)).map(|docs| chrome_stop(crate::docs::page(s, docs, frame.free()), 4).preserve_focus_on_press(false)));
     } else {
         root = root
             .children(dock::left(s, &frame).map(|l| l.tab_index(4)))
@@ -1499,7 +1499,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(strips.then(|| gerbview::strip::row_of(s, &frame)).flatten().map(|strip| chrome_stop(strip, 2)))
         .children(strips.then(|| viewer3d::strip::row_of(s, &frame)).flatten().map(|strip| chrome_stop(strip, 2)))
         .children(has_notice.then(|| frame.pin_in_focus(s, free_notices, Some(workspace::split::pane_top(s)), Some(0.0), None, Some(0.0)))).children(tour::margin(s, &frame)).children(tutorial::line(s, &frame))
-        .children((!page).then(|| agentbar::layer(s, &frame, cx.layout_size("free-notices").filter(|_| has_notice))).into_iter().flatten())
+        .children(crate::docs::strip::row_of(s, &frame).map(|strip| chrome_stop(strip, 2))).children((!page || s.page() == Some(Page::Docs)).then(|| agentbar::layer(s, &frame, cx.layout_size("free-notices").filter(|_| has_notice))).into_iter().flatten())
         .children(history::popover(s, &frame).map(|p| chrome_stop(p, 7))).children(whats_new::line(s, &frame)).children(whats_new::list(s, frame.free())).children(workspace::tab_strip::view(s, &frame).map(|strip| chrome_stop(strip, 1)))
         .children(rail::free_notices(s, &frame))
         .children((!welcome && !page).then(|| chrome_stop(rail::view(s, &frame), 8)))
@@ -1508,5 +1508,5 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 pub(crate) fn modal_open(s: &State) -> bool {
-    agentbar::gallery::visible(s) || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.edit_advanced_config.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.footprint_viewer.is_some() || s.symbol_viewer.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some()
+    agentbar::gallery::visible(s) || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.edit_advanced_config.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.footprint_viewer.is_some() || s.symbol_viewer.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some() || crate::docs::publish::is_open(s)
 }

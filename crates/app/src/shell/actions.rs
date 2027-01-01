@@ -49,6 +49,9 @@ impl State {
         if self.bom_shown() && crate::fields_table::keys::takes(self, a) {
             return;
         }
+        if self.page() == Some(super::Page::Docs) && crate::docs::keys::takes(self, a) {
+            return;
+        }
         if a == Action::RouteAutoroute { workspace::split::focus(self, View::Board); }
         let view = self.ui.view.canvas();
         if self.ui.view == View::Footprint && (tools::pad_action(self, a) || tools::draw_action(self, a)) {
@@ -226,7 +229,7 @@ impl State {
                     self.symbol_pin_library(pinned);
                 }
             }
-            Action::NewTab | Action::NextTab | Action::PreviousTab | Action::SplitView | Action::FocusLeftHalf | Action::FocusRightHalf | Action::SplitViewModel | Action::SplitSchematic3d | Action::SwapSplitSides | Action::ToggleSplitLink | Action::SplitWithSchematic | Action::SplitWithBoard | Action::SplitWith3d | Action::CloseSplit | Action::FullWidthPane | Action::ToggleBoardCheck | Action::ToggleBom | Action::CopyCircuit | Action::PasteCircuit => workspace::run(self, a),
+            Action::NewTab | Action::NextTab | Action::PreviousTab | Action::SplitView | Action::FocusLeftHalf | Action::FocusRightHalf | Action::SplitViewModel | Action::SplitSchematic3d | Action::SwapSplitSides | Action::ToggleSplitLink | Action::SplitWithSchematic | Action::SplitWithBoard | Action::SplitWith3d | Action::CloseSplit | Action::FullWidthPane | Action::ToggleBoardCheck | Action::ToggleBom | Action::ToggleDocs | Action::CopyCircuit | Action::PasteCircuit => workspace::run(self, a),
             Action::ViewOnly => self.toggle_view_only(),
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),

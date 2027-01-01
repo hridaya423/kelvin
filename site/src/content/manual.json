@@ -40,6 +40,11 @@
     "sub": "Gerbers, fab bundle, 3D"
   },
   {
+    "href": "/manual/docs/",
+    "label": "Project pages",
+    "sub": "Write, organise and publish"
+  },
+  {
     "href": "/manual/ai/",
     "label": "Working with AI",
     "sub": "Agent bar, MCP, command line"

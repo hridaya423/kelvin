@@ -173,6 +173,7 @@ fn close_settings_dialogs(s: &mut State) -> Option<(&'static str, String)> {
     if s.symbol_viewer.is_some() { s.sv_close(); }
     if s.viewer3d.export_dialog.is_some() { s.close_export_dialog(); }
     if s.viewer3d.models_panel.is_some() { s.close_footprint_models(); }
+    s.docs_close_publish();
     None
 }
 
@@ -206,7 +207,7 @@ fn ask(s: &mut State) {
     if s.confirm.is_open() {
         return;
     }
-    if !(s.commit_footprint_text_to_leave() && s.commit_symbol_text_to_leave() && s.commit_title_text_to_leave()) {
+    if !(s.commit_footprint_text_to_leave() && s.commit_symbol_text_to_leave() && s.commit_title_text_to_leave() && s.commit_docs_to_leave()) {
         bell::ring();
         return;
     }
@@ -335,7 +336,7 @@ impl State {
             return;
         }
         self.finish_saving();
-        if !(self.commit_footprint_text_to_leave() && self.commit_symbol_text_to_leave() && self.commit_title_text_to_leave()) {
+        if !(self.commit_footprint_text_to_leave() && self.commit_symbol_text_to_leave() && self.commit_title_text_to_leave() && self.commit_docs_to_leave()) {
             return;
         }
         if super::holds(self) {

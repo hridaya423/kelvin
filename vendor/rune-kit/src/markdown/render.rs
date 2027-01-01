@@ -150,7 +150,7 @@ pub(super) fn margins(b: &Block, s: &MarkdownStyle) -> (f32, f32) {
         Block::Heading(..) => (20.0, 8.0),
         Block::Code { .. } | Block::Diff(_) | Block::Mermaid(_) => (s.code_margin[0], s.code_margin[1]),
         Block::List { .. } => (8.0, 12.0),
-        Block::Quote(_) => (16.0, 16.0),
+        Block::Quote(..) => (16.0, 16.0),
         Block::Rule => (32.0, 32.0),
         Block::Table(_) => (s.table_margin[0], s.table_margin[1]),
         Block::Image { .. } => (24.0, 24.0),
@@ -170,7 +170,7 @@ pub(super) fn collapsed(b: &Block, s: &MarkdownStyle, i: usize, in_item: bool) -
         _ => margins(b, s),
     };
     let (first, last) = match b {
-        Block::Quote(inner) => (
+        Block::Quote(_, inner) => (
             inner.first().map(|f| collapsed(f, s, 0, false).0),
             inner.last().map(|l| collapsed(l, s, inner.len() - 1, false).1),
         ),
@@ -689,7 +689,7 @@ impl Renderer {
                 // stands on one rail; each item's paragraphs still read their own way.
                 bidi::directed(c, items.iter().find_map(|item| bidi::blocks_dir(item)))
             }
-            Block::Quote(inner) => {
+            Block::Quote(alert, inner) => {
                 let inner_maps = match map {
                     BlockMap::Quote(m) => m.as_slice(),
                     _ => &[][..],
@@ -700,12 +700,18 @@ impl Renderer {
                 self.flow.set(Flow { ink: q.text.or(flow.ink), inset: flow.inset + q.width + q.pad, ..flow });
                 let drawn = self.blocks(inner, inner_maps, &[], false);
                 self.flow.set(flow);
+                let notice = alert.map(|kind| &s.alerts[kind as usize]);
+                let drawn = match notice {
+                    Some(look) => col().child(text(look.title.to_string()).font(TextStyle { weight: s.strong_weight, ..s.body }).color(look.color)).child(drawn),
+                    None => drawn,
+                };
+                let rule = notice.map_or(s.quote_rule, |look| look.color);
                 // The rule stands on the side the quote starts on.
                 let quote = bidi::directed(
                     row()
                         .role("blockquote")
                         .w_full()
-                        .child(el().w(q.width).h_full().radius((q.width / 2.0).min(1.0)).fill(s.quote_rule))
+                        .child(el().w(q.width).h_full().radius((q.width / 2.0).min(1.0)).fill(rule))
                         .child(drawn.grow(1.0).shrink().pl(q.pad)),
                     bidi::blocks_dir(inner),
                 );

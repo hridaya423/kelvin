@@ -42,6 +42,7 @@ pub(super) fn over(root: El, s: &State, cx: &mut Cx<State>, [window_w, window_h]
         .children(s.preferences.as_ref().filter(|_| s.pcm.is_none()).map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(crate::preferences::picker_overlay(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::export_dialog::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
+        .children(crate::docs::publish::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::models_panel::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::select_model::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::switcher::view(s))

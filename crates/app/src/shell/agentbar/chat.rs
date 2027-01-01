@@ -15,6 +15,7 @@ const MAX_WIDTH: f32 = 760.0;
 const BUBBLE_INSET: f32 = 40.0;
 const EDGE_FADE: f32 = 24.0;
 const EXAMPLES: [&str; 3] = ["Review the power and decoupling", "Explain the open design-rule violations", "Which parts have no part number?"];
+const PAGE_EXAMPLES: [&str; 3] = ["Write a short documentation of this board", "Add a table of the connectors and their pins to this page", "Check this page against the design"];
 
 pub(crate) fn shown(s: &State) -> bool {
     !tasks::shown(s) && s.agent_bar.docked && s.agent_bar.open && s.ui.panels && !s.tour_agent_intro() && !s.reviewing_sample() && matches!(line::of(s), Line::Ask | Line::Working | Line::Review | Line::NoAgent)
@@ -198,17 +199,24 @@ fn empty(s: &State) -> El {
                 s.agent_bar.edit.focused = true;
             }))
     };
-    let reads = if view::edits_wait(s) { "The agent reads the open board and schematic. Its edits wait for your review." } else { "The agent reads the open board and schematic." };
+    let docs = s.page() == Some(super::super::Page::Docs);
+    let title = if docs { "Ask about these pages" } else { "Ask about this design" };
+    let reads = match (docs, view::edits_wait(s)) {
+        (true, true) => "The agent reads the pages, the board and the schematic. Each page it changes waits for your review.",
+        (true, false) => "The agent reads the pages, the board and the schematic.",
+        (false, true) => "The agent reads the open board and schematic. Its edits wait for your review.",
+        (false, false) => "The agent reads the open board and schematic.",
+    };
     col().key("chat-empty").grow(1.0).justify_end().gap(step::S1H)
-        .child(text("Ask about this design").font(ty::BODY_STRONG).color(c.ink))
+        .child(text(title).font(ty::BODY_STRONG).color(c.ink))
         .child(text(reads).font(ty::BODY).color(c.ink_muted).wrap().pb(step::S2))
-        .children(EXAMPLES.into_iter().enumerate().map(example))
+        .children((if docs { PAGE_EXAMPLES } else { EXAMPLES }).into_iter().enumerate().map(example))
 }
 
 pub(super) fn thread(s: &State, line: Line) -> El {
     let c = &s.theme.c;
     let bot = tasks::shown(s);
-    let style = MarkdownStyle::from_kit(&s.theme.kit).text(c.ink).muted(c.ink_muted).body_font(if bot { ty::MESSAGE } else { ty::BODY })
+    let style = MarkdownStyle::from_kit(&s.theme.kit).text(c.ink).muted(c.ink_muted).body_font(if bot { ty::MESSAGE } else { ty::BODY }).alerts(crate::docs::notice_looks(s))
         .heading_font(1, ty::BODY_STRONG).heading_font(2, ty::BODY_STRONG).heading_font(3, ty::BODY_STRONG).heading_font(4, ty::BODY_STRONG)
         .strong_weight(600.0).list(step::S5, step::S1)
         .code_block(c.well, c.rule).code_block_font(ty::MONO).code_block_padding(step::S3, step::S2H).code_margin(step::S2, step::S3)

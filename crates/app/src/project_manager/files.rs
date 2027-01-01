@@ -236,6 +236,7 @@ pub fn activate(s: &mut State, path: &Path) {
             super::jobset::open(s, &path);
             s.manager.shown = true;
         }
+        _ if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("md")) && s.docs_open_file(&path) => {}
         _ if s.refused_view_only("External editor not opened") => {}
         FileKind::DrawingSheet => {
             if let Err(error) = start_drawing_sheet_editor(Some(&path)) {

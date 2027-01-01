@@ -28,8 +28,10 @@ impl Frame {
             return Frame { window, sidebar, inspector: 0.0, dock: 0.0, rail: 0.0, tabs: 0.0, entry: 0.0 };
         }
         let entry = s.tour_entry_row().max(s.whats_new_row()).max(s.tutorial_row());
-        if s.bom_shown() {
-            return Frame { window, sidebar: super::dock::bom_sidebar(s, window[0]), inspector: 0.0, dock: 0.0, rail: 0.0, tabs: super::workspace::tab_strip::height(s), entry };
+        if s.page().is_some() {
+            let sides = super::dock::Resolved { sidebar: super::dock::page_sidebar(s, window[0]), ..Default::default() };
+            let sides = if s.page() == Some(super::Page::Docs) { super::agentbar::chat::reserve(s, window[0], sides) } else { sides };
+            return Frame { window, sidebar: sides.sidebar, inspector: sides.inspector, dock: 0.0, rail: 0.0, tabs: super::workspace::tab_strip::height(s), entry };
         }
         let rail = super::dock::rail_of(s);
         let r = super::dock::resolved(s, window, rail);
@@ -53,6 +55,9 @@ impl Frame {
 
     pub fn focus_rect(&self, s: &State) -> [f32; 4] {
         let free = self.free();
+        if s.page().is_some() {
+            return free;
+        }
         for (view, rect) in super::workspace::split::rects(s, free) {
             if view == s.ui.view {
                 return rect;

@@ -209,6 +209,7 @@ pub enum Action {
     SplitView, FocusLeftHalf, FocusRightHalf, SplitViewModel, SplitSchematic3d, SwapSplitSides, ToggleSplitLink, SplitWithSchematic, SplitWithBoard, SplitWith3d, CloseSplit, FullWidthPane,
     ToggleBoardCheck,
     ToggleBom,
+    ToggleDocs,
     CopyCircuit,
     PasteCircuit,
     QuitEditor,

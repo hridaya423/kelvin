@@ -294,6 +294,9 @@ impl State {
             self.say(Kind::Refusal { near: None }, self.tr_as(TITLE, "Bill of Materials").to_owned(), self.tr("Open a project with a schematic first.").to_owned());
             return;
         }
+        if !self.close_docs() {
+            return;
+        }
         let (document, page) = form::sheet_of(self);
         self.fields_table = Some(Box::new(FieldsTable {
             columns: Vec::new(),

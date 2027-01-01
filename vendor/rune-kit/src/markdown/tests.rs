@@ -12,7 +12,7 @@ fn spans_with(src: &str, style: &MarkdownStyle, highlighter: Highlighter) -> Vec
         for b in blocks {
             match b {
                 Block::Code(c) | Block::Mermaid(c) => out.push(c),
-                Block::Quote(inner) => codes(inner, out),
+                Block::Quote(_, inner) => codes(inner, out),
                 Block::List { items, .. } => items.iter().for_each(|i| codes(i, out)),
                 _ => {}
             }

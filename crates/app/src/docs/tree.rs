@@ -42,6 +42,7 @@ pub enum DocsPick {
     Move(usize, Shift),
     Format(super::Format),
     Delete(Held),
+    Publish(usize),
 }
 
 pub(super) fn entry_height(entry: &Entry) -> f32 {
@@ -185,6 +186,9 @@ impl State {
             if chapter.page.is_some() {
                 rows.extend([item("New Subpage...", &[], DocsPick::Subpage(entry), None), Row::Separator]);
             }
+            if chapter.depth == 0 {
+                rows.extend([item("Publish This Section...", &[], DocsPick::Publish(entry), None), Row::Separator]);
+            }
             let (alt, shift) = (alt_name(), if cfg!(target_os = "macos") { "\u{21e7}" } else { "Shift" });
             let moves: [(&str, &[&str], Shift, &'static str); 4] = [
                 ("Move Up", &[alt, "\u{2191}"], Shift::Up, "It is the first page of its level."),
@@ -219,6 +223,7 @@ impl State {
                     self.docs_ask_delete(&page);
                 }
             }
+            DocsPick::Publish(entry) => self.docs_open_publish(Some(entry)),
             DocsPick::Format(format) => self.docs_format(format, tx),
             DocsPick::Move(entry, shift) => {
                 if let Some(chapter) = numbered(d, entry).cloned() {

@@ -24,6 +24,7 @@ The Docs view shows and edits the documentation of a project beside its schemati
 - `kelvin.pages` for agents: list, create, move, rename and delete, each with a preview, a review in the app and an undo that restores every file (`project/book_edit.rs`, `plugins/src/pages.rs`). Delete in the list for the person (`docs/erase.rs`).
 - Tasks are ticked on the page, without the editor.
 - Publish as a website or a PDF (`project/book_publish/`).
+- Publish chosen sections, in one file or as one book each, with the links to left-out pages named first (`book_publish/volumes.rs`, `docs/publish.rs`). The choice is made when publishing: the pages carry no mark for it, so the index stays plain mdBook.
 
 ## Next, for the first version
 

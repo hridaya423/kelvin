@@ -85,12 +85,12 @@ fn rename_field(s: &State, d: &Docs) -> Option<El> {
     Some(row().key("docs-renaming").gap(step::S2).items_center().min_w(0.0).shrink().child(input).children(error))
 }
 
-fn bar(s: &State, d: &Docs, layer: &mut Vec<El>) -> El {
+fn bar(s: &State, d: &Docs) -> El {
     let c = &s.theme.c;
     let back = icon_button(c, "docs-back".into(), &icons::BACK, space::ICON_BUTTON, false).label(s.tr("Back")).help(s.tr("Back to the page before")).disabled(d.back.is_empty()).on_press_tx(|s: &mut State, tx| s.docs_back(tx));
     let file = d.page().map(|page| Cut::Middle.text(page).font(ty::MONO).color(c.ink_muted).max_lines(1).min_w(0.0).shrink().selectable(true));
     let rename = (s.docs_can_rename() && d.renaming.is_none()).then(|| icon_button(c, "docs-rename".into(), &icons::RENAME, space::ICON_BUTTON, false).label(s.tr("Rename page")).help(s.tr("Rename the page and its file; links to it follow")).on_press_tx(|s: &mut State, tx| s.docs_begin_rename(tx)));
-    row().h(BAR_H).px(space::EDGE).gap(step::S2).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(back).child(crumbs(s, d)).child(spacer()).children(file).children(rename).children(super::compose::bar_actions(s, d, layer))
+    row().h(BAR_H).px(space::EDGE).gap(step::S2).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(back).child(crumbs(s, d)).child(spacer()).children(file).children(rename).children(super::compose::bar_actions(s, d))
 }
 
 pub(super) const NOTICES: [&str; 5] = ["Note", "Tip", "Important", "Warning", "Caution"];
@@ -241,11 +241,10 @@ fn reading(s: &State, d: &Docs, width: f32) -> El {
 
 pub fn page(s: &State, d: &Docs, [x, y, width, height]: [f32; 4]) -> El {
     let c = &s.theme.c;
-    let mut layer = Vec::new();
-    let bar = bar(s, d, &mut layer);
+    let bar = bar(s, d);
     let frame = col().key("docs-page").role("region").label(s.tr("Docs")).absolute(x, y).size(width, height).fill(c.panel).child(bar);
     let Some(draft) = d.draft.as_ref() else {
-        return frame.child(reading(s, d, width)).children(layer);
+        return frame.child(reading(s, d, width));
     };
     let body_h = height - BAR_H;
     let split = width >= SPLIT_W;

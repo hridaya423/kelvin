@@ -130,12 +130,18 @@ The pencil beside the file name in the bar renames the open page; type the new n
 
 ## Publishing
 
-**Publish** in the bar writes every page, in the order of the index, in one of two forms:
+**Publish** in the bar writes the pages, in the order of the index. Choose the format, the sections and the files:
 
-- **Website (HTML)...** asks for a folder. An empty folder, or one with a site that Kelvin made, gets the site itself; any other folder gets it in a new `<project>-docs` folder, so nothing of yours is covered. Open `index.html` in a browser or put the folder on any web server. Images and files that the pages link to are copied beside them.
-- **PDF...** writes one A4 document to hand over: a cover, a list of contents with bookmarks, and the pages in the order of the index, with their numbers, tables, notices, code, pictures and diagrams. The links between pages and to headings work in it, and its text can be searched and copied. It leaves out the pages under **Not in the index**, so notes for yourself can stay there.
+- **Format**: a PDF or a website, as below.
+- **Sections**: each page of the first level, with its subpages, is a section. All of them are ticked at first. Right-click such a page in the list and choose **Publish This Section...** to start with that one alone.
+- **Files**: **All in one** writes one document. **One for each section** writes each section as a book of its own, such as `<project> - User manual.pdf`: its title is on the cover with the project under it, its pages are numbered from 1, and it has its own list of contents. So one project can hold the design notes, the assembly guide and the user manual, and hand over each of them alone.
 
-The cover shows the name of the project and the revision, date and company of the title block of the board, or of the first sheet. To add a picture and a logo, save them as `Doc/img/cover.png` and `Doc/img/logo.png` (or `.jpg`). A 3D picture of the board makes a good cover, and the agent can make one. The text under a picture in the PDF is the text in its `![...]`.
+When a page that you publish links to a page that you leave out, the dialog names both before you publish, and the link becomes plain text. Read those lines before you send a document to somebody who must not see the rest.
+
+- **Website** asks for a folder. An empty folder, or one with a site that Kelvin made, gets the site itself; any other folder gets it in a new `<project>-docs` folder, so nothing of yours is covered. A section on its own always gets a new folder with its name. When Kelvin writes a site again, it removes the old pages that are no longer in it; pictures that it copied before stay. Open `index.html` in a browser or put the folder on any web server. Images and files that the pages link to are copied beside them.
+- **PDF** writes an A4 document to hand over: a cover, a list of contents with bookmarks, and the pages in the order of the index, with their numbers, tables, notices, code, pictures and diagrams. The links between pages and to headings work in it, and its text can be searched and copied. It leaves out the pages under **Not in the index**, so notes for yourself can stay there.
+
+The cover shows the name of the project, or of the section, and the revision, date and company of the title block of the board, or of the first sheet. To add a picture and a logo, save them as `Doc/img/cover.png` and `Doc/img/logo.png` (or `.jpg`). A 3D picture of the board makes a good cover, and the agent can make one. The text under a picture in the PDF is the text in its `![...]`.
 
 A link to a part, such as `[U3](../board.kicad_pcb#U3)`, or to a Markdown file that is not one of the pages, shows as text in both, as there is no design to open. Notices keep their titles in both.
 

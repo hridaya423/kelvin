@@ -173,6 +173,7 @@ fn close_settings_dialogs(s: &mut State) -> Option<(&'static str, String)> {
     if s.symbol_viewer.is_some() { s.sv_close(); }
     if s.viewer3d.export_dialog.is_some() { s.close_export_dialog(); }
     if s.viewer3d.models_panel.is_some() { s.close_footprint_models(); }
+    s.docs_close_publish();
     None
 }
 

@@ -192,6 +192,13 @@ fn collect_pages(dir: &Path, folder: &Path, found: &mut Vec<String>) -> Result<(
     Ok(())
 }
 
+pub(super) fn next_number(numbers: &mut Vec<u32>, depth: usize) -> String {
+    numbers.truncate(depth);
+    numbers.resize(depth, 0);
+    numbers[depth - 1] += 1;
+    numbers.iter().map(|n| format!("{n}.")).collect()
+}
+
 pub fn parse_summary(text: &str) -> Book {
     let mut book = Book::default();
     let mut depth = 0usize;
@@ -230,12 +237,7 @@ pub fn parse_summary(text: &str) -> Book {
                 if let Some(last) = linked.last_mut() {
                     *last = true;
                 }
-                let number = (depth > 0).then(|| {
-                    numbers.truncate(depth);
-                    numbers.resize(depth, 0);
-                    numbers[depth - 1] += 1;
-                    numbers.iter().map(|n| format!("{n}.")).collect::<String>()
-                });
+                let number = (depth > 0).then(|| next_number(&mut numbers, depth));
                 let target = target.trim();
                 let page = (!target.is_empty()).then(|| normalize(&format!("{DOC_DIR}/{target}")).unwrap_or_else(|| target.to_owned()));
                 book.entries.push(Entry::Chapter(Chapter { title: title.trim().to_owned(), page, depth: depth.saturating_sub(1), number }));

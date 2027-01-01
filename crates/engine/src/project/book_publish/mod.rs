@@ -2,6 +2,7 @@ mod html;
 mod pdf;
 #[cfg(test)]
 mod tests;
+mod volumes;
 
 use std::fmt;
 use std::io;
@@ -9,7 +10,8 @@ use std::path::{Path, PathBuf};
 
 use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Options};
 
-use super::book::{self, Book, BookError, DOC_DIR};
+use super::book::{self, BookError, DOC_DIR};
+pub use volumes::{Shelf, Split, Volume};
 
 const MARKDOWN: Options = Options::ENABLE_TABLES.union(Options::ENABLE_TASKLISTS).union(Options::ENABLE_STRIKETHROUGH).union(Options::ENABLE_GFM);
 
@@ -105,25 +107,16 @@ pub struct Outcome {
     pub files: usize,
 }
 
-pub fn pages_of(dir: &Path, book: &Book) -> Vec<String> {
-    book.reading_order().into_iter().filter(|page| book::page_path(dir, page).exists()).collect()
-}
-
 pub fn site_folder(chosen: &Path, name: &str) -> Result<PathBuf> {
     Ok(if html::free_for_the_site(chosen)? { chosen.to_path_buf() } else { chosen.join(name) })
 }
 
-pub fn publish(dir: &Path, title: &str, print: &Print, format: Format, to: &Path) -> Result<Outcome> {
-    let book = book::read(dir).map_err(PublishError::Book)?;
-    let pages = pages_of(dir, &book);
-    if pages.is_empty() {
-        return Err(PublishError::NoPages);
-    }
+pub fn publish(dir: &Path, volume: &Volume, print: &Print, format: Format, to: &Path) -> Result<Outcome> {
     if format == Format::Html && (to == dir || to.starts_with(dir.join(DOC_DIR))) {
         return Err(PublishError::IntoTheBook(to.to_path_buf()));
     }
     match format {
-        Format::Html => html::publish(dir, title, &book, &pages, print.labels, print.draw, to),
-        Format::Pdf => pdf::publish(dir, title, &book, &pages, print, to),
+        Format::Html => html::publish(dir, volume, print.labels, print.draw, to),
+        Format::Pdf => pdf::publish(dir, volume, print, to),
     }
 }

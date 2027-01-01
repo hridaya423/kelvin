@@ -71,10 +71,10 @@ impl Builder {
     }
 }
 
-fn goal(from: &str, target: &str) -> Option<Goal> {
+fn goal(from: &str, target: &str, pages: &[String]) -> Option<Goal> {
     match book::resolve(from, target) {
         Link::Anchor(anchor) => Some(Goal::Place(format!("{from}#{anchor}"))),
-        Link::Page { page, anchor } => Some(Goal::Place(anchor.map_or_else(|| page.clone(), |anchor| format!("{page}#{anchor}")))),
+        Link::Page { page, anchor } => pages.contains(&page).then(|| Goal::Place(anchor.map_or_else(|| page.clone(), |anchor| format!("{page}#{anchor}")))),
         Link::External(url) => Some(Goal::Web(url)),
         Link::Design { .. } | Link::File(_) => None,
     }
@@ -84,7 +84,7 @@ pub(super) fn load_image(path: &Path) -> Option<PlotImage> {
     crate::sch::wx_image::load_for_plot(&fs::read(path).ok()?).filter(|image| image.width > 0 && image.height > 0)
 }
 
-pub(in super::super) fn parse(from: &str, text: &str, dir: &Path, draw: Draw) -> Vec<Block> {
+pub(in super::super) fn parse(from: &str, text: &str, dir: &Path, pages: &[String], draw: Draw) -> Vec<Block> {
     let mut anchors = book::headings(text).into_iter().map(|heading| heading.anchor);
     let mut b = Builder::default();
     let mut code: Option<(bool, String)> = None;
@@ -137,7 +137,7 @@ pub(in super::super) fn parse(from: &str, text: &str, dir: &Path, draw: Draw) ->
                 Tag::Strong => b.strong += 1,
                 Tag::Emphasis => b.lean += 1,
                 Tag::Strikethrough => b.struck += 1,
-                Tag::Link { dest_url, .. } => b.links.push(goal(from, &dest_url)),
+                Tag::Link { dest_url, .. } => b.links.push(goal(from, &dest_url, pages)),
                 Tag::Image { dest_url, .. } => picture = Some((dest_url.to_string(), String::new())),
                 _ => {}
             },

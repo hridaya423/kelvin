@@ -8,7 +8,7 @@ use std::fs;
 use std::path::Path;
 
 use super::book::{self, Book};
-use super::{Outcome, Print, PublishError, Result, io_error};
+use super::{Outcome, Print, PublishError, Result, Volume, io_error};
 use crate::plot::plotter::PlotImage;
 use face::Face;
 use file::Mark;
@@ -40,7 +40,7 @@ fn chapters(dir: &Path, book: &Book, pages: &[String], print: &Print) -> Result<
     let mut made = Vec::new();
     for page in pages {
         let text = book::read_page(dir, page).map_err(PublishError::Book)?.unwrap_or_default();
-        let mut blocks = parse(page, &text, dir, print.draw);
+        let mut blocks = parse(page, &text, dir, pages, print.draw);
         let listed = book.chapters().find(|chapter| chapter.page.as_deref() == Some(page.as_str()));
         let own = title_of(&blocks);
         if own.is_some() {
@@ -63,7 +63,7 @@ fn fitted(image: &PlotImage, wide: f32, tall: f32) -> (f32, f32) {
     (w, w * ratio)
 }
 
-fn cover(flow: &mut Flow, dir: &Path, title: &str, print: &Print) {
+fn cover(flow: &mut Flow, dir: &Path, volume: &Volume, print: &Print) {
     flow.turn();
     if let Some(logo) = picture(dir, LOGO) {
         let (w, h) = fitted(&logo, 130.0, 44.0);
@@ -77,9 +77,10 @@ fn cover(flow: &mut Flow, dir: &Path, title: &str, print: &Print) {
     }
     flow.page().over.push(Op::Fill { x: LEFT, y, w: 44.0, h: 3.0, shade: ACCENT });
     flow.y = y + 20.0;
-    flow.text(&[Run { text: title.to_owned(), ..Run::default() }], Type { size: 32.0, lead: 40.0, shade: INK, strong: true }, LEFT, COLUMN);
+    flow.text(&[Run { text: volume.title.clone(), ..Run::default() }], Type { size: 32.0, lead: 40.0, shade: INK, strong: true }, LEFT, COLUMN);
     flow.y += 4.0;
-    flow.text(&[Run { text: print.labels.documentation.clone(), ..Run::default() }], Type { size: 14.0, lead: 20.0, shade: SOFT, strong: false }, LEFT, COLUMN);
+    let under = if volume.title == volume.project { &print.labels.documentation } else { &volume.project };
+    flow.text(&[Run { text: under.clone(), ..Run::default() }], Type { size: 14.0, lead: 20.0, shade: SOFT, strong: false }, LEFT, COLUMN);
     let mut y = BOTTOM - 16.0 * print.details.len() as f32;
     for (name, value) in print.details {
         flow.write(name, &Run::default(), Type { size: 9.0, ..SMALL }, LEFT, y);
@@ -141,11 +142,12 @@ fn furnish(flow: &mut Flow, title: &str, front: usize) {
     }
 }
 
-pub(super) fn made(dir: &Path, title: &str, book: &Book, pages: &[String], print: &Print) -> Result<(Vec<u8>, usize)> {
+fn made(dir: &Path, volume: &Volume, print: &Print) -> Result<(Vec<u8>, usize)> {
+    let Volume { title, book, pages, .. } = volume;
     let faces: BTreeMap<Which, Face> = [(Which::Text, print.faces.text), (Which::Strong, print.faces.strong), (Which::Mono, print.faces.mono)].into_iter().filter_map(|(which, data)| Some((which, Face::new(data)?))).collect();
     let chapters = chapters(dir, book, pages, print)?;
     let mut flow = Flow::new(&faces, print.labels);
-    cover(&mut flow, dir, title, print);
+    cover(&mut flow, dir, volume, print);
     let front = {
         let mut trial = Flow::new(&faces, print.labels);
         contents(&mut trial, &chapters, &|_| 0);
@@ -183,12 +185,11 @@ pub(super) fn made(dir: &Path, title: &str, book: &Book, pages: &[String], print
     Ok((file::written(title, &flow.pages, &flow.images, &faces, &marks, &places), count))
 }
 
-pub(super) fn publish(dir: &Path, title: &str, book: &Book, pages: &[String], print: &Print, to: &Path) -> Result<Outcome> {
+pub(super) fn publish(dir: &Path, volume: &Volume, print: &Print, to: &Path) -> Result<Outcome> {
     if to.is_dir() {
         return Err(PublishError::NotAFile(to.to_path_buf()));
     }
-    let listed: Vec<String> = pages.iter().filter(|page| book.lists(page) || page.as_str() == book::HOME).cloned().collect();
-    let (bytes, count) = made(dir, title, book, if listed.is_empty() { pages } else { &listed }, print)?;
+    let (bytes, count) = made(dir, volume, print)?;
     if let Some(folder) = to.parent() {
         fs::create_dir_all(folder).map_err(io_error(folder))?;
     }

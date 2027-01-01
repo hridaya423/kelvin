@@ -27,16 +27,40 @@ fn a_published_book_keeps_its_words_and_links_and_never_covers_other_files() {
     let labels = labels();
     let print = Print { labels: &labels, draw: &draw, faces: FACES, details: &[("Revision".to_owned(), "B".to_owned())] };
     let site = dir.join("site");
-    let publish = |to: &Path| super::publish(&dir, "Board", &print, Format::Html, to);
+    let shelf = || Shelf::read(&dir, "Board", "Home").unwrap();
+    let whole = |format: Format| {
+        let shelf = shelf();
+        shelf.volumes(&vec![true; shelf.sections.len()], Split::Together, format).remove(0)
+    };
+    let publish = |to: &Path| super::publish(&dir, &whole(Format::Html), &print, Format::Html, to);
     assert_eq!(publish(&site).unwrap().pages, 3);
     let home = fs::read_to_string(site.join("index.html")).unwrap();
-    assert!(home.contains("<a href=\"Doc/power/regulator.html#noise\">5 V</a>, <code>U3</code>, <code>gone</code> and <code>front</code>"), "{home}");
+    assert!(home.contains("<a href=\"Doc/power/regulator.html#noise\">5 V</a>, <code>U3</code>, gone and front"), "{home}");
     assert_eq!((home.matches("href=\"index.html\">Start<").count(), home.contains(">Home<")), (1, false), "the index names the home page once: {home}");
     assert!(fs::read_to_string(site.join("Doc/power/regulator.html")).unwrap().contains("Back <a href=\"../../index.html\">home</a>"));
     let power = fs::read_to_string(site.join("Doc/power.html")).unwrap();
     assert!(power.contains("<img src=\"../kelvin-diagrams/1.png\" width=\"120\" alt=\"graph LR\nA --&gt; B\">") && power.contains("<code class=\"language-mermaid\">&lt;nothing&gt;"), "{power}");
     assert_eq!(fs::read(site.join("kelvin-diagrams/1.png")).unwrap(), b"drawn");
     assert!(publish(&site).is_ok(), "a site that Kelvin made is written again");
+
+    fs::write(dir.join("Doc/SUMMARY.md"), "# Summary\n\n[Start](README.md)\n\n- [Tests](tests.md)\n- [Power/A](power.md)\n    - [5 V](power/regulator.md)\n").unwrap();
+    fs::write(dir.join("Doc/tests.md"), "# Tests\n\nSee [power](power.md).\n").unwrap();
+    let parts = shelf();
+    assert_eq!(parts.sections.iter().map(|section| (section.title.as_str(), section.pages)).collect::<Vec<_>>(), [("Start", 1), ("Tests", 1), ("Power/A", 2)]);
+    let apart = parts.volumes(&[false, true, true], Split::Apart, Format::Pdf);
+    assert_eq!(apart.iter().map(|volume| volume.file_name(Format::Pdf)).collect::<Vec<_>>(), ["Board - Tests.pdf", "Board - Power-A.pdf"]);
+    assert_eq!(parts.left_out(&apart), [("Tests", "Power/A"), ("5 V", "Start")].map(|(from, to)| (from.to_owned(), to.to_owned())));
+    assert_eq!(super::publish(&dir, &apart[1], &print, Format::Html, &site).unwrap().pages, 2);
+    let front = fs::read_to_string(site.join("index.html")).unwrap();
+    assert!(front.contains("href=\"index.html\">Power/A<") && front.contains("href=\"Doc/power/regulator.html\">5 V<") && !front.contains("Tests"), "{front}");
+    assert!(fs::read_to_string(site.join("Doc/power/regulator.html")).unwrap().contains("Back home"), "a link to a page that is left out is text");
+    assert!(!site.join("Doc/power.html").exists(), "no page of the whole book stays in the site of a part");
+    let file = dir.join("part.pdf");
+    super::publish(&dir, &apart[1], &print, Format::Pdf, &file).unwrap();
+    let read = pdf_extract::extract_text_from_mem(&fs::read(&file).unwrap()).unwrap();
+    assert!(read.contains("Power/A") && read.contains("Board") && !read.contains("Tests") && !read.contains("Documentation"), "{read}");
+    fs::remove_file(dir.join("Doc/tests.md")).unwrap();
+    fs::write(dir.join("Doc/SUMMARY.md"), "# Summary\n\n[Start](README.md)\n\n- [Power](power.md)\n    - [5 V](power/regulator.md)\n").unwrap();
 
     let other = dir.join("other");
     fs::create_dir_all(&other).unwrap();
@@ -50,7 +74,7 @@ fn a_published_book_keeps_its_words_and_links_and_never_covers_other_files() {
     let rows: String = (0..90).map(|row| format!("| R{row} | {row} k |\n")).collect();
     fs::write(dir.join("Doc/power.md"), format!("# Power\n\nThe **5 V** rail, *see* [Noise](power/regulator.md#noise) and \u{96fb}\u{6e90}.\n\n- one **two**\n- [x] three\n    - four\n\n1. five\n\n> [!WARNING]\n> six\n\n| Part | Value |\n| --- | ---: |\n{rows}")).unwrap();
     let file = dir.join("book.pdf");
-    let made = super::publish(&dir, "Board", &print, Format::Pdf, &file).unwrap();
+    let made = super::publish(&dir, &whole(Format::Pdf), &print, Format::Pdf, &file).unwrap();
     let bytes = fs::read(&file).unwrap();
     let read = pdf_extract::extract_text_from_mem(&bytes).unwrap();
     let told = read.split_whitespace().collect::<Vec<_>>().join(" ");

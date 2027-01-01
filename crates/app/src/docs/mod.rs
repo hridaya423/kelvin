@@ -3,7 +3,7 @@ pub mod erase;
 mod compose;
 mod diagrams;
 mod edit;
-mod publish;
+pub mod publish;
 pub mod strip;
 pub mod tree;
 pub mod keys;
@@ -64,7 +64,7 @@ pub struct Docs {
     pub pictures: Rc<HashMap<String, Image>>,
     pub dragged: bool,
     pub lifted: Option<tree::Lifted>,
-    pub publishing: bool,
+    pub publishing: Option<publish::Publishing>,
     pub offer_link: bool,
     asked_for_book: bool,
     pub review: Option<agent::Review>,
@@ -213,7 +213,7 @@ impl State {
             return false;
         }
         if let Some(mut docs) = self.docs.take() {
-            (docs.dragged, docs.lifted, docs.publishing) = (false, None, false);
+            (docs.dragged, docs.lifted, docs.publishing) = (false, None, None);
             self.docs_aside = Some(docs);
         }
         true
@@ -236,7 +236,7 @@ impl State {
             return;
         }
         let images = ImageCache::new(self.waker.clone().unwrap_or_else(|| std::sync::Arc::new(|| {})));
-        let mut docs = Docs { dir, project, book: Book::default(), titles: Vec::new(), at: At::Page(book::HOME.to_owned()), text: None, headings: Vec::new(), back: Vec::new(), naming: None, draft: None, renaming: None, error: None, images, pictures: Rc::default(), dragged: false, lifted: None, publishing: false, offer_link: false, asked_for_book: false, review: None, written: Vec::new(), landing: None };
+        let mut docs = Docs { dir, project, book: Book::default(), titles: Vec::new(), at: At::Page(book::HOME.to_owned()), text: None, headings: Vec::new(), back: Vec::new(), naming: None, draft: None, renaming: None, error: None, images, pictures: Rc::default(), dragged: false, lifted: None, publishing: None, offer_link: false, asked_for_book: false, review: None, written: Vec::new(), landing: None };
         docs.reload_book();
         if docs.book.is_empty() && docs.dir.join(book::FRONT).exists() {
             docs.at = At::Page(book::FRONT.to_owned());

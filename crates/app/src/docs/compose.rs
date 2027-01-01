@@ -56,9 +56,9 @@ pub(super) fn changed_on_disk(s: &State, d: &Docs) -> Option<El> {
     )
 }
 
-pub(super) fn bar_actions(s: &State, d: &Docs, layer: &mut Vec<El>) -> Vec<El> {
+pub(super) fn bar_actions(s: &State, d: &Docs) -> Vec<El> {
     let c = &s.theme.c;
-    let Some(draft) = d.draft.as_ref() else { return vec![super::publish::button_with_menu(s, d.publishing, layer)] };
+    let Some(draft) = d.draft.as_ref() else { return vec![super::publish::open_button(s)] };
     let state = text(s.tr(if draft.dirty() { "Unsaved changes" } else { "Saved" })).font(ty::LABEL).color(if draft.dirty() { c.ink } else { c.ink_muted });
     vec![state]
 }

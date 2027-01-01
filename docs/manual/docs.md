@@ -30,7 +30,7 @@ my_board/
 
 The **Pages** tab on the left lists Home, the index and the pages outside it. **On this page** below it lists the page's headings: choose one to scroll to it. The bar above the page shows where the page sits in the index and its file; **Back** (`⌘←` or `Alt+←`) returns to the page before. The names above the text, left and right, are the pages before and after this one in the index; they stay in place while you scroll.
 
-A link to another page opens it. A link to a heading (`#name`) scrolls to it. A link to a design file with a reference, such as `[U3](../board.kicad_pcb#U3)`, opens the board or schematic with that part selected. A web link opens in your browser. Images with a path in the project show in the page; Kelvin does not download images from the web.
+A link to another page opens it. A link to a heading (`#name`) scrolls to it. A link to a design file with a reference, such as `[U3](../board.kicad_pcb#U3)`, opens the board or schematic with that part selected. In the schematic Kelvin goes to the sheet that holds the part. If the design has no such part, Kelvin says so and stays on the page. A web link opens in your browser. Images with a path in the project show in the page; Kelvin does not download images from the web.
 
 A quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` on its own line reads as a notice, with a title and a colour, as on GitHub and in mdBook:
 

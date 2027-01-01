@@ -313,15 +313,40 @@ impl State {
 
     fn docs_show_in_design(&mut self, file: &str, item: Option<&str>) {
         let view = if file.ends_with(".kicad_sch") { View::Schematic } else { View::Board };
+        let part = item.map(|reference| self.doc.components.iter().find(|component| component.reference == reference));
+        let here = match part {
+            Some(Some(part)) if view == View::Board => part.footprint_id.is_some(),
+            Some(Some(part)) => !part.symbols.is_empty(),
+            Some(None) => false,
+            None => true,
+        };
+        if !here {
+            let title = self.tr_with(if view == View::Board { "%s is not on the board" } else { "%s is not in the schematic" }, &[item.unwrap_or_default()]);
+            let detail = self.tr("The link names a part that the design does not have, or has under another reference.").to_owned();
+            return self.say(Kind::Refusal { near: None }, title, detail);
+        }
+        let placed: Vec<usize> = part.flatten().map(|part| part.symbols.iter().map(|symbol| symbol.sheet).collect()).unwrap_or_default();
+        let sheet = (view == View::Schematic).then(|| self.docs_sheet_of(file, &placed)).flatten();
         if !self.close_docs() {
             return;
         }
         self.set_view(view);
+        if let Some(sheet) = sheet.filter(|sheet| self.sheets.as_ref().is_some_and(|sheets| sheets.current != *sheet)) {
+            self.go_to_sheet(sheet);
+        }
         if let Some(reference) = item
             && crate::shell::workspace::scenes::select_reference(self, reference)
         {
             self.cross_probe(true);
         }
+    }
+
+    fn docs_sheet_of(&self, file: &str, placed: &[usize]) -> Option<usize> {
+        let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
+        let dir = &self.docs.as_ref()?.dir;
+        let path = book::page_path(dir, file);
+        let named = |sheet: &usize| schematic.hierarchy.get(*sheet).and_then(|entry| schematic.screens.get(entry.screen)).is_some_and(|loaded| dir.join(&loaded.file) == path);
+        if placed.is_empty() { (0..schematic.hierarchy.len()).find(named) } else { placed.iter().find(|sheet| named(sheet)).or(placed.first()).copied() }
     }
 
     fn docs_made(&mut self, made: Result<(String, Option<Moves>), BookError>, tx: &mut Tx) {

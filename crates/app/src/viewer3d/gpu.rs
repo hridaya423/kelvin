@@ -28,17 +28,40 @@ impl ShownScene {
     }
 }
 
+fn net_marks(board: &kelvin_engine::pcb::board::Board, net: i32, [r, g, b]: [f32; 3]) -> Vec<kelvin_render::model3d::marks::Sheet> {
+    use kelvin_engine::xray::{Copper, MeshOptions, barrels_of, net_copper};
+    use kelvin_render::model3d::marks::Sheet;
+
+    let barrels = barrels_of(board, net, Copper::default().via_plating_mm);
+    let error = (MeshOptions::default().arc_error_mm * 1e6).round() as i32;
+    board.enabled_layers.cu_stack().into_iter().filter_map(|layer| {
+        let mut copper = net_copper(board, net, layer, &barrels, error);
+        if copper.outline_count() == 0 { return None; }
+        copper.cache_triangulation(true, false);
+        let mut triangles = Vec::new();
+        for index in 0..copper.triangulated_poly_count() {
+            let polygon = copper.triangulated_polygon(index as i32);
+            for triangle in 0..polygon.get_triangle_count() {
+                let (first, second, third) = polygon.get_triangle(triangle);
+                triangles.push(([first, second, third].map(|p| [p.x, p.y]), [r, g, b, 0.8]));
+            }
+        }
+        Some(Sheet { layer, triangles })
+    }).collect()
+}
+
 struct Gpu {
     key: DeviceKey,
     canvas: Canvas3d,
     studio: Option<StudioCanvas>,
     scene: ShownScene,
+    marked_net: Option<(i32, [f32; 3])>,
     marked: Option<Option<Arc<Vec<kelvin_render::model3d::marks::Sheet>>>>,
 }
 
 impl Gpu {
     fn new(key: DeviceKey, device: &wgpu::Device) -> Gpu {
-        Gpu { key, canvas: Canvas3d::new(device), studio: None, scene: ShownScene::default(), marked: None }
+        Gpu { key, canvas: Canvas3d::new(device), studio: None, scene: ShownScene::default(), marked: None, marked_net: None }
     }
 
     fn show_scene(&mut self, scene: &Arc<StudioScene>) -> bool {
@@ -140,8 +163,12 @@ impl Viewer3dGpu {
         viewer.gizmo.set_viewport(0, 0, size.0 as i32, size.1 as i32);
         viewer.gizmo.set_axis_colors(axes);
         let same = gpu.marked.as_ref().is_some_and(|shown| shown.as_ref().map(Arc::as_ptr) == viewer.xray_marks.as_ref().map(Arc::as_ptr));
-        if !same {
-            gpu.canvas.set_marks(device, queue, &built.adapter, viewer.xray_marks.as_ref().map_or(&[], |marks| marks.as_slice()));
+        let net = f.rt.state.net.filter(|&code| code > 0 && viewer.xray_marks.is_none()).map(|code| (code, viewer.selection_color()));
+        if !same || gpu.marked_net != net {
+            let copper = net.map(|(code, color)| net_marks(&built.adapter.board, code, color));
+            let marks = viewer.xray_marks.as_deref().or(copper.as_ref());
+            gpu.canvas.set_marks(device, queue, &built.adapter, marks.map_or(&[], Vec::as_slice));
+            gpu.marked_net = net;
             gpu.marked = Some(viewer.xray_marks.clone());
         }
         gpu.canvas.aim_marks(&viewer.camera);

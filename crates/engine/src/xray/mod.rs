@@ -1,4 +1,5 @@
 mod copper;
+pub use copper::{barrels_of, net_copper};
 mod emc;
 mod grid;
 mod guess;

@@ -63,6 +63,14 @@ impl State {
                 }
             }
         }
+        if self.auto_net.is_some_and(|id| ids.len() != 1 || !ids.contains(&id)) {
+            self.auto_net = None;
+            if self.net.is_some() {
+                self.set_net(None);
+            } else {
+                self.highlight_schematic_net("");
+            }
+        }
         self.selected = std::sync::Arc::new(ids);
         self.selection_order.retain(|id| self.selected.contains(id));
         if self.selection_order.len() < self.selected.len() {
@@ -94,7 +102,12 @@ impl State {
     }
 
     pub(super) fn go_to_selected_sheet(&mut self) {
-        let Some(current) = self.sheets.as_ref().map(|s| s.current) else { return };
+        let Some(open) = self.sheets.as_ref() else { return };
+        if self.auto_net.is_some() {
+            if let Some(sheet) = open.net_sheet() { self.go_to_sheet(sheet); }
+            return;
+        }
+        let current = open.current;
         let sheets: Vec<usize> = self.doc.components.iter().flat_map(|c| &c.symbols).filter(|r| self.selected.contains(&r.id)).map(|r| r.sheet).collect();
         if let Some(&sheet) = sheets.first()
             && !sheets.contains(&current)
@@ -162,6 +175,7 @@ impl State {
     }
 
     pub fn set_net(&mut self, net: Option<i32>) {
+        self.auto_net = None;
         if net != self.net && self.net.is_some() {
             self.last_net = self.net;
         }
@@ -479,7 +493,12 @@ impl State {
         if !center {
             return;
         }
-        if let Some((lo, hi)) = self.selection_bounds() {
+        let net = match (self.auto_net, self.ui.view) {
+            (Some(_), View::Board) => self.net.and_then(|code| self.pcb.as_ref()?.net_bounds(&self.canvases[BOARD].scene, code)),
+            (Some(_), View::Schematic) => self.sheets.as_ref().and_then(|sheets| sheets.net_bounds(&self.canvases[SHEET].scene)),
+            _ => None,
+        };
+        if let Some((lo, hi)) = net.or_else(|| self.selection_bounds()) {
             self.probe_with(lo, hi, animate, zoom);
         }
     }

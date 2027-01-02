@@ -15,6 +15,26 @@ pub fn footprint_spec(reference: &str) -> String {
 }
 
 impl State {
+    pub(crate) fn highlight_picked_net(&mut self) {
+        if self.selected.len() != 1 || self.net.is_some() || !self.cross_probing().cross_probing_auto_highlight || self.sheets.as_ref().is_some_and(|sheet| !sheet.highlighted.is_empty()) {
+            return;
+        }
+        let Some(&id) = self.selected.iter().next() else { return };
+        match self.ui.view {
+            View::Board | View::Board3d => {
+                let Some(code) = self.pcb.as_ref().and_then(|pcb| pcb.conductor_net(&id)) else { return };
+                self.set_net(Some(code));
+            }
+            View::Schematic => {
+                let Some(name) = self.sheets.as_ref().and_then(|sheet| sheet.wire_net(&id)) else { return };
+                let name = name.to_owned();
+                super::sch_highlight::set_connection(self, name);
+            }
+            _ => return,
+        }
+        self.auto_net = Some(id);
+    }
+
     pub fn probe_settings(&self) -> (bool, bool) {
         let params = self.cross_probing();
         (params.cross_probing_center_on_items, params.cross_probing_zoom_to_fit)

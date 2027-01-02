@@ -408,7 +408,7 @@ pub struct State {
     Tab pub opening: Opening,
     Tab pub selected: std::sync::Arc<HashSet<Kiid>>,
     Tab pub selection_order: Vec<Kiid>,
-    Tab pub net: Option<i32>,
+    Tab pub net: Option<i32>, Tab auto_net: Option<Kiid>,
     Tab pub also_nets: Vec<i32>,
     Tab pub last_net: Option<i32>,
     Tab pub current_net: Option<i32>,
@@ -732,7 +732,7 @@ impl State {
             opening: Opening::Empty,
             selected: Default::default(),
             selection_order: Vec::new(),
-            net: None,
+            net: None, auto_net: None,
             also_nets: Vec::new(),
             last_net: None,
             current_net: None,
@@ -1043,7 +1043,7 @@ impl State {
         let mut ids = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.selected));
         if self.ui.view == View::Schematic && let Some(sheets) = &self.sheets {
             let parts = sheets.sub_selected(&ids);
-            ids.retain(|id| parts.contains(id) || sheets.items.iter().any(|item| item.uuid == *id));
+            ids.retain(|id| self.auto_net == Some(*id) || parts.contains(id) || sheets.items.iter().any(|item| item.uuid == *id));
         }
         self.set_selection(ids);
     }
@@ -1119,7 +1119,7 @@ impl State {
         if split_open { workspace::split::refocused(self); }
         self.checks_follow_view(view); self.xray_follows_view(view);
         self.ui.marquee = None;
-        let marked = std::mem::take(&mut self.probe_other);
+        let marked = std::mem::take(&mut self.probe_other) || (!split_open && self.auto_net.is_some() && matches!(view, View::Board | View::Schematic));
         let probe = marked && (!workspace::split::stored_both(self) || self.split.linked) && (!matches!(view, View::Schematic | View::Board) || self.cross_probing().cross_probing_on_selection);
         if probe && view == View::Schematic {
             self.go_to_selected_sheet();

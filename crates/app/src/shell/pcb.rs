@@ -785,6 +785,17 @@ impl Pcb {
         self.smallest_at(scene, at, slop, |item| net_of(board, item).filter(|&n| n > 0))
     }
 
+    pub(super) fn conductor_net(&self, id: &Kiid) -> Option<i32> {
+        self.painted(id).iter().find_map(|&item| {
+            let board = self.board();
+            match item {
+                ItemId::Track(i) if board.tracks[i].uuid() == *id => Some(board.tracks[i].net()),
+                ItemId::FpPad(f, p) if board.footprints[f].pads[p].uuid == *id => Some(board.footprints[f].pads[p].net),
+                _ => None,
+            }
+        }).filter(|&net| net > 0)
+    }
+
     pub fn selection_nets(&self, board: &Board, selected: &HashSet<Kiid>) -> std::collections::BTreeSet<i32> {
         self.picked(selected).filter_map(|item| net_of(board, item)).collect()
     }
